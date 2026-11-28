@@ -4,6 +4,7 @@ import { AdminButton, AdminCard, AdminDialog } from "@/shared/ui/admin/AdminLayo
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useAuth } from "@/lib/auth";
 import { advanceJob, listJobs, requestJob, type JobKind, type JobStatus, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
+import { NavigationLinks } from "./NavigationLinks";
 import { listFleet } from "../infrastructure/logistics.repository";
 
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
@@ -93,6 +94,7 @@ export function LogisticsJobsWorkspace({organizationId:org}:{organizationId:stri
     {jobs.data?.map(job=><div key={job.id} className="space-y-2 rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-start justify-between gap-2"><div><strong className="text-sm">{title(job.kind)} · OS {job.order_number??"—"}</strong><p className="text-xs text-muted-foreground">{labels[job.status]}</p></div><span className="text-xs">{date(job.window_start)} – {date(job.window_end)}</span></div>
       <p className="text-sm">{job.address}</p>
+      {job.address.trim()&&<NavigationLinks destination={job.address}/>}
       {job.shift_id&&<p className="text-xs text-muted-foreground">{shiftName(job.shift_id)}</p>}
       <div className="flex flex-wrap gap-2">{next(job)&&<AdminButton variant="primary" onClick={()=>choose(job,next(job)!)}>{({assigned:"Atribuir jornada",loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",received:"Confirmar recebimento",delivered:"Confirmar entrega"} as Partial<Record<JobStatus,string>>)[next(job)!]}</AdminButton>}{["requested","assigned"].includes(job.status)&&<AdminButton variant="secondary" onClick={()=>choose(job,"cancelled")}>Cancelar</AdminButton>}</div>
     </div>)}
