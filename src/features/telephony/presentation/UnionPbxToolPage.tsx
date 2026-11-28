@@ -17,6 +17,7 @@ import type { UnionPbxSection } from "./UnionPbxSectionTabs";
 import { UnionPbxOperatorWorkspace, formatPbxNumber } from "./UnionPbxOperatorWorkspace";
 import { microphoneConstraints } from "../application/audio-devices";
 import { normalizeNationalDestination } from "../application/outbound-dialing";
+import { callEndMessage } from "../application/call-result";
 import { pbxContactPhoneKey, usePbxSavedContactCards } from "../application/pbx-saved-contact-cards";
 import {externalDialingAllowed,type ExternalDialGrant} from '../application/external-access';
 import { holdCall, transferCall, type CallControlSession } from "../application/call-controls";
@@ -74,6 +75,9 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [dialMode, setDialMode] = useState<"internal" | "external">("internal");
   const [externalTarget, setExternalTarget] = useState("");
   const [pendingDialRequest, setPendingDialRequest] = useState<{ phone: string } | null>(null);
+  const armedDialRef=useRef<{phone:string}|null>(null);
+  const [callResult,setCallResult]=useState("");
+  useEffect(()=>{if(!callResult)return;const timer=setTimeout(()=>setCallResult(""),6500);return()=>clearTimeout(timer);},[callResult]);
   const [registration, setRegistration] = useState<RegistrationState>("offline");
   // External authorization remains active while the shared phone is registered,
   // or a CRM click-to-call dialog needs the assigned extension.
@@ -460,6 +464,10 @@ setTestFlowError('');
           }));
         }
         sessionRef.current = session;
+        // A new call supersedes any queued CRM click; never dial after an unrelated call ends.
+        armedDialRef.current=null;
+        setPendingDialRequest(null);
+        setCallResult("");
         if (session.direction === 'outgoing' && ringbackRef.current) {
           bindOutgoingRingback(session, ringbackRef.current, () => isCurrent() && sessionRef.current === session);
         }
@@ -478,13 +486,15 @@ setTestFlowError('');
         setCallState(session.direction === "incoming" ? "incoming" : "dialing");
         attachMedia(session, generation);
         let wasConfirmed = false;
+        let wasAccepted = false;
+        session.on("accepted", () => { if(isCurrent() && sessionRef.current===session)wasAccepted=true; });
         session.on("confirmed", () => {
-          if (!isCurrent()) return;
+          if (!isCurrent() || sessionRef.current!==session) return;
           wasConfirmed = true;
           setCallState("active");
           setNotice("Chamada em andamento.");
         });
-        const finish = (failed: boolean) => {
+        const finish = (failed: boolean, event?: {cause?:unknown;message?:{status_code?:number}}) => {
           if (!isCurrent() || sessionRef.current !== session) return;
           controlAbortRef.current?.abort();
           controlAbortRef.current = null;
@@ -509,7 +519,7 @@ setTestFlowError('');
               if (retryRef.current !== pending) return;
               retryRef.current = null;
               setIncomingRetry(false);
-              if (!sessionRef.current) setRemoteParty("");
+              if (!sessionRef.current) {setRemoteParty("");setNotice("Chamada encerrada.");setCallResult("Chamada encerrada.");}
               setCompletedCall(previous => ({
                 sequence:previous.sequence+1,number:pending.phone,
                 startedAt:pending.startedAt,at:pending.at,
@@ -521,7 +531,9 @@ setTestFlowError('');
           } else {
             setIncomingRetry(false);
             setRemoteParty("");
-            setNotice(failed ? "Não foi possível completar a chamada." : "Chamada encerrada.");
+            const result=callEndMessage(failed,wasConfirmed||wasAccepted,locallyRejected,event?.cause,event?.message?.status_code);
+            setNotice(result);
+            setCallResult(result);
             setCompletedCall(previous => ({
               sequence:previous.sequence+1,number:phone,
               startedAt:sessionStartedAt,at:Date.now(),
@@ -529,7 +541,7 @@ setTestFlowError('');
           }
         };
         session.on("ended", () => finish(false));
-        session.on("failed", () => finish(true));
+        session.on("failed", (event) => finish(true,event));
       });
       registrationTimerRef.current = setTimeout(() => {
         if (!isCurrent() || ua.isRegistered?.()) return;
@@ -667,6 +679,7 @@ setTestFlowError('');
   const originateExternal = (destination: string, label: string) => {
     if (!canMakeExternalCalls) { setNotice("Só recebe: este tipo de ligação está bloqueado para o ramal."); return; }
     if (!canUseExternal || !uaRef.current?.isRegistered?.() || sessionRef.current || retryRef.current || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId) return;
+    setCallResult("");
     setNotice("Chamando " + label + " pela operadora configurada...");
     try {
       prepareRingback();
@@ -704,6 +717,7 @@ setTestFlowError('');
         setMiniClosed(false);
         return true;
       }
+      armedDialRef.current=null;
       const destination = normalizeNationalDestination(rawPhone);
       setExternalTarget(rawPhone);
       setDialMode("external");
@@ -715,12 +729,16 @@ setTestFlowError('');
       }
       if (registration !== "registered" || !uaRef.current?.isRegistered?.()) {
         setNotice("Conecte seu ramal para ligar.");
-        setPendingDialRequest({ phone: rawPhone });
+        const request={phone:rawPhone};
+        if(registration==="connecting")armedDialRef.current=request;
+        setPendingDialRequest(request);
         return true;
       }
       if (!canUseExternal || !canMakeExternalCalls) {
         setNotice(!canMakeExternalCalls?"Só recebe: este tipo de ligação está bloqueado para o ramal.":"Aguardando autorização de saída do ramal.");
-        setPendingDialRequest({ phone: rawPhone });
+        const request={phone:rawPhone};
+        if(canMakeExternalCalls&&externalGrant?.allowed!==false)armedDialRef.current=request;
+        setPendingDialRequest(request);
         return true;
       }
       setPendingDialRequest(null);
@@ -748,7 +766,45 @@ setTestFlowError('');
       window.removeEventListener(PHONE_CALL_EVENT, handleIntegrationCall);
       document.removeEventListener("click", handlePhoneAnchorClick, true);
     };
-  }, [activeOrganizationId, canUseExternal, canMakeExternalCalls, registration, callState, incomingRetry, microphoneId]);
+  }, [activeOrganizationId, canUseExternal, canMakeExternalCalls, registration, callState, incomingRetry, microphoneId,externalGrant?.allowed]);
+
+  // A click on Connect explicitly authorizes this one destination, not a
+  // background queue. Consume the request before originating (including StrictMode).
+  const cancelPendingDial=()=>{armedDialRef.current=null;setPendingDialRequest(null);setPassword("");};
+  const connectForPendingDial=()=>{
+    if(!pendingDialRequest||!normalizeNationalDestination(pendingDialRequest.phone)||registration==="connecting"||registration==="registered")return;
+    armedDialRef.current=pendingDialRequest;
+    connectDirectly();
+  };
+  useEffect(()=>{
+    if(!pendingDialRequest||armedDialRef.current!==pendingDialRequest)return;
+    if(registration==="error"||callState!=="idle"||incomingRetry||sessionRef.current){
+      armedDialRef.current=null;
+      return;
+    }
+    if(registration !== "registered" || callState !== "idle")return;
+    const raw=pendingDialRequest.phone;
+    const destination=normalizeNationalDestination(raw);
+    if(!canMakeExternalCalls||externalGrant?.allowed===false){
+      armedDialRef.current=null;
+      return;
+    }
+    if (!canMakeExternalCalls || !canUseExternal || !destination || !uaRef.current?.isRegistered?.() || sessionRef.current || retryRef.current || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId || (!isPlatformOperatorOrganization&&!appliedCallMode)) return;
+    armedDialRef.current=null;
+    setPendingDialRequest(null);
+    setMiniClosed(false);
+    originateExternal(destination, raw);
+  },[pendingDialRequest,registration,callState,incomingRetry,canMakeExternalCalls,canUseExternal,externalGrant?.allowed,appliedCallMode,outputPending,activeOrganizationId,sipUser,microphoneId,isPlatformOperatorOrganization]);
+  useEffect(()=>{
+    if(!pendingDialRequest||registration!=="registered"||armedDialRef.current!==pendingDialRequest)return;
+    const timer=setTimeout(()=>{
+      if(armedDialRef.current===pendingDialRequest){
+        armedDialRef.current=null;
+        setNotice("Não foi possível confirmar a autorização de saída. Feche e tente novamente.");
+      }
+    },15000);
+    return()=>clearTimeout(timer);
+  },[pendingDialRequest,registration]);
 
   const answer = () => {
     if (outputPendingRef.current) { setNotice('Aguarde a confirmação da saída de áudio antes de atender.'); return; }
@@ -763,6 +819,7 @@ setTestFlowError('');
 
   const hangup = () => {
     if (callState === "incoming") locallyRejectedRef.current = sessionRef.current;
+    else if(sessionRef.current)locallyRejectedRef.current=sessionRef.current;
     ringbackRef.current?.dispose();
     try { sessionRef.current?.terminate(); }
     catch { setNotice("Nao foi possivel encerrar a chamada."); }
@@ -973,7 +1030,8 @@ setTestFlowError('');
             <AdminButton variant="primary" className="!w-full" type="button" disabled={!password.trim()}
               onClick={connect}><Phone size={15}/> Conectar</AdminButton>
           </div>}
-          {(registration === "error" || /falha|erro|não foi possível|aguarde|bloquead|sem confirmação|nenhum ramal/i.test(notice)) && <p role="alert" className="break-words text-xs leading-5 text-destructive">{notice}</p>}
+          {callResult&&notice===callResult&&<p role="status" className={`break-words text-xs leading-5 ${/não foi possível|interrompida/i.test(callResult)?"text-destructive":"text-muted-foreground"}`}>{callResult}</p>}
+          {(!callResult||notice!==callResult)&&(registration === "error" || /falha|erro|não foi possível|aguarde|bloquead|sem confirmação|nenhum ramal/i.test(notice)) && <p role="alert" className="break-words text-xs leading-5 text-destructive">{notice}</p>}
           {callState === "idle" && isPageOpen && (directoryError || testQueueError || (dialMode === "internal" && testFlowError)) &&
             <p className="text-xs text-muted-foreground">{directoryError || testQueueError || (dialMode === "internal" ? testFlowError : "")}</p>}
     </div>
@@ -1051,7 +1109,7 @@ setTestFlowError('');
     </AdminDialog>
     {!isPageOpen && (registration !== "offline" || callState !== "idle") && !miniClosed && (
       <UnionPbxFloatingPhone
-        registration={registration} callState={callState} retrying={incomingRetry}
+        registration={registration} callState={callState} retrying={incomingRetry} callResult={callResult}
         extension={ownNumber ?? null}
         caller={displayingCall ? currentCallerCard?.name || formatPbxNumber(remoteParty) : undefined}
         onOpenFull={onOpen}
@@ -1060,52 +1118,33 @@ setTestFlowError('');
     )}
     <AdminDialog
       open={Boolean(pendingDialRequest)}
-      onClose={() => { setPendingDialRequest(null); setPassword(""); }}
+      onClose={cancelPendingDial}
       title="Ligar pelo PABX Union"
-      description="Conecte seu ramal aqui, sem sair da tela atual. A ligação só será iniciada ao confirmar."
+      description="Conecte seu ramal aqui, sem sair da tela atual."
+      className="w-[min(420px,calc(100vw-1.5rem))] max-w-[420px]"
       minimizable={false}
-      footer={<div className="flex flex-wrap justify-end gap-2">
-        <AdminButton variant="secondary" onClick={() => setPendingDialRequest(null)}>Cancelar</AdminButton>
-        <AdminButton variant="primary" disabled={!canUseExternal || !canMakeExternalCalls || registration !== "registered" || callState !== "idle" || incomingRetry || outputPending || !normalizeNationalDestination(pendingDialRequest?.phone || "")}
-          onClick={() => {
-            const raw = pendingDialRequest?.phone || "";
-            const destination = normalizeNationalDestination(raw);
-            if (!canMakeExternalCalls || !canUseExternal || !destination || !uaRef.current?.isRegistered?.() || sessionRef.current || outputPendingRef.current) return;
-            setPendingDialRequest(null);
-            setMiniClosed(false);
-            originateExternal(destination, raw);
-          }}><Phone size={16}/> Ligar</AdminButton>
-      </div>}
     >
-      <div className="space-y-4">
-        <FInput label="Número com DDD" type="tel" inputMode="tel" autoComplete="off" maxLength={32}
-          value={pendingDialRequest?.phone || ""} onChange={event => setPendingDialRequest(current => current ? { ...current, phone: event.target.value } : null)} />
-        {pendingDialRequest && !normalizeNationalDestination(pendingDialRequest.phone) && <p role="alert" className="text-xs text-destructive">Informe um telefone nacional válido com DDD.</p>}
-        <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
-          <p className="font-semibold text-foreground">Ramal {ownNumber ?? "não vinculado"}</p>
-          <p role="status" className="mt-1 text-xs text-muted-foreground">{registration === "registered" ? "Conectado. Confirme a ligação abaixo." : registration === "connecting" ? "Conectando o ramal..." : registration === "error" ? notice : "Conecte seu ramal para continuar."}</p>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span className="font-semibold">Ramal {ownNumber ?? "não vinculado"}</span>
+          <span role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            {registration==="connecting"?<LoaderCircle size={15} className="animate-spin text-amber-500"/>:
+              <span className={`h-2.5 w-2.5 animate-pulse rounded-full ${registration==="registered"?"bg-emerald-500":"bg-red-500"}`}/>}
+            {registration==="registered"?"Conectado":registration==="connecting"?"Conectando...":"Desconectado"}
+          </span>
         </div>
-        {registration === "registered" && !canUseExternal && <p role="status" className="text-xs text-muted-foreground">{externalGrant?.allowed===false?"Seu ramal não possui autorização de saída ou a central ainda não confirmou as rotas.":"Verificando autorização de saída..."}</p>}
-        {registration === "registered" && !canMakeExternalCalls && <p role="alert" className="text-xs text-destructive">Este ramal está configurado somente para receber chamadas externas.</p>}
-        {registration === "connecting" && <div role="status" className="flex items-center gap-2 text-sm text-primary"><LoaderCircle size={16} className="animate-spin"/> Conectando...</div>}
-        {registration === "error" && <AdminButton variant="secondary" onClick={stop}>Tentar conectar novamente</AdminButton>}
-        {registration === "offline" && <>
-          {checkingManaged && <p className="text-xs text-muted-foreground">Consultando seu ramal...</p>}
-          {managedLookupError && <p role="alert" className="text-xs text-destructive">{managedLookupError}</p>}
-          {managedExtension && !manualMode && <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">{managedExtension.number} · {managedExtension.display_name}</p>
-            <AdminButton variant="primary" disabled={managedExtension.provisioning_status !== "applied"} onClick={() => void connectManaged()}>
-              <Phone size={16}/> Conectar meu ramal
-            </AdminButton>
-            {isPlatformOperatorOrganization && <AdminButton variant="ghost" onClick={() => setManualMode(true)}>Usar ramal manual 301</AdminButton>}
-          </div>}
-          {!isPlatformOperatorOrganization && !checkingManaged && !managedExtension && !managedLookupError && <p role="status" className="text-xs text-muted-foreground">Nenhum ramal ativo vinculado ao seu usuário. Solicite o vínculo ao gestor.</p>}
-          {isPlatformOperatorOrganization && (!managedExtension || manualMode) && <>
-            <FInput label="Senha SIP do ramal 301" type="password" autoComplete="off" spellCheck={false}
-              value={password} onChange={event => setPassword(event.target.value)} placeholder="Senha do ramal, não do tronco FVX" />
-            <AdminButton variant="primary" disabled={!password.trim()} onClick={connect}><Phone size={16}/> Conectar ramal 301</AdminButton>
-            {managedExtension && <AdminButton variant="ghost" onClick={() => setManualMode(false)}>Usar meu ramal vinculado</AdminButton>}
-          </>}
+        {pendingDialRequest && !normalizeNationalDestination(pendingDialRequest.phone) && <p role="alert" className="text-xs text-destructive">Telefone inválido. Confira o número no cadastro.</p>}
+        {registration==="registered"&&<p role="status" className="text-xs text-muted-foreground">{!canMakeExternalCalls?"Este ramal está configurado somente para receber chamadas externas.":externalGrant?.allowed===false?"Seu ramal não possui autorização de saída ou a central ainda não confirmou as rotas.":notice||"Verificando autorização de saída..."}</p>}
+        {registration==="error"&&<p role="alert" className="text-xs text-destructive">{notice}</p>}
+        {checkingManaged&&registration==="offline"&&<p className="text-xs text-muted-foreground">Consultando seu ramal...</p>}
+        {managedLookupError&&<p role="alert" className="text-xs text-destructive">{managedLookupError}</p>}
+        {registration!=="registered"&&managedExtension&&!manualMode&&<AdminButton variant="primary" className="!w-full" disabled={registration==="connecting"||managedExtension.provisioning_status!=="applied"||!normalizeNationalDestination(pendingDialRequest?.phone||"")} onClick={connectForPendingDial}>
+          {registration==="connecting"?<LoaderCircle size={15} className="animate-spin"/>:<Phone size={15}/>} {registration==="connecting"?"Conectando...":"Conectar"}
+        </AdminButton>}
+        {registration==="offline"&&!isPlatformOperatorOrganization&&!checkingManaged&&!managedExtension&&!managedLookupError&&<p className="text-xs text-muted-foreground">Nenhum ramal ativo vinculado ao seu usuário. Solicite o vínculo ao gestor.</p>}
+        {isPlatformOperatorOrganization&&registration!=="registered"&&registration!=="connecting"&&(!managedExtension||manualMode)&&<>
+          <FInput label="Senha SIP do ramal 301" type="password" autoComplete="off" spellCheck={false} value={password} onChange={event=>setPassword(event.target.value)} />
+          <AdminButton variant="primary" className="!w-full" disabled={!password.trim()||!normalizeNationalDestination(pendingDialRequest?.phone||"")} onClick={()=>{if(pendingDialRequest){armedDialRef.current=pendingDialRequest;connectDirectly();}}}><Phone size={15}/> Conectar</AdminButton>
         </>}
       </div>
     </AdminDialog>

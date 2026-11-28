@@ -47,7 +47,7 @@ test('click-to-call da OS e demais links tel usa a sessao SIP da Union, sem cruz
   assert.ok(!pbx.includes('if (!isPlatformOperatorOrganization || !canUseExternal || !activeOrganizationId) return;'));
   assert.match(pbx,/needsExternalGrant=isPageOpen\|\|registration==="registered"\|\|Boolean\(pendingDialRequest\)/);
   assert.match(pbx,/if \(!canUseExternal \|\| !canMakeExternalCalls\)/);
-  assert.match(pbx,/disabled=\{!canUseExternal \|\| !canMakeExternalCalls \|\| registration !== "registered"/);
+  assert.match(pbx,/armedDialRef\.current=null;\s*setPendingDialRequest\(null\);\s*setMiniClosed\(false\);\s*originateExternal\(destination, raw\)/);
   assert.match(pbx,/isPlatformOperatorOrganization && \(!managedExtension \|\| manualMode\)/);
   assert.ok(pbx.includes('requestedOrganizationId !== activeOrganizationId'));
   assert.ok(pbx.includes('normalizeNationalDestination(rawPhone)'));
@@ -72,8 +72,9 @@ test('ao ligar com ramal desconectado abre modal de conexao no proprio cadastro 
   assert.ok(page.includes('setPendingDialRequest({ phone: rawPhone })'));
   assert.ok(page.includes('title="Ligar pelo PABX Union"'));
   assert.ok(page.includes('Conecte seu ramal aqui, sem sair da tela atual'));
-  assert.ok(page.includes('onClick={() => void connectManaged()}'));
-  assert.ok(page.includes('onClick={connect}'));
+  assert.ok(page.includes('onClick={connectForPendingDial}'));
+  assert.ok(page.includes('armedDialRef.current=pendingDialRequest'));
+  assert.ok(page.includes('onClose={cancelPendingDial}'));
   assert.ok(page.includes('registration !== "registered" || callState !== "idle"'));
   assert.ok(page.includes('originateExternal(destination, raw)'));
 });
@@ -89,4 +90,17 @@ test('order call choices deduplicate formatted numbers and retain first names',a
  assert.deepEqual(choices,[{phone:'5579999990000',name:'Maria',field:'phone'},{phone:'557932220000',name:'João',field:'linked'},{phone:'5579988880000',name:'',field:''}]);
  assert.equal(m.orderCallChoices(rows).length,1);
  assert.equal(m.orderCallChoices(m.customerCallRecipients({phone:'79999990000',whatsapp:'79988880000'})).length,2);
+});
+
+test('call end messages distinguish normal clearing, rejection, and technical failure',async()=>{
+ const path='src/features/telephony/application/call-result.ts';
+ const {code}=await transformWithEsbuild(readFileSync(path,'utf8'),path,{loader:'ts'});
+ const {callEndMessage:m}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+ assert.equal(m(false,true,false),'Chamada encerrada.');
+ assert.equal(m(true,false,false,'Canceled',487),'Chamada encerrada.');
+ assert.equal(m(true,false,true,'Rejected',603),'Chamada encerrada.');
+ assert.equal(m(true,false,false,'Rejected',603),'Chamada recusada.');
+ assert.equal(m(true,false,false,'Busy',486),'Número ocupado.');
+ assert.equal(m(true,true,false,'Connection Error'),'Chamada interrompida.');
+ assert.equal(m(true,false,false,'Connection Error'),'Não foi possível completar a chamada.');
 });

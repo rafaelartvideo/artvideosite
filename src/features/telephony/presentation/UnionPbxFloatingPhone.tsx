@@ -55,13 +55,14 @@ function positionForDock(dock: Dock, node: HTMLElement, toolbarClearance=0): Poi
 }
 
 export function UnionPbxFloatingPhone({
-  registration, callState, extension, caller, retrying = false, children, onOpenFull, onClose,
+  registration, callState, extension, caller, retrying = false, callResult="", children, onOpenFull, onClose,
 }:{
   registration: Connection;
   callState: CallState;
   extension: number | null;
   caller?: string;
   retrying?: boolean;
+  callResult?: string;
   children: ReactNode;
   onOpenFull: () => void;
   onClose: () => void;
@@ -73,13 +74,16 @@ export function UnionPbxFloatingPhone({
   const home=useFloatingHomeLayout("pbx",nodeRef,!position,expanded,toolbarClearance);
   const drag=useRef<DragState|null>(null);
   const lastCallState=useRef<CallState>("idle");
+  const lastRetrying=useRef(false);
 
   useEffect(()=>{
     if (callState!=="idle" && (lastCallState.current==="idle" || lastCallState.current!==callState)) {
       setExpanded(true);
     }
+    if(callState==="idle"&&!retrying&&(lastCallState.current!=="idle"||lastRetrying.current))setExpanded(false);
     lastCallState.current=callState;
-  },[callState]);
+    lastRetrying.current=retrying;
+  },[callState,retrying]);
   const dockRef=useRef<Dock|null>(null);
   // The floating panel changes height between Internal/External and during a call.
   // Reapply the chosen edge whenever its intrinsic size changes; never let buttons
@@ -142,7 +146,7 @@ export function UnionPbxFloatingPhone({
   const reset=()=>{dockRef.current=null;setPosition(null);};
   const status=retrying?"Aguardando novo toque...":callState==="incoming"?"Chamada recebida":
     callState==="dialing"?"Chamando...":callState==="active"?"Em ligação":
-    registration==="registered"?"Conectado":registration==="connecting"?"Conectando...":"Desconectado";
+    registration==="registered"?(callResult||"Conectado"):registration==="connecting"?"Conectando...":"Desconectado";
   const tone=retrying?"bg-amber-500":callState==="incoming"?"bg-amber-500":registration==="registered"?"bg-emerald-500":
     registration==="connecting"?"bg-amber-500":"bg-red-500";
   const style:CSSProperties=position?{

@@ -38,8 +38,7 @@ test('all browser origination paths guard applied mode without changing incoming
  const request=source.slice(source.indexOf('const requestCall ='),source.indexOf('const handleIntegrationCall ='));
  assert.match(request,/if \(!canUseExternal \|\| !canMakeExternalCalls\) \{[\s\S]*?return true;\s*\}/);
  assert.ok(request.indexOf('if (!canUseExternal || !canMakeExternalCalls)')<request.indexOf('originateExternal(destination, rawPhone)'));
- assert.match(source,/disabled=\{!canUseExternal \|\| !canMakeExternalCalls \|\| registration !== "registered"/);
- const confirmation=source.slice(source.indexOf('title="Ligar pelo PABX Union"'));
+ const confirmation=source.slice(source.indexOf("const cancelPendingDial="),source.indexOf("const answer ="));
  assert.match(confirmation,/if \(!canMakeExternalCalls \|\| !canUseExternal \|\| !destination[\s\S]*?\) return;/);
  assert.match(source,/myCallMode\(/);assert.match(source,/30_000/);assert.match(source,/Só recebe/);
  await transformWithEsbuild(source,path,{loader:'tsx'});

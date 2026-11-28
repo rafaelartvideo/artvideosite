@@ -202,3 +202,9 @@ test("default floating homes share actual dimensions and wrap without overlap",a
   assert.ok(s.includes("style.right=home.right;style.bottom=home.bottom;style.maxHeight=home.maxHeight"));
  }
 });
+
+test("mini-PABX recolhe ao terminar uma chamada ou a espera de novo toque",()=>{
+ const source=read("src/features/telephony/presentation/UnionPbxFloatingPhone.tsx");
+ assert.ok(source.includes('if(callState==="idle"&&!retrying&&(lastCallState.current!=="idle"||lastRetrying.current))setExpanded(false)'));
+ assert.ok(source.includes('callResult||"Conectado"'));
+});
