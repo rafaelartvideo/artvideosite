@@ -186,7 +186,7 @@ export function UnionPbxFloatingPhone({
           <span className={`relative h-2.5 w-2.5 rounded-full ${tone}`}/>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs font-bold">PABX Union · {extension?"Ramal "+extension:"Ramal"}</span>
+          <span className="block overflow-hidden text-ellipsis whitespace-nowrap text-xs font-bold">PABX Union · {extension?"Ramal "+extension:"Ramal"}</span>
           <span className="block truncate text-[11px] text-muted-foreground">{status}{caller && (callState!=="idle" || retrying)?" · "+caller:""}</span>
         </span>
       </div>
