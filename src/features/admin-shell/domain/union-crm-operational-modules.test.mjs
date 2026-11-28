@@ -106,7 +106,10 @@ test("PABX vinculado ao funcionário usa segredo efêmero e preserva ramal 301",
   assert.match(screen,/findMyManagedPbxExtension\(activeOrganizationId, controller.signal\)/);
   assert.match(screen,/acquireManagedPbxCredentials\(/);
   assert.match(screen,/startSip\(SIP_USER,password,generation\)/);
-  assert.match(screen,/Conectar meu ramal/);
+  // The managed extension connects through the simplified CRM dialog.
+  assert.match(screen,/managedExtension&&!manualMode&&<AdminButton[\s\S]*?onClick=\{connectForPendingDial\}/);
+  assert.match(screen,/const connectForPendingDial=\(\)=>\{[\s\S]*?armedDialRef.current=pendingDialRequest;\s*connectDirectly\(\);/);
+  assert.match(screen,/if \(managedExtension && !manualMode && managedExtension.provisioning_status === "applied"\) \{\s*void connectManaged\(\); return;/);
   assert.match(handoff,/pbx_request_browser_login/);
   assert.match(handoff,/pbx_take_browser_login/);
   assert.match(handoff,/modulusLength:2048/);
