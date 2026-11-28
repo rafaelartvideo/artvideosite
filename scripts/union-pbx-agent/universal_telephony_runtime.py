@@ -50,7 +50,7 @@ def capability(agent,org):
         own(agent,org)
         if load(agent)['organization_id']!=org:return []
     except Exception:return []
-    return ['universal_telephony_v1']+(['universal_hot_groups_v1'] if callable(getattr(agent,'universal_observe_operational',None)) else [])+(['universal_hot_capacity_v1'] if getattr(Ledger,'supports_live_capacity',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])
+    return ['universal_telephony_v1']+(['universal_hot_groups_v1'] if callable(getattr(agent,'universal_observe_operational',None)) else [])+(['universal_hot_capacity_v1'] if getattr(Ledger,'supports_live_capacity',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_optional_inbound_v1'] if getattr(Ledger,'supports_optional_inbound',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])
 def applied_state(agent):
     value=load(agent)
     return {'revision':value['revision'],'hash':value['hash']} if value['status']=='applied' else {'revision':0,'hash':None}

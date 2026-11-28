@@ -44,6 +44,7 @@ def capacity_shape(pools):
 
 class Ledger:
     supports_live_capacity = True
+    supports_optional_inbound = True
     def __init__(self,path):
         self.path=str(path)
         with self.transaction() as db:
@@ -114,6 +115,9 @@ class Ledger:
                 p=pools[pid]
                 count=sum(pid in json.loads(leg['pools']) and (p['mode']=='shared' or leg['direction']==direction) for leg in legs)
                 limit=p['shared_limit'] if p['mode']=='shared' else p[direction+'_limit']
+                # An independent unset inbound ceiling does not cap incoming calls.
+                # The leg is still recorded and counts towards every applicable shared pool.
+                if direction=='inbound' and p['mode']=='independent' and limit is None:continue
                 if type(limit) is not int or limit<1:fail('capacity_unknown')
                 if count>=limit: fail('capacity_exhausted')
             db.execute('INSERT INTO universal_legs(token,org,revision,boot,connection,direction,pools,origin_uniqueid) VALUES (?,?,?,?,?,?,?,?)',(token,org,revision,boot,connection_id,direction,raw,origin_uniqueid))

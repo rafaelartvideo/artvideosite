@@ -150,7 +150,7 @@ def validate_document(d,org):
             if pool is None or pool['confidence']=='unknown':fail('capacity_unknown')
             for direction in directions:
                 key='shared_limit' if pool['mode']=='shared' else direction+'_limit'
-                if pool[key] is None:fail('capacity_unknown')
+                if pool[key] is None and not (direction=='inbound' and pool['mode']=='independent'):fail('capacity_unknown')
         directions=set()
         for connection in d['connections']:
             if not connection['enabled']:continue

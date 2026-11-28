@@ -129,12 +129,30 @@ class UniversalCapacityTests(unittest.TestCase):
         self.assertEqual(self.ledger.legs('org'),())
 
 
-    def test_unknown_unused_direction_is_denied_only_when_consumed(self):
+    def test_optional_inbound_preserves_tracking_and_outbound_limit(self):
+        pools=[dict(p,mode='independent',shared_limit=None,inbound_limit=None,outbound_limit=1) for p in self.pools]
+        self.ledger.admit('org',2,'boot',200,pools,complete=True)
+        for i in range(4):
+            self.ledger.reserve('org',2,'boot','in-'+str(i),'account','inbound',('company','account'),100)
+        self.ledger.reserve('org',2,'boot','out','account','outbound',('company','account'),100)
+        with self.assertRaisesRegex(CapacityError,'capacity_exhausted'):
+            self.ledger.reserve('org',2,'boot','extra','account','outbound',('company','account'),100)
+        self.assertEqual(len(self.ledger.legs('org')),5)
+
+    def test_optional_inbound_does_not_bypass_shared_upper_limit(self):
         self.pools[1]['inbound_limit']=None
         self.ledger.admit('org',2,'boot',200,self.pools,complete=True)
-        self.ledger.reserve('org',2,'boot','out','account','outbound',('company','account'),100)
+        for i in range(2):
+            self.ledger.reserve('org',2,'boot','in-'+str(i),'account','inbound',('company','account'),100)
+        with self.assertRaisesRegex(CapacityError,'capacity_exhausted'):
+            self.ledger.reserve('org',2,'boot','extra','account','inbound',('company','account'),100)
+
+    def test_unknown_outbound_still_denied(self):
+        self.pools[1]['outbound_limit']=None
+        self.ledger.admit('org',2,'boot',200,self.pools,complete=True)
         with self.assertRaisesRegex(CapacityError,'capacity_unknown'):
-            self.ledger.reserve('org',2,'boot','in','account','inbound',('company','account'),100)
+            self.ledger.reserve('org',2,'boot','out','account','outbound',('company','account'),100)
+
 
     def test_binding_after_native_sample_started_keeps_live_reservation(self):
         self.reserve('pending')

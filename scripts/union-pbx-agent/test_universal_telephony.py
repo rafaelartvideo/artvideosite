@@ -97,11 +97,13 @@ class UniversalTelephonyTests(unittest.TestCase):
             bad=copy.deepcopy(d);bad['capacity_pools']=[p for p in bad['capacity_pools'] if p['scope']!=scope]
             with self.subTest(scope=scope),self.assertRaises(TelephonyError):validate_document(bad,ORG)
 
-    def test_independent_unknown_unused_direction_is_not_an_unlimited_route(self):
+    def test_optional_inbound_does_not_require_numeric_ceiling(self):
         d=document();d['routing_enabled']=True
         for p in d['capacity_pools']:p.update(mode='independent',shared_limit=None,inbound_limit=None,outbound_limit=2)
         validate_document(d,ORG)
         d['connections'][0].update(inbound_enabled=True,inbound_cidrs=['192.0.2.0/24'])
+        validate_document(d,ORG)
+        d['capacity_pools'][0]['outbound_limit']=None
         with self.assertRaises(TelephonyError):validate_document(d,ORG)
 
 if __name__=='__main__':unittest.main()

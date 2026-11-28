@@ -525,11 +525,14 @@ def available_capacity(document, connection, legs):
         directional=[]
         for pool in pools:
             limit=pool['shared_limit'] if pool['mode']=='shared' else pool[direction+'_limit']
-            if pool['confidence']=='unknown' or limit is None:return None
+            if pool['confidence']=='unknown':return None
+            if direction=='inbound' and pool['mode']=='independent' and limit is None:continue
+            if limit is None:return None
             used=sum(pool['id'] in leg['pools'] and (pool['mode']=='shared' or leg['direction']==direction) for leg in legs)
             directional.append(max(0,limit-used))
-        bounds.append(min(directional))
-    return min(bounds) if bounds else 0
+        if directional:bounds.append(min(directional))
+    # No finite ceiling in any enabled direction: availability is not a number.
+    return min(bounds) if bounds else None
 
 
 def prepared_ready(agent, org):
