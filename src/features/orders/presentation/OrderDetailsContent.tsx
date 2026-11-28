@@ -1,9 +1,10 @@
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
-import { FilePenLine, MapPin, Phone } from "lucide-react";
+import { FilePenLine, MapPin } from "lucide-react";
 import { getAddressMapUrl, type Address } from "@/lib/address";
 import { formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
 import { AdminSectionEmpty, Section } from "@/shared/ui/admin/AdminLayout";
-import { notifyPhoneCallIntegration, phoneContactLinks } from "../domain/order-contact-actions";
+import { phoneContactLinks } from "../domain/order-contact-actions";
+import { OrderCallAction } from "./OrderCallAction";
 import {
   getPriorityLabel,
   getResponsibleName,
@@ -85,7 +86,6 @@ export function OrderCustomerDetailsSection({
   onSendSignature?: () => void;
 }) {
   const customer = detail.customer as any;
-  const callContact = phoneContactLinks(customer?.phone || customer?.whatsapp);
   const whatsappContact = phoneContactLinks(customer?.whatsapp || customer?.phone);
   const customerAddress = (customer?.addresses || []).find((item: Address) => item.is_default) || customer?.addresses?.[0];
   const customerMapUrl = detail.service_type?.is_disposal ? null : getAddressMapUrl(customerAddress);
@@ -108,23 +108,8 @@ export function OrderCustomerDetailsSection({
                 <MapPin size={14} /><span className={actionLabelClass}>Mapa</span>
               </a>
             )}
-            {callContact.tel ? (
-              <a
-                href={callContact.tel}
-                data-phone-number={`+${callContact.phone}`}
-                data-service-order-id={detail.id}
-                onClick={event => { if (notifyPhoneCallIntegration(callContact.phone, detail.id, detail.organization_id)) event.preventDefault(); }}
-                aria-label="Ligar para o cliente"
-                className={`${contactActionClass} border-[#0057e7]/20 bg-white text-[#0057e7] hover:bg-[#eef5ff]`}
-                title="Abrir no telefone ou aplicativo de telefonia"
-              >
-                <Phone size={14} /><span className={actionLabelClass}>Ligar</span>
-              </a>
-            ) : (
-              <button type="button" disabled aria-label="Telefone não disponível" title="Telefone não disponível" className={`${contactActionClass} cursor-not-allowed border-[#0d1b2e]/10 text-[#94a0b0] opacity-60`}>
-                <Phone size={14} /><span className={actionLabelClass}>Ligar</span>
-              </button>
-            )}
+            <OrderCallAction customer={customer} orderId={detail.id} organizationId={detail.organization_id}
+              className={`${contactActionClass} border-[#0057e7]/20 bg-white text-[#0057e7] hover:bg-[#eef5ff] dark:border-primary/25 dark:bg-card dark:text-primary dark:hover:bg-primary-soft`} labelClassName={actionLabelClass}/>
             {whatsappContact.whatsapp ? (
               onWhatsApp ? (
                 <button

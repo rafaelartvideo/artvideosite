@@ -37,3 +37,24 @@ export function notifyPhoneCallIntegration(phone: string, serviceOrderId?: strin
   window.dispatchEvent(event);
   return event.defaultPrevented;
 }
+
+export type OrderCallRecipient={name?:string|null;phone?:string|null;field?:string};
+export type OrderCallCustomer={full_name?:string|null;trade_name?:string|null;legal_name?:string|null;phone?:string|null;whatsapp?:string|null};
+export function customerCallRecipients(customer?:OrderCallCustomer|null):OrderCallRecipient[]{
+ const name=customer?.full_name||customer?.trade_name||customer?.legal_name||'';
+ return [{name,phone:customer?.phone,field:'phone'},{name,phone:customer?.whatsapp,field:'whatsapp'}];
+}
+export function orderCallChoices(rows:OrderCallRecipient[]){
+ const choices=new Map<string,{phone:string;name:string;field:string}>();
+ for(const row of rows){
+  const raw=String(row.phone||'').trim();
+  if(!/^[+0-9 ()-]+$/.test(raw))continue;
+  const phone=normalizeBrazilPhone(raw);
+  if(!/^55[1-9]\d{9,10}$/.test(phone))continue;
+  const name=String(row.name||'').trim().split(/\s+/)[0]||'';
+  const previous=choices.get(phone);
+  if(!previous)choices.set(phone,{phone,name,field:row.field||''});
+  else if(!previous.name&&name)previous.name=name;
+ }
+ return [...choices.values()];
+}

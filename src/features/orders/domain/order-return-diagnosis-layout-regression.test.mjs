@@ -54,7 +54,7 @@ test("diagnóstico mostra Cliente com ações normais antes da seção completa 
   assert.match(detail, /onWhatsApp=\{!monitorView && canSendSac/);
   assert.match(content, /aria-label="Enviar documento para assinatura"/);
   assert.match(content, /aria-label="Abrir endereço no mapa"/);
-  assert.match(content, /aria-label="Ligar para o cliente"/);
+  assert.match(content, /<OrderCallAction\b/);
   assert.match(content, /aria-label="Enviar WhatsApp pelo SAC Digital"/);
   assert.equal((content.match(/title="Cliente"/g) || []).length, 1,
     "uma única implementação compartilhada de Cliente");

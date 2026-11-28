@@ -1,0 +1,52 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, Phone } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/lib/auth";
+import { formatPhone } from "@/shared/domain/formatters";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
+import { customerCallRecipients, notifyPhoneCallIntegration, orderCallChoices, type OrderCallCustomer, type OrderCallRecipient } from "../domain/order-contact-actions";
+
+type Props={customer?:OrderCallCustomer|null;orderId:string;organizationId:string;className:string;labelClassName?:string};
+
+export function OrderCallAction({customer,orderId,organizationId,className,labelClassName}:Props){
+ const {user,activeOrganizationId}=useAuth();
+ const [open,setOpen]=useState(false);
+ const scoped=Boolean(user?.id&&orderId&&organizationId&&activeOrganizationId===organizationId);
+ const query=useQuery({
+  queryKey:["order-call-recipients",user?.id,organizationId,orderId],
+  enabled:scoped,
+  staleTime:15_000,
+  retry:false,
+  queryFn:async({signal})=>{
+   const {data,error}=await supabase.rpc("order_call_recipients_v1",{p_org:organizationId,p_order:orderId}).abortSignal(signal);
+   if(error)throw error;
+   if(!Array.isArray(data))throw new Error("Resposta inválida.");
+   return data as OrderCallRecipient[];
+  },
+ });
+ const ready=!scoped||query.isSuccess;
+ const choices=orderCallChoices(scoped&&query.isSuccess?query.data:customerCallRecipients(customer));
+ const dial=(phone:string)=>{
+  setOpen(false);
+  if(!notifyPhoneCallIntegration(phone,orderId,organizationId))window.location.href="tel:+"+phone;
+ };
+ const content=<><Phone size={14}/><span className={labelClassName}>Ligar</span></>;
+ if(!open&&ready&&choices.length===1)return <button type="button" aria-label="Ligar para o cliente" title="Ligar para o cliente" className={className} onClick={()=>dial(choices[0].phone)}>{content}</button>;
+ if(!open&&ready&&choices.length===0)return <button type="button" disabled aria-label="Telefone não disponível" title="Telefone não disponível" className={className+" cursor-not-allowed opacity-50"}>{content}</button>;
+ return <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+  <DropdownMenuTrigger asChild><button type="button" aria-label="Ligar para o cliente" title="Escolher número para ligar" className={className}>{content}<ChevronDown size={12} className="hidden shrink-0 sm:block"/></button></DropdownMenuTrigger>
+  <DropdownMenuContent align="end" className="z-[270] min-w-[220px] max-w-[calc(100vw-2rem)] border-border bg-popover text-popover-foreground">
+   <DropdownMenuLabel className="text-xs text-muted-foreground">Ligar para</DropdownMenuLabel>
+   {scoped&&query.isPending?<DropdownMenuItem disabled>Consultando números…</DropdownMenuItem>:<>
+    {scoped&&query.isError&&<><DropdownMenuLabel className="max-w-[260px] whitespace-normal text-xs font-normal text-muted-foreground">Não foi possível consultar todos os contatos.</DropdownMenuLabel><DropdownMenuItem onSelect={event=>{event.preventDefault();void query.refetch();}}>Tentar novamente</DropdownMenuItem></>}
+    {choices.map(choice=><DropdownMenuItem key={choice.phone} onSelect={()=>dial(choice.phone)} className="cursor-pointer gap-2 py-2">
+     <Phone size={14} className="shrink-0 text-primary"/>
+     {choice.name&&<span className="max-w-[96px] truncate font-medium">{choice.name}</span>}
+     <span className="ml-auto whitespace-nowrap tabular-nums">{formatPhone(choice.phone.slice(2))}</span>
+    </DropdownMenuItem>)}
+    {ready&&!choices.length&&<DropdownMenuItem disabled>Nenhum telefone disponível</DropdownMenuItem>}
+   </>}
+  </DropdownMenuContent>
+ </DropdownMenu>;
+}

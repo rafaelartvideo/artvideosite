@@ -59,8 +59,11 @@ test('click-to-call da OS e demais links tel usa a sessao SIP da Union, sem cruz
   assert.ok(pbx.includes('Conecte seu ramal aqui, sem sair da tela atual'));
   assert.ok(pbx.includes('uaRef.current.call(`sip:${destination}@${SIP_HOST}`'));
   assert.ok(event.includes('organizationId: organizationId || null'));
-  assert.ok(os.includes('notifyPhoneCallIntegration(callContact.phone, detail.id, detail.organization_id)'));
-  assert.ok(completion.includes('notifyPhoneCallIntegration(callContact.phone, orderId, organizationId)'));
+  const action=readFileSync('src/features/orders/presentation/OrderCallAction.tsx','utf8');
+  assert.match(os,/<OrderCallAction customer=\{customer\} orderId=\{detail.id\} organizationId=\{detail.organization_id\}/);
+  assert.match(completion,/<OrderCallAction customer=\{customer\} orderId=\{orderId\} organizationId=\{organizationId\}/);
+  assert.ok(action.includes('notifyPhoneCallIntegration(phone,orderId,organizationId)'));
+  assert.ok(action.includes('ready&&choices.length===1'));
   assert.ok(monitor.includes('notifyPhoneCallIntegration(phoneContactLinks(contactPhone).phone, detail.id)'));
 });
 
@@ -76,3 +79,14 @@ test('ao ligar com ramal desconectado abre modal de conexao no proprio cadastro 
 });
 
 test('DDD 55 is not confused with the Brazilian country prefix in CRM contacts',async()=>{const path='src/features/orders/domain/order-contact-actions.ts';const {code}=await transformWithEsbuild(readFileSync(path,'utf8'),path,{loader:'ts'});const m=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));assert.equal(m.normalizeBrazilPhone('(55) 99999-0000'),'5555999990000');assert.equal(m.normalizeBrazilPhone('+55 (55) 99999-0000'),'5555999990000');});
+
+test('order call choices deduplicate formatted numbers and retain first names',async()=>{
+ const path='src/features/orders/domain/order-contact-actions.ts';
+ const {code}=await transformWithEsbuild(readFileSync(path,'utf8'),path,{loader:'ts'});
+ const m=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+ const rows=m.customerCallRecipients({full_name:'Maria da Silva',phone:'(79) 99999-0000',whatsapp:'+55 79 99999-0000'});
+ const choices=m.orderCallChoices([...rows,{name:'João Souza',phone:'(79) 3222-0000',field:'linked'},{name:'',phone:'(79) 98888-0000'},{name:'Invalid',phone:'sip:301'}]);
+ assert.deepEqual(choices,[{phone:'5579999990000',name:'Maria',field:'phone'},{phone:'557932220000',name:'João',field:'linked'},{phone:'5579988880000',name:'',field:''}]);
+ assert.equal(m.orderCallChoices(rows).length,1);
+ assert.equal(m.orderCallChoices(m.customerCallRecipients({phone:'79999990000',whatsapp:'79988880000'})).length,2);
+});

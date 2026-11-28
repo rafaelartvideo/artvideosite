@@ -1,7 +1,7 @@
 import { AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, FileCheck2, MapPin, Package, Phone, Printer, Wrench } from "lucide-react";
+import { CheckCircle2, FileCheck2, MapPin, Package, Printer, Wrench } from "lucide-react";
 import { getAddressMapUrl, type Address } from "@/lib/address";
 import {
   AdminButton,
@@ -13,7 +13,8 @@ import {
 } from "@/shared/ui/admin/AdminLayout";
 import { FCurrencyInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { formatCnpj, formatCpf, formatNumber, formatPhone } from "@/shared/domain/formatters";
-import { notifyPhoneCallIntegration, phoneContactLinks } from "../domain/order-contact-actions";
+import { phoneContactLinks } from "../domain/order-contact-actions";
+import { OrderCallAction } from "./OrderCallAction";
 import type { useOrderCompletion } from "../application/useOrderCompletion";
 import type { OrderCommercialItem } from "../infrastructure/order-commercial-items.repository";
 import { OrderCompletionPaymentSection, OrderCompletionEvidenceSection } from "./OrderCompletionPaymentSection";
@@ -41,7 +42,6 @@ function customerDocument(customer: any) {
 function CustomerQuickActions({ customer, orderId, organizationId }: { customer: any; orderId: string; organizationId: string }) {
   const address = customerAddress(customer);
   const mapUrl = getAddressMapUrl(address);
-  const callContact = phoneContactLinks(customer?.phone || customer?.whatsapp);
   const whatsappContact = phoneContactLinks(customer?.whatsapp || customer?.phone);
   const { hasPermission } = useAuth();
   const { openWhatsAppConversation, whatsAppModal } = useWhatsAppConversationModal();
@@ -49,25 +49,8 @@ function CustomerQuickActions({ customer, orderId, organizationId }: { customer:
   const actionClass = "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition-colors";
 
   return <>
-    {callContact.tel ? (
-      <a
-        href={callContact.tel}
-        data-phone-number={`+${callContact.phone}`}
-        data-service-order-id={orderId}
-        onClick={event => { if (notifyPhoneCallIntegration(callContact.phone, orderId, organizationId)) event.preventDefault(); }}
-        aria-label="Ligar para o cliente"
-        title="Ligar para o cliente"
-        className={`${actionClass} border-primary/25 bg-card text-primary hover:bg-primary-soft`}
-      >
-        <Phone size={14} />
-        <span className="hidden md:inline">Ligar</span>
-      </a>
-    ) : (
-      <button type="button" disabled aria-label="Telefone não disponível" title="Telefone não disponível" className={`${actionClass} cursor-not-allowed border-border bg-card text-muted-foreground opacity-50`}>
-        <Phone size={14} />
-        <span className="hidden md:inline">Ligar</span>
-      </button>
-    )}
+    <OrderCallAction customer={customer} orderId={orderId} organizationId={organizationId}
+      className={`${actionClass} border-primary/25 bg-card text-primary hover:bg-primary-soft`} labelClassName="hidden md:inline"/>
 
     <button
       type="button"
