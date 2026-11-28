@@ -8,6 +8,7 @@ import re
 import secrets
 import stat
 import sys
+import syslog
 import time
 from recording_agi import Agi,read_environment
 from universal_capacity import Ledger,CapacityError
@@ -82,6 +83,27 @@ def setvar(agi,name,value):
     if not re.fullmatch(r'[A-Za-z0-9_.:+@/-]*',str(value)):fail()
     agi.request('SET VARIABLE '+name+' "'+str(value)+'"')
 
+MAX_OUTBOUND_ATTEMPTS=4
+
+def getvar(agi,expression):
+    result,value=agi.request('GET FULL VARIABLE "${'+expression+'}"')
+    return value if result==1 and isinstance(value,str) else ''
+
+def retryable_provider_failure(agi,expected_endpoint):
+    """Only explicit pre-progress provider rejection; never retry busy/no answer."""
+    if getvar(agi,'DIALSTATUS') not in ('CONGESTION','CHANUNAVAIL'):return None
+    if any(getvar(agi,key) for key in ('RINGTIME_MS','PROGRESSTIME_MS','ANSWEREDTIME_MS','DIALEDTIME_MS')):return None
+    channel=getvar(agi,'HANGUPCAUSE_KEYS()')
+    if not re.fullmatch(r'PJSIP/'+re.escape(expected_endpoint)+r'-[0-9a-fA-F]{8,32}',channel):return None
+    cause=getvar(agi,'HANGUPCAUSE('+channel+',tech)')
+    match=re.fullmatch(r'SIP (502|503)(?: [ -~]{1,120})?',cause)
+    return int(match[1]) if match else None
+
+def report_provider_failure(org,cid,code):
+    # Never log the called number, channel name, credentials or SIP reason text.
+    try:syslog.syslog(syslog.LOG_WARNING,'union-pbx possible_capacity_or_provider_failure org='+org+' connection='+cid+' sip='+str(code))
+    except OSError:pass
+
 def resolve_inbound(value,connection,request_uri,to_header):
     """One explicit SIP URI, exact owned DID and trusted configured URI domain.
 
@@ -133,7 +155,7 @@ def check_peer(connection,agi):
 def run(arguments,env,agi):
     if len(arguments)<2:fail()
     mode,org=arguments[:2];uuid(org)
-    value=trusted_manifest(org,new_call=mode in ('inbound','outbound'))
+    value=trusted_manifest(org,new_call=mode in ('inbound','outbound','retry'))
     snap=value['snapshot'];d=snap['document'];boot=value['boot'];trusted_ledger();ledger=Ledger(LEDGER)
     unique=env.get('agi_uniqueid','')
     if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}',unique):fail()
@@ -151,15 +173,37 @@ def run(arguments,env,agi):
         return
     setvar(agi,'UWUT_ALLOWED','0')
     token=secrets.token_hex(24)
-    if mode=='outbound' and len(arguments)==3:
+    if mode in ('outbound','retry') and len(arguments)==3:
         candidates=choose(value,endpoint,arguments[2]);eligible=[]
+        group=candidates[0][2];route=candidates[0][3]
+        tried=[]
+        if mode=='retry':
+            raw=getvar(agi,'UWUT_TRIED')
+            tried=raw.split(':')
+            if not raw or len(tried)>MAX_OUTBOUND_ATTEMPTS or len(set(tried))!=len(tried):fail()
+            for cid in tried:uuid(cid)
+            if getvar(agi,'UWUT_ROUTE')!=route['id'] or getvar(agi,'UWUT_REVISION')!=str(snap['revision']):return
+            code=retryable_provider_failure(agi,names(org,tried[-1])['endpoint'])
+            if code is None:return
+            report_provider_failure(org,tried[-1],code)
+            if len(tried)>=MAX_OUTBOUND_ATTEMPTS:return
         for c,m,g,route in candidates:
+            if c['id'] in tried:continue
             observation=value.get('connections',{}).get(c['id'],{})
             if observation.get('state') not in ('registered','available') or not 0<=time.time()-observation.get('checked_at',0)<=30:continue
             eligible.append((c['id'],pools_for(d,c['id'],m['trunk_id'],g['id'])))
-        if not eligible:fail()
-        g=candidates[0][2];route=candidates[0][3]
-        leg=ledger.reserve_route(org,snap['revision'],boot,token,eligible,time.time(),group_id=g['id'],strategy=g['strategy'],origin_uniqueid=unique)
+        if not eligible:
+            if mode=='retry':return
+            fail()
+        route=candidates[0][3]
+        try:
+            leg=ledger.reserve_route(org,snap['revision'],boot,token,eligible,time.time(),group_id=group['id'],strategy=group['strategy'],origin_uniqueid=unique)
+        except CapacityError as error:
+            if mode=='retry' and str(error)=='capacity_exhausted':return
+            raise
+        setvar(agi,'UWUT_TRIED',':'.join(tried+[leg['connection']]))
+        setvar(agi,'UWUT_ROUTE',route['id'])
+        setvar(agi,'UWUT_REVISION',snap['revision'])
         setvar(agi,'UWUT_ENDPOINT',names(org,leg['connection'])['endpoint'])
         if route['caller_id'] is not None:agi.request('SET VARIABLE CALLERID(num) '+route['caller_id'])
         ledger.mark_dial_started(org,token)
@@ -188,7 +232,9 @@ def main():
     agi=Agi()
     try:run(sys.argv[1:],read_environment(sys.stdin),agi)
     except Exception:
-        try:setvar(agi,'UWUT_ALLOWED','0');agi.request('EXEC Hangup 21')
+        try:
+            setvar(agi,'UWUT_ALLOWED','0')
+            if len(sys.argv)<2 or sys.argv[1]!='retry':agi.request('EXEC Hangup 21')
         except Exception:pass
     return 0
 

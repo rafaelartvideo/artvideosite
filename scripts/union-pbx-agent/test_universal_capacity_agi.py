@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
-from universal_capacity_agi import choose, pools_for, AdmissionError,run,resolve_inbound,trusted_ledger
+from universal_capacity_agi import choose, pools_for, AdmissionError,run,resolve_inbound,trusted_ledger,retryable_provider_failure
 from universal_capacity import Ledger
 from universal_telephony import names
 from test_universal_telephony import document,ORG,uid
@@ -39,6 +39,19 @@ class AdmissionTests(unittest.TestCase):
                 if 'CHANNEL(pjsip,remote_addr)' in command:return 1,'192.0.2.10:5060'
                 return 1,''
         return value,FakeAgi()
+
+    def test_retry_requires_explicit_provider_failure_and_no_progress(self):
+        endpoint=names(ORG,uid(3))['endpoint'];channel='PJSIP/'+endpoint+'-00000001'
+        base={'DIALSTATUS':'CONGESTION','HANGUPCAUSE_KEYS()':channel,'HANGUPCAUSE('+channel+',tech)':'SIP 503 Service Unavailable'}
+        # Use the exact AGI expression rather than depending on a real SIP provider.
+        class Fake:
+            def __init__(self,values):self.values=values
+            def request(self,command):
+                expression=command.split('${',1)[1].rsplit('}',1)[0]
+                return 1,self.values.get(expression,'')
+        self.assertEqual(retryable_provider_failure(Fake(base),endpoint),503)
+        for changes in ({'DIALSTATUS':'BUSY'},{'DIALSTATUS':'NOANSWER'},{'DIALSTATUS':'ANSWER'},{'DIALSTATUS':'CANCEL'},{'RINGTIME_MS':'0'},{'PROGRESSTIME_MS':'12'},{'ANSWEREDTIME_MS':'1'},{'HANGUPCAUSE_KEYS()':channel+',PJSIP/other-00000002'},{'HANGUPCAUSE('+channel+',tech)':'SIP 486 Busy Here'},{'HANGUPCAUSE('+channel+',tech)':'SIP 408 Request Timeout'}):
+            with self.subTest(changes=changes):self.assertIsNone(retryable_provider_failure(Fake(dict(base,**changes)),endpoint))
 
     def test_to_header_strict_did_uri_and_own_request_uri(self):
         value,_=self.fixture('unused');d=value['snapshot']['document'];c=d['connections'][0];contact=names(ORG,uid(3))['endpoint']
