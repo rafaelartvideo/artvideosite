@@ -226,7 +226,7 @@ class AdapterTests(unittest.TestCase):
         leg={'pools':[pool['id']],'direction':'outbound'}
         self.assertEqual(adapter.available_capacity(d,c,[leg]),0)
         pool.update(mode='independent',shared_limit=None,inbound_limit=None,outbound_limit=3)
-        self.assertIsNone(adapter.available_capacity(d,c,[]))
+        self.assertEqual(adapter.available_capacity(d,c,[]),2)
         c['inbound_enabled']=False
         self.assertEqual(adapter.available_capacity(d,c,[]),2)
         d['routing_enabled']=False
