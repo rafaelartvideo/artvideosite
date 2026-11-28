@@ -181,7 +181,11 @@ def apply_snapshot(agent,snapshot,org):
             # Adapter validates native syntax, drains before changes, writes with
             # rollback and verifies loaded contexts/endpoints/registration.
             digest=hashlib.sha256(bundle.pjsip+b'\0'+bundle.routes).hexdigest()
-            if is_capacity_update(state,snapshot,digest) and callable(getattr(agent,'universal_observe_capacity',None)):
+            old=state.get('snapshot')
+            capacity_only=bool(old and old['document']['routing_enabled'] and old['document']['capacity_pools']!=snapshot['document']['capacity_pools'] and {k:v for k,v in old['document'].items() if k!='capacity_pools'}=={k:v for k,v in snapshot['document'].items() if k!='capacity_pools'})
+            if capacity_only and callable(getattr(agent,'universal_observe_capacity',None)):
+                # Never fall back to native reload for an operational capacity edit.
+                if not is_capacity_update(state,snapshot,digest):fail()
                 agent.universal_verify_bundle(bundle,snapshot)
                 observed=agent.universal_observe_capacity(org,snapshot)
             elif is_operational_update(state,snapshot,digest) and callable(getattr(agent,'universal_observe_operational',None)):
