@@ -199,3 +199,38 @@ test("conversation date grouping, quoted replies, reliable outbox and immutable 
  assert.equal(chatDayLabel("2026-11-26",now),"Ontem");
  assert.equal(chatDayLabel("2026-11-24",now),"24 de novembro de 2026");
 });
+
+test("presence uses one event-driven budget across chat and mobile, coalescing changes and reconnects",async()=>{
+ const source=read("src/lib/realtime-presence.ts");
+ const {code}=await transformWithEsbuild(source,"realtime-presence.ts",{loader:"ts",format:"esm"});
+ const {createPresenceBudget,createPresencePublisher}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ let now=0,sequence=0;
+ const timers=new Map();
+ const clock={now:()=>now,set:(cb,delay)=>{const id=++sequence;timers.set(id,{cb,at:now+delay});return id;},clear:id=>timers.delete(id)};
+ const advance=target=>{
+   for(;;){const next=[...timers.entries()].sort((a,b)=>a[1].at-b[1].at)[0];if(!next||next[1].at>target)break;now=next[1].at;timers.delete(next[0]);next[1].cb();}
+   now=target;
+ };
+ const budget=createPresenceBudget(clock);
+ const events=[];
+ const chat=createPresencePublisher(async value=>{events.push(["chat",value,now]);return "ok";},budget);
+ const mobile=createPresencePublisher(async value=>{events.push(["mobile",value,now]);return "ok";},budget);
+ chat.update("available");chat.setReady(true);chat.setReady(true);
+ chat.update("away");chat.update("busy");chat.update("available");
+ assert.equal(timers.size,0,"returning to last state cancels pending transmission");
+ chat.update("away");chat.update("on-call");
+ mobile.update("mobile");mobile.setReady(true);
+ advance(10_000);advance(20_000);
+ assert.deepEqual(events,[["chat","available",0],["chat","on-call",10000],["mobile","mobile",20000]]);
+ chat.setReady(false);chat.update("away");chat.setReady(true);
+ mobile.setReady(false);mobile.setReady(true);mobile.dispose();
+ advance(30_000);advance(100_000);
+ assert.deepEqual(events.at(-1),["chat","away",30000]);
+ assert.equal(events.length,4);
+ assert.equal(timers.size,0,"idle clients never poll or send heartbeats");
+ chat.dispose();
+ assert.ok(ui.includes("createPresencePublisher<Availability>"));
+ const mobileUi=read("src/features/device-capture/infrastructure/mobile-session-realtime.ts");
+ assert.ok(mobileUi.includes('presenceRole === "mobile"'));
+ assert.ok(mobileUi.includes("publisher?.dispose()"));
+});
