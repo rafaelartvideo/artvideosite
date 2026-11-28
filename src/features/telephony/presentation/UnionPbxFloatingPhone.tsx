@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, CornerDownRight, ExternalLink, GripHorizontal, PhoneIncoming, PhoneCall } from "lucide-react";
+import { ChevronDown, ChevronUp, CornerDownRight, ExternalLink, GripHorizontal, PhoneIncoming, PhoneCall, X } from "lucide-react";
 import { useFloatingToolbarClearance } from "@/shared/ui/admin/useFloatingToolbarClearance";
 
 type CallState = "idle" | "dialing" | "incoming" | "active";
@@ -54,7 +54,7 @@ function positionForDock(dock: Dock, node: HTMLElement, toolbarClearance=0): Poi
 }
 
 export function UnionPbxFloatingPhone({
-  registration, callState, extension, caller, retrying = false, children, onOpenFull,
+  registration, callState, extension, caller, retrying = false, children, onOpenFull, onClose,
 }:{
   registration: Connection;
   callState: CallState;
@@ -63,6 +63,7 @@ export function UnionPbxFloatingPhone({
   retrying?: boolean;
   children: ReactNode;
   onOpenFull: () => void;
+  onClose: () => void;
 }) {
   const [expanded,setExpanded]=useState(false);
   const [position,setPosition]=useState<Point|null>(null);
@@ -185,7 +186,7 @@ export function UnionPbxFloatingPhone({
           <span className={`relative h-2.5 w-2.5 rounded-full ${tone}`}/>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block whitespace-nowrap text-xs font-bold">PABX Union · {extension?"Ramal "+extension:"Ramal"}</span>
+          <span className="block truncate text-xs font-bold">PABX Union · {extension?"Ramal "+extension:"Ramal"}</span>
           <span className="block truncate text-[11px] text-muted-foreground">{status}{caller && (callState!=="idle" || retrying)?" · "+caller:""}</span>
         </span>
       </div>
@@ -201,6 +202,10 @@ export function UnionPbxFloatingPhone({
         title={expanded?"Recolher":"Expandir discador"} onClick={()=>setExpanded(v=>!v)}
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary hover:bg-primary/10">
         {expanded?<ChevronDown size={19}/>:<ChevronUp size={19}/>}
+      </button>
+      <button type="button" title="Fechar" aria-label="Fechar mini-PABX" onClick={onClose}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50">
+        <X size={17}/>
       </button>
     </div>
     <div className={expanded ? "min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-3" : "hidden"}
