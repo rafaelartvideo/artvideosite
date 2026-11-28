@@ -28,6 +28,9 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const syncControl=useRef({running:false,stop:false,mounted:true});
   useEffect(()=>{syncControl.current.mounted=true;return()=>{syncControl.current.mounted=false;syncControl.current.stop=true;};},[]);
   const [type,setType]=useState("");
+  const [keyInput,setKeyInput]=useState("");
+  const [fiscalKey,setFiscalKey]=useState("");
+  const [order,setOrder]=useState<"recent"|"oldest">("recent");
   const [busy,setBusy]=useState(false);
   const [pausing,setPausing]=useState(false);
   const [notice,setNotice]=useState("");
@@ -35,8 +38,8 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const [page,setPage]=useState(1);
   const status=useQuery({queryKey:["fiscal-status",organizationId],queryFn:()=>invoke<{data:Status}>({action:"status",organizationId}),retry:false,staleTime:30000});
   const documents=useQuery({
-    queryKey:["fiscal-documents",organizationId,type,page],
-    queryFn:()=>invoke<DocumentPage>({action:"list",organizationId,...(type?{type}:{}),page,limit:25}),
+    queryKey:["fiscal-documents",organizationId,type,page,fiscalKey,order],
+    queryFn:()=>invoke<DocumentPage>({action:"list",organizationId,...(type?{type}:{}),...(fiscalKey?{fiscalKey}:{}),order,page,limit:25}),
     enabled:status.isSuccess,retry:false,staleTime:15000,
   });
   async function sync(){
@@ -101,11 +104,17 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
           <h2 className="flex items-center gap-2 text-sm font-semibold"><FileText size={17}/> Documentos capturados</h2>
           <div className="flex flex-wrap gap-2"><select aria-label="Modelo fiscal" className="h-9 rounded-lg border border-border bg-background px-3 text-sm" value={type} disabled={busy} onChange={e=>{setType(e.target.value);setPage(1);}}>{models.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>{hasPermission("fiscal.sync.manage")&&status.data.data.syncEnabled&&(busy?<AdminButton size="sm" variant="secondary" disabled={pausing} onClick={()=>{syncControl.current.stop=true;setPausing(true);}}>{pausing?"Pausando…":"Pausar sincronização"}</AdminButton>:<AdminButton size="sm" variant="secondary" onClick={()=>void sync()}>{type?"Sincronizar modelo":"Sincronizar todos"}</AdminButton>)}</div>
         </div>
+        <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]" onSubmit={e=>{e.preventDefault();const key=keyInput.trim().replace(/\s+/g,"");if(key&&!/^[A-Za-z0-9-]{1,100}$/.test(key)){setError("Informe uma chave ou identificador válido.");return;}setError("");setFiscalKey(key);setPage(1);}}>
+          <input aria-label="Chave ou identificador fiscal" placeholder="Chave de acesso ou identificador exato" className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-sm" value={keyInput} maxLength={100} disabled={busy} onChange={e=>setKeyInput(e.target.value)}/>
+          <AdminButton type="submit" size="sm" disabled={busy}>Buscar</AdminButton>
+          <AdminButton type="button" variant="secondary" size="sm" disabled={busy||(!keyInput&&!fiscalKey)} onClick={()=>{setKeyInput("");setFiscalKey("");setError("");setPage(1);}}>Limpar</AdminButton>
+          <select aria-label="Ordenação dos documentos" className="h-9 rounded-lg border border-border bg-background px-3 text-sm" value={order} disabled={busy} onChange={e=>{setOrder(e.target.value==="oldest"?"oldest":"recent");setPage(1);}}><option value="recent">Capturados mais recentes</option><option value="oldest">Capturados mais antigos</option></select>
+        </form>
         {busy&&<p className="text-xs text-muted-foreground">Mantenha esta tela aberta. A pausa ocorre após o lote atual; os documentos já importados ficam salvos.</p>}
         {notice&&<p role="status" className="text-sm">{notice}</p>}{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
         {documents.isPending?<AdminWorkspaceSkeleton/>:documents.isError?<p role="alert" className="text-sm text-destructive">Não foi possível carregar os documentos.</p>:documents.data?.data.length===0?<p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento capturado nesta consulta.</p>:<div className="overflow-x-auto">
-          <table className="w-full text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="p-3">Modelo</th><th className="p-3">Identificador</th><th className="p-3">Data informada</th>{hasPermission("fiscal.documents.download")&&<th className="p-3">XML</th>}</tr></thead><tbody className="divide-y divide-border">
-            {documents.data?.data.map(doc=><tr key={doc.id}><td className="whitespace-nowrap p-3">{modelLabel(doc.document_type)}</td><td className="break-all p-3 font-mono text-xs">{doc.fiscal_key}</td><td className="whitespace-nowrap p-3">{doc.issued_at_raw||"—"}</td>{hasPermission("fiscal.documents.download")&&<td className="p-3"><AdminButton size="sm" variant="secondary" onClick={()=>void download(doc.id)}>Baixar</AdminButton></td>}</tr>)}
+          <table className="w-full text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="p-3">Modelo</th><th className="p-3">Identificador</th><th className="p-3">Emissão informada</th><th className="p-3">Capturado em</th>{hasPermission("fiscal.documents.download")&&<th className="p-3">XML</th>}</tr></thead><tbody className="divide-y divide-border">
+            {documents.data?.data.map(doc=><tr key={doc.id}><td className="whitespace-nowrap p-3">{modelLabel(doc.document_type)}</td><td className="break-all p-3 font-mono text-xs">{doc.fiscal_key}</td><td className="whitespace-nowrap p-3">{doc.issued_at_raw||"—"}</td><td className="whitespace-nowrap p-3">{new Date(doc.captured_at).toLocaleString("pt-BR")}</td>{hasPermission("fiscal.documents.download")&&<td className="p-3"><AdminButton size="sm" variant="secondary" onClick={()=>void download(doc.id)}>Baixar</AdminButton></td>}</tr>)}
           </tbody></table>
         </div>}
         <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground"><span>Página {page}</span>
