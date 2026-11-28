@@ -25,7 +25,7 @@ OBSERVER='union-pbx-universal-observer.service'
 def run(*args):
     return subprocess.check_output(args,text=True,stderr=subprocess.STDOUT,timeout=40)
 def digest(raw):
-    return hashlib.sha1(('blob %d\\0'%len(raw)).encode()+raw).hexdigest()
+    return hashlib.sha1(('blob %d\0'%len(raw)).encode()+raw).hexdigest()
 def trusted(path):
     for item in (path,*path.parents):
         info=item.lstat()
@@ -33,7 +33,7 @@ def trusted(path):
     if not path.is_file():raise RuntimeError('Arquivo ausente: '+str(path))
 def idle():
     output=run('asterisk','-rx','core show channels count')
-    match=re.search(r'(\\d+)\\s+active channels',output)
+    match=re.search(r'(\d+)\s+active channels',output)
     if not match or int(match[1])!=0:raise RuntimeError('Aguarde o encerramento de todas as chamadas.')
 def services():
     output=run('systemctl','list-units','--type=service','--state=active','--no-legend','--plain','union-pbx-agent*',OBSERVER)
@@ -42,7 +42,7 @@ def services():
         if not line.strip():continue
         unit=line.split()[0]
         if unit==OBSERVER:continue
-        if unit=='union-pbx-agent.service' or re.fullmatch(r'union-pbx-agent@[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\\.service',unit):active.append(unit)
+        if unit=='union-pbx-agent.service' or re.fullmatch(r'union-pbx-agent@[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.service',unit):active.append(unit)
         else:raise RuntimeError('Unidade inesperada: '+unit)
     if not active or OBSERVER not in output:raise RuntimeError('Agentes universais não confirmados.')
     return sorted(set(active))+[OBSERVER]
