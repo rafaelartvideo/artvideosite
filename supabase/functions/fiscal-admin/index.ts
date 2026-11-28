@@ -88,8 +88,16 @@ Deno.serve(async (request:Request)=>{
       token=secret.data;
     }else if(typeof ref==="string"&&/^FISCAL_FISCONTROLE_TOKEN_[A-Z0-9_]{1,64}$/.test(ref))token=Deno.env.get(ref);
     if(!token)return reply(409,{error:"ACCOUNT_SECRET_NOT_CONFIGURED"});
-    const provider=createFiscontroleProvider({token});
-    const response=await provider.listCompanies();
+    const provider=createFiscontroleProvider({token,timeoutMs:45000});
+    let response;
+    const inventoryStarted=Date.now();
+    try{
+      response=await provider.listCompanies();
+    }catch(error){
+      const status=error instanceof Error&&error.name==="FiscalProviderError"?(error as {status?:number}).status??0:0;
+      console.warn(JSON.stringify({event:"fiscal_company_inventory_failure",action:body.action,providerStatus:status,elapsedMs:Date.now()-inventoryStarted}));
+      return reply(status===401||status===403?424:status===429?429:503,{error:"FISCAL_PROVIDER_INVENTORY_UNAVAILABLE",...(status?{providerStatus:status}:{})});
+    }
     if(!Array.isArray(response.empresas))return reply(502,{error:"INVALID_PROVIDER_RESPONSE"});
     const companies=response.empresas.map((c:Record<string,unknown>)=>({name:typeof c.nome==="string"?c.nome.slice(0,200):"",cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
     if(companies.some((c:{cnpj:string})=>!/^\d{14}$/.test(c.cnpj)))return reply(502,{error:"INVALID_PROVIDER_RESPONSE"});
@@ -97,7 +105,7 @@ Deno.serve(async (request:Request)=>{
       // Dedicated switch: this pilot is never enabled by a read-only binding.
       if(Deno.env.get("FISCAL_NFE_HOMOLOGATION_ENABLED")!=="true")return reply(503,{error:"NFE_HOMOLOGATION_DISABLED"});
       try{
-        const result=await handleNfeAdmin({admin,provider:createFiscontroleProvider({token,timeoutMs:30000,allowHomologationWrites:true}),account:account.data,companies,body,actorId:auth.data.user.id});
+        const result=await handleNfeAdmin({admin,provider:createFiscontroleProvider({token,timeoutMs:45000,allowHomologationWrites:true}),account:account.data,companies,body,actorId:auth.data.user.id});
         return reply(200,{data:result});
       }catch(error){
         const allowed=new Set(["INVALID_ORGANIZATION","FISCAL_PERSISTENCE_FAILED","FISCAL_BINDING_REQUIRED","ACCOUNT_NOT_VERIFIED","CNPJ_NOT_AUTHORIZED_BY_PROVIDER","EMITTER_ID_MISMATCH","EMITTER_IDENTITY_UNVERIFIED","EMITTER_CONFIRMATION_REQUIRED","EMITTER_CHANGE_REQUIRES_REVIEW","EMITTER_BINDING_CONFLICT","EMITTER_BINDING_REQUIRED","MODEL_NOT_READY","PROFILE_OR_SERIES_UNVERIFIED","INVALID_REQUEST_KEY","INVALID_OPERATION","OPERATION_NOT_AVAILABLE","INVALID_ACTION","INVALID_FIELD","INVALID_AMOUNT","INVALID_PROFILE","INVALID_SERIES","PILOT_ONLY_INTRASTATE_SE","DRAFT_RESPONSE_UNRECOGNIZED","ISSUER_NOT_VERIFIED","OPERATION_CONFLICT","OPERATION_PERSISTENCE_FAILED","CONFIRMATION_REQUIRED","INVALID_OPERATION_ID","DOCUMENT_NOT_AUTHORIZED","INVALID_FILE_KIND","FILE_RESPONSE_UNRECOGNIZED","FILE_CHECKSUM_MISMATCH"]);
@@ -152,5 +160,8 @@ Deno.serve(async (request:Request)=>{
     // This is a diagnostic only. The documented list does not contain numeric
     // emission company IDs; do not guess bindings or mark inventory verified.
     return reply(200,{data:{companies,inventoryVerified:false}});
-  }catch{return reply(503,{error:"FISCAL_ADMIN_UNAVAILABLE"});}
+  }catch(error){
+    console.warn(JSON.stringify({event:"fiscal_admin_unexpected_failure",category:error instanceof Error&&error.name==="FiscalProviderError"?"provider":"internal"}));
+    return reply(503,{error:"FISCAL_ADMIN_UNAVAILABLE"});
+  }
 });
