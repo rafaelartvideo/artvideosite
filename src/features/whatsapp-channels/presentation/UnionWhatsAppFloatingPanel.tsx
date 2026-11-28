@@ -3,6 +3,7 @@ import { WhatsAppContactAvatar, waitingClasses, waitingLabel, waitingMinutes } f
 import { ChevronDown, ChevronUp, CornerDownRight, ExternalLink, GripHorizontal, X } from "lucide-react";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useFloatingToolbarClearance } from "@/shared/ui/admin/useFloatingToolbarClearance";
+import { useFloatingHomeLayout } from "@/shared/ui/admin/useFloatingHomeLayout";
 import type { UnionWhatsAppConversation, UnionWhatsAppConversationCounts } from "../infrastructure/union-whatsapp-inbox.repository";
 
 type Filter="in_att"|"waiting";
@@ -80,6 +81,7 @@ export function UnionWhatsAppFloatingPanel({
   },[expanded]);
   const nodeRef=useRef<HTMLElement|null>(null);
   const toolbarClearance=useFloatingToolbarClearance(nodeRef,position,expanded);
+  const home=useFloatingHomeLayout("attendance",nodeRef,!position&&!hidden,expanded,toolbarClearance);
   const whatsappIconRef=useRef<HTMLSpanElement|null>(null);
   const alertRef=useRef<HTMLDivElement|null>(null);
   const [alertGeometry,setAlertGeometry]=useState<AlertGeometry|null>(null);
@@ -153,6 +155,7 @@ export function UnionWhatsAppFloatingPanel({
        right:"auto",bottom:"auto"}
     : {right:16,bottom:toolbarClearance>0?`${toolbarClearance}px`:"calc(1rem + env(safe-area-inset-bottom,0px))"};
   if(toolbarClearance>0)style.maxHeight=`max(140px, calc(100dvh - ${toolbarClearance+EDGE}px))`;
+  if(home){style.right=home.right;style.bottom=home.bottom;style.maxHeight=home.maxHeight;}
   const hasAlert=Boolean(alert)&&!expanded&&!hidden;
   // A notificação acompanha o ícone mesmo depois de arrastar, encaixar,
   // redimensionar ou restaurar o mini-Atendimentos. O aviso fica fora da
@@ -185,7 +188,7 @@ export function UnionWhatsAppFloatingPanel({
       window.removeEventListener("resize",update);
       window.removeEventListener("scroll",update,true);
     };
-  },[hasAlert,position,alert?.messageId,toolbarClearance]);
+  },[hasAlert,position,alert?.messageId,toolbarClearance,home?.right,home?.bottom]);
   return <>
     {hasAlert&&alert&&<div ref={alertRef} role="status" aria-live="polite"
       data-whatsapp-anchored-alert="true"

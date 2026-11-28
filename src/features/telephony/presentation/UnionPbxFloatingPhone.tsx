@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, CornerDownRight, ExternalLink, GripHorizontal, PhoneIncoming, PhoneCall, X } from "lucide-react";
 import { useFloatingToolbarClearance } from "@/shared/ui/admin/useFloatingToolbarClearance";
+import { useFloatingHomeLayout } from "@/shared/ui/admin/useFloatingHomeLayout";
 
 type CallState = "idle" | "dialing" | "incoming" | "active";
 type Connection = "offline" | "connecting" | "registered" | "error";
@@ -69,6 +70,7 @@ export function UnionPbxFloatingPhone({
   const [position,setPosition]=useState<Point|null>(null);
   const nodeRef=useRef<HTMLElement|null>(null);
   const toolbarClearance=useFloatingToolbarClearance(nodeRef,position,expanded);
+  const home=useFloatingHomeLayout("pbx",nodeRef,!position,expanded,toolbarClearance);
   const drag=useRef<DragState|null>(null);
   const lastCallState=useRef<CallState>("idle");
 
@@ -149,6 +151,7 @@ export function UnionPbxFloatingPhone({
     right:"auto",bottom:"auto",
   }:{right:DEFAULT_MARGIN,bottom:Math.max(DEFAULT_MARGIN,toolbarClearance)};
   if(toolbarClearance>0)style.maxHeight=`max(140px, calc(100dvh - ${toolbarClearance+MARGIN}px))`;
+  if(home){style.right=home.right;style.bottom=home.bottom;style.maxHeight=home.maxHeight;}
   const keyboardMove=(event:ReactKeyboardEvent<HTMLDivElement>)=>{
     if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home"].includes(event.key))return;
     event.preventDefault();

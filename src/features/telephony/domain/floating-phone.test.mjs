@@ -177,3 +177,28 @@ test("Mini-PABX e mini-Atendimentos sobem automaticamente acima de toolbars visi
   assert.match(wa,/toolbarClearance>0/);
   assert.match(wa,/safe-area-inset-bottom/);
 });
+
+test("default floating homes share actual dimensions and wrap without overlap",async()=>{
+ const path="src/shared/ui/admin/floating-home-layout.ts";
+ const {code}=await transformWithEsbuild(read(path),path,{loader:"ts"});
+ const {layoutFloatingHomes:layout}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ const pbx={id:"pbx",width:370,height:64,expanded:false,clearance:0};
+ const wa={id:"attendance",width:320,height:64,expanded:false,clearance:0};
+ let result=layout([pbx,wa],1000,700);
+ assert.equal(result.attendance.right,result.pbx.right+370+12);
+ assert.equal(result.attendance.bottom,result.pbx.bottom);
+ result=layout([pbx,wa],700,700);
+ assert.equal(result.attendance.bottom,result.pbx.bottom+64+12);
+ result=layout([{...pbx,width:350,height:600,expanded:true},{...wa,width:350,height:555,expanded:true,clearance:100}],390,700);
+ assert.ok(result.attendance.bottom>=result.pbx.bottom+result.pbx.maxHeight+12);
+ assert.ok(result.attendance.bottom+result.attendance.maxHeight<=680);
+ result=layout([{...pbx,width:350,height:600,expanded:true},{...wa,width:350,height:64}],390,700);
+ assert.ok(result.attendance.maxHeight>=64);
+ assert.ok(result.attendance.bottom+64<=680);
+ assert.deepEqual(layout([pbx],700,700),{});
+ for(const [file,id] of [["src/features/telephony/presentation/UnionPbxFloatingPhone.tsx","pbx"],["src/features/whatsapp-channels/presentation/UnionWhatsAppFloatingPanel.tsx","attendance"]]){
+  const s=read(file);
+  assert.ok(s.includes('useFloatingHomeLayout("'+id+'",nodeRef,!position'));
+  assert.ok(s.includes("style.right=home.right;style.bottom=home.bottom;style.maxHeight=home.maxHeight"));
+ }
+});
