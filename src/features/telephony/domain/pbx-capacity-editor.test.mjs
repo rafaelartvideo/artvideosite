@@ -33,6 +33,9 @@ test('simple outbound limits derive every applicable ceiling and preserve existi
  assert.ok(result.slice(0,8).every(p=>p.mode==='independent'&&p.shared_limit===null&&p.confidence==='contract'));
  assert.deepEqual(result[8],doc.capacity_pools[8]);
  assert.equal(m.currentOutboundLimit(doc,'b'),1);
+ const optional=m.deriveOutboundCapacity(doc,{a:'2',b:'2'},true);
+ assert.ok(optional.slice(0,8).every(p=>p.inbound_limit===null));
+ assert.deepEqual(optional.slice(0,8).map(p=>p.outbound_limit),[4,4,4,2,2,2,2,4]);
  assert.throws(()=>m.deriveOutboundCapacity(doc,{a:'0',b:'2'}));
  assert.throws(()=>m.deriveOutboundCapacity(doc,{a:'10000',b:'10000'}));
  assert.throws(()=>m.deriveOutboundCapacity({...doc,capacity_pools:doc.capacity_pools.filter(p=>p.id!=='g')},{a:'2',b:'2'}));

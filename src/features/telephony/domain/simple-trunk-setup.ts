@@ -1,7 +1,7 @@
 import type { UniversalDocument, UniversalEntity } from '../application/universal-telephony';
 
 export class SimpleTrunkSetupError extends Error {}
-export type SimpleTrunkInput={name?:string;host:string;username:string;extensionIds:string[];contractLimit:number|null;port?:number;transport?:'udp'|'tcp'|'tls';referenceConnectionId?:string};
+export type SimpleTrunkInput={name?:string;host:string;username:string;extensionIds:string[];contractLimit:number|null;port?:number;transport?:'udp'|'tcp'|'tls';referenceConnectionId?:string;optionalInbound?:boolean};
 export function prepareSimpleTrunk(current:UniversalDocument,organizationId:string,input:SimpleTrunkInput,eligibleExtensionIds:string[],makeId=()=>crypto.randomUUID()):{document:UniversalDocument;connectionId:string}{
  if(current.routing_enabled)throw new SimpleTrunkSetupError('Desative as rotas e aguarde a confirmação da central antes de adicionar uma linha.');
  const host=input.host.trim().toLowerCase(),username=input.username.trim();const name=(input.name?.trim()||host);
@@ -29,7 +29,7 @@ export function prepareSimpleTrunk(current:UniversalDocument,organizationId:stri
  let groupId:string;
  if(compatible){groupId=compatible.group!.id;const group=document.groups.find(row=>row.id===groupId)!;const priority=Math.max(0,...group.members.map((row:UniversalEntity)=>row.priority))+1;if(priority>9999)throw new SimpleTrunkSetupError('Revise a prioridade das linhas em Avançado.');group.members.push({connection_id:connectionId,trunk_id:trunkId,priority});}
  else {groupId=id();document.groups.push({id:groupId,name:'Saída · '+name,strategy:'priority',members:[{connection_id:connectionId,trunk_id:trunkId,priority:1}],extension_ids:extensions,enabled:true});const priority=Math.max(0,...current.outbound_routes.map(row=>row.priority))+1;if(priority>9999)throw new SimpleTrunkSetupError('Revise as regras de saída em Avançado.');document.outbound_routes.push({id:id(),name:'Nacionais · '+name,group_id:groupId,priority,destination_pattern:'br_national',prefix:null,caller_id:null,max_cost:null,options:{},enabled:true});}
- function pool(scope:string,scope_id:string,provided:number|null){if(!document.capacity_pools.some(row=>row.scope===scope&&row.scope_id===scope_id))document.capacity_pools.push({id:id(),scope,scope_id,mode:'shared',shared_limit:provided,inbound_limit:null,outbound_limit:null,confidence:provided===null?'unknown':'contract'});}
+ function pool(scope:string,scope_id:string,provided:number|null){if(!document.capacity_pools.some(row=>row.scope===scope&&row.scope_id===scope_id))document.capacity_pools.push({id:id(),scope,scope_id,mode:input.optionalInbound?'independent':'shared',shared_limit:input.optionalInbound?null:provided,inbound_limit:null,outbound_limit:input.optionalInbound?provided:null,confidence:provided===null?'unknown':'contract'});}
  // Existing upper limits are immutable here. A new credential never expands them.
  pool('organization',organizationId,current.connections.length?null:limit);pool('provider',providerId,limit);pool('contract',contractId,limit);pool('connection',connectionId,limit);pool('trunk',trunkId,limit);pool('group',groupId,limit);
  return {document,connectionId};

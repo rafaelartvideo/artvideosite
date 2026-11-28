@@ -13,7 +13,7 @@ export function currentOutboundLimit(document:UniversalDocument,id:string):numbe
  * A shared pool becomes independent because this editor manages outbound separately.
  * Saving replaces collective outbound ceilings with the sum of their member accounts.
  */
-export function deriveOutboundCapacity(document:UniversalDocument,limits:Record<string,string>):UniversalEntity[]{
+export function deriveOutboundCapacity(document:UniversalDocument,limits:Record<string,string>,optionalInbound=false):UniversalEntity[]{
  const accounts=outboundAccounts(document);
  if(!accounts.length)throw new Error('Nenhuma conta habilitada para realizar chamadas.');
  const values=new Map<string,number>();
@@ -47,7 +47,7 @@ export function deriveOutboundCapacity(document:UniversalDocument,limits:Record<
   if(!ids)return pool;
   const outbound_limit=ids.reduce((total,id)=>total+values.get(id)!,0);
   if(outbound_limit>MAX_CAPACITY)throw new Error('O limite agregado excede a capacidade máxima configurável.');
-  const inbound_limit=pool.mode==='shared'?(pool.scope==='group'?null:pool.shared_limit):pool.inbound_limit;
+  const inbound_limit=pool.mode==='shared'?(optionalInbound||pool.scope==='group'?null:pool.shared_limit):pool.inbound_limit;
   return {...pool,mode:'independent',shared_limit:null,inbound_limit,outbound_limit};
  });
 }
