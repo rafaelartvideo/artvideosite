@@ -27,7 +27,7 @@ import { OrderHistoryPage } from "./OrderHistoryPage";
 import { OrderDocumentsPage } from "./OrderDocumentsPage";
 import { OrderSignatureRequestDialog } from "./OrderSignatureRequestDialog";
 import { OrderTerminalExitDialog } from "./OrderTerminalExitDialog";
-import { isAwaitingUnrepairedReturn, type OrderTerminalOutcome } from "../infrastructure/order-terminal-exit.repository";
+import { isAwaitingUnrepairedReturn, type OrderTerminalOutcome, type UnrepairedReturnAttempt } from "../infrastructure/order-terminal-exit.repository";
 import { isLegacyRejectedQuoteReturn, isOrderTerminalDocumentVisible } from "../domain/order-terminal-document-visibility";
 import { getSignedSignatureDocument, listOrderSignatureRequests } from "@/features/documents/infrastructure/document-signatures.repository";
 import { signatureRequestCreationFeedback } from "@/features/documents/domain/document-signature-feedback.mjs";
@@ -130,11 +130,12 @@ export function OrderDetailsPage(props: Props) {
   const { detail, detailUsedItems, detailSolutionImages, closeDetail } = details;
   const [terminalOutcome,setTerminalOutcome] = useState<OrderTerminalOutcome|null>(null);
   const [terminalInitialReason,setTerminalInitialReason] = useState("");
+  const [terminalInitialAttempt,setTerminalInitialAttempt] = useState<UnrepairedReturnAttempt|null>(null);
   const terminalOrderIdRef=useRef<string|null>(detail?.id||null);
   useEffect(()=>{
     const orderId=detail?.id||null;
     // Uma saída especial jamais deve ressurgir automaticamente ao abrir outra OS.
-    if(!visible || terminalOrderIdRef.current!==orderId)setTerminalOutcome(null);
+    if(!visible || terminalOrderIdRef.current!==orderId){setTerminalOutcome(null);setTerminalInitialAttempt(null);}
     terminalOrderIdRef.current=orderId;
   },[visible,detail?.id]);
   const [signaturePreferredDocType,setSignaturePreferredDocType] = useState<string|null>(null);
@@ -689,6 +690,7 @@ export function OrderDetailsPage(props: Props) {
       order={detail}
       outcome={terminalOutcome}
       initialReason={terminalInitialReason}
+      initialAttempt={terminalInitialAttempt}
       templates={printTemplates.templates}
       templatesLoading={printTemplates.loading}
       usedItems={detailUsedItems}
@@ -704,7 +706,7 @@ export function OrderDetailsPage(props: Props) {
           initialMessage:message,onNotificationSent:onSent,
         }});
       }:undefined}
-      onClose={()=>setTerminalOutcome(null)}
+      onClose={()=>{setTerminalOutcome(null);setTerminalInitialAttempt(null);}}
       onReturnChanged={async(attempt,previousSituationId)=>{
         const situationId=attempt?.waiting_situation_id||previousSituationId;
         if(!situationId){void details.retryDetailLoad();return;}
@@ -718,7 +720,7 @@ export function OrderDetailsPage(props: Props) {
         });
       }}
       onDone={result=>{
-        setTerminalOutcome(null);
+        setTerminalOutcome(null);setTerminalInitialAttempt(null);
         details.setDetail((current:any)=>current?.id===detail.id
           ? {...current,is_solved:result.outcome==="disposal_confirmed",completed_at:result.completed_at,
             closure_outcome:result.outcome,final_total:0,
@@ -886,6 +888,7 @@ export function OrderDetailsPage(props: Props) {
            onReturnStarted={attempt=>{
              if(terminalOrderIdRef.current!==detail.id)return;
              setTerminalInitialReason(attempt.observations);
+              setTerminalInitialAttempt(attempt);
              setTerminalOutcome("returned_unrepaired");
              void details.syncConfirmedOrderPatch(detail.id,{
                situation_id:attempt.waiting_situation_id,
@@ -954,7 +957,8 @@ export function OrderDetailsPage(props: Props) {
            if(outcome==="returned_unrepaired" && !awaitingUnrepairedReturn && !returnQuoteForwarded)return;
            const rejected=outcome==="returned_unrepaired" && quoteState?.orderId===detail.id && quoteState.status==="rejected";
            const quote=queryClient.getQueryData<{rejection_reason?:string}>(["orders","quote",detail.organization_id,detail.id]);
-           setTerminalInitialReason(rejected?(quote?.rejection_reason||"Devolução após reprovação do orçamento."):"");
+           setTerminalInitialAttempt(null);
+            setTerminalInitialReason(rejected?(quote?.rejection_reason||"Devolução após reprovação do orçamento."):"");
            setTerminalOutcome(outcome);
          }}
         onEdit={() => { void openEdit(detail); }}

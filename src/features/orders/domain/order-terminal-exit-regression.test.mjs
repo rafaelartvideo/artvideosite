@@ -92,7 +92,8 @@ test("devolução e descarte usam um só AdminDialog com assinatura, QR e atuali
     ["OrderSignatureRequestsSection.tsx",requests],
   ]) assert.ok((await transformWithEsbuild(source,path,{loader:"tsx"})).code.length>100,path);
   assert.ok((await transformWithEsbuild(whatsapp,"order-signature-whatsapp.ts",{loader:"ts"})).code.length>100);
-  assert.match(dialog,/transitionKey=\{step\}/);
+  assert.match(dialog,/transitionKey=\{step==="form"\?\(initiating\?"start":"confirm"\):step\}/);
+  assert.match(dialog,/bodyRef=\{dialogBodyRef\}/);
   assert.match(dialog,/preparingText=\{outcome/);
   assert.match(dialog,/Preparando devolução/);
   assert.match(dialog,/<OrderSignatureRequestDialog[\s\S]*?embedded open/);
@@ -168,7 +169,9 @@ test("segunda etapa tem dados do cliente, progresso real e anexo automático",as
   assert.match(dialog,/aria-valuenow=\{attempt\?\.notified_at\?1:0\}/);
   assert.match(dialog,/if\(file\)void upload\(file\)/);
   assert.match(dialog,/uploadGate\.current=true/);
-  assert.match(dialog,/<AdminButton variant="danger" disabled=\{submitting\|\|uploading\|\|loading\|\|signedRequests\.length>0\} onClick=\{\(\)=>setCancelConfirm\(true\)\}><Ban size=\{16\}\/> Cancelar devolução<\/AdminButton>/);
+  assert.match(dialog,/<AdminButton variant="quaternary" disabled=\{submitting\|\|uploading\|\|loading\|\|signedRequests\.length>0\} onClick=\{\(\)=>setCancelConfirm\(true\)\}><Ban size=\{16\}\/> Cancelar<\/AdminButton>/);
+  assert.match(dialog,/aria-label="Assinatura do termo"/);
+  assert.match(dialog,/<CheckCircle2 size=\{16\}\/> Confirmar/);
   assert.ok((await transformWithEsbuild(dialog,"OrderTerminalExitDialog.tsx",{loader:"tsx"})).code.length>100);
 });
 
@@ -238,4 +241,15 @@ test("rejeição com devolução usa operação única e abre a segunda etapa",a
   assert.match(sql,/guard_quote_during_unrepaired_return/);
   assert.match(sql,/Rejeite o orçamento antes de iniciar a devolução/);
   assert.ok((await transformWithEsbuild(quote,"OrderQuoteWorkspace.tsx",{loader:"tsx"})).code.length>100);
+});
+
+
+test("reprovação com devolução abre confirmação diretamente com tentativa retornada",()=>{
+  const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+  const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
+  assert.ok(page.includes("setTerminalInitialAttempt(attempt)"));
+  assert.ok(page.includes("initialAttempt={terminalInitialAttempt}"));
+  assert.ok(dialog.includes("useState<UnrepairedReturnAttempt|null>(initialAttempt||null)"));
+  assert.ok(dialog.includes("preparing={!initialAttempt&&"));
+  assert.ok(dialog.includes("className=\"w-[calc(100vw-1.5rem)] max-w-3xl\""));
 });

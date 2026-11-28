@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, Ban, CheckCircle2, CircleHelp, FileSignature, ImagePlus, LoaderCircle, PackageCheck, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Ban, CheckCircle2, CircleHelp, FileSignature, ImagePlus, LoaderCircle, PackageCheck } from "lucide-react";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
@@ -30,14 +30,12 @@ const TERMINAL_CONFIG = {
     docType:"TERMO_DESCARTE",
     evidence:"evidência de descarte",
     subTitle:"Autorização do proprietário, destinação ambiental e conferência do estoque",
-    button:"Confirmar descarte e fechar OS",
   },
   returned_unrepaired:{
     title:"Devolver sem reparo",
     docType:"TERMO_DEVOLUCAO_SEM_REPARO",
     evidence:"evidência de devolução",
     subTitle:"Recebimento do equipamento pelo cliente, com termo assinado e evidência de devolução",
-    button:"Confirmar devolução e fechar OS",
   },
 } as const;
 
@@ -52,11 +50,12 @@ const STOCK_OPTIONS=[
 ];
 
 export function OrderTerminalExitDialog({
-  order,outcome,initialReason,templates,templatesLoading=false,usedItems,partRequests,history,printedBy,onClose,onDone,onReturnChanged,onNotifyCustomer,notificationConversationOpen=false,
+  order,outcome,initialReason,initialAttempt,templates,templatesLoading=false,usedItems,partRequests,history,printedBy,onClose,onDone,onReturnChanged,onNotifyCustomer,notificationConversationOpen=false,
 }:{
   order:any;
   outcome:OrderTerminalOutcome;
   initialReason?:string|null;
+  initialAttempt?:UnrepairedReturnAttempt|null;
   templates:PrintTemplate[];
   templatesLoading?:boolean;
   usedItems:any[];
@@ -78,11 +77,11 @@ export function OrderTerminalExitDialog({
   const customerName=customer?.full_name||customer?.trade_name||customer?.legal_name||"—";
   const customerDocument=(customerCompany?formatCnpj(customer?.cnpj||customer?.document||""):formatCpf(customer?.document||""))||"—";
   const customerPhone=formatPhone(customer?.whatsapp||customer?.phone||"")||"—";
-  const [attempt,setAttempt]=useState<UnrepairedReturnAttempt|null>(null);
-  const [category,setCategory]=useState(initialReason?"Orçamento reprovado":"");
-  const [observations,setObservations]=useState(initialReason||"");
+  const [attempt,setAttempt]=useState<UnrepairedReturnAttempt|null>(initialAttempt||null);
+  const [category,setCategory]=useState(initialAttempt?.reason_category||(initialReason?"Orçamento reprovado":""));
+  const [observations,setObservations]=useState(initialAttempt?.observations||initialReason||"");
   const [cancelConfirm,setCancelConfirm]=useState(false);
-  const [reason,setReason]=useState(initialReason||"");
+  const [reason,setReason]=useState(initialAttempt?.reason||initialReason||"");
   const initiating=isReturn&&!attempt;
   const returnCategories=["Impossibilidade técnica","Peça indisponível","Orçamento reprovado","Desistência do cliente","Equipamento sem defeito constatado","Reparo economicamente inviável","Outros"];
   const [partnerId,setPartnerId]=useState(String(order.disposal_partner_id||""));
@@ -107,6 +106,8 @@ export function OrderTerminalExitDialog({
   const [signatureBusy,setSignatureBusy]=useState(false);
   useEffect(()=>{if(step!=="signature")setSignatureBusy(false);},[step]);
   const signatureRefreshInFlight=useRef(false);
+  const dialogBodyRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(dialogBodyRef.current)dialogBodyRef.current.scrollTop=0;},[step,initiating]);
 
   const template=templates.find(t=>t.is_active!==false&&t.document_type===cfg.docType);
   // Antecipa apenas o código do renderizador, após abrir a OS e sem consultas extras.
@@ -313,16 +314,17 @@ export function OrderTerminalExitDialog({
       : step==="signature"?"Enviar para assinatura":"Assinatura pronta"}
     description={`OS #${order.os_number||""}`}
     headerActions={isReturn&&step==="form"?<span className="mr-2 whitespace-nowrap text-xs text-muted-foreground">{initiating?"Etapa 1 de 2":"Etapa 2 de 2"}</span>:undefined}
-    className={step==="form"?"w-[calc(100vw-1.5rem)] max-w-3xl":"w-[calc(100vw-1.5rem)] max-w-xl"}
-    transitionKey={step}
-    preparing={(loading||(!initiating&&templatesLoading))&&step==="form"}
+    className="w-[calc(100vw-1.5rem)] max-w-3xl"
+    bodyRef={dialogBodyRef}
+    transitionKey={step==="form"?(initiating?"start":"confirm"):step}
+    preparing={!initialAttempt&&(loading||(!initiating&&templatesLoading))&&step==="form"}
     preparingKey={orderId+":"+outcome}
     preparingText={outcome==="disposal_confirmed"?"Preparando descarte...":"Preparando devolução..."}
     footer={step==="form" ? <div className="flex flex-wrap justify-end gap-2">
       <AdminButton variant="secondary" disabled={submitting||uploading} onClick={onClose}>Voltar</AdminButton>
-      {attempt&&<AdminButton variant="danger" disabled={submitting||uploading||loading||signedRequests.length>0} onClick={()=>setCancelConfirm(true)}><Ban size={16}/> Cancelar devolução</AdminButton>}
+      {attempt&&<AdminButton variant="quaternary" disabled={submitting||uploading||loading||signedRequests.length>0} onClick={()=>setCancelConfirm(true)}><Ban size={16}/> Cancelar</AdminButton>}
       <AdminButton disabled={initiating?!canStart:!canFinish} loading={submitting} onClick={()=>void (initiating?beginReturn():confirm())}>
-        {initiating?<>Confirmar <ArrowRight size={16}/></>:<><ShieldCheck size={16}/>{cfg.button}</>}
+        {initiating?<>Confirmar <ArrowRight size={16}/></>:<><CheckCircle2 size={16}/> Confirmar</>}
       </AdminButton>
     </div> : null}>
     {step==="signature" ? <OrderSignatureRequestDialog
@@ -400,12 +402,24 @@ export function OrderTerminalExitDialog({
             <div className="min-w-0 flex-1 space-y-1">
               <h3 className="text-sm font-bold text-foreground">Termo e assinaturas</h3>
               <p className="text-xs text-muted-foreground">{template?.name||"Termo de devolução"}</p>
-              {signedRequests.length>0?<p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={14}/> Assinatura registrada</p>:<p className="text-xs font-semibold text-amber-700 dark:text-amber-300">{activeTermRequest?"Assinatura pendente":"Aguardando assinatura do termo"}</p>}
+              
             </div>
-            <AdminButton variant="secondary" className="shrink-0" onClick={()=>setStep("signature")} disabled={!template||submitting||uploading}><FileSignature size={16}/> {activeTermRequest?"Consultar assinatura":signedRequests.length?"Solicitar outro termo":"Solicitar assinatura do termo"}</AdminButton>
+            <AdminButton variant="secondary" className="shrink-0" onClick={()=>setStep("signature")} disabled={!template||loading||templatesLoading||submitting||uploading}><FileSignature size={16}/> {activeTermRequest?"Consultar assinatura":signedRequests.length?"Solicitar outro termo":"Solicitar assinatura do termo"}</AdminButton>
+          </div>
+          <div className="space-y-1.5" aria-live="polite">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <p className={`flex items-center gap-1.5 text-xs font-semibold ${signedRequests.length>0?"text-emerald-700 dark:text-emerald-300":"text-amber-700 dark:text-amber-300"}`}>
+                {loading||templatesLoading?<><LoaderCircle size={14} className="animate-spin"/> Consultando assinatura</>:signedRequests.length>0?<><CheckCircle2 size={14}/> Assinatura registrada</>:<><span className="h-2 w-2 rounded-full bg-amber-500 motion-safe:animate-pulse"/> {activeTermRequest?"Assinatura pendente":"Aguardando assinatura do termo"}</>}
+              </p>
+              {signedRequests[0]?.signed_at&&<span className="text-xs text-muted-foreground">{new Date(signedRequests[0].signed_at).toLocaleString("pt-BR")}</span>}
+            </div>
+            <div role="progressbar" aria-label="Assinatura do termo" aria-valuemin={0} aria-valuemax={1} aria-valuenow={loading||templatesLoading?undefined:signedRequests.length>0?1:0} className={`relative h-1.5 overflow-hidden rounded-full ${signedRequests.length>0?"bg-emerald-500/15":"bg-amber-500/15"}`}>
+              <div className={`h-full rounded-full bg-emerald-500 transition-[width] duration-500 motion-reduce:transition-none ${signedRequests.length>0?"w-full":"w-0"}`}/>
+              {signedRequests.length===0&&<div aria-hidden="true" className="absolute inset-0 bg-amber-500/15 motion-safe:animate-pulse"/>}
+            </div>
           </div>
           {signedRequests.length>1&&<FSelect label="Termo assinado" value={signatureId} onChange={(e:any)=>setSignatureId(e.target.value)} options={signedRequests.map(r=>({value:r.id,label:`Assinado em ${new Date(r.signed_at||r.created_at).toLocaleString("pt-BR")} · ${r.external_signer_name||"Cliente"}`}))}/>}
-          {!template&&<p className="text-xs text-destructive">Modelo não carregado. Verifique os modelos no módulo Documentos.</p>}
+          {!template&&!templatesLoading&&<p className="text-xs text-destructive">Modelo não carregado. Verifique os modelos no módulo Documentos.</p>}
         </section>
         <section className="space-y-2 border-t border-border pt-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -420,7 +434,7 @@ export function OrderTerminalExitDialog({
             </label>
           </div>
           {evidenceOptions.length>1&&<FSelect label="Evidência anexada" value={evidenceId} onChange={(e:any)=>setEvidenceId(e.target.value)} options={evidenceOptions.map((item,i)=>({value:item.media_id,label:item.media?.file_name||`Evidência ${i+1}`}))}/>}
-          {!attachmentTypeId&&<p role="alert" className="text-xs text-destructive">O tipo de evidência não está disponível nesta empresa.</p>}
+          {!loading&&!attachmentTypeId&&<p role="alert" className="text-xs text-destructive">O tipo de evidência não está disponível nesta empresa.</p>}
         </section></>:<>
         <section className="space-y-3 rounded-xl border border-border bg-card p-4">
           <h3 className="text-sm font-bold text-foreground">Termo e assinaturas</h3>
@@ -437,7 +451,7 @@ export function OrderTerminalExitDialog({
           <AdminButton variant="secondary" onClick={()=>setStep("signature")} disabled={!template||submitting}>
             <FileSignature size={16}/> {signedRequests.length?"Solicitar outro termo":"Solicitar assinatura do termo"}
           </AdminButton>
-          {!template&&<p className="text-xs text-destructive">Modelo não carregado. Verifique os modelos no módulo Documentos.</p>}
+          {!template&&!templatesLoading&&<p className="text-xs text-destructive">Modelo não carregado. Verifique os modelos no módulo Documentos.</p>}
         </section>
         <section className="space-y-3 rounded-xl border border-border bg-card p-4">
           <h3 className="text-sm font-bold text-foreground">Evidência de {outcome==="disposal_confirmed"?"descarte":"devolução"}</h3>
@@ -457,7 +471,7 @@ export function OrderTerminalExitDialog({
             <AdminButton size="sm" disabled={!evidenceFile||!attachmentTypeId||uploading||submitting}
               loading={uploading} onClick={()=>void upload()}>Anexar evidência</AdminButton>
           </div>
-          {!attachmentTypeId&&<p role="alert" className="text-xs text-destructive">
+          {!loading&&!attachmentTypeId&&<p role="alert" className="text-xs text-destructive">
             O tipo de evidência não está disponível nesta empresa.
           </p>}
         </section>
