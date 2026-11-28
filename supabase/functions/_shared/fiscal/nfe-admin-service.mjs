@@ -161,6 +161,12 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(existing.state!=="create_uncertain"||existing.remote_id)reject("OPERATION_CONFLICT");
     const remote=await provider.emission({operation:"list",company:id,environment:2});
     const summary=summarizeRemoteDrafts(remote);
+    // Provider dates may be local time without an offset. Allow a conservative
+    // timezone margin, but never recover a draft from an earlier day/period
+    // merely because its commercial data happens to match.
+    const earliest=Date.parse(existing.created_at)-14*60*60*1000;
+    if(!Number.isFinite(earliest))reject("OPERATION_NOT_AVAILABLE");
+    summary.drafts=summary.drafts.filter(d=>d.createdAt&&Date.parse(d.createdAt)>=earliest);
     if(body.action==="nfe_recovery_list")return summary;
     if(body.confirm!==true||typeof body.remoteId!=="string"||!fullUuid.test(body.remoteId)||!summary.drafts.some(x=>x.id===body.remoteId))reject("RECOVERY_CONFIRMATION_REQUIRED");
     const detail=await provider.emission({operation:"detail",company:id,environment:2,payload:{id:body.remoteId}});
