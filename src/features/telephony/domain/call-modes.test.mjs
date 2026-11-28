@@ -35,8 +35,12 @@ test('all browser origination paths guard applied mode without changing incoming
  for(const name of ['callEcho','callInternal']) assert.match(source,new RegExp(`const ${name} = [\\s\\S]*?if \\(!canMakeInternalCalls\\)`));
  assert.match(source,/const originateExternal = [\s\S]*?if \(!canMakeExternalCalls\)/);
  assert.match(source,/internal \? canMakeInternalCalls : canMakeExternalCalls/);
- assert.match(source,/const requestCall = [\s\S]*?if \(!canMakeExternalCalls\)/);
- assert.match(source,/disabled=\{!canMakeExternalCalls \|\| registration !== "registered"/);
+ const request=source.slice(source.indexOf('const requestCall ='),source.indexOf('const handleIntegrationCall ='));
+ assert.match(request,/if \(!canUseExternal \|\| !canMakeExternalCalls\) \{[\s\S]*?return true;\s*\}/);
+ assert.ok(request.indexOf('if (!canUseExternal || !canMakeExternalCalls)')<request.indexOf('originateExternal(destination, rawPhone)'));
+ assert.match(source,/disabled=\{!canUseExternal \|\| !canMakeExternalCalls \|\| registration !== "registered"/);
+ const confirmation=source.slice(source.indexOf('title="Ligar pelo PABX Union"'));
+ assert.match(confirmation,/if \(!canMakeExternalCalls \|\| !canUseExternal \|\| !destination[\s\S]*?\) return;/);
  assert.match(source,/myCallMode\(/);assert.match(source,/30_000/);assert.match(source,/Só recebe/);
  await transformWithEsbuild(source,path,{loader:'tsx'});
  const ext=base+'presentation/UnionPbxExtensionsPage.tsx';const editor=readFileSync(ext,'utf8');
