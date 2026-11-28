@@ -65,6 +65,16 @@ export function summarizeRemoteDrafts(raw){
   }
   return {recognized:true,fields:[...new Set(arrays[0].slice(0,5).flatMap(x=>x&&typeof x==="object"?Object.keys(x).filter(k=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k)):[]))].slice(0,50),drafts};
 }
+// Only a manually reviewed, completely old recognized list permits an explicit retry.
+// The provider list alone is not proof of absence: the operator must also have
+// verified the homologation panel. Never retry automatically.
+export function recoveryRetryAllowed(raw, createdAt) {
+  const rows = [raw,raw?.documents,raw?.items,raw?.rows,raw?.notes,raw?.data,raw?.list].filter(Array.isArray);
+  const earliest=Date.parse(createdAt)-14*60*60*1000;
+  if(rows.length!==1||!Number.isFinite(earliest)||rows[0].length>=100)return false;
+  if(raw?.has_more===true||raw?.pagination?.has_more===true||raw?.paginacao?.tem_mais===true)return false;
+  return rows[0].every(row=>row&&typeof row==="object"&&typeof row.id==="string"&&fullUuid.test(row.id)&&typeof row.created_at==="string"&&Number.isFinite(Date.parse(row.created_at))&&Date.parse(row.created_at)<earliest);
+}
 // Only compare the types/presence of submitted commercial keys. Historical
 // drafts may be normalized differently by the provider, so this is diagnostic
 // evidence, not permission to replace values or a statement of required fields.
@@ -181,7 +191,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   const existing=result(await scoped(table().select("*")).eq("id",body.operationId).maybeSingle());
   if(!existing||existing.session_revision!==a.session_revision)reject("OPERATION_NOT_AVAILABLE");
   const data=await bootstrap(id,issuer.identity_source);
-  if(body.action==="nfe_recovery_list"||body.action==="nfe_recovery_link"){
+  if(["nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"].includes(body.action)){
     if(existing.state!=="create_uncertain"||existing.remote_id)reject("OPERATION_CONFLICT");
     const remote=await provider.emission({operation:"list",company:id,environment:2});
     const summary=summarizeRemoteDrafts(remote);
@@ -192,7 +202,11 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(!Number.isFinite(earliest))reject("OPERATION_NOT_AVAILABLE");
     const referenceDraft=summary.drafts.find(d=>d.series===String(existing.payload.series));
     summary.drafts=summary.drafts.filter(d=>d.createdAt&&Date.parse(d.createdAt)>=earliest);
-    if(body.action==="nfe_recovery_list"){
+    if(body.action==="nfe_recovery_retry"){
+      if(body.confirm!==true||!panelAllowed||!recoveryRetryAllowed(remote,existing.created_at))reject("RECOVERY_RETRY_NOT_ALLOWED");
+      if(!data.ready||!data.series.includes(existing.payload.series)||!data.profiles.some(p=>p.id===existing.profile_id&&p.version===existing.profile_version&&String(p.catalogCode)===existing.payload.commercial.items[0].catalog_code))reject("PROFILE_OR_SERIES_UNVERIFIED");
+      console.info(JSON.stringify({event:"nfe_homologation_manual_retry",operationId:existing.id,actorId}));
+    }else if(body.action==="nfe_recovery_list"){
       let schemaComparison=compareCommercialSchema(remote,existing.payload);
       let referenceShape=null;
       if(!schemaComparison.available&&referenceDraft){
@@ -209,8 +223,9 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         }catch(error){referenceShape={detailFailed:true,status:error?.name==="FiscalProviderError"?error.status??0:0};}
       }
       console.info(JSON.stringify({event:"nfe_commercial_schema_comparison",operationId:existing.id,...schemaComparison,referenceShape}));
-      return {...summary,schemaComparison};
+      return {...summary,schemaComparison,retryAllowed:panelAllowed&&recoveryRetryAllowed(remote,existing.created_at)};
     }
+    if(body.action==="nfe_recovery_link"){
     if(body.confirm!==true||typeof body.remoteId!=="string"||!fullUuid.test(body.remoteId)||!summary.drafts.some(x=>x.id===body.remoteId))reject("RECOVERY_CONFIRMATION_REQUIRED");
     const detail=await provider.emission({operation:"detail",company:id,environment:2,payload:{id:body.remoteId}});
     const patch=recoverableDraft(detail,existing.payload,body.remoteId,id);
@@ -218,6 +233,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const linked=result(await scoped(table().update({...patch,updated_at:new Date().toISOString()})).eq("id",existing.id).eq("session_revision",a.session_revision).eq("state","create_uncertain").is("remote_id",null).select(select).maybeSingle());
     if(!linked)reject("OPERATION_CONFLICT");
     return linked;
+    }
   }
   if(body.action==="nfe_download"){
     if(existing.state!=="authorized"||!existing.remote_id||!existing.protocol)reject("DOCUMENT_NOT_AUTHORIZED");
@@ -245,6 +261,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   };
   const service=createNfeHomologationService({repository,provider,companyId:id});
   if(body.action==="nfe_create")return service.create(existing.id);
+  if(body.action==="nfe_recovery_retry")return service.retryCreate(existing.id);
   if(body.action==="nfe_validate")return service.validate(existing.id);
   if(body.action==="nfe_issue")return service.issue(existing.id,body.confirm);
   if(body.action==="nfe_process")return service.process(existing.id,body.confirm);
