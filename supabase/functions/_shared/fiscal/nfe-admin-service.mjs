@@ -190,10 +190,25 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     // merely because its commercial data happens to match.
     const earliest=Date.parse(existing.created_at)-14*60*60*1000;
     if(!Number.isFinite(earliest))reject("OPERATION_NOT_AVAILABLE");
+    const referenceDraft=summary.drafts.find(d=>d.series===String(existing.payload.series));
     summary.drafts=summary.drafts.filter(d=>d.createdAt&&Date.parse(d.createdAt)>=earliest);
     if(body.action==="nfe_recovery_list"){
-      const schemaComparison=compareCommercialSchema(remote,existing.payload);
-      console.info(JSON.stringify({event:"nfe_commercial_schema_comparison",operationId:existing.id,...schemaComparison}));
+      let schemaComparison=compareCommercialSchema(remote,existing.payload);
+      let referenceShape=null;
+      if(!schemaComparison.available&&referenceDraft){
+        try{
+          const detail=await provider.emission({operation:"detail",company:id,environment:2,payload:{id:referenceDraft.id}});
+          const doc=detail?.document??detail?.note??detail?.data??detail;
+          if(doc?.id===referenceDraft.id&&(doc.company===undefined||Number(doc.company)===id)&&(doc.company_id===undefined||Number(doc.company_id)===id)&&(doc.environment===undefined||Number(doc.environment)===2)){
+            let commercial=doc.commercial;
+            if(typeof commercial==="string"&&commercial.length<=65536){try{commercial=JSON.parse(commercial);}catch{/* leave unrecognized */}}
+            const keys=v=>v&&typeof v==="object"&&!Array.isArray(v)?Object.keys(v).filter(k=>/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(k)).slice(0,35):[];
+            referenceShape={documentKeys:keys(doc),commercialKeys:keys(commercial),commercialType:commercial===null?"null":typeof commercial,customerKeys:keys(commercial?.customer),itemKeys:keys(commercial?.items?.[0]),paymentKeys:keys(commercial?.payment)};
+            schemaComparison=compareCommercialSchema([{...doc,commercial}],existing.payload);
+          }else referenceShape={recognized:false};
+        }catch(error){referenceShape={detailFailed:true,status:error?.name==="FiscalProviderError"?error.status??0:0};}
+      }
+      console.info(JSON.stringify({event:"nfe_commercial_schema_comparison",operationId:existing.id,...schemaComparison,referenceShape}));
       return {...summary,schemaComparison};
     }
     if(body.confirm!==true||typeof body.remoteId!=="string"||!fullUuid.test(body.remoteId)||!summary.drafts.some(x=>x.id===body.remoteId))reject("RECOVERY_CONFIRMATION_REQUIRED");
