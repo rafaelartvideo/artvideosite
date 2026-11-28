@@ -80,12 +80,19 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
       void queryClient.invalidateQueries({queryKey:["fiscal-documents",organizationId]});
     }
   }
-  async function download(documentId:string){
+  async function download(documentId:string,kind:"xml"|"pdf"="xml"){
     setError("");
     try{
-      const result=await invoke<{data:{url:string}}>({action:"download",organizationId,documentId});
-      const link=document.createElement("a");link.href=result.data.url;link.rel="noopener noreferrer";link.click();
-    }catch{setError("Não foi possível baixar o XML.");}
+      if(kind==="pdf"){
+        const result=await invoke<{data:{contentBase64:string;filename:string}}>({action:"download",organizationId,documentId,kind});
+        const bytes=Uint8Array.from(atob(result.data.contentBase64),c=>c.charCodeAt(0));
+        const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+        try{const link=document.createElement("a");link.href=url;link.download=result.data.filename;link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      }else{
+        const result=await invoke<{data:{url:string}}>({action:"download",organizationId,documentId,kind});
+        const link=document.createElement("a");link.href=result.data.url;link.rel="noopener noreferrer";link.click();
+      }
+    }catch{setError(kind==="pdf"?"Não foi possível baixar o documento auxiliar. Verifique a disponibilidade no Fiscontrole.":"Não foi possível baixar o XML.");}
   }
   const modelLabel=(key:string)=>models.find(([value])=>value===key)?.[1]||key;
   return <div className="min-w-0 space-y-4">
@@ -113,8 +120,8 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
         {busy&&<p className="text-xs text-muted-foreground">Mantenha esta tela aberta. A pausa ocorre após o lote atual; os documentos já importados ficam salvos.</p>}
         {notice&&<p role="status" className="text-sm">{notice}</p>}{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
         {documents.isPending?<AdminWorkspaceSkeleton/>:documents.isError?<p role="alert" className="text-sm text-destructive">Não foi possível carregar os documentos.</p>:documents.data?.data.length===0?<p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento capturado nesta consulta.</p>:<div className="overflow-x-auto">
-          <table className="w-full text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="p-3">Modelo</th><th className="p-3">Identificador</th><th className="p-3">Emissão informada</th><th className="p-3">Capturado em</th>{hasPermission("fiscal.documents.download")&&<th className="p-3">XML</th>}</tr></thead><tbody className="divide-y divide-border">
-            {documents.data?.data.map(doc=><tr key={doc.id}><td className="whitespace-nowrap p-3">{modelLabel(doc.document_type)}</td><td className="break-all p-3 font-mono text-xs">{doc.fiscal_key}</td><td className="whitespace-nowrap p-3">{doc.issued_at_raw||"—"}</td><td className="whitespace-nowrap p-3">{new Date(doc.captured_at).toLocaleString("pt-BR")}</td>{hasPermission("fiscal.documents.download")&&<td className="p-3"><AdminButton size="sm" variant="secondary" onClick={()=>void download(doc.id)}>Baixar</AdminButton></td>}</tr>)}
+          <table className="w-full text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="p-3">Modelo</th><th className="p-3">Identificador</th><th className="p-3">Emissão informada</th><th className="p-3">Capturado em</th>{hasPermission("fiscal.documents.download")&&<th className="p-3">Arquivos</th>}</tr></thead><tbody className="divide-y divide-border">
+            {documents.data?.data.map(doc=><tr key={doc.id}><td className="whitespace-nowrap p-3">{modelLabel(doc.document_type)}</td><td className="break-all p-3 font-mono text-xs">{doc.fiscal_key}</td><td className="whitespace-nowrap p-3">{doc.issued_at_raw||"—"}</td><td className="whitespace-nowrap p-3">{new Date(doc.captured_at).toLocaleString("pt-BR")}</td>{hasPermission("fiscal.documents.download")&&<td className="p-3"><div className="flex flex-wrap gap-2"><AdminButton size="sm" variant="secondary" onClick={()=>void download(doc.id)}>XML</AdminButton>{["nfe","cte"].includes(doc.document_type)&&/^\d{44}$/.test(doc.fiscal_key)&&<AdminButton size="sm" variant="secondary" onClick={()=>void download(doc.id,"pdf")}>{doc.document_type==="nfe"?"DANFE":"DACTE"}</AdminButton>}</div></td>}</tr>)}
           </tbody></table>
         </div>}
         <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground"><span>Página {page}</span>
