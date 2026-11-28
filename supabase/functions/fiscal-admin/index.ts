@@ -111,8 +111,11 @@ Deno.serve(async (request:Request)=>{
         const allowed=new Set(["INVALID_ORGANIZATION","FISCAL_PERSISTENCE_FAILED","FISCAL_BINDING_REQUIRED","ACCOUNT_NOT_VERIFIED","CNPJ_NOT_AUTHORIZED_BY_PROVIDER","EMITTER_ID_MISMATCH","EMITTER_IDENTITY_UNVERIFIED","EMITTER_CONFIRMATION_REQUIRED","EMITTER_CHANGE_REQUIRES_REVIEW","EMITTER_BINDING_CONFLICT","EMITTER_BINDING_REQUIRED","MODEL_NOT_READY","PROFILE_OR_SERIES_UNVERIFIED","INVALID_REQUEST_KEY","INVALID_OPERATION","OPERATION_NOT_AVAILABLE","INVALID_ACTION","INVALID_FIELD","INVALID_AMOUNT","INVALID_PROFILE","INVALID_SERIES","PILOT_ONLY_INTRASTATE_SE","DRAFT_RESPONSE_UNRECOGNIZED","ISSUER_NOT_VERIFIED","OPERATION_CONFLICT","OPERATION_PERSISTENCE_FAILED","CONFIRMATION_REQUIRED","INVALID_OPERATION_ID","DOCUMENT_NOT_AUTHORIZED","INVALID_FILE_KIND","FILE_RESPONSE_UNRECOGNIZED","FILE_CHECKSUM_MISMATCH","RECOVERY_CONFIRMATION_REQUIRED","RECOVERY_DRAFT_NOT_MATCHED"]);
         const code=error instanceof Error&&allowed.has(error.message)?error.message:"NFE_PROVIDER_OR_PERSISTENCE_UNCERTAIN";
         const providerStatus=error instanceof Error&&error.name==="FiscalProviderError"?(error as {status?:number}).status??0:0;
-        console.warn(JSON.stringify({event:"nfe_homologation_failure",action:body.action,code,providerStatus}));
-        return reply(code==="NFE_PROVIDER_OR_PERSISTENCE_UNCERTAIN"?503:409,{error:code});
+        const fiscalError=error instanceof Error&&error.name==="FiscalProviderError"?error as {providerCode?:string|null;phase?:string}:null;
+        const providerCode=fiscalError?.providerCode??null;
+        const phase=fiscalError?.phase??null;
+        console.warn(JSON.stringify({event:"nfe_homologation_failure",action:body.action,code,providerStatus,providerCode,phase}));
+        return reply(code==="NFE_PROVIDER_OR_PERSISTENCE_UNCERTAIN"?503:409,{error:code,...(providerStatus?{providerStatus}:{}),...(providerCode?{providerCode}:{}),...(phase?{phase}:{})});
       }
     }
     if(body.action==="emission_diagnosis"){
