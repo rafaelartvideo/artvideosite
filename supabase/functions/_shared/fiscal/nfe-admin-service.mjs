@@ -48,6 +48,41 @@ export function selectNfeProfile(profiles,id,version,code){
   const matches=profiles.filter(p=>p.id===id&&p.version===version&&(code===undefined||String(p.catalogCode)===String(code)));
   return matches.length===1?matches[0]:null;
 }
+const fullUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function summarizeRemoteDrafts(raw){
+  const arrays=[raw,raw?.documents,raw?.items,raw?.rows,raw?.notes,raw?.data,raw?.list].filter(Array.isArray);
+  if(arrays.length!==1)return {recognized:false,fields:raw&&typeof raw==="object"?Object.keys(raw).filter(k=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k)).slice(0,30):[],drafts:[]};
+  const drafts=[];
+  for(const row of arrays[0].slice(0,100)){
+    const id=row?.id;
+    if(typeof id!=="string"||!fullUuid.test(id))continue;
+    const state=String(row.state??row.status??"");
+    if(!["draft","created","prepared","validated"].includes(state))continue;
+    if(row.model!==undefined&&String(row.model)!=="55")continue;
+    if(row.environment!==undefined&&Number(row.environment)!==2)continue;
+    const date=typeof row.created_at==="string"&&Number.isFinite(Date.parse(row.created_at))?row.created_at:null;
+    drafts.push({id,state,createdAt:date,series:/^\d{1,3}$/.test(String(row.series??""))?String(row.series):null});
+  }
+  return {recognized:true,fields:[...new Set(arrays[0].slice(0,5).flatMap(x=>x&&typeof x==="object"?Object.keys(x).filter(k=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k)):[]))].slice(0,50),drafts};
+}
+function exactSnapshot(expected,actual){
+  if(expected===null||typeof expected!=="object")return expected===actual;
+  if(Array.isArray(expected))return Array.isArray(actual)&&actual.length===expected.length&&expected.every((x,i)=>exactSnapshot(x,actual[i]));
+  if(!actual||typeof actual!=="object"||Array.isArray(actual))return false;
+  // Compare the entire commercial snapshot. Extra remote data is allowed,
+  // but missing or modified submitted values require manual investigation.
+  return Object.entries(expected).every(([k,v])=>Object.hasOwn(actual,k)&&exactSnapshot(v,actual[k]));
+}
+export function recoverableDraft(detail,expected,remoteId,companyId){
+  const doc=detail?.document??detail?.note??detail;
+  if(!doc||doc.id!==remoteId||!fullUuid.test(remoteId)||!Number.isSafeInteger(doc.revision)||doc.revision<0)return null;
+  if(!["draft","created"].includes(doc.state??doc.status)||String(doc.model)!=="55"||String(doc.series)!==expected.series)return null;
+  if(doc.environment!==undefined&&Number(doc.environment)!==2)return null;
+  if(doc.company!==undefined&&Number(doc.company)!==companyId)return null;
+  if(doc.company_id!==undefined&&Number(doc.company_id)!==companyId)return null;
+  if(!exactSnapshot(expected.commercial,doc.commercial))return null;
+  return {remote_id:remoteId,remote_revision:doc.revision,state:"draft",error_code:null};
+}
 // Entry is only reachable after existing platform operator membership and both
 // management permissions have been checked. No tenant may call these actions.
 export async function handleNfeAdmin({admin,provider,account,companies,body,actorId}){
@@ -122,6 +157,19 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   const existing=result(await scoped(table().select("*")).eq("id",body.operationId).maybeSingle());
   if(!existing||existing.session_revision!==a.session_revision)reject("OPERATION_NOT_AVAILABLE");
   const data=await bootstrap(id,issuer.identity_source);
+  if(body.action==="nfe_recovery_list"||body.action==="nfe_recovery_link"){
+    if(existing.state!=="create_uncertain"||existing.remote_id)reject("OPERATION_CONFLICT");
+    const remote=await provider.emission({operation:"list",company:id,environment:2});
+    const summary=summarizeRemoteDrafts(remote);
+    if(body.action==="nfe_recovery_list")return summary;
+    if(body.confirm!==true||typeof body.remoteId!=="string"||!fullUuid.test(body.remoteId)||!summary.drafts.some(x=>x.id===body.remoteId))reject("RECOVERY_CONFIRMATION_REQUIRED");
+    const detail=await provider.emission({operation:"detail",company:id,environment:2,payload:{id:body.remoteId}});
+    const patch=recoverableDraft(detail,existing.payload,body.remoteId,id);
+    if(!patch)reject("RECOVERY_DRAFT_NOT_MATCHED");
+    const linked=result(await scoped(table().update({...patch,updated_at:new Date().toISOString()})).eq("id",existing.id).eq("session_revision",a.session_revision).eq("state","create_uncertain").is("remote_id",null).select(select).maybeSingle());
+    if(!linked)reject("OPERATION_CONFLICT");
+    return linked;
+  }
   if(body.action==="nfe_download"){
     if(existing.state!=="authorized"||!existing.remote_id||!existing.protocol)reject("DOCUMENT_NOT_AUTHORIZED");
     const kind=body.kind;
