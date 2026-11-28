@@ -9,11 +9,13 @@ const DRAFT = new Set(["create", "save", "validate"]);
 const EXTERNAL = new Set(["issue", "process_pending", "event"]);
 
 export class FiscalProviderError extends Error {
-  constructor(message, { status = 0, uncertain = false } = {}) {
+  constructor(message, { status = 0, uncertain = false, providerCode = null, phase = "transport" } = {}) {
     super(message);
     this.name = "FiscalProviderError";
     this.status = status;
     this.uncertain = uncertain;
+    this.providerCode = providerCode;
+    this.phase = phase;
   }
 }
 function requireThat(condition, message) {
@@ -36,10 +38,18 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetchImpl(url, { method: "POST", headers, body: JSON.stringify(body), signal: controller.signal, redirect: "error" });
-      if (!response.ok) throw new FiscalProviderError("Falha HTTP do provedor fiscal", { status: response.status, uncertain: mutation && (response.status >= 500 || response.status === 408 || response.status === 429) });
-      const result = await response.json();
-      if (!validObject(result)) throw new FiscalProviderError("Resposta fiscal inválida", { uncertain: mutation });
-      if (emission && result.ok !== true) throw new FiscalProviderError("Operação fiscal não confirmada pelo provedor", { uncertain: mutation });
+      let result;
+      try { result = await response.json(); }
+      catch {
+        throw new FiscalProviderError("Resposta fiscal sem JSON válido", {status:response.status,uncertain:mutation,phase:"response_json"});
+      }
+      // Retain only bounded symbolic error codes. Never surface raw provider
+      // messages, payloads, credentials or customer data in logs or browser.
+      const rawCode=emission?result?.error?.code:null;
+      const providerCode=typeof rawCode==="string"&&/^[A-Za-z][A-Za-z0-9_]{1,63}$/.test(rawCode)&&rawCode.includes("_")?rawCode:null;
+      if (!response.ok) throw new FiscalProviderError("Falha HTTP do provedor fiscal", {status:response.status,uncertain:mutation&&(response.status>=500||response.status===408||response.status===429),providerCode,phase:"http"});
+      if (!validObject(result)) throw new FiscalProviderError("Resposta fiscal inválida", {status:response.status,uncertain:mutation,phase:"response_shape"});
+      if (emission && result.ok !== true) throw new FiscalProviderError("Operação fiscal não confirmada pelo provedor", {status:response.status,uncertain:mutation,providerCode,phase:"provider_error"});
       return emission ? result.data : result;
     } catch (error) {
       if (error instanceof FiscalProviderError) throw error;
