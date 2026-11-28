@@ -65,6 +65,30 @@ export function summarizeRemoteDrafts(raw){
   }
   return {recognized:true,fields:[...new Set(arrays[0].slice(0,5).flatMap(x=>x&&typeof x==="object"?Object.keys(x).filter(k=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k)):[]))].slice(0,50),drafts};
 }
+// Only compare the types/presence of submitted commercial keys. Historical
+// drafts may be normalized differently by the provider, so this is diagnostic
+// evidence, not permission to replace values or a statement of required fields.
+export function compareCommercialSchema(raw,expected){
+  const arrays=[raw,raw?.documents,raw?.items,raw?.rows,raw?.notes,raw?.data,raw?.list].filter(Array.isArray);
+  if(arrays.length!==1)return {available:false,differences:[]};
+  const row=arrays[0].find(x=>x&&typeof x==="object"&&String(x.model)==="55"&&(x.environment===undefined||Number(x.environment)===2)&&String(x.series)===String(expected.series)&&x.commercial&&typeof x.commercial==="object"&&!Array.isArray(x.commercial));
+  if(!row)return {available:false,differences:[]};
+  const differences=[];
+  const type=v=>v===null?"null":Array.isArray(v)?"array":typeof v;
+  function compare(a,b,path,depth){
+    if(depth>8||differences.length>=40)return;
+    const ta=type(a),tb=type(b);
+    if(ta!==tb){differences.push({field:path,crmType:ta,providerType:tb});return;}
+    if(ta==="array"){if(a.length&&b.length)compare(a[0],b[0],path+"[]",depth+1);return;}
+    if(ta==="object")for(const k of Object.keys(a)){
+      const next=path+"."+k;
+      if(!Object.hasOwn(b,k)){differences.push({field:next,crmType:type(a[k]),providerType:"missing"});continue;}
+      compare(a[k],b[k],next,depth+1);
+    }
+  }
+  compare(expected.commercial,row.commercial,"commercial",0);
+  return {available:true,differences:differences.slice(0,40)};
+}
 function exactSnapshot(expected,actual){
   if(expected===null||typeof expected!=="object")return expected===actual;
   if(Array.isArray(expected))return Array.isArray(actual)&&actual.length===expected.length&&expected.every((x,i)=>exactSnapshot(x,actual[i]));
@@ -167,7 +191,11 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const earliest=Date.parse(existing.created_at)-14*60*60*1000;
     if(!Number.isFinite(earliest))reject("OPERATION_NOT_AVAILABLE");
     summary.drafts=summary.drafts.filter(d=>d.createdAt&&Date.parse(d.createdAt)>=earliest);
-    if(body.action==="nfe_recovery_list")return summary;
+    if(body.action==="nfe_recovery_list"){
+      const schemaComparison=compareCommercialSchema(remote,existing.payload);
+      console.info(JSON.stringify({event:"nfe_commercial_schema_comparison",operationId:existing.id,...schemaComparison}));
+      return {...summary,schemaComparison};
+    }
     if(body.confirm!==true||typeof body.remoteId!=="string"||!fullUuid.test(body.remoteId)||!summary.drafts.some(x=>x.id===body.remoteId))reject("RECOVERY_CONFIRMATION_REQUIRED");
     const detail=await provider.emission({operation:"detail",company:id,environment:2,payload:{id:body.remoteId}});
     const patch=recoverableDraft(detail,existing.payload,body.remoteId,id);
