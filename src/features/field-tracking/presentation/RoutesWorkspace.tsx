@@ -38,6 +38,7 @@ function RouteEditor({org,shift,center,initialZoom}:{org:string;shift:string;cen
   const [departure,setDeparture]=useState("");
   const [speed,setSpeed]=useState("30");
   const [origin,setOrigin]=useState<RoutePoint|null>(null);
+  const [linkOrigin,setLinkOrigin]=useState("");
   const [back,setBack]=useState(true);
   const [stops,setStops]=useState<RouteStop[]>([]);
   const [target,setTarget]=useState("origin");
@@ -55,7 +56,7 @@ function RouteEditor({org,shift,center,initialZoom}:{org:string;shift:string;cen
     if(!origin||!departure||!stops.length||stops.some(s=>!Number.isFinite(s.latitude)||!Number.isFinite(s.longitude))||!Number.isFinite(Date.parse(departure)))return null;
     return {origin,departure:new Date(departure).toISOString(),speedKmh:Number(speed),returnToOrigin:back,stops};
   },[origin,departure,stops,speed,back]);
-  const externalLinks=useMemo(()=>{if(!input)return [];try{return googleRouteLinks(input.origin,input.stops,input.returnToOrigin);}catch{return [];}},[input]);
+  const externalLinks=useMemo(()=>{const from=origin??linkOrigin.trim();if(!from||!stops.length)return [];const destinations=stops.map(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)?s:available.find(j=>j.id===s.id)?.address??"");try{return googleRouteLinks(from,destinations,back);}catch{return [];}},[origin,linkOrigin,stops,available,back]);
   const roadEstimate=async(planId:string)=>{if(roadBusy)return;setRoadBusy(true);setRoad(null);setRoadError("");try{setRoad({planId,result:await calculateGoogleRoute(org,planId)});}catch(e){setRoadError(systemErrorMessage(e));}finally{setRoadBusy(false);}};
   const estimate=useMemo(()=>{if(!input)return null;try{return evaluateRoute(input);}catch{return null;}},[input]);
   const stale=stops.some(s=>!available.some(j=>j.id===s.id&&Date.parse(j.window_start)===Date.parse(s.window_start)&&Date.parse(j.window_end)===Date.parse(s.window_end)));
@@ -114,6 +115,8 @@ function RouteEditor({org,shift,center,initialZoom}:{org:string;shift:string;cen
       </div>;})}
       {stale&&<p role="alert" className="text-sm text-red-600">Há operações que mudaram. Remova ou adicione novamente as paradas desatualizadas.</p>}
       {estimate&&<div className="grid grid-cols-2 gap-2 sm:grid-cols-3"><div><p className="text-xs text-muted-foreground">Distância em linha reta</p><strong>{fmt(estimate.km)} km</strong></div><div><p className="text-xs text-muted-foreground">Duração simulada</p><strong>{fmt(estimate.durationMinutes)} min</strong></div><div><p className="text-xs text-muted-foreground">Atrasos previstos</p><strong>{estimate.lateStops}</strong></div><p className="col-span-full text-xs">Término simulado: {time(estimate.finish)}</p></div>}
+      <label className="block text-xs">Endereço de saída para abrir links (opcional se origem marcada no mapa)<input className={field} maxLength={250} value={linkOrigin} disabled={Boolean(origin)} onChange={e=>setLinkOrigin(e.target.value)} placeholder="Endereço da empresa, cidade e UF"/></label>
+      <p className="text-xs text-muted-foreground">Os links gratuitos também funcionam só com os endereços, sem marcar pontos. Para salvar o planejamento e calcular pelas ruas no CRM, confirme as coordenadas.</p>
       {externalLinks.length>0&&!stale&&<div className="space-y-2 rounded-lg border border-border p-3"><strong className="text-sm">Abrir roteiro no Google Maps</strong><p className="text-xs text-muted-foreground">Cada trecho contém até três paradas intermediárias. O navegador pode apresentar caminhos diferentes. Confira a sequência antes de sair.</p><div className="flex flex-wrap gap-2">{externalLinks.map((url:string,i:number)=><a key={i} className="rounded-lg border border-border px-3 py-2 text-sm" href={url} target="_blank" rel="noopener noreferrer">{externalLinks.length===1?"Abrir rota":"Abrir trecho "+(i+1)}</a>)}</div></div>}
       {comparison&&<p className="text-xs text-muted-foreground">{comparison}</p>}
       {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{success&&<p role="status" className="text-sm text-emerald-600">{success}</p>}
