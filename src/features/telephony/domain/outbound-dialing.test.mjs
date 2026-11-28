@@ -48,7 +48,10 @@ test('click-to-call da OS e demais links tel usa a sessao SIP da Union, sem cruz
   assert.match(pbx,/needsExternalGrant=isPageOpen\|\|registration==="registered"\|\|Boolean\(pendingDialRequest\)/);
   assert.match(pbx,/if \(!canUseExternal \|\| !canMakeExternalCalls\)/);
   assert.match(pbx,/armedDialRef\.current=null;\s*setPendingDialRequest\(null\);\s*setMiniClosed\(false\);\s*originateExternal\(destination, raw\)/);
-  assert.match(pbx,/isPlatformOperatorOrganization && \(!managedExtension \|\| manualMode\)/);
+  // The legacy manual SIP password must remain restricted to the platform,
+  // and must not appear during connection or after successful registration.
+  const connectionDialog=pbx.slice(pbx.indexOf('open={Boolean(pendingDialRequest)}'));
+  assert.match(connectionDialog,/isPlatformOperatorOrganization\s*&&\s*registration!=="registered"\s*&&\s*registration!=="connecting"\s*&&\s*\(!managedExtension\s*\|\|\s*manualMode\)\s*&&<>[\s\S]*?<FInput label="Senha SIP do ramal 301"/);
   assert.ok(pbx.includes('requestedOrganizationId !== activeOrganizationId'));
   assert.ok(pbx.includes('normalizeNationalDestination(rawPhone)'));
   assert.ok(pbx.includes('window.addEventListener(PHONE_CALL_EVENT, handleIntegrationCall)'));
