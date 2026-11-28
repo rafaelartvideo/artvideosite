@@ -20,3 +20,15 @@ export async function saveRoutePlan(org:string,shiftId:string,input:RouteInput) 
   const {error}=await supabase.from("logistics_route_plans").insert({organization_id:org,shift_id:shiftId,planned_departure:input.departure,origin_lat:input.origin.latitude,origin_lon:input.origin.longitude,return_to_origin:input.returnToOrigin,assumed_speed_kmh:input.speedKmh,stops:input.stops});
   if(error)throw error;
 }
+
+export type GoogleRoadEstimate={distanceMeters:number;durationSeconds:number;legs:{distanceMeters:number;durationSeconds:number}[];source:"Google Maps";traffic:"unaware"};
+export async function calculateGoogleRoute(org:string,planId:string):Promise<GoogleRoadEstimate> {
+  const {data,error}=await supabase.functions.invoke("logistics-google-routes",{body:{organizationId:org,planId}});
+  if(error) {
+    let message="Não foi possível consultar o Google Routes. Use os links gratuitos de navegação.";
+    try { const context=(error as {context?:Response}).context; if(context){const body=await context.json();if(typeof body.error==="string")message=body.error;} } catch { /* generic fallback */ }
+    throw new Error(message);
+  }
+  if(!data||data.source!=="Google Maps"||!Number.isFinite(data.distanceMeters)||!Number.isFinite(data.durationSeconds))throw Error("Resposta de rota inválida.");
+  return data as GoogleRoadEstimate;
+}
