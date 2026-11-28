@@ -70,6 +70,11 @@ export function createNfeHomologationService({repository,provider,companyId}){
       const d=assertProviderDraft(await call("create",row.payload));
       return {state:"draft",remote_id:d.id,remote_revision:d.revision,error_code:null};
     },"create_uncertain"),
+    retryCreate:id=>step(id,["create_uncertain"],"creating",async row=>{
+      if(row.remote_id)reject("OPERATION_CONFLICT");
+      const d=assertProviderDraft(await call("create",row.payload));
+      return {state:"draft",remote_id:d.id,remote_revision:d.revision,error_code:null};
+    },"create_uncertain"),
     validate:id=>step(id,["draft"],"validating",async row=>{
       const result=await call("validate",{id:row.remote_id,profile_id:row.profile_id,profile_version:row.profile_version});
       return {state:classifyValidation(result),error_code:null};
