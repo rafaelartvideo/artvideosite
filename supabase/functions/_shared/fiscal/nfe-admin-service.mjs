@@ -6,11 +6,47 @@ const reject=code=>{throw new Error(code)};
 function result(r){if(r.error)reject("FISCAL_PERSISTENCE_FAILED");return r.data;}
 function integer(v){const n=Number(v);return Number.isSafeInteger(n)&&n>0?n:null;}
 function norm(v){return typeof v==="string"?v.replace(/\D/g,""):"";}
-function safeProfile(p){
-  const id=p?.id??p?.profile_id,version=p?.version??p?.profile_version,model=p?.model??p?.modelo,catalogCode=p?.catalog_code;
-  const valid=v=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0||typeof v==="string"&&/^[A-Za-z0-9_.-]{1,80}$/.test(v);
-  if(!valid(id)||!valid(version)||String(model)!=="55"||!valid(catalogCode))return null;
-  return {id,version,model:"55",catalogCode};
+const validIdentifier=v=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0||typeof v==="string"&&/^[A-Za-z0-9_.-]{1,80}$/.test(v);
+const labelText=v=>typeof v==="string"?v.replace(/[\p{Cc}\p{Cf}]/gu," ").trim().slice(0,160):"";
+function productCode(product){
+  if(typeof product==="string"||typeof product==="number")return validIdentifier(product)?String(product):null;
+  if(!product||typeof product!=="object"||Array.isArray(product))return null;
+  // Use an explicit catalog/commercial code; never substitute a database ID,
+  // NCM or GTIN for the catalog_code expected by the provider.
+  const values=[product.catalog_code,product.catalogCode,product.code,product.codigo,product.cProd,product.product_code,product.internal_code,product.codigo_interno].filter(validIdentifier).map(String);
+  return new Set(values).size===1?values[0]:null;
+}
+export function normalizeNfeProfiles(profiles){
+  if(!Array.isArray(profiles))return [];
+  const output=[];
+  for(const p of profiles){
+    const id=p?.id??p?.profile_id,version=p?.version??p?.profile_version,model=p?.model??p?.modelo;
+    if(!validIdentifier(id)||!validIdentifier(version)||!["55","nfe"].includes(String(model).toLowerCase()))continue;
+    // Preserve the direct contract for older responses, plus the product list
+    // returned by the current bootstrap. Do not turn arbitrary object keys into codes.
+    const list=Array.isArray(p.products)?p.products:p.products&&typeof p.products==="object"?Object.values(p.products):[];
+    const products=list.length?list:[p];
+    for(const item of products){
+      const code=productCode(item);
+      if(!code)continue;
+      const label=labelText(p.label);
+      const description=labelText(item?.description??item?.descricao??item?.name??item?.label);
+      const entry={id,version,model:"55",catalogCode:code,label,description};
+      if(!output.some(x=>x.id===id&&x.version===version&&x.catalogCode===code))output.push(entry);
+    }
+  }
+  return output;
+}
+export function describeNfeProductSchema(profiles){
+  if(!Array.isArray(profiles))return [];
+  return profiles.slice(0,20).map(p=>{
+    const list=Array.isArray(p?.products)?p.products:p?.products&&typeof p.products==="object"?Object.values(p.products):[];
+    return {model:String(p?.model??"").slice(0,10),count:list.length,productFields:[...new Set(list.slice(0,10).flatMap(x=>x&&typeof x==="object"&&!Array.isArray(x)?Object.keys(x).filter(k=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k)):[]))].slice(0,50)};
+  });
+}
+export function selectNfeProfile(profiles,id,version,code){
+  const matches=profiles.filter(p=>p.id===id&&p.version===version&&(code===undefined||String(p.catalogCode)===String(code)));
+  return matches.length===1?matches[0]:null;
 }
 // Entry is only reachable after existing platform operator membership and both
 // management permissions have been checked. No tenant may call these actions.
@@ -36,10 +72,10 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const diag=summarizeEmissionBootstrap(raw,b.cnpj,id);
     if(diag.identity==="mismatch")reject("EMITTER_ID_MISMATCH");
     if(diag.identity!=="confirmed"&&!(source==="single_company_panel"&&panelAllowed))reject("EMITTER_IDENTITY_UNVERIFIED");
-    const profiles=Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.map(safeProfile).filter(Boolean):[];
+    const profiles=normalizeNfeProfiles(raw?.catalog?.profiles);
     const model=raw?.launch?.diagnosis?.models?.["55"];
     const series=Array.isArray(model?.series)?model.series.map(s=>String(s?.series??"")).filter(s=>/^\d{1,3}$/.test(s)):[];
-    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,series};
+    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series};
   }
   if(body.action==="nfe_bind"){
     const id=integer(body.emitterId);
@@ -71,7 +107,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(!uuid.test(body.requestKey||""))reject("INVALID_REQUEST_KEY");
     const data=await bootstrap(id,issuer.identity_source);
     if(!data.ready)reject("MODEL_NOT_READY");
-    const profile=data.profiles.find(p=>p.id===body.profileId&&p.version===body.profileVersion);
+    const profile=selectNfeProfile(data.profiles,body.profileId,body.profileVersion,body.catalogCode);
     if(!profile||!data.series.includes(body.series))reject("PROFILE_OR_SERIES_UNVERIFIED");
     const built=buildHomologationNfe(body.commercial,profile,body.series);
     const {profileId,profileVersion,...payload}=built;
