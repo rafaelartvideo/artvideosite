@@ -3,10 +3,11 @@ import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { supabase } from "@/lib/supabase";
 
 type Profile={id:string|number;version:string|number;model:"55";catalogCode:string|number;label?:string;description?:string};
+type Recovery={recognized:boolean;fields:string[];drafts:{id:string;state:string;createdAt:string|null;series:string|null}[]};
 type Operation={id:string;state:string;remote_id:string|null;protocol:string|null;created_at:string;error_code:string|null};
 type Status={issuerId:number;identitySource:string;ready:boolean;profiles:Profile[];series:string[];profileFields?:string[];productSchema?:{model:string;count:number;productFields:string[]}[];operations?:Operation[]};
 const labels:Record<string,string>={prepared:"Preparada",creating:"Criando",draft:"Rascunho remoto",create_uncertain:"Criação incerta",validating:"Validando",validated:"Validada localmente",validation_rejected:"Validação rejeitada",validation_unknown:"Validação inconclusiva",issuing:"Reservando emissão",queued:"Na fila",issue_uncertain:"Envio inconclusivo",processing:"Processando",awaiting_confirmation:"Aguardando confirmação fiscal",checking:"Consultando",authorized:"Autorizada em homologação",rejected:"Rejeitada",abandoned:"Encerrada"};
-const errors:Record<string,string>={FISCAL_PROVIDER_INVENTORY_UNAVAILABLE:"O Fiscontrole não respondeu à consulta de empresas. Nenhum rascunho foi enviado nesta etapa. Consulte as operações e tente novamente.",FISCAL_ADMIN_UNAVAILABLE:"A administração fiscal está temporariamente indisponível. Consulte as operações antes de repetir.",NFE_HOMOLOGATION_DISABLED:"Piloto de homologação ainda não liberado no servidor.",EMITTER_BINDING_REQUIRED:"Confirme primeiro o vínculo do emitente.",EMITTER_IDENTITY_UNVERIFIED:"O provedor não confirmou o emitente e a verificação manual de conta única não está disponível.",EMITTER_ID_MISMATCH:"O ID não corresponde à empresa.",EMITTER_CONFIRMATION_REQUIRED:"Confirme o CNPJ e o identificador exibidos no painel do Fiscontrole.",MODEL_NOT_READY:"A NF-e deixou de estar pronta em homologação.",PROFILE_OR_SERIES_UNVERIFIED:"O perfil ou a série não está mais disponível. Consulte novamente.",OPERATION_CONFLICT:"A operação já está em outro estado. Consulte o histórico antes de prosseguir.",OPERATION_NOT_AVAILABLE:"Operação indisponível nesta sessão. Não crie outra nota para tentar resolver.",FISCAL_PERSISTENCE_FAILED:"Não foi possível persistir a operação. Consulte o histórico antes de repetir.",NFE_PROVIDER_OR_PERSISTENCE_UNCERTAIN:"Resultado inconclusivo. Consulte o histórico; não repita a criação ou transmissão.",PILOT_ONLY_INTRASTATE_SE:"Este piloto aceita apenas destinatários de Sergipe.",INVALID_FIELD:"Confira os campos comerciais obrigatórios.",INVALID_AMOUNT:"Informe um valor positivo e um desconto menor que o valor do item."};
+const errors:Record<string,string>={RECOVERY_CONFIRMATION_REQUIRED:"Selecione um rascunho retornado pelo Fiscontrole e confirme o vínculo.",RECOVERY_DRAFT_NOT_MATCHED:"Os dados do rascunho remoto não correspondem integralmente à operação preparada. O vínculo não foi alterado.",FISCAL_PROVIDER_INVENTORY_UNAVAILABLE:"O Fiscontrole não respondeu à consulta de empresas. Nenhum rascunho foi enviado nesta etapa. Consulte as operações e tente novamente.",FISCAL_ADMIN_UNAVAILABLE:"A administração fiscal está temporariamente indisponível. Consulte as operações antes de repetir.",NFE_HOMOLOGATION_DISABLED:"Piloto de homologação ainda não liberado no servidor.",EMITTER_BINDING_REQUIRED:"Confirme primeiro o vínculo do emitente.",EMITTER_IDENTITY_UNVERIFIED:"O provedor não confirmou o emitente e a verificação manual de conta única não está disponível.",EMITTER_ID_MISMATCH:"O ID não corresponde à empresa.",EMITTER_CONFIRMATION_REQUIRED:"Confirme o CNPJ e o identificador exibidos no painel do Fiscontrole.",MODEL_NOT_READY:"A NF-e deixou de estar pronta em homologação.",PROFILE_OR_SERIES_UNVERIFIED:"O perfil ou a série não está mais disponível. Consulte novamente.",OPERATION_CONFLICT:"A operação já está em outro estado. Consulte o histórico antes de prosseguir.",OPERATION_NOT_AVAILABLE:"Operação indisponível nesta sessão. Não crie outra nota para tentar resolver.",FISCAL_PERSISTENCE_FAILED:"Não foi possível persistir a operação. Consulte o histórico antes de repetir.",NFE_PROVIDER_OR_PERSISTENCE_UNCERTAIN:"Resultado inconclusivo. Consulte o histórico; não repita a criação ou transmissão.",PILOT_ONLY_INTRASTATE_SE:"Este piloto aceita apenas destinatários de Sergipe.",INVALID_FIELD:"Confira os campos comerciais obrigatórios.",INVALID_AMOUNT:"Informe um valor positivo e um desconto menor que o valor do item."};
 const cls="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3 text-sm";
 export function NfeHomologationPanel({accountId,organizationId,emitterId}:{accountId:string;organizationId:string;emitterId:number}){
   const [status,setStatus]=useState<Status|null>(null);
@@ -20,6 +21,7 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId}:{accou
   const [form,setForm]=useState({taxId:"",name:"",street:"",number:"",district:"",city:"",municipality:"",postalCode:"",description:"",price:"10.00",discount:"0.00"});
   const [requestKey,setRequestKey]=useState<string|null>(null);
   const [operation,setOperation]=useState<Operation|null>(null);
+  const [recovery,setRecovery]=useState<Recovery|null>(null);
   function field(key:keyof typeof form,value:string){setForm(old=>({...old,[key]:value}));}
   async function call<T>(action:string,extra:Record<string,unknown>={}):Promise<T>{
     const r=await supabase.functions.invoke("fiscal-admin",{body:{action,accountId,organizationId,...extra}});
@@ -49,8 +51,25 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId}:{accou
   }
   async function step(action:string,confirmation=false){
     if(!operation)return;
-    const data=await call<Operation>(action,{operationId:operation.id,...(confirmation?{confirm:true}:{})});
-    setOperation(data);setNotice(labels[data.state]||data.state);
+    try{
+      const data=await call<Operation>(action,{operationId:operation.id,...(confirmation?{confirm:true}:{})});
+      setOperation(data);setNotice(labels[data.state]||data.state);
+    }catch(error){
+      // Never leave a stale create/issue button visible after an ambiguous write.
+      try{await refresh();}catch{setOperation({...operation,state:"checking"});}
+      throw error;
+    }
+  }
+  async function discoverDrafts(){
+    if(!operation||operation.state!=="create_uncertain")return;
+    setRecovery(null);
+    const data=await call<Recovery>("nfe_recovery_list",{operationId:operation.id});
+    setRecovery(data);
+  }
+  async function linkDraft(remoteId:string){
+    if(!operation||operation.state!=="create_uncertain")return;
+    const data=await call<Operation>("nfe_recovery_link",{operationId:operation.id,remoteId,confirm:true});
+    setOperation(data);setRecovery(null);setNotice("Rascunho existente vinculado após conferência dos dados. Nenhuma nova nota foi criada.");
   }
   async function download(kind:"authorized"|"pdf"){
     if(!operation)return;
@@ -86,12 +105,20 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId}:{accou
         <div className="flex flex-wrap gap-2">
           {operation.state==="authorized"&&<><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(()=>download("pdf"))}>Baixar DANFE de teste</AdminButton><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(()=>download("authorized"))}>Baixar XML de teste</AdminButton></>}
           {operation.state==="prepared"&&<AdminButton size="sm" disabled={busy} onClick={()=>void run(()=>step("nfe_create"))}>Criar rascunho no Fiscontrole</AdminButton>}
+          {operation.state==="create_uncertain"&&<AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(discoverDrafts)}>Buscar rascunhos no Fiscontrole</AdminButton>}
           {operation.state==="draft"&&<AdminButton size="sm" disabled={busy} onClick={()=>void run(()=>step("nfe_validate"))}>Validar rascunho</AdminButton>}
           {operation.state==="validated"&&<AdminButton size="sm" disabled={busy} onClick={()=>{if(window.confirm("Reservar a emissão desta NF-e de teste em homologação?"))void run(()=>step("nfe_issue",true));}}>Enfileirar emissão de teste</AdminButton>}
           {operation.state==="queued"&&<AdminButton size="sm" disabled={busy} onClick={()=>{if(window.confirm("Transmitir esta NF-e em homologação, sem validade fiscal?"))void run(()=>step("nfe_process",true));}}>Transmitir em homologação</AdminButton>}
           {["awaiting_confirmation","issue_uncertain"].includes(operation.state)&&<AdminButton size="sm" disabled={busy} onClick={()=>void run(()=>step("nfe_detail"))}>Consultar autorização</AdminButton>}
         </div>
         {["creating","create_uncertain","validating","validation_unknown","validation_rejected","issuing","processing","checking"].includes(operation.state)&&<p className="text-xs text-muted-foreground">Operação bloqueada para revisão ou reconciliação; não crie uma segunda nota.</p>}
+      </div>}
+      {operation?.state==="create_uncertain"&&recovery&&<div className="space-y-2 rounded-lg border border-border p-3 text-sm">
+        <h5 className="font-medium">Recuperar rascunho existente</h5>
+        <p className="text-xs text-muted-foreground">A busca não cria documentos. O vínculo exige conferência integral dos dados comerciais no servidor. A ausência de resultados não prova que o rascunho não existe.</p>
+        {!recovery.drafts.length&&<p className="text-muted-foreground">{recovery.recognized?"Nenhum rascunho reconhecido nesta consulta.":"Formato da listagem ainda não reconhecido."}</p>}
+        {recovery.drafts.map(d=><div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2"><div className="min-w-0 text-xs"><p>{d.createdAt?new Date(d.createdAt).toLocaleString("pt-BR"):"Data não informada"} · Série {d.series||"—"} · {d.state}</p><p className="break-all text-muted-foreground">{d.id}</p></div><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Confirmar a conferência e tentativa de vínculo deste rascunho existente?"))void run(()=>linkDraft(d.id));}}>Conferir e vincular</AdminButton></div>)}
+        {!!recovery.fields.length&&<details className="text-xs text-muted-foreground"><summary>Campos técnicos da consulta</summary><p className="break-words">{recovery.fields.join(", ")}</p></details>}
       </div>}
       {!!status.operations?.length&&<details className="text-xs"><summary className="cursor-pointer">Histórico de operações</summary>{status.operations.map(x=><p key={x.id} className="break-all py-1">{new Date(x.created_at).toLocaleString("pt-BR")} · {labels[x.state]||x.state} · {x.id}</p>)}</details>}
     </>}
