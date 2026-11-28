@@ -9,13 +9,14 @@ const DRAFT = new Set(["create", "save", "validate"]);
 const EXTERNAL = new Set(["issue", "process_pending", "event"]);
 
 export class FiscalProviderError extends Error {
-  constructor(message, { status = 0, uncertain = false, providerCode = null, phase = "transport" } = {}) {
+  constructor(message, { status = 0, uncertain = false, providerCode = null, phase = "transport", validationFields = [] } = {}) {
     super(message);
     this.name = "FiscalProviderError";
     this.status = status;
     this.uncertain = uncertain;
     this.providerCode = providerCode;
     this.phase = phase;
+    this.validationFields = validationFields;
   }
 }
 function requireThat(condition, message) {
@@ -46,10 +47,16 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
       // Retain only bounded symbolic error codes. Never surface raw provider
       // messages, payloads, credentials or customer data in logs or browser.
       const rawCode=emission?result?.error?.code:null;
-      const providerCode=typeof rawCode==="string"&&/^[A-Za-z][A-Za-z0-9_]{1,63}$/.test(rawCode)&&rawCode.includes("_")?rawCode:null;
-      if (!response.ok) throw new FiscalProviderError("Falha HTTP do provedor fiscal", {status:response.status,uncertain:mutation&&(response.status>=500||response.status===408||response.status===429),providerCode,phase:"http"});
+      const codeText=typeof rawCode==="string"?rawCode:typeof rawCode==="number"&&Number.isSafeInteger(rawCode)?String(rawCode):"";
+      const providerCode=/^(?:[A-Za-z][A-Za-z0-9_-]{1,39}|\d{1,6})$/.test(codeText)?codeText:null;
+      // Extract only documented commercial field names from validation
+      // diagnostics. Never include the provider's raw text or submitted values.
+      const known=["model","series","commercial","customer","tax_id","name","ie_indicator","address","street","number","district","city","uf","municipality","postal_code","items","catalog_code","description","quantity","unit_price","discount","payment","type","amount","profile_id","profile_version"];
+      const diagnostic=emission&&(!response.ok||result?.ok!==true)?JSON.stringify(result?.error??{}).slice(0,12000):"";
+      const validationFields=known.filter(field=>new RegExp("(^|[^A-Za-z0-9_])"+field+"([^A-Za-z0-9_]|$)","i").test(diagnostic));
+      if (!response.ok) throw new FiscalProviderError("Falha HTTP do provedor fiscal", {status:response.status,uncertain:mutation&&(response.status>=500||response.status===408||response.status===429),providerCode,validationFields,phase:"http"});
       if (!validObject(result)) throw new FiscalProviderError("Resposta fiscal inválida", {status:response.status,uncertain:mutation,phase:"response_shape"});
-      if (emission && result.ok !== true) throw new FiscalProviderError("Operação fiscal não confirmada pelo provedor", {status:response.status,uncertain:mutation,providerCode,phase:"provider_error"});
+      if (emission && result.ok !== true) throw new FiscalProviderError("Operação fiscal não confirmada pelo provedor", {status:response.status,uncertain:mutation,providerCode,validationFields,phase:"provider_error"});
       return emission ? result.data : result;
     } catch (error) {
       if (error instanceof FiscalProviderError) throw error;
