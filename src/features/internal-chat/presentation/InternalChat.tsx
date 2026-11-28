@@ -220,8 +220,10 @@ function ChatSession({org,uid,canShareOrders,canCall,canPhone,canCreateGroup,can
   const directory=useQuery({queryKey:[...key,"directory"],enabled:(open&&expanded)||!!incoming,queryFn:async()=>{
     const {data,error}=await supabase.rpc("internal_chat_directory_v2",{p_org:org});
     if(error) throw error; return (data??[]) as Employee[];
-  },staleTime:300000,retry:false});
+  },staleTime:0,retry:false,refetchOnWindowFocus:true,refetchOnReconnect:true});
   const employees=directory.data??[];
+  const groupEditorOpen=!!groupEdit;
+  useEffect(()=>{if(groupEditorOpen&&open&&expanded)void directory.refetch();},[groupEditorOpen,open,expanded,directory.refetch]);
   const name=(id:string)=>employees.find(e=>e.user_id===id)?.full_name??"Funcionário";
   const employeeDetails=(id:string)=>{const e=employees.find(x=>x.user_id===id);return [...new Set([e?.function_name,e?.role_name].filter(Boolean))].join(" · ");};
   const matches=(...values:(string|null|undefined)[])=>values.join(" ").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("pt-BR").includes(search.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("pt-BR"));
@@ -366,7 +368,7 @@ function ChatSession({org,uid,canShareOrders,canCall,canPhone,canCreateGroup,can
     finally{setBusy(false);}
   }
   async function saveGroup(){
-    if(!groupEdit||busy||!groupEdit.name.trim()||!groupEdit.members.length)return;
+    if(!groupEdit||busy||directory.isFetching||directory.isError||!groupEdit.name.trim()||!groupEdit.members.length)return;
     setBusy(true);setError("");
     try{
       const {data,error}=await supabase.rpc("internal_chat_group_save_v1",{p_org:org,p_group:groupEdit.id,p_name:groupEdit.name,p_members:groupEdit.members});
@@ -579,8 +581,8 @@ function ChatSession({org,uid,canShareOrders,canCall,canPhone,canCreateGroup,can
         </div>:groupEdit?<div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-2">
           <input maxLength={100} value={groupEdit.name} onChange={e=>setGroupEdit({...groupEdit,name:e.target.value})} placeholder="Nome do grupo" className="w-full rounded-md border border-border bg-card p-2 text-sm"/>
           <p className="text-xs text-muted-foreground">Participantes · até 50 funcionários, incluindo você</p>
-          {employees.map(e=><label key={e.user_id} className="flex gap-2 items-center text-sm"><input type="checkbox" checked={groupEdit.members.includes(e.user_id)} onChange={event=>setGroupEdit({...groupEdit,members:event.target.checked?[...groupEdit.members,e.user_id]:groupEdit.members.filter(id=>id!==e.user_id)})}/>{e.full_name}</label>)}
-          <button disabled={busy||!groupEdit.name.trim()||!groupEdit.members.length} className={actionClass} onClick={()=>void saveGroup()}>Salvar grupo</button>
+          {directory.isFetching?<p className="text-xs text-muted-foreground">Atualizando funcionários…</p>:directory.isError?<button type="button" className={actionClass} onClick={()=>void directory.refetch()}>Tentar novamente</button>:employees.map(e=><label key={e.user_id} className="flex gap-2 items-center text-sm"><input type="checkbox" checked={groupEdit.members.includes(e.user_id)} onChange={event=>setGroupEdit({...groupEdit,members:event.target.checked?[...groupEdit.members,e.user_id]:groupEdit.members.filter(id=>id!==e.user_id)})}/>{e.full_name}</label>)}
+          <button disabled={busy||directory.isFetching||directory.isError||!groupEdit.name.trim()||!groupEdit.members.length} className={actionClass} onClick={()=>void saveGroup()}>Salvar grupo</button>
         </div>:!target?<div className="min-h-0 flex-1 flex flex-col overflow-hidden rounded-b-xl">
           <div className="shrink-0 px-3 pt-3 pb-2 space-y-2">
             <div className="relative"><Search size={15} className="pointer-events-none absolute left-2.5 top-2.5 text-muted-foreground"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar funcionários ou grupos" className="w-full rounded-lg border border-border bg-background py-2 pl-8 pr-2 text-xs outline-none focus:ring-1 focus:ring-primary"/></div>
