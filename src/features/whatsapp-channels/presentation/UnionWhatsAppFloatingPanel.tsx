@@ -52,10 +52,11 @@ function previewDate(value:string|null){
 function safeCount(value:number){return value>99?"99+":String(Math.max(0,value));}
 
 export function UnionWhatsAppFloatingPanel({
-  expanded,onToggle,counts,filter,onFilter,rows,loading,loaded,error,hidden,onSelect,onOpenFull,alert,onDismissAlert,
+  expanded,onToggle,onClose,counts,filter,onFilter,rows,loading,loaded,error,hidden,onSelect,onOpenFull,alert,onDismissAlert,
 }:{
   expanded:boolean;
   onToggle:()=>void;
+  onClose:()=>void;
   counts:UnionWhatsAppConversationCounts;
   filter:Filter;
   onFilter:(value:Filter)=>void;
@@ -250,6 +251,10 @@ export function UnionWhatsAppFloatingPanel({
           title={expanded?"Recolher":"Expandir"} onClick={onToggle}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary hover:bg-primary/10">
           {expanded?<ChevronDown size={19}/>:<ChevronUp size={19}/>}
+        </button>
+        <button type="button" title="Fechar" aria-label="Fechar mini-Atendimentos" onClick={onClose}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50">
+          <X size={17}/>
         </button>
       </div>
       {expanded&&<div className="flex min-h-0 flex-1 flex-col px-3 pb-3 pt-3">

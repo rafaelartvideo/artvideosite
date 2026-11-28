@@ -83,6 +83,9 @@ export function UnionWhatsAppActivityProvider({
   const staffRole=activeAccount?.staffRole||null;
   const [counts,setCounts]=useState<UnionWhatsAppConversationCounts>(zeroCounts);
   const [expanded,setExpanded]=useState(false);
+  const [miniClosed,setMiniClosed]=useState(false);
+  useEffect(()=>{setMiniClosed(false);},[organizationId,userId]);
+  useEffect(()=>{if(isPageOpen)setMiniClosed(false);},[isPageOpen]);
   const [filter,setFilter]=useState<Filter>("in_att");
   const [lists,setLists]=useState<Record<Filter,MiniList>>(emptyLists);
   const listsRef=useRef(lists);
@@ -457,10 +460,11 @@ export function UnionWhatsAppActivityProvider({
   };
   return <ActivityContext.Provider value={enabled?contextValue:null}>
     {children}
-    {enabled&&channelReady===true&&channelId&&channelPhone&&!isPageOpen&&
+    {enabled&&channelReady===true&&channelId&&channelPhone&&!isPageOpen&&!miniClosed&&
       <UnionWhatsAppFloatingPanel
         hidden={Boolean(conversationId)}
         expanded={expanded} onToggle={()=>setExpanded(value=>!value)}
+        onClose={()=>{setMiniClosed(true);setExpanded(false);setAlert(null);}}
         counts={counts} filter={filter} onFilter={setFilter}
         rows={rows} loading={rowsLoading} loaded={rowsLoaded} error={rowsError}
         onSelect={selectConversation}
