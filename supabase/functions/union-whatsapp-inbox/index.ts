@@ -637,6 +637,12 @@ Deno.serve(async request => {
         : {data:[],error:null};
       if(profileError)throw profileError;
       const profileMap=new Map((profiles||[]).map(p=>[p.id,p]));
+      const {data:inactiveEmployees,error:inactiveEmployeesError}=userIds.length
+        ? await admin.from("employees").select("profile_id").eq("organization_id",org).eq("is_active",false).in("profile_id",userIds)
+        : {data:[],error:null};
+      if(inactiveEmployeesError)throw inactiveEmployeesError;
+      const inactiveStaffIds=new Set((inactiveEmployees||[]).map(e=>e.profile_id));
+      const staffIsActive=(id:string)=>profileMap.get(id)?.is_active===true&&!inactiveStaffIds.has(id);
       const {data:bindings,error:bindingsError}=await admin.from("union_whatsapp_operator_bindings")
         .select("user_id,is_active,staff_role").eq("organization_id",org);
       if(bindingsError)throw bindingsError;
@@ -644,7 +650,7 @@ Deno.serve(async request => {
       if(action==="operator_set"){
         const targetId=String(body.target_user_id||"");
         const staffMember=(staff||[]).find(m=>m.user_id===targetId);
-        if(!uuid(targetId)||!staffMember||!profileMap.get(targetId)?.is_active)
+        if(!uuid(targetId)||!staffMember||!staffIsActive(targetId))
           return json({success:false,error:"Funcionário inativo ou fora desta empresa."},403);
         const enabled=body.enabled===true;
         const nextRole=String(body.staff_role||bindingMap.get(targetId)?.staff_role||"operator");
@@ -670,7 +676,7 @@ Deno.serve(async request => {
           (!enabled || nextRole==="operator")){
           const remaining=(bindings||[]).filter(b=>b.is_active && b.user_id!==targetId &&
             (b.staff_role==="manager"||b.staff_role==="both") &&
-            (staff||[]).some(m=>m.user_id===b.user_id && profileMap.get(m.user_id)?.is_active));
+            (staff||[]).some(m=>m.user_id===b.user_id && staffIsActive(m.user_id)));
           if(!remaining.length)return json({success:false,error:
             "É necessário manter ao menos um gestor ativo no atendimento. Defina outro gestor antes de retirar este perfil."},409);
         }
@@ -680,7 +686,7 @@ Deno.serve(async request => {
         if(saveError)throw saveError;
         bindingMap.set(targetId,{user_id:targetId,is_active:enabled,staff_role:nextRole});
       }
-      const operators=(staff||[]).filter(m=>profileMap.get(m.user_id)?.is_active)
+      const operators=(staff||[]).filter(m=>staffIsActive(m.user_id))
         .map(m=>({id:m.user_id,name:profileMap.get(m.user_id)?.full_name||
             profileMap.get(m.user_id)?.username||"Funcionário",
           eligible:Boolean(m.is_owner||viewRoles.has(m.role_id)),
