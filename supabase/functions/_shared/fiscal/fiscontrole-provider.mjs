@@ -127,6 +127,10 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
       requireThat(Number.isSafeInteger(id) && id > 0, "Identificador de XML inválido");
       return post(BASE + "/documentos-api/v2/" + type + "/xml", { cnpj, id });
     },
+    getPdfByKey({type,key}) {
+      requireThat(["nfe","cte"].includes(type)&&typeof key==="string"&&/^\d{44}$/.test(key), "Chave de documento inválida");
+      return post(BASE + "/dfe/download/da", {chave:key});
+    },
     emission({ operation, company, environment, payload = {}, confirm = false, key }) {
       validateContext(company, environment);
       const read = EMISSION_READ.has(operation);
