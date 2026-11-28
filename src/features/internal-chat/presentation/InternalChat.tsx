@@ -11,6 +11,7 @@ import { BellRing, ChevronLeft, MessageSquare, Send, X, Phone, Link2, Paperclip,
 import { PERMISSIONS_CHANGED_EVENT, LEGACY_PERMISSIONS_CHANGED_EVENT } from "@/lib/platform-identifiers";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { createPresencePublisher } from "@/lib/realtime-presence";
 import { useLocation, useNavigate } from "react-router";
 import { CHAT_PBX_PREFILL, CHAT_PBX_STATE, getChatPbxBusy } from "../application/pbx-chat-bridge";
 import { defaultChatSettings, readSession, writeSession, sendPendingText, transientChatError, notifyOnce, pruneNotices, compressChatImage, type ChatSettings, type PendingText } from "../application/chat-reliability";
@@ -152,8 +153,7 @@ function ChatSession({org,uid,canShareOrders,canCall,canPhone,canCreateGroup,can
   const [availability,setAvailability]=useState<Availability>("available");
   const [pbxBusy,setPbxBusy]=useState(()=>getChatPbxBusy(org));
   const [presence,setPresence]=useState<Record<string,Availability>>({});
-  const presenceRef=useRef<ReturnType<typeof supabase.channel>|null>(null);
-  const presenceReady=useRef(false);
+  const presencePublisherRef=useRef<ReturnType<typeof createPresencePublisher<Availability>>|null>(null);
   const effectiveAvailability=pbxBusy?"on-call":availability;
   const stateRef=useRef<Availability>(effectiveAvailability);
   const [visibility,setVisibility]=useState(document.visibilityState);
@@ -170,12 +170,14 @@ function ChatSession({org,uid,canShareOrders,canCall,canPhone,canCreateGroup,can
   const advertised=effectiveAvailability==="available"&&visibility==="hidden"?"away":effectiveAvailability;
   useEffect(()=>{
     stateRef.current=advertised;
-    if(presenceReady.current)void presenceRef.current?.track({availability:advertised});
+    presencePublisherRef.current?.update(advertised);
   },[advertised]);
   useEffect(()=>{
     let active=true;
     const channel=supabase.channel("internal-chat-presence:"+org,{config:{private:true,presence:{key:uid}}});
-    presenceRef.current=channel;
+    const publisher=createPresencePublisher<Availability>(value=>channel.track({availability:value}));
+    presencePublisherRef.current=publisher;
+    publisher.update(stateRef.current);
     channel.on("presence",{event:"sync"},()=>{
       if(!active)return;
       const next:Record<string,Availability>={};
@@ -184,14 +186,13 @@ function ChatSession({org,uid,canShareOrders,canCall,canPhone,canCreateGroup,can
         const status=(["on-call","dnd","busy","available","away"] as Availability[]).find(item=>states.includes(item));
         if(status)next[id]=status;
       }
-      setPresence(next);
+      setPresence(previous=>Object.keys(previous).length===Object.keys(next).length&&Object.entries(next).every(([id,status])=>previous[id]===status)?previous:next);
     }).subscribe(status=>{
       if(!active)return;
-      presenceReady.current=status==="SUBSCRIBED";
-      if(presenceReady.current)void channel.track({availability:stateRef.current});
-      else setPresence({});
+      publisher.setReady(status==="SUBSCRIBED");
+      if(status!=="SUBSCRIBED")setPresence(previous=>Object.keys(previous).length?{}:previous);
     });
-    return()=>{active=false;presenceReady.current=false;presenceRef.current=null;void supabase.removeChannel(channel);};
+    return()=>{active=false;publisher.dispose();presencePublisherRef.current=null;void supabase.removeChannel(channel);};
   },[org,uid]);
   const statusLabel=(id:string)=>presence[id]?availabilityLabels[presence[id]]:"Offline";
   const statusColor=(id:string)=>presence[id]?availabilityColors[presence[id]]:"bg-muted-foreground/60";
