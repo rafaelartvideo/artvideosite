@@ -33,7 +33,7 @@ Deno.serve(async (request: Request) => {
     try { body = JSON.parse(raw); } catch { return reply(400,{error:"INVALID_REQUEST"}); }
     if (!body || typeof body !== "object" || Array.isArray(body) || !uuid.test(body.organizationId || "") ||
       !["status","list","sync","download"].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
-    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
+    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId","fiscalKey","order"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
     const organizationId: string = body.organizationId;
     const acting = createClient(url, anon, { auth: authOptions, global: {headers:{Authorization:"Bearer "+bearer}} });
     const userResult = await acting.auth.getUser(bearer);
@@ -121,12 +121,16 @@ Deno.serve(async (request: Request) => {
     const page = body.page ?? 1, limit = body.limit ?? 25;
     if (!Number.isSafeInteger(page) || page<1 || page>4000 || !Number.isSafeInteger(limit) || limit<1 || limit>100 ||
       (page-1)*limit>100000 || (body.type!==undefined && !types.has(body.type))) return reply(400,{error:"INVALID_FILTER"});
+    if(body.fiscalKey!==undefined&&(typeof body.fiscalKey!=="string"||!(/^[A-Za-z0-9-]{1,100}$/.test(body.fiscalKey))))return reply(400,{error:"INVALID_FILTER"});
+    if(body.order!==undefined&&!["recent","oldest"].includes(body.order))return reply(400,{error:"INVALID_FILTER"});
     let query = admin.from("fiscal_captured_documents")
       .select("id,document_type,fiscal_key,issued_at_raw,captured_at")
       .eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
     if (body.type!==undefined) query=query.eq("document_type",body.type);
+    if(body.fiscalKey!==undefined)query=query.eq("fiscal_key",body.fiscalKey);
+    const ascending=body.order==="oldest";
     const start=(page-1)*limit;
-    const result=await query.order("captured_at",{ascending:false}).order("id",{ascending:false}).range(start,start+limit);
+    const result=await query.order("captured_at",{ascending}).order("id",{ascending}).range(start,start+limit);
     if (result.error || !Array.isArray(result.data)) return unavailable();
     return reply(200,{data:result.data.slice(0,limit),pagination:{page,limit,hasMore:result.data.length>limit}});
   } catch {
