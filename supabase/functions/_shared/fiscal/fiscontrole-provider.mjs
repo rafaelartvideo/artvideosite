@@ -38,7 +38,7 @@ export function safeFiscalValidationMessage(result,body,token){
   collect(body?.payload?.commercial);
   if(typeof token==="string"&&token.length>=3)values.push(token);
   for(const value of [...new Set(values)].sort((a,b)=>b.length-a.length)){
-    message=message.replace(new RegExp(value.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,"\\function requireThat(condition, message) {"),"gi"),"[oculto]");
+    message=message.replace(new RegExp(value.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, char => "\\"+char),"gi"),"[oculto]");
   }
   message=message.replace(/https?:\/\/\S+/gi,"[oculto]").replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,"[oculto]")
     .replace(/\b\d[\d.\-/ ]{5,}\d\b/g,"[oculto]")
