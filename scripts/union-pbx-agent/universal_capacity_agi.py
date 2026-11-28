@@ -8,7 +8,6 @@ import re
 import secrets
 import stat
 import sys
-import syslog
 import time
 from recording_agi import Agi,read_environment
 from universal_capacity import Ledger,CapacityError
@@ -101,8 +100,10 @@ def retryable_provider_failure(agi,expected_endpoint):
 
 def report_provider_failure(org,cid,code):
     # Never log the called number, channel name, credentials or SIP reason text.
-    try:syslog.syslog(syslog.LOG_WARNING,'union-pbx possible_capacity_or_provider_failure org='+org+' connection='+cid+' sip='+str(code))
-    except OSError:pass
+    try:
+        import syslog
+        syslog.syslog(syslog.LOG_WARNING,'union-pbx possible_capacity_or_provider_failure org='+org+' connection='+cid+' sip='+str(code))
+    except (ImportError,OSError):pass
 
 def resolve_inbound(value,connection,request_uri,to_header):
     """One explicit SIP URI, exact owned DID and trusted configured URI domain.
