@@ -43,7 +43,12 @@ test('click-to-call da OS e demais links tel usa a sessao SIP da Union, sem cruz
   const os = readFileSync('src/features/orders/presentation/OrderDetailsContent.tsx', 'utf8');
   const completion = readFileSync('src/features/orders/presentation/OrderCompletionModal.tsx', 'utf8');
   const monitor = readFileSync('src/features/orders/presentation/OrderDetailsPage.tsx', 'utf8');
-  assert.ok(pbx.includes('if (!isPlatformOperatorOrganization || !canUseExternal || !activeOrganizationId) return;'));
+  assert.ok(pbx.includes('if (!activeOrganizationId) return;'));
+  assert.ok(!pbx.includes('if (!isPlatformOperatorOrganization || !canUseExternal || !activeOrganizationId) return;'));
+  assert.match(pbx,/needsExternalGrant=isPageOpen\|\|registration==="registered"\|\|Boolean\(pendingDialRequest\)/);
+  assert.match(pbx,/if \(!canUseExternal \|\| !canMakeExternalCalls\)/);
+  assert.match(pbx,/disabled=\{!canUseExternal \|\| !canMakeExternalCalls \|\| registration !== "registered"/);
+  assert.match(pbx,/isPlatformOperatorOrganization && \(!managedExtension \|\| manualMode\)/);
   assert.ok(pbx.includes('requestedOrganizationId !== activeOrganizationId'));
   assert.ok(pbx.includes('normalizeNationalDestination(rawPhone)'));
   assert.ok(pbx.includes('window.addEventListener(PHONE_CALL_EVENT, handleIntegrationCall)'));
@@ -69,3 +74,5 @@ test('ao ligar com ramal desconectado abre modal de conexao no proprio cadastro 
   assert.ok(page.includes('registration !== "registered" || callState !== "idle"'));
   assert.ok(page.includes('originateExternal(destination, raw)'));
 });
+
+test('DDD 55 is not confused with the Brazilian country prefix in CRM contacts',async()=>{const path='src/features/orders/domain/order-contact-actions.ts';const {code}=await transformWithEsbuild(readFileSync(path,'utf8'),path,{loader:'ts'});const m=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));assert.equal(m.normalizeBrazilPhone('(55) 99999-0000'),'5555999990000');assert.equal(m.normalizeBrazilPhone('+55 (55) 99999-0000'),'5555999990000');});
