@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { createPresencePublisher } from "@/lib/realtime-presence";
 
 export type MobileSessionRealtimeRow = {
   id: string;
@@ -27,7 +28,8 @@ export function subscribeMobileSessionRealtime({
   onEventInsert?: () => void;
   onReady?: () => void;
 }) {
-  const presenceKey = presenceRole
+  // The desktop only observes mobile presence; publishing its own state is unnecessary.
+  const presenceKey = presenceRole === "mobile"
     ? `${presenceRole}:${typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2)}`
     : undefined;
   let channel = supabase.channel(
@@ -62,25 +64,34 @@ export function subscribeMobileSessionRealtime({
   }
 
   if (onMobilePresenceChange) {
+    let previousConnected: boolean | undefined;
     const syncPresence = () => {
       const state = channel.presenceState() as Record<string, Array<{ role?: string }>>;
       const mobileConnected = Object.values(state)
         .flat()
         .some(presence => presence?.role === "mobile");
-      onMobilePresenceChange(mobileConnected);
+      if (previousConnected !== mobileConnected) {
+        previousConnected = mobileConnected;
+        onMobilePresenceChange(mobileConnected);
+      }
     };
     channel = channel.on("presence", { event: "sync" }, syncPresence);
   }
 
+  const publisher = presenceRole === "mobile"
+    ? createPresencePublisher<"mobile">(role => channel.track({ role, connected_at: new Date().toISOString() }))
+    : null;
+  publisher?.update("mobile");
+  let disposed = false;
   channel.subscribe(status => {
-    if (status !== "SUBSCRIBED") return;
-    if (presenceRole) {
-      void channel.track({ role: presenceRole, connected_at: new Date().toISOString() });
-    }
-    onReady?.();
+    if (disposed) return;
+    publisher?.setReady(status === "SUBSCRIBED");
+    if (status === "SUBSCRIBED") onReady?.();
   });
 
   return () => {
+    disposed = true;
+    publisher?.dispose();
     void supabase.removeChannel(channel);
   };
 }
