@@ -14,7 +14,7 @@ import re
 import tempfile
 import time
 from universal_telephony import compile_document,validate_document,uuid,context
-from universal_capacity import Ledger
+from universal_capacity import Ledger, capacity_shape
 
 class RuntimeErrorSafe(ValueError):pass
 def fail():raise RuntimeErrorSafe('universal_configuration_unavailable')
@@ -50,7 +50,7 @@ def capability(agent,org):
         own(agent,org)
         if load(agent)['organization_id']!=org:return []
     except Exception:return []
-    return ['universal_telephony_v1']+(['universal_hot_groups_v1'] if callable(getattr(agent,'universal_observe_operational',None)) else [])
+    return ['universal_telephony_v1']+(['universal_hot_groups_v1'] if callable(getattr(agent,'universal_observe_operational',None)) else [])+(['universal_hot_capacity_v1'] if getattr(Ledger,'supports_live_capacity',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])
 def applied_state(agent):
     value=load(agent)
     return {'revision':value['revision'],'hash':value['hash']} if value['status']=='applied' else {'revision':0,'hash':None}
@@ -135,6 +135,15 @@ def is_operational_update(state,snapshot,compiled_hash):
         and state['compiled_hash']==compiled_hash
         and operational_document(old['document'])==operational_document(snapshot['document']))
 
+def is_capacity_update(state,snapshot,compiled_hash):
+    old=state.get('snapshot')
+    if not old or state['status']!='applied' or not old['document']['routing_enabled'] or not snapshot['document']['routing_enabled'] or snapshot['revision']<=state['revision']:return False
+    if old['credentials']!=snapshot['credentials'] or state['compiled_hash']!=compiled_hash or old['extensions']!=snapshot['extensions']:return False
+    before=old['document'];after=snapshot['document']
+    return (capacity_shape(before['capacity_pools'])==capacity_shape(after['capacity_pools'])
+        and before['capacity_pools']!=after['capacity_pools']
+        and {k:v for k,v in before.items() if k!='capacity_pools'}=={k:v for k,v in after.items() if k!='capacity_pools'})
+
 def apply_snapshot(agent,snapshot,org):
     own(agent,org)
     envelope(snapshot,org);state=load(agent)
@@ -172,7 +181,10 @@ def apply_snapshot(agent,snapshot,org):
             # Adapter validates native syntax, drains before changes, writes with
             # rollback and verifies loaded contexts/endpoints/registration.
             digest=hashlib.sha256(bundle.pjsip+b'\0'+bundle.routes).hexdigest()
-            if is_operational_update(state,snapshot,digest) and callable(getattr(agent,'universal_observe_operational',None)):
+            if is_capacity_update(state,snapshot,digest) and callable(getattr(agent,'universal_observe_capacity',None)):
+                agent.universal_verify_bundle(bundle,snapshot)
+                observed=agent.universal_observe_capacity(org,snapshot)
+            elif is_operational_update(state,snapshot,digest) and callable(getattr(agent,'universal_observe_operational',None)):
                 # Existing native configuration must match byte for byte.
                 agent.universal_verify_bundle(bundle,snapshot)
                 observed=agent.universal_observe_operational(org,snapshot)

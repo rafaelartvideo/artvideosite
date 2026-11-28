@@ -87,6 +87,28 @@ class UniversalCapacityTests(unittest.TestCase):
         self.assertTrue(self.ledger.finish('org','leg','boot','unique-1'))
         self.ledger.reserve('org',2,'boot','next','account','outbound',('company','account'),100)
 
+    def test_live_capacity_reduce_preserves_legs_and_blocks_new_calls_until_drain(self):
+        self.reserve('out');self.ledger.bind('org','out','boot','out-id')
+        self.reserve('in','inbound');self.ledger.bind('org','in','boot','in-id')
+        smaller=[dict(self.pools[0],shared_limit=1),self.pools[1]]
+        self.ledger.admit('org',2,'boot',200,smaller,complete=True,operational='capacity')
+        self.assertEqual(len(self.ledger.legs('org')),2)
+        self.assertTrue(self.ledger.finish('org','out','boot','out-id'))
+        with self.assertRaisesRegex(CapacityError,'capacity_exhausted'):
+            self.ledger.reserve('org',2,'boot','new','account','outbound',('company','account'),100)
+        self.assertTrue(self.ledger.finish('org','in','boot','in-id'))
+        self.ledger.reserve('org',2,'boot','new','account','outbound',('company','account'),100)
+
+    def test_live_capacity_switch_to_independent_and_increase_keeps_existing_legs(self):
+        self.reserve('out');self.reserve('in','inbound')
+        bigger=[dict(self.pools[0],mode='independent',shared_limit=None,inbound_limit=2,outbound_limit=2),dict(self.pools[1],inbound_limit=2,outbound_limit=2)]
+        self.ledger.admit('org',2,'boot',200,bigger,complete=True,operational='capacity')
+        self.ledger.reserve('org',2,'boot','new-out','account','outbound',('company','account'),100)
+        self.ledger.reserve('org',2,'boot','new-in','account','inbound',('company','account'),100)
+        self.assertEqual(len(self.ledger.legs('org')),4)
+        with self.assertRaisesRegex(CapacityError,'operational_catalog_changed'):
+            self.ledger.admit('org',3,'boot',200,[bigger[0]],complete=True,operational='capacity')
+
     def test_round_robin_selection_and_capacity_are_one_transaction(self):
         pools=[dict(self.pools[0],shared_limit=10)]
         self.ledger.admit('org',2,'boot',200,pools,complete=True)

@@ -37,7 +37,13 @@ def pools_json(pools):
     return json.dumps(sorted(pools,key=lambda p:p['id']),sort_keys=True,separators=(',',':'))
 
 
+def capacity_shape(pools):
+    # The reservation records contain immutable pool IDs and call direction.
+    # A mode or limit change is safe only when every existing pool retains its identity.
+    return sorted((p['id'],p.get('scope'),p.get('scope_id')) for p in pools)
+
 class Ledger:
+    supports_live_capacity = True
     def __init__(self,path):
         self.path=str(path)
         with self.transaction() as db:
@@ -72,9 +78,13 @@ class Ledger:
         with self.transaction() as db:
             old=db.execute('SELECT * FROM universal_state WHERE org=?',(org,)).fetchone()
             if old and revision<old['revision']: fail('revision_stale')
+            same_catalog=bool(old and old['pools']==raw)
+            if operational=='capacity':
+                same_catalog=bool(old and capacity_shape(json.loads(old['pools']))==capacity_shape(pools))
+                if not same_catalog or old['boot']!=boot:fail('operational_catalog_changed')
             if old and db.execute('SELECT 1 FROM universal_legs WHERE org=? LIMIT 1',(org,)).fetchone():
-                if old['pools']!=raw or old['boot']!=boot or (old['revision']!=revision and not operational):fail('active_legs')
-            if operational and (not old or old['pools']!=raw or old['boot']!=boot):fail('operational_catalog_changed')
+                if not same_catalog or old['boot']!=boot or (old['revision']!=revision and not operational):fail('active_legs')
+            if operational and (not old or not same_catalog or old['boot']!=boot):fail('operational_catalog_changed')
             db.execute('INSERT INTO universal_state VALUES (?,?,?,?,1,?) ON CONFLICT(org) DO UPDATE SET revision=excluded.revision,boot=excluded.boot,lease=excluded.lease,ready=1,pools=excluded.pools',(org,revision,boot,lease_until,raw))
 
     def block(self,org):

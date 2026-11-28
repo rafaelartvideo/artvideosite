@@ -104,6 +104,16 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual((result['revision'],result['status']),(2,'applied'))
         self.assertNotIn('failure',load(self.agent))
         self.assertEqual(applied_state(self.agent)['revision'],2)
+    def test_live_capacity_revision_never_reloads_native_sip(self):
+        init(self.agent,ORG);self.native();apply_snapshot(self.agent,self.snapshot(),ORG)
+        self.agent.universal_apply_bundle.reset_mock()
+        self.agent.universal_observe_capacity=Mock(return_value=self.agent.universal_observe.return_value)
+        snap=self.snapshot(2);snap['document']['capacity_pools'][0]['shared_limit']=3
+        result=apply_snapshot(self.agent,snap,ORG)
+        self.agent.universal_apply_bundle.assert_not_called()
+        self.agent.universal_observe_capacity.assert_called_once_with(ORG,snap)
+        self.assertEqual(result['revision'],2)
+
     def test_operational_revision_never_reloads_native_sip(self):
         init(self.agent,ORG);self.native();apply_snapshot(self.agent,self.snapshot(),ORG)
         self.agent.universal_apply_bundle.reset_mock()
