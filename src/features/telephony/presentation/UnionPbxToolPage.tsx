@@ -124,6 +124,11 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
     };
   }, [activeOrganizationId, isPageOpen, registration]);
   const [callState, setCallState] = useState<CallState>("idle");
+  const [miniClosed,setMiniClosed]=useState(false);
+  useEffect(()=>{setMiniClosed(false);},[activeOrganizationId]);
+  useEffect(()=>{if(isPageOpen)setMiniClosed(false);},[isPageOpen]);
+  // Reopen on a new/changed call state so incoming calls remain actionable.
+  useEffect(()=>{if(callState!=="idle")setMiniClosed(false);},[callState]);
   useEffect(()=>{
     if(!activeOrganizationId)return;
     publishChatPbxState(activeOrganizationId,callState!=="idle");
@@ -1022,12 +1027,13 @@ setTestFlowError('');
         {registration !== "registered" && <p className="text-xs text-muted-foreground">Conecte o ramal para testar o áudio.</p>}
       </div>
     </AdminDialog>
-    {!isPageOpen && (registration !== "offline" || callState !== "idle") && (
+    {!isPageOpen && (registration !== "offline" || callState !== "idle") && !miniClosed && (
       <UnionPbxFloatingPhone
         registration={registration} callState={callState} retrying={incomingRetry}
         extension={ownNumber ?? null}
         caller={displayingCall ? currentCallerCard?.name || formatPbxNumber(remoteParty) : undefined}
         onOpenFull={onOpen}
+        onClose={()=>setMiniClosed(true)}
       >{dialerContent}</UnionPbxFloatingPhone>
     )}
     <AdminDialog
