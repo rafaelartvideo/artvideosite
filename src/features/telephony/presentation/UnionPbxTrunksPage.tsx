@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { PbxTrunkStatus } from './PbxTrunkStatus';
 import { UnionPbxUniversalTelephony } from './UnionPbxUniversalTelephony';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { FInput } from '@/shared/ui/admin/AdminFormControls';
-import { PageHeader, AdminButton } from '@/shared/ui/admin/AdminLayout';
+import { AdminButton } from '@/shared/ui/admin/AdminLayout';
 import { pbxRequest } from '../application/pbx-request';
 import { legacyRegistrationLabel, listLegacySipTrunks, setLegacySipTrunkEnabled, type LegacySipTrunk, listSipTrunks, newSipTrunk, retrySipTrunk, saveSipTrunk, type SipTrunk, type SipTrunkDraft } from '../application/sip-trunks';
 
@@ -141,10 +142,8 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
   }
   const update = (field: keyof SipTrunkDraft, value: string | number | boolean | string[]) => setDraft(current => current ? { ...current, [field]: value } : current);
   return <div className="min-w-0 space-y-5 text-foreground">
-    <PageHeader title="Troncos SIP" subtitle="Cadastre operadoras e organize as linhas de telefone desta empresa." />
-    <AdminButton variant="ghost" onClick={onBack}>Voltar ao PABX</AdminButton>
     <UnionPbxUniversalTelephony key={organizationId} organizationId={organizationId} />
-    <details data-pbx-previous className="rounded-xl border border-border bg-card p-4 space-y-4"><summary className="cursor-pointer font-semibold">Linhas existentes · configuração anterior</summary><p className="text-sm text-muted-foreground">Use esta seção para consultar ou manter linhas cadastradas antes do assistente. Para novos cadastros, utilize o passo a passo acima. Nenhuma linha existente é migrada automaticamente.</p>
+    <details data-pbx-previous className="rounded-xl border border-border bg-card p-4 space-y-4"><summary className="cursor-pointer text-sm font-semibold">Linhas legadas e configuração anterior</summary><p className="text-sm text-muted-foreground">Use esta seção para consultar ou manter linhas cadastradas antes do assistente. Para novos cadastros, utilize o passo a passo acima. Nenhuma linha existente é migrada automaticamente.</p>
     <div className="flex flex-wrap gap-2"><AdminButton onClick={onBack}>Voltar</AdminButton><AdminButton disabled={busy || loading} onClick={() => { setPassword(''); setDraft(null); setReload(value => value + 1); }}>Atualizar</AdminButton><AdminButton disabled={busy || loading || !!error} onClick={() => open()}>Cadastrar no formato anterior</AdminButton></div>
     <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground space-y-2">
       <p>Na configuração anterior desta seção, somente um tronco de saída pode ficar habilitado por empresa. Para várias contas e operadoras, utilize o assistente acima.</p>
@@ -155,7 +154,7 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
     </div>
     {error && <p role="alert" className="text-destructive">{error}</p>}{notice && <p role="status">{notice}</p>}
     {loading ? <p role="status">Carregando troncos…</p> : <div className="space-y-3">{legacyTrunks.map(item => <article key={`legacy-${item.id}`} className="rounded-xl border border-border bg-card p-4 space-y-2">
-      <h2 className="font-semibold break-words">{item.name}</h2><p className="text-sm font-medium">Configurada na VPS</p>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold break-words">{item.name}</h2><PbxTrunkStatus state={item.status==='failed'?'failed':item.status==='pending'?'pending':item.observed_enabled===false?'disabled':legacyRegistrationLabel(item)==='Registrada na operadora'?'registered':'unknown'}/></div><p className="text-xs text-muted-foreground">Configurada na VPS</p>
       <p className="text-sm">{statusLabels[item.status]} · Estado solicitado: {item.enabled ? 'ativada' : 'desativada'}</p>
       <p className="text-sm">{legacyRegistrationLabel(item)} · Estado observado: {item.observed_enabled === null ? 'desconhecido' : item.observed_enabled ? 'ativada' : 'desativada'}</p>
       <p className="text-sm text-muted-foreground">Última verificação: {item.checked_at && Number.isFinite(Date.parse(item.checked_at)) ? new Date(item.checked_at).toLocaleString('pt-BR') : 'Sem informação'}</p>
@@ -168,7 +167,7 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
       {item.observed_enabled !== null && item.observed_enabled !== item.enabled && <p className="text-sm text-muted-foreground">Estado observado ainda difere do solicitado. Aguarde a aplicação e atualize a lista.</p>}
       {disableConfirmation(item, true)}
     </article>)}{!trunks.length && !legacyTrunks.length && <p className="text-muted-foreground">Nenhum tronco cadastrado nesta empresa.</p>}{trunks.map(item => <article key={item.id} className="rounded-xl border border-border bg-card p-4 space-y-2">
-      <h2 className="font-semibold break-words">{item.name}</h2><p className="text-sm">{statusLabels[item.status] || 'Estado indisponível'} · Saída {item.enabled ? 'habilitada' : 'desabilitada'}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold break-words">{item.name}</h2><PbxTrunkStatus state={item.status==='applied'&&!item.enabled?'disabled':item.status}/></div><p className="text-xs">{statusLabels[item.status] || 'Estado indisponível'} · Saída {item.enabled ? 'habilitada' : 'desabilitada'}</p>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">{[['Operadora', item.provider], ['Servidor', item.host], ['Porta', item.port], ['Transporte', item.transport], ['Usuário', item.username]].map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-all">{value || 'Não informado'}</dd></div>)}</dl>
       {item.last_error && <p role="alert" className="text-sm text-destructive">A central informou uma falha. Revise a configuração antes de reprocessar.</p>}
       <div className="flex flex-wrap gap-2"><AdminButton disabled={busy || !!error} onClick={() => open(item)}>Editar</AdminButton><AdminButton disabled={busy || !!error || item.status === 'pending' || (!item.enabled && (platform || !item.allowed_extension_ids.length || item.allowed_extension_ids.some(id => !eligible.some(extension => extension.id === id))))} onClick={() => void toggle(item, false)}>{item.enabled ? 'Desativar' : 'Ativar'}</AdminButton>{item.status === 'failed' && <AdminButton disabled={busy || !!error} onClick={() => void mutate(item)}>Reprocessar</AdminButton>}</div>
