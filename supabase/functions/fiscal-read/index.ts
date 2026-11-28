@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
 
 const url = Deno.env.get("SUPABASE_URL") || "";
@@ -33,7 +34,7 @@ Deno.serve(async (request: Request) => {
     try { body = JSON.parse(raw); } catch { return reply(400,{error:"INVALID_REQUEST"}); }
     if (!body || typeof body !== "object" || Array.isArray(body) || !uuid.test(body.organizationId || "") ||
       !["status","list","sync","download"].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
-    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId","fiscalKey","order"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
+    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId","fiscalKey","order","kind"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
     const organizationId: string = body.organizationId;
     const acting = createClient(url, anon, { auth: authOptions, global: {headers:{Authorization:"Bearer "+bearer}} });
     const userResult = await acting.auth.getUser(bearer);
@@ -62,7 +63,7 @@ Deno.serve(async (request: Request) => {
     const b = binding.data;
     const bindingId = b.id;
     const [account, inventory] = await Promise.all([
-      admin.from("fiscal_provider_accounts").select("provider,is_active,inventory_verified_at").eq("id",b.account_id).eq("is_active",true).maybeSingle(),
+      admin.from("fiscal_provider_accounts").select("provider,is_active,inventory_verified_at,credential_ref").eq("id",b.account_id).eq("is_active",true).maybeSingle(),
       admin.from("fiscal_account_cnpjs").select("cnpj,verified_at").eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle(),
     ]);
     if (account.error || inventory.error) return unavailable();
@@ -107,12 +108,35 @@ Deno.serve(async (request: Request) => {
     }
     if(body.action==="download"){
       if(!permitted("fiscal.documents.download"))return denied();
+      if(body.kind!==undefined&&!["xml","pdf"].includes(body.kind))return reply(400,{error:"INVALID_FILTER"});
       if(typeof body.documentId!=="string"||!uuid.test(body.documentId))return reply(400,{error:"INVALID_DOCUMENT"});
-      const row=await admin.from("fiscal_captured_documents").select("storage_key,document_type,provider_id")
+      const row=await admin.from("fiscal_captured_documents").select("storage_key,document_type,provider_id,fiscal_key")
         .eq("id",body.documentId).eq("organization_id",organizationId).eq("binding_id",bindingId)
         .eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle();
       if(row.error)return unavailable();
       if(!row.data)return reply(404,{error:"DOCUMENT_NOT_FOUND"});
+      if(body.kind==="pdf"){
+        if(!["nfe","cte"].includes(row.data.document_type)||typeof row.data.fiscal_key!=="string"||!/^\d{44}$/.test(row.data.fiscal_key))return reply(409,{error:"PDF_NOT_SUPPORTED"});
+        const ref=account.data.credential_ref;
+        let token:string|undefined;
+        if(typeof ref==="string"&&/^vault_[0-9a-f-]{36}$/.test(ref)){
+          const secret=await admin.rpc("fiscal_read_provider_session",{p_account:b.account_id});
+          if(secret.error||typeof secret.data!=="string")return unavailable();
+          token=secret.data;
+        }else if(typeof ref==="string"&&/^FISCAL_FISCONTROLE_TOKEN_[A-Z0-9_]{1,64}$/.test(ref))token=Deno.env.get(ref);
+        if(!token)return unavailable();
+        try{
+          const pdf=await createFiscontroleProvider({token,timeoutMs:45000}).getPdfByKey({type:row.data.document_type,key:row.data.fiscal_key});
+          if(typeof pdf?.da!=="string"||pdf.da.length>14*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(pdf.da))return reply(502,{error:"PDF_INVALID"});
+          const bytes=atob(pdf.da);
+          if(bytes.length<5||bytes.length>10*1024*1024||!bytes.startsWith("%PDF-"))return reply(502,{error:"PDF_INVALID"});
+          return reply(200,{data:{contentBase64:pdf.da,filename:(row.data.document_type==="nfe"?"DANFE-":"DACTE-")+row.data.fiscal_key+".pdf"}});
+        }catch(error){
+          const status=error instanceof Error&&error.name==="FiscalProviderError"?(error as {status?:number}).status??0:0;
+          if(status===404)return reply(404,{error:"PDF_NOT_AVAILABLE"});
+          return unavailable();
+        }
+      }
       const result=await admin.storage.from("fiscal-originals").createSignedUrl(row.data.storage_key,60,
         {download:row.data.document_type+"-"+row.data.provider_id+".xml"});
       if(result.error||!result.data?.signedUrl)return unavailable();
