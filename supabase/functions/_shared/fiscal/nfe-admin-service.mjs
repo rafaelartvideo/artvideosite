@@ -262,7 +262,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   const service=createNfeHomologationService({repository,provider,companyId:id});
   if(body.action==="nfe_create")return service.create(existing.id);
   if(body.action==="nfe_recovery_retry")return service.retryCreate(existing.id);
-  if(body.action==="nfe_validate")return service.validate(existing.id);
+  if(body.action==="nfe_validate")return service.validate(existing.id,body.confirm===true);
   if(body.action==="nfe_issue")return service.issue(existing.id,body.confirm);
   if(body.action==="nfe_process")return service.process(existing.id,body.confirm);
   if(body.action==="nfe_detail")return service.detail(existing.id);
