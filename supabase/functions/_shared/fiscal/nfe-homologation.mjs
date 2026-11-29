@@ -31,6 +31,26 @@ export function assertProviderDraft(data){
   if(typeof data?.id!=="string"||!uuid.test(data.id)||!Number.isSafeInteger(data.revision)||data.revision<0)reject("DRAFT_RESPONSE_UNRECOGNIZED");
   return {id:data.id,revision:data.revision};
 }
+// Keep the diagnostic useful even if the provider introduces a different
+// envelope. Log types, recognized state/boolean indicators and error counts,
+// never fiscal/customer payloads, XML or arbitrary error messages.
+export function describeValidationResponse(data){
+  const knownStates=new Set(["draft","created","prepared","validated","valid","invalid","rejected","pending","ready","success","error","failed","authorized","queued","processing","ok","approved","not_validated","validation_failed"]);
+  const fields=["valid","validated","is_valid","isValid","is_validated","validation_ok","success","ok","can_issue","ready_to_issue","status","state","validation_status","validation_state","errors","warnings","issues","pending","problems","revision"];
+  const wrappers=["data","document","note","validation","result","diagnosis","validation_result","validationResult"];
+  function inspect(value,depth=0){
+    if(value===null||typeof value!=="object"||Array.isArray(value))return {type:value===null?"null":Array.isArray(value)?"array":typeof value};
+    const out={keys:Object.keys(value).filter(k=>/^[a-zA-Z_][a-zA-Z0-9_]{0,39}$/.test(k)).slice(0,45),signals:{}};
+    for(const key of fields){
+      if(!Object.hasOwn(value,key))continue;
+      const v=value[key];
+      out.signals[key]=typeof v==="boolean"?v:Array.isArray(v)?{type:"array",count:v.length}:typeof v==="string"&&knownStates.has(v.toLowerCase())?v.toLowerCase():v===null?null:typeof v==="object"?{type:"object",count:Object.keys(v).length}:typeof v;
+    }
+    if(depth<2)for(const key of wrappers)if(Object.hasOwn(value,key))out[key]=inspect(value[key],depth+1);
+    return out;
+  }
+  return inspect(data);
+}
 export function classifyValidation(data){
   // The docs do not specify a full validation response schema. Do not equate
   // success of the HTTP request to success of local fiscal validation.
@@ -75,9 +95,12 @@ export function createNfeHomologationService({repository,provider,companyId}){
       const d=assertProviderDraft(await call("create",row.payload));
       return {state:"draft",remote_id:d.id,remote_revision:d.revision,error_code:null};
     },"create_uncertain"),
-    validate:id=>step(id,["draft"],"validating",async row=>{
+    validate:(id,confirm=false)=>step(id,confirm===true?["draft","validation_unknown"]:["draft"],"validating",async row=>{
+      if(!uuid.test(row.remote_id??"")||row.protocol)reject("INVALID_OPERATION_ID");
       const result=await call("validate",{id:row.remote_id,profile_id:row.profile_id,profile_version:row.profile_version});
-      return {state:classifyValidation(result),error_code:null};
+      const state=classifyValidation(result);
+      console.info(JSON.stringify({event:"nfe_validation_response",operationId:id,state,response:describeValidationResponse(result)}));
+      return {state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":null};
     },"validation_unknown"),
     issue:(id,confirm)=>{if(confirm!==true)reject("CONFIRMATION_REQUIRED");return step(id,["validated"],"issuing",async row=>{
       if(!uuid.test(row.issue_key)||!uuid.test(row.remote_id))reject("INVALID_OPERATION_ID");
