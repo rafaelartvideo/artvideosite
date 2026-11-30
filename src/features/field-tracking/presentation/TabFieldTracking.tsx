@@ -6,7 +6,6 @@ import {
   Truck,
   Route,
   ChartNoAxesCombined,
-  Package,
   ExternalLink,
   CarFront,
   Copy,
@@ -31,8 +30,6 @@ import {
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { FleetWorkspace } from "./FleetWorkspace";
-import { LogisticsJobsWorkspace } from "./LogisticsJobsWorkspace";
-import { RoutesWorkspace } from "./RoutesWorkspace";
 import { LogisticsDashboard } from "./LogisticsPilotWorkspace";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -183,13 +180,12 @@ function Metric({
   </AdminCard>;
 }
 
-type Workspace = "map" | "fleet" | "jobs" | "routes" | "metrics";
+type Workspace = "map" | "operations" | "fleet" | "metrics";
 const WORKSPACES: AdminSubsectionItem<Workspace>[] = [
   {id:"map",label:"Mapa",Icon:MapPinned},
-  {id:"fleet",label:"Frota e jornadas",Icon:Truck},
-  {id:"jobs",label:"Coletas e entregas",Icon:Package},
-  {id:"routes",label:"Rotas",Icon:Route},
-  {id:"metrics",label:"Indicadores e despesas",Icon:ChartNoAxesCombined},
+  {id:"operations",label:"Operações",Icon:Route},
+  {id:"fleet",label:"Frota",Icon:Truck},
+  {id:"metrics",label:"Indicadores",Icon:ChartNoAxesCombined},
 ];
 export function TabFieldTracking() {
   const { user, employee, activeOrganizationId, hasPermission, hasModule } = useAuth();
@@ -473,7 +469,7 @@ export function TabFieldTracking() {
       </>}
     />
     {canView&&canManage&&<AdminSubsectionTabs value={workspace} items={WORKSPACES} onChange={value=>{setWorkspace(value);setDetailOpen(false);setHistoryOpen(false);}} ariaLabel="Seções do Mapa de Campo"/>}
-    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId}/> : workspace==="routes" && canView && canManage && activeOrganizationId ? <RoutesWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units} onOpenFleet={()=>setWorkspace("fleet")} onOpenJobs={()=>setWorkspace("jobs")}/> : workspace==="jobs" && canView && canManage && activeOrganizationId ? <LogisticsJobsWorkspace key={activeOrganizationId} organizationId={activeOrganizationId}/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
+    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations"/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
       <AdminCard className="p-8 text-center">
         <Navigation className="mx-auto text-primary" size={28} />
         <h2 className="mt-3 text-base font-black text-foreground">Rastreamento do dispositivo</h2>
