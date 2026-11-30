@@ -37,6 +37,23 @@ const SIP_WSS = `wss://${SIP_HOST}/ws`;
 type RegistrationState = "offline" | "connecting" | "registered" | "error";
 type CallState = "idle" | "dialing" | "incoming" | "active";
 const INCOMING_RETRY_GRACE_MS = 8_000;
+// Only an intent is persisted, scoped to the CRM login, company and tab.
+// The managed SIP secret is always obtained again through the encrypted handoff.
+function pbxSessionKey(token: string | undefined, userId: string | undefined, organizationId: string | null | undefined) {
+  if (!token || !userId || !organizationId) return null;
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const sessionId = JSON.parse(atob(payload)).session_id;
+    return typeof sessionId === "string" && sessionId ? `union-pbx:intent:${userId}:${organizationId}:${sessionId}` : null;
+  } catch { return null; }
+}
+function readPbxIntent(key: string | null) {
+  try { return Boolean(key && sessionStorage.getItem(key) === "1"); } catch { return false; }
+}
+function writePbxIntent(key: string | null, enabled: boolean) {
+  if (!key) return;
+  try { if (enabled) sessionStorage.setItem(key, "1"); else sessionStorage.removeItem(key); } catch { /* private mode */ }
+}
 type IncomingRetry = { phone: string; startedAt: number; at: number; timer?: ReturnType<typeof setTimeout> };
 type InternalDirectoryEntry = { number: number; endpoint_name: string; display_name: string; desired_enabled: boolean; provisioning_status: string; is_managed: boolean };
 
@@ -52,7 +69,8 @@ type SipSession = CallControlSession & PbxDigitSession & {
 };
 
 export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onManageFlows, onManageTrunks, onManageInbound, onHistory, onRecordings, isPageOpen, allowExternalCalls = false }: { onBack: () => void; onOpen: () => void; onManage?: () => void; onManageQueues?: () => void; onManageFlows?: () => void; onManageTrunks?: () => void; onManageInbound?: () => void; onHistory?: () => void; onRecordings?: () => void; isPageOpen: boolean; allowExternalCalls?: boolean }) {
-  const { activeOrganizationId, organizations } = useAuth();
+  const { activeOrganizationId, organizations, user, session: authSession } = useAuth();
+  const intentKey = pbxSessionKey(authSession?.access_token, user?.id, activeOrganizationId);
   const isPlatformOperatorOrganization = organizations.find(item => item.organization_id === activeOrganizationId)?.is_platform_operator === true;
   const [password, setPassword] = useState("");
 
@@ -208,6 +226,23 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [transferDestination, setTransferDestination] = useState("");
 
   const uaRef = useRef<any>(null);
+  const releaseTabLockRef = useRef<(() => void) | null>(null);
+  const releaseTabLock = () => { releaseTabLockRef.current?.(); releaseTabLockRef.current = null; };
+  const acquireTabLock = async (endpoint: string, generation: number, automatic = false) => {
+    if (releaseTabLockRef.current) return true;
+    // Unsupported browsers may still connect manually; do not auto-register
+    // without cross-tab coordination.
+    if (!navigator.locks) return !automatic;
+    return new Promise<boolean>(resolve => {
+      void navigator.locks.request("union-pbx:sip:" + endpoint, { ifAvailable: true }, async lock => {
+        if (!lock || generationRef.current !== generation) { resolve(false); return; }
+        await new Promise<void>(release => {
+          releaseTabLockRef.current = release;
+          resolve(true);
+        });
+      }).catch(() => resolve(false));
+    });
+  };
   const sessionRef = useRef<SipSession | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const ringbackRef = useRef<ReturnType<typeof createCallRingback> | null>(null);
@@ -351,6 +386,7 @@ setTestFlowError('');
   };
 
   const stop = () => {
+    writePbxIntent(intentKey, false);
     if (retryRef.current?.timer) clearTimeout(retryRef.current.timer);
     retryRef.current = null;
     setIncomingRetry(false);
@@ -372,6 +408,7 @@ setTestFlowError('');
     sessionRef.current = null;
     try { uaRef.current?.stop(); } catch { /* websocket ja desconectado */ }
     uaRef.current = null;
+    releaseTabLock();
     clearAudio();
     setMuted(false);
     setRemoteParty("");
@@ -393,6 +430,8 @@ setTestFlowError('');
     controlAbortRef.current?.abort();
     try { sessionRef.current?.terminate(); } catch { /* liberacao */ }
     try { uaRef.current?.stop(); } catch { /* liberacao */ }
+    uaRef.current = null;
+    releaseTabLock();
     const audio = remoteAudioRef.current;
     if (audio) { audio.pause(); audio.srcObject = null; }
   }, []);
@@ -410,6 +449,7 @@ setTestFlowError('');
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       setRegistration("error");
       setNotice("Este navegador precisa de HTTPS e permissao de microfone para usar WebRTC.");
+      releaseTabLock();
       return;
     }
 
@@ -417,6 +457,13 @@ setTestFlowError('');
     setRegistration("connecting");
     setNotice("Conectando ao PABX Union...");
     try {
+      if (!await acquireTabLock(username, generation)) {
+        if (generation !== generationRef.current) return;
+        setRegistration("error");
+        setNotice("Este ramal já está em uso em outra aba. Desconecte-o nela antes de conectar aqui.");
+        return;
+      }
+      if (generation !== generationRef.current) return;
       // Carregado somente ao abrir o telefone: nao pesa no restante do CRM.
       const module = await pbxRequest(() => import("jssip"), 'Carregamento do telefone');
       if (generation !== generationRef.current) return;
@@ -446,6 +493,7 @@ setTestFlowError('');
         if (registrationTimerRef.current) clearTimeout(registrationTimerRef.current);
         registrationTimerRef.current = null;
         setRegistration("registered");
+        if (username !== SIP_USER && navigator.locks) writePbxIntent(intentKey, true);
         setNotice("");
       });
       ua.on("registrationFailed", () => {
@@ -453,7 +501,7 @@ setTestFlowError('');
         if (registrationTimerRef.current) clearTimeout(registrationTimerRef.current);
         registrationTimerRef.current = null;
         setRegistration("error");
-        setNotice("O Asterisk recusou o registro. Confira a senha do ramal na VPS.");
+        setNotice("O Asterisk recusou o registro. Confira a autorização do ramal e tente novamente.");
       });
       ua.on("disconnected", () => {
         if (!isCurrent()) return;
@@ -462,8 +510,8 @@ setTestFlowError('');
         setIncomingRetry(false);
         if (!sessionRef.current) setRemoteParty("");
         ringbackRef.current?.dispose();
-        setRegistration("error");
-        setNotice("Conexao WebSocket interrompida. Desconecte e tente novamente.");
+        setRegistration("connecting");
+        setNotice("Reconectando ao PABX automaticamente...");
       });
       ua.on("newRTCSession", ({ session }: { session: SipSession }) => {
         if (!isCurrent()) {
@@ -573,6 +621,7 @@ setTestFlowError('');
         if (!sessionRef.current?.isEstablished()) {
           uaRef.current = null;
           try { ua.stop(); } catch { /* conexão já encerrada */ }
+          releaseTabLock();
         }
         setRegistration('error');
         setNotice(transportConnected
@@ -584,6 +633,7 @@ setTestFlowError('');
       if (generation !== generationRef.current) return;
       if (registrationTimerRef.current) clearTimeout(registrationTimerRef.current);
       registrationTimerRef.current = null;
+      if (!uaRef.current) releaseTabLock();
       setRegistration("error");
       setNotice(error instanceof Error ? `Inicialização do telefone: ${error.message}` : 'Não foi possível iniciar o telefone. Desconecte e tente novamente.');
     }
@@ -599,17 +649,24 @@ setTestFlowError('');
     void startSip(SIP_USER,password,generation);
   };
 
-  const connectManaged = async () => {
-    if (uaRef.current || registration === "connecting" || !activeOrganizationId ||
-        !managedExtension || managedExtension.provisioning_status !== "applied") return;
+  const connectManaged = async (extension = managedExtension, automatic = false) => {
+    if (uaRef.current || credentialAbortRef.current || registration === "connecting" || !activeOrganizationId ||
+        !extension || extension.provisioning_status !== "applied") return;
     const generation=++generationRef.current;
-    setConnectionNumber(managedExtension.number);
+    setConnectionNumber(extension.number);
     credentialAbortRef.current?.abort();
     const controller = new AbortController();
     credentialAbortRef.current = controller;
     setRegistration("connecting");
     setNotice("Solicitando acesso criptografado ao seu ramal...");
     try {
+      if (!await acquireTabLock(extension.endpoint_name, generation, automatic)) {
+        if (generation !== generationRef.current) return;
+        if (automatic) { setRegistration("offline"); writePbxIntent(intentKey, false); }
+        else { setRegistration("error"); setNotice("Este ramal já está em uso em outra aba."); }
+        return;
+      }
+      if (generation !== generationRef.current) return;
       const sip=await acquireManagedPbxCredentials(
         activeOrganizationId,
         () => generationRef.current !== generation,
@@ -617,12 +674,13 @@ setTestFlowError('');
         controller.signal,
       );
       if(generationRef.current !== generation) return;
-      if (sip.username !== managedExtension.endpoint_name) {
+      if (sip.username !== extension.endpoint_name) {
         throw new Error("A credencial recebida não corresponde ao ramal vinculado. Tente novamente.");
       }
       await startSip(sip.username,sip.password,generation);
     } catch (error) {
       if(generationRef.current !== generation) return;
+      if (!uaRef.current) releaseTabLock();
       setRegistration("error");
       setNotice(error instanceof Error?error.message:"Não foi possível conectar o ramal.");
     } finally {
@@ -631,6 +689,35 @@ setTestFlowError('');
   };
 
 
+  // Restore only this tab's managed login intent; never auto-dial a destination.
+  useEffect(() => {
+    if (!intentKey || !activeOrganizationId || !navigator.locks || !readPbxIntent(intentKey)) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void findMyManagedPbxExtension(activeOrganizationId, controller.signal).then(extension => {
+        if (controller.signal.aborted || uaRef.current || credentialAbortRef.current) return;
+        if (!extension || extension.provisioning_status !== "applied") {
+          writePbxIntent(intentKey, false);
+          return;
+        }
+        setManagedExtension(extension);
+        void connectManaged(extension, true);
+      }).catch(() => {
+        if (!controller.signal.aborted && !uaRef.current && !credentialAbortRef.current) {
+          setRegistration("error"); setNotice("Não foi possível recuperar o ramal. Abra o PABX para tentar novamente.");
+        }
+      });
+    }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [intentKey, activeOrganizationId]);
+
+  useEffect(() => {
+    if (callState === "idle") return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [callState]);
+
   const connectDirectly = () => {
     if (registration === "connecting") return;
     if (registration === "registered") { stop(); return; }
@@ -638,6 +725,7 @@ setTestFlowError('');
       generationRef.current += 1;
       const old = uaRef.current; uaRef.current = null;
       try { old.stop(); } catch { /* falhou antes do registro */ }
+      releaseTabLock();
     }
     if (managedExtension && !manualMode && managedExtension.provisioning_status === "applied") {
       void connectManaged(); return;
