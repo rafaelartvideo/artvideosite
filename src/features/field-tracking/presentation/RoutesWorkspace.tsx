@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {CircleMarker,MapContainer,Polyline,TileLayer,Tooltip,useMap,useMapEvents} from "react-leaflet";
 import {ArrowDown,ArrowUp,MapPin,Plus,Trash2,Route} from "lucide-react";
@@ -79,6 +79,8 @@ function RouteEditor({org,shift,center,trackerPoint,onOpenJobs}:{org:string;shif
  const optimize=()=>{if(!input||!estimate||stale)return;const r=optimizeRoute(input);setStops(r.stops);setComparison("Ordem sugerida por distância em linha reta e horários: "+fmt(r.baseline.km)+" → "+fmt(r.optimized.km)+" km.");setSuccess("");};
  const save=async()=>{if(!canSave||busy)return;setBusy(true);reset();try{await saveRoutePlan(org,shift,{origin,originAddress:validAddress?linkOrigin.trim():"",departure:new Date(departure).toISOString(),speedKmh:Number(speed),returnToOrigin:back,stops});setSuccess("Rota salva. O motorista já pode consultar em Minha rota.");await plans.refetch();}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  const load=(p:NonNullable<typeof plans.data>[number])=>{setDeparture(local(new Date(p.planned_departure)));setSpeed(String(p.assumed_speed_kmh));setBack(p.return_to_origin);setOrigin(p.origin_lat!=null&&p.origin_lon!=null?{latitude:p.origin_lat,longitude:p.origin_lon}:null);setLinkOrigin(p.origin_address??"");setStops(p.stops.map(s=>({...s,latitude:s.latitude??NaN,longitude:s.longitude??NaN})));setTarget(null);reset();};
+ const initialized=useRef(false);
+ useEffect(()=>{if(initialized.current||plans.isPending||jobs.isPending||plans.isError||jobs.isError)return;initialized.current=true;const latest=plans.data?.[0];if(latest){load(latest);setStops(latest.stops.filter(s=>available.some(j=>j.id===s.id)).map(s=>({...s,latitude:s.latitude??NaN,longitude:s.longitude??NaN})));}},[plans.isPending,plans.isError,plans.data,jobs.isPending,jobs.isError,available]);
  const refresh=async()=>{const result=await jobs.refetch();await pending.refetch();if(result.data&&!result.error){const rows=result.data;setStops(old=>old.flatMap(s=>{const j=rows.find(j=>j.id===s.id);return j?[{...s,window_start:j.window_start,window_end:j.window_end}]:[];}));reset();}};
  const marked=stops.filter(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude));
  const coords:[number,number][]=[...(origin?[origin]:[]),...marked].map(p=>[p.latitude,p.longitude]);
