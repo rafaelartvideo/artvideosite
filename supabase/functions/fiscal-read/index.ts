@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
+import { tenantFiscalActions, handleTenantFiscal } from "../_shared/fiscal/tenant-workspace.mjs";
 
 const url = Deno.env.get("SUPABASE_URL") || "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
@@ -33,8 +34,8 @@ Deno.serve(async (request: Request) => {
     let body;
     try { body = JSON.parse(raw); } catch { return reply(400,{error:"INVALID_REQUEST"}); }
     if (!body || typeof body !== "object" || Array.isArray(body) || !uuid.test(body.organizationId || "") ||
-      !["status","list","sync","download"].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
-    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId","fiscalKey","order","kind"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
+      !["status","list","sync","download",...tenantFiscalActions].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
+    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId","fiscalKey","order","kind","model","fiscalModel","targetId","search","profileId","profileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
     const organizationId: string = body.organizationId;
     const acting = createClient(url, anon, { auth: authOptions, global: {headers:{Authorization:"Bearer "+bearer}} });
     const userResult = await acting.auth.getUser(bearer);
@@ -63,13 +64,36 @@ Deno.serve(async (request: Request) => {
     const b = binding.data;
     const bindingId = b.id;
     const [account, inventory] = await Promise.all([
-      admin.from("fiscal_provider_accounts").select("provider,is_active,inventory_verified_at,credential_ref").eq("id",b.account_id).eq("is_active",true).maybeSingle(),
+      admin.from("fiscal_provider_accounts").select("id,provider,is_active,inventory_verified_at,credential_ref,session_revision").eq("id",b.account_id).eq("is_active",true).maybeSingle(),
       admin.from("fiscal_account_cnpjs").select("cnpj,verified_at").eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle(),
     ]);
     if (account.error || inventory.error) return unavailable();
     if (!account.data?.inventory_verified_at || !inventory.data?.verified_at) return denied();
     if (body.action==="status") return reply(200,{data:{provider:account.data.provider,cnpj:b.cnpj,syncEnabled:b.sync_enabled,productionEnabled:false}});
     const permitted = (key:string) => permissions.data.some((p:{permission_key:string})=>p.permission_key===key);
+    if(tenantFiscalActions.includes(body.action)){
+      try{
+        const value=await handleTenantFiscal({admin,acting,account:account.data,binding:b,body,actorId:user.id,permitted,
+          allowWrites:Deno.env.get("FISCAL_NFE_HOMOLOGATION_ENABLED")==="true",
+          resolveToken:async()=>{
+            const ref=account.data.credential_ref;
+            if(typeof ref==="string"&&/^vault_[0-9a-f-]{36}$/.test(ref)){
+              const secret=await admin.rpc("fiscal_read_provider_session",{p_account:b.account_id});
+              if(secret.error||typeof secret.data!=="string")throw Error("FISCAL_SECRET_UNAVAILABLE");
+              return secret.data;
+            }
+            const token=typeof ref==="string"&&/^FISCAL_FISCONTROLE_TOKEN_[A-Z0-9_]{1,64}$/.test(ref)?Deno.env.get(ref):undefined;
+            if(!token)throw Error("FISCAL_SECRET_UNAVAILABLE");
+            return token;
+          }});
+        return reply(200,{data:value});
+      }catch(error){
+        const known=error instanceof Error&&/^(FISCAL_[A-Z_]+|EMITTER_[A-Z_]+|ACCOUNT_NOT_VERIFIED|CNPJ_NOT_AUTHORIZED_BY_PROVIDER|MODEL_NOT_READY|PROFILE_OR_SERIES_UNVERIFIED|NFE_HOMOLOGATION_DISABLED|INVALID_[A-Z_]+|OPERATION_[A-Z_]+|RECOVERY_[A-Z_]+|DOCUMENT_NOT_AUTHORIZED|CONFIRMATION_REQUIRED|PILOT_ONLY_INTRASTATE_SE|FILE_[A-Z_]+)$/.test(error.message)?error.message:"FISCAL_WORKSPACE_UNCERTAIN";
+        const providerStatus=error instanceof Error&&error.name==="FiscalProviderError"?(error as {status?:number}).status??0:0;
+        console.warn(JSON.stringify({event:"fiscal_workspace_failure",action:body.action,code:known,providerStatus}));
+        return reply(known==="FISCAL_ACCESS_DENIED"?403:providerStatus===422?422:known==="FISCAL_WORKSPACE_UNCERTAIN"?503:409,{error:providerStatus===422?"FISCAL_PROVIDER_VALIDATION_REJECTED":known,...(providerStatus?{providerStatus}:{})});
+      }
+    }
     if(body.action==="sync"){
       if(!permitted("fiscal.sync.manage")||!b.sync_enabled)return denied();
       if(Deno.env.get("FISCAL_SYNC_ENABLED")==="false")return unavailable();
