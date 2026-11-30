@@ -1407,3 +1407,13 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin
   animation: none !important;
   transition: none !important;
 }
+
+/* Pareamento por outro celular é exclusivo de computadores; tablets touch
+ * continuam usando a câmera/seleção de arquivos local. */
+@media (max-width: 1023px), (pointer: coarse), (hover: none) {
+  [data-admin-use-mobile="true"] { display: none !important; }
+  .admin-desktop-photo-action { display: none !important; }
+}
+@media (min-width: 1024px) and (pointer: fine) and (hover: hover) {
+  .admin-local-camera-action { display: none !important; }
+}
