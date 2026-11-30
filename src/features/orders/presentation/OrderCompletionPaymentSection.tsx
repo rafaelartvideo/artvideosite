@@ -184,6 +184,7 @@ export function OrderCompletionPaymentSection({
   const methods = completion.financeOptions.payment_methods;
   const currentCount = completion.installments.length;
   const differenceOk = Math.abs(completion.installmentDifference) <= 0.009;
+  const missingMethod = (id: string) => completion.completionAttempted && completion.financeEnabled && completion.finalTotal > 0 && !completion.financeOptionsLoading && !completion.financeOptionsError && !methods.some(method => method.id === id);
 
   return <div className="min-w-0 space-y-5">
     {!completion.financeOptionsLoading && !completion.financeOptionsError && !completion.financeEnabled ? (
@@ -312,7 +313,7 @@ export function OrderCompletionPaymentSection({
                     <FSelect
                       label="Forma de pagamento"
                       required
-                      error={!completion.financeOptionsLoading && !completion.financeOptionsError && !methods.some(method => method.id === installment.payment_method_id) ? "Selecione a forma de pagamento." : undefined}
+                      className={missingMethod(installment.payment_method_id) ? "border-red-500 focus:ring-red-500/40" : undefined}
                       value={installment.payment_method_id}
                       disabled={saving || completion.financeOptionsLoading}
                       options={[{ value: "", label: "Selecione" }, ...methods.map(item => ({ value: item.id, label: item.name }))]}
@@ -378,6 +379,7 @@ export function OrderCompletionPaymentSection({
                       </AdminIconButton>
                     </div>
                   </div>
+                  {missingMethod(installment.payment_method_id) && <p role="alert" className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">Selecione a forma de pagamento.</p>}
                 </div>
               ))}
             </div>
@@ -405,8 +407,8 @@ export function OrderCompletionPaymentSection({
           </p>
         )}
 
-        {completion.financeValidationMessage && (
-          <p className="text-sm font-semibold text-red-700">{completion.financeValidationMessage}</p>
+        {completion.completionAttempted && completion.financeValidationMessage && !completion.financeValidationMessage.startsWith("Selecione a forma de pagamento") && (
+          <p role="alert" className="text-sm font-semibold text-red-600 dark:text-red-400">{completion.financeValidationMessage}</p>
         )}
       </div>
     )}
