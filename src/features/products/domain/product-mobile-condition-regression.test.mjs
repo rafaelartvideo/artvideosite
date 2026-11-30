@@ -41,13 +41,22 @@ test("sessão de produto verifica permissões separadas da OS e nunca dá acesso
   const gateway = read("src/features/orders/infrastructure/device-capture.gateway.ts");
   const edge = read("supabase/functions/device-capture/index.ts");
   const migration = read("supabase/migrations/20261107171000_product_mobile_capture_context.sql");
-  assert.ok(gateway.includes('context: "order" | "product" = "order"'));
-  assert.ok(gateway.includes('context === "product" ? null : equipmentTypeId'));
-  assert.ok(edge.includes('capture_context: "order" | "product"'));
+  // Registration is a third capture context; only OS may attach a checklist.
+  assert.ok(gateway.includes('context: "order" | "product" | "registration" = "order"'));
+  assert.ok(gateway.includes('context !== "order" ? null : equipmentTypeId'));
+  assert.ok(edge.includes('capture_context: "order" | "product" | "registration"'));
   assert.ok(edge.includes('async function canEditProducts'));
   assert.ok(edge.includes('canUseCapture(admin, session, session.created_by)'));
   assert.ok(edge.includes('capture_context: captureContext'));
   assert.ok(migration.includes("capture_context in ('order','product')"));
+  const registration = read("supabase/migrations/20261130141912_registration_photo_capture_context.sql");
+  assert.ok(registration.includes("capture_context in ('order','product','registration')"));
+  assert.match(edge, /session\.capture_context === "registration"\)return canCaptureRegistration/);
+  assert.match(edge, /session\.capture_context === "product"\s*\? canEditProducts/);
+  assert.match(edge, /captureContext === "registration" \? await canCaptureRegistration/);
+  const bridge = read("src/features/orders/presentation/DeviceCaptureBridge.tsx");
+  assert.ok(bridge.includes('context === "order" && !standalonePhotos ? subscribeNewOrderEntryChecklistDraft'));
+  assert.ok(bridge.includes('context === "order" && !standalonePhotos && Boolean(currentEquipmentTypeId())'));
 });
 
 test("condição é independente por produto e variação, persiste no banco e aparece na loja Artvideo", async () => {
