@@ -1,4 +1,4 @@
-import {buildHomologationNfe,createNfeHomologationService,assertProviderDraft,classifyValidation} from "./nfe-homologation.mjs";
+import {buildHomologationNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 import {handleNfeEvent} from "./nfe-events.mjs";
 const uuid=/^[0-9a-f-]{36}$/i;
@@ -290,6 +290,32 @@ export function recoverableDraft(detail,expected,remoteId,companyId){
 }
 // Entry is only reachable after existing platform operator membership and both
 // management permissions have been checked. No tenant may call these actions.
+// A successful request alone is not proof of validation. Match the exact
+// stored UUID and reject conflicting model, environment, issuer or profile.
+export function inspectNfseValidation(raw,previous,company){
+ const candidates=[raw?.document,raw?.note,raw?.data?.document,raw?.data?.note,raw?.data,raw].filter(v=>v&&typeof v==="object"&&!Array.isArray(v));
+ const doc=candidates.find(v=>v.id===previous.remote_id);
+ const contextMatches=v=>(v.environment==null||Number(v.environment)===1)&&
+   (v.model==null||String(v.model).toUpperCase()==="NFSE")&&
+   (v.company_id==null||Number(v.company_id)===company)&&
+   (typeof v.company!=="number"&&typeof v.company!=="string"||Number(v.company)===company)&&
+   (v.series==null||String(v.series)===String(previous.payload?.series))&&
+   (v.profile_id==null||String(v.profile_id)===String(previous.profile_id))&&
+   (v.profile_version==null||String(v.profile_version)===String(previous.profile_version));
+ const identity=!!doc&&candidates.every(v=>contextMatches(v)&&(v.id==null||v.id===previous.remote_id))&&
+   (doc.revision==null||Number.isSafeInteger(doc.revision)&&doc.revision>=previous.remote_revision);
+ const state=identity?classifyValidation(doc):"validation_unknown";
+ const remoteState=identity&&["draft","created","prepared","validated","invalid","rejected","failed","validation_failed","authorized","queued","processing"].includes(doc.state??doc.status)?doc.state??doc.status:null;
+ return {patch:{state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":state==="validation_rejected"?"FISCAL_PROVIDER_VALIDATION_REJECTED":null,...(identity&&Number.isSafeInteger(doc.revision)?{remote_revision:doc.revision}:{})},diagnostic:{identityMatched:identity,remoteState,response:describeValidationResponse(raw)}};
+}
+async function consultNfseValidation(provider,previous,company){
+ try{
+   const raw=await provider.emission({operation:"detail",company,environment:1,payload:{id:previous.remote_id}});
+   return inspectNfseValidation(raw,previous,company);
+ }catch(e){
+   return {patch:{state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"},diagnostic:{providerStatus:e?.name==="FiscalProviderError"?e.status??0:0,providerCode:e?.name==="FiscalProviderError"?e.providerCode??null:null}};
+ }
+}
 export async function handleNfeAdmin({admin,provider,account,companies,body,actorId,linkedDraftId=null,nfseContext=null}){
   if(!uuid.test(body.organizationId||""))reject("INVALID_ORGANIZATION");
   const [org,binding,module]=await Promise.all([
@@ -374,13 +400,28 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   }
   // Production consultation is deliberately separate from homologation writes.
   // Never copy an RPS series or profile version across environments.
-  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate"].includes(body.action)){
+  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check"].includes(body.action)){
     if(!nfseContext||!fullUuid.test(linkedDraftId||"")||id!==2541)reject("FISCAL_ACCESS_DENIED");
     const {orderId,sourceUpdatedAt,commercial:input}=nfseContext;
     const table=()=>admin.from("fiscal_nfse_production_drafts");
     const scoped=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("service_order_id",orderId);
     const fields="id,state,remote_id,remote_revision,error_code,created_at,updated_at";
     const previous=result(await scoped(table().select("*")).maybeSingle());
+    if(body.action==="nfse_draft_check"){
+      if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||!fullUuid.test(previous.remote_id||"")||!["validation_unknown","validation_rejected","validated","draft"].includes(previous.state))reject("OPERATION_CONFLICT");
+      const checked=await consultNfseValidation(provider,previous,id);
+      // A read-only query can confirm a validated or rejected result. A
+      // stale/nonrecognized response never downgrades a proven state.
+      const patch=checked.patch.state==="validation_unknown"?{}:checked.patch;
+      if(Object.keys(patch).length){
+        const done=result(await scoped(table().update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",previous.id).eq("state",previous.state).eq("remote_id",previous.remote_id).eq("updated_at",previous.updated_at).select(fields).maybeSingle());
+        if(!done)reject("OPERATION_CONFLICT");
+        return {...done,diagnostic:checked.diagnostic};
+      }
+      const current=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());
+      if(!current)reject("OPERATION_NOT_AVAILABLE");
+      return {...current,diagnostic:checked.diagnostic};
+    }
     const data=await bootstrap(id,issuer.identity_source,true,1);
     const opts=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});
     if(opts?.environment!==1||norm(opts?.company?.cnpj)!==b.cnpj)reject("EMITTER_IDENTITY_UNVERIFIED");
@@ -392,17 +433,24 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       const claim=result(await scoped(table().update({state:"validating",updated_by:actorId,updated_at:new Date().toISOString()})).eq("id",previous.id).eq("state","draft").select(fields).maybeSingle());
       if(!claim)reject("OPERATION_CONFLICT");
       let patch={state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"};
+      let diagnostic={};
       try{
         const raw=await provider.emission({operation:"validate",company:id,environment:1,payload:{id:previous.remote_id,profile_id:p.id,profile_version:p.version}});
-        const doc=raw?.document??raw?.note??raw;
-        if(doc?.id===previous.remote_id&&(doc.environment==null||Number(doc.environment)===1)&&(doc.model==null||String(doc.model).toUpperCase()==="NFSE")&&(doc.company_id==null||Number(doc.company_id)===id)){
-          const state=classifyValidation(doc);
-          patch={state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":null,...(Number.isSafeInteger(doc.revision)&&doc.revision>=previous.remote_revision?{remote_revision:doc.revision}:{})};
-        }
-      }catch(e){if(e?.name==="FiscalProviderError"&&e.status===422)patch={state:"validation_rejected",error_code:"FISCAL_PROVIDER_VALIDATION_REJECTED"};}
+        const inspected=inspectNfseValidation(raw,previous,id);
+        patch=inspected.patch;diagnostic=inspected.diagnostic;
+      }catch(e){
+        diagnostic={providerStatus:e?.name==="FiscalProviderError"?e.status??0:0,providerCode:e?.name==="FiscalProviderError"?e.providerCode??null:null};
+        if(e?.name==="FiscalProviderError"&&e.status===422)patch={state:"validation_rejected",error_code:"FISCAL_PROVIDER_VALIDATION_REJECTED"};
+      }
+      if(patch.state==="validation_unknown"){
+        const checked=await consultNfseValidation(provider,previous,id);
+        if(checked.patch.state!=="validation_unknown")patch=checked.patch;
+        diagnostic={validation:diagnostic,detail:checked.diagnostic};
+      }
+      console.info(JSON.stringify({event:"nfse_validation_response",operationId:previous.id,state:patch.state,diagnostic}));
       const done=result(await scoped(table().update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",previous.id).eq("state","validating").select(fields).maybeSingle());
       if(!done)reject("OPERATION_CONFLICT");
-      return done;
+      return {...done,diagnostic};
     }
     if(previous)reject("FISCAL_DRAFT_ALREADY_LINKED");
     const profiles=data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode);
