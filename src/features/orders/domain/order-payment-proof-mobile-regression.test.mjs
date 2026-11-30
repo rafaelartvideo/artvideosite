@@ -64,11 +64,32 @@ test("upload móvel valida existência do arquivo e atualiza a conclusão em tem
   assert.match(hook,/config\.payment_attached/);
   assert.match(hook,/config\.delivery_attached/);
   assert.doesNotMatch(hook, /"attachment-types", "active"/);
-  assert.match(hook,/setPaymentProofAlreadyOnOrder\(true\)/);
+  assert.match(hook,/setPaymentProofAlreadyOnOrder\(config\.payment_attached\)/);
   assert.match(hook,/setPaymentProofFile\(null\)/);
   assert.match(hook,/paymentProofRequired && !paymentProofFile && !paymentProofAttached && !paymentProofAlreadyOnOrder/);
   assert.match(bridge,/row\.order_updated_at/);
-  assert.match(hook,/setDeliveryEvidenceAlreadyOnOrder\(true\)/);
+  assert.match(hook,/setDeliveryEvidenceAlreadyOnOrder\(config\.delivery_attached\)/);
   assert.match(bridge,/queryClient\.invalidateQueries/);
   assert.ok((await transformWithEsbuild(hook,"useOrderCompletion.ts",{loader:"ts"})).code.length > 200);
+});
+
+test("evidências salvas pelo celular usam miniatura e visualizador nas duas telas", async () => {
+  const desktop = read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+  const mobile = read("src/features/checklists/presentation/MobileOrderDocumentsSection.tsx");
+  const edge = read("supabase/functions/order-mobile-checklist/index.ts");
+  const hook = read("src/features/orders/application/useOrderCompletion.ts");
+  for (const [name, source] of [["desktop.tsx", desktop], ["mobile.tsx", mobile]]) {
+    assert.ok((await transformWithEsbuild(source, name, {loader:"tsx"})).code.length > 200);
+    assert.match(source, /UnionWhatsAppMediaViewer/);
+    assert.match(source, /object-cover/);
+  }
+  assert.match(desktop, /useMediaUrl\(!file \? saved\?\.media_id : null\)/);
+  assert.match(desktop, /item\.attachment_type_id === typeId/);
+  assert.match(desktop, /completion\.canAttachPaymentProof \? documents\.data/);
+  assert.match(mobile, /documents\.completion_previews/);
+  assert.match(edge, /\.eq\("organization_id", organizationId\)\.eq\("service_order_id", session\.service_order_id!\)/);
+  assert.match(edge, /\.is\("situation_id", null\)\.in\("attachment_type_id", evidenceTypeIds\)/);
+  assert.match(edge, /createSignedUrl\(media\.storage_path, Math\.min\(remainingSeconds, 300\)\)/);
+  const refresh = hook.slice(hook.indexOf("const refreshPaymentProofFromMobile"), hook.indexOf("const choosePaymentProof"));
+  assert.doesNotMatch(refresh, /setPaymentProofFile\(null\)|setDeliveryEvidenceFile\(null\)/);
 });
