@@ -8,7 +8,7 @@ import type { FieldTrackingUnit } from "../domain/field-tracking";
 import { listFleet } from "../infrastructure/logistics.repository";
 import { NavigationLinks } from "./NavigationLinks";
 import { googleRouteLinks } from "../domain/navigation-links.mjs";
-import { listRouteJobs,listRoutePlans,saveRoutePlan,calculateGoogleRoute,type GoogleRoadEstimate,type RouteInput,type RoutePoint,type RouteStop } from "../infrastructure/logistics-routes.repository";
+import { listRouteJobs,listRoutePlans,saveRoutePlan,type RouteInput,type RoutePoint,type RouteStop } from "../infrastructure/logistics-routes.repository";
 
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
 const fmt=(v:number)=>v.toLocaleString("pt-BR",{maximumFractionDigits:1});
@@ -46,9 +46,6 @@ function RouteEditor({org,shift,center,initialZoom}:{org:string;shift:string;cen
   const [success,setSuccess]=useState("");
   const [busy,setBusy]=useState(false);
   const [comparison,setComparison]=useState("");
-  const [road,setRoad]=useState<{planId:string;result:GoogleRoadEstimate}|null>(null);
-  const [roadBusy,setRoadBusy]=useState(false);
-  const [roadError,setRoadError]=useState("");
   const [pickLat,setPickLat]=useState("");
   const [pickLon,setPickLon]=useState("");
   const available=jobs.data??[];
@@ -57,7 +54,6 @@ function RouteEditor({org,shift,center,initialZoom}:{org:string;shift:string;cen
     return {origin,departure:new Date(departure).toISOString(),speedKmh:Number(speed),returnToOrigin:back,stops};
   },[origin,departure,stops,speed,back]);
   const externalLinks=useMemo(()=>{const from=origin??linkOrigin.trim();if(!from||!stops.length)return [];const destinations=stops.map(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)?s:available.find(j=>j.id===s.id)?.address??"");try{return googleRouteLinks(from,destinations,back);}catch{return [];}},[origin,linkOrigin,stops,available,back]);
-  const roadEstimate=async(planId:string)=>{if(roadBusy)return;setRoadBusy(true);setRoad(null);setRoadError("");try{setRoad({planId,result:await calculateGoogleRoute(org,planId)});}catch(e){setRoadError(systemErrorMessage(e));}finally{setRoadBusy(false);}};
   const estimate=useMemo(()=>{if(!input)return null;try{return evaluateRoute(input);}catch{return null;}},[input]);
   const stale=stops.some(s=>!available.some(j=>j.id===s.id&&Date.parse(j.window_start)===Date.parse(s.window_start)&&Date.parse(j.window_end)===Date.parse(s.window_end)));
   const pick=(p:RoutePoint)=>{
@@ -72,10 +68,11 @@ function RouteEditor({org,shift,center,initialZoom}:{org:string;shift:string;cen
   };
   const move=(i:number,d:number)=>{setStops(rows=>{const copy=[...rows];[copy[i],copy[i+d]]=[copy[i+d],copy[i]];return copy;});setComparison("");setSuccess("");};
   const optimize=()=>{if(!input||!estimate||stale)return;const result=optimizeRoute(input);setStops(result.stops);setComparison("Antes: "+fmt(result.baseline.km)+" km em linha reta · "+result.baseline.lateStops+" atrasos previstos. Depois: "+fmt(result.optimized.km)+" km · "+result.optimized.lateStops+" atrasos previstos.");setSuccess("");};
-  const save=async()=>{if(!input||!estimate||stale||busy)return;setBusy(true);setError("");setSuccess("");try{await saveRoutePlan(org,shift,input);setSuccess("Versão do planejamento salva.");await plans.refetch();}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
+  const canSave=Boolean((origin||linkOrigin.trim())&&departure&&Number.isFinite(Date.parse(departure))&&Number(speed)>=5&&Number(speed)<=100&&stops.length&&stops.every(s=>Number.isInteger(s.serviceMinutes)&&s.serviceMinutes>=1&&s.serviceMinutes<=180)&&!stale);
+  const save=async()=>{if(!canSave||busy)return;setBusy(true);setError("");setSuccess("");try{await saveRoutePlan(org,shift,{origin,originAddress:linkOrigin.trim(),departure:new Date(departure).toISOString(),speedKmh:Number(speed),returnToOrigin:back,stops});setSuccess("Versão do planejamento salva.");await plans.refetch();}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
   const load=(p:NonNullable<typeof plans.data>[number])=>{
     const date=new Date(p.planned_departure);const local=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
-    setDeparture(local);setSpeed(String(p.assumed_speed_kmh));setBack(p.return_to_origin);setOrigin({latitude:p.origin_lat,longitude:p.origin_lon});setStops(p.stops);setTarget("origin");setComparison("");setSuccess("");setError("");
+    setDeparture(local);setSpeed(String(p.assumed_speed_kmh));setBack(p.return_to_origin);setOrigin(p.origin_lat!=null&&p.origin_lon!=null?{latitude:p.origin_lat,longitude:p.origin_lon}:null);setLinkOrigin(p.origin_address??"");setStops(p.stops.map(s=>({...s,latitude:s.latitude??NaN,longitude:s.longitude??NaN})));setTarget("origin");setComparison("");setSuccess("");setError("");
   };
   const path=(origin?[origin,...stops.filter(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)),...(back&&stops.length?[origin]:[])]:[]).map(p=>[p.latitude,p.longitude] as [number,number]);
   if(jobs.isPending||plans.isPending)return <AdminCard className="p-4">Carregando operações...</AdminCard>;
@@ -83,7 +80,7 @@ function RouteEditor({org,shift,center,initialZoom}:{org:string;shift:string;cen
   return <div className="space-y-3">
     <AdminCard className="space-y-3 p-4">
       <h2 className="font-semibold">Planejamento da rota</h2>
-      <p className="text-xs text-muted-foreground">Planeje a sequência no mapa e abra a navegação no Google Maps ou Waze. A simulação abaixo usa linha reta; para distância pelas ruas, salve uma versão e solicite o cálculo Google na seção separada.</p>
+      <p className="text-xs text-muted-foreground">Monte a sequência por endereço ou pelo mapa. Google Maps e Waze calculam o caminho no aplicativo gratuitamente. A simulação no CRM é geográfica, não rodoviária.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs">Saída prevista<input className={field} type="datetime-local" value={departure} onChange={e=>{setDeparture(e.target.value);setComparison("");setSuccess("");}}/></label>
         <label className="text-xs">Velocidade de simulação (km/h)<input className={field} type="number" min="5" max="100" value={speed} onChange={e=>{setSpeed(e.target.value);setComparison("");setSuccess("");}}/></label>
@@ -116,24 +113,12 @@ function RouteEditor({org,shift,center,initialZoom}:{org:string;shift:string;cen
       {stale&&<p role="alert" className="text-sm text-red-600">Há operações que mudaram. Remova ou adicione novamente as paradas desatualizadas.</p>}
       {estimate&&<div className="grid grid-cols-2 gap-2 sm:grid-cols-3"><div><p className="text-xs text-muted-foreground">Distância em linha reta</p><strong>{fmt(estimate.km)} km</strong></div><div><p className="text-xs text-muted-foreground">Duração simulada</p><strong>{fmt(estimate.durationMinutes)} min</strong></div><div><p className="text-xs text-muted-foreground">Atrasos previstos</p><strong>{estimate.lateStops}</strong></div><p className="col-span-full text-xs">Término simulado: {time(estimate.finish)}</p></div>}
       <label className="block text-xs">Endereço de saída para abrir links (opcional se origem marcada no mapa)<input className={field} maxLength={250} value={linkOrigin} disabled={Boolean(origin)} onChange={e=>setLinkOrigin(e.target.value)} placeholder="Endereço da empresa, cidade e UF"/></label>
-      <p className="text-xs text-muted-foreground">Os links gratuitos também funcionam só com os endereços, sem marcar pontos. Para salvar o planejamento e calcular pelas ruas no CRM, confirme as coordenadas.</p>
+      <p className="text-xs text-muted-foreground">Os links gratuitos também funcionam só com os endereços, sem marcar pontos. As coordenadas são opcionais; servem para simular distância geográfica.</p>
       {externalLinks.length>0&&!stale&&<div className="space-y-2 rounded-lg border border-border p-3"><strong className="text-sm">Abrir roteiro no Google Maps</strong><p className="text-xs text-muted-foreground">Cada trecho contém até três paradas intermediárias. O navegador pode apresentar caminhos diferentes. Confira a sequência antes de sair.</p><div className="flex flex-wrap gap-2">{externalLinks.map((url:string,i:number)=><a key={i} className="rounded-lg border border-border px-3 py-2 text-sm" href={url} target="_blank" rel="noopener noreferrer">{externalLinks.length===1?"Abrir rota":"Abrir trecho "+(i+1)}</a>)}</div></div>}
       {comparison&&<p className="text-xs text-muted-foreground">{comparison}</p>}
       {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{success&&<p role="status" className="text-sm text-emerald-600">{success}</p>}
-      <div className="flex flex-wrap gap-2"><AdminButton variant="secondary" disabled={!estimate||stale||busy} onClick={optimize}>Sugerir ordem</AdminButton><AdminButton variant="primary" disabled={!estimate||stale||busy} loading={busy} onClick={()=>void save()}>Salvar versão</AdminButton><AdminButton variant="secondary" onClick={()=>void jobs.refetch()}>Atualizar operações</AdminButton></div>
+      <div className="flex flex-wrap gap-2"><AdminButton variant="secondary" disabled={!estimate||stale||busy} onClick={optimize}>Sugerir ordem</AdminButton><AdminButton variant="primary" disabled={!canSave||busy} loading={busy} onClick={()=>void save()}>Salvar versão</AdminButton><AdminButton variant="secondary" onClick={()=>void jobs.refetch()}>Atualizar operações</AdminButton></div>
     </AdminCard>
-    <AdminCard className="space-y-2 p-3"><h2 className="font-semibold">Últimas versões planejadas</h2>{!plans.data?.length&&<p className="text-xs text-muted-foreground">Nenhuma versão salva.</p>}{plans.data?.map(p=><div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2" key={p.id}><span className="text-xs">{time(p.created_at)} · {p.stops.length} paradas</span><div className="flex flex-wrap gap-2"><AdminButton variant="secondary" onClick={()=>load(p)}>Carregar versão</AdminButton><AdminButton variant="secondary" disabled={roadBusy||p.stops.length>10} onClick={()=>void roadEstimate(p.id)}>Calcular pelas ruas</AdminButton></div></div>)}</AdminCard>
-    <AdminCard className="space-y-2 p-3">
-      <h2 className="font-semibold">Estimativa pelas ruas</h2>
-      <p className="text-xs text-muted-foreground">Calcule uma versão salva (até 10 paradas). Consulta sob demanda, sem trânsito em tempo real. Os resultados são temporários e não são gravados.</p>
-      {roadBusy&&<p role="status" className="text-sm">Consultando Google Routes...</p>}
-      {roadError&&<p role="alert" className="text-sm text-red-600">{roadError}</p>}
-      {road&&<div className="space-y-2 rounded-lg border border-border p-3">
-        <p className="text-xs">Versão: {plans.data?.find(p=>p.id===road.planId)?time(plans.data.find(p=>p.id===road.planId)!.created_at):road.planId}</p>
-        <div className="grid grid-cols-2 gap-2"><div><p className="text-xs text-muted-foreground">Distância rodoviária</p><strong>{fmt(road.result.distanceMeters/1000)} km</strong></div><div><p className="text-xs text-muted-foreground">Tempo ao volante</p><strong>{fmt(road.result.durationSeconds/60)} min</strong></div></div>
-        {road.result.legs.map((leg,i)=><p key={i} className="text-xs">Trecho {i+1}: {fmt(leg.distanceMeters/1000)} km · {fmt(leg.durationSeconds/60)} min</p>)}
-        <p className="text-xs">Não inclui espera ou atendimento.</p><p className="text-xs font-semibold">Google Maps</p>
-      </div>}
-    </AdminCard>
+    <AdminCard className="space-y-2 p-3"><h2 className="font-semibold">Últimas versões planejadas</h2>{!plans.data?.length&&<p className="text-xs text-muted-foreground">Nenhuma versão salva.</p>}{plans.data?.map(p=><div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2" key={p.id}><span className="text-xs">{time(p.created_at)} · {p.stops.length} paradas</span><div className="flex flex-wrap gap-2"><AdminButton variant="secondary" onClick={()=>load(p)}>Carregar versão</AdminButton></div></div>)}</AdminCard>
   </div>;
 }
