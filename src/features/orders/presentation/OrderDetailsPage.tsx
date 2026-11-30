@@ -40,6 +40,7 @@ import { OrderLifecycleTag } from "./OrderLifecycleTag";
 import { OrderSolutionRecordsPage } from "./OrderSolutionRecordsPage";
 import { OrderUndoSolutionDialog } from "./OrderUndoSolutionDialog";
 import { OrderFinancialSummary } from "./OrderFinancialSummary";
+import { OrderFiscalPreviewButton } from "@/features/fiscal/presentation/OrderFiscalPreviewButton";
 import { OrderLogisticsSection } from "@/features/field-tracking/presentation/LogisticsJobsWorkspace";
 import { ServiceOrderSlaCards } from "./ServiceOrderSlaCards";
 import { OrderProductsServicesSection } from "./OrderProductsServicesSection";
@@ -828,6 +829,7 @@ export function OrderDetailsPage(props: Props) {
                 {(printingThis || downloadingThis) && <span className="sr-only" aria-live="polite">{printingThis ? "Preparando impressão" : "Preparando download"}</span>}
               </div>;
             })}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.length === 0 && <DropdownMenuItem disabled>Nenhum outro modelo disponível.</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu></div>}
+              {!monitorView && !isDisposal && !returnDiagnosisActive && <OrderFiscalPreviewButton key={detail.organization_id+":"+detail.id} organizationId={detail.organization_id} orderId={detail.id} orderNumber={detail.os_number} />}
               {!monitorView && !isDisposal && <OrderLogisticsSection order={detail} />}
               {!isDisposal && !returnDiagnosisActive && hasPermission("orders.section.parts") && quoteExecutionAllowed && <div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={() => onOpenSubpage("part-requests")} className="admin-action-blue-outline inline-flex w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-2 text-[10px] sm:px-3 sm:text-xs font-bold transition-colors"><PackagePlus size={14} /> Solicitações de peças{pendingPartRequests > 0 && <span title="Solicitações em aberto" className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-amber-950">{pendingPartRequests}</span>}{completedPartRequests > 0 && <span title="Solicitações concluídas" className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-white">{completedPartRequests}</span>}</button></div>}
             </div>
