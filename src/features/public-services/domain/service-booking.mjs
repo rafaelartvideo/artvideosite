@@ -82,6 +82,8 @@ export function validateBookingConfig(value) {
  return null;
 }
 export function mergeResolvedAddress(current, resolved) {
- return {...current, ...Object.fromEntries(['street','neighborhood','city','state'].filter(k=>typeof resolved[k]==='string'&&resolved[k].trim()).map(k=>[k,resolved[k]]))};
+ // Fresh CEPs start with empty fields in the wizard. Returning to a step
+ // must not overwrite the customer's corrections or a saved address.
+ return {...current, ...Object.fromEntries(['street','neighborhood','city','state'].map(k=>[k,current[k]||resolved[k]||'']))};
 }
 export function displayBookingDate(value) { return value ? new Date(`${value}T12:00:00Z`).toLocaleDateString('pt-BR',{day:'2-digit',month:'long',timeZone:'America/Sao_Paulo'}) : ''; }
