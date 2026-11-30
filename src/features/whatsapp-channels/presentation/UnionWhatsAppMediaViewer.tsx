@@ -269,11 +269,15 @@ export function UnionWhatsAppMediaViewer({
             touchAction:"none",cursor:zoom>1?"grab":"zoom-in"}}
           className="max-h-full max-w-full select-none rounded-lg object-contain shadow-xl"/>
         :type==="video"
-          ?<div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-3">
-            <video key={url} ref={videoRef} controls playsInline preload="none" autoPlay={false} src={url}
-              aria-label={name} onError={()=>setVideoError(true)}
-              className="max-h-full max-w-full rounded-lg bg-black object-contain shadow-xl"/>
-            {videoError&&<p role="alert" className="rounded-md bg-black/75 px-3 py-2 text-center text-sm text-white">Não foi possível reproduzir este vídeo. Feche e abra novamente ou baixe o arquivo.</p>}
+          ?<div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-3"
+            onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}>
+            {/* O player já nasce expandido; os metadados só são solicitados após abrir a capa. */}
+            <div className="flex h-full max-h-[76dvh] min-h-0 w-full max-w-[1000px] items-center justify-center overflow-hidden rounded-lg bg-black shadow-xl">
+              <video key={url} ref={videoRef} controls playsInline preload="metadata" autoPlay={false} src={url}
+                aria-label={name} onError={()=>setVideoError(true)}
+                className="block h-full min-h-0 w-full object-contain"/>
+            </div>
+            {videoError&&<p role="alert" className="shrink-0 rounded-md bg-black/75 px-3 py-2 text-center text-sm text-white">Não foi possível reproduzir este vídeo. Feche e abra novamente ou baixe o arquivo.</p>}
           </div>
           :type==="audio"
             ?<audio controls src={url} className="w-full max-w-sm"/>
