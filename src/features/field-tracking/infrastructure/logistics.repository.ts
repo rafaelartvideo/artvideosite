@@ -46,3 +46,13 @@ export async function listDriverAvatars(profileIds:string[]):Promise<Record<stri
  const {data:urls,error:urlError}=await supabase.storage.from("avatars").createSignedUrls(files.map(m=>m.storage_path),3600);if(urlError)throw urlError;
  return Object.fromEntries((profiles??[]).flatMap(p=>{const file=files.find(m=>m.id===p.avatar_media_id);const url=urls?.find(u=>u.path===file?.storage_path)?.signedUrl;return url?[[p.id,url]]:[];}));
 }
+
+export async function listDriverRegistrationPhotos(org:string):Promise<Record<string,string>>{
+ const {data,error}=await supabase.rpc("list_driver_registration_photos_v1",{p_org:org});
+ if(error)throw error;
+ const rows=(data??[]) as {employee_id:string;storage_path:string}[];
+ if(!rows.length)return {};
+ const {data:urls,error:signError}=await supabase.storage.from("registration-photos").createSignedUrls(rows.map(r=>r.storage_path),3600);
+ if(signError)throw signError;
+ return Object.fromEntries(rows.flatMap(r=>{const url=urls?.find(u=>u.path===r.storage_path)?.signedUrl;return url?[[r.employee_id,url]]:[];}));
+}
