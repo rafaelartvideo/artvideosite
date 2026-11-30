@@ -50,7 +50,7 @@ export function AddressFields({
         const current=latest.current.value;
         const next={...current};
         for(const key of ["street","neighborhood","city","state"] as const){
-          if(current[key]===value[key]) next[key]=address[key]||"";
+          if(current[key]===value[key] && address[key]) next[key]=address[key]!;
         }
         latest.current.onChange(next);
       })
