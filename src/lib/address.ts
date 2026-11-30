@@ -33,18 +33,26 @@ export async function fetchAddressByZipCode(value: string): Promise<Partial<Addr
   const zipCode = value.replace(/\D/g, "");
   if (zipCode.length !== 8) return null;
 
-  const response = await fetch(`https://viacep.com.br/ws/${zipCode}/json/`);
+  const response = await fetch(`https://viacep.com.br/ws/${zipCode}/json/`, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error("Não foi possível consultar o CEP.");
   const data = await response.json();
   if (data.erro) return null;
 
-  return {
-    zip_code: formatZipCode(zipCode),
-    street: data.logradouro || "",
-    neighborhood: data.bairro || "",
-    city: data.localidade || "",
-    state: data.uf || "",
+  // CEPs gerais podem retornar apenas parte do endereço. Não invente
+  // valores nem apague campos manuais com strings vazias da API.
+  const result: Partial<Address> = { zip_code: formatZipCode(zipCode) };
+  const fields = {
+    street: data.logradouro,
+    neighborhood: data.bairro,
+    city: data.localidade,
+    state: typeof data.uf === "string" ? data.uf.toUpperCase() : data.uf,
   };
+  for (const key of ["street", "neighborhood", "city", "state"] as const) {
+    const field = fields[key];
+    if (typeof field === "string" && field.trim()) result[key] = field.trim();
+  }
+  // ViaCEP.complemento descreve o trecho postal, não apartamento/unidade.
+  return result;
 }
 
 export function normalizeSharedMapUrl(value?: string | null) {
