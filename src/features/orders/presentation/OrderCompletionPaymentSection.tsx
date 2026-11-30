@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useQuery } from "@tanstack/react-query";
+import { useMediaUrl } from "@/shared/application/useMediaUrl";
+import { listOrderSituationDocuments } from "../infrastructure/order-documents.repository";
+import { situationDocumentMedia, type OrderSituationDocument } from "../domain/order-situation-document";
 import { Camera, Check, CheckCircle2, ChevronDown, CircleHelp, FileText, LoaderCircle, Plus, Trash2, Upload, X } from "lucide-react";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
@@ -17,8 +21,9 @@ const moreCounts = [7, 8, 9, 10, 12];
 
 type EvidenceKind = "payment" | "delivery";
 
-function OrderCompletionEvidencePicker({ completion, saving, kind }: {
+function OrderCompletionEvidencePicker({ completion, saving, kind, documents, documentsLoading, documentsError }: {
   completion: CompletionController; saving: boolean; kind: EvidenceKind;
+  documents: OrderSituationDocument[]; documentsLoading: boolean; documentsError: boolean;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -34,6 +39,13 @@ function OrderCompletionEvidencePicker({ completion, saving, kind }: {
     ? completion.paymentProofAttached || completion.paymentProofAlreadyOnOrder
     : completion.deliveryEvidenceAttached || completion.deliveryEvidenceAlreadyOnOrder;
   const choose = payment ? completion.choosePaymentProof : completion.chooseDeliveryEvidence;
+  const typeId = payment ? completion.paymentProofAttachmentTypeId : completion.deliveryEvidenceAttachmentTypeId;
+  const saved = typeId ? documents.filter(item => !item.situation_id && item.attachment_type_id === typeId).slice(-1)[0] : undefined;
+  const savedMedia = saved ? situationDocumentMedia(saved) : null;
+  const savedPreview = useMediaUrl(!file ? saved?.media_id : null);
+  const displayUrl = file ? previewUrl : savedPreview.url;
+  const displayName = file?.name || savedMedia?.file_name || "Arquivo anexado";
+  const isImage = (file?.type || savedMedia?.mime_type || "").startsWith("image/");
 
   useEffect(() => {
     setPreviewLoaded(false);
@@ -43,6 +55,11 @@ function OrderCompletionEvidencePicker({ completion, saving, kind }: {
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
+
+  useEffect(() => {
+    setPreviewLoaded(false);
+    setViewerHost(null);
+  }, [displayUrl, saved?.media_id]);
 
   const select = (files: FileList | null) => {
     const selected = files?.item(0);
@@ -66,11 +83,13 @@ function OrderCompletionEvidencePicker({ completion, saving, kind }: {
         {" "}O arquivo ficará em Documentos → Anexos da OS.
       </p>
     </div>
-    {attached ? <p role="status" className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-      <CheckCircle2 size={16} /> {title} anexado à OS.
-    </p> : !completion.canAttachPaymentProof ? <p className="text-xs text-muted-foreground">
+    {attached && !saved && !file ? <p role="status" className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+      {documentsLoading ? <LoaderCircle size={16} className="animate-spin" /> : <CheckCircle2 size={16} />} {documentsLoading ? "Carregando arquivo..." : documentsError ? "Anexo salvo. Não foi possível carregar a prévia." : `${title} anexado à OS.`}
+    </p> : null}
+    {!attached && !completion.canAttachPaymentProof ? <p className="text-xs text-muted-foreground">
       Seu perfil não possui permissão para anexar documentos.
     </p> : <>
+      {(!attached || !!file) && completion.canAttachPaymentProof && <>
       <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf"
         className="hidden" aria-label={`Selecionar arquivo de ${title.toLowerCase()}`}
         onChange={event => { select(event.currentTarget.files); event.currentTarget.value = ""; }} />
@@ -87,31 +106,32 @@ function OrderCompletionEvidencePicker({ completion, saving, kind }: {
           <Upload size={16} /> {file ? "Trocar" : "Adicionar"}
         </button>
       </div>
-      {file && <div className="flex min-w-0 items-center gap-3 rounded-lg border border-primary/20 bg-card p-2.5">
-        <button type="button" aria-label={`Visualizar ${title.toLowerCase()}`} disabled={!previewUrl} onClick={() => setViewerHost(pickerRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || document.body)} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default">
-        {previewUrl && file.type.startsWith("image/") ? <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted/60">
-          {!previewLoaded && <span role="status" aria-label={`Carregando prévia de ${title.toLowerCase()}`}
+      </>}
+      {(file || saved) && <div className="flex min-w-0 items-center gap-3 rounded-lg border border-primary/20 bg-card p-2.5">
+        <button type="button" aria-label={`Visualizar ${title.toLowerCase()}`} disabled={!displayUrl} onClick={() => setViewerHost(pickerRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || document.body)} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default">
+        {isImage ? <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted/60">
+          {!previewLoaded && (file || savedPreview.loading || displayUrl) && <span role="status" aria-label={`Carregando prévia de ${title.toLowerCase()}`}
             className="absolute inset-0 flex items-center justify-center">
             <LoaderCircle size={18} className="animate-spin text-muted-foreground" aria-hidden="true" />
           </span>}
-          <img src={previewUrl} alt={`Prévia: ${title}`} onLoad={() => setPreviewLoaded(true)}
-            className={`h-full w-full object-cover transition-opacity ${previewLoaded ? "opacity-100" : "opacity-0"}`} />
+          {displayUrl ? <img src={displayUrl} alt={`Prévia: ${title}`} onLoad={() => setPreviewLoaded(true)} onError={() => setPreviewLoaded(true)}
+            className={`h-full w-full object-cover transition-opacity ${previewLoaded ? "opacity-100" : "opacity-0"}`} /> : !savedPreview.loading && !file ? <FileText size={22} className="m-auto h-full text-muted-foreground" /> : null}
         </div> : <FileText size={22} className="shrink-0 text-primary" />}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-bold text-foreground" title={file.name}>{file.name}</p>
+          <p className="truncate text-xs font-bold text-foreground" title={displayName}>{displayName}</p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {(file.size / (1024 * 1024)).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} MB
-            {file.type.startsWith("image/") ? " · Foto otimizada automaticamente" : " · PDF preservado"}
+            {file ? <>{(file.size / (1024 * 1024)).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} MB
+            {isImage ? " · Foto otimizada automaticamente" : " · PDF preservado"}</> : savedPreview.error ? "Anexo salvo · prévia indisponível" : "Anexado à OS"}
           </p>
         </div>
         </button>
-        <button type="button" onClick={() => choose(null)} disabled={saving}
+        {file && <button type="button" onClick={() => choose(null)} disabled={saving}
           aria-label={`Remover arquivo de ${title.toLowerCase()}`} title="Remover arquivo"
           className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted disabled:opacity-50">
           <X size={16} />
-        </button>
+        </button>}
       </div>}
-      {viewerHost && file && previewUrl && createPortal(<UnionWhatsAppMediaViewer url={previewUrl} name={file.name} type={file.type.startsWith("image/") ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost)}
+      {viewerHost && displayUrl && createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost)}
       {payment && completion.paymentProofTypeLoading && <p role="status" className="text-xs text-muted-foreground">Preparando anexo...</p>}
       {payment && file && completion.paymentProofTypeError && <p role="alert" className="text-xs font-semibold text-destructive">{completion.paymentProofTypeError}</p>}
     </>}
@@ -121,6 +141,20 @@ function OrderCompletionEvidencePicker({ completion, saving, kind }: {
 export function OrderCompletionEvidenceSection({ completion, saving }: {
   completion: CompletionController; saving: boolean;
 }) {
+  const orderId = completion.paymentProofOrderId;
+  const organizationId = completion.paymentProofOrganizationId;
+  const hasAttached = completion.paymentProofAttached || completion.paymentProofAlreadyOnOrder || completion.deliveryEvidenceAttached || completion.deliveryEvidenceAlreadyOnOrder;
+  const documents = useQuery({
+    queryKey: ["orders", organizationId || "none", orderId || "", "situation-documents"],
+    enabled: Boolean(completion.open && organizationId && orderId && hasAttached && completion.canAttachPaymentProof),
+    queryFn: async () => {
+      const { data, error } = await listOrderSituationDocuments(orderId!, organizationId!);
+      if (error) throw error;
+      return data || [];
+    },
+    staleTime: 0,
+  });
+  const savedProps = { documents: documents.data || [], documentsLoading: documents.isFetching, documentsError: documents.isError };
   if (!completion.paymentProofEnabled && !completion.deliveryEvidenceEnabled) return null;
   return <div className="space-y-3">
     {completion.paymentProofRequirementLoading && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -131,8 +165,8 @@ export function OrderCompletionEvidenceSection({ completion, saving }: {
       <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> Salvando as evidências da OS...
     </p>}
     <div className="grid min-w-0 gap-3 md:grid-cols-2">
-      {completion.paymentProofEnabled && !completion.coverageFree && <OrderCompletionEvidencePicker completion={completion} saving={saving} kind="payment" />}
-      {completion.deliveryEvidenceEnabled && <OrderCompletionEvidencePicker completion={completion} saving={saving} kind="delivery" />}
+      {completion.paymentProofEnabled && !completion.coverageFree && <OrderCompletionEvidencePicker completion={completion} saving={saving} {...savedProps} kind="payment" />}
+      {completion.deliveryEvidenceEnabled && <OrderCompletionEvidencePicker completion={completion} saving={saving} {...savedProps} kind="delivery" />}
     </div>
   </div>;
 }
