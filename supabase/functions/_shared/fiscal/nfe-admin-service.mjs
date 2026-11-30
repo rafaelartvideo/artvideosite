@@ -214,6 +214,47 @@ export function buildGoodsPreparationPayload(raw,model,changes,expectedVersion,c
  }
  return {model,expected_version:expectedVersion,fields};
 }
+// Read-only discovery of the commercial schema from documents already stored
+// by the authenticated issuer. Never return a document ID or commercial values.
+export async function inspectNfseCommercialSchema(provider,company){
+  const matchesModel=v=>String(v??"").toUpperCase()==="NFSE";
+  const matchingContext=d=>(d?.company_id==null||Number(d.company_id)===company)&&
+    (typeof d?.company!=="number"&&typeof d?.company!=="string"||Number(d.company)===company)&&
+    (d?.environment==null||Number(d.environment)===1);
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const commercialOf=d=>{
+    let c=d?.commercial;
+    if(typeof c==="string"&&c.length<=65536){try{c=JSON.parse(c)}catch{return null}}
+    return c&&typeof c==="object"&&!Array.isArray(c)&&Object.keys(c).length?c:null;
+  };
+  // Output contains field names and types only (no values, even status strings).
+  const shape=(v,depth=0)=>{
+    if(depth>6)return {type:"truncated"};
+    if(v===null)return {type:"null"};
+    if(Array.isArray(v))return {type:"array",...(v.length?{item:shape(v[0],depth+1)}:{})};
+    if(typeof v!=="object")return {type:typeof v};
+    return {type:"object",fields:Object.fromEntries(Object.entries(v).filter(([k])=>/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(k)&&!/(password|senha|token|secret|private|certificate|credential|api_key|access_key)/i.test(k)).slice(0,35).map(([k,x])=>[k,shape(x,depth+1)]))};
+  };
+  try{
+    const raw=await provider.emission({operation:"list",company,environment:1});
+    const arrays=[raw,raw?.documents,raw?.items,raw?.rows,raw?.notes,raw?.data,raw?.list].filter(Array.isArray);
+    if(arrays.length!==1)return {status:"list_schema_unrecognized",listShape:shape(raw)};
+    const rows=arrays[0].filter(d=>d&&matchesModel(d.model??d.modelo)&&matchingContext(d)&&typeof d.id==="string"&&uuid.test(d.id));
+    if(!rows.length)return {status:"no_nfse_reference",listedCount:arrays[0].length};
+    for(const row of rows.slice(0,2)){
+      const embedded=commercialOf(row);
+      if(embedded)return {status:"reference_found",source:"list",commercial:shape(embedded)};
+      try{
+        const rawDetail=await provider.emission({operation:"detail",company,environment:1,payload:{id:row.id}});
+        const doc=rawDetail?.document??rawDetail?.note??rawDetail?.data??rawDetail;
+        if(doc?.id!==row.id||!matchingContext(doc)||!matchesModel(doc.model??doc.modelo??row.model??row.modelo))continue;
+        const commercial=commercialOf(doc);
+        if(commercial)return {status:"reference_found",source:"detail",commercial:shape(commercial)};
+      }catch{/* Try at most one other existing document. */}
+    }
+    return {status:"commercial_not_returned",referencesFound:rows.length};
+  }catch(error){return {status:"consultation_failed",providerStatus:error?.name==="FiscalProviderError"?error.status??0:0}}
+}
 export function describePreparationOptions(raw){
   const signals=new Set(["available","ready","valid","validated","configured","supported","enabled","blocked","required","status","state"]);
   const states=new Set(["ready","missing_configuration","pending","blocked","validated","invalid","unsupported","available","unavailable"]);
@@ -339,7 +380,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(norm(options?.company?.cnpj)!==b.cnpj)reject("EMITTER_IDENTITY_UNVERIFIED");
     return {issuerId:id,environment:1,serviceDiagnosis:data.serviceDiagnosis,consumerDiagnosis:null,
       serviceProfiles:data.serviceProfiles,preparation:describePreparationOptions(options),
-      review:projectNfseReview(options,1),providerStatus:null,providerCode:null,productionEnabled:false};
+      review:projectNfseReview(options,1),commercialSchema:await inspectNfseCommercialSchema(provider,id),providerStatus:null,providerCode:null,productionEnabled:false};
   }
   if(body.action==="nfse_preparation"||body.action==="nfse_prepare"){
     const data=await bootstrap(id,issuer.identity_source,true);

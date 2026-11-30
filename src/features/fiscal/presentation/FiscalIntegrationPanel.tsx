@@ -11,7 +11,7 @@ type MunicipalDiagnosis={available?:boolean;status?:string;series?:{series?:stri
 type PreparationModel="55"|"NFSE"|"65";
 type NfseReviewField={name:string;label:string;value:string|number|boolean|null;required:boolean;locked?:boolean;declaration?:boolean};
 type NfseReview={sections:{title:string;fields:NfseReviewField[]}[];expectedVersion:number|null;canPrepare:boolean;state:string|null;declarations?:string[];modelConfirmed?:boolean;schemaRecognized?:boolean;providerVersion?:number|null;providerSaved?:boolean|null;evidencePresent?:boolean|null;reviewReason?:string|null};
-type NfsePreparation={issuerId:number;environment:1|2;serviceDiagnosis:MunicipalDiagnosis|null;consumerDiagnosis:MunicipalDiagnosis|null;serviceProfiles:{id:string|number|null;version:string|number|null;fields?:unknown;label?:string}[];preparation:unknown;review?:NfseReview|null;providerStatus:number|null;providerCode:string|null;productionEnabled:false};
+type NfsePreparation={issuerId:number;environment:1|2;serviceDiagnosis:MunicipalDiagnosis|null;consumerDiagnosis:MunicipalDiagnosis|null;serviceProfiles:{id:string|number|null;version:string|number|null;fields?:unknown;label?:string}[];preparation:unknown;commercialSchema?:unknown;review?:NfseReview|null;providerStatus:number|null;providerCode:string|null;productionEnabled:false};
 function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=false}:{accountId?:string;organizationId:string;fiscalModel:PreparationModel;tenant?:boolean}){
   const service=fiscalModel==="NFSE";
   const [production,setProduction]=useState(service);
@@ -109,7 +109,7 @@ function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=fal
           <p className="text-xs text-muted-foreground">A preparação não emite notas. Série e próxima numeração são preservadas. Confirme apenas dados verificados. A produção não é modificada.</p>
         </div>}
       </div>}
-      <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Campos técnicos de preparação</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/30 p-3">{JSON.stringify({profiles:data.serviceProfiles,options:data.preparation},null,2)}</pre></details>
+      <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Campos técnicos de preparação</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/30 p-3">{JSON.stringify({profiles:data.serviceProfiles,options:data.preparation,commercialSchema:data.commercialSchema},null,2)}</pre></details>
       <p className="text-xs text-muted-foreground">{service?"Emissão de NFS-e depende da preparação e habilitação municipal.":fiscalModel==="65"?"Emissão de NFC-e depende da preparação, credenciamento e cobertura do autorizador.":"O piloto de emissão de NF-e permanece independente."}</p>
     </div>}
   </section>;
