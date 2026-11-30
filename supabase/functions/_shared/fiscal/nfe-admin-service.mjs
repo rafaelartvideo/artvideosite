@@ -180,7 +180,7 @@ function goodsModelIdentity(raw,model){
 export function projectGoodsPreparation(raw,model){
  if(!["55","65"].includes(model)||!raw||typeof raw!=="object"||Array.isArray(raw)||raw.environment!==2||!raw.fields||typeof raw.fields!=="object"||Array.isArray(raw.fields))return null;
  const identity=goodsModelIdentity(raw,model);
- if(identity.mismatch)return null;
+ if(identity.mismatch||model==="65"&&!identity.match)return null;
  const definitions=Array.isArray(raw.definition?.fields)?raw.definition.fields:[];
  const sections=GOODS_GROUPS.map(group=>({title:group.title,fields:Object.entries(group.fields).filter(([name])=>Object.hasOwn(raw.fields,name)).map(([name,label])=>{
    const value=safeGoodsValue(raw.fields[name]);
@@ -304,7 +304,8 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     try{
       const options=await provider.emission({operation:"nfe_preparation_options",company:id,environment:2,payload:{model}});
       if(norm(options?.company?.cnpj)!==b.cnpj)reject("EMITTER_ID_MISMATCH");
-      if(options?.environment!==2||goodsModelIdentity(options,model).mismatch)reject("GOODS_PREPARATION_CONTEXT_UNVERIFIED");
+      if(options?.environment!==2)reject("GOODS_PREPARATION_CONTEXT_UNVERIFIED");
+      if(model==="55"&&goodsModelIdentity(options,model).mismatch)reject("GOODS_PREPARATION_CONTEXT_UNVERIFIED");
       preparation=describePreparationOptions(options);
       review=projectGoodsPreparation(options,model);
       if(saving){

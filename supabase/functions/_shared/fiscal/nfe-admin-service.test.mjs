@@ -88,3 +88,11 @@ test("observed NF-e options expose actual fiscal scalar fields without treating 
  assert.equal(JSON.stringify(review).includes("PRIVATE_EVIDENCE"),false);
  assert.throws(()=>buildGoodsPreparationPayload(raw,"55",{},1,true),/NOT_CONFIRMED/);
 });
+
+test("NFC-e never displays shared NF-e preparation when model identity is absent or mismatched",()=>{
+ const raw={environment:2,version:10,saved:true,expanded:{},fields:{series:"889",crt:"1"}};
+ assert.equal(projectGoodsPreparation(raw,"65"),null);
+ assert.equal(projectGoodsPreparation({...raw,model:"55"},"65"),null);
+ assert.equal(projectGoodsPreparation({...raw,model:"65"},"65").canPrepare,false);
+ assert.equal(projectGoodsPreparation(raw,"55").providerVersion,10);
+});
