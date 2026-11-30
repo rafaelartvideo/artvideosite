@@ -3,7 +3,9 @@ import {useState,useRef,useEffect} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {AdminButton,AdminCard,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {systemErrorMessage} from "@/shared/domain/error-message";
-import {OrderImageLightbox,OrderImageThumb,type OrderImage} from "@/features/orders/presentation/OrderImages";
+import {createPortal} from "react-dom";
+import {UnionWhatsAppMediaViewer} from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
+import {OrderImageThumb,type OrderImage} from "@/features/orders/presentation/OrderImages";
 import {CarFront,Plus,Camera,Upload,ChevronDown} from "lucide-react";
 import {Popover,PopoverAnchor,PopoverContent} from "@/shared/ui/primitives/popover";
 import {FInput,FSelect,FTextarea,AdminFieldLabel,INPUT} from "@/shared/ui/admin/AdminFormControls";
@@ -71,6 +73,20 @@ const colors=[["Branco","#ffffff"],["Preto","#171717"],["Prata","#bfc3c7"],["Cin
 function ColorField({value,hex,onChange}:{value:string|null;hex:string;onChange:(name:string,hex:string)=>void}){
  const [open,setOpen]=useState(false),[search,setSearch]=useState("");
  const input=useRef<HTMLInputElement>(null);
+ const colorList=useRef<HTMLDivElement>(null);
+ // The dialog scroll lock can cancel native wheel scrolling on portaled content.
+ useEffect(()=>{
+  if(!open)return;
+  const list=colorList.current;if(!list)return;
+  const onWheel=(event:WheelEvent)=>{
+   if(!event.deltaY)return;
+   event.preventDefault();event.stopPropagation();
+   const scale=event.deltaMode===1?16:event.deltaMode===2?list.clientHeight:1;
+   list.scrollTop+=event.deltaY*scale;
+  };
+  list.addEventListener("wheel",onWheel,{passive:false});
+  return()=>list.removeEventListener("wheel",onWheel);
+ },[open]);
  const label=value??colors.find(([,h])=>h.toLowerCase()===hex.toLowerCase())?.[0]??"";
  const matches=colors.filter(([n])=>n.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"").includes(search.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"")));
  const choose=(n:string,h:string)=>{onChange(n,h);setOpen(false);};
@@ -78,15 +94,22 @@ function ColorField({value,hex,onChange}:{value:string|null;hex:string;onChange:
  <Popover open={open} onOpenChange={setOpen}>
  <PopoverAnchor asChild><div className="relative"><input ref={input} className={INPUT+" pr-10"} value={open?search:label} placeholder="Selecione ou digite a cor" onFocus={()=>{setSearch("");setOpen(true);}} onClick={()=>{if(!open){setSearch("");setOpen(true);}}} onChange={e=>{setSearch(e.target.value);setOpen(true);}} onKeyDown={e=>{if(e.key==="Escape"&&open){e.stopPropagation();setOpen(false);}if(e.key==="Enter"&&open){e.preventDefault();if(matches.length)choose(matches[0][0],matches[0][1]);}}} aria-expanded={open} role="combobox" aria-autocomplete="list" aria-label="Cor do veículo"/><button type="button" aria-label="Mostrar cores" className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-muted-foreground" onMouseDown={e=>e.preventDefault()} onClick={()=>{if(open)setOpen(false);else{setSearch("");input.current?.focus();setOpen(true);}}}><ChevronDown size={16}/></button></div></PopoverAnchor>
  <PopoverContent side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-[300] w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-24px)] !p-1" style={{width:"var(--radix-popover-trigger-width)"}} onOpenAutoFocus={e=>e.preventDefault()} onCloseAutoFocus={e=>e.preventDefault()} onInteractOutside={e=>{if(e.target===input.current||input.current?.parentElement?.contains(e.target as Node))e.preventDefault();}}>
- <div role="listbox" aria-label="Cores" className="max-h-36 overflow-y-auto overscroll-contain">{matches.map(([n,h])=><button key={n} role="option" aria-selected={label===n} type="button" className="flex h-9 w-full items-center gap-2 rounded px-3 text-left text-sm hover:bg-muted focus:bg-muted" onMouseDown={e=>e.preventDefault()} onClick={()=>choose(n,h)}><span className="size-4 rounded-full border border-border" style={{backgroundColor:h}}/>{n}</button>)}{!matches.length&&<p className="px-3 py-2 text-sm text-muted-foreground">Nenhuma cor encontrada.</p>}</div></PopoverContent>
+ <div ref={colorList} role="listbox" aria-label="Cores" className="max-h-36 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]" onTouchMoveCapture={e=>e.stopPropagation()}>{matches.map(([n,h])=><button key={n} role="option" aria-selected={label===n} type="button" className="flex h-9 w-full items-center gap-2 rounded px-3 text-left text-sm hover:bg-muted focus:bg-muted" onMouseDown={e=>e.preventDefault()} onClick={()=>choose(n,h)}><span className="size-4 rounded-full border border-border" style={{backgroundColor:h}}/>{n}</button>)}{!matches.length&&<p className="px-3 py-2 text-sm text-muted-foreground">Nenhuma cor encontrada.</p>}</div></PopoverContent>
  </Popover></div>;
 }
 type PhotoChoice=File|string;
+// Use the same viewer and portal placement as payment proofs and Atendimentos.
+function VehiclePhotoViewer({image,onClose}:{image:OrderImage;onClose:()=>void}){
+ const anchor=useRef<HTMLSpanElement>(null);
+ const [host,setHost]=useState<HTMLElement|null>(null);
+ useEffect(()=>{const node=anchor.current;if(node)setHost(node.closest<HTMLElement>('[data-admin-dialog-content="true"]')??node.ownerDocument.body);},[]);
+ return <><span ref={anchor} hidden/>{host&&image.url&&createPortal(<UnionWhatsAppMediaViewer url={image.url} name={image.name} type="image" placement={host===host.ownerDocument.body?"viewport":"drawer"} onClose={onClose}/>,host)}</>;
+}
 function RegistrationThumb({photo,onRemove,label}:{photo:PhotoChoice;onRemove?:()=>void;label:string}){
  const [url,setUrl]=useState(""),[preview,setPreview]=useState(false);
  useEffect(()=>{let live=true;setUrl("");setPreview(false);if(typeof photo==="string"){void vehicleFileUrl(photo).then(u=>{if(live)setUrl(u);}).catch(()=>{});return()=>{live=false;};}const u=URL.createObjectURL(photo);setUrl(u);return()=>URL.revokeObjectURL(u);},[photo]);
  const image:OrderImage={key:typeof photo==="string"?photo:photo.name+":"+photo.lastModified,name:typeof photo==="string"?label+".jpg":photo.name,url,...(typeof photo==="string"?{}:{file:photo})};
- return <><OrderImageThumb image={image} onRemove={onRemove} onView={()=>{if(url)setPreview(true);}}/>{preview&&url&&<OrderImageLightbox image={image} onClose={()=>setPreview(false)}/>}</>;
+ return <><OrderImageThumb image={image} onRemove={onRemove} onView={()=>{if(url)setPreview(true);}}/>{preview&&url&&<VehiclePhotoViewer image={image} onClose={()=>setPreview(false)}/>}</>;
 }
 function PhotoActions({desktop,disabled,onSelect,onCamera}:{desktop:boolean;disabled:boolean;onSelect:()=>void;onCamera:()=>void}){
  return <div className={"grid gap-2 "+(desktop?"grid-cols-1":"grid-cols-2")}><AdminButton variant="secondary" size="sm" disabled={disabled} className="h-[42px] w-full !border-dashed !border-border" ariaLabel="Selecionar foto" title="Selecionar foto" onClick={onSelect}><Upload size={18}/>{desktop&&"Selecionar"}</AdminButton>{!desktop&&<AdminButton variant="secondary" size="sm" disabled={disabled} className="h-[42px] w-full !border-dashed !border-border" ariaLabel="Abrir câmera" title="Abrir câmera" onClick={onCamera}><Camera size={18}/></AdminButton>}</div>;
@@ -130,9 +153,9 @@ function VehicleEditor({org,id,initial,onClose,onSaved}:{org:string;id:string|nu
  {gnv&&<p className="text-xs text-muted-foreground">Informe o volume nominal de gás armazenado em m³, não o volume hidráulico do cilindro em litros.</p>}</div>}
  {step===2&&<div className="space-y-4"><div className="grid gap-4 sm:grid-cols-2">{text("renavam","RENAVAM",20)}{text("chassis","Chassi",30)}{date("licensing_due","Vencimento do licenciamento")}{date("insurance_due","Vencimento do seguro")}{date("maintenance_due","Próxima manutenção")}{number("maintenance_due_km","Próxima manutenção (km)",0,"0.1")}</div><FTextarea label="Observações" value={v.notes??""} maxLength={2000} onChange={(e:any)=>update("notes",e.target.value||null)}/></div>}
  {step===3&&<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] items-start gap-4 sm:gap-5">
- <div className="min-w-0 space-y-2"><AdminFieldLabel label="Foto da placa" required/><PhotoActions desktop={desktopCapture} disabled={busy} onSelect={()=>plateRef.current?.click()} onCamera={()=>plateCameraRef.current?.click()}/>{platePhoto&&<RegistrationThumb photo={platePhoto} label="Placa" onRemove={busy?undefined:()=>setPlatePhoto(null)}/>}
+ <div className="min-w-0 space-y-2"><div className="flex h-5 items-center justify-between gap-1"><AdminFieldLabel label="Foto da placa" required className="!mb-0"/></div><PhotoActions desktop={desktopCapture} disabled={busy} onSelect={()=>plateRef.current?.click()} onCamera={()=>plateCameraRef.current?.click()}/>{platePhoto&&<RegistrationThumb photo={platePhoto} label="Placa" onRemove={busy?undefined:()=>setPlatePhoto(null)}/>}
  <input ref={plateRef} type="file" accept="image/*" className="hidden" onChange={e=>{const file=e.target.files?.[0];if(file?.type.startsWith("image/"))setPlatePhoto(file);e.currentTarget.value="";}}/><input ref={plateCameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e=>{const file=e.target.files?.[0];if(file?.type.startsWith("image/"))setPlatePhoto(file);e.currentTarget.value="";}}/></div>
- <div className="min-w-0 space-y-2 border-l border-border pl-4 sm:pl-5"><div className="flex items-center justify-between gap-1"><AdminFieldLabel label="Fotos do veículo"/><span className="text-xs tabular-nums text-muted-foreground">{photos.length}/5</span></div><PhotoActions desktop={desktopCapture} disabled={busy||photos.length>=5} onSelect={()=>photosRef.current?.click()} onCamera={()=>cameraRef.current?.click()}/><div className="flex flex-wrap gap-2">{photos.map((p,i)=><RegistrationThumb key={typeof p==="string"?p:p.name+":"+p.lastModified+":"+i} photo={p} label={"Veículo "+(i+1)} onRemove={busy?undefined:()=>setPhotos(old=>old.filter((_,n)=>n!==i))}/>)}</div>
+ <div className="min-w-0 space-y-2 border-l border-border pl-4 sm:pl-5"><div className="flex h-5 items-center justify-between gap-1"><AdminFieldLabel label="Fotos do veículo" className="!mb-0"/><span className="text-xs tabular-nums text-muted-foreground">{photos.length}/5</span></div><PhotoActions desktop={desktopCapture} disabled={busy||photos.length>=5} onSelect={()=>photosRef.current?.click()} onCamera={()=>cameraRef.current?.click()}/><div className="flex flex-wrap gap-2">{photos.map((p,i)=><RegistrationThumb key={typeof p==="string"?p:p.name+":"+p.lastModified+":"+i} photo={p} label={"Veículo "+(i+1)} onRemove={busy?undefined:()=>setPhotos(old=>old.filter((_,n)=>n!==i))}/>)}</div>
  <input ref={photosRef} type="file" accept="image/*" multiple className="hidden" onChange={e=>{addPhotos(Array.from(e.target.files??[]));e.currentTarget.value="";}}/><input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e=>{addPhotos(Array.from(e.target.files??[]));e.currentTarget.value="";}}/></div>
  </div>}
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</form></AdminDialog>;
@@ -167,5 +190,5 @@ function VehicleFiles({org,id,registrationPhotos}:{org:string;id:string;registra
  <p className="text-xs text-muted-foreground">Fotos de cadastro (placa e até cinco fotos do veículo) são gerenciadas em Editar. Aqui você pode adicionar documentos, comprovantes e evidências de avaria ou hodômetro. Arquivos privados de até 5 MB.</p>
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{documentLink&&<p className="text-sm"><a href={documentLink.url} target="_blank" rel="noopener noreferrer" className="underline text-primary">Abrir {documentLink.name} (link temporário)</a></p>}
  {q.isPending?<p>Carregando...</p>:q.isError?<p>Arquivos indisponíveis.</p>:!rows.length?<p className="text-sm text-muted-foreground">Nenhum arquivo registrado.</p>:<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{rows.map(r=><button key={r.path} type="button" className="overflow-hidden rounded-lg border border-border text-left" onClick={()=>void open(r.path)}>{urls.data?.[r.path]?<img alt="Foto do veículo" src={urls.data[r.path]} className="h-28 w-full bg-white object-contain" loading="lazy"/>:<div className="grid h-28 place-items-center bg-muted text-xs">{r.path.endsWith(".pdf")?"PDF":"Visualizar"}</div>}<div className="p-2 text-xs"><strong>{photoKinds[r.path.split("/").pop()!.split("-")[0]]??"Arquivo"}</strong><p className="text-muted-foreground">{dateText(r.created_at)}</p></div></button>)}</div>}
- {q.data&&q.data.length>100&&<p className="text-xs">Exibindo os últimos 100 arquivos.</p>}{preview&&<OrderImageLightbox image={preview} onClose={()=>setPreview(null)}/>}</AdminCard>;
+ {q.data&&q.data.length>100&&<p className="text-xs">Exibindo os últimos 100 arquivos.</p>}{preview&&<VehiclePhotoViewer image={preview} onClose={()=>setPreview(null)}/>}</AdminCard>;
 }
