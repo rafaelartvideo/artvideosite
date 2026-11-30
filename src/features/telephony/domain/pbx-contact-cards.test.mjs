@@ -158,3 +158,18 @@ test("incoming phone resolves cached PBX name before call history exists and loa
   assert.doesNotMatch(edge,/WuzAPI\(/);
   assert.ok((await transformWithEsbuild(panel,"PbxCrmContactPanel.tsx",{loader:"tsx"})).code.length>100);
 });
+
+test("own DID is not a verified inbound caller and cannot become a callback",async()=>{
+ const path="src/features/telephony/domain/pbx-display.ts";
+ const {code}=await transformWithEsbuild(read(path),path,{loader:"ts",format:"esm"});
+ const {isOwnPbxLine}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ assert.equal(isOwnPbxLine("+557931422005",["(79) 3142-2005"]),true);
+ assert.equal(isOwnPbxLine("07931422005",["(79) 3142-2005"]),true);
+ assert.equal(isOwnPbxLine("79988037605",["(79) 3142-2005"]),false);
+ assert.equal(isOwnPbxLine("301",["301"]),false);
+ const phone=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
+ const operator=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ assert.ok(phone.includes('session.direction === "incoming" && isOwnPbxLine'));
+ assert.ok(operator.includes('row.direction==="inbound"&&isOwnPbxLine'));
+ assert.ok(operator.includes('row.disposition !== "ANSWERED" && number'));
+});

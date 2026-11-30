@@ -18,6 +18,7 @@ import { UnionPbxOperatorWorkspace, formatPbxNumber } from "./UnionPbxOperatorWo
 import { microphoneConstraints } from "../application/audio-devices";
 import { normalizeNationalDestination } from "../application/outbound-dialing";
 import { callEndMessage } from "../application/call-result";
+import { isOwnPbxLine } from "../domain/pbx-display";
 import { pbxContactPhoneKey, usePbxSavedContactCards } from "../application/pbx-saved-contact-cards";
 import {externalDialingAllowed,type ExternalDialGrant} from '../application/external-access';
 import { holdCall, transferCall, type CallControlSession } from "../application/call-controls";
@@ -61,21 +62,6 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [externalGrant,setExternalGrant]=useState<ExternalDialGrant|null>(null);
   const canUseExternal=externalDialingAllowed(allowExternalCalls,isPlatformOperatorOrganization,activeOrganizationId,sipUser,externalGrant);
   const [lineNumbers,setLineNumbers]=useState<{organizationId:string;numbers:string[]}|null>(null);
-  useEffect(()=>{
-    if(!isPageOpen||!activeOrganizationId)return;
-    const controller=new AbortController();
-    void pbxRequest(signal=>supabase.rpc('pbx_operator_line_numbers',{
-      p_organization_id:activeOrganizationId,
-    }).abortSignal(signal),'Número da linha',{signal:controller.signal})
-      .then(({data,error})=>{
-        if(!controller.signal.aborted&&!error&&Array.isArray(data)){
-          const numbers=[...new Set(data.filter((number):number is string=>typeof number==="string"&&/^[0-9]{10,13}$/.test(number)).map(formatPbxNumber))];
-          setLineNumbers({organizationId:activeOrganizationId,numbers});
-        }
-      }).catch(()=>{});
-    return()=>controller.abort();
-  },[activeOrganizationId,isPageOpen]);
-  const configuredLineLabel=lineNumbers?.organizationId===activeOrganizationId?lineNumbers.numbers.join(" · "):"";
   const [checkingManaged, setCheckingManaged] = useState(false);
   const [managedLookupError, setManagedLookupError] = useState("");
   const [directoryRevision, setDirectoryRevision] = useState(0);
@@ -95,6 +81,26 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [callResult,setCallResult]=useState("");
   useEffect(()=>{if(!callResult)return;const timer=setTimeout(()=>setCallResult(""),6500);return()=>clearTimeout(timer);},[callResult]);
   const [registration, setRegistration] = useState<RegistrationState>("offline");
+  const needsLineNumbers=isPageOpen||registration==="connecting"||registration==="registered";
+  useEffect(()=>{
+    if(!needsLineNumbers||!activeOrganizationId)return;
+    const controller=new AbortController();
+    void pbxRequest(signal=>supabase.rpc('pbx_operator_line_numbers',{
+      p_organization_id:activeOrganizationId,
+    }).abortSignal(signal),'Número da linha',{signal:controller.signal})
+      .then(({data,error})=>{
+        if(!controller.signal.aborted&&!error&&Array.isArray(data)){
+          const numbers=[...new Set(data.filter((number):number is string=>typeof number==="string"&&/^[0-9]{10,13}$/.test(number)).map(formatPbxNumber))];
+          setLineNumbers({organizationId:activeOrganizationId,numbers});
+        }
+      }).catch(()=>{});
+    return()=>controller.abort();
+  },[activeOrganizationId,needsLineNumbers]);
+  const configuredLineLabel=lineNumbers?.organizationId===activeOrganizationId?lineNumbers.numbers.join(" · "):"";
+  const ownLineNumbers=lineNumbers?.organizationId===activeOrganizationId&&lineNumbers.numbers.length?lineNumbers.numbers:isPlatformOperatorOrganization?["(11) 4290-1575"]:[];
+  const ownLineRef=useRef(ownLineNumbers);
+  ownLineRef.current=ownLineNumbers;
+
   // External authorization remains active while the shared phone is registered,
   // or a CRM click-to-call dialog needs the assigned extension.
   const needsExternalGrant=isPageOpen||registration==="registered"||Boolean(pendingDialRequest);
@@ -468,7 +474,9 @@ setTestFlowError('');
           try { session.terminate(); } catch { /* ocupada */ }
           return;
         }
-        const phone = session.remote_identity?.uri?.user || "Chamada";
+        const reportedPhone = session.remote_identity?.uri?.user || "Chamada";
+        const phone = session.direction === "incoming" && isOwnPbxLine(reportedPhone,ownLineRef.current)
+          ? "Número não identificado" : reportedPhone;
         const previousRetry = retryRef.current;
         if (previousRetry) {
           if (previousRetry.timer) clearTimeout(previousRetry.timer);
@@ -1066,6 +1074,7 @@ setTestFlowError('');
     <div className={isPageOpen ? "min-w-0" : "hidden"} aria-hidden={!isPageOpen}>
       <UnionPbxOperatorWorkspace
         isActive={isPageOpen}
+        ownLineNumbers={ownLineNumbers}
         lineLabel={configuredLineLabel || (isPlatformOperatorOrganization ? "(11) 4290-1575 · Union World" : canUseExternal ? "Telefonia interna e externa" : "Telefonia interna")}
         extensionLabel={ownNumber ? `Ramal ${ownNumber}` : registration === "registered" ? "Ramal conectado" : "Ramal não conectado"}
         connectionStatus={registration} callState={callState} remoteParty={remoteParty} callerCard={currentCallerCard} completedCall={completedCall}

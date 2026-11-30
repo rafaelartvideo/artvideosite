@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, ContactRound, Headphones, LoaderCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
@@ -7,7 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { pbxRequest } from "../application/pbx-request";
 import { callDuration, dispositionLabels, directionLabels, loadCallHistory, localHistoryDate, type CallHistoryRow, type HistoryFilters } from "../application/call-history";
-import { formatPbxNumber } from "../domain/pbx-display";
+import { formatPbxNumber, isOwnPbxLine } from "../domain/pbx-display";
 export { formatPbxNumber } from "../domain/pbx-display";
 import { pbxContactPhoneKey, usePbxSavedContactCards, type PbxSavedContactCard } from "../application/pbx-saved-contact-cards";
 import { PbxCrmContactPanel } from "./PbxCrmContactPanel";
@@ -29,6 +29,7 @@ type Props = {
   callerCard?: PbxSavedContactCard;
   completedCall: { sequence:number; number:string; startedAt:number; at:number };
   lineLabel: string;
+  ownLineNumbers: readonly string[];
   extensionLabel: string;
   directory: Extension[];
   queues: Queue[];
@@ -70,7 +71,7 @@ function initials(value: string) {
 
 /** Apenas apresentação do operador: o WebRTC e o áudio continuam na instância persistente do telefone. */
 export function UnionPbxOperatorWorkspace({
-  isActive, dialer, connectionStatus, callState, remoteParty, callerCard, completedCall, lineLabel, extensionLabel,
+  isActive, dialer, connectionStatus, callState, remoteParty, callerCard, completedCall, lineLabel, ownLineNumbers, extensionLabel,
   directory, directoryLoading, onBack, onConnectionSettings, onDeviceSettings, onDirectoryChange,
   onSelectSection, onReturnCall, canManage, canManageInbound, canRecordings,
 }: Props) {
@@ -141,7 +142,13 @@ export function UnionPbxOperatorWorkspace({
       return {rows:(data || []) as CallHistoryRow[], total:count || 0};
     },
   });
-  const loadedRows = recentHistoryQuery.data?.rows || EMPTY_CALL_ROWS;
+  // Keep raw CDRs available in the technical report. In the operator list an
+  // echoed own DID must never resolve to a customer or become a callback.
+  const lineKey=ownLineNumbers.join("|");
+  const loadedRows = useMemo(() => (recentHistoryQuery.data?.rows || EMPTY_CALL_ROWS).map(row =>
+    row.direction==="inbound"&&isOwnPbxLine(row.source,lineKey.split("|"))
+      ? {...row,source:""} : row
+  ),[recentHistoryQuery.data?.rows,lineKey]);
   const total = recentHistoryQuery.data?.total || 0;
   const loading = recentHistoryQuery.isPending && !recentHistoryQuery.data;
   const error = recentHistoryQuery.isError && !recentHistoryQuery.data ? "Não foi possível consultar as chamadas." : "";
@@ -255,7 +262,7 @@ export function UnionPbxOperatorWorkspace({
     || (contactCard?.source === "crm" ? contactCard.name : null)
     || selectedExternal?.name || contactCard?.name
     || directory.find(item => String(item.number) === selectedNumber)?.display_name
-    || (selectedNumber ? formatPbxNumber(selectedNumber) : "");
+    || (selectedNumber ? formatPbxNumber(selectedNumber) : selected ? "Número não identificado" : "");
   const selectedAvatarKey = pbxContactPhoneKey(selectedNumber);
   const avatarUrl = currentCallerCard?.avatarUrl || contactCard?.avatarUrl || null;
   const selectedAvatar = avatarUrl && !brokenAvatar[selectedAvatarKey + ":" + avatarUrl]
@@ -397,7 +404,7 @@ export function UnionPbxOperatorWorkspace({
                   const number = callNumber(row);
                   const extension = directory.find(item => String(item.number) === number);
                   const saved = savedCards[pbxContactPhoneKey(number)];
-                  const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Desconhecido";
+                  const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Número não identificado";
                   const avatarKey = pbxContactPhoneKey(number);
                   const avatar = saved?.avatarUrl && !brokenAvatar[avatarKey + ":" + saved.avatarUrl] ? saved.avatarUrl : null;
                   const active = row.id === selectedId && !selectedExtension && !selectedExternal;
@@ -410,7 +417,7 @@ export function UnionPbxOperatorWorkspace({
                               onError={() => setBrokenAvatar(old => ({...old, [avatarKey + ":" + avatar]: true}))}/>
                           : initials(name)}
                       </span>
-                      <div className="min-w-0"><p className="max-w-[205px] truncate font-semibold" title={name}>{name}</p><p className="max-w-[205px] truncate text-[11px] text-muted-foreground">{extension ? formatPbxNumber(number) : formatPbxNumber(row.source) + " → " + formatPbxNumber(row.destination)}</p></div>
+                      <div className="min-w-0"><p className="max-w-[205px] truncate font-semibold" title={name}>{name}</p><p className="max-w-[205px] truncate text-[11px] text-muted-foreground">{extension ? formatPbxNumber(number) : (formatPbxNumber(row.source) || "Não identificado") + " → " + formatPbxNumber(row.destination)}</p></div>
                     </div></td>
                     <td className="border-b border-border/60 px-1.5 py-2"><span className="inline-flex items-center gap-1">{row.direction === "inbound" ? <ArrowDownLeft size={14} className="text-emerald-600"/> : <ArrowUpRight size={14} className="text-primary"/>}{directionLabels[row.direction] || row.direction}</span></td>
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2" title={new Date(row.started_at).toLocaleString("pt-BR")}>{displayTime(row.started_at)}</td>
@@ -422,7 +429,7 @@ export function UnionPbxOperatorWorkspace({
                       </span>
                     </td>
                     <td className="border-b border-border/60 px-1.5 py-2">
-                      {row.disposition !== "ANSWERED"
+                      {row.disposition !== "ANSWERED" && number
                         ? <button type="button" title="Retornar chamada" aria-label={`Retornar chamada para ${formatPbxNumber(number)}`}
                             disabled={callState !== "idle"} onClick={event => {event.stopPropagation();onReturnCall(number);}}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border text-primary hover:bg-primary/10 disabled:opacity-40">
@@ -442,7 +449,7 @@ export function UnionPbxOperatorWorkspace({
                   const number = callNumber(row);
                   const extension = directory.find(item => String(item.number) === number);
                   const saved = savedCards[pbxContactPhoneKey(number)];
-                  const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Desconhecido";
+                  const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Número não identificado";
                   return <div key={row.id} className="rounded-lg border border-border p-3">
                     <button type="button" className="w-full min-w-0 text-left"
                       onClick={() => {setSelectedId(row.id);setSelectedExtension(null);setSelectedExternal(null);setDetailsOpen(true);}}>
@@ -450,10 +457,10 @@ export function UnionPbxOperatorWorkspace({
                         <span className="min-w-0 truncate text-sm font-semibold">{name}</span>
                         {row.disposition === "ANSWERED" ? <PhoneIncoming size={16} className="shrink-0 text-emerald-600"/> : <PhoneMissed size={16} className="shrink-0 text-red-600"/>}
                       </div>
-                      <p className="mt-1 truncate text-xs text-muted-foreground">{formatPbxNumber(row.source)} → {formatPbxNumber(row.destination)}</p>
+                      <p className="mt-1 truncate text-xs text-muted-foreground">{formatPbxNumber(row.source) || "Não identificado"} → {formatPbxNumber(row.destination)}</p>
                       <p className="mt-2 text-xs text-muted-foreground">{directionLabels[row.direction] || row.direction} · {displayTime(row.started_at)} · {callDuration(row.duration_seconds || 0)}</p>
                     </button>
-                    <button type="button" disabled={callState !== "idle"} onClick={() => onReturnCall(number)}
+                    <button type="button" disabled={callState !== "idle" || !number} onClick={() => onReturnCall(number)}
                       className="mt-2 inline-flex items-center gap-1 rounded-md border border-border px-2 py-1.5 text-xs font-semibold text-primary disabled:opacity-40">
                       <Phone size={14}/> Ligar
                     </button>
