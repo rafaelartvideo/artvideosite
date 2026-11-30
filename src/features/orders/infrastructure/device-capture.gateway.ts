@@ -84,7 +84,7 @@ export async function bindDeviceCaptureChecklist(sessionId: string, equipmentTyp
 export async function createDeviceCaptureSession(
   organizationId: string,
   equipmentTypeId?: string | null,
-  context: "order" | "product" = "order",
+  context: "order" | "product" | "registration" = "order",
 ): Promise<DeviceCaptureSession> {
   const data = await invoke({ action: "create", organization_id: organizationId, context });
   const session = {
@@ -94,7 +94,7 @@ export async function createDeviceCaptureSession(
     expiresAt: String(data.session.expires_at),
   };
 
-  const linkedEquipmentTypeId = context === "product" ? null : equipmentTypeId || getNewOrderEntryChecklistDraft()?.equipmentTypeId || null;
+  const linkedEquipmentTypeId = context !== "order" ? null : equipmentTypeId || getNewOrderEntryChecklistDraft()?.equipmentTypeId || null;
   if (linkedEquipmentTypeId) await bindDeviceCaptureChecklist(session.id, linkedEquipmentTypeId);
   return session;
 }
