@@ -12,7 +12,7 @@ import sys
 import time
 from recording_agi import Agi,read_environment
 from universal_capacity import Ledger,CapacityError
-from universal_telephony import names,context,uuid,validate_document
+from universal_telephony import names,context,uuid,validate_document,fvx_legacy_registration
 
 CONFIG_ROOT=Path('/etc/union-pbx-agent/universal')
 LEDGER=Path('/var/lib/union-pbx-agent/universal-engine/capacity.sqlite')
@@ -118,8 +118,10 @@ def resolve_inbound(value,connection,request_uri,to_header):
     source=provider['options'].get('did_source','request_uri')
     if source=='request_uri':number=request_uri
     else:
-        if source=='registered_account' and (connection['auth_mode']!='registration' or request_uri!=names(snap['organization_id'],cid)['endpoint'] or len(dids)!=1):fail()
-        if request_uri not in {names(snap['organization_id'],cid)['endpoint'],*(did['number'] for did in dids)}:fail()
+        contacts={names(snap['organization_id'],cid)['endpoint']}
+        if source=='registered_account' and fvx_legacy_registration(snap['organization_id'],connection):contacts.add('s')
+        if source=='registered_account' and (connection['auth_mode']!='registration' or request_uri not in contacts or len(dids)!=1):fail()
+        if request_uri not in contacts.union(did['number'] for did in dids):fail()
         if not isinstance(to_header,str) or not 1<=len(to_header)<=512 or any(ord(c)<32 or ord(c)>126 for c in to_header):fail()
         # No escaped users, URI headers, comma lists, password/userinfo tricks or
         # URI interpolation. A single optional display-name and tag are allowed.
