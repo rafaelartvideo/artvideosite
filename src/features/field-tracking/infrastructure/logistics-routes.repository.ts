@@ -5,7 +5,7 @@ export type RouteStop=RoutePoint&{id:string;window_start:string;window_end:strin
 export type RouteInput={origin:RoutePoint;departure:string;speedKmh:number;returnToOrigin:boolean;stops:RouteStop[]};
 export type RoutePlan={id:string;shift_id:string;planned_departure:string;origin_lat:number|null;origin_lon:number|null;origin_address:string|null;return_to_origin:boolean;assumed_speed_kmh:number;stops:RouteStop[];created_at:string;method:"geographic"};
 export async function listRouteJobs(org:string,shiftId:string):Promise<LogisticsJob[]> {
-  const {data,error}=await supabase.from("logistics_jobs").select("id,order_id,order_number,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes")
+  const {data,error}=await supabase.from("logistics_jobs").select("id,order_id,order_number,pickup_contact,pickup_phone,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes")
     .eq("organization_id",org).eq("shift_id",shiftId).in("status",["assigned","loaded"]).order("window_start").limit(101);
   if(error)throw error;
   return (data??[]) as LogisticsJob[];
