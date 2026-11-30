@@ -50,6 +50,26 @@ class UniversalCapacityTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=8) as pool: results=list(pool.map(attempt,range(24)))
         self.assertEqual(sum(v is not None for v in results),1)
 
+    def test_inbound_merge_is_atomic_and_does_not_block_distinct_requests(self):
+        pools=[dict(self.pools[0],shared_limit=10),dict(self.pools[0],id='other',shared_limit=10)]
+        self.ledger.admit('org',2,'boot',200,pools,complete=True)
+        def incoming(i,key,mode=True):
+            return Ledger(self.path).reserve_inbound('org',2,'boot','leg'+str(i),'connection'+str(i),('company','other'),100,origin_uniqueid='uid'+str(i),fingerprint=key,enforce=mode)
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results=list(workers.map(lambda i:incoming(i,'a'*64),(1,2)))
+        self.assertEqual(sorted(results),[False,True])
+        self.assertEqual(len(self.ledger.legs('org')),1)
+        self.assertFalse(incoming(3,'b'*64))
+        self.assertFalse(incoming(4,None))
+        self.assertFalse(incoming(5,'c'*64,False))
+        self.assertTrue(incoming(6,'c'*64,False))
+        self.assertEqual(len(self.ledger.legs('org')),5)
+        first=next(leg for leg in self.ledger.legs('org') if leg['token'] in ('leg1','leg2'))
+        self.assertTrue(self.ledger.finish('org',first['token'],'boot',first['uniqueid']))
+        self.assertFalse(incoming(7,'a'*64))
+        self.ledger.admit('other-org',2,'boot',200,pools,complete=True)
+        self.assertFalse(self.ledger.reserve_inbound('other-org',2,'boot','other-token','connection1',('company','other'),100,origin_uniqueid='other-uid',fingerprint='a'*64,enforce=True))
+
     def test_bind_and_exact_final_hangup_only(self):
         self.reserve('leg'); self.ledger.bind('org','leg','boot','unique-1')
         self.assertFalse(self.ledger.finish('org','leg','boot','unique-2'))

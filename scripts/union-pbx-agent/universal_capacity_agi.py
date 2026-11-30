@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Fail-closed admission on authenticated Asterisk channels; no cloud calls."""
 import json
+import hashlib
 import ipaddress
 import os
 from pathlib import Path
@@ -153,6 +154,46 @@ def check_peer(connection,agi):
         if not any(peer in ipaddress.ip_network(cidr,strict=True) for cidr in connection['inbound_cidrs']):fail()
     except (ValueError,TypeError):fail()
 
+def inbound_merge_mode(org,provider_id):
+    """Root-managed opt-in per tenant/provider; absent or invalid means off."""
+    path=CONFIG_ROOT/(org+'.inbound-merge')
+    try:
+        if any(p.is_symlink() for p in (path,*path.parents)):return None
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK)
+        with os.fdopen(fd,'rb') as stream:
+            info=os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or info.st_mode&0o022 or info.st_size>128:return None
+            raw=stream.read(129).decode('ascii').strip().split()
+        return raw[0] if len(raw)==2 and raw[0] in ('observe','enforce') and raw[1]==provider_id else None
+    except (OSError,UnicodeError,ValueError):return None
+
+def inbound_fingerprint(agi,provider_id,did):
+    """RFC 3261 merged initial request identity, scoped to provider and DID.
+    On absent/ambiguous headers, leave normal call routing unchanged."""
+    try:
+        call_id=getvar(agi,'CHANNEL(pjsip,call-id)')
+        tag=getvar(agi,'PJSIP_HEADER_PARAM(From,header,tag)')
+        cseq=getvar(agi,'PJSIP_HEADER(read,CSeq)')
+        if not re.fullmatch(r'[!-~]{1,255}',call_id) or not re.fullmatch(r"[A-Za-z0-9.!%*_+~`'\-]{1,128}",tag):return None
+        match=re.fullmatch(r'([0-9]{1,10})[ \t]+INVITE',cseq)
+        if not match or int(match[1])>=2**31:return None
+        return hashlib.sha256(json.dumps([provider_id,did,call_id,tag,int(match[1])],separators=(',',':')).encode()).hexdigest()
+    except Exception:return None
+
+def report_inbound_merge(org,mode,result):
+    try:
+        import syslog
+        syslog.syslog(syslog.LOG_INFO,'union-pbx inbound_merge org='+org+' mode='+mode+' result='+result)
+    except (ImportError,OSError):pass
+
+def reject_merged_request(agi):
+    # This channel never enters a queue and is not a separate customer call.
+    # Retain a sanitized audit event in syslog, rather than a missed-call CDR.
+    try:agi.request('SET VARIABLE CDR_PROP(disable) 1')
+    except Exception:pass
+    try:agi.request('EXEC PJSIPHangup 482')
+    except Exception:pass
+
 def run(arguments,env,agi):
     if len(arguments)<2:fail()
     mode,org=arguments[:2];uuid(org)
@@ -220,8 +261,14 @@ def run(arguments,env,agi):
         did=resolve_inbound(value,c,number,header)
         binding=value.get('destinations',{}).get(did['id'])
         if not isinstance(binding,dict) or set(binding)!={'context','extension'}:fail()
-        ledger.reserve(org,snap['revision'],boot,token,cid,'inbound',pools_for(d,cid),time.time(),origin_uniqueid=unique)
-        ledger.bind(org,token,boot,unique)
+        merge_mode=inbound_merge_mode(org,c['provider_id'])
+        fingerprint=inbound_fingerprint(agi,c['provider_id'],did['number']) if merge_mode else None
+        duplicate=ledger.reserve_inbound(org,snap['revision'],boot,token,cid,pools_for(d,cid),time.time(),origin_uniqueid=unique,fingerprint=fingerprint,enforce=merge_mode=='enforce')
+        if merge_mode:
+            report_inbound_merge(org,merge_mode,'duplicate' if duplicate else 'unique' if fingerprint else 'missing_identity')
+        if duplicate and merge_mode=='enforce':
+            reject_merged_request(agi)
+            return
         setvar(agi,'UWUT_DEST_CONTEXT',binding['context']);setvar(agi,'UWUT_DEST_EXTEN',binding['extension'])
         setvar(agi,'__UWCM_EXTERNAL','1')
         agi.request('SET VARIABLE CHANNEL(hangup_handler_push) '+context(org)+'-end,s,1')

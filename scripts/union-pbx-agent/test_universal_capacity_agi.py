@@ -40,6 +40,27 @@ class AdmissionTests(unittest.TestCase):
                 return 1,''
         return value,FakeAgi()
 
+    def test_merge_requires_complete_sip_identity_and_scoped_did(self):
+        from universal_capacity_agi import inbound_fingerprint, reject_merged_request
+        values={'CHANNEL(pjsip,call-id)':'same@provider','PJSIP_HEADER_PARAM(From,header,tag)':'from123','PJSIP_HEADER(read,CSeq)':'22 INVITE'}
+        class Fake:
+            def __init__(self,v):self.v=v;self.commands=[]
+            def request(self,command):
+                self.commands.append(command)
+                if '${' in command:return 1,self.v.get(command.split('${',1)[1].rsplit('}',1)[0],'')
+                return 1,''
+        key=inbound_fingerprint(Fake(values),'provider','7931422005')
+        self.assertIsNotNone(key)
+        self.assertEqual(key,inbound_fingerprint(Fake(values),'provider','7931422005'))
+        self.assertNotEqual(key,inbound_fingerprint(Fake(values),'other-provider','7931422005'))
+        self.assertNotEqual(key,inbound_fingerprint(Fake(values),'provider','7931422006'))
+        for field in values:
+            self.assertIsNone(inbound_fingerprint(Fake(dict(values,**{field:''})),'provider','7931422005'))
+        for field,new in [('CHANNEL(pjsip,call-id)','other@provider'),('PJSIP_HEADER_PARAM(From,header,tag)','from456'),('PJSIP_HEADER(read,CSeq)','23 INVITE')]:
+            self.assertNotEqual(key,inbound_fingerprint(Fake(dict(values,**{field:new})),'provider','7931422005'))
+        fake=Fake(values);reject_merged_request(fake)
+        self.assertEqual(fake.commands,['SET VARIABLE CDR_PROP(disable) 1','EXEC PJSIPHangup 482'])
+
     def test_retry_requires_explicit_provider_failure_and_no_progress(self):
         endpoint=names(ORG,uid(3))['endpoint'];channel='PJSIP/'+endpoint+'-00000001'
         base={'DIALSTATUS':'CONGESTION','HANGUPCAUSE_KEYS()':channel,'HANGUPCAUSE('+channel+',tech)':'SIP 503 Service Unavailable'}

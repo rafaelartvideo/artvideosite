@@ -7,6 +7,7 @@ operations in flight. An incomplete CLI listing is never terminal evidence.
 from contextlib import contextmanager,nullcontext
 import json
 import math
+import re
 import sqlite3
 import time
 
@@ -58,7 +59,8 @@ class Ledger:
               origin_uniqueid TEXT);
               CREATE UNIQUE INDEX IF NOT EXISTS universal_leg_unique ON universal_legs(boot,uniqueid);
               CREATE INDEX IF NOT EXISTS universal_leg_org ON universal_legs(org);
-              CREATE TABLE IF NOT EXISTS universal_cursors (org TEXT NOT NULL, group_id TEXT NOT NULL, connection TEXT NOT NULL, PRIMARY KEY(org,group_id));''')
+              CREATE TABLE IF NOT EXISTS universal_cursors (org TEXT NOT NULL, group_id TEXT NOT NULL, connection TEXT NOT NULL, PRIMARY KEY(org,group_id));
+              CREATE TABLE IF NOT EXISTS universal_inbound_merges (org TEXT NOT NULL, boot TEXT NOT NULL, fingerprint TEXT NOT NULL, token TEXT NOT NULL, PRIMARY KEY(org,boot,fingerprint));''')
 
     @contextmanager
     def transaction(self):
@@ -122,6 +124,25 @@ class Ledger:
                 if count>=limit: fail('capacity_exhausted')
             db.execute('INSERT INTO universal_legs(token,org,revision,boot,connection,direction,pools,origin_uniqueid) VALUES (?,?,?,?,?,?,?,?)',(token,org,revision,boot,connection_id,direction,raw,origin_uniqueid))
             return dict(db.execute('SELECT * FROM universal_legs WHERE token=?',(token,)).fetchone())
+
+    def reserve_inbound(self,org,revision,boot,token,connection_id,pool_ids,now,*,origin_uniqueid,fingerprint=None,enforce=False):
+        """One transaction checks an exact SIP identity and reserves/binds the leg.
+        Never deduplicate by phone, time, or across tenants. Only a live admitted
+        leg on another connection qualifies. Observe mode preserves both legs."""
+        if fingerprint is not None and not re.fullmatch(r'[a-f0-9]{64}',fingerprint):fail('invalid_merge_key')
+        with self.transaction() as db:
+            db.execute('DELETE FROM universal_inbound_merges WHERE org=? AND NOT EXISTS (SELECT 1 FROM universal_legs l WHERE l.token=universal_inbound_merges.token AND l.org=universal_inbound_merges.org AND l.boot=universal_inbound_merges.boot)',(org,))
+            previous=None
+            if fingerprint:
+                previous=db.execute('SELECT l.connection,l.uniqueid FROM universal_inbound_merges m JOIN universal_legs l ON l.token=m.token AND l.org=m.org AND l.boot=m.boot WHERE m.org=? AND m.boot=? AND m.fingerprint=? AND l.direction=?',(org,boot,fingerprint,'inbound')).fetchone()
+            duplicate=bool(previous and previous['uniqueid'] and previous['connection']!=connection_id)
+            if duplicate and enforce:return True
+            self.reserve(org,revision,boot,token,connection_id,'inbound',pool_ids,now,origin_uniqueid=origin_uniqueid,_db=db)
+            try:db.execute('UPDATE universal_legs SET uniqueid=? WHERE org=? AND token=? AND boot=?',(origin_uniqueid,org,token,boot))
+            except sqlite3.IntegrityError:fail('leg_conflict')
+            if fingerprint and previous is None:
+                db.execute('INSERT INTO universal_inbound_merges VALUES (?,?,?,?)',(org,boot,fingerprint,token))
+            return duplicate
 
     def reserve_route(self,org,revision,boot,token,candidates,now,*,group_id,strategy,origin_uniqueid):
         started=time.monotonic()
