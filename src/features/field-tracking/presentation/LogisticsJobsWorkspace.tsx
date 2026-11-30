@@ -126,6 +126,8 @@ export function LogisticsJobsWorkspace({organizationId:org}:{organizationId:stri
   const jobs=useQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),staleTime:30000,retry:false,refetchOnWindowFocus:false});
   const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,retry:false,refetchOnWindowFocus:false});
   const qc=useQueryClient();
+  const [filter,setFilter]=useState<"all"|"pickup"|"delivery"|"unlinked">("all");
+  const [search,setSearch]=useState("");
   const [selected,setSelected]=useState<{job:LogisticsJob;status:JobStatus}|null>(null);
   const [shift,setShift]=useState("");
   const [person,setPerson]=useState("");
@@ -146,25 +148,25 @@ export function LogisticsJobsWorkspace({organizationId:org}:{organizationId:stri
   if(jobs.isError||fleet.isError||!fleet.data)return <AdminCard className="space-y-2 p-4"><p role="alert" className="text-sm">Não foi possível consultar operações e jornadas.</p><AdminButton variant="secondary" onClick={()=>{void jobs.refetch();void fleet.refetch();}}>Atualizar</AdminButton></AdminCard>;
   const {drivers,employees,vehicles,activeShifts}=fleet.data;
   const shiftName=(id:string)=>{const s=activeShifts.find(x=>x.id===id);if(!s)return "Jornada indisponível";return (employees.find(e=>e.id===drivers.find(d=>d.id===s.driver_id)?.employee_id)?.full_name??"Motorista")+" · "+(vehicles.find(v=>v.id===s.vehicle_id)?.name??"Veículo");};
+  const visible=(jobs.data??[]).filter(j=>(filter==="all"||(filter==="unlinked"?!j.order_id&&j.status==="received":j.kind===filter))&&[j.order_number,j.pickup_contact,j.pickup_equipment,j.address].join(" ").toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR")));
   return <AdminCard className="space-y-3 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Coletas e entregas</h2><NewPreorderPickup org={org}/><AdminButton variant="secondary" loading={jobs.isFetching} onClick={()=>{void jobs.refetch();void fleet.refetch();}}>Atualizar</AdminButton></div>
-    <p className="text-xs text-muted-foreground">Até 200 operações, ordenadas por horário agendado. Solicite coletas sem OS aqui ou operações vinculadas nos detalhes da OS.</p>
-    {!jobs.data?.length&&<p className="text-sm text-muted-foreground">Nenhuma operação aberta.</p>}
-    {jobs.data?.map(job=><div key={job.id} className="space-y-2 rounded-lg border border-border p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2"><div><strong className="text-sm">{title(job.kind)} · {job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase()}</strong><p className="text-xs text-muted-foreground">{labels[job.status]}</p></div><span className="text-xs">{date(job.window_start)} – {date(job.window_end)}</span></div>
+    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_210px]"><input className={field} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar OS, cliente ou endereço" aria-label="Buscar operação"/><select className={field} aria-label="Filtrar operações" value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="all">Todas as operações</option><option value="pickup">Coletas</option><option value="delivery">Entregas</option><option value="unlinked">Aguardando vínculo à OS</option></select></div>
+    {!visible.length&&<p className="py-10 text-center text-sm text-muted-foreground">Nenhuma operação encontrada.</p>}
+    {visible.map(job=><div key={job.id} className="space-y-2 rounded-lg border border-border p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2"><div><strong className="text-sm">{title(job.kind)} · {job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase()}</strong><p className="text-xs text-muted-foreground">{labels[job.status]}</p></div><span className="text-xs">{date(job.window_start)}</span></div>
       <p className="text-sm">{job.address}</p>{job.pickup_contact&&<p className="text-sm">{job.pickup_contact} · {job.pickup_phone} · {job.pickup_equipment}</p>}
       {job.address.trim()&&<NavigationLinks destination={job.address}/>}
       {job.shift_id&&<p className="text-xs text-muted-foreground">{shiftName(job.shift_id)}</p>}
       <LogisticsJobTools org={org} job={job} manager/><LinkPreorderPickup org={org} job={job}/>
       <div className="flex flex-wrap gap-2">{next(job)&&<AdminButton variant="primary" onClick={()=>choose(job,next(job)!)}>{({assigned:"Atribuir jornada",loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",received:"Confirmar recebimento",delivered:"Confirmar entrega"} as Partial<Record<JobStatus,string>>)[next(job)!]}</AdminButton>}{["requested","assigned"].includes(job.status)&&<AdminButton variant="secondary" onClick={()=>choose(job,"cancelled")}>Cancelar</AdminButton>}</div>
     </div>)}
-    <AdminDialog open={Boolean(selected)} onClose={()=>{if(!busy)setSelected(null);}} title={selected?labels[selected.status]:"Operação"} className="max-w-lg">
-      {selected&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();void confirm();}}>
+    <AdminDialog open={Boolean(selected)} onClose={()=>{if(!busy)setSelected(null);}} title={selected?labels[selected.status]:"Operação"} className="max-w-lg" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>setSelected(null)}>Cancelar</AdminButton><AdminButton type="submit" form="logistics-operation-form" loading={busy} disabled={!selected||busy||(selected.status==="assigned"&&!shift)||(Boolean(needsPerson)&&!person.trim())||(selected.status==="cancelled"&&!notes.trim())}>Confirmar</AdminButton></div>}>
+      {selected&&<form id="logistics-operation-form" className="space-y-3" onSubmit={e=>{e.preventDefault();void confirm();}}>
         {selected.status==="assigned"&&<label className="block text-xs">Jornada aberta<select className={field} value={shift} onChange={e=>setShift(e.target.value)} required><option value="">Selecione</option>{activeShifts.map(s=><option key={s.id} value={s.id}>{shiftName(s.id)}</option>)}</select></label>}
         {needsPerson&&<label className="block text-xs">Nome de quem entregou ou recebeu<input className={field} required maxLength={200} value={person} onChange={e=>setPerson(e.target.value)}/></label>}
         <label className="block text-xs">{selected.status==="cancelled"?"Motivo do cancelamento":"Observação (opcional)"}<textarea className={field} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={1000} required={selected.status==="cancelled"}/></label>
         {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
-        <button className="w-full rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50" disabled={busy||(selected.status==="assigned"&&!shift)||(Boolean(needsPerson)&&!person.trim())||(selected.status==="cancelled"&&!notes.trim())}>Confirmar</button>
       </form>}
     </AdminDialog>
   </AdminCard>;
