@@ -1,0 +1,104 @@
+import {useEffect,useMemo,useState} from "react";
+import {useQuery,useQueryClient} from "@tanstack/react-query";
+import {House,Route,Wallet,CarFront,MapPin,Phone,MessageCircle,Navigation,CheckCircle2,Clock,AlertTriangle,Flag,Truck,Camera,ClipboardCheck} from "lucide-react";
+import {useAuth} from "@/lib/auth";
+import {AdminButton,AdminCard,AdminDialog} from "@/shared/ui/admin/AdminLayout";
+import {OperationalShell,useOperationalManifest,type OperationalTab} from "@/shared/ui/operational/OperationalShell";
+import {systemErrorMessage} from "@/shared/domain/error-message";
+import {driverPortalContext,driverTrip,startDisplacement,closeDriverShift,type DriverPortalContext} from "../infrastructure/driver-portal.repository";
+import {myShiftJobs} from "../infrastructure/logistics-pilot.repository";
+import {listRoutePlans} from "../infrastructure/logistics-routes.repository";
+import {advanceJob,jobReference,type LogisticsJob,type JobStatus} from "../infrastructure/logistics-jobs.repository";
+import {googleNavigationUrl,wazeNavigationUrl} from "../domain/navigation-links.mjs";
+import {summarizeFieldTrip,currentSpeedKmh} from "../domain/field-trip.mjs";
+import {LogisticsJobTools} from "./LogisticsJobTools";
+import {Expenses} from "./LogisticsPilotWorkspace";
+import {VehicleModel3D} from "./VehicleModel3D";
+type Tab="home"|"route"|"expenses"|"vehicle";
+const tabs:OperationalTab<Tab>[]=[{id:"home",label:"Início",icon:House},{id:"route",label:"Rota",icon:Route},{id:"expenses",label:"Despesas",icon:Wallet},{id:"vehicle",label:"Veículo",icon:CarFront}];
+const field="w-full rounded-lg border border-border bg-background px-3 py-3 text-base text-foreground";
+const fmt=(n:number)=>n.toLocaleString("pt-BR",{maximumFractionDigits:1});
+const date=(s:string)=>new Date(s).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
+const time=(s:string)=>new Date(s).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+const duration=(ms:number)=>{const m=Math.max(0,Math.floor(ms/60000));return Math.floor(m/60)+"h "+String(m%60).padStart(2,"0")+"min";};
+const complete=(j:LogisticsJob)=>["collected","received","delivered","cancelled"].includes(j.status);
+const labels:Record<JobStatus,string>={requested:"Solicitada",assigned:"Aguardando deslocamento",loaded:"Carregada",arrived:"No cliente",collected:"Coletada · falta receber na assistência",received:"Recebida",delivered:"Entregue",cancelled:"Cancelada"};
+const nextStatus=(j:LogisticsJob):JobStatus|null=>j.kind==="pickup"?(j.status==="assigned"?"arrived":j.status==="arrived"?"collected":null):(j.status==="assigned"?"loaded":j.status==="loaded"?"arrived":j.status==="arrived"?"delivered":null);
+const actions:Partial<Record<JobStatus,string>>={loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",delivered:"Confirmar entrega"};
+const name=(j:LogisticsJob)=>(j.kind==="pickup"?"Coleta":"Entrega")+" · "+jobReference(j);
+function phoneNumber(raw:string|null|undefined){const digits=(raw??"").replace(/\D/g,"");if(digits.length===10||digits.length===11)return "55"+digits;if(digits.startsWith("55")&&(digits.length===12||digits.length===13))return digits;if(raw?.trim().startsWith("+")&&digits.length>=8&&digits.length<=15)return digits;return "";}
+export function DriverPortal(){
+ const {activeOrganizationId,activeOrganization,employee,user,hasPermission,hasModule,signOut,organizations,setActiveOrganization}=useAuth();
+ useOperationalManifest("Union World · Motorista","/motorista.webmanifest");
+ const [tab,setTab]=useState<Tab>("home");
+ const allowed=Boolean(activeOrganizationId&&user?.id&&employee?.id&&employee?.is_active!==false&&hasModule("field_tracking")&&hasPermission("field_tracking.share"));
+ const org=activeOrganizationId??"";
+ const q=useQuery({queryKey:["driver-portal",org,user?.id],queryFn:()=>driverPortalContext(org),enabled:allowed,staleTime:30000,refetchInterval:60000,refetchIntervalInBackground:false,retry:false});
+ return <OperationalShell title="Painel do motorista" subtitle={employee?.full_name??undefined} tabs={tabs} active={tab} onChange={setTab} onRefresh={()=>void q.refetch()} refreshing={q.isFetching} onSignOut={()=>void signOut()}>
+ {organizations.length>1&&<label className="block text-xs font-semibold">Empresa<select className={field} value={org} onChange={e=>void setActiveOrganization(e.target.value)}>{organizations.filter(o=>o.is_direct_member).map(o=><option key={o.organization_id} value={o.organization_id}>{o.organization_name}</option>)}</select></label>}
+ {!allowed?<AdminCard className="p-5 text-sm">Seu acesso não está habilitado para o painel do motorista. Solicite à gestão a permissão de compartilhamento de localização.</AdminCard>:q.isPending?<AdminCard className="p-5 text-sm">Carregando jornada...</AdminCard>:q.isError?<AdminCard className="space-y-3 p-5"><p>Não foi possível consultar a jornada.</p><AdminButton onClick={()=>void q.refetch()}>Tentar novamente</AdminButton></AdminCard>:!q.data?<AdminCard className="space-y-3 p-5 text-center"><Truck className="mx-auto text-muted-foreground" size={36}/><h2 className="font-bold">Nenhuma jornada aberta</h2><p className="text-sm text-muted-foreground">A gestão precisa vincular um motorista, veículo e rastreador e abrir a jornada.</p><AdminButton variant="secondary" onClick={()=>void q.refetch()}>Atualizar</AdminButton></AdminCard>:<DriverDay key={org+":"+q.data.shift.id} org={org} context={q.data} tab={tab} onTab={setTab} refresh={()=>void q.refetch()}/>}
+ </OperationalShell>;
+}
+function DriverDay({org,context,tab,onTab,refresh}:{org:string;context:DriverPortalContext;tab:Tab;onTab:(t:Tab)=>void;refresh:()=>void}){
+ const {shift,vehicle,tracker,contacts,displacements}=context;
+ const qc=useQueryClient();
+ const jobs=useQuery({queryKey:["logistics-my-jobs",org,shift.id],queryFn:()=>myShiftJobs(org,shift.id),retry:false,refetchInterval:60000,refetchIntervalInBackground:false,staleTime:20000});
+ const plans=useQuery({queryKey:["logistics-route-plans",org,shift.id],queryFn:()=>listRoutePlans(org,shift.id),retry:false,refetchInterval:60000,refetchIntervalInBackground:false,staleTime:20000});
+ const trip=useQuery({queryKey:["driver-trip",org,shift.id],queryFn:()=>driverTrip(org,shift.id),enabled:tab==="home",staleTime:120000,retry:false,refetchOnWindowFocus:false});
+ const gps=useMemo(()=>trip.data?summarizeFieldTrip(trip.data.points):null,[trip.data]);
+ const [now,setNow]=useState(Date.now());
+ useEffect(()=>{const id=window.setInterval(()=>setNow(Date.now()),15000);return()=>window.clearInterval(id);},[]);
+ const [selected,setSelected]=useState<LogisticsJob|null>(null),[person,setPerson]=useState(""),[notes,setNotes]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [returnOpen,setReturnOpen]=useState(false),[odometer,setOdometer]=useState(""),[cargo,setCargo]=useState(false),[damage,setDamage]=useState(""),[showModel,setShowModel]=useState(false);
+ const status=selected?nextStatus(selected):null,requiresPerson=Boolean(status&&["loaded","collected","delivered"].includes(status));
+ const reload=async()=>{await Promise.all([jobs.refetch(),plans.refetch(),qc.invalidateQueries({queryKey:["driver-portal",org]}),qc.invalidateQueries({queryKey:["logistics-jobs",org]})]);};
+ const act=async(fn:()=>Promise<unknown>,after?:()=>void)=>{if(busy)return;setBusy(true);setError("");try{await fn();after?.();await reload();}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
+ const select=(j:LogisticsJob)=>{setSelected(j);setPerson("");setNotes("");setError("");};
+ const confirm=()=>{if(!selected||!status||requiresPerson&&!person.trim())return;void act(()=>advanceJob(org,selected,status,{...(requiresPerson?{recipient:person.trim()}:{}),...(notes.trim()?{notes:notes.trim()}:{})}),()=>setSelected(null));};
+ const list=jobs.data?.slice(0,200)??[],plan=plans.data?.[0];
+ const order=plan?.stops.map(s=>s.id)??[];
+ const ordered=[...list].sort((a,b)=>(order.includes(a.id)?order.indexOf(a.id):999)-(order.includes(b.id)?order.indexOf(b.id):999));
+ const outdated=Boolean(plan?.stops.some(s=>{const j=list.find(x=>x.id===s.id);return j&&!complete(j)&&(Date.parse(s.window_start)!==Date.parse(j.window_start)||Date.parse(s.window_end)!==Date.parse(j.window_end));}));
+ const next=ordered.find(j=>!complete(j)&&nextStatus(j)),done=ordered.filter(j=>complete(j)&&j.status!=="cancelled").length,total=ordered.filter(j=>j.status!=="cancelled").length,pending=ordered.filter(j=>!["received","delivered","cancelled"].includes(j.status));
+ const gpsActive=Boolean(tracker?.is_active&&tracker.is_sharing&&Number.isFinite(Date.parse(tracker.last_seen_at??""))&&now-Date.parse(tracker.last_seen_at??"")<=60000&&now-Date.parse(tracker.last_recorded_at??"")<=60000);
+ const speed=tracker?currentSpeedKmh(tracker,now):null;
+ function JobCard({job,compact=false}:{job:LogisticsJob;compact?:boolean}){
+  const contact=contacts.find(c=>c.id===job.id),phone=phoneNumber(contact?.phone),started=displacements.find(d=>d.job_id===job.id)?.started_at;
+  const action=nextStatus(job);const canStart=action==="arrived"&&!started;
+  const target=plan?.stops.find(s=>s.id===job.id);
+  const destination=target&&target.latitude!=null&&target.longitude!=null?{latitude:target.latitude,longitude:target.longitude}:job.address;
+  return <div className={"space-y-3 rounded-xl border border-border bg-card p-4 "+(compact?"":"shadow-sm")}>
+   <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold text-muted-foreground">{job===next?"PRÓXIMA PARADA":"PARADA "+(ordered.indexOf(job)+1)}</p><h3 className="mt-1 text-base font-bold">{name(job)}</h3></div><span className="rounded-md bg-muted px-2 py-1 text-sm font-semibold">{time(job.window_start)}</span></div>
+   <p className="text-xs font-medium text-muted-foreground">{started&&action==="arrived"?"Em deslocamento desde "+time(started):labels[job.status]}</p>
+   {!complete(job)&&<><div className="space-y-1">{contact?.name&&<p className="text-sm font-semibold">{contact.name}</p>}<p className="flex gap-2 text-sm"><MapPin size={16} className="mt-0.5 shrink-0 text-muted-foreground"/>{job.address}</p>{contact?.equipment&&<p className="text-sm text-muted-foreground">{contact.equipment}</p>}</div>
+   {phone&&<div className="grid grid-cols-2 gap-2"><a className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border text-sm font-semibold" href={"tel:+"+phone}><Phone size={16}/> Ligar</a><a className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border text-sm font-semibold" href={"https://wa.me/"+phone} target="_blank" rel="noopener noreferrer"><MessageCircle size={16}/> WhatsApp</a></div>}
+   <div className="grid grid-cols-2 gap-2"><a className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border text-sm font-semibold" href={googleNavigationUrl(destination)} target="_blank" rel="noopener noreferrer"><MapPin size={16}/> Google Maps</a><a className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border text-sm font-semibold" href={wazeNavigationUrl(destination)} target="_blank" rel="noopener noreferrer"><Navigation size={16}/> Waze</a></div>
+   {canStart?<AdminButton className="min-h-12 w-full" disabled={busy} onClick={()=>void act(()=>startDisplacement(org,job.id))}><Navigation size={18}/> Iniciar deslocamento</AdminButton>:action&&<AdminButton className="min-h-12 w-full" disabled={busy} onClick={()=>select(job)}>{actions[action]}</AdminButton>}
+   {canStart&&<AdminButton variant="secondary" className="min-h-11 w-full" disabled={busy} onClick={()=>select(job)}>Já estou no cliente</AdminButton>}
+   <LogisticsJobTools org={org} job={job}/></>}
+  </div>;
+ }
+ const jobError=jobs.isError||plans.isError,loading=jobs.isPending||plans.isPending;
+ return <>
+ {error&&!selected&&!returnOpen&&<p role="alert" className="rounded-lg border border-red-300 bg-red-500/10 p-3 text-sm text-red-600">{error}</p>}
+ {tab==="home"&&<><AdminCard className="space-y-4 p-4"><div className="flex items-center gap-3"><div className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><CarFront size={26}/></div><div className="min-w-0 flex-1"><h2 className="font-bold">{vehicle.name}</h2><p className="text-xs text-muted-foreground">{vehicle.plate} · Jornada em andamento</p></div><span className={"rounded-full px-2 py-1 text-xs font-semibold "+(gpsActive?"bg-emerald-500/10 text-emerald-600":"bg-muted text-muted-foreground")}>{gpsActive?"GPS ao vivo":"GPS sem sinal recente"}</span></div>
+ <div className="grid grid-cols-2 gap-2"><div className="rounded-lg bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Distância GPS observada</p><strong className="text-lg">{gps&&trip.data&&trip.data.points.length>=2?fmt(gps.distanceKm)+" km":"—"}</strong>{(trip.data?.limited||Boolean(gps?.gaps))&&<p className="text-[10px] text-muted-foreground">Parcial · lacunas ou limite</p>}</div><div className="rounded-lg bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Tempo de jornada</p><strong className="text-lg">{duration(now-Date.parse(shift.started_at))}</strong>{speed!=null&&<p className="text-xs text-muted-foreground">{speed} km/h</p>}</div></div>
+ <button type="button" className="text-xs font-semibold text-primary" onClick={()=>void trip.refetch()} disabled={trip.isFetching}>Atualizar distância</button>
+ <div><div className="flex justify-between text-sm"><strong>Progresso da rota</strong><span>{done}/{total}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{width:(total?done/total*100:0)+"%"}}/></div></div></AdminCard>
+ {loading?<p className="text-sm">Carregando operações...</p>:jobError?<AdminCard className="p-4">Não foi possível consultar a rota. <AdminButton variant="secondary" onClick={()=>void reload()}>Atualizar</AdminButton></AdminCard>:next?<JobCard job={next}/>:<AdminCard className="space-y-2 p-5 text-center"><CheckCircle2 size={32} className="mx-auto text-emerald-600"/><strong>{total?"Paradas atendidas":"Aguardando operações"}</strong><p className="text-sm text-muted-foreground">{pending.length?"Retorne à assistência para confirmar o recebimento.":"A gestão pode adicionar novas paradas."}</p><AdminButton variant="secondary" onClick={()=>onTab("route")}>Ver rota</AdminButton></AdminCard>}</>}
+ {tab==="route"&&<><div className="flex items-center justify-between gap-2"><div><h2 className="text-lg font-bold">Rota da jornada</h2><p className="text-xs text-muted-foreground">{done} de {total} paradas atendidas</p></div><AdminButton variant="secondary" onClick={()=>void reload()}>Atualizar</AdminButton></div>
+ {!plan&&<p className="text-sm text-muted-foreground">Sem roteiro salvo. Ordem de agendamento.</p>}{outdated&&<p role="alert" className="text-sm text-amber-600">Horários alterados. Confirme a sequência com a gestão.</p>}
+ {loading?<p>Carregando rota...</p>:jobError?<p role="alert">Rota indisponível.</p>:!ordered.length?<AdminCard className="p-4 text-sm">Nenhuma parada atribuída.</AdminCard>:ordered.map((j,i)=><div className="flex gap-3" key={j.id}><div className="flex w-6 shrink-0 flex-col items-center"><span className={"grid size-7 place-items-center rounded-full text-xs font-bold "+(complete(j)?"bg-emerald-500/10 text-emerald-600":"bg-primary/10 text-primary")}>{complete(j)?<CheckCircle2 size={17}/>:i+1}</span>{i<ordered.length-1&&<span className="mt-1 w-px flex-1 bg-border"/>}</div><div className="min-w-0 flex-1"><JobCard job={j} compact/></div></div>)}
+ {plan?.return_to_origin&&<AdminCard className="space-y-2 p-4"><p className="flex gap-2 font-semibold"><Flag size={18}/> Retorno à assistência</p>{(plan.origin_lat!=null&&plan.origin_lon!=null||plan.origin_address)&&<a href={googleNavigationUrl(plan.origin_lat!=null&&plan.origin_lon!=null?{latitude:plan.origin_lat,longitude:plan.origin_lon}:plan.origin_address!)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm">Navegar para a origem</a>}</AdminCard>}</>}
+ {tab==="expenses"&&<Expenses org={org} shift={shift.id} allowFinance={false}/>}
+ {tab==="vehicle"&&<><AdminCard className="space-y-3 p-4"><h2 className="font-bold">{vehicle.name} · {vehicle.plate}</h2><p className="text-sm text-muted-foreground">{vehicle.brand} {vehicle.model}</p>{showModel?<VehicleModel3D type={vehicle.vehicle_type} color={vehicle.color_hex} plate={vehicle.plate}/>:<AdminButton variant="secondary" className="w-full" onClick={()=>setShowModel(true)}>Visualizar veículo em 3D</AdminButton>}<div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-xs text-muted-foreground">Hodômetro de saída</p><strong>{fmt(Number(shift.initial_odometer_km))} km</strong></div><div><p className="text-xs text-muted-foreground">Consumo urbano previsto</p><strong>{vehicle.urban_kml!=null?fmt(Number(vehicle.urban_kml))+" km/L":"—"}</strong></div></div>
+ <div className="border-t border-border pt-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><ClipboardCheck size={18}/> Checklist de saída</h3>{[["Pneus",shift.departure_checklist.tires],["Iluminação",shift.departure_checklist.lights],["Carga",shift.departure_checklist.cargo]].map(([label,ok])=><p key={String(label)} className="mt-2 flex items-center gap-2 text-sm"><CheckCircle2 size={16} className={ok?"text-emerald-600":"text-muted-foreground"}/>{String(label)} · {ok?"Conferido":"Não conferido"}</p>)}</div>
+ <AdminButton variant="secondary" className="min-h-12 w-full" onClick={()=>onTab("expenses")}><Wallet size={18}/> Registrar combustível ou despesa</AdminButton>
+ <AdminButton variant="primary" className="min-h-12 w-full" disabled={loading||jobError||pending.length>0||busy} onClick={()=>{setReturnOpen(true);setOdometer("");setCargo(false);setDamage("");setError("");}}><Flag size={18}/> Encerrar jornada</AdminButton>
+ {pending.length>0&&<p className="text-xs text-muted-foreground">Finalize todas as operações e confirme o recebimento na assistência antes de encerrar.</p>}</AdminCard></>}
+ <AdminDialog open={Boolean(selected)} onClose={()=>{if(!busy){setSelected(null);setError("");}}} title={status?actions[status]:"Operação"} description={selected?name(selected):undefined} className="max-w-lg" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>{setSelected(null);setError("");}}>Cancelar</AdminButton><AdminButton disabled={busy||!status||requiresPerson&&!person.trim()} loading={busy} onClick={confirm}>Confirmar</AdminButton></div>}>
+ {selected&&<div className="space-y-3">{requiresPerson&&<label className="block text-sm font-medium">Nome de quem entregou ou recebeu<input className={field} value={person} onChange={e=>setPerson(e.target.value)} maxLength={200} required/></label>}{status==="collected"||status==="delivered"?<p className="text-xs text-muted-foreground">Registre fotos e assinatura em Evidências antes de confirmar, quando necessário.</p>:null}<label className="block text-sm font-medium">Observações<textarea className={field} value={notes} maxLength={1000} onChange={e=>setNotes(e.target.value)}/></label>{error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</div>}</AdminDialog>
+ <AdminDialog open={returnOpen} onClose={()=>{if(!busy)setReturnOpen(false);}} title="Encerrar jornada" className="max-w-lg" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>setReturnOpen(false)}>Cancelar</AdminButton><AdminButton disabled={busy||!cargo||!odometer||Number(odometer)<Number(shift.initial_odometer_km)||!Number.isFinite(Number(odometer))} loading={busy} onClick={()=>void act(()=>closeDriverShift(org,shift.id,Number(odometer),cargo,damage),()=>{setReturnOpen(false);refresh();})}>Encerrar</AdminButton></div>}>
+ <div className="space-y-3"><label className="block text-sm">Hodômetro final (km)<input type="number" min={Number(shift.initial_odometer_km)} step="0.1" className={field} value={odometer} onChange={e=>setOdometer(e.target.value)}/></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cargo} onChange={e=>setCargo(e.target.checked)}/>Carga conferida e devolvida à assistência</label><label className="block text-sm">Avarias ou observações<textarea className={field} maxLength={1000} value={damage} onChange={e=>setDamage(e.target.value)}/></label>{error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</div></AdminDialog>
+ </>;
+}
