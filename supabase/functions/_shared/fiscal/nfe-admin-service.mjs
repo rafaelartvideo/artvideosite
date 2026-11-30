@@ -1,4 +1,4 @@
-import {buildHomologationNfe,createNfeHomologationService} from "./nfe-homologation.mjs";
+import {buildHomologationNfe,createNfeHomologationService,assertProviderDraft,classifyValidation} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 import {handleNfeEvent} from "./nfe-events.mjs";
 const uuid=/^[0-9a-f-]{36}$/i;
@@ -222,6 +222,7 @@ export async function inspectNfseCommercialSchema(provider,company){
     (typeof d?.company!=="number"&&typeof d?.company!=="string"||Number(d.company)===company)&&
     (d?.environment==null||Number(d.environment)===1);
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const formats=c=>({competence:/^\d{4}-\d{2}-\d{2}$/.test(c?.competence??"")?"date":/^\d{4}-\d{2}$/.test(c?.competence??"")?"month":"other",serviceLocation:/^\d{7}$/.test(c?.service_location??"")?"ibge":"other",customerMunicipality:/^\d{7}$/.test(c?.customer?.address?.municipality??"")?"ibge":"other"});
   const commercialOf=d=>{
     let c=d?.commercial;
     if(typeof c==="string"&&c.length<=65536){try{c=JSON.parse(c)}catch{return null}}
@@ -243,13 +244,13 @@ export async function inspectNfseCommercialSchema(provider,company){
     if(!rows.length)return {status:"no_nfse_reference",listedCount:arrays[0].length};
     for(const row of rows.slice(0,2)){
       const embedded=commercialOf(row);
-      if(embedded)return {status:"reference_found",source:"list",commercial:shape(embedded)};
+      if(embedded)return {status:"reference_found",source:"list",commercial:shape(embedded),formats:formats(embedded)};
       try{
         const rawDetail=await provider.emission({operation:"detail",company,environment:1,payload:{id:row.id}});
         const doc=rawDetail?.document??rawDetail?.note??rawDetail?.data??rawDetail;
         if(doc?.id!==row.id||!matchingContext(doc)||!matchesModel(doc.model??doc.modelo??row.model??row.modelo))continue;
         const commercial=commercialOf(doc);
-        if(commercial)return {status:"reference_found",source:"detail",commercial:shape(commercial)};
+        if(commercial)return {status:"reference_found",source:"detail",commercial:shape(commercial),formats:formats(commercial)};
       }catch{/* Try at most one other existing document. */}
     }
     return {status:"commercial_not_returned",referencesFound:rows.length};
@@ -289,7 +290,7 @@ export function recoverableDraft(detail,expected,remoteId,companyId){
 }
 // Entry is only reachable after existing platform operator membership and both
 // management permissions have been checked. No tenant may call these actions.
-export async function handleNfeAdmin({admin,provider,account,companies,body,actorId,linkedDraftId=null}){
+export async function handleNfeAdmin({admin,provider,account,companies,body,actorId,linkedDraftId=null,nfseContext=null}){
   if(!uuid.test(body.organizationId||""))reject("INVALID_ORGANIZATION");
   const [org,binding,module]=await Promise.all([
     admin.from("organizations").select("document").eq("id",body.organizationId).eq("status","active").maybeSingle(),
@@ -314,7 +315,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const profiles=normalizeNfeProfiles(raw?.catalog?.profiles);
     const model=raw?.launch?.diagnosis?.models?.["55"];
     const series=Array.isArray(model?.series)?model.series.map(s=>String(s?.series??"")).filter(s=>/^\d{1,3}$/.test(s)):[];
-    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series,...(includeService?{serviceDiagnosis:diag.models?.NFSE??diag.models?.nfse??null,consumerDiagnosis:diag.models?.["65"]??diag.models?.nfce??null,goodsDiagnosis:diag.models?.["55"]??diag.models?.nfe??null,goodsProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>["55","65"].includes(String(p?.model??p?.modelo))).slice(0,60).map(p=>({model:String(p.model??p.modelo),id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label)})):[],serviceProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>String(p?.model??p?.modelo??"").toUpperCase()==="NFSE").slice(0,30).map(p=>({id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label??p.service_name),fields:describePreparationOptions(p)})):[]}: {})};
+    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series,...(includeService?{serviceDiagnosis:diag.models?.NFSE??diag.models?.nfse??null,consumerDiagnosis:diag.models?.["65"]??diag.models?.nfce??null,goodsDiagnosis:diag.models?.["55"]??diag.models?.nfe??null,goodsProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>["55","65"].includes(String(p?.model??p?.modelo))).slice(0,60).map(p=>({model:String(p.model??p.modelo),id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label)})):[],serviceProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>String(p?.model??p?.modelo??"").toUpperCase()==="NFSE").slice(0,30).map(p=>({id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label??p.service_name),serviceCodes:{nbs:typeof p.service?.cNBS==="string"&&/^[0-9.]{1,24}$/.test(p.service.cNBS)?p.service.cNBS:null,nationalCode:typeof p.service?.cTribNac==="string"&&/^[0-9.]{1,24}$/.test(p.service.cTribNac)?p.service.cTribNac:null},fields:describePreparationOptions(p)})):[]}: {})};
   }
   if(body.action==="nfe_bind"){
     const id=integer(body.emitterId);
@@ -373,6 +374,63 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   }
   // Production consultation is deliberately separate from homologation writes.
   // Never copy an RPS series or profile version across environments.
+  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate"].includes(body.action)){
+    if(!nfseContext||!fullUuid.test(linkedDraftId||"")||id!==2541)reject("FISCAL_ACCESS_DENIED");
+    const {orderId,sourceUpdatedAt,commercial:input}=nfseContext;
+    const table=()=>admin.from("fiscal_nfse_production_drafts");
+    const scoped=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("service_order_id",orderId);
+    const fields="id,state,remote_id,remote_revision,error_code,created_at,updated_at";
+    const previous=result(await scoped(table().select("*")).maybeSingle());
+    const data=await bootstrap(id,issuer.identity_source,true,1);
+    const opts=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});
+    if(opts?.environment!==1||norm(opts?.company?.cnpj)!==b.cnpj)reject("EMITTER_IDENTITY_UNVERIFIED");
+    if(data.serviceDiagnosis?.available!==true||data.serviceDiagnosis?.status!=="ready"||opts.state!=="validated"||!Array.isArray(opts.issues)||opts.issues.length)reject("MODEL_NOT_READY");
+    if(body.action==="nfse_draft_validate"){
+      if(body.confirm!==true||!previous||previous.order_draft_id!==linkedDraftId||previous.state!=="draft"||previous.session_revision!==a.session_revision||previous.source_updated_at!==sourceUpdatedAt)reject("OPERATION_CONFLICT");
+      const p=data.serviceProfiles.find(p=>String(p.id)===previous.profile_id&&String(p.version)===previous.profile_version);
+      if(!p||!data.serviceDiagnosis.series?.some(s=>String(s.series)===previous.payload.series)||!fullUuid.test(previous.remote_id||""))reject("PROFILE_OR_SERIES_UNVERIFIED");
+      const claim=result(await scoped(table().update({state:"validating",updated_by:actorId,updated_at:new Date().toISOString()})).eq("id",previous.id).eq("state","draft").select(fields).maybeSingle());
+      if(!claim)reject("OPERATION_CONFLICT");
+      let patch={state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"};
+      try{
+        const raw=await provider.emission({operation:"validate",company:id,environment:1,payload:{id:previous.remote_id,profile_id:p.id,profile_version:p.version}});
+        const doc=raw?.document??raw?.note??raw;
+        if(doc?.id===previous.remote_id&&(doc.environment==null||Number(doc.environment)===1)&&(doc.model==null||String(doc.model).toUpperCase()==="NFSE")&&(doc.company_id==null||Number(doc.company_id)===id)){
+          const state=classifyValidation(doc);
+          patch={state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":null,...(Number.isSafeInteger(doc.revision)&&doc.revision>=previous.remote_revision?{remote_revision:doc.revision}:{})};
+        }
+      }catch(e){if(e?.name==="FiscalProviderError"&&e.status===422)patch={state:"validation_rejected",error_code:"FISCAL_PROVIDER_VALIDATION_REJECTED"};}
+      const done=result(await scoped(table().update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",previous.id).eq("state","validating").select(fields).maybeSingle());
+      if(!done)reject("OPERATION_CONFLICT");
+      return done;
+    }
+    if(previous)reject("FISCAL_DRAFT_ALREADY_LINKED");
+    const profiles=data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode);
+    const series=(data.serviceDiagnosis.series??[]).map(s=>String(s.series??"")).filter(s=>/^\\d{1,3}$/.test(s));
+    if(profiles.length!==1||series.length!==1||String(opts.fields?.series)!==series[0])reject("PROFILE_OR_SERIES_UNVERIFIED");
+    const p=profiles[0];
+    const ref=await inspectNfseCommercialSchema(provider,id);
+    if(ref.status!=="reference_found"||ref.formats?.serviceLocation!=="ibge"||ref.formats?.customerMunicipality!=="ibge"||!["date","month"].includes(ref.formats?.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
+    const loc=String(opts.company?.municipality??"");
+    if(!/^\\d{7}$/.test(loc)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(input.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
+    const commercial={...input,competence:ref.formats.competence==="month"?input.competence.slice(0,7):input.competence,service_location:loc,service_selection:{nbs:p.serviceCodes.nbs,national_code:p.serviceCodes.nationalCode}};
+    const payload={model:"NFSE",series:series[0],commercial};
+    const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,p.id,p.version,sourceUpdatedAt]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
+    if(body.action==="nfse_draft_preview")return {payload,profileLabel:p.label,profileVersion:p.version,fingerprint};
+    if(body.confirm!==true||body.requestKey!==fingerprint)reject("CONFIRMATION_REQUIRED");
+    const insert=await table().insert({...scope,service_order_id:orderId,order_draft_id:linkedDraftId,external_company_id:id,session_revision:a.session_revision,source_updated_at:sourceUpdatedAt,profile_id:String(p.id),profile_version:String(p.version),payload,state:"creating",created_by:actorId,updated_by:actorId}).select(fields).single();
+    if(insert.error?.code==="23505")reject("FISCAL_DRAFT_ALREADY_LINKED");
+    const row=result(insert);
+    let patch={state:"create_uncertain",error_code:"FISCAL_RESULT_UNCERTAIN"};
+    try{
+      const raw=await provider.emission({operation:"create",company:id,environment:1,payload});
+      const d=assertProviderDraft(raw?.document??raw?.note??raw);
+      patch={state:"draft",remote_id:d.id,remote_revision:d.revision,error_code:null};
+    }catch(e){if(e?.name==="FiscalProviderError"&&e.status===422)patch.error_code="FISCAL_PROVIDER_VALIDATION_REJECTED";}
+    const done=result(await scoped(table().update({...patch,updated_at:new Date().toISOString()})).eq("id",row.id).eq("state","creating").select(fields).maybeSingle());
+    if(!done)reject("OPERATION_CONFLICT");
+    return done;
+  }
   if(body.action==="nfse_production_status"){
     const data=await bootstrap(id,issuer.identity_source,true,1);
     const options=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});

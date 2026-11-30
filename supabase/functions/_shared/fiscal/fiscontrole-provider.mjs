@@ -56,7 +56,7 @@ function validateContext(company, environment) {
 function validObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false } = {}) {
+export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false } = {}) {
   requireThat(typeof token === "string" && token.trim() === token && token.length > 0 && !/\s/.test(token), "Token de sessão inválido");
   requireThat(typeof fetchImpl === "function" && Number.isSafeInteger(timeoutMs) && timeoutMs > 0, "Transporte inválido");
   async function post(url, body, { key, emission = false, mutation = false } = {}) {
@@ -139,7 +139,11 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
       requireThat(read || draft || external, "Operação de emissão desconhecida");
       requireThat(validObject(payload), "Payload inválido");
       requireThat(Object.keys(payload).every(k => !["tenant","client","user","certificate","signature","private_key"].includes(k)), "Contexto fiscal não permitido");
-      if (!read) requireThat(environment === 2 && allowHomologationWrites === true, "Escritas fiscais bloqueadas nesta integração");
+      if (!read) {
+        const nfseDraft=environment===1&&allowNfseProductionDrafts===true&&
+          (operation==="create"&&payload.model==="NFSE"||operation==="validate"&&UUID.test(payload.id||"")&&Object.keys(payload).every(k=>["id","profile_id","profile_version"].includes(k)));
+        requireThat(environment===2&&allowHomologationWrites===true||nfseDraft, "Escritas fiscais bloqueadas nesta integração");
+      }
       if (operation === "prepare_nfse" || operation === "prepare_nfe") requireThat(confirm === true && payload.model === (operation === "prepare_nfe" ? "55" : "NFSE") && Number.isSafeInteger(payload.expected_version) && payload.expected_version >= 0 && validObject(payload.fields), "Confirmação explícita de preparação obrigatória");
       if (external) {
         requireThat(confirm === true, "Confirmação explícita obrigatória");
