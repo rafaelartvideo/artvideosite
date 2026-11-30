@@ -40,6 +40,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const [error,setError]=useState("");
   const [page,setPage]=useState(1);
   const [tab,setTab]=useState<FiscalWorkspaceTab>("dashboard");
+  const [focusedOperation,setFocusedOperation]=useState<string|null>(null);
   const tabs:{key:FiscalWorkspaceTab;label:string}[]=[{key:"dashboard",label:"Visão geral"},{key:"documents",label:"Documentos capturados"},...(hasPermission("fiscal.homologation.issue")?[{key:"issue" as const,label:"Emitir nota"}]:[]),...(hasPermission("fiscal.drafts.manage")?[{key:"drafts" as const,label:"Rascunhos"}]:[]),...(hasPermission("fiscal.settings.manage")?[{key:"settings" as const,label:"Configurações"}]:[])];
   const activeTab=tabs.some(t=>t.key===tab)?tab:"dashboard";
   const status=useQuery({queryKey:["fiscal-status",organizationId],queryFn:()=>invoke<{data:Status}>({action:"status",organizationId}),retry:false,staleTime:30000});
@@ -113,11 +114,11 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
         <span className="text-xs text-muted-foreground">Emissão em produção indisponível</span>
       </section>
       <nav role="tablist" aria-label="Área fiscal" className="flex flex-wrap gap-1 rounded-lg border border-border bg-muted/25 p-1">
-        {tabs.map(t=><button key={t.key} type="button" role="tab" aria-selected={activeTab===t.key} disabled={busy} onClick={()=>setTab(t.key)} className={`rounded-md px-3 py-2 text-sm font-medium transition-colors ${activeTab===t.key?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground"}`}>{t.label}</button>)}
+        {tabs.map(t=><button key={t.key} type="button" role="tab" aria-selected={activeTab===t.key} disabled={busy} onClick={()=>{setFocusedOperation(null);setTab(t.key);}} className={`rounded-md px-3 py-2 text-sm font-medium transition-colors ${activeTab===t.key?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground"}`}>{t.label}</button>)}
       </nav>
       {activeTab==="dashboard"&&<FiscalTenantDashboard organizationId={organizationId}/>}
-      {activeTab==="issue"&&hasPermission("fiscal.homologation.issue")&&<section className="space-y-3 rounded-lg border border-border bg-card p-4"><div><h2 className="text-sm font-semibold">Emissão de notas</h2><p className="text-xs text-muted-foreground">NF-e em homologação. NFS-e e NFC-e aguardam validação da integração. Nenhuma emissão em produção.</p></div><NfeHomologationPanel tenant organizationId={organizationId} canDownload={hasPermission("fiscal.documents.download")} canManageEvents={hasPermission("fiscal.homologation.events")}/></section>}
-      {activeTab==="drafts"&&hasPermission("fiscal.drafts.manage")&&<FiscalTenantDrafts organizationId={organizationId} onGoToIssue={()=>setTab("issue")}/>}
+      {activeTab==="issue"&&hasPermission("fiscal.homologation.issue")&&<section className="space-y-3 rounded-lg border border-border bg-card p-4"><div><h2 className="text-sm font-semibold">Emissão de notas</h2><p className="text-xs text-muted-foreground">NF-e em homologação. NFS-e e NFC-e aguardam validação da integração. Nenhuma emissão em produção.</p></div><NfeHomologationPanel key={focusedOperation||"default"} preferredOperationId={focusedOperation} tenant organizationId={organizationId} canDownload={hasPermission("fiscal.documents.download")} canManageEvents={hasPermission("fiscal.homologation.events")}/></section>}
+      {activeTab==="drafts"&&hasPermission("fiscal.drafts.manage")&&<FiscalTenantDrafts organizationId={organizationId} onGoToIssue={id=>{setFocusedOperation(id);setTab("issue");}}/>}
       {activeTab==="settings"&&hasPermission("fiscal.settings.manage")&&<FiscalTenantSettings organizationId={organizationId}/>}
       {activeTab==="documents"&&<section className="space-y-3 rounded-lg border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

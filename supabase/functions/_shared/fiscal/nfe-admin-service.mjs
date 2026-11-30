@@ -367,6 +367,14 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   if(body.action==="nfe_status"){
     const data=await bootstrap(id,issuer.identity_source);
     const operations=result(await scoped(table().select(select)).order("created_at",{ascending:false}).limit(20));
+    if(body.operationId!==undefined){
+      if(!fullUuid.test(body.operationId||""))reject("INVALID_OPERATION_ID");
+      if(!operations.some(x=>x.id===body.operationId)){
+        const requested=result(await scoped(table().select(select)).eq("id",body.operationId).maybeSingle());
+        if(!requested)reject("OPERATION_NOT_AVAILABLE");
+        operations.push(requested);
+      }
+    }
     return {issuerId:id,identitySource:issuer.identity_source,...data,operations};
   }
   if(body.action==="nfe_prepare"){

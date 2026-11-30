@@ -93,8 +93,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const prior=result(await scope(admin.from("fiscal_homologation_operations").select("id,state")).eq("order_draft_id",draft.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle());
    if(prior)return prior;
    const [itemsResult,usedResult,entriesResult]=await Promise.all([
-     acting.from("service_order_items").select("id,item_type,inventory_item_id,title_snapshot,quantity,unit_price,additional_cost,subtotal").eq("organization_id",org).eq("service_order_id",order.id),
-     acting.from("service_order_used_items").select("id",{count:"exact",head:true}).eq("service_order_id",order.id),
+     admin.from("service_order_items").select("id,item_type,inventory_item_id,title_snapshot,quantity,unit_price,additional_cost,subtotal").eq("organization_id",org).eq("service_order_id",order.id),
+     admin.from("service_order_used_items").select("id",{count:"exact",head:true}).eq("organization_id",org).eq("service_order_id",order.id),
      admin.from("financial_entries").select("id,entry_type,approval_status,original_amount,cancelled_at,reversed_at,source_details,issue_date").eq("organization_id",org).eq("origin_type","service_order").eq("origin_reference",order.id).eq("entry_type","receivable").is("cancelled_at",null).is("reversed_at",null).limit(2)
    ]);
    const items=result(itemsResult),entries=result(entriesResult);

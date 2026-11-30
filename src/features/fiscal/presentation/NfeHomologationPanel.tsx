@@ -10,7 +10,7 @@ type Status={issuerId:number;identitySource:string;ready:boolean;profiles:Profil
 const labels:Record<string,string>={prepared:"Preparada",creating:"Criando",draft:"Rascunho remoto",create_uncertain:"Criação incerta",validating:"Validando",validated:"Validada localmente",validation_rejected:"Validação rejeitada",validation_unknown:"Validação inconclusiva",issuing:"Reservando emissão",queued:"Na fila",issue_uncertain:"Envio inconclusivo",processing:"Processando",awaiting_confirmation:"Aguardando confirmação fiscal",checking:"Consultando",authorized:"Autorizada em homologação",rejected:"Rejeitada",abandoned:"Encerrada"};
 const errors:Record<string,string>={FISCAL_PROVIDER_VALIDATION_REJECTED:"O Fiscontrole rejeitou os dados enviados (HTTP 422). A operação permanece protegida; confira a validação antes de tentar novamente.",RECOVERY_RETRY_NOT_ALLOWED:"A recuperação não pode ser repetida: a listagem não foi conclusiva ou a conta possui outras empresas.",RECOVERY_CONFIRMATION_REQUIRED:"Selecione um rascunho retornado pelo Fiscontrole e confirme o vínculo.",RECOVERY_DRAFT_NOT_MATCHED:"Os dados do rascunho remoto não correspondem integralmente à operação preparada. O vínculo não foi alterado.",FISCAL_PROVIDER_INVENTORY_UNAVAILABLE:"O Fiscontrole não respondeu à consulta de empresas. Nenhum rascunho foi enviado nesta etapa. Consulte as operações e tente novamente.",FISCAL_ADMIN_UNAVAILABLE:"A administração fiscal está temporariamente indisponível. Consulte as operações antes de repetir.",NFE_HOMOLOGATION_DISABLED:"Piloto de homologação ainda não liberado no servidor.",EMITTER_BINDING_REQUIRED:"Confirme primeiro o vínculo do emitente.",EMITTER_IDENTITY_UNVERIFIED:"O provedor não confirmou o emitente e a verificação manual de conta única não está disponível.",EMITTER_ID_MISMATCH:"O ID não corresponde à empresa.",EMITTER_CONFIRMATION_REQUIRED:"Confirme o CNPJ e o identificador exibidos no painel do Fiscontrole.",MODEL_NOT_READY:"A NF-e deixou de estar pronta em homologação.",PROFILE_OR_SERIES_UNVERIFIED:"O perfil ou a série não está mais disponível. Consulte novamente.",OPERATION_CONFLICT:"A operação já está em outro estado. Consulte o histórico antes de prosseguir.",OPERATION_NOT_AVAILABLE:"Operação indisponível nesta sessão. Não crie outra nota para tentar resolver.",FISCAL_PERSISTENCE_FAILED:"Não foi possível persistir a operação. Consulte o histórico antes de repetir.",NFE_PROVIDER_OR_PERSISTENCE_UNCERTAIN:"Resultado inconclusivo. Consulte o histórico; não repita a criação ou transmissão.",PILOT_ONLY_INTRASTATE_SE:"Este piloto aceita apenas destinatários de Sergipe.",INVALID_FIELD:"Confira os campos comerciais obrigatórios.",INVALID_AMOUNT:"Informe um valor positivo e um desconto menor que o valor do item."};
 const cls="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3 text-sm";
-export function NfeHomologationPanel({accountId,organizationId,emitterId,tenant=false,canDownload=true,canManageEvents=false}:{accountId?:string;organizationId:string;emitterId?:number;tenant?:boolean;canDownload?:boolean;canManageEvents?:boolean}){
+export function NfeHomologationPanel({accountId,organizationId,emitterId,tenant=false,canDownload=true,canManageEvents=false,preferredOperationId=null}:{accountId?:string;organizationId:string;emitterId?:number;tenant?:boolean;canDownload?:boolean;canManageEvents?:boolean;preferredOperationId?:string|null}){
   const [status,setStatus]=useState<Status|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -50,12 +50,12 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId,tenant=
     try{await task();}catch(e){setError(e instanceof Error?e.message:"Falha na operação.");}finally{setBusy(false);}
   }
   async function refresh(){
-    const data=await call<Status>("nfe_status");
+    const data=await call<Status>("nfe_status",preferredOperationId?{operationId:preferredOperationId}:{});
     setStatus(data);
     const active=data.operations?.find(x=>!["authorized","rejected","abandoned"].includes(x.state));
-    setOperation(active??data.operations?.[0]??null);
+    setOperation((preferredOperationId?data.operations?.find(x=>x.id===preferredOperationId):undefined)??active??data.operations?.[0]??null);
   }
-  const open=operation&&!["authorized","rejected","abandoned"].includes(operation.state);
+  const open=Boolean(operation&&!["authorized","rejected","abandoned"].includes(operation.state)||status?.operations?.some(x=>!["authorized","rejected","abandoned"].includes(x.state)));
   const selected=status?.profiles[Number(profileIndex)];
   async function prepare(){
     if(!selected||!series||open)return;
@@ -139,7 +139,7 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId,tenant=
         {recovery.retryAllowed&&!recovery.drafts.length&&<AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Confirme que verificou TODAS as notas no painel de homologação e não há documento correspondente. Repetir uma única vez esta mesma operação, sem alterar os dados?"))void run(async()=>{setRecovery(null);await step("nfe_recovery_retry",true);});}}>Tentar novamente após conferência</AdminButton>}
         {!!recovery.fields.length&&<details className="text-xs text-muted-foreground"><summary>Campos técnicos da consulta</summary><p className="break-words">{recovery.fields.join(", ")}</p></details>}
       </div>}
-      {!!status.operations?.length&&<details className="text-xs"><summary className="cursor-pointer">Histórico de operações</summary>{status.operations.map(x=><p key={x.id} className="break-all py-1">{new Date(x.created_at).toLocaleString("pt-BR")} · {labels[x.state]||x.state} · {x.id}</p>)}</details>}
+      {!!status.operations?.length&&<details className="text-xs"><summary className="cursor-pointer">Histórico de operações</summary>{status.operations.map(x=><div key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2 last:border-0"><span className="min-w-0 break-all">{new Date(x.created_at).toLocaleString("pt-BR")} · {labels[x.state]||x.state} · {x.id}</span><AdminButton variant="secondary" size="sm" disabled={busy||operation?.id===x.id} onClick={()=>{setOperation(x);setRecovery(null);}}>{operation?.id===x.id?"Selecionada":"Consultar"}</AdminButton></div>)}</details>}
     </>}
     {busy&&<p className="text-xs text-muted-foreground">Consultando ou processando…</p>}
     {notice&&<p role="status" className="text-sm">{notice}</p>}{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
