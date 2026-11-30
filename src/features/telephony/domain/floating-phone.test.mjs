@@ -31,7 +31,7 @@ test("PABX displays the selected extension during connection and avoids mixed-co
   const page=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
   const workspace=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
   assert.match(page,/const \[connectionNumber, setConnectionNumber\] = useState<number \| null>\(null\)/);
-  assert.match(page,/setConnectionNumber\(managedExtension\.number\)/);
+  assert.match(page,/setConnectionNumber\(extension\.number\)/);
   assert.match(page,/setConnectionNumber\(301\)/);
   assert.match(page,/setConnectionNumber\(null\)/);
   assert.match(page,/const ownNumber = connectionNumber \?\?/);
@@ -207,4 +207,16 @@ test("mini-PABX recolhe ao terminar uma chamada ou a espera de novo toque",()=>{
  const source=read("src/features/telephony/presentation/UnionPbxFloatingPhone.tsx");
  assert.ok(source.includes('if(callState==="idle"&&!retrying&&(lastCallState.current!=="idle"||lastRetrying.current))setExpanded(false)'));
  assert.ok(source.includes('callResult||"Conectado"'));
+});
+
+
+test("managed phone restores only the current CRM login intent and coordinates tabs",()=>{
+  const page=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
+  assert.match(page,/sessionStorage\.setItem\(key, "1"\)/);
+  assert.match(page,/session_id/);
+  assert.match(page,/navigator\.locks\.request/);
+  assert.match(page,/writePbxIntent\(intentKey, false\)/);
+  assert.match(page,/connectManaged\(extension, true\)/);
+  assert.match(page,/beforeunload/);
+  assert.match(page,/acquireManagedPbxCredentials/);
 });
