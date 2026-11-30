@@ -1,6 +1,7 @@
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/lib/supabase";
 import { createPortal } from "react-dom";
 import { AlertCircle, ArrowRight, CheckCircle2, History, MoreVertical, RotateCcw, XCircle } from "lucide-react";
 import { BtnPrimary, BtnSecondary, Section, AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
@@ -123,6 +124,24 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
   const submissionLocked=useRef(false);
   const approvalLookupId=useRef(0);
   const [selectedVersion,setSelectedVersion]=useState<Record<string,any>|null>(null);
+  // A autoria pertence à versão enviada, não ao usuário que abriu ou renegociou a OS.
+  const selectedSenderId=typeof selectedVersion?.submitted_by==="string" ? selectedVersion.submitted_by : "";
+  const versionSender=useQuery({
+    queryKey:["orders","quote-version-sender",org,selectedSenderId],
+    enabled:Boolean(org && selectedSenderId && selectedVersion),
+    staleTime:5*60_000,
+    retry:false,
+    queryFn:async()=>{
+      const [employee,profile]=await Promise.all([
+        supabase.from("employees").select("full_name").eq("organization_id",org).eq("profile_id",selectedSenderId).order("updated_at",{ascending:false}).limit(1),
+        supabase.from("profiles").select("full_name").eq("id",selectedSenderId).maybeSingle(),
+      ]);
+      const name=employee.data?.[0]?.full_name?.trim() || profile.data?.full_name?.trim();
+      if(!name && employee.error && profile.error)throw employee.error;
+      return name || null;
+    },
+  });
+  const selectedVersionPricing=selectedVersion ? versionPricing(selectedVersion) : null;
 
   useEffect(()=>{
     setFooterHost(document.getElementById(footerHostId));
@@ -134,11 +153,12 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
 
   useEffect(()=>{
     setConfirmationAction(null);
+    setSelectedVersion(null);
     setModalFeedback(null);
     approvalLookupId.current += 1;
     setExecutionItems([]);setExecutionItemsLoading(false);setExecutionItemsError("");
     submissionLocked.current=false;
-  },[orderId]);
+  },[org,orderId]);
 
   useEffect(()=>{
     if(!org||!orderId)return;
@@ -324,41 +344,43 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     <OrderQuotePhotosSection organizationId={org} orderId={orderId}
       canUpload={canManagePhotos && !order.completed_at && !order.cancelled_at}
       canRemove={canRemovePhotos && !order.completed_at && !order.cancelled_at}/>
-    {!!renegotiations.length&&<Section title={<span className="inline-flex items-center gap-2"><History size={15}/> Histórico de renegociações</span>} flush>
-      <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
+    {!!renegotiations.length&&<div className="space-y-2" aria-labelledby="quote-renegotiation-history">
+      <h3 id="quote-renegotiation-history" className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-foreground"><History size={15} aria-hidden="true"/> Histórico de renegociações</h3>
+      <div className="hidden overflow-x-auto border border-border bg-card md:block"><TopTableScrollbar />
         <table className="w-full border-collapse text-left text-xs">
           <thead><tr className="border-b border-border bg-muted/45 text-muted-foreground">
-            <th className="px-4 py-3">Proposta anterior</th>
-            <th className="px-4 py-3">Enviada em</th>
-            <th className="px-4 py-3">Itens</th>
-            <th className="px-4 py-3 text-right">Valor anterior</th>
-            <th className="px-4 py-3 text-right">Detalhes</th>
+            <th scope="col" className="px-4 py-3">Proposta anterior</th>
+            <th scope="col" className="px-4 py-3">Enviada em</th>
+            <th scope="col" className="px-4 py-3">Itens</th>
+            <th scope="col" className="px-4 py-3 text-right">Valor anterior</th>
           </tr></thead>
           <tbody>{renegotiations.map((version,index)=><tr
             key={String(version.version)+"-"+index}
-            className="border-b border-border last:border-b-0 hover:bg-muted/30">
-            <td className="px-4 py-3 font-semibold">Versão {version.version}</td>
-            <td className="px-4 py-3">{version.submitted_at?new Date(version.submitted_at).toLocaleString("pt-BR"):"—"}</td>
-            <td className="px-4 py-3">{Array.isArray(version.items)?version.items.length:0}</td>
-            <td className="px-4 py-3 text-right font-bold text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(version).total)}</td>
-            <td className="px-4 py-3 text-right"><BtnSecondary onClick={()=>setSelectedVersion(version)}>Visualizar</BtnSecondary></td>
+            onClick={()=>setSelectedVersion(version)}
+            className="cursor-pointer border-b border-border transition-colors last:border-b-0 hover:bg-muted/45 focus-within:bg-muted/45">
+            <td className="p-0 font-semibold"><button type="button" onClick={event=>{event.stopPropagation();setSelectedVersion(version);}}
+              aria-label={"Abrir detalhes da renegociação, versão "+version.version}
+              className="block w-full px-4 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">Versão {version.version}</button></td>
+            <td className="px-4 py-4 tabular-nums">{version.submitted_at?new Date(version.submitted_at).toLocaleString("pt-BR"):"—"}</td>
+            <td className="px-4 py-4 tabular-nums">{Array.isArray(version.items)?version.items.length:0}</td>
+            <td className="px-4 py-4 text-right font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(version).total)}</td>
           </tr>)}</tbody>
         </table>
       </div>
-      <div className="grid gap-3 p-3 md:hidden">{renegotiations.map((version,index)=>
+      <div className="divide-y divide-border border border-border bg-card md:hidden">{renegotiations.map((version,index)=>
         <button type="button" key={String(version.version)+"-"+index}
           onClick={()=>setSelectedVersion(version)}
-          className="w-full rounded-lg border border-border p-3 text-left transition-colors hover:border-primary/50 hover:bg-muted/30">
+          className="block w-full p-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
           <span className="flex items-center justify-between gap-2 text-sm font-bold">
             <span>Versão {version.version}</span>
             <span className="text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(version).total)}</span>
           </span>
-          <span className="mt-2 block text-xs text-muted-foreground">
+          <span className="mt-1 block text-xs text-muted-foreground">
             {version.submitted_at?new Date(version.submitted_at).toLocaleString("pt-BR"):"—"}
             {" · "}{Array.isArray(version.items)?version.items.length:0} itens
           </span>
         </button>)}</div>
-    </Section>}
+    </div>}
     <OrderQuoteComments organizationId={org} orderId={orderId} canComment={canEdit && !busy} />
     </div>
     {actionsHost && proposal?.status==="approved" && canEdit && !order.completed_at && !order.cancelled_at && !order.is_solved && createPortal(
@@ -397,49 +419,67 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
       open={Boolean(selectedVersion)}
       onClose={()=>setSelectedVersion(null)}
       title={selectedVersion?"Renegociação · Versão "+selectedVersion.version:"Renegociação"}
-      description="Registro preservado da proposta anterior, sem alterar o orçamento atual."
       className="max-w-3xl"
       footer={<div className="flex w-full justify-end"><BtnSecondary onClick={()=>setSelectedVersion(null)}>Fechar</BtnSecondary></div>}
     >
-      {selectedVersion&&<div className="max-h-[65vh] space-y-4 overflow-y-auto">
-        <div className="grid gap-3 rounded-lg border border-border p-4 text-xs sm:grid-cols-3">
-          <div><span className="block text-muted-foreground">Enviado em</span>
-            <strong>{selectedVersion.submitted_at?new Date(selectedVersion.submitted_at).toLocaleString("pt-BR"):"—"}</strong></div>
-          <div><span className="block text-muted-foreground">Validade</span>
-            <strong>{selectedVersion.valid_until?new Date(String(selectedVersion.valid_until)+"T12:00:00").toLocaleDateString("pt-BR"):"—"}</strong></div>
-          <div><span className="block text-muted-foreground">Valor negociado</span>
-            <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(selectedVersion).total)}</strong></div>
+      {selectedVersion&&selectedVersionPricing&&<div className="space-y-5">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-4 text-sm sm:grid-cols-3">
+          <div className="min-w-0">
+            <dt className="text-xs text-muted-foreground">Enviado por</dt>
+            <dd className="mt-1 break-words font-semibold">{!selectedSenderId?"Não registrado":versionSender.isLoading?"Consultando...":versionSender.data||"Não identificado"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Enviado em</dt>
+            <dd className="mt-1 font-semibold tabular-nums">{selectedVersion.submitted_at?new Date(selectedVersion.submitted_at).toLocaleString("pt-BR"):"—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Validade</dt>
+            <dd className="mt-1 font-semibold tabular-nums">{selectedVersion.valid_until?new Date(String(selectedVersion.valid_until)+"T12:00:00").toLocaleDateString("pt-BR"):"—"}</dd>
+          </div>
+        </dl>
+        <div className="space-y-4 border-t border-border pt-4">
+          <div>
+            <h4 className="text-xs font-semibold text-muted-foreground">Diagnóstico</h4>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedVersion.diagnosis||"—"}</p>
+          </div>
+          <div>
+            <h4 className="text-xs font-semibold text-muted-foreground">Solução proposta</h4>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedVersion.proposed_solution||"—"}</p>
+          </div>
+          {selectedVersion.commercial_conditions&&<div>
+            <h4 className="text-xs font-semibold text-muted-foreground">Condições comerciais</h4>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedVersion.commercial_conditions}</p>
+          </div>}
         </div>
-        <div className="space-y-2 text-sm">
-          <p><strong>Diagnóstico:</strong> {selectedVersion.diagnosis||"—"}</p>
-          <p><strong>Solução proposta:</strong> {selectedVersion.proposed_solution||"—"}</p>
-        </div>
-        <div className="overflow-x-auto rounded-lg border border-border"><TopTableScrollbar />
-          <table className="w-full min-w-[480px] text-left text-xs">
-            <thead className="bg-muted/50"><tr>
-              <th className="px-3 py-3">Produto / Serviço</th>
-              <th className="px-3 py-3 text-right">Qtd.</th>
-              <th className="px-3 py-3 text-right">Preço unitário</th>
-              <th className="px-3 py-3 text-right">Subtotal</th>
-            </tr></thead>
-            <tbody>{(selectedVersion.items||[]).map((item:any,index:number)=>
-              <tr key={index} className="border-t border-border">
-                <td className="px-3 py-3">{item.title_snapshot}</td>
-                <td className="px-3 py-3 text-right">{item.quantity}</td>
-                <td className="px-3 py-3 text-right">{formatCurrency(Number(item.unit_price||0))}</td>
-                <td className="px-3 py-3 text-right">
-                  {formatCurrency(Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0))}
-                </td>
-              </tr>)}</tbody>
-          </table>
-        </div>
-        <div className="ml-auto grid max-w-sm gap-2 text-xs">
-          <div className="flex justify-between"><span>Subtotal</span><strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(selectedVersion).subtotal)}</strong></div>
-          <div className="flex justify-between"><span>Desconto</span><strong className="text-red-600 dark:text-red-400">- {formatCurrency(versionPricing(selectedVersion).discount)}</strong></div>
-          <div className="flex justify-between border-t border-border pt-2 text-sm font-bold">
-            <span>Total anterior</span><span className="text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(selectedVersion).total)}</span>
+        <div className="space-y-2">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-foreground">Produtos e serviços</h4>
+          <div className="overflow-x-auto border border-border"><TopTableScrollbar />
+            <table className="w-full min-w-[480px] border-collapse text-left text-xs">
+              <thead className="bg-muted/45 text-muted-foreground"><tr>
+                <th scope="col" className="px-3 py-3">Produto / Serviço</th>
+                <th scope="col" className="px-3 py-3 text-right">Qtd.</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-right">Preço unitário</th>
+                <th scope="col" className="px-3 py-3 text-right">Subtotal</th>
+              </tr></thead>
+              <tbody>{(Array.isArray(selectedVersion.items)?selectedVersion.items:[]).map((item:any,index:number)=>
+                <tr key={index} className="border-t border-border">
+                  <td className="px-3 py-3 font-medium">{item.title_snapshot}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{item.quantity}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{formatCurrency(Number(item.unit_price||0))}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums">
+                    {formatCurrency(Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0))}
+                  </td>
+                </tr>)}</tbody>
+            </table>
           </div>
         </div>
+        <dl className="ml-auto max-w-sm space-y-2 text-sm tabular-nums">
+          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Subtotal</dt><dd className="font-semibold text-emerald-700 dark:text-emerald-300">{formatCurrency(selectedVersionPricing.subtotal)}</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Desconto</dt><dd className="font-semibold text-red-600 dark:text-red-400">- {formatCurrency(selectedVersionPricing.discount)}</dd></div>
+          <div className="flex items-center justify-between gap-3 border-t border-border pt-3 font-bold">
+            <dt>Valor negociado</dt><dd className="text-lg text-emerald-700 dark:text-emerald-300">{formatCurrency(selectedVersionPricing.total)}</dd>
+          </div>
+        </dl>
       </div>}
     </AdminDialog>
     <AdminDialog
