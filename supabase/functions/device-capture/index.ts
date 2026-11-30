@@ -24,7 +24,7 @@ type CaptureSession = {
   id: string;
   organization_id: string;
   created_by: string;
-  capture_context: "order" | "product";
+  capture_context: "order" | "product" | "registration";
   product_photo_count: number;
   product_has_cover: boolean;
   token_hash: string;
@@ -148,7 +148,13 @@ async function canEditProducts(admin: AdminClient, organizationId: string, userI
   }
   return false;
 }
+async function canCaptureRegistration(admin: AdminClient, org: string, user: string) {
+  const {data,error}=await admin.rpc("can_use_registration_capture_v1",{p_org:org,p_user:user});
+  if(error)throw error;
+  return data===true;
+}
 async function canUseCapture(admin: AdminClient, session: CaptureSession, userId: string) {
+  if(session.capture_context === "registration")return canCaptureRegistration(admin,session.organization_id,userId);
   return session.capture_context === "product"
     ? canEditProducts(admin, session.organization_id, userId)
     : canCreateOrders(admin, session.organization_id, userId);
@@ -235,8 +241,8 @@ Deno.serve(async (request) => {
       if (!user) return json({ success: false, error: "Usuário não autenticado." });
       const organizationId = String(input.organization_id || "").trim();
       if (!organizationId) return json({ success: false, error: "Empresa ativa não informada." });
-      const captureContext = input.context === "product" ? "product" : "order";
-      const allowed = captureContext === "product"
+      const captureContext = input.context === "registration" ? "registration" : input.context === "product" ? "product" : "order";
+      const allowed = captureContext === "registration" ? await canCaptureRegistration(admin,organizationId,user.id) : captureContext === "product"
         ? await canEditProducts(admin, organizationId, user.id)
         : await canCreateOrders(admin, organizationId, user.id);
       if (!allowed) {
@@ -456,6 +462,7 @@ Deno.serve(async (request) => {
       const session = await sessionByToken(admin, sessionId, token);
       if (!session) return json({ success: false, error: "A conexão expirou ou foi encerrada." });
       await requireCaptureAccess(admin, session);
+      if(session.capture_context === "registration")return json({success:false,error:"Esta sessão recebe somente fotos."},400);
       const serial = cleanSerial(input.serial);
       if (!serial) return json({ success: false, error: "Número de série vazio." });
       const { error } = await admin.from("device_capture_events").insert({
@@ -487,6 +494,7 @@ Deno.serve(async (request) => {
         return json({ success: false, error: "A foto deve ter no máximo 10 MB." });
       }
 
+      if (session.capture_context === "registration" && kind !== "label") return json({success:false,error:"Envie a foto do cadastro."},400);
       if (session.capture_context === "product" && kind !== "label") {
         return json({ success: false, error: "No cadastro de produto, envie apenas a foto da capa." });
       }
