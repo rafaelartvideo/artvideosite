@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Artvideo-only legacy registration experiment. No credentials in output."""
+"""Restore pre-experiment Artvideo SIP registration. No credentials in output."""
 import hashlib,importlib.util,json,os,re,shutil,stat,subprocess,sys,tempfile,time,urllib.request
 from pathlib import Path
 os.umask(0o077)
@@ -77,47 +77,58 @@ def confirm(compiler,legacy=True):
 def main():
     if os.geteuid()!=0:raise RuntimeError('Execute como root.')
     idle();sys.path.insert(0,str(ROOT))
-    import agent,universal_telephony as old
+    import agent,universal_telephony as experimental
     from tenant_profile import profile_paths
     statepath=profile_paths(ORG).state_dir/'universal-telephony.json'
-    for p in (SIP,DIAL,MARKER,statepath):trusted(p)
+    backup=Path('/root/pbx-fvx-legacy-registration-pljainrj')
+    paths=[ROOT/'universal_telephony.py',ROOT/'universal_capacity_agi.py',SIP,DIAL,statepath]
+    originals={}
+    for i,p in enumerate(paths):
+        source=backup/(str(i)+'-'+p.name)
+        trusted(source);trusted(p)
+        originals[p]=source.read_bytes()
+    trusted(MARKER)
     if MARKER.read_text().strip()!='fvx-enforce '+PROVIDER:raise RuntimeError('Bloqueio FVX não confirmado.')
-    downloads={}
-    for name,(previous,expected) in FILES.items():
-        trusted(ROOT/name)
-        if digest((ROOT/name).read_bytes())!=previous:raise RuntimeError('Versão instalada divergente: '+name)
-        with urllib.request.urlopen('https://raw.githubusercontent.com/rafaelartvideo/artvideosite/'+COMMIT+'/scripts/union-pbx-agent/'+name,timeout=30) as r:raw=r.read(2000000)
-        if digest(raw)!=expected:raise RuntimeError('Integridade inválida.')
-        compile(raw,name,'exec');downloads[name]=raw
+    for name,(original,installed) in FILES.items():
+        p=ROOT/name
+        if digest(originals[p])!=original or digest(p.read_bytes())!=installed:raise RuntimeError('Versão divergente: '+name)
+        compile(originals[p],name,'exec')
+    old=json.loads(originals[statepath])
+    current=json.loads(statepath.read_bytes())
+    def compare(a,b):
+        return (a['organization_id']==b['organization_id']==ORG and
+                a['status']==b['status']=='applied' and
+                a['revision']==b['revision'] and
+                all(a['snapshot'][k]==b['snapshot'][k] for k in ('document','extensions','credentials')))
+    if not compare(old,current):raise RuntimeError('Configuração mudou desde o teste; nada alterado.')
     with tempfile.TemporaryDirectory(dir='/root') as tmp:
-        p=Path(tmp)/'compiler.py';p.write_bytes(downloads['universal_telephony.py'])
-        spec=importlib.util.spec_from_file_location('fvx_candidate_compiler',p)
-        candidate=importlib.util.module_from_spec(spec);sys.modules[spec.name]=candidate;spec.loader.exec_module(candidate)
-    state=json.loads(statepath.read_bytes());snap=state['snapshot'];doc=snap['document']
-    if state['organization_id']!=ORG or state['status']!='applied' or not doc['routing_enabled']:raise RuntimeError('Perfil ativo não confirmado.')
-    rows=[c for c in doc['connections'] if c['enabled']]
-    if {c['id'] for c in rows}!=set(IDS) or not all(candidate.fvx_legacy_registration(ORG,c) and c['inbound_enabled'] and c['outbound_enabled'] for c in rows):raise RuntimeError('Contas divergentes.')
+        p=Path(tmp)/'compiler.py';p.write_bytes(originals[ROOT/'universal_telephony.py'])
+        spec=importlib.util.spec_from_file_location('fvx_original_compiler',p)
+        compiler=importlib.util.module_from_spec(spec);sys.modules[spec.name]=compiler;spec.loader.exec_module(compiler)
+    snap=current['snapshot'];doc=snap['document']
+    if not doc['routing_enabled'] or {c['id'] for c in doc['connections'] if c['enabled']}!=set(IDS):raise RuntimeError('Contas divergentes.')
     transports={}
     for line in cli('pjsip show transports').splitlines():
         m=re.match(r'^\s*Transport:\s+([A-Za-z0-9_-]+)\s+(udp|tcp|tls)\s',line,re.I)
         if m:transports[m[1]]=m[2].lower()
-    def bundle(compiler):return compiler.compile_document(doc,ORG,snap['extensions'],snap['credentials'],transports,legacy_coverage=True)
-    before_bundle=bundle(old);after_bundle=bundle(candidate)
-    if SIP.read_bytes()!=before_bundle.pjsip:raise RuntimeError('PJSIP atual divergente; nada alterado.')
-    before_hash=hashlib.sha256(before_bundle.pjsip+b'\0'+before_bundle.routes).hexdigest()
-    after_hash=hashlib.sha256(after_bundle.pjsip+b'\0'+after_bundle.routes).hexdigest()
-    if state['compiled_hash']!=before_hash:raise RuntimeError('Hash local divergente.')
-    original_dial=DIAL.read_bytes();dial=original_dial
+    def bundle(c):return c.compile_document(doc,ORG,snap['extensions'],snap['credentials'],transports,legacy_coverage=True)
+    before=bundle(experimental);after=bundle(compiler)
+    def hash_bundle(b):return hashlib.sha256(b.pjsip+b'\0'+b.routes).hexdigest()
+    if current['compiled_hash']!=hash_bundle(before) or old['compiled_hash']!=hash_bundle(after) or SIP.read_bytes()!=before.pjsip or originals[SIP]!=after.pjsip:raise RuntimeError('Configuração ou hash divergente.')
+    # Reverse only the test's exact inbound extensions; retain other decoration.
+    dial=DIAL.read_bytes()
+    expected=originals[DIAL]
     for cid in IDS:
-        ctx=old.names(ORG,cid)['inbound']
-        orig=section(before_bundle.routes,ctx);target=section(after_bundle.routes,ctx)
-        old_s=b'exten => s,1,Hangup(21)\n'
+        ctx=compiler.names(ORG,cid)['inbound']
+        target=section(before.routes,ctx)
         new_s=target[target.index(b'exten => s,1,AGI('):].rstrip(b'\n')+b'\n'
-        existing=section(dial,ctx)
-        if old_s not in orig or existing.count(old_s)!=1:raise RuntimeError('Rota de entrada divergente.')
-        dial=dial.replace(existing,existing.replace(old_s,new_s),1)
-    print('Código e configuração original conferidos.',flush=True)
-    backup=Path(tempfile.mkdtemp(prefix='pbx-fvx-legacy-registration-',dir='/root'))
+        existing=section(expected,ctx)
+        old_s=b'exten => s,1,Hangup(21)\n'
+        if existing.count(old_s)!=1:raise RuntimeError('Rota original divergente.')
+        expected=expected.replace(existing,existing.replace(old_s,new_s),1)
+    if dial!=expected:raise RuntimeError('Dialplan mudou desde o teste; nada alterado.')
+    print('Backup original e configuração experimental conferidos.',flush=True)
+    safety=Path(tempfile.mkdtemp(prefix='pbx-before-fvx-rollback-',dir='/root'))
     with agent.operation_lock():
         idle()
         output=run('systemctl','list-units','--type=service','--state=active','--no-legend','--plain','union-pbx-agent*','union-pbx-universal-observer.service')
@@ -132,36 +143,30 @@ def main():
                 run('systemctl','stop',unit);stopped.append(unit)
             idle()
             fresh=json.loads(statepath.read_bytes())
-            if fresh['compiled_hash']!=before_hash or fresh['snapshot']['document']!=doc or fresh['snapshot']['extensions']!=snap['extensions'] or fresh['snapshot']['credentials']!=snap['credentials']:raise RuntimeError('Configuração mudou durante a preparação.')
-            if SIP.read_bytes()!=before_bundle.pjsip or DIAL.read_bytes()!=original_dial:raise RuntimeError('Arquivos mudaram durante a preparação.')
-            fresh['compiled_hash']=after_hash
-            changes={ROOT/name:raw for name,raw in downloads.items()}
-            changes.update({SIP:after_bundle.pjsip,DIAL:dial,statepath:json.dumps(fresh,separators=(',',':')).encode()})
-            for index,(p,raw) in enumerate(changes.items()):
+            if not compare(old,fresh) or fresh['compiled_hash']!=hash_bundle(before) or SIP.read_bytes()!=before.pjsip or DIAL.read_bytes()!=expected:raise RuntimeError('Configuração mudou durante a preparação.')
+            fresh['compiled_hash']=hash_bundle(after)
+            changes=dict(originals)
+            # Preserve current lease, observations and snapshot timestamps.
+            changes[statepath]=json.dumps(fresh,separators=(',',':')).encode()
+            for i,p in enumerate(paths):
                 trusted(p);saved[p]=(p.read_bytes(),p.stat())
-                shutil.copy2(p,backup/(str(index)+'-'+p.name))
+                shutil.copy2(p,safety/(str(i)+'-'+p.name))
             for p,raw in changes.items():
                 changed.append(p);atomic(p,raw,saved[p][1])
-            idle();reload();confirm(candidate)
+            idle();reload();confirm(compiler,legacy=False)
             for unit in reversed(stopped):run('systemctl','start',unit)
             for unit in stopped:run('systemctl','is-active','--quiet',unit)
         except BaseException:
             for unit in stopped:subprocess.run(['systemctl','stop',unit],check=False,timeout=45,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             for p in reversed(changed):atomic(p,*saved[p])
-            rollback_error=None
-            if changed:
-                try:
-                    reload()
-                    confirm(old,legacy=False)
-                except Exception as exc:
-                    rollback_error=exc
-            for unit in reversed(stopped):run('systemctl','start',unit)
-            print('Arquivos anteriores restaurados. Backup:',backup,flush=True)
-            if rollback_error:
-                print('ATENÇÃO: registro após reversão não confirmado.',flush=True)
+            try:
+                if changed:reload();confirm(experimental,legacy=True)
+            finally:
+                for unit in reversed(stopped):run('systemctl','start',unit)
+            print('Teste anterior restaurado. Backup:',safety,flush=True)
             raise
-    print('Backup:',backup)
-    print('Contas 201 e 202 registradas em formato legado.')
+    print('Backup de segurança:',safety)
+    print('Contas 201 e 202 registradas no formato universal.')
     print('Bloqueio FVX preservado; Asterisk não reiniciado.')
-    print('===== TESTE DE COMPATIBILIDADE ATIVO =====')
+    print('===== REVERSÃO CONCLUÍDA =====')
 if __name__=='__main__':main()

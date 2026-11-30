@@ -26,14 +26,6 @@ def fields(row,keys):
 def names(org,cid):
     stem='uwu-'+uuid(org).replace('-','')+'-'+uuid(cid).replace('-','')
     return {k:stem+'-'+v for k,v in [('endpoint','ep'),('aor','aor'),('auth','auth'),('registration','reg'),('inbound','in')]}
-def fvx_legacy_registration(org,c):
-    # Temporary compatibility experiment, limited to the exact Artvideo accounts.
-    return (org=='00000000-0000-4000-8000-000000000001'
-        and c['id'] in ('e23d6d91-1480-432f-9e71-7b08700b9cf9','c67fbb17-ffeb-4fd8-99cc-84330cbac089')
-        and c['provider_id']=='75f7b836-05ac-45ec-9aea-1adb2d7b9bd5'
-        and c['host'].lower()=='sip2.fvx.com.br' and c['port']==5060
-        and c['transport']=='udp' and c['auth_mode']=='registration')
-
 def context(org):return 'uwu-'+uuid(org).replace('-','')+'-out'
 
 def validate_document(d,org):
@@ -218,12 +210,7 @@ def compile_document(d,org,extensions,credentials,transports,*,legacy_coverage=F
             sip.append('['+n['auth']+']\ntype=auth\nauth_type=userpass\nusername='+c['username']+'\npassword='+credential_config_value(creds[c['id']])+'\nrealm='+c['realm']+'\n')
             ep+='outbound_auth='+n['auth']+'\n'
         sip.extend([ep,'['+n['aor']+']\ntype=aor\ncontact='+uri+'\n'])
-        compatible=fvx_legacy_registration(org,c) and options.get('did_source')=='registered_account'
-        if c['auth_mode']=='registration':
-            server_uri='sip:'+c['host']+':'+str(c['port']) if compatible else uri
-            client_uri='sip:'+c['username']+'@'+c['host']+('' if compatible else ':'+str(c['port']))
-            contact='' if compatible else 'contact_user='+n['endpoint']+'\n'
-            sip.append('['+n['registration']+']\ntype=registration\ntransport='+transport+'\noutbound_auth='+n['auth']+'\nserver_uri='+server_uri+'\nclient_uri='+client_uri+'\n'+contact+'line=yes\nendpoint='+n['endpoint']+'\n')
+        if c['auth_mode']=='registration':sip.append('['+n['registration']+']\ntype=registration\ntransport='+transport+'\noutbound_auth='+n['auth']+'\nserver_uri='+uri+'\nclient_uri=sip:'+c['username']+'@'+c['host']+':'+str(c['port'])+'\ncontact_user='+n['endpoint']+'\nline=yes\nendpoint='+n['endpoint']+'\n')
         elif c['inbound_enabled']:
             sip.append('['+n['endpoint']+'-identify]\ntype=identify\nendpoint='+n['endpoint']+'\nmatch='+','.join(c['inbound_cidrs'])+'\n')
         lines=['['+n['inbound']+']']
@@ -235,10 +222,6 @@ def compile_document(d,org,extensions,credentials,transports,*,legacy_coverage=F
         for did in d['dids']:
             if c['inbound_enabled'] and did['enabled'] and did['connection_id']==c['id']:
                 lines+=['exten => '+did['number']+',1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,inbound,'+org+','+c['id']+',${EXTEN})',' same => n,GotoIf($["${UWUT_ALLOWED}"="1"]?allowed:denied)',' same => n(allowed),Set(__UWCM_EXTERNAL=1)',' same => n,Goto(${UWUT_DEST_CONTEXT},${UWUT_DEST_EXTEN},1)',' same => n(denied),Hangup(21)']
-        lines+=['exten => _.,1,Hangup(21)']
-        if compatible and c['inbound_enabled']:
-            lines+=['exten => s,1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,inbound,'+org+','+c['id']+',${EXTEN})',' same => n,GotoIf($["${UWUT_ALLOWED}"="1"]?allowed:denied)',' same => n(allowed),Set(__UWCM_EXTERNAL=1)',' same => n,Goto(${UWUT_DEST_CONTEXT},${UWUT_DEST_EXTEN},1)',' same => n(denied),Hangup(21)']
-        else:lines+=['exten => s,1,Hangup(21)']
-        routes.append('\n'.join(lines))
+        lines+=['exten => _.,1,Hangup(21)','exten => s,1,Hangup(21)'];routes.append('\n'.join(lines))
     routes.append('['+context(org)+']\nexten => _X.,1,Set(UWUT_ALLOWED=0)\n same => n,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,outbound,'+org+',${EXTEN})\n same => n,GotoIf($["${UWUT_ALLOWED}"="1"]?allowed:denied)\n same => n(allowed),HangupCauseClear()\n same => n,Set(RINGTIME_MS=)\n same => n,Set(PROGRESSTIME_MS=)\n same => n,Set(ANSWEREDTIME_MS=)\n same => n,Set(DIALEDTIME_MS=)\n same => n,Dial(PJSIP/${EXTEN}@${UWUT_ENDPOINT},30,b('+context(org)+'-bind^s^1))\n same => n,GotoIf($["${DIALSTATUS}"="CONGESTION" | "${DIALSTATUS}"="CHANUNAVAIL"]?retry:done)\n same => n(retry),Set(UWUT_ALLOWED=0)\n same => n,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,retry,'+org+',${EXTEN})\n same => n,GotoIf($["${UWUT_ALLOWED}"="1"]?allowed)\n same => n(done),Hangup()\n same => n(denied),Hangup(21)\n['+context(org)+'-bind]\nexten => s,1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,bind,'+org+',${UWUT_TOKEN})\n same => n,Return()\n['+context(org)+'-end]\nexten => s,1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,end,'+org+',${UWUT_TOKEN})\n same => n,Return()')
     return Bundle(('\n'.join(sip)+'\n').encode(),('\n'.join(routes)+'\n').encode(),tuple(eps))
