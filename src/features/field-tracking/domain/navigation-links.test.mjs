@@ -25,13 +25,9 @@ test("multi-stop mobile links preserve sequence, continuity and return",()=>{
   }
   assert.deepEqual(recovered,[...stops,"Empresa"]);
 });
-test("server keeps API key private and reserves quota after caller RLS checks",()=>{
-  const code=readFileSync(new URL("../../../../supabase/functions/logistics-google-routes/index.ts",import.meta.url),"utf8");
-  const sql=readFileSync(new URL("../../../../docs/logistics/google-routes-schema-staging.sql",import.meta.url),"utf8");
-  assert.match(code,/Deno.env.get\("GOOGLE_ROUTES_API_KEY"\)/);
-  assert.match(code,/user.from\("logistics_route_plans"\)/);
-  assert.ok(code.indexOf('user.from("logistics_jobs")')<code.indexOf('admin.rpc("reserve_logistics_google_request"'));
-  assert.match(code,/Cache-Control":"no-store"/);
-  assert.match(sql,/where u.requests<20/);
-  assert.match(sql,/grant execute on function public.reserve_logistics_google_request\(uuid\) to service_role/);
+test("pilot UI does not call the paid Google Routes function",()=>{
+  const ui=readFileSync(new URL("../presentation/RoutesWorkspace.tsx",import.meta.url),"utf8");
+  const repo=readFileSync(new URL("../infrastructure/logistics-routes.repository.ts",import.meta.url),"utf8");
+  assert.doesNotMatch(ui,/calculateGoogleRoute|Calcular pelas ruas/);
+  assert.doesNotMatch(repo,/functions\.invoke/);
 });
