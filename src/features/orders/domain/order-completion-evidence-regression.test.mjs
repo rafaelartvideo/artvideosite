@@ -39,7 +39,7 @@ test("conclusão valida e envia dois anexos distintos, exibidos lado a lado", as
   assert.match(modal, /<Section title="Evidências de conclusão" actions=\{/);
   assert.doesNotMatch(payment, /JPG, PNG, WebP ou PDF\. Fotos comprimidas com qualidade adequada para leitura; PDF sem alterações\./);
   assert.doesNotMatch(payment, /<p className="text-sm font-bold text-foreground">Evidências de conclusão<\/p>/);
-  assert.match(modal, /completion\.deliveryEvidenceRequired && !completion\.deliveryEvidenceFile/);
+  assert.match(hook, /deliveryEvidenceRequired && !deliveryEvidenceFile && !deliveryEvidenceAttached && !deliveryEvidenceAlreadyOnOrder/);
   assert.match(hook, /Anexe a evidência de entrega antes de concluir a OS/);
   assert.match(hook, /attachmentTypeId: deliveryEvidenceAttachmentTypeId/);
   assert.match(hook, /setDeliveryEvidenceAttached\(true\)/);
