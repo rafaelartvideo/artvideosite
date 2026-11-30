@@ -374,11 +374,13 @@ export function useOrderCompletion({
     if (requestId !== paymentProofRequirementRequestRef.current) return;
     setPaymentProofAttachmentTypeId(config.payment_attachment_type_id || "");
     setDeliveryEvidenceAttachmentTypeId(config.delivery_attachment_type_id || "");
-    if (config.payment_attached) { setPaymentProofAlreadyOnOrder(true); setPaymentProofFile(null); }
-    if (config.delivery_attached) { setDeliveryEvidenceAlreadyOnOrder(true); setDeliveryEvidenceFile(null); }
-    if (config.payment_attached || config.delivery_attached) {
-      void queryClient.invalidateQueries({ queryKey: ["orders", organizationId, String(detail.id), "situation-documents"] });
-    }
+    // Preserve an unsaved local selection when a different evidence arrives by phone.
+    setPaymentProofAlreadyOnOrder(config.payment_attached);
+    setDeliveryEvidenceAlreadyOnOrder(config.delivery_attached);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["orders", organizationId, String(detail.id), "situation-documents"] }),
+      queryClient.invalidateQueries({ queryKey: ["orders", organizationId, String(detail.id), "situation-documents-count"] }),
+    ]);
   }, [open, detail?.id, detail?.organization_id, queryClient]);
 
   const choosePaymentProof = (file: File | null) => {
@@ -793,6 +795,8 @@ export function useOrderCompletion({
     paymentProofEnabled, paymentProofRequired, paymentProofRequirementLoading, paymentProofRequirementError, paymentProofAlreadyOnOrder,
     deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryEvidenceFile, chooseDeliveryEvidence,
     deliveryEvidenceAlreadyOnOrder, deliveryEvidenceAttached,
+    paymentProofAttachmentTypeId, deliveryEvidenceAttachmentTypeId,
+    paymentProofOrganizationId: detail?.organization_id ? String(detail.organization_id) : null,
     paymentProofOrderId: detail?.id ? String(detail.id) : null,
     paymentProofOsNumber: detail?.os_number ? String(detail.os_number) : null,
     refreshPaymentProofFromMobile,
