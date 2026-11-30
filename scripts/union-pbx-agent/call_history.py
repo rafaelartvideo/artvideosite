@@ -43,6 +43,14 @@ def parse_record(data, allowed):
         for key in ("channel", "dstchannel"):
             match = CHANNEL.fullmatch(item[key])
             endpoint = match.group(1) if match else None
+            # ast_cdr channel/dstchannel are 80-byte C buffers (79 data bytes).
+            # Universal names are 72 ASCII characters: the complete endpoint
+            # and its separating hyphen fit, but the 8-digit channel ID does not.
+            # Match the entire registered identity; never infer a partial UUID.
+            if endpoint is None and len(item[key]) == 79:
+                truncated = re.fullmatch(r"PJSIP/(uwu-[a-f0-9]{32}-[a-f0-9]{32}-ep)-", item[key])
+                if truncated:
+                    endpoint = truncated.group(1)
             # Every non-empty leg must be known. No caller-number inference.
             if item[key] and endpoint not in allowed:
                 return None

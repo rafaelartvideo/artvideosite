@@ -76,6 +76,22 @@ class CallHistoryTests(unittest.TestCase):
                               row(channel="Local/850@shared-00000001;1"))
         self.assertEqual(self.collect(lambda _: self.fail("foreign metadata uploaded")), 0)
 
+    def test_universal_cdr_truncation_retains_complete_endpoint_only(self):
+        endpoint = "uwu-" + "a" * 32 + "-" + "b" * 32 + "-ep"
+        full = "PJSIP/" + endpoint + "-00000002"
+        truncated = full[:79]
+        self.assertEqual(truncated, "PJSIP/" + endpoint + "-")
+        allowed = ALLOWED | {endpoint}
+        for channel in (full, truncated):
+            outbound = history.parse_record(row(dstchannel=channel), allowed)
+            self.assertEqual(outbound["destination_endpoint"], endpoint)
+            inbound = history.parse_record(row(channel=channel), allowed)
+            self.assertEqual(inbound["source_endpoint"], endpoint)
+        for foreign in (truncated[:-1], truncated[:-2], truncated.replace("b"*32,"c"*32),
+                        "PJSIP/other-company-00000002", "Local/850@shared-00000001;1"):
+            self.assertIsNone(history.parse_record(row(dstchannel=foreign), allowed))
+        self.assertIsNone(history.parse_record(row(dstchannel=truncated), ALLOWED))
+
     def test_no_answer_keeps_null_answer_and_accepts_no_destination_channel(self):
         self.path.write_bytes(row(answer="0.000000", billsec="0", dstchannel="", disposition="NO ANSWER"))
         sent = []
