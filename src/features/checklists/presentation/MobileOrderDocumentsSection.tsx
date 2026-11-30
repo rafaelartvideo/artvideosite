@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Camera, ImagePlus, Loader2 } from "lucide-react";
+import { Camera, FileText, ImagePlus, Loader2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import { uploadMobileOrderDocument, type MobileOrderChecklistData } from "../infrastructure/order-mobile-checklist.gateway";
 
 type Documents = NonNullable<MobileOrderChecklistData["documents"]>;
@@ -51,6 +53,8 @@ export function MobileOrderDocumentsSection({
   const [attachmentTypeId, setAttachmentTypeId] = useState("");
   const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
   const busy = uploadingTarget !== null;
+  const [viewerTypeId, setViewerTypeId] = useState<string | null>(null);
+  const viewer = documents.completion_previews?.find(item => item.attachment_type_id === viewerTypeId);
   const evidenceTypes = documents.attachment_types.filter(type => {
     const normalized = type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
     return (normalized === "comprovante de pagamento" && documents.completion_evidence?.payment_enabled !== false)
@@ -90,22 +94,30 @@ export function MobileOrderDocumentsSection({
         <h2 className="text-base font-black text-[#0d1b2e]">Evidências de conclusão</h2>
         <p className="mt-1 text-xs leading-5 text-[#64748b]">Envie o comprovante de pagamento e a evidência de entrega habilitados para esta OS. Os arquivos serão classificados automaticamente.</p>
       </div>
-      {evidenceTypes.length ? evidenceTypes.map(type => (
+      {evidenceTypes.length ? evidenceTypes.map(type => {
+        const preview = documents.completion_previews?.find(item => item.attachment_type_id === type.id);
+        return (
         <section key={type.id} className="space-y-3 rounded-2xl border border-[#d9e1ec] bg-white p-4 shadow-sm">
           <h3 className="text-sm font-black text-[#0d1b2e]">{type.name}</h3>
           <p className="text-xs text-[#64748b]">O anexo ficará disponível em Documentos → Anexos da OS.</p>
           <div className="grid grid-cols-2 gap-2">
-            <UploadAction title="Adicionar arquivo" accept=".jpg,.jpeg,.png,.webp,.pdf"
+            <UploadAction title={preview ? "Adicionar outro" : "Adicionar"} accept=".jpg,.jpeg,.png,.webp,.pdf"
               disabled={busy} loading={uploadingTarget === "attachment:" + type.id}
               onFiles={files => void upload("attachment", type.id, files.slice(0, 1))} />
             <UploadAction title="Tirar foto" camera accept="image/*"
               disabled={busy} loading={uploadingTarget === "attachment:" + type.id}
               onFiles={files => void upload("attachment", type.id, files.slice(0, 1))} />
           </div>
+          {preview && <button type="button" disabled={!preview.url} onClick={() => setViewerTypeId(type.id)}
+            className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-[#d9e1ec] bg-white p-2.5 text-left disabled:cursor-default">
+            {preview.url && preview.mime_type.startsWith("image/") ? <img src={preview.url} alt={`Prévia: ${type.name}`} className="h-14 w-14 shrink-0 rounded-md object-cover" /> : <FileText size={24} className="shrink-0 text-[#0057e7]" />}
+            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-[#0d1b2e]">{preview.file_name}</span><span className="mt-0.5 block text-[11px] text-[#64748b]">{preview.url ? "Anexado à OS" : "Anexo salvo · prévia indisponível"}</span></span>
+          </button>}
         </section>
-      )) : <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs font-semibold text-amber-700">
+      ); }) : <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs font-semibold text-amber-700">
         Nenhuma evidência habilitada para este tipo de atendimento.
       </p>}
+      {viewer?.url && createPortal(<UnionWhatsAppMediaViewer url={viewer.url} name={viewer.file_name} type={viewer.mime_type.startsWith("image/") ? "image" : "file"} onClose={() => setViewerTypeId(null)} />, document.body)}
     </div>
   );
 
