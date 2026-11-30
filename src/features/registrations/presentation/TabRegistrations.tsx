@@ -72,6 +72,8 @@ type Props = {
   routeSubpage?: string | null;
   onRouteChange?: (resourceId?: string | null, subpage?: string | null) => void;
   onOpenOrder?: (id: string, customerId?: string) => void;
+  driverQuickCreate?: boolean;
+  onDriverCreated?: (employeeId: string) => void | Promise<void>;
 };
 
 type RegistrationSort = "" | "name_asc" | "name_desc" | "newest" | "oldest";
@@ -127,7 +129,7 @@ function useDebouncedValue<T>(value: T, delay = 350) {
   return debounced;
 }
 
-export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange, onOpenOrder }: Props) {
+export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange, onOpenOrder, driverQuickCreate = false, onDriverCreated }: Props) {
   const { activeOrganizationId, activeOrganization, hasPermission, hasModule } = useAuth();
   const platformUsersOnly = activeOrganization?.is_platform_operator === true;
   const canView = platformUsersOnly
@@ -292,12 +294,12 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const [registrationFieldErrors, setRegistrationFieldErrors] = useState<RegistrationFieldErrors>({});
   const [addressValidationAttempted, setAddressValidationAttempted] = useState(false);
   const [selected, setSelected] = useState<Registration | null>(null);
-  const [form, setForm] = useState<RegistrationFormState>(emptyRegistrationForm());
+  const [form, setForm] = useState<RegistrationFormState>(()=>driverQuickCreate?{...emptyRegistrationForm(),roles:["employee"],person_type:"PF",job_title:"Motorista"}:emptyRegistrationForm());
   const [addresses, setAddresses] = useState<RegistrationAddressForm[]>([emptyRegistrationAddress(true)]);
   const [supplierItems, setSupplierItems] = useState<SupplierInventoryItem[]>([]);
-  const [accessForm, setAccessForm] = useState<EmployeeAccessFormState>(emptyEmployeeAccessForm());
+  const [accessForm, setAccessForm] = useState<EmployeeAccessFormState>(()=>({...emptyEmployeeAccessForm(),enabled:driverQuickCreate}));
   const [accessExisting, setAccessExisting] = useState(false);
-  const [accessDirty, setAccessDirty] = useState(false);
+  const [accessDirty, setAccessDirty] = useState(driverQuickCreate);
   const [hoursOpen, setHoursOpen] = useState(false);
   const [stagedAccessHours, setStagedAccessHours] = useState<EmployeeAccessHours | null>(null);
   const [togglingEmployeeId, setTogglingEmployeeId] = useState<string | null>(null);
@@ -354,15 +356,15 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     if (creating) {
       if (editorBaseHydratedRef.current === "new") return;
       setSelected(null);
-      setForm(platformUsersOnly
+      setForm(driverQuickCreate ? {...emptyRegistrationForm(), person_type: "PF", roles: ["employee"], job_title:"Motorista"} : platformUsersOnly
         ? { ...emptyRegistrationForm(), person_type: "PF", roles: ["employee"] }
         : emptyRegistrationForm());
       setAddresses([emptyRegistrationAddress(true)]);
       setAddressValidationAttempted(false);
       setSupplierItems([]);
-      setAccessForm(emptyEmployeeAccessForm());
+      setAccessForm({...emptyEmployeeAccessForm(),enabled:driverQuickCreate});
       setAccessExisting(false);
-      setAccessDirty(false);
+      setAccessDirty(driverQuickCreate);
       setHoursOpen(false);
       setStagedAccessHours(null);
       editorBaseHydratedRef.current = "new";
@@ -386,7 +388,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     editorBaseHydratedRef.current = routeRegistration.id;
     editorSupplierHydratedRef.current = null;
     editorAccessHydratedRef.current = null;
-  }, [editorOpen, creating, routeRegistration, detailPreview, platformUsersOnly]);
+  }, [editorOpen, creating, routeRegistration, detailPreview, platformUsersOnly, driverQuickCreate]);
 
   useEffect(() => {
     if (!editorOpen || creating || !routeRegistration || !routeRoles.includes("supplier")) return;
@@ -471,6 +473,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   };
 
   const validateAccess = () => {
+    if (driverQuickCreate && (!form.is_active || !accessForm.enabled)) return "O motorista deve estar ativo e possuir acesso ao sistema.";
     if (!form.roles.includes("employee") || !accessDirty) return null;
     if (accessExisting && !canEditAccess) return "Você não possui permissão para editar o acesso deste funcionário.";
     if (!accessExisting && accessForm.enabled && !canCreateAccess) return "Você não possui permissão para criar acesso ao sistema.";
@@ -525,6 +528,10 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       if (error || !data) throw error || new Error("Cadastro não retornado após salvar.");
 
       const savedId = String(data);
+      if(driverQuickCreate && !selected) {
+        const partial = await getRegistration(activeOrganizationId,savedId);
+        if(partial.data) setSelected(partial.data as Registration);
+      }
       const addressPayloads = addresses.filter(hasAddressContent).map(address => registrationAddressPayload({
         ...address,
         shared_map_url: normalizeSharedMapUrl(address.shared_map_url),
@@ -632,7 +639,10 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       setSelected(refreshed);
       setToast({ msg: selected ? "Cadastro atualizado." : "Cadastro criado.", type: "success" });
       editorOriginRef.current = null;
-      onRouteChange?.(savedId, null);
+      if(driverQuickCreate) {
+        if(!refreshed.legacy_employee_id) throw new Error("Funcionário salvo, mas o vínculo operacional ainda não foi encontrado.");
+        await onDriverCreated?.(refreshed.legacy_employee_id);
+      } else onRouteChange?.(savedId, null);
     } catch (error) {
       const message = systemErrorMessage(error);
       if (/whatsapp já cadastrado/i.test(message)) {
@@ -704,7 +714,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const closeEditor = () => {
     setHoursOpen(false);
     setStagedAccessHours(null);
-    if (creating || editorOriginRef.current === "list") {
+    if (driverQuickCreate || creating || editorOriginRef.current === "list") {
       onRouteChange?.(null, null);
       return;
     }
@@ -787,7 +797,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         onSave={() => void save()}
         onClose={closeEditor}
         onToggleRole={toggleRole}
-        employeeOnly={platformUsersOnly}
+        employeeOnly={platformUsersOnly || driverQuickCreate}
+        driverQuickCreate={driverQuickCreate}
       />
     </>;
   }
