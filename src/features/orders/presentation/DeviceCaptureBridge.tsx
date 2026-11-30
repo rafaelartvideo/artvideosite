@@ -328,13 +328,13 @@ export function DeviceCaptureBridge({
         connected={connected}
         disabled={disabled || !activeOrganizationId}
         onClick={openBridge}
-        title={context === "product" ? "Fotografar o produto e escanear seus códigos pelo celular" : "Usar a câmera do celular nesta OS"}
+        title={standalonePhotos ? "Fotografar o veículo pelo celular" : context === "product" ? "Fotografar o produto e escanear seus códigos pelo celular" : "Usar a câmera do celular nesta OS"}
       />
 
       <AdminDialog
         open={open}
         onClose={() => setOpen(false)}
-        title={context === "product" ? "Conectar celular ao produto" : "Conectar celular à Nova OS"}
+        title={standalonePhotos ? "Conectar celular ao veículo" : context === "product" ? "Conectar celular ao produto" : "Conectar celular à Nova OS"}
         description="No celular, abra a página fixa de captura. Conecte escaneando o QR ou digitando o código exibido abaixo."
         className="max-w-md"
       >
@@ -359,16 +359,16 @@ export function DeviceCaptureBridge({
             </div>
             <div className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${connected ? "border-emerald-200 bg-emerald-50" : "border-[#0057e7]/20 bg-[#eef5ff]"}`}>
               <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${connected ? "bg-emerald-600 text-white" : "bg-[#0057e7] text-white"}`}>{connected ? <Wifi size={17} /> : <Smartphone size={17} />}</span>
-              <div className="min-w-0 flex-1"><p className={`text-sm font-black ${connected ? "text-emerald-700" : "text-[#0d1b2e]"}`}>{connected ? "Celular conectado" : "Aguardando o celular"}</p><p className="mt-0.5 text-xs text-[#5a6a82]">{connected ? (context === "product" ? "Fotos e códigos aparecem automaticamente no cadastro do produto." : "Série, fotos e checklist aparecem automaticamente nesta OS.") : <>Abra <strong>{fixedCaptureUrl}</strong> no celular e use o QR ou o código.</>}</p></div>
+              <div className="min-w-0 flex-1"><p className={`text-sm font-black ${connected ? "text-emerald-700" : "text-[#0d1b2e]"}`}>{connected ? "Celular conectado" : "Aguardando o celular"}</p><p className="mt-0.5 text-xs text-[#5a6a82]">{connected ? (standalonePhotos ? "Use Etiqueta para a placa e Equipamento para as demais fotos do veículo." : context === "product" ? "Fotos e códigos aparecem automaticamente no cadastro do produto." : "Série, fotos e checklist aparecem automaticamente nesta OS.") : <>Abra <strong>{fixedCaptureUrl}</strong> no celular e use o QR ou o código.</>}</p></div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className={`grid gap-2 ${standalonePhotos ? "grid-cols-2" : "grid-cols-3"}`}>
               <div className="rounded-xl border border-[#0d1b2e]/8 bg-[#f8fafc] px-3 py-3"><p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#5a6a82]"><Clock3 size={12} /> Expira</p><p className="mt-1 text-sm font-black text-[#0d1b2e]">{expiryLabel}</p></div>
               <div className="rounded-xl border border-[#0d1b2e]/8 bg-[#f8fafc] px-3 py-3"><p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Fotos</p><p className="mt-1 text-sm font-black text-[#0d1b2e]">{receivedPhotos}</p></div>
-              <div className="rounded-xl border border-[#0d1b2e]/8 bg-[#f8fafc] px-3 py-3"><p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Checklist</p><p className="mt-1 text-sm font-black text-[#0d1b2e]">{receivedChecklistChanges}</p></div>
+              {!standalonePhotos && <div className="rounded-xl border border-[#0d1b2e]/8 bg-[#f8fafc] px-3 py-3"><p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Checklist</p><p className="mt-1 text-sm font-black text-[#0d1b2e]">{receivedChecklistChanges}</p></div>}
             </div>
 
-            {lastSerial && <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-700"><CheckCircle2 size={15} /> {context === "product" ? "Código recebido:" : "Série recebida:"} <span className="min-w-0 truncate font-black">{lastSerial}</span></div>}
+            {!standalonePhotos && lastSerial && <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-700"><CheckCircle2 size={15} /> {context === "product" ? "Código recebido:" : "Série recebida:"} <span className="min-w-0 truncate font-black">{lastSerial}</span></div>}
             <p className="text-center text-[11px] leading-5 text-[#5a6a82]">QR e código são temporários e pertencem somente a esta sessão. Eles não dão acesso ao painel administrativo.</p>
           </>}
 
