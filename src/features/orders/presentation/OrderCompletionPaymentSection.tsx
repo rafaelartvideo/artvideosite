@@ -40,7 +40,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
     : completion.deliveryEvidenceAttached || completion.deliveryEvidenceAlreadyOnOrder;
   const choose = payment ? completion.choosePaymentProof : completion.chooseDeliveryEvidence;
   const typeId = payment ? completion.paymentProofAttachmentTypeId : completion.deliveryEvidenceAttachmentTypeId;
-  const saved = typeId ? documents.filter(item => !item.situation_id && item.attachment_type_id === typeId).slice(-1)[0] : undefined;
+  const saved = typeId ? documents.filter(item => !item.situation_id && item.attachment_type_id === typeId).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))[0] : undefined;
   const savedMedia = saved ? situationDocumentMedia(saved) : null;
   const savedPreview = useMediaUrl(!file ? saved?.media_id : null);
   const displayUrl = file ? previewUrl : savedPreview.url;
@@ -89,7 +89,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
     {!attached && !completion.canAttachPaymentProof ? <p className="text-xs text-muted-foreground">
       Seu perfil não possui permissão para anexar documentos.
     </p> : <>
-      {(!attached || !!file) && completion.canAttachPaymentProof && <>
+      {completion.canAttachPaymentProof && <>
       <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf"
         className="hidden" aria-label={`Selecionar arquivo de ${title.toLowerCase()}`}
         onChange={event => { select(event.currentTarget.files); event.currentTarget.value = ""; }} />
@@ -103,7 +103,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
         </button>
         <button type="button" disabled={saving} onClick={() => fileInputRef.current?.click()}
           className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:w-full md:px-4">
-          <Upload size={16} /> {file ? "Trocar" : "Adicionar"}
+          <Upload size={16} /> {file ? "Trocar" : attached ? "Adicionar outro" : "Adicionar"}
         </button>
       </div>
       </>}
@@ -154,7 +154,7 @@ export function OrderCompletionEvidenceSection({ completion, saving }: {
     },
     staleTime: 0,
   });
-  const savedProps = { documents: documents.data || [], documentsLoading: documents.isFetching, documentsError: documents.isError };
+  const savedProps = { documents: completion.canAttachPaymentProof ? documents.data || [] : [], documentsLoading: documents.isFetching, documentsError: documents.isError };
   if (!completion.paymentProofEnabled && !completion.deliveryEvidenceEnabled) return null;
   return <div className="space-y-3">
     {completion.paymentProofRequirementLoading && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
