@@ -115,6 +115,9 @@ function RegistrationThumb({photo,onRemove,label}:{photo:PhotoChoice;onRemove?:(
 function PhotoActions({desktop,disabled,onSelect,onCamera}:{desktop:boolean;disabled:boolean;onSelect:()=>void;onCamera:()=>void}){
  return <div className={"grid gap-2 "+(desktop?"grid-cols-1":"grid-cols-2")}><AdminButton variant="secondary" size="sm" disabled={disabled} className="h-[42px] w-full !border-dashed !border-border" ariaLabel="Selecionar foto" title="Selecionar foto" onClick={onSelect}><Upload size={18}/>{desktop&&"Selecionar"}</AdminButton>{!desktop&&<AdminButton variant="secondary" size="sm" disabled={disabled} className="h-[42px] w-full !border-dashed !border-border" ariaLabel="Abrir câmera" title="Abrir câmera" onClick={onCamera}><Camera size={18}/></AdminButton>}</div>;
 }
+export function PersonalVehicleEditor({org,driverId,driverChoices,onClose,onSaved}:{org:string;driverId:string;driverChoices:DriverChoice[];onClose:()=>void;onSaved:()=>void}){
+ return <VehicleEditor org={org} id={null} initial={{...empty,owner_driver_id:driverId}} driverChoices={driverChoices} ownershipLocked onClose={onClose} onSaved={onSaved}/>;
+}
 function VehicleEditor({org,id,initial,driverChoices,ownershipLocked=false,onClose,onSaved}:{org:string;id:string|null;initial:VehicleProfile;driverChoices:DriverChoice[];ownershipLocked?:boolean;onClose:()=>void;onSaved:(id:string)=>void}){
  const [step,setStep]=useState(0);
  const [desktopCapture,setDesktopCapture]=useState(()=>typeof window!=="undefined"&&window.matchMedia("(min-width: 768px) and (pointer: fine)").matches);
