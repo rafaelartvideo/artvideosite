@@ -26,6 +26,21 @@ class RuntimeAdmissionTests(unittest.TestCase):
             self.assertEqual(self.agent.runtime_capability(1),{'protocol_version':1})
             verify.assert_not_called()
 
+    def test_transient_lock_contention_retries_real_verification(self):
+        a=self.agent;org=str(uuid.uuid4());a.select_profile(org)
+        with patch.object(a,'verify_profile_runtime',side_effect=[a.OperationLockBusy('busy'),None]) as verify,patch.object(a.time,'sleep') as sleep:
+            self.assertEqual(a.runtime_capability(2),{'protocol_version':3,'profile_id':org,'profile_context':a.DIALPLAN_CONTEXT})
+            self.assertEqual(verify.call_count,2)
+            sleep.assert_called_once()
+
+    def test_persistent_lock_contention_does_not_publish_unverified_poll(self):
+        a=self.agent;org=str(uuid.uuid4());a.select_profile(org)
+        with tempfile.TemporaryDirectory() as folder:
+            config=Path(folder)/'agent.json';config.write_text(json.dumps({'organization_id':org}))
+            with patch.object(a,'AGENT_CONFIG',config),patch.object(a,'gather_queue_telemetry',return_value=[]),patch.object(a,'availability_capability',return_value=(2,None)),patch.object(a,'verify_profile_runtime',side_effect=a.OperationLockBusy('busy')),patch.object(a.time,'monotonic',side_effect=[0,9]),patch.object(a,'signed_request') as signed:
+                a.cycle()
+                signed.assert_not_called()
+
     def test_endpoint_requires_unique_own_context_and_transfer_in_both_cli_formats(self):
         a=self.agent;a.select_profile(str(uuid.uuid4()));ctx=a.DIALPLAN_CONTEXT
         for transfer in (' set_var : TRANSFER_CONTEXT='+ctx+'\n',' TRANSFER_CONTEXT : '+ctx+'\n'):

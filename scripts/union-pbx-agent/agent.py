@@ -59,6 +59,9 @@ class AgentError(Exception):
 class Busy(AgentError):
     pass
 
+class OperationLockBusy(Busy):
+    """Only local lock contention; not a failed isolation check."""
+
 
 def runtime_api():
     # Also works when operator tools load this worker under an isolated module
@@ -232,7 +235,7 @@ def operation_lock():
         with exclusive(OPERATION_LOCK):
             yield
     except LockBusy as exc:
-        raise Busy(str(exc)) from None
+        raise OperationLockBusy(str(exc)) from None
 
 
 def guarded_reload(command_name):
@@ -1343,11 +1346,20 @@ def _verify_profile_runtime_locked():
 def runtime_capability(protocol):
     if PROFILE_ID is None:return {'protocol_version':protocol}
     if protocol!=2:return {'protocol_version':1}
-    try:
-        verify_profile_runtime()
-    except Exception as exc:
-        print('Admissao isolada indisponivel: '+type(exc).__name__,file=sys.stderr)
-        return {'protocol_version':1}
+    deadline=time.monotonic()+8.0
+    while True:
+        try:
+            verify_profile_runtime()
+            break
+        except OperationLockBusy:
+            # The observer and other organizations may hold the shared lock.
+            # Retry only contention, never reuse a cached isolation proof.
+            remaining=deadline-time.monotonic()
+            if remaining<=0:raise
+            time.sleep(min(remaining,0.15+secrets.randbelow(200)/1000))
+        except Exception as exc:
+            print('Admissao isolada indisponivel: '+type(exc).__name__,file=sys.stderr)
+            return {'protocol_version':1}
     return {'protocol_version':3,'profile_id':PROFILE_ID,'profile_context':DIALPLAN_CONTEXT}
 
 
@@ -1385,7 +1397,14 @@ def cycle(dry_run=False):
         print("Telemetria indisponivel: "+type(exc).__name__, file=sys.stderr)
         telemetry = []
     protocol, availability_processor = availability_capability()
-    capabilities=runtime_capability(protocol)
+    try:
+        capabilities=runtime_capability(protocol)
+    except OperationLockBusy:
+        # No poll this cycle: the previous verified proof expires naturally.
+        # Never advertise protocol 3 without a new check, or revoke it for
+        # momentary contention. Real validation failures still send protocol 1.
+        print('Admissao adiada: bloqueio local ocupado',file=sys.stderr)
+        return
     if capabilities['protocol_version']==1:availability_processor=None
     try:
         from flow_runtime import capability as flow_capability
