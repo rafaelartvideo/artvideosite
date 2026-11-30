@@ -403,6 +403,7 @@ export function useOrderCompletion({
       showToast({ msg: "Seu perfil não possui permissão para anexar documentos à OS.", type: "error" });
       return;
     }
+    setPaymentProofAttached(false);
     setPaymentProofFile(file);
     if (!paymentProofAttachmentTypeId && !paymentProofTypeLoading && detail?.organization_id) {
       const requestId = ++paymentProofRequestRef.current;
@@ -426,6 +427,7 @@ export function useOrderCompletion({
       showToast({ msg: "Seu perfil não possui permissão para anexar documentos à OS.", type: "error" });
       return;
     }
+    setDeliveryEvidenceAttached(false);
     setDeliveryEvidenceFile(file);
   };
 
@@ -700,6 +702,7 @@ export function useOrderCompletion({
         // Limpar o arquivo evita enviar a mesma foto duas vezes em uma nova tentativa.
         setPaymentProofFile(null);
         setPaymentProofAttached(true);
+        setPaymentProofAlreadyOnOrder(true);
         attachingPaymentProof = false;
         const documentsKey = ["orders", String(detail.organization_id), String(detail.id)];
         void queryClient.invalidateQueries({ queryKey: [...documentsKey, "situation-documents"] });
@@ -717,6 +720,7 @@ export function useOrderCompletion({
         });
         setDeliveryEvidenceFile(null);
         setDeliveryEvidenceAttached(true);
+        setDeliveryEvidenceAlreadyOnOrder(true);
         attachingDeliveryEvidence = false;
         const documentsKey = ["orders", String(detail.organization_id), String(detail.id)];
         void queryClient.invalidateQueries({ queryKey: [...documentsKey, "situation-documents"] });
