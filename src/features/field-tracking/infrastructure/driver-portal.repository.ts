@@ -1,0 +1,22 @@
+import {supabase} from "@/lib/supabase";
+import type {VehicleType} from "./vehicle-profile.repository";
+export type DriverPortalContext={
+ shift:{id:string;vehicle_id:string;tracker_id:string;started_at:string;initial_odometer_km:number;departure_checklist:{tires:boolean;lights:boolean;cargo:boolean}};
+ vehicle:{name:string;plate:string;brand:string|null;model:string|null;vehicle_type:VehicleType;color_hex:string;urban_kml:number|null;tank_liters:number|null;maintenance_due:string|null};
+ tracker:{is_active:boolean;is_sharing:boolean;last_seen_at:string|null;last_recorded_at:string|null;speed_mps:number|null}|null;
+ contacts:{id:string;name:string|null;phone:string|null;equipment:string|null}[];
+ displacements:{job_id:string;started_at:string}[];
+};
+type Point={id:number;latitude:number;longitude:number;accuracy_m:number|null;recorded_at:string};
+export async function driverPortalContext(org:string):Promise<DriverPortalContext|null>{
+ const {data,error}=await supabase.rpc("driver_portal_context",{p_org:org});if(error)throw error;return data as DriverPortalContext|null;
+}
+export async function driverTrip(org:string,shift:string):Promise<{points:Point[];limited:boolean}>{
+ const {data,error}=await supabase.rpc("driver_portal_trip",{p_org:org,p_shift:shift});if(error)throw error;const rows=(data??[]) as Point[];return {points:rows.slice(-1000),limited:rows.length>1000};
+}
+export async function startDisplacement(org:string,job:string){
+ const {data,error}=await supabase.rpc("driver_start_displacement",{p_org:org,p_job:job});if(error)throw error;return data as string;
+}
+export async function closeDriverShift(org:string,shift:string,final:number,cargo:boolean,notes:string){
+ const {error}=await supabase.rpc("driver_finish_own_shift",{p_org:org,p_shift:shift,p_final:final,p_cargo:cargo,p_notes:notes});if(error)throw error;
+}
