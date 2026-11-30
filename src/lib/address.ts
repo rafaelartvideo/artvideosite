@@ -29,7 +29,9 @@ export function formatZipCode(value: string) {
   return digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
 }
 
-export async function fetchAddressByZipCode(value: string): Promise<Partial<Address> | null> {
+export type CepAddress = Pick<Address, "zip_code"> & Partial<Pick<Address, "street" | "neighborhood" | "city" | "state">>;
+
+export async function fetchAddressByZipCode(value: string): Promise<CepAddress | null> {
   const zipCode = value.replace(/\D/g, "");
   if (zipCode.length !== 8) return null;
 
@@ -40,7 +42,7 @@ export async function fetchAddressByZipCode(value: string): Promise<Partial<Addr
 
   // CEPs gerais podem retornar apenas parte do endereço. Não invente
   // valores nem apague campos manuais com strings vazias da API.
-  const result: Partial<Address> = { zip_code: formatZipCode(zipCode) };
+  const result: CepAddress = { zip_code: formatZipCode(zipCode) };
   const fields = {
     street: data.logradouro,
     neighborhood: data.bairro,
