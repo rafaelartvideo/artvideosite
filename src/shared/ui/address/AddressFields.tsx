@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   emptyAddress, fetchAddressByZipCode, formatZipCode,
   type Address, type CustomerAddressField, type CustomerAddressFieldErrors,
@@ -12,6 +12,8 @@ export function AddressFields({
   twoColumns = false,
   required = false,
   errors = {},
+  disabled = false,
+  lookupInitialZip = true,
 }: {
   value: Address;
   onChange: (value: Address) => void;
@@ -20,22 +22,42 @@ export function AddressFields({
   twoColumns?: boolean;
   required?: boolean;
   errors?: CustomerAddressFieldErrors;
+  disabled?: boolean;
+  lookupInitialZip?: boolean;
 }) {
   const [loadingZip, setLoadingZip] = useState(false);
   const [zipError, setZipError] = useState("");
+  const latest = useRef({value,onChange});
+  latest.current = {value,onChange};
+  const initialZip = useRef(value.zip_code.replace(/\D/g, ""));
+  const zipEdited = useRef(false);
 
   useEffect(() => {
     const zipCode = value.zip_code.replace(/\D/g, "");
-    if (zipCode.length !== 8) return;
+    setLoadingZip(false);
+    setZipError("");
+    if (zipCode !== initialZip.current) zipEdited.current = true;
+    if (zipCode.length !== 8 || disabled || (!lookupInitialZip && !zipEdited.current)) return;
     let active = true;
     setLoadingZip(true);
     setZipError("");
     fetchAddressByZipCode(zipCode)
-      .then((address) => { if (active && address) onChange({ ...value, ...address }); })
+      .then((address) => {
+        if (!active || latest.current.value.zip_code.replace(/\D/g, "") !== zipCode) return;
+        if (!address) {setZipError("CEP não encontrado. Preencha o endereço manualmente.");return;}
+        // Preserve fields typed while the request was running. A generic CEP
+        // can fill city/UF even when no street or neighborhood is returned.
+        const current=latest.current.value;
+        const next={...current};
+        for(const key of ["street","neighborhood","city","state"] as const){
+          if(current[key]===value[key]) next[key]=address[key]||"";
+        }
+        latest.current.onChange(next);
+      })
       .catch(() => { if (active) setZipError("Não foi possível consultar este CEP."); })
       .finally(() => { if (active) setLoadingZip(false); });
     return () => { active = false; };
-  }, [value.zip_code]);
+  }, [value.zip_code,disabled,lookupInitialZip]);
 
   const update = (key: keyof Address, nextValue: string) => onChange({ ...value, [key]: nextValue });
   const label = (title: string, key: keyof Address) => <label className={`${labelClassName} mb-1.5 block`}>
@@ -53,6 +75,7 @@ export function AddressFields({
         value={value[key] || ""}
         aria-invalid={Boolean(errors[key as CustomerAddressField]) || undefined}
         onChange={(event) => update(key, event.target.value)}
+        disabled={disabled}
         required={required && key !== "complement"}
         autoComplete="off"
       />
@@ -65,6 +88,7 @@ export function AddressFields({
       className={inputClassName}
       value={value.zip_code}
       aria-invalid={Boolean(errors.zip_code) || undefined}
+      disabled={disabled}
       required={required}
       inputMode="numeric"
       maxLength={9}
