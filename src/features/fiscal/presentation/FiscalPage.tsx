@@ -5,6 +5,9 @@ import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { FiscalTenantDashboard, FiscalTenantDrafts, type FiscalWorkspaceTab } from "./FiscalTenantWorkspace";
+import { FiscalTenantSettings } from "./FiscalTenantSettings";
+import { NfeHomologationPanel } from "./NfeHomologationPanel";
 
 const models = [
   ["","Todos os modelos"],["nfe","NF-e"],["nfce","NFC-e"],["nfse","NFS-e"],["cte","CT-e"],["eventonfe","Eventos NF-e"],["eventocte","Eventos CT-e"],
@@ -36,11 +39,14 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const [notice,setNotice]=useState("");
   const [error,setError]=useState("");
   const [page,setPage]=useState(1);
+  const [tab,setTab]=useState<FiscalWorkspaceTab>("dashboard");
+  const tabs:{key:FiscalWorkspaceTab;label:string}[]=[{key:"dashboard",label:"Visão geral"},{key:"documents",label:"Documentos capturados"},...(hasPermission("fiscal.homologation.issue")?[{key:"issue" as const,label:"Emitir nota"}]:[]),...(hasPermission("fiscal.drafts.manage")?[{key:"drafts" as const,label:"Rascunhos"}]:[]),...(hasPermission("fiscal.settings.manage")?[{key:"settings" as const,label:"Configurações"}]:[])];
+  const activeTab=tabs.some(t=>t.key===tab)?tab:"dashboard";
   const status=useQuery({queryKey:["fiscal-status",organizationId],queryFn:()=>invoke<{data:Status}>({action:"status",organizationId}),retry:false,staleTime:30000});
   const documents=useQuery({
     queryKey:["fiscal-documents",organizationId,type,page,fiscalKey,order],
     queryFn:()=>invoke<DocumentPage>({action:"list",organizationId,...(type?{type}:{}),...(fiscalKey?{fiscalKey}:{}),order,page,limit:25}),
-    enabled:status.isSuccess,retry:false,staleTime:15000,
+    enabled:status.isSuccess&&activeTab==="documents",retry:false,staleTime:15000,
   });
   async function sync(){
     const control=syncControl.current;
@@ -96,7 +102,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   }
   const modelLabel=(key:string)=>models.find(([value])=>value===key)?.[1]||key;
   return <div className="min-w-0 space-y-4">
-    <PageHeader title="Fiscal" subtitle="Documentos fiscais e integração da empresa." actions={<AdminButton variant="secondary" onClick={()=>{void status.refetch(); if(status.isSuccess)void documents.refetch();}} disabled={status.isFetching||documents.isFetching}><RefreshCw size={16}/> Atualizar</AdminButton>}/>
+    <PageHeader title="Fiscal" subtitle="Documentos fiscais e integração da empresa." actions={<AdminButton variant="secondary" onClick={()=>{void status.refetch(); if(status.isSuccess&&activeTab==="documents")void documents.refetch(); void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}} disabled={status.isFetching||documents.isFetching}><RefreshCw size={16}/> Atualizar</AdminButton>}/>
     {status.isPending?<AdminWorkspaceSkeleton/>:status.isError?<div role="alert" className="rounded-lg border border-border bg-card p-4 text-sm">
       <div className="font-semibold">Integração fiscal indisponível</div>
       <p className="mt-1 text-muted-foreground">O módulo precisa de vínculo ativo, autorização e configuração no Fiscontrole. Consulte a administração da Union World.</p>
@@ -106,7 +112,14 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
         <div className="flex-1"><div className="text-sm font-semibold">{status.data.data.provider==="fiscontrole"?"Fiscontrole":status.data.data.provider}</div><div className="text-xs text-muted-foreground">CNPJ {status.data.data.cnpj} · {status.data.data.syncEnabled?"Sincronização habilitada":"Sincronização desabilitada"}</div></div>
         <span className="text-xs text-muted-foreground">Emissão em produção indisponível</span>
       </section>
-      <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+      <nav role="tablist" aria-label="Área fiscal" className="flex flex-wrap gap-1 rounded-lg border border-border bg-muted/25 p-1">
+        {tabs.map(t=><button key={t.key} type="button" role="tab" aria-selected={activeTab===t.key} disabled={busy} onClick={()=>setTab(t.key)} className={`rounded-md px-3 py-2 text-sm font-medium transition-colors ${activeTab===t.key?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground"}`}>{t.label}</button>)}
+      </nav>
+      {activeTab==="dashboard"&&<FiscalTenantDashboard organizationId={organizationId}/>}
+      {activeTab==="issue"&&hasPermission("fiscal.homologation.issue")&&<section className="space-y-3 rounded-lg border border-border bg-card p-4"><div><h2 className="text-sm font-semibold">Emissão de notas</h2><p className="text-xs text-muted-foreground">NF-e em homologação. NFS-e e NFC-e aguardam validação da integração. Nenhuma emissão em produção.</p></div><NfeHomologationPanel tenant organizationId={organizationId} canDownload={hasPermission("fiscal.documents.download")}/></section>}
+      {activeTab==="drafts"&&hasPermission("fiscal.drafts.manage")&&<FiscalTenantDrafts organizationId={organizationId}/>}
+      {activeTab==="settings"&&hasPermission("fiscal.settings.manage")&&<FiscalTenantSettings organizationId={organizationId}/>}
+      {activeTab==="documents"&&<section className="space-y-3 rounded-lg border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-sm font-semibold"><FileText size={17}/> Documentos capturados</h2>
           <div className="flex flex-wrap gap-2"><select aria-label="Modelo fiscal" className="h-9 rounded-lg border border-border bg-background px-3 text-sm" value={type} disabled={busy} onChange={e=>{setType(e.target.value);setPage(1);}}>{models.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>{hasPermission("fiscal.sync.manage")&&status.data.data.syncEnabled&&(busy?<AdminButton size="sm" variant="secondary" disabled={pausing} onClick={()=>{syncControl.current.stop=true;setPausing(true);}}>{pausing?"Pausando…":"Pausar sincronização"}</AdminButton>:<AdminButton size="sm" variant="secondary" onClick={()=>void sync()}>{type?"Sincronizar modelo":"Sincronizar todos"}</AdminButton>)}</div>
@@ -129,7 +142,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
           <AdminButton variant="secondary" size="sm" disabled={busy||!documents.data?.pagination.hasMore||documents.isFetching} onClick={()=>setPage(p=>p+1)}>Próxima <ChevronRight size={16}/></AdminButton>
         </div>
         <p className="text-xs text-muted-foreground">A listagem mostra documentos capturados, não confirma a totalidade das emissões nem a situação fiscal atual.</p>
-      </section>
+      </section>}
     </>}
   </div>;
 }

@@ -9,7 +9,7 @@ type Status={issuerId:number;identitySource:string;ready:boolean;profiles:Profil
 const labels:Record<string,string>={prepared:"Preparada",creating:"Criando",draft:"Rascunho remoto",create_uncertain:"Criação incerta",validating:"Validando",validated:"Validada localmente",validation_rejected:"Validação rejeitada",validation_unknown:"Validação inconclusiva",issuing:"Reservando emissão",queued:"Na fila",issue_uncertain:"Envio inconclusivo",processing:"Processando",awaiting_confirmation:"Aguardando confirmação fiscal",checking:"Consultando",authorized:"Autorizada em homologação",rejected:"Rejeitada",abandoned:"Encerrada"};
 const errors:Record<string,string>={FISCAL_PROVIDER_VALIDATION_REJECTED:"O Fiscontrole rejeitou os dados enviados (HTTP 422). A operação permanece protegida; confira a validação antes de tentar novamente.",RECOVERY_RETRY_NOT_ALLOWED:"A recuperação não pode ser repetida: a listagem não foi conclusiva ou a conta possui outras empresas.",RECOVERY_CONFIRMATION_REQUIRED:"Selecione um rascunho retornado pelo Fiscontrole e confirme o vínculo.",RECOVERY_DRAFT_NOT_MATCHED:"Os dados do rascunho remoto não correspondem integralmente à operação preparada. O vínculo não foi alterado.",FISCAL_PROVIDER_INVENTORY_UNAVAILABLE:"O Fiscontrole não respondeu à consulta de empresas. Nenhum rascunho foi enviado nesta etapa. Consulte as operações e tente novamente.",FISCAL_ADMIN_UNAVAILABLE:"A administração fiscal está temporariamente indisponível. Consulte as operações antes de repetir.",NFE_HOMOLOGATION_DISABLED:"Piloto de homologação ainda não liberado no servidor.",EMITTER_BINDING_REQUIRED:"Confirme primeiro o vínculo do emitente.",EMITTER_IDENTITY_UNVERIFIED:"O provedor não confirmou o emitente e a verificação manual de conta única não está disponível.",EMITTER_ID_MISMATCH:"O ID não corresponde à empresa.",EMITTER_CONFIRMATION_REQUIRED:"Confirme o CNPJ e o identificador exibidos no painel do Fiscontrole.",MODEL_NOT_READY:"A NF-e deixou de estar pronta em homologação.",PROFILE_OR_SERIES_UNVERIFIED:"O perfil ou a série não está mais disponível. Consulte novamente.",OPERATION_CONFLICT:"A operação já está em outro estado. Consulte o histórico antes de prosseguir.",OPERATION_NOT_AVAILABLE:"Operação indisponível nesta sessão. Não crie outra nota para tentar resolver.",FISCAL_PERSISTENCE_FAILED:"Não foi possível persistir a operação. Consulte o histórico antes de repetir.",NFE_PROVIDER_OR_PERSISTENCE_UNCERTAIN:"Resultado inconclusivo. Consulte o histórico; não repita a criação ou transmissão.",PILOT_ONLY_INTRASTATE_SE:"Este piloto aceita apenas destinatários de Sergipe.",INVALID_FIELD:"Confira os campos comerciais obrigatórios.",INVALID_AMOUNT:"Informe um valor positivo e um desconto menor que o valor do item."};
 const cls="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3 text-sm";
-export function NfeHomologationPanel({accountId,organizationId,emitterId}:{accountId:string;organizationId:string;emitterId:number}){
+export function NfeHomologationPanel({accountId,organizationId,emitterId,tenant=false,canDownload=true}:{accountId?:string;organizationId:string;emitterId?:number;tenant?:boolean;canDownload?:boolean}){
   const [status,setStatus]=useState<Status|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -24,7 +24,7 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId}:{accou
   const [recovery,setRecovery]=useState<Recovery|null>(null);
   function field(key:keyof typeof form,value:string){setForm(old=>({...old,[key]:value}));}
   async function call<T>(action:string,extra:Record<string,unknown>={}):Promise<T>{
-    const r=await supabase.functions.invoke("fiscal-admin",{body:{action,accountId,organizationId,...extra}});
+    const r=await supabase.functions.invoke(tenant?"fiscal-read":"fiscal-admin",{body:{action,...(tenant?{}:{accountId}),organizationId,...extra}});
     if(r.error||!r.data?.data){
       let code="",details="";
       try{
@@ -66,7 +66,7 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId}:{accou
     if(!operation)return;
     try{
       const data=await call<Operation>(action,{operationId:operation.id,...(confirmation?{confirm:true}:{})});
-      setOperation(data);setNotice(labels[data.state]||data.state);
+      setOperation(data);setStatus(s=>s?{...s,operations:(s.operations||[]).map(x=>x.id===data.id?data:x)}:s);setNotice(labels[data.state]||data.state);
     }catch(error){
       // Never leave a stale create/issue button visible after an ambiguous write.
       try{await refresh();}catch{setOperation({...operation,state:"checking"});}
@@ -93,11 +93,13 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId}:{accou
     finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
   }
   return <section className="space-y-4 rounded-lg border border-border p-4">
-    <div><h4 className="text-sm font-semibold">Piloto de emissão de NF-e</h4><p className="text-xs text-muted-foreground">Homologação · sem validade fiscal. Somente administração da plataforma. Um produto, venda interna de SE, pagamento à vista.</p></div>
+    <div><h4 className="text-sm font-semibold">Piloto de emissão de NF-e</h4><p className="text-xs text-muted-foreground">Homologação · sem validade fiscal. {tenant?"Emitente vinculado pela administração.":"Somente administração da plataforma."} Um produto, venda interna de SE, pagamento à vista.</p></div>
     {!status&&<div className="space-y-2">
+      {tenant?<AdminButton size="sm" disabled={busy} onClick={()=>void run(refresh)}>Consultar emitente e operações</AdminButton>:<>
       <label className="block text-sm">CNPJ exibido junto ao ID {emitterId} no Fiscontrole<input className={cls} value={cnpj} onChange={e=>setCnpj(e.target.value)} placeholder="CNPJ da empresa" /></label>
       <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Confirmei no painel do Fiscontrole que o ID corresponde a este CNPJ. Autorizo somente a preparação do vínculo em homologação.</label>
       <div className="flex flex-wrap gap-2"><AdminButton size="sm" disabled={busy||!confirmed||cnpj.replace(/\D/g,"").length!==14} onClick={()=>void run(async()=>{await call("nfe_bind",{emitterId,confirmedCnpj:cnpj.replace(/\D/g,""),confirm:true});await refresh();})}>Confirmar emitente de teste</AdminButton><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(refresh)}>Consultar vínculo existente</AdminButton></div>
+      </>}
     </div>}
     {status&&<>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{status.ready?"NF-e pronta no provedor":"Preparação pendente"} · ID {status.issuerId}</span><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(refresh)}>Consultar operações</AdminButton></div>
@@ -116,7 +118,7 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId}:{accou
         <p className="break-all text-xs text-muted-foreground">Operação {operation.id}{operation.remote_id?" · Rascunho "+operation.remote_id:""}</p>
         {operation.protocol&&<p className="text-sm">Protocolo: {operation.protocol}</p>}
         <div className="flex flex-wrap gap-2">
-          {operation.state==="authorized"&&<><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(()=>download("pdf"))}>Baixar DANFE de teste</AdminButton><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(()=>download("authorized"))}>Baixar XML de teste</AdminButton></>}
+          {operation.state==="authorized"&&canDownload&&<><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(()=>download("pdf"))}>Baixar DANFE de teste</AdminButton><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(()=>download("authorized"))}>Baixar XML de teste</AdminButton></>}
           {operation.state==="prepared"&&<AdminButton size="sm" disabled={busy} onClick={()=>void run(()=>step("nfe_create"))}>Criar rascunho no Fiscontrole</AdminButton>}
           {operation.state==="create_uncertain"&&<AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run(discoverDrafts)}>Buscar rascunhos no Fiscontrole</AdminButton>}
           {operation.state==="draft"&&<AdminButton size="sm" disabled={busy} onClick={()=>void run(()=>step("nfe_validate"))}>Validar rascunho</AdminButton>}
