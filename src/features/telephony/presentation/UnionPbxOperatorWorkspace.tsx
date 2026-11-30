@@ -348,13 +348,13 @@ export function UnionPbxOperatorWorkspace({
         <AdminButton variant="secondary" size="sm" onClick={onBack}><ArrowLeft size={16}/> Voltar</AdminButton>
       </div>
     </div>
-    <div className="grid min-w-0 items-stretch gap-2 xl:grid-cols-[minmax(320px,390px)_minmax(0,1fr)]">
+    <div className="grid min-w-0 items-stretch gap-2 lg:grid-cols-[minmax(290px,360px)_minmax(0,1fr)] xl:grid-cols-[minmax(320px,390px)_minmax(0,1fr)]">
         <section aria-label="Discador" className="min-w-0 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
 
           <div className="mb-4 flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
             <div className="min-w-0 flex-1"><h2 className="text-sm font-bold">Telefone</h2><p className="truncate text-xs text-muted-foreground" title={lineLabel}>{lineLabel}</p></div>
-            <button type="button" onClick={onConnectionSettings} disabled={connectionStatus==="connecting"}
-              aria-label={connectionStatus==="registered"?"Desconectar ramal":"Conectar ramal"} title={extensionLabel}
+            <button type="button" onClick={onConnectionSettings}
+              aria-label={connectionStatus==="registered"?"Desconectar ramal":connectionStatus==="connecting"?"Cancelar conexão":"Conectar ramal"} title={extensionLabel}
               className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors disabled:cursor-progress ${connectionStatus==="registered"?"border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400":connectionStatus==="connecting"?"border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300":"border-border bg-background text-muted-foreground hover:text-primary"}`}>
               {connectionStatus==="connecting"
                 ? <LoaderCircle size={15} className="animate-spin text-amber-500"/>
@@ -365,7 +365,7 @@ export function UnionPbxOperatorWorkspace({
           </div>
           {dialer}
         </section>
-        <section aria-label="Painel de chamadas" className="flex min-h-[570px] min-w-0 flex-col rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        <section aria-label="Painel de chamadas" className="flex min-h-[300px] lg:min-h-[570px] min-w-0 flex-col rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold">{mode === "chamadas" ? "Recentes" : "Contatos internos"}</h2>
