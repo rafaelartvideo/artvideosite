@@ -31,7 +31,7 @@ import { useWhatsAppActivity } from "./UnionWhatsAppActivityProvider";
 import type { UnionWhatsAppSavedSticker } from "../infrastructure/union-whatsapp-inbox.repository";
 import { prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
 import { supabase } from "@/lib/supabase";
-import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import {
   readAttendanceDisplayPreferences, saveAttendanceDisplayPreferences,
@@ -503,13 +503,18 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [conversationHasMore,setConversationHasMore]=useState(false);
   const [conversationTotal,setConversationTotal]=useState<number|null>(null);
   const [conversationPageLoading,setConversationPageLoading]=useState(false);
+  const [conversationLoadMoreFailed,setConversationLoadMoreFailed]=useState(false);
+  const [conversationFade,setConversationFade]=useState(false);
+  const conversationListRef=useRef<HTMLDivElement>(null);
+  const conversationRequestPendingRef=useRef(false);
+  const [conversationStatusMenuOpen,setConversationStatusMenuOpen]=useState(false);
   const [conversationCounts,setConversationCounts]=useState<UnionWhatsAppConversationCounts>({
     waiting:0,in_att:0,forwarded:0,finished:0,total:0,unread:0,unanswered:0,
   });
   useEffect(()=>{
-    const timer=window.setTimeout(()=>setDebouncedQuery(query.trim()),300);
+    const timer=window.setTimeout(()=>{if(query.trim()!==debouncedQuery){setConversationPage(0);setDebouncedQuery(query.trim());}},300);
     return()=>window.clearTimeout(timer);
-  },[query]);
+  },[query,debouncedQuery]);
   const [readyAccount,setReadyAccount] = useState<string|null>(null);
   const [clockNow,setClockNow] = useState(()=>Date.now());
   const [documentVisible,setDocumentVisible]=useState(()=>document.visibilityState==="visible");
@@ -769,28 +774,44 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   }>());
   // As contagens são reutilizadas entre páginas e atualizações realtime.
   const conversationTotalCacheRef=useRef(new Map<string,{total:number;savedAt:number}>());
-  const refresh=useCallback(async(silent=false)=>{
+  const refresh=useCallback(async(silent=false,append=false)=>{
     if(!activeOrganizationId||!activeChannelId||!activeChannelPhone||channelReady!==true||!canView)return;
+    if(append && conversationRequestPendingRef.current)return;
+    const currentOptions={...listQueryRef.current};
+    const currentKey=JSON.stringify([activeOrganizationId,activeChannelId,activeChannelPhone,currentOptions]);
+    if(append && lastListQueryRef.current!==currentKey)return;
     const sequence=++conversationLoadSeq.current;
-    const options={...listQueryRef.current};
+    conversationRequestPendingRef.current=true;
+    const options={...currentOptions,page:currentOptions.page+(append?1:0)};
     const queryKey=JSON.stringify([activeOrganizationId,activeChannelId,activeChannelPhone,options]);
     const countKey=JSON.stringify([activeOrganizationId,activeChannelId,activeChannelPhone,
       options.filter,options.department,options.operator,options.search,options.viewerId,options.canViewAll]);
     const cachedTotal=conversationTotalCacheRef.current.get(countKey);
     const includeCount=!cachedTotal || Date.now()-cachedTotal.savedAt>45_000;
-    if(!silent)setConversationPageLoading(true);
+    if(!silent || append)setConversationPageLoading(true);
+    if(append)setConversationLoadMoreFailed(false);
     try{
       // Count requests are independent: never delay or blank the inbox page
       // just because a global count RPC is slow or times out.
-      void listUnionWhatsAppConversationCounts(activeOrganizationId,activeChannelId,
+      if(!append)void listUnionWhatsAppConversationCounts(activeOrganizationId,activeChannelId,
         activeChannelPhone,options.priorityMinutes,user?.id).then(counts=>{
           if(sequence===conversationLoadSeq.current &&
             organizationRef.current===activeOrganizationId &&
             accountRef.current===activeChannelPhone)
             setConversationCounts(counts);
         }).catch(()=>undefined);
+      // Append only the next batch of 50; reconcile the loaded prefix on refresh.
       const page=await listUnionWhatsAppConversations(activeOrganizationId,
-        activeChannelId,activeChannelPhone,{...options,includeCount});
+        activeChannelId,activeChannelPhone,{...options,page:append?options.page:0,includeCount:!append&&includeCount});
+      if(!append){
+        for(let index=1;index<=options.page && page.hasMore;index++){
+          if(sequence!==conversationLoadSeq.current)return;
+          const next=await listUnionWhatsAppConversations(activeOrganizationId,
+            activeChannelId,activeChannelPhone,{...options,page:index,includeCount:false});
+          page.items.push(...next.items);
+          page.hasMore=next.hasMore;
+        }
+      }
       if(sequence!==conversationLoadSeq.current ||
         organizationRef.current!==activeOrganizationId||accountRef.current!==activeChannelPhone)return;
       const namesCache=contactNameCacheRef.current;
@@ -800,8 +821,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         return saved && saved.expires>now
           ? {...item,contact_name:saved.name} : item;
       });
-      setConversations(options.filter==="in_att" ? [...enriched].sort(latestMessageFirst) : enriched);
-      const total=page.total??cachedTotal?.total??(options.page*50+page.items.length);
+      const unique=(items:UnionWhatsAppConversation[])=>Array.from(new Map(items.map(item=>[item.id,item])).values());
+      setConversations(current=>{
+        const merged=unique(append?[...current,...enriched]:enriched);
+        return options.filter==="in_att"?merged.sort(latestMessageFirst):merged;
+      });
+      const total=page.total??cachedTotal?.total??(append?options.page*50+page.items.length:page.items.length);
       if(page.total!==null){
         const totals=conversationTotalCacheRef.current;
         totals.set(countKey,{total,savedAt:Date.now()});
@@ -809,9 +834,11 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       }
       setConversationTotal(total);
       const cache=conversationPageCacheRef.current;
-      cache.delete(queryKey);
-      cache.set(queryKey,{items:enriched,hasMore:page.hasMore,total,savedAt:Date.now()});
-      while(cache.size>12)cache.delete(cache.keys().next().value!);
+      if(!append){
+        cache.delete(queryKey);
+        if(options.page===0)cache.set(queryKey,{items:unique(enriched),hasMore:page.hasMore,total,savedAt:Date.now()});
+        while(cache.size>12)cache.delete(cache.keys().next().value!);
+      }
       // One bounded name lookup per visible page, cached for ten minutes.
       // Real-time refreshes reuse the cache instead of scanning CRM repeatedly.
       const unresolved=page.items.filter(item=>{
@@ -850,13 +877,25 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           }).catch(()=>undefined);
       }
       lastListQueryRef.current=queryKey;
+      if(append)setConversationPage(options.page);
+      else if(!page.hasMore && options.page>Math.max(0,Math.ceil(page.items.length/50)-1)){
+        const lastPage=Math.max(0,Math.ceil(page.items.length/50)-1);
+        lastListQueryRef.current=JSON.stringify([activeOrganizationId,activeChannelId,activeChannelPhone,{...options,page:lastPage}]);
+        setConversationPage(lastPage);
+      }
       setConversationHasMore(page.hasMore);
+      setConversationLoadMoreFailed(false);
       
     }catch(reason){
-      if(sequence===conversationLoadSeq.current&&organizationRef.current===activeOrganizationId)
-        reportError(systemErrorMessage(reason,"Não foi possível consultar as conversas."));
+      if(sequence===conversationLoadSeq.current&&organizationRef.current===activeOrganizationId){
+        if(append)setConversationLoadMoreFailed(true);
+        else reportError(systemErrorMessage(reason,"Não foi possível consultar as conversas."));
+      }
     }finally{
-      if(sequence===conversationLoadSeq.current)setConversationPageLoading(false);
+      if(sequence===conversationLoadSeq.current){
+        conversationRequestPendingRef.current=false;
+        setConversationPageLoading(false);
+      }
     }
   },[activeOrganizationId,activeChannelId,activeChannelPhone,channelReady,canView,reportError,user?.id]);
 
@@ -1061,6 +1100,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     if(readyAccount!==identity || embedded)return;
     const key=JSON.stringify([activeOrganizationId,activeChannelId,activeChannelPhone,listQueryRef.current]);
     if(lastListQueryRef.current===key)return;
+    if(conversationListRef.current)conversationListRef.current.scrollTop=0;
+    setConversationLoadMoreFailed(false);
     const cached=conversationPageCacheRef.current.get(key);
     if(cached){
       setConversations(cached.items);
@@ -1070,6 +1111,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       lastListQueryRef.current=key;
       if(Date.now()-cached.savedAt<45_000){
         conversationLoadSeq.current+=1;
+        conversationRequestPendingRef.current=false;
         return;
       }
       // Show cached rows instantly, refresh silently in background.
@@ -1077,6 +1119,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       return;
     }
     setConversationPageLoading(true);
+    setConversationHasMore(false);
     setConversations([]);
     setConversationTotal(null);
     void refresh(true);
@@ -1677,6 +1720,25 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     : filter==="waiting"
       ? scopedConversations.filter(queueOnly)
       : scopedConversations;
+  const updateConversationFade=useCallback(()=>{
+    const area=conversationListRef.current;
+    if(area)setConversationFade(area.scrollHeight-area.scrollTop-area.clientHeight>2);
+  },[]);
+  const onConversationListScroll=()=>{
+    const area=conversationListRef.current;
+    updateConversationFade();
+    if(area && conversationHasMore && !conversationLoadMoreFailed &&
+       !conversationPageLoading && area.scrollHeight-area.scrollTop-area.clientHeight<160)
+      void refresh(false,true);
+  };
+  useLayoutEffect(()=>{
+    const area=conversationListRef.current;
+    if(!area)return;
+    updateConversationFade();
+    const observer=new ResizeObserver(updateConversationFade);
+    observer.observe(area);
+    return()=>observer.disconnect();
+  },[visible.length,selectedId,groupConversationsOpen,updateConversationFade]);
   const timeline=useMemo(()=>{
     const local=pending.filter(item=>item.conversationId===selectedId &&
       item.organizationId===activeOrganizationId);
@@ -1747,9 +1809,9 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   },[selectedId]);
   const queuePositions=useMemo(()=>{
     return new Map(scopedConversations.filter(queueOnly).map((item,index)=>[
-      item.id,conversationPage*50+index+1,
+      item.id,index+1,
     ]));
-  },[scopedConversations,conversationPage]);
+  },[scopedConversations]);
   const forwardedBadge=(item:UnionWhatsAppConversation)=>{
     if(!queueSettings.show_forward_badges || !hasForwarding(item))return null;
     const label="Encaminhada por: "+(item.forwarded_by_name||"Atendente");
@@ -2664,8 +2726,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
 
   if (!canView) return <div className="p-5 text-sm text-muted-foreground">Você não possui permissão para visualizar atendimentos WhatsApp nesta empresa.</div>;
 
-  return <div className={embedded ? "flex h-full min-h-0 flex-col" : "min-w-0 space-y-3 md:space-y-5"}>
-    {!embedded && <header className="flex min-w-0 flex-col gap-3 border-b border-border pb-3 md:flex-row md:items-center md:justify-between md:pb-5">
+  return <div className={embedded ? "flex h-full min-h-0 flex-col" : "min-w-0 space-y-2 md:space-y-3"}>
+    {!embedded && <header className="flex min-w-0 flex-col gap-2 border-b border-border pb-2 md:flex-row md:items-center md:justify-between md:pb-3">
       <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:flex-1 md:flex-nowrap md:gap-3">
         <h1 className="shrink-0 whitespace-nowrap text-lg font-black leading-tight text-foreground sm:text-2xl">Atendimentos</h1>
         <span aria-hidden="true" className="hidden h-8 w-px shrink-0 bg-border md:block"/>
@@ -2780,44 +2842,58 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             </AdminButton>
           </div>}
       </div>
-    </div> : <div className={embedded ? "min-h-0 flex-1 overflow-hidden bg-card" : "-mx-2 h-[calc(100dvh-220px)] min-h-[380px] overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:mx-0 lg:h-[min(76vh,850px)] lg:min-h-[520px]"}>
+    </div> : <div className={embedded ? "min-h-0 flex-1 overflow-hidden bg-card" : "-mx-2 h-[calc(100dvh-190px)] min-h-[260px] overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:mx-0 lg:h-[calc(100dvh-var(--admin-shell-header-height,4rem)-100px)] lg:min-h-[260px]"}>
       {!embedded&&groupConversationsOpen&&canAction("manage_groups")&&activeOrganizationId&&activeChannelPhone
         ? <UnionWhatsAppGroupsInbox organizationId={activeOrganizationId} accountPhone={activeChannelPhone}
           canManage={canAction("manage_groups")} canSend={canSend} onBack={()=>setGroupConversationsOpen(false)}/>
         : <div className={embedded ? "grid h-full min-h-0 grid-cols-1 grid-rows-1" : "grid h-full min-h-0 grid-cols-1 grid-rows-1 lg:grid-cols-[340px_minmax(0,1fr)] lg:grid-rows-1"}>
         <aside className={`${embedded ? "hidden" : selectedId ? "hidden lg:flex" : "flex"} h-full min-h-0 min-w-0 flex-col overflow-hidden border-b border-border bg-card lg:border-b-0 lg:border-r`}>
-          <div className="border-b border-border bg-muted/35 px-3 py-3 md:p-3">
-            <p className="text-sm font-black text-foreground sm:text-base">Conversas</p>
-            <div className="mt-2 flex w-full flex-wrap items-center gap-1.5" aria-label="Ações das conversas">
+          <div className="shrink-0 border-b border-border bg-muted/35 px-3 py-2">
+            <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-black text-foreground sm:text-base" title={`${counts.total} conversa(s) · ${counts.unread} não lida(s) · ${conversationTotal??0} no filtro`}>Conversas</p>
+            <div className="flex items-center gap-1" aria-label="Ações das conversas">
               {canAction("manage_groups") && <button type="button" onClick={()=>{setSelectedId(null);setGroupConversationsOpen(true);}}
                 title="Conversas de grupos" aria-label="Abrir conversas de grupos"
-                className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-border bg-card px-1.5 text-[11px] font-semibold text-foreground hover:bg-muted">
-                <Users size={14} className="shrink-0"/> <span className="truncate">Grupos</span>
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary">
+                <Users size={17}/>
               </button>}
-              {canAction("view_contacts") && <button type="button" onClick={()=>{setEditContactId(null);setContactsOpen(true);}} title="Contatos"
-                className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-border bg-card px-1.5 text-[11px] font-semibold text-foreground hover:bg-muted">
-                <ContactRound size={14} className="shrink-0"/> <span className="truncate">Contatos</span>
+              {canAction("view_contacts") && <button type="button" onClick={()=>{setEditContactId(null);setContactsOpen(true);}} title="Contatos" aria-label="Contatos"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary">
+                <ContactRound size={17}/>
               </button>}
-              {canAction("start_new_conversation") && <AdminButton variant="tertiary" size="sm" aria-label="Nova conversa" onClick={() => {
+              {canAction("start_new_conversation") && <button type="button" title="Nova conversa" aria-label="Nova conversa" onClick={() => {
                 numberCheckSequence.current+=1;
                 setNewPhone("");setNewName("");setVerifiedContact(null);setNumberNotice("");setNumberError("");
                 setNewConversationOpen(true);
-              }} className="!h-9 !min-w-0 !flex-1 !gap-1 !px-1.5 !text-[11px]">
-                <Plus size={14} className="shrink-0"/> Nova
-              </AdminButton>}
+              }} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-primary hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-primary">
+                <Plus size={19}/>
+              </button>}
             </div>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              {counts.total} conversa(s) · {counts.unread} não lida(s)
-            </p>
-            <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-2 md:overflow-visible md:pb-0">
-              {filters.map(item => <button key={item.value} type="button" onClick={() => {setConversationPage(0);setFilter(item.value);}}
+            </div>
+            <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5">
+              {filters.slice(0,2).map(item => <button key={item.value} type="button" onClick={() => {setConversationPage(0);setFilter(item.value);}}
                 aria-pressed={filter === item.value}
                 className={`flex min-h-9 shrink-0 items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-bold transition-colors md:min-w-0 md:shrink md:gap-1.5 md:px-2 md:text-[10px] ${filter === item.value ? "border-primary bg-primary-soft text-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted"}`}>
                 <span className="truncate">{item.label}</span>
                 <span className={`inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-black ${item.tone}`}>{counts[item.value]}</span>
               </button>)}
+              <Popover open={conversationStatusMenuOpen} onOpenChange={setConversationStatusMenuOpen}>
+                <PopoverTrigger asChild>
+                  <button type="button" title={filter==="forwarded"?"Encaminhadas":filter==="finished"?"Finalizados":"Mais situações"} aria-label="Encaminhadas e finalizados"
+                    className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${filter==="forwarded"||filter==="finished"?"border-primary bg-primary-soft text-primary":"border-border bg-card text-muted-foreground hover:bg-muted"}`}>
+                    <ChevronDown size={16}/>
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="z-[90] w-48 space-y-1 rounded-lg border border-border bg-card p-1.5">
+                  {filters.slice(2).map(item=><button key={item.value} type="button" aria-pressed={filter===item.value}
+                    onClick={()=>{setConversationPage(0);setFilter(item.value);setConversationStatusMenuOpen(false);}}
+                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-xs font-semibold ${filter===item.value?"bg-primary-soft text-primary":"text-foreground hover:bg-muted"}`}>
+                    {item.label}<span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${item.tone}`}>{counts[item.value]}</span>
+                  </button>)}
+                </PopoverContent>
+              </Popover>
             </div>
-            <div className="mt-1 grid grid-cols-2 gap-1.5 md:mt-2" aria-label="Filtros rápidos das conversas">
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5" aria-label="Filtros rápidos das conversas">
               <button type="button" aria-pressed={filter==="unread"}
                 aria-label={"Ver todas as conversas não lidas: "+counts.unread}
                 onClick={()=>{setConversationPage(0);setFilter("unread");}}
@@ -2838,8 +2914,23 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                 <span className="shrink-0 rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white">{counts.unanswered}</span>
               </button>
             </div>
-            <div className={canManage && supportsOperatorFilter(filter) ? "mt-2 grid grid-cols-2 gap-2 md:mt-3" : "mt-2 md:mt-3"}>
-              {canManage && <select aria-label="Filtrar departamento" value={departmentFilter}
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <div className="relative min-w-0 flex-1">
+                <Search size={16} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"/>
+                <input value={query} onChange={event=>setQuery(event.target.value)} type="search" aria-label="Buscar conversa"
+                  placeholder="Nome, telefone ou protocolo"
+                  className="h-9 w-full rounded-lg border border-border bg-card pl-8 pr-2 text-xs outline-none focus:border-primary"/>
+              </div>
+              {canManage && <Popover>
+                <PopoverTrigger asChild>
+                  <button type="button" title="Filtrar departamento e operador" aria-label="Filtrar departamento e operador"
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${departmentFilter!=="all"||(supportsOperatorFilter(filter)&&operatorFilter!=="all")?"border-primary bg-primary-soft text-primary":"border-border bg-card text-muted-foreground hover:bg-muted"}`}>
+                    <Settings2 size={17}/>
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="z-[90] w-64 space-y-2 rounded-lg border border-border bg-card p-2">
+                  <p className="px-1 text-xs font-semibold text-foreground">Filtros de atendimento</p>
+                  {canManage && <select aria-label="Filtrar departamento" value={departmentFilter}
                 onChange={event=>{setConversationPage(0);setDepartmentFilter(event.target.value);}}
                 className="min-w-0 w-full rounded-lg border border-border bg-card px-2 py-2 text-xs outline-none focus:border-primary">
                 <option value="all">Todos os departamentos</option>
@@ -2854,15 +2945,13 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                 {operatorChoices.map(person=><option key={person.id} value={person.id}
                   title={person.name}>{person.name.trim().split(/\s+/)[0]||"Operador"} ({operatorCounts[person.id]||0})</option>)}
               </select>}
-            </div>
-            <div className="relative mt-2 md:mt-3">
-              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
-              <input value={query} onChange={event => {setConversationPage(0);setQuery(event.target.value);}} type="search" aria-label="Buscar conversa"
-                placeholder="Nome, telefone ou protocolo"
-                className="w-full rounded-lg border border-border bg-card py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/25 md:py-2.5"/>
+
+                </PopoverContent>
+              </Popover>}
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="relative min-h-0 flex-1">
+          <div ref={conversationListRef} onScroll={onConversationListScroll} className="h-full min-h-0 overflow-y-auto overscroll-contain">
             {conversationPageLoading && visible.length===0 ?
               <div role="status" aria-label="Carregando lista de conversas" className="space-y-1 px-3 py-2">
                 {[0,1,2].map(index=><div key={index} aria-hidden="true" className="flex items-center gap-3 rounded-md px-2 py-3">
@@ -2889,7 +2978,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                    ? businessClock.data.departments?.[item.department_id]===false
                    : businessClock.data.company_open===false);
               return <button key={item.id} type="button" onClick={() => {setSelectedFallback(item);setSelectedId(item.id);}}
-                className={`box-border flex w-full min-w-0 items-start gap-2.5 border-b border-border px-2.5 py-2.5 text-left transition-colors last:border-b-0 md:gap-3 md:px-3 md:py-3 ${selected ? "border-l-[3px] border-l-primary bg-primary-soft" : item.unread_count > 0 ? "border-l-[3px] border-l-emerald-500/70 bg-emerald-500/10 hover:bg-emerald-500/15" : "bg-card hover:bg-muted/55"}`}>
+                className={`box-border flex w-full min-w-0 items-start gap-2.5 border-b border-border px-2.5 py-2.5 text-left transition-colors last:border-b-0 md:gap-2.5 md:px-3 md:py-2 [@media(max-height:800px)]:py-1.5 ${selected ? "border-l-[3px] border-l-primary bg-primary-soft" : item.unread_count > 0 ? "border-l-[3px] border-l-emerald-500/70 bg-emerald-500/10 hover:bg-emerald-500/15" : "bg-card hover:bg-muted/55"}`}>
                 <WhatsAppContactAvatar key={item.id} name={name} selected={selected}
                   identity={{organizationId:item.organization_id,accountPhone:item.account_phone,
                     chatJid:item.chat_jid,conversationId:item.id}}
@@ -2925,29 +3014,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                 </span>
               </button>;
             })}
+          {visible.length>0 && conversationPageLoading && <div role="status" aria-label="Carregando mais conversas" className="flex justify-center py-2"><LoaderCircle size={16} className="animate-spin text-muted-foreground"/></div>}
+            {conversationLoadMoreFailed && <button type="button" onClick={()=>void refresh(false,true)} className="w-full px-3 py-2 text-xs font-semibold text-primary hover:bg-muted">Tentar carregar mais conversas</button>}
+            {!conversationPageLoading && conversationHasMore && !conversationLoadMoreFailed && <button type="button" onClick={()=>void refresh(false,true)} className="w-full px-3 py-2 text-xs text-muted-foreground hover:bg-muted">Carregar mais conversas</button>}
           </div>
-          {!embedded && <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-3 py-2.5">
-             <div className="min-w-0 text-xs font-bold leading-relaxed text-foreground" aria-live="polite">
-               <span className="block tabular-nums">{conversationPageLoading ? "Consultando..." : `${visible.length} nesta página · ${conversationTotal??0} no total`}</span>
-               <span className="block tabular-nums">Página {conversationPage+1} de {conversationTotal===null?"…":Math.max(1,Math.ceil(conversationTotal/50))}</span>
-             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <AdminIconButton ariaLabel="Página anterior de conversas"
-                disabled={conversationPage===0||conversationPageLoading}
-                variant={conversationPage===0||conversationPageLoading?"secondary":"tertiary"}
-                onClick={()=>setConversationPage(p=>Math.max(0,p-1))}
-                className="!h-8 !w-8">
-                <ChevronLeft size={16}/>
-              </AdminIconButton>
-              <AdminIconButton ariaLabel="Próxima página de conversas"
-                disabled={!conversationHasMore||conversationPageLoading}
-                variant={!conversationHasMore||conversationPageLoading?"secondary":"tertiary"}
-                onClick={()=>setConversationPage(p=>p+1)}
-                className="!h-8 !w-8">
-                <ChevronRight size={16}/>
-              </AdminIconButton>
-            </div>
-          </div>}
+          {(conversationFade||conversationHasMore) && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-card via-card/60 to-transparent"/>}
+          </div>
         </aside>
         <section className={`${embedded ? "relative flex h-full w-full overflow-hidden" : selectedId ? "fixed inset-x-0 bottom-0 top-[var(--admin-shell-header-height,4rem)] z-[45] flex w-full overflow-hidden overscroll-contain lg:relative lg:inset-auto lg:h-auto lg:w-auto" : "hidden lg:relative lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden bg-card`}>
           {!selected ? <div role="status" className="flex h-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
