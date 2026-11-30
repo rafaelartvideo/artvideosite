@@ -1,6 +1,7 @@
+import {AdminSubsectionTabs} from "@/shared/ui/admin/AdminSubsectionTabs";
 import {useState,useRef} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {AdminButton,AdminCard} from "@/shared/ui/admin/AdminLayout";
+import {AdminButton,AdminCard,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 import {OrderImageLightbox,type OrderImage} from "@/features/orders/presentation/OrderImages";
 import {VehicleModel3D} from "./VehicleModel3D";
@@ -23,26 +24,27 @@ function warnDate(s:string|null){if(!s)return null;const d=Math.ceil((Date.parse
 function status(v:Vehicle){return !v.is_active?"Inativo":availability[v.availability??"available"];}
 export function VehicleWorkspace({org,vehicles,activeShifts,onRefresh}:{org:string;vehicles:Vehicle[];activeShifts:Shift[];onRefresh:()=>void}){
  const [selected,setSelected]=useState<string|null>(null);const [creating,setCreating]=useState(false);const [search,setSearch]=useState("");
- if(creating)return <VehicleEditor key="new" org={org} id={null} initial={empty} onClose={()=>setCreating(false)} onSaved={id=>{setCreating(false);setSelected(id);onRefresh();}}/>;
- if(selected)return <VehicleDetail key={selected} org={org} id={selected} onBack={()=>{setSelected(null);onRefresh();}} onSaved={onRefresh}/>;
  const filtered=vehicles.filter(v=>(v.name+" "+v.plate).toLowerCase().includes(search.toLowerCase()));
- return <AdminCard className="space-y-3 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Veículos da frota</h2><AdminButton variant="primary" onClick={()=>setCreating(true)}>Novo veículo</AdminButton></div>
+ return <><AdminCard className="space-y-3 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Veículos da frota</h2><AdminButton variant="primary" onClick={()=>setCreating(true)}>Novo veículo</AdminButton></div>
  <input className={field} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar por nome ou placa" aria-label="Buscar veículo"/>
  {!filtered.length&&<p className="text-sm text-muted-foreground">Nenhum veículo encontrado.</p>}
- <div className="grid gap-3 md:grid-cols-2">{filtered.map(v=><button type="button" key={v.id} onClick={()=>setSelected(v.id)} className="rounded-xl border border-border p-4 text-left hover:bg-muted/30"><div className="flex items-start gap-3"><span aria-hidden="true" className="mt-1 block size-5 rounded-full border border-border" style={{backgroundColor:v.color_hex??"#94a3b8"}}/><div className="flex-1"><strong>{v.name}</strong><p className="text-xs text-muted-foreground">{v.plate} · {types[v.vehicle_type??"car"]}</p></div><span className="text-xs">{activeShifts.some(s=>s.vehicle_id===v.id)?"Em jornada":status(v)}</span></div><p className="mt-2 text-xs text-muted-foreground">{v.brand??""} {v.model??""} {v.model_year??""} · {v.capacity_kg??"—"} kg</p><p className="mt-2 text-xs font-medium text-primary">Ver detalhes</p></button>)}</div></AdminCard>;
+ <div className="grid gap-3 md:grid-cols-2">{filtered.map(v=><button type="button" key={v.id} onClick={()=>setSelected(v.id)} className="rounded-xl border border-border p-4 text-left hover:bg-muted/30"><div className="flex items-start gap-3"><span aria-hidden="true" className="mt-1 block size-5 rounded-full border border-border" style={{backgroundColor:v.color_hex??"#94a3b8"}}/><div className="flex-1"><strong>{v.name}</strong><p className="text-xs text-muted-foreground">{v.plate} · {types[v.vehicle_type??"car"]}</p></div><span className="text-xs">{activeShifts.some(s=>s.vehicle_id===v.id)?"Em jornada":status(v)}</span></div><p className="mt-2 text-xs text-muted-foreground">{v.brand??""} {v.model??""} {v.model_year??""} · {v.capacity_kg??"—"} kg</p><p className="mt-2 text-xs font-medium text-primary">Ver detalhes</p></button>)}</div></AdminCard>
+ {creating&&<VehicleEditor key="new" org={org} id={null} initial={empty} onClose={()=>setCreating(false)} onSaved={id=>{setCreating(false);setSelected(id);onRefresh();}}/>}
+ {selected&&<VehicleDetail key={selected} org={org} id={selected} onBack={()=>{setSelected(null);onRefresh();}} onSaved={onRefresh}/>}
+</>;
 }
 function VehicleDetail({org,id,onBack,onSaved}:{org:string;id:string;onBack:()=>void;onSaved:()=>void}){
  const [tab,setTab]=useState<"profile"|"photos"|"records">("profile");const [editing,setEditing]=useState(false);
  const q=useQuery({queryKey:["fleet-vehicle-profile",org,id],queryFn:()=>vehicleProfile(org,id),retry:false});
- if(q.isPending)return <AdminCard className="p-4">Carregando veículo...</AdminCard>;
- if(q.isError)return <AdminCard className="p-4"><AdminButton variant="secondary" onClick={onBack}>Voltar</AdminButton><p>Veículo indisponível.</p></AdminCard>;
+ if(q.isPending)return <AdminDialog open onClose={onBack} title="Veículo" className="max-w-2xl"><p className="p-4 text-center text-sm text-muted-foreground">Carregando veículo...</p></AdminDialog>;
+ if(q.isError)return <AdminDialog open onClose={onBack} title="Veículo" className="max-w-2xl" footer={<AdminButton variant="secondary" onClick={onBack}>Fechar</AdminButton>}><p className="p-4 text-center text-sm">Veículo indisponível.</p></AdminDialog>;
  const v=q.data;
  if(editing)return <VehicleEditor org={org} id={id} initial={v} onClose={()=>setEditing(false)} onSaved={()=>{setEditing(false);void q.refetch();onSaved();}}/>;
- return <div className="space-y-3"><AdminCard className="space-y-3 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-semibold">{v.name} · {v.plate}</h2><p className="text-xs text-muted-foreground">{v.brand} {v.model} {v.model_year} · {status(v)}</p></div><div className="flex gap-2"><AdminButton variant="secondary" onClick={onBack}>Voltar</AdminButton><AdminButton variant="primary" onClick={()=>setEditing(true)}>Editar</AdminButton></div></div>
- <div className="flex flex-wrap gap-2">{(["profile","photos","records"] as const).map(t=><AdminButton key={t} variant={t===tab?"primary":"secondary"} onClick={()=>setTab(t)}>{t==="profile"?"Dados e 3D":t==="photos"?"Fotos e documentos":"Abastecimentos e manutenção"}</AdminButton>)}</div></AdminCard>
+ return <AdminDialog open onClose={onBack} title={v.name+" · "+v.plate} description={[v.brand,v.model,v.model_year,status(v)].filter(Boolean).join(" · ")} className="max-w-5xl" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" onClick={onBack}>Fechar</AdminButton><AdminButton onClick={()=>setEditing(true)}>Editar</AdminButton></div>}>
+ <div className="space-y-3"><AdminSubsectionTabs value={tab} items={[{id:"profile",label:"Dados e 3D"},{id:"photos",label:"Fotos e documentos"},{id:"records",label:"Abastecimentos e manutenção"}]} onChange={setTab} ariaLabel="Detalhes do veículo"/>
  {tab==="profile"&&<VehicleOverview org={org} v={v}/>}
  {tab==="photos"&&<VehicleFiles org={org} id={id}/>}
- {tab==="records"&&<VehicleRecords org={org} id={id} v={v}/>}</div>;
+ {tab==="records"&&<VehicleRecords org={org} id={id} v={v}/>}</div></AdminDialog>;
 }
 function VehicleOverview({org,v}:{org:string;v:Vehicle&VehicleProfile}){
  const [show3d,setShow3d]=useState(false);
@@ -68,8 +70,8 @@ function VehicleEditor({org,id,initial,onClose,onSaved}:{org:string;id:string|nu
  const date=(k:"licensing_due"|"insurance_due"|"maintenance_due",label:string)=><label className="text-xs">{label}<input className={field} type="date" value={v[k]??""} onChange={e=>update(k,e.target.value||null)}/></label>;
  const plate=v.plate.toUpperCase().replace(/[^A-Z0-9]/g,"");const valid=v.name.trim()&&/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(plate);
  const save=async()=>{if(!valid||busy)return;setBusy(true);setError("");try{const key=await saveVehicleProfile(org,id,{...v,name:v.name.trim(),plate,...(v.fuel_type==="electric"?{tank_liters:null,urban_kml:null,highway_kml:null}:{})});onSaved(key);}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
- return <AdminCard className="space-y-4 p-4"><div className="flex justify-between gap-2"><h2 className="font-semibold">{id?"Editar veículo":"Novo veículo"}</h2><AdminButton variant="secondary" disabled={busy} onClick={onClose}>Cancelar</AdminButton></div>
- <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
+ return <AdminDialog open onClose={()=>{if(!busy)onClose();}} title={id?"Editar veículo":"Novo veículo"} className="max-w-2xl" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={onClose}>Cancelar</AdminButton><AdminButton type="submit" form="fleet-vehicle-form" loading={busy} disabled={busy||!valid}>Salvar veículo</AdminButton></div>}>
+ <form id="fleet-vehicle-form" className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
  <h3 className="text-sm font-semibold">Identificação</h3><div className="grid gap-3 sm:grid-cols-2">
  <label className="text-xs">Nome *<input className={field} required maxLength={120} value={v.name} onChange={e=>update("name",e.target.value)}/></label><label className="text-xs">Placa *<input className={field} required maxLength={8} value={v.plate} onChange={e=>update("plate",e.target.value.toUpperCase())} placeholder="ABC1D23"/></label>
  <label className="text-xs">Categoria<select className={field} value={v.vehicle_type} onChange={e=>update("vehicle_type",e.target.value as VehicleType)}>{Object.entries(types).map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label>
@@ -83,7 +85,7 @@ function VehicleEditor({org,id,initial,onClose,onSaved}:{org:string;id:string|nu
  {v.fuel_type!=="electric"&&<>{number("tank_liters","Tanque (L)",0.01,"0.01",2000)}{number("urban_kml","Consumo urbano (km/L)",0.01,"0.01",200)}{number("highway_kml","Consumo rodoviário (km/L)",0.01,"0.01",200)}</>}</div>
  <h3 className="border-t border-border pt-3 text-sm font-semibold">Documentação e manutenção</h3><div className="grid gap-3 sm:grid-cols-2">{text("renavam","RENAVAM",20)}{text("chassis","Chassi",30)}{date("licensing_due","Vencimento do licenciamento")}{date("insurance_due","Vencimento do seguro")}{date("maintenance_due","Próxima manutenção")}{number("maintenance_due_km","Próxima manutenção (km)",0,"0.1")}</div>
  <label className="block text-xs">Observações<textarea className={field} value={v.notes??""} maxLength={2000} onChange={e=>update("notes",e.target.value||null)}/></label>
- {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}<button disabled={busy||!valid} className="w-full rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">{busy?"Salvando...":"Salvar veículo"}</button></form></AdminCard>;
+ {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</form></AdminDialog>;
 }
 function VehicleRecords({org,id,v}:{org:string;id:string;v:VehicleProfile}){
  const [kind,setKind]=useState<VehicleRecord["kind"]>(v.fuel_type==="electric"?"preventive":"fuel"),[at,setAt]=useState(localDate),[odo,setOdo]=useState(""),[amount,setAmount]=useState(""),[liters,setLiters]=useState(""),[full,setFull]=useState(false),[description,setDescription]=useState(""),[supplier,setSupplier]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
