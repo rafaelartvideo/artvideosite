@@ -51,6 +51,7 @@ export type MobileOrderChecklistData = {
     attachment_types: { id: string; name: string }[];
     attachment_count: number;
     completion_evidence?: { payment_enabled: boolean; delivery_enabled: boolean };
+    completion_previews?: { attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[];
     situations: { id: string; name: string; color: string | null; count: number; can_upload: boolean }[];
   } | null;
   checklist: {
