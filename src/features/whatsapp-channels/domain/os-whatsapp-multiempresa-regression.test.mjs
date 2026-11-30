@@ -172,7 +172,7 @@ test("Em atendimento prioriza a conversa com a mensagem mais recente inclusive n
   assert.match(repository,/options.filter==="forwarded"\?"forwarded_at":"last_message_at"/);
   assert.match(repository,/\.order\(sort,\{ascending:options.filter==="waiting" && !options.sortByRecent,nullsFirst:false\}\)/);
   assert.match(inbox,/const latestMessageFirst=/);
-  assert.match(inbox,/setConversations\(options.filter==="in_att"/);
+  assert.match(inbox,/setConversations\(current=>\{[\s\S]*?const merged=unique\(append\?\[\.\.\.current,\.\.\.enriched\]:enriched\);[\s\S]*?return options.filter==="in_att"\?merged.sort\(latestMessageFirst\):merged;/);
   assert.match(inbox,/payload.eventType==="INSERT"/);
   assert.match(inbox,/row.direction==="incoming"/);
   assert.match(inbox,/last_message_at:sentAt/);
@@ -750,7 +750,7 @@ test("Ações Editar e Nova adotam contraste compartilhado em todo CRM escuro",(
   assert.match(css,/\.admin-crm\.dark button:is\(\[aria-label\^="Editar"\]/);
   assert.match(css,/color: #bac6ff/);
   assert.match(css,/data-admin-button-variant="secondary"/);
-  assert.match(inbox,/<AdminButton variant="tertiary" size="sm" aria-label="Nova conversa"/);
+  assert.match(inbox,/<button type="button" title="Nova conversa" aria-label="Nova conversa"[\s\S]*?className="inline-flex h-8 w-8 items-center justify-center rounded-md text-primary hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-primary"/);
   assert.match(inbox,/variant="tertiary" size="sm" title="Editar contato" aria-label="Editar contato"/);
   assert.doesNotMatch(inbox,/border-primary\/25 bg-primary\/10 px-2 text-\[11px\] font-bold text-primary/);
 });
@@ -1052,7 +1052,7 @@ test("Permissões de contatos e botão Novo não bloqueiam abertura pela OS",()=
   assert.match(edge,/action==="start" && typeof body\.first_message!=="string"/);
   assert.match(edge,/\? "start_new_conversation" : required\[action\]/);
   assert.match(edge,/const numberCheckAllowed=\(action==="check_number" \|\| action==="number_verification_status"\) &&/);
-  assert.match(inbox,/canAction\("start_new_conversation"\) && <AdminButton variant="tertiary" size="sm" aria-label="Nova conversa"/);
+  assert.match(inbox,/canAction\("start_new_conversation"\) && <button type="button" title="Nova conversa" aria-label="Nova conversa" onClick=\{\(\) => \{[\s\S]*?setNewConversationOpen\(true\);/);
   assert.match(inbox,/!canAction\("start_new_conversation"\) \|\| !contact\.contact_phone/);
   assert.match(inbox,/canCreate=\{canAction\("create_contacts"\)\}/);
   assert.match(inbox,/canEdit=\{canAction\("manage_contacts"\)\}/);
