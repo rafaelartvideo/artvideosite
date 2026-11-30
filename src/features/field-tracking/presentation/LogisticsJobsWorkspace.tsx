@@ -5,6 +5,7 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useAuth } from "@/lib/auth";
 import { advanceJob, listJobs, requestJob, type JobKind, type JobStatus, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
 import { NavigationLinks } from "./NavigationLinks";
+import { LogisticsJobTools } from "./LogisticsJobTools";
 import { listFleet } from "../infrastructure/logistics.repository";
 
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
@@ -58,7 +59,7 @@ function OrderLogisticsDialog({org,order}:{org:string;order:any}) {
         {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
         {success&&<p role="status" className="text-sm text-emerald-600">{success}</p>}
         <h3 className="text-sm font-semibold">Histórico logístico</h3>
-        {jobs.isError?<p role="alert" className="text-sm text-muted-foreground">Estrutura logística indisponível ou sem acesso.</p>:jobs.isPending?<p className="text-sm">Carregando...</p>:!jobs.data?.length?<p className="text-sm text-muted-foreground">Nenhuma solicitação.</p>:jobs.data.map(job=><div key={job.id} className="border-t border-border pt-2 text-sm"><strong>{title(job.kind)} · {labels[job.status]}</strong><p className="text-xs text-muted-foreground">{date(job.window_start)} – {date(job.window_end)}</p><p className="text-xs">{job.address}</p></div>)}
+        {jobs.isError?<p role="alert" className="text-sm text-muted-foreground">Estrutura logística indisponível ou sem acesso.</p>:jobs.isPending?<p className="text-sm">Carregando...</p>:!jobs.data?.length?<p className="text-sm text-muted-foreground">Nenhuma solicitação.</p>:jobs.data.map(job=><div key={job.id} className="border-t border-border pt-2 text-sm"><strong>{title(job.kind)} · {labels[job.status]}</strong><p className="text-xs text-muted-foreground">{date(job.window_start)} – {date(job.window_end)}</p><p className="text-xs">{job.address}</p><LogisticsJobTools org={org} job={job} manager/></div>)}
       </div>
     </AdminDialog>
   </AdminCard>;
@@ -96,6 +97,7 @@ export function LogisticsJobsWorkspace({organizationId:org}:{organizationId:stri
       <p className="text-sm">{job.address}</p>
       {job.address.trim()&&<NavigationLinks destination={job.address}/>}
       {job.shift_id&&<p className="text-xs text-muted-foreground">{shiftName(job.shift_id)}</p>}
+      <LogisticsJobTools org={org} job={job} manager/>
       <div className="flex flex-wrap gap-2">{next(job)&&<AdminButton variant="primary" onClick={()=>choose(job,next(job)!)}>{({assigned:"Atribuir jornada",loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",received:"Confirmar recebimento",delivered:"Confirmar entrega"} as Partial<Record<JobStatus,string>>)[next(job)!]}</AdminButton>}{["requested","assigned"].includes(job.status)&&<AdminButton variant="secondary" onClick={()=>choose(job,"cancelled")}>Cancelar</AdminButton>}</div>
     </div>)}
     <AdminDialog open={Boolean(selected)} onClose={()=>{if(!busy)setSelected(null);}} title={selected?labels[selected.status]:"Operação"} className="max-w-lg">
