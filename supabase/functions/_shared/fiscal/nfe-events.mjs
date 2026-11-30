@@ -23,6 +23,7 @@ export function projectEventDetail(raw,operation,companyId){
    if(e&&KINDS.includes(e.kind)&&[e.available,e.allowed,e.enabled].includes(true)&&![e.available,e.allowed,e.enabled].includes(false))return [e.kind];
    return [];
  }):[];
+ if(raw.state==="authorized"&&operation.protocol&&raw.protocol!==operation.protocol)fail("FISCAL_EVENT_CONTEXT_UNVERIFIED");
  const events=Array.isArray(raw.events)?raw.events.map(e=>{
    const seq=sequence(e?.sequence),kind=e?.kind,state=e?.state;
    if(!seq||!KINDS.includes(kind)||!states.includes(state))return null;
@@ -55,13 +56,13 @@ export async function handleNfeEvent({admin,provider,scope,operation,companyId,b
  };
  if(body.action==="nfe_event_status"){
    const d=await detail();
-   return {documentState:d.documentState,available:d.documentState==="authorized"?d.available:[],eventsRecognized:d.eventsRecognized,remoteEvents:d.events.map(({key,...e})=>e),localEvents:await list()};
+   return {documentState:d.documentState,available:d.documentState==="authorized"&&d.eventsRecognized?d.available:[],eventsRecognized:d.eventsRecognized,remoteEvents:d.events.map(({key,...e})=>e),localEvents:await list()};
  }
  if(body.action==="nfe_event_prepare"){
    const payload=eventPayload(operation.remote_id,body.kind,body.eventText,body.attest,body.confirm);
    const d=await detail();
-   if(d.documentState!=="authorized"||!d.available.includes(payload.kind))fail("FISCAL_EVENT_NOT_AVAILABLE");
-   const open=result(await scoped(table().select("id")).not("state","in","(authorized,rejected)").maybeSingle());
+   if(!d.eventsRecognized||d.documentState!=="authorized"||!d.available.includes(payload.kind))fail("FISCAL_EVENT_NOT_AVAILABLE");
+   const open=result(await scoped(table().select("id")).not("state","in","(authorized,rejected,discarded)").maybeSingle());
    if(open)fail("FISCAL_EVENT_ALREADY_OPEN");
    const inserted=await table().insert({organization_id:scope.organization_id,binding_id:scope.binding_id,operation_id:operation.id,kind:payload.kind,event_text:payload.event.text,created_by:actorId,updated_by:actorId}).select(fields).single();
    if(inserted.error?.code==="23505")fail("FISCAL_EVENT_ALREADY_OPEN");
@@ -70,8 +71,12 @@ export async function handleNfeEvent({admin,provider,scope,operation,companyId,b
  if(typeof body.eventId!=="string"||!UUID.test(body.eventId))fail("INVALID_EVENT_ID");
  const row=result(await scoped(table().select("*")).eq("id",body.eventId).maybeSingle());
  if(!row)fail("FISCAL_EVENT_NOT_FOUND");
+ if(body.action==="nfe_event_discard"){
+   if(body.confirm!==true||row.state!=="prepared")fail("FISCAL_EVENT_STATE_CONFLICT");
+   return finish(row,"prepared",{state:"discarded"});
+ }
  if(body.action==="nfe_event_check"){
-   if(row.state==="prepared")fail("FISCAL_EVENT_STATE_CONFLICT");
+   if(["prepared","discarded"].includes(row.state))fail("FISCAL_EVENT_STATE_CONFLICT");
    if(["authorized","rejected"].includes(row.state))return result(await scoped(table().select(fields)).eq("id",row.id).single());
    const d=await detail(),patch=classifyEvent(d,row);
    if(!patch||!d.eventsRecognized)fail("FISCAL_EVENT_RESULT_UNCERTAIN");
@@ -84,7 +89,7 @@ export async function handleNfeEvent({admin,provider,scope,operation,companyId,b
  if(body.action==="nfe_event_send"){
    if(row.state!=="prepared")fail("FISCAL_EVENT_STATE_CONFLICT");
    const d=await detail();
-   if(d.documentState!=="authorized"||!d.available.includes(row.kind))fail("FISCAL_EVENT_NOT_AVAILABLE");
+   if(!d.eventsRecognized||d.documentState!=="authorized"||!d.available.includes(row.kind))fail("FISCAL_EVENT_NOT_AVAILABLE");
    await finish(row,"prepared",{state:"sending"});
    try{
      const payload=eventPayload(operation.remote_id,row.kind,row.event_text,true,true);

@@ -388,7 +388,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   const existing=result(await scoped(table().select("*")).eq("id",body.operationId).maybeSingle());
   if(!existing||existing.session_revision!==a.session_revision)reject("OPERATION_NOT_AVAILABLE");
   const data=await bootstrap(id,issuer.identity_source);
-  if(["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check"].includes(body.action)){
+  if(["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard"].includes(body.action)){
     return handleNfeEvent({admin,provider,scope,operation:existing,companyId:id,body,actorId});
   }
   if(["nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"].includes(body.action)){

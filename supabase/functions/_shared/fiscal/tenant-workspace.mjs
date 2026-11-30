@@ -7,7 +7,7 @@ const models=["55","NFSE"];
 const configuration=["goods_preparation","nfse_preparation","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
 const draftActions=["draft_list","draft_save","draft_discard","draft_prepare_nfe"];
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
-const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check"];
+const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard"];
 export const tenantFiscalActions=["workspace_summary",...configuration,...draftActions,...emission,...eventActions];
 export function tenantPermission(action,permitted){
  if(!permitted("fiscal.documents.view"))return false;
