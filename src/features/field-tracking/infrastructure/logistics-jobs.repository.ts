@@ -1,8 +1,8 @@
 import { supabase } from "@/lib/supabase";
 export type JobKind = "pickup" | "delivery";
 export type JobStatus = "requested"|"assigned"|"loaded"|"arrived"|"collected"|"received"|"delivered"|"cancelled";
-export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string;window_end:string;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null};
-const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes";
+export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string;window_end:string;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null};
+const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment_type_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes";
 export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[]> {
   let query=supabase.from("logistics_jobs").select(fields).eq("organization_id",org);
   if(orderId) query=query.eq("order_id",orderId);
@@ -40,7 +40,7 @@ export async function rescheduleJob(org:string,job:LogisticsJob,start:string,end
 }
 
 export const jobReference=(job:LogisticsJob)=>job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase();
-export async function requestPreorderPickup(org:string,input:{pickup_contact:string;pickup_phone:string;pickup_equipment:string;address:string;window_start:string;window_end:string}){
+export async function requestPreorderPickup(org:string,input:{pickup_contact:string;pickup_phone:string;pickup_whatsapp:string|null;pickup_customer_id:string;pickup_equipment_type_id:string;pickup_address:Record<string,string>;pickup_equipment:string;address:string;window_start:string;window_end:string}){
  const {error}=await supabase.from("logistics_jobs").insert({...input,organization_id:org,kind:"pickup"});if(error)throw error;
 }
 export async function findPickupOrder(org:string,number:string){
