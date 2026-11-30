@@ -89,20 +89,20 @@ export function OrderCustomerDetailsSection({
   const whatsappContact = phoneContactLinks(customer?.whatsapp || customer?.phone);
   const customerAddress = (customer?.addresses || []).find((item: Address) => item.is_default) || customer?.addresses?.[0];
   const customerMapUrl = detail.service_type?.is_disposal ? null : getAddressMapUrl(customerAddress);
-  const contactActionClass = "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[11px] font-bold normal-case tracking-normal transition-colors sm:h-auto sm:w-auto sm:gap-1.5 sm:px-2.5 sm:py-1.5";
+  const contactActionClass = "inline-flex !h-9 !min-h-9 w-9 shrink-0 items-center justify-center rounded-lg border !leading-none text-xs font-bold normal-case tracking-normal transition-colors sm:w-auto sm:gap-1.5 sm:px-3";
   const actionLabelClass = "hidden sm:inline";
   return hasPermission("orders.section.customer") ? (
         <Section
           title="Cliente"
           actions={<>
-            {onSendSignature && <button type="button" onClick={onSendSignature} aria-label="Enviar documento para assinatura" title="Enviar documento para assinatura" className={`${contactActionClass} border-[#0057e7]/20 bg-white text-[#0057e7] hover:bg-[#eef5ff]`}><FilePenLine size={14} /><span className={actionLabelClass}>Assinatura</span></button>}
+            {onSendSignature && <button type="button" onClick={onSendSignature} aria-label="Enviar documento para assinatura" title="Enviar documento para assinatura" className={`${contactActionClass} border-primary/25 bg-card text-primary hover:bg-primary-soft`}><FilePenLine size={14} /><span className={actionLabelClass}>Assinatura</span></button>}
             {customerMapUrl && (
               <a
                 href={customerMapUrl}
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Abrir endereço no mapa"
-                className={`${contactActionClass} border-[#0057e7]/20 bg-white text-[#0057e7] hover:bg-[#eef5ff]`}
+                className={`${contactActionClass} border-primary/25 bg-card text-primary hover:bg-primary-soft`}
                 title={customerAddress?.shared_map_url ? "Abrir localização enviada pelo cliente" : "Abrir endereço no mapa"}
               >
                 <MapPin size={14} /><span className={actionLabelClass}>Mapa</span>
