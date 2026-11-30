@@ -44,6 +44,7 @@ export function DeviceCaptureBridge({
   disabled = false,
   context = "order",
   equipmentTypeId,
+  standalonePhotos = false,
   onSerial,
   onPhoto,
   productPhotoCount,
@@ -52,6 +53,7 @@ export function DeviceCaptureBridge({
   disabled?: boolean;
   context?: "order" | "product";
   equipmentTypeId?: string | null;
+  standalonePhotos?: boolean;
   onSerial: (serial: string) => void;
   onPhoto: (file: File, kind: DeviceCapturePhotoKind) => void | Promise<void>;
   productPhotoCount?: number;
@@ -91,7 +93,7 @@ export function DeviceCaptureBridge({
     lastChecklistEventIdRef.current = 0;
   };
 
-  const currentEquipmentTypeId = () => context === "product" ? null : equipmentTypeId || getNewOrderEntryChecklistDraft()?.equipmentTypeId || null;
+  const currentEquipmentTypeId = () => context === "product" || standalonePhotos ? null : equipmentTypeId || getNewOrderEntryChecklistDraft()?.equipmentTypeId || null;
 
   const startSession = useCallback(async () => {
     if (!activeOrganizationId || disabled || creating) return;
@@ -113,7 +115,7 @@ export function DeviceCaptureBridge({
     } finally {
       setCreating(false);
     }
-  }, [activeOrganizationId, disabled, creating, equipmentTypeId, context]);
+  }, [activeOrganizationId, disabled, creating, equipmentTypeId, context, standalonePhotos]);
 
   const openBridge = () => {
     setOpen(true);
@@ -171,10 +173,10 @@ export function DeviceCaptureBridge({
         setError(bindError instanceof Error ? bindError.message : "Não foi possível vincular o checklist ao celular.");
       });
     };
-    const unsubscribe = context === "order" ? subscribeNewOrderEntryChecklistDraft(bindCurrentDraft) : () => undefined;
-    if (context === "order") bindCurrentDraft();
+    const unsubscribe = context === "order" && !standalonePhotos ? subscribeNewOrderEntryChecklistDraft(bindCurrentDraft) : () => undefined;
+    if (context === "order" && !standalonePhotos) bindCurrentDraft();
     return unsubscribe;
-  }, [session?.id, equipmentTypeId, context]);
+  }, [session?.id, equipmentTypeId, context, standalonePhotos]);
 
   useEffect(() => {
     if (!session || expired) return;
@@ -202,7 +204,7 @@ export function DeviceCaptureBridge({
       try {
         do {
           refreshQueuedRef.current = false;
-          const checklistEnabled = context === "order" && Boolean(currentEquipmentTypeId());
+          const checklistEnabled = context === "order" && !standalonePhotos && Boolean(currentEquipmentTypeId());
           const [captureResult, checklistEvents] = await Promise.all([
             pollDeviceCaptureSession(session.id, lastEventIdRef.current),
             checklistEnabled
@@ -310,7 +312,7 @@ export function DeviceCaptureBridge({
       document.removeEventListener("visibilitychange", refreshWhenVisible);
       unsubscribe();
     };
-  }, [session?.id, session?.token, expired, equipmentTypeId, context]);
+  }, [session?.id, session?.token, expired, equipmentTypeId, context, standalonePhotos]);
 
   const captureUrl = session
     ? `${window.location.origin}/captura?session=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}&context=${context}`
