@@ -3,7 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { AdminButton, AdminCard } from "@/shared/ui/admin/AdminLayout";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import type { FieldTrackingUnit } from "../domain/field-tracking";
-import { addDriver, addVehicle, finishShift, listFleet, startShift, type Shift } from "../infrastructure/logistics.repository";
+import { addDriver, finishShift, listFleet, startShift, type Shift } from "../infrastructure/logistics.repository";
+
+import { VehicleWorkspace } from "./VehicleWorkspace";
 
 const inputClass = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
 const numberText = (n: number) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
@@ -13,10 +15,6 @@ export function FleetWorkspace({ organizationId, units }: {organizationId:string
   const query = useQuery({ queryKey:["logistics-fleet",organizationId], queryFn:()=>listFleet(organizationId), staleTime:60000, refetchOnWindowFocus:false, retry:false });
   const [section,setSection] = useState<"shifts"|"drivers"|"vehicles">("shifts");
   const [employee,setEmployee] = useState("");
-  const [name,setName] = useState("");
-  const [plate,setPlate] = useState("");
-  const [kg,setKg] = useState("");
-  const [m3,setM3] = useState("");
   const [driver,setDriver] = useState("");
   const [vehicle,setVehicle] = useState("");
   const [tracker,setTracker] = useState("");
@@ -48,10 +46,8 @@ export function FleetWorkspace({ organizationId, units }: {organizationId:string
   const vehicleName=(id:string)=>vehicles.find(v=>v.id===id)?.name??"Veículo não disponível";
   const trackerName=(id:string)=>orgUnits.find(u=>u.id===id)?.name??"Rastreador não disponível";
   const freeDrivers=drivers.filter(d=>d.is_active&&employees.some(e=>e.id===d.employee_id&&e.is_active)&&!activeShifts.some(s=>s.driver_id===d.id));
-  const freeVehicles=vehicles.filter(v=>v.is_active&&!activeShifts.some(s=>s.vehicle_id===v.id));
+  const freeVehicles=vehicles.filter(v=>v.is_active&&(!v.availability||v.availability==="available")&&!activeShifts.some(s=>s.vehicle_id===v.id));
   const freeTrackers=orgUnits.filter(u=>u.is_active&&!activeShifts.some(s=>s.tracker_id===u.id));
-  const normalizedPlate=plate.toUpperCase().replace(/[^A-Z0-9]/g,"");
-  const validOptional=(s:string)=>s===""||(Number.isFinite(Number(s))&&Number(s)>0);
   const validInitial=initial.trim()!==""&&Number.isFinite(Number(initial))&&Number(initial)>=0;
   const validFinal=closing&&final.trim()!==""&&Number.isFinite(Number(final))&&Number(final)>=Number(closing.initial_odometer_km);
   return <div className="space-y-3">
@@ -74,24 +70,13 @@ export function FleetWorkspace({ organizationId, units }: {organizationId:string
       {!drivers.length&&<p className="text-sm text-muted-foreground">Nenhum motorista cadastrado.</p>}
       {drivers.map(d=><div key={d.id} className="flex justify-between border-t border-border pt-2 text-sm"><span>{employeeName(d.employee_id)}</span><span className="text-muted-foreground">{d.is_active?"Ativo":"Inativo"}</span></div>)}
     </AdminCard>}
-    {section==="vehicles"&&<AdminCard className="space-y-3 p-4">
-      <h2 className="font-semibold">Veículos</h2>
-      <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();if(name.trim()&&/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(normalizedPlate)&&validOptional(kg)&&validOptional(m3))void perform(()=>addVehicle(organizationId,{name:name.trim(),plate:normalizedPlate,capacity_kg:kg?Number(kg):null,capacity_m3:m3?Number(m3):null}),()=>{setName("");setPlate("");setKg("");setM3("");});}}>
-        <label className="text-xs">Nome<input className={inputClass} value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/></label>
-        <label className="text-xs">Placa<input className={inputClass} value={plate} onChange={e=>setPlate(e.target.value.toUpperCase())} required maxLength={8} placeholder="ABC1D23"/></label>
-        <label className="text-xs">Capacidade (kg)<input className={inputClass} type="number" min="0.01" step="0.01" value={kg} onChange={e=>setKg(e.target.value)}/></label>
-        <label className="text-xs">Capacidade (m³)<input className={inputClass} type="number" min="0.001" step="0.001" value={m3} onChange={e=>setM3(e.target.value)}/></label>
-        <button className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50 sm:col-span-2" disabled={busy||!name.trim()||!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(normalizedPlate)||!validOptional(kg)||!validOptional(m3)}>Cadastrar veículo</button>
-      </form>
-      {!vehicles.length&&<p className="text-sm text-muted-foreground">Nenhum veículo cadastrado.</p>}
-      {vehicles.map(v=><div key={v.id} className="border-t border-border pt-2 text-sm"><strong>{v.name} · {v.plate}</strong><p className="text-xs text-muted-foreground">{v.capacity_kg??"—"} kg · {v.capacity_m3??"—"} m³ · {v.is_active?"Ativo":"Inativo"}</p></div>)}
-    </AdminCard>}
+    {section==="vehicles"&&<VehicleWorkspace org={organizationId} vehicles={vehicles} activeShifts={activeShifts} onRefresh={()=>void query.refetch()}/>}
     {section==="shifts"&&<>
       <AdminCard className="space-y-3 p-4">
         <h2 className="font-semibold">Iniciar jornada</h2>
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();if(validInitial&&freeDrivers.some(d=>d.id===driver)&&freeVehicles.some(v=>v.id===vehicle)&&freeTrackers.some(t=>t.id===tracker)&&Object.values(departure).every(Boolean))void perform(()=>startShift(organizationId,{driver_id:driver,vehicle_id:vehicle,tracker_id:tracker,initial_odometer_km:Number(initial),departure_checklist:departure}),()=>{setDriver("");setVehicle("");setTracker("");setInitial("");setDeparture({tires:false,lights:false,cargo:false});});}}>
           <label className="text-xs">Motorista<select className={inputClass} required value={driver} onChange={e=>setDriver(e.target.value)}><option value="">Selecione</option>{freeDrivers.map(d=><option key={d.id} value={d.id}>{employeeName(d.employee_id)}</option>)}</select></label>
-          <label className="text-xs">Veículo<select className={inputClass} required value={vehicle} onChange={e=>setVehicle(e.target.value)}><option value="">Selecione</option>{freeVehicles.map(v=><option key={v.id} value={v.id}>{v.name} · {v.plate}</option>)}</select></label>
+          <label className="text-xs">Veículo<select className={inputClass} required value={vehicle} onChange={e=>{setVehicle(e.target.value);const v=vehicles.find(v=>v.id===e.target.value);const last=recentShifts.find(s=>s.vehicle_id===e.target.value);setInitial(String(Math.max(Number(v?.baseline_odometer_km??0),Number(last?.final_odometer_km??0))));}}><option value="">Selecione</option>{freeVehicles.map(v=><option key={v.id} value={v.id}>{v.name} · {v.plate}</option>)}</select></label>
           <label className="text-xs">Rastreador<select className={inputClass} required value={tracker} onChange={e=>setTracker(e.target.value)}><option value="">Selecione</option>{freeTrackers.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
           <label className="text-xs">Hodômetro inicial (km)<input className={inputClass} type="number" min="0" step="0.1" value={initial} onChange={e=>setInitial(e.target.value)} required/></label>
           <fieldset className="space-y-2 sm:col-span-2"><legend className="text-xs font-semibold">Checklist de saída</legend>
