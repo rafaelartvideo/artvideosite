@@ -7,6 +7,7 @@ import { listRoutePlans } from "../infrastructure/logistics-routes.repository";
 import { myActiveShift,myShiftJobs,listExpenses,addExpense,logisticsMetrics,type ExpenseCategory } from "../infrastructure/logistics-pilot.repository";
 import { listFleet } from "../infrastructure/logistics.repository";
 import { NavigationLinks } from "./NavigationLinks";
+import { LogisticsJobTools } from "./LogisticsJobTools";
 
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const money=(v:number)=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -56,17 +57,19 @@ function DriverShift({org,shift,refresh}:{org:string;shift:string;refresh:()=>vo
  if(jobs.isError||plans.isError)return <AdminCard className="p-4">Rota indisponível. <AdminButton variant="secondary" onClick={()=>{void jobs.refetch();void plans.refetch();refresh();}}>Atualizar</AdminButton></AdminCard>;
  const list=jobs.data.slice(0,200),plan=plans.data?.[0],sequence=plan?.stops.map(s=>s.id)??[];
  const ordered=[...list].sort((a,b)=>(sequence.includes(a.id)?sequence.indexOf(a.id):999)-(sequence.includes(b.id)?sequence.indexOf(b.id):999));
+ const outdated=Boolean(plan?.stops.some(s=>{const j=list.find(x=>x.id===s.id);return j&&!["received","delivered","cancelled"].includes(j.status)&&(Date.parse(s.window_start)!==Date.parse(j.window_start)||Date.parse(s.window_end)!==Date.parse(j.window_end));}));
  const done=ordered.filter(j=>["received","delivered","cancelled"].includes(j.status)).length;
  const next=ordered.find(j=>driverNext(j));
  return <div className="space-y-3"><AdminCard className="space-y-3 p-4"><div className="flex justify-between gap-2"><h2 className="font-semibold">Minha rota</h2><AdminButton variant="secondary" onClick={()=>{void jobs.refetch();void plans.refetch();refresh();}}>Atualizar</AdminButton></div>
  <p className="text-sm">{done} de {ordered.length} operações encerradas{jobs.data.length>200?" (lista limitada)":""}</p><div className="h-2 overflow-hidden rounded bg-muted"><div className="h-full bg-primary" style={{width:(ordered.length?done/ordered.length*100:0)+"%"}}/></div>
  {!plan&&<p className="text-xs text-muted-foreground">Sem roteiro salvo. Ordem por agendamento.</p>}
- {next&&<div className="space-y-2 rounded-lg border border-border p-3"><p className="text-xs font-semibold text-muted-foreground">PRÓXIMA OPERAÇÃO</p><strong>{next.kind==="pickup"?"Coleta":"Entrega"} · OS {next.order_number??"—"}</strong><p className="text-sm">{next.address}</p><NavigationLinks destination={next.address}/><AdminButton variant="primary" onClick={()=>{setSelected(next);setPerson("");setNotes("");setError("");}}>{actionLabel[driverNext(next)!]}</AdminButton></div>}
+ {outdated&&<p role="alert" className="text-xs text-amber-600">Há horários reagendados. Confirme a sequência com a gestão.</p>}
+ {next&&<div className="space-y-2 rounded-lg border border-border p-3"><p className="text-xs font-semibold text-muted-foreground">PRÓXIMA OPERAÇÃO</p><strong>{next.kind==="pickup"?"Coleta":"Entrega"} · OS {next.order_number??"—"}</strong><p className="text-sm">{next.address}</p><NavigationLinks destination={next.address}/><LogisticsJobTools org={org} job={next}/><AdminButton variant="primary" onClick={()=>{setSelected(next);setPerson("");setNotes("");setError("");}}>{actionLabel[driverNext(next)!]}</AdminButton></div>}
  {selected&&status&&<form className="space-y-2 rounded-lg border border-border p-3" onSubmit={e=>{e.preventDefault();void confirm();}}><strong>{actionLabel[status]} · OS {selected.order_number??"—"}</strong>
  {needsPerson&&<label className="block text-xs">Quem entregou ou recebeu<input className={field} required maxLength={200} value={person} onChange={e=>setPerson(e.target.value)}/></label>}
  <label className="block text-xs">Observações<textarea className={field} maxLength={1000} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}<div className="flex gap-2"><button disabled={busy||(Boolean(needsPerson)&&!person.trim())} className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">Confirmar</button><AdminButton variant="secondary" disabled={busy} onClick={()=>setSelected(null)}>Cancelar</AdminButton></div></form>}
- {ordered.map((j,i)=><div key={j.id} className="space-y-1 border-t border-border pt-2 text-sm"><strong>{i+1}. {j.kind==="pickup"?"Coleta":"Entrega"} · OS {j.order_number??"—"}</strong><p className="text-xs text-muted-foreground">{labels[j.status]} · {date(j.window_start)}</p>{!["received","delivered","cancelled"].includes(j.status)&&<><p>{j.address}</p><NavigationLinks destination={j.address}/></>}</div>)}
+ {ordered.map((j,i)=><div key={j.id} className="space-y-1 border-t border-border pt-2 text-sm"><strong>{i+1}. {j.kind==="pickup"?"Coleta":"Entrega"} · OS {j.order_number??"—"}</strong><p className="text-xs text-muted-foreground">{labels[j.status]} · {date(j.window_start)}</p>{!["received","delivered","cancelled"].includes(j.status)&&<><p>{j.address}</p><NavigationLinks destination={j.address}/><LogisticsJobTools org={org} job={j}/></>}</div>)}
  </AdminCard><Expenses org={org} shift={shift}/></div>;
 }
 export function LogisticsDashboard({org}:{org:string}){
