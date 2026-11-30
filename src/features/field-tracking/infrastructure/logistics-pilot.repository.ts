@@ -3,7 +3,7 @@ import type { LogisticsJob } from "./logistics-jobs.repository";
 import type { Shift } from "./logistics.repository";
 export type ExpenseCategory="fuel"|"toll"|"parking"|"maintenance"|"other";
 export type Expense={id:string;shift_id:string;category:ExpenseCategory;amount:number;description:string;liters:number|null;created_at:string;financial_entry_id:string|null};
-const jobFields="id,order_id,order_number,pickup_contact,pickup_phone,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes";
+const jobFields="id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes";
 export async function myActiveShift(org:string,employeeId:string):Promise<Shift|null>{
  const {data:driver,error}=await supabase.from("logistics_drivers").select("id").eq("organization_id",org).eq("employee_id",employeeId).eq("is_active",true).maybeSingle();
  if(error)throw error;
