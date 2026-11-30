@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {LogisticsEvidence} from "./LogisticsEvidence";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {AdminButton,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {systemErrorMessage} from "@/shared/domain/error-message";
@@ -19,6 +20,7 @@ export function LogisticsJobTools({org,job,manager=false}:{org:string;job:Logist
  const validSchedule=Boolean(start&&end&&Date.parse(end)>Date.parse(start)&&Date.parse(end)>Date.now()&&(Date.parse(start)!==Date.parse(job.window_start)||Date.parse(end)!==Date.parse(job.window_end)));
  const execute=async(action:()=>Promise<void>,close=false)=>{if(busy)return;setBusy(true);setError("");try{await action();setDescription("");setResolution("");setResolving(null);await Promise.all([qc.invalidateQueries({queryKey:["logistics-incidents",org,job.id]}),qc.invalidateQueries({queryKey:["logistics-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-my-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-route-jobs",org]})]);if(close)setOpen(null);}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  return <><div className="flex flex-wrap gap-2">
+ <LogisticsEvidence org={org} job={job}/>
  <AdminButton variant="secondary" onClick={()=>{setOpen("incident");setError("");setDescription("");setResolving(null);}}>Ocorrências</AdminButton>
  {manager&&["requested","assigned","arrived","loaded"].includes(job.status)&&<AdminButton variant="secondary" onClick={()=>{setOpen("schedule");setStart(local(job.window_start));setEnd(local(job.window_end));setDescription("");setError("");}}>Reagendar</AdminButton>}
  </div><AdminDialog open={Boolean(open)} onClose={()=>{if(!busy)setOpen(null);}} title={(open==="schedule"?"Reagendar":"Ocorrências")+" · OS "+(job.order_number??"—")} className="max-w-lg">
