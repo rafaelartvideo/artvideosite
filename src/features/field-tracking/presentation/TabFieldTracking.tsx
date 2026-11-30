@@ -3,6 +3,11 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
+  Truck,
+  Route,
+  ChartNoAxesCombined,
+  Package,
+  ExternalLink,
   CarFront,
   Copy,
   Crosshair,
@@ -28,13 +33,14 @@ import "leaflet/dist/leaflet.css";
 import { FleetWorkspace } from "./FleetWorkspace";
 import { LogisticsJobsWorkspace } from "./LogisticsJobsWorkspace";
 import { RoutesWorkspace } from "./RoutesWorkspace";
-import { DriverWorkspace, LogisticsDashboard } from "./LogisticsPilotWorkspace";
+import { LogisticsDashboard } from "./LogisticsPilotWorkspace";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { cn } from "@/shared/domain/formatters";
 import { AdminButton, AdminCard, AdminDialog, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminSubsectionTabs, type AdminSubsectionItem } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminSelect, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
-import { LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { LifecycleStatusBadge, LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
 import {
   fieldTrackingStatus,
   fieldTrackingStatusLabel,
@@ -181,6 +187,14 @@ function Metric({
   </AdminCard>;
 }
 
+type Workspace = "map" | "fleet" | "jobs" | "routes" | "metrics";
+const WORKSPACES: AdminSubsectionItem<Workspace>[] = [
+  {id:"map",label:"Mapa",Icon:MapPinned},
+  {id:"fleet",label:"Frota e jornadas",Icon:Truck},
+  {id:"jobs",label:"Coletas e entregas",Icon:Package},
+  {id:"routes",label:"Rotas",Icon:Route},
+  {id:"metrics",label:"Indicadores e despesas",Icon:ChartNoAxesCombined},
+];
 export function TabFieldTracking() {
   const { user, employee, activeOrganizationId, hasPermission, hasModule } = useAuth();
   const queryClient = useQueryClient();
@@ -191,14 +205,17 @@ export function TabFieldTracking() {
   const canShare = hasPermission("field_tracking.share") || locationRequired;
   const canManage = hasPermission("field_tracking.manage");
   const [now, setNow] = useState(Date.now());
-  const [workspace,setWorkspace] = useState<"map"|"fleet"|"jobs"|"routes"|"driver"|"metrics">("map");
+  const [workspace,setWorkspace] = useState<Workspace>("map");
   useEffect(() => { setWorkspace("map"); }, [activeOrganizationId, canView, canManage]);
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [detailOpen,setDetailOpen] = useState(false);
+  const [settingsOpen,setSettingsOpen] = useState(false);
+  const selectTracker = (id:string) => { if(id!==selectedId)setHistoryOpen(false);setSelectedId(id);setDetailOpen(true); };
   const [historyHours, setHistoryHours] = useState<1 | 6 | 24>(6);
-  useEffect(() => { setSelectedId(null); setHistoryOpen(false); }, [activeOrganizationId]);
+  useEffect(() => { setSelectedId(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); }, [activeOrganizationId]);
   const [trackingEnabled, setTrackingEnabledState] = useState(false);
   const [trackingBusy, setTrackingBusy] = useState(false);
   const [trackerDialogOpen, setTrackerDialogOpen] = useState(false);
@@ -446,58 +463,20 @@ export function TabFieldTracking() {
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
     <PageHeader
+      className={canView&&canManage?"border-b-0 pb-0":""}
       title={<span className="flex min-w-0 flex-wrap items-center gap-2.5">
         <span>Mapa de Campo</span>
-        {canShare && <span className={cn(
-          "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[9px] font-black uppercase tracking-wide",
-          trackingEnabled
-            ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
-            : "border-border bg-muted text-muted-foreground",
-        )}>
-          <span className={cn(
-            "h-2 w-2 rounded-full",
-            trackingEnabled ? "animate-pulse bg-emerald-500" : "bg-slate-400",
-          )} aria-hidden="true" />
-          {trackingEnabled ? "Ativado" : "Desativado"}
-        </span>}
+        {canShare&&workspace==="map"&&<span title="Compartilhamento de localização neste dispositivo"><LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/></span>}
       </span>}
-      subtitle="Rastreamento em tempo real por Traccar Client, Traccar Server e dispositivos vinculados."
-      actions={(canShare || canManage) ? <div className="flex flex-wrap justify-end gap-2">
-        <AdminButton variant="secondary" onClick={() => setManualDialogOpen(true)}>
-          <BookOpen size={15} /> Manual
-        </AdminButton>
-        {canManage && <AdminButton variant="secondary" onClick={() => void openServerConfig()}>
-          <Settings2 size={15} /> Traccar Server
-        </AdminButton>}
-        {canManage && <AdminButton variant="primary" onClick={openNewTracker}>
-          <Plus size={15} /> Novo rastreador
-        </AdminButton>}
-        {canShare && <AdminButton
-          variant={trackingEnabled ? "secondary" : "primary"}
-          loading={trackingBusy}
-          loadingText={trackingEnabled ? "Pausando..." : "Ativando..."}
-          disabled={locationRequired && trackingEnabled}
-          onClick={() => trackingEnabled ? void disableTracking() : enableTracking()}
-        >
-          {trackingEnabled ? <WifiOff size={15} /> : <Navigation size={15} />}
-          {locationRequired && trackingEnabled
-            ? "Localização obrigatória"
-            : trackingEnabled
-              ? "Pausar teste"
-              : "Teste pelo navegador"}
-        </AdminButton>}
-      </div> : undefined}
+      subtitle="Acompanhe rastreadores, veículos, coletas e entregas."
+      actions={<>
+        {canShare&&employee?.id&&hasPermission("field_tracking.share")&&<AdminButton variant="secondary" onClick={()=>window.location.assign("/admin/motorista")}><ExternalLink size={16}/> Painel do motorista</AdminButton>}
+        {workspace==="map"&&(canShare||canManage)&&<AdminButton variant="secondary" onClick={()=>setSettingsOpen(true)}><Settings2 size={16}/> Configurações</AdminButton>}
+        {workspace==="map"&&canManage&&<AdminButton onClick={openNewTracker}><Plus size={16}/> Novo rastreador</AdminButton>}
+      </>}
     />
-
-    {((canView && canManage) || (hasPermission("field_tracking.share") && employee?.id)) && <div className="flex flex-wrap gap-2" role="group" aria-label="Seções do Mapa de Campo">
-      <AdminButton variant={workspace==="map"?"primary":"secondary"} onClick={()=>setWorkspace("map")}>Mapa de Campo</AdminButton>
-      {canView && canManage && <><AdminButton variant={workspace==="fleet"?"primary":"secondary"} onClick={()=>setWorkspace("fleet")}>Frota e jornadas</AdminButton>
-      <AdminButton variant={workspace==="jobs"?"primary":"secondary"} onClick={()=>setWorkspace("jobs")}>Coletas e entregas</AdminButton>
-      <AdminButton variant={workspace==="routes"?"primary":"secondary"} onClick={()=>setWorkspace("routes")}>Rotas</AdminButton>
-      <AdminButton variant={workspace==="metrics"?"primary":"secondary"} onClick={()=>setWorkspace("metrics")}>Indicadores e despesas</AdminButton></>}
-      {hasPermission("field_tracking.share") && employee?.id && <AdminButton variant="secondary" onClick={()=>window.location.assign("/admin/motorista")}>Painel do motorista</AdminButton>}
-    </div>}
-    {workspace==="driver" && hasPermission("field_tracking.share") && activeOrganizationId && employee?.id ? <DriverWorkspace key={activeOrganizationId+":"+employee.id} org={activeOrganizationId} employeeId={employee.id}/> : workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId}/> : workspace==="routes" && canView && canManage && activeOrganizationId ? <RoutesWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units} onOpenFleet={()=>setWorkspace("fleet")} onOpenJobs={()=>setWorkspace("jobs")}/> : workspace==="jobs" && canView && canManage && activeOrganizationId ? <LogisticsJobsWorkspace key={activeOrganizationId} organizationId={activeOrganizationId}/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
+    {canView&&canManage&&<AdminSubsectionTabs value={workspace} items={WORKSPACES} onChange={value=>{setWorkspace(value);setDetailOpen(false);setHistoryOpen(false);}} ariaLabel="Seções do Mapa de Campo"/>}
+    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId}/> : workspace==="routes" && canView && canManage && activeOrganizationId ? <RoutesWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units} onOpenFleet={()=>setWorkspace("fleet")} onOpenJobs={()=>setWorkspace("jobs")}/> : workspace==="jobs" && canView && canManage && activeOrganizationId ? <LogisticsJobsWorkspace key={activeOrganizationId} organizationId={activeOrganizationId}/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
       <AdminCard className="p-8 text-center">
         <Navigation className="mx-auto text-primary" size={28} />
         <h2 className="mt-3 text-base font-black text-foreground">Rastreamento do dispositivo</h2>
@@ -507,6 +486,7 @@ export function TabFieldTracking() {
       </AdminCard>
     ) : unitsQuery.isPending ? <LoadingState text="Carregando mapa de campo..." /> : (
       <>
+        {unitsQuery.isError&&<div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">Não foi possível consultar os rastreadores.<AdminButton variant="secondary" onClick={()=>void unitsQuery.refetch()}>Tentar novamente</AdminButton></div>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Metric label="Ao vivo" value={online} icon={Wifi} />
           <Metric label="Sem sinal" value={lost} icon={WifiOff} />
@@ -515,7 +495,8 @@ export function TabFieldTracking() {
           <Metric label="Veículos" value={vehicles} icon={CarFront} />
         </div>
 
-        {selectedUnit && <AdminCard className="space-y-3 p-4">
+        {selectedUnit && <AdminDialog open={detailOpen} onClose={()=>setDetailOpen(false)} title="Detalhes do rastreador" className="max-w-xl" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setDetailOpen(false)}>Fechar</AdminButton></div>}>
+          <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-sm font-black text-foreground">{selectedUnit.name}</p>
@@ -544,7 +525,8 @@ export function TabFieldTracking() {
                 {!trip.segments.length && <p className="text-xs text-muted-foreground">Não há deslocamento mensurável com os pontos disponíveis.</p>}
               </>}
           </div>}
-        </AdminCard>}
+          </div>
+        </AdminDialog>}
         <AdminCard className="relative isolate z-0 overflow-hidden p-0">
           <div className="relative z-20 flex flex-col gap-3 border-b border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-black text-foreground">Posições em tempo real</p>
@@ -570,13 +552,13 @@ export function TabFieldTracking() {
             </div>
           </div>
 
-          <div className="relative z-0 grid min-h-[560px] lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="field-tracking-map-shell relative isolate z-0 min-h-[420px] overflow-hidden border-b border-border lg:border-b-0 lg:border-r">
+          <div className="relative z-0 grid lg:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="field-tracking-map-shell relative isolate z-0 min-h-[360px] overflow-hidden border-b border-border lg:border-b-0 lg:border-r">
               <MapContainer
                 center={BRAZIL_CENTER}
                 zoom={4}
                 scrollWheelZoom
-                className="field-tracking-map relative z-0 h-full min-h-[560px] w-full bg-muted"
+                className="field-tracking-map relative z-0 h-[clamp(360px,62vh,720px)] w-full bg-muted"
               >
                 <TileLayer
                   attribution='&copy; OpenStreetMap contributors'
@@ -624,7 +606,7 @@ export function TabFieldTracking() {
               </div>}
             </div>
 
-            <aside className="relative z-10 max-h-[560px] overflow-y-auto bg-card">
+            <aside className="relative z-10 max-h-[320px] overflow-y-auto lg:max-h-[clamp(360px,62vh,720px)] bg-card">
               <div className="sticky top-0 z-10 border-b border-border bg-card px-4 py-3">
                 <p className="text-xs font-black uppercase tracking-[0.1em] text-muted-foreground">
                   Rastreadores ({visibleUnits.length})
@@ -643,7 +625,7 @@ export function TabFieldTracking() {
                   >
                     <button
                       type="button"
-                      onClick={() => setSelectedId(unit.id)}
+                      onClick={() => selectTracker(unit.id)}
                       className="flex min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left"
                     >
                       <span className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground">
@@ -712,6 +694,14 @@ export function TabFieldTracking() {
 
       </>
     )}
+
+    <AdminDialog open={settingsOpen} onClose={()=>setSettingsOpen(false)} title="Configurações do Mapa de Campo" className="max-w-lg" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}>
+      <div className="divide-y divide-border">
+        {canShare&&<div className="space-y-3 py-3 first:pt-0"><div className="flex items-center justify-between gap-2"><strong className="text-sm">Localização deste dispositivo</strong><LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/></div><p className="text-sm text-muted-foreground">Compartilhe a localização pelo navegador enquanto estiver em uso.</p><AdminButton variant={trackingEnabled?"secondary":"primary"} loading={trackingBusy} disabled={locationRequired&&trackingEnabled} onClick={()=>trackingEnabled?void disableTracking():enableTracking()}>{trackingEnabled?<WifiOff size={16}/>:<Navigation size={16}/>} {locationRequired&&trackingEnabled?"Localização obrigatória":trackingEnabled?"Pausar compartilhamento":"Ativar compartilhamento"}</AdminButton></div>}
+        {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Traccar Server</strong><p className="text-xs text-muted-foreground">Integração de rastreadores externos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);void openServerConfig();}}>Configurar</AdminButton></div>}
+        <div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Manual do rastreamento</strong><p className="text-xs text-muted-foreground">Como vincular e configurar dispositivos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);setManualDialogOpen(true);}}><BookOpen size={16}/> Abrir</AdminButton></div>
+      </div>
+    </AdminDialog>
 
     <AdminDialog
       open={manualDialogOpen}
