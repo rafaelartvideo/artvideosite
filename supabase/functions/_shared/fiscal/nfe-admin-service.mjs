@@ -105,7 +105,7 @@ export function compareCommercialSchema(raw,expected){
 // provider configuration (which may contain municipal credentials) to clients.
 // This is an administrator-only projection of the actual provider's saved
 // preparation fields. Never return raw company/configuration or log values.
-export function projectNfseReview(raw){
+export function projectNfseReview(raw,environment=2){
   const groups=[
     {title:"Empresa",fields:{im:"Inscrição municipal",regime:"Regime tributário",regime_especial:"Regime especial municipal",incentivo_fiscal:"Incentivo fiscal",responsible:"Responsável pela validação"}},
     {title:"Serviço",fields:{service_code:"Código nacional do serviço",service_name:"Nome do serviço",nbs:"NBS",item_lista_servico:"Item da lista municipal",codigo_cnae:"CNAE",codigo_tributacao_municipio:"Código de tributação municipal",iss_rate:"Alíquota do ISS (%)",iss_retained:"ISS retido"}},
@@ -113,7 +113,7 @@ export function projectNfseReview(raw){
     {title:"IBS/CBS",fields:{personal_consumption:"Consumo pessoal",ibs_cst:"CST IBS/CBS",ibs_class:"Classificação tributária IBS/CBS",operation_code:"Indicador da operação"}},
     {title:"Numeração e revisão",fields:{series:"Série RPS",next_number:"Próximo RPS",valid_from:"Vigência inicial",valid_until:"Revisão até",municipal_habilitation_declared:"Credenciamento municipal confirmado",operation_confirmed:"Operação confirmada",fiscal_confirmed:"Revisão fiscal confirmada",numbering_confirmed:"Numeração confirmada"}}
   ];
-  if(!raw||typeof raw!=="object"||Array.isArray(raw)||raw.environment!==2||!raw.fields||typeof raw.fields!=="object"||Array.isArray(raw.fields))return null;
+  if(!raw||typeof raw!=="object"||Array.isArray(raw)||raw.environment!==environment||![1,2].includes(environment)||!raw.fields||typeof raw.fields!=="object"||Array.isArray(raw.fields))return null;
   const safe=v=>{
     if(typeof v==="boolean")return v;
     if(typeof v!=="string"||v.length>240||/[\p{Cc}\p{Cf}]|https?:\/\/|-----BEGIN|\bBearer\s+|\b(?:token|senha|secret|password|private_key)\s*[:=]/iu.test(v))return null;
@@ -125,7 +125,7 @@ export function projectNfseReview(raw){
     return {name,label,value:safe(raw.fields[name]),required:d?.required===true};
   })})).filter(g=>g.fields.length);
   if(!sections.length)return null;
-  return {sections,expectedVersion:Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null,canPrepare:raw.fiscal_admin===true,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
+  return {sections,expectedVersion:Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null,canPrepare:environment===2&&raw.fiscal_admin===true,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
 }
 // Candidate write contract inferred from the documented preparation endpoint
 // and its versioned read response. Do not treat the response as saved until
@@ -265,8 +265,8 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   let issuer=result(await admin.from("fiscal_homologation_issuers").select("*").eq("binding_id",b.id).maybeSingle());
   const scope={binding_id:b.id,organization_id:b.organization_id,account_id:b.account_id,cnpj:b.cnpj};
   const panelAllowed=companies.length===1&&inventory.length===1;
-  async function bootstrap(id,source,includeService=false){
-    const raw=await provider.emission({operation:"bootstrap",company:id,environment:2});
+  async function bootstrap(id,source,includeService=false,environment=2){
+    const raw=await provider.emission({operation:"bootstrap",company:id,environment});
     const diag=summarizeEmissionBootstrap(raw,b.cnpj,id);
     if(diag.identity==="mismatch")reject("EMITTER_ID_MISMATCH");
     if(diag.identity!=="confirmed"&&!(source==="single_company_panel"&&panelAllowed))reject("EMITTER_IDENTITY_UNVERIFIED");
@@ -329,6 +329,17 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const profiles=data.goodsProfiles.filter(p=>p.model===model);
     console.info(JSON.stringify({event:"goods_preparation_diagnosis",model,issuerId:id,profileCount:profiles.length,preparation,providerStatus,providerCode,canPrepare:review?.canPrepare??false,saved}));
     return {issuerId:id,environment:2,model,serviceDiagnosis:diagnosis,serviceProfiles:profiles,preparation,review,providerStatus,providerCode,productionEnabled:false,saved};
+  }
+  // Production consultation is deliberately separate from homologation writes.
+  // Never copy an RPS series or profile version across environments.
+  if(body.action==="nfse_production_status"){
+    const data=await bootstrap(id,issuer.identity_source,true,1);
+    const options=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});
+    if(options?.environment!==1)reject("NFSE_PREPARATION_ENVIRONMENT_UNVERIFIED");
+    if(norm(options?.company?.cnpj)!==b.cnpj)reject("EMITTER_IDENTITY_UNVERIFIED");
+    return {issuerId:id,environment:1,serviceDiagnosis:data.serviceDiagnosis,consumerDiagnosis:null,
+      serviceProfiles:data.serviceProfiles,preparation:describePreparationOptions(options),
+      review:projectNfseReview(options,1),providerStatus:null,providerCode:null,productionEnabled:false};
   }
   if(body.action==="nfse_preparation"||body.action==="nfse_prepare"){
     const data=await bootstrap(id,issuer.identity_source,true);
