@@ -64,9 +64,10 @@ export async function sendOrderSignatureViaUnionWhatsApp(input: {
   );
 }
 
-/** Aproveita exatamente o texto personalizado já produzido pelo convite padrão. */
+/** Atendimentos já identifica o operador; não duplicar o prefixo do convite externo. */
 export function signatureInviteText(whatsAppUrl: string): string {
-  const text = new URL(whatsAppUrl).searchParams.get("text")?.trim();
+  const text = new URL(whatsAppUrl).searchParams.get("text")?.trim()
+    .replace(/^\*[^*\r\n]+\*\r?\n\r?\n(?=Olá, )/, "");
   if (!text) throw new Error("Não foi possível preparar a mensagem do convite.");
   return text;
 }
