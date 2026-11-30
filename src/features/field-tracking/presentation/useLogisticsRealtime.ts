@@ -13,10 +13,10 @@ export function useLogisticsRealtime(org:string,operations:boolean){
   const keys=new Set<string>();
   const flush=()=>{timer=undefined;for(const key of keys)void qc.invalidateQueries({queryKey:[key,org]});keys.clear();};
   const enqueue=(...next:string[])=>{if(disposed)return;next.forEach(k=>keys.add(k));if(timer===undefined)timer=setTimeout(flush,500);};
-  const all=()=>enqueue("logistics-fleet",...(operations?["logistics-jobs","logistics-route-jobs","logistics-route-plans"]:[]));
+  const all=()=>enqueue("logistics-fleet",...(operations?["logistics-jobs","logistics-route-jobs","logistics-route-plans","logistics-closed-shifts"]:[]));
   const channel=supabase.channel("logistics-workspace:"+org);
   for(const table of ["logistics_shifts","logistics_drivers","logistics_vehicles",...(operations?["logistics_jobs","logistics_route_plans"]:[])]){
-   const change=()=>{if(table==="logistics_jobs")enqueue("logistics-jobs","logistics-route-jobs");else if(table==="logistics_route_plans")enqueue("logistics-route-plans");else enqueue("logistics-fleet");};
+   const change=()=>{if(table==="logistics_jobs")enqueue("logistics-jobs","logistics-route-jobs");else if(table==="logistics_route_plans")enqueue("logistics-route-plans");else if(table==="logistics_shifts")enqueue("logistics-fleet",...(operations?["logistics-closed-shifts"]:[]));else enqueue("logistics-fleet");};
    // Filtered inserts/updates; the logistics lifecycle uses status changes instead of deletes.
    channel.on("postgres_changes",{event:"INSERT",schema:"public",table,filter:"organization_id=eq."+org},change);
    channel.on("postgres_changes",{event:"UPDATE",schema:"public",table,filter:"organization_id=eq."+org},change);
