@@ -23,7 +23,7 @@ export function LogisticsJobTools({org,job,manager=false}:{org:string;job:Logist
  <LogisticsEvidence org={org} job={job}/>
  <AdminButton variant="secondary" onClick={()=>{setOpen("incident");setError("");setDescription("");setResolving(null);}}>Ocorrências</AdminButton>
  {manager&&["requested","assigned","arrived","loaded"].includes(job.status)&&<AdminButton variant="secondary" onClick={()=>{setOpen("schedule");setStart(local(job.window_start));setEnd(local(job.window_end));setDescription("");setError("");}}>Reagendar</AdminButton>}
- </div><AdminDialog open={Boolean(open)} onClose={()=>{if(!busy)setOpen(null);}} title={(open==="schedule"?"Reagendar":"Ocorrências")+" · OS "+(job.order_number??"—")} className="max-w-lg">
+ </div><AdminDialog open={Boolean(open)} onClose={()=>{if(!busy)setOpen(null);}} title={(open==="schedule"?"Reagendar":"Ocorrências")+" · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())} className="max-w-lg">
  <div className="space-y-3">
  {open==="schedule"&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();if(validSchedule&&description.trim())void execute(()=>rescheduleJob(org,job,new Date(start).toISOString(),new Date(end).toISOString(),description.trim()),true);}}>
  <p className="text-xs text-muted-foreground">A etapa atual e o veículo permanecem vinculados. Se a operação estiver em um roteiro salvo, revise a sequência e os horários.</p>
