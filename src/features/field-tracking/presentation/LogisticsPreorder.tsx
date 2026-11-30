@@ -2,6 +2,7 @@ import {useState,useEffect,useRef} from "react";
 import {Plus,UserPlus,X} from "lucide-react";
 import {FInput,FTextarea,FSelect,FPhoneInput,INPUT} from "@/shared/ui/admin/AdminFormControls";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
+import {notifyAdmin} from "@/shared/ui/admin/AdminFeedback";
 import {AdminButton,AdminDialog,Section} from "@/shared/ui/admin/AdminLayout";
 import {useAuth} from "@/lib/auth";
 import {supabase} from "@/lib/supabase";
@@ -44,7 +45,7 @@ export function NewPreorderPickup({org}:{org:string}){
  const structured={zip_code:address.zip_code.trim(),street:address.street.trim(),number:address.number.trim(),complement:address.complement.trim(),neighborhood:address.neighborhood.trim(),city:address.city.trim(),state:address.state.trim().toUpperCase(),reference:address.reference?.trim()??""};
  const destination=[structured.street,structured.number,structured.complement,structured.neighborhood,structured.city,structured.state,structured.zip_code,structured.reference].filter(Boolean).join(", ");
  await requestPreorderPickup(org,{pickup_customer_id:customer.id,pickup_contact:requestCustomerName(customer),pickup_phone:localPhone(phone),pickup_whatsapp:localPhone(whatsapp)||null,pickup_equipment_type_id:selectedType.id,pickup_equipment:(selectedType.name+" · "+equipment.trim()).slice(0,500),pickup_address:structured,address:destination,window_start:start.toISOString(),window_end:new Date(start.getTime()+3600000).toISOString()});
- reset();setOpen(false);await qc.invalidateQueries({queryKey:["logistics-jobs",org]});
+ reset();setOpen(false);notifyAdmin("Coleta registrada com sucesso.","success");await qc.invalidateQueries({queryKey:["logistics-jobs",org]});
  }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  return <><AdminButton variant="primary" onClick={()=>{reset();setOpen(true);}}><Plus size={16}/> Nova coleta sem OS</AdminButton><AdminDialog open={open} onClose={close} title="Nova coleta sem OS" className="max-w-3xl" bodyClassName="max-h-[min(72dvh,690px)] overflow-y-auto" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={close}>Fechar</AdminButton><AdminButton type="submit" form="preorder-pickup-form" disabled={busy||!valid||selecting} loading={busy}>Registrar</AdminButton></div>}>
  <form id="preorder-pickup-form" className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
@@ -63,7 +64,7 @@ export function LinkPreorderPickup({org,job}:{org:string;job:LogisticsJob}){
  const qc=useQueryClient();
  if(job.order_id||job.status!=="received")return null;
  const find=async()=>{if(!number.trim()||busy)return;setBusy(true);setError("");setFound(null);setConfirmed(false);try{const result=await findPickupOrder(org,number);if(job.pickup_customer_id&&result.customer_id!==job.pickup_customer_id)throw Error("A OS pertence a outro cliente.");setFound(result);}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
- const link=async()=>{if(!found||!confirmed||busy)return;setBusy(true);setError("");try{await linkPickupOrder(org,job.id,found.id);setOpen(false);await qc.invalidateQueries({queryKey:["logistics-jobs",org]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
+ const link=async()=>{if(!found||!confirmed||busy)return;setBusy(true);setError("");try{await linkPickupOrder(org,job.id,found.id);setOpen(false);notifyAdmin("Coleta vinculada à OS com sucesso.","success");await qc.invalidateQueries({queryKey:["logistics-jobs",org]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  return <><AdminButton variant="primary" onClick={()=>{setOpen(true);setError("");setFound(null);setNumber("");setConfirmed(false);}}>Vincular OS</AdminButton><AdminDialog open={open} onClose={()=>{if(!busy)setOpen(false);}} title={"Vincular OS · "+jobReference(job)} className="max-w-lg"><div className="space-y-3"><p className="text-sm">{job.pickup_contact} · {job.pickup_equipment}</p><label className="block text-xs">Número exato da OS já aberta<input className={field} value={number} onChange={e=>{setNumber(e.target.value);setFound(null);setConfirmed(false);}}/></label><AdminButton variant="secondary" disabled={!number.trim()||busy} onClick={()=>void find()}>Consultar OS</AdminButton>
  {found&&<><p className="text-sm">OS {found.os_number} localizada. Confira o cliente e o equipamento nos detalhes da OS antes de vincular.</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Conferi a OS e confirmo que corresponde ao equipamento coletado.</label><AdminButton variant="primary" disabled={!confirmed||busy} onClick={()=>void link()}>Confirmar vínculo definitivo</AdminButton></>}{error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</div></AdminDialog></>;
 }
