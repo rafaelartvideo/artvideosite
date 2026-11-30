@@ -133,8 +133,11 @@ export function UnionWhatsAppMediaViewer({
     return()=>{
       if(video){
         video.pause();
-        video.removeAttribute("src");
-        video.load();
+        // StrictMode may rerun effects on the still-mounted player.
+        // Release the source only when the old element actually leaves the DOM.
+        queueMicrotask(()=>{
+          if(!video.isConnected){video.removeAttribute("src");video.load();}
+        });
       }
     };
   },[isVideo,url,detached]);
