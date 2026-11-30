@@ -40,6 +40,7 @@ export function TabContact() {
     if (!canUpdate) return;
     const zipCode = (settings.zip_code || "").replace(/\D/g, "");
     if (zipCode.length !== 8) {
+      setLoadingZip(false);
       setZipError("");
       return;
     }
@@ -58,11 +59,7 @@ export function TabContact() {
 
         setSettings(current => ({
           ...current,
-          zip_code: address.zip_code || current.zip_code || "",
-          street: address.street || "",
-          neighborhood: address.neighborhood || "",
-          city: address.city || "",
-          state: address.state || "",
+          ...address,
         }));
       })
       .catch(() => {
