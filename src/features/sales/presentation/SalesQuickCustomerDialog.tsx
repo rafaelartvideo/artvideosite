@@ -38,7 +38,7 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
     try{
       const result=await fetchAddressByZipCode(address.zip_code||"");
       if(!result)throw new Error("CEP não encontrado.");
-      setAddress(previous=>({...previous,...result}));
+      setAddress(previous=>formatZipCode(previous.zip_code||"")===formatZipCode(address.zip_code||"")?({...previous,...result}):previous);
     }catch(e){
       setError(systemErrorMessage(e,"Não foi possível consultar o CEP."));
     }finally{setCepLoading(false);}
