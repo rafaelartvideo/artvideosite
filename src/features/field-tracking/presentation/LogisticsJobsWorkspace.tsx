@@ -2,6 +2,9 @@ import { useState } from "react";
 import { Truck, History, Pencil, MapPin } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminButton, AdminCard, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
+import { AdminFieldLabel, FInput, FSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { AddressFields, normalizeAddress } from "@/shared/ui/address/AddressFields";
+import { emptyAddress, formatZipCode, validateCustomerAddress, type Address } from "@/lib/address";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useAuth } from "@/lib/auth";
 import { advanceJob, listJobs, requestJob, type JobKind, type JobStatus, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
@@ -23,12 +26,25 @@ const next=(job:LogisticsJob):JobStatus|null=>{
 export function canUseOrderLogistics(order:any,org:string|null|undefined,hasModule:(module:string)=>boolean,hasPermission:(permission:string)=>boolean){
  return Boolean(org&&order?.organization_id===org&&!order.cancelled_at&&String(order.order_status?.name??"").toLowerCase()!=="cancelada"&&order.service_type?.is_disposal!==true&&hasModule("field_tracking")&&hasPermission("field_tracking.view")&&hasPermission("field_tracking.manage"));
 }
-function orderAddress(order:any){
- const parts=[order.service_street,order.service_number,order.service_complement,order.service_neighborhood,order.service_city,order.service_state,order.service_zip_code];
- if(order.service_street&&order.service_city)return parts.filter(Boolean).join(", ");
+function orderAddressFields(order:any):Address{
+ const snapshot=normalizeAddress({
+  street:order.service_street||"",number:order.service_number||"",
+  complement:order.service_complement||"",neighborhood:order.service_neighborhood||"",
+  city:order.service_city||"",state:order.service_state||"",zip_code:formatZipCode(order.service_zip_code||""),
+ });
+ if(snapshot.street&&snapshot.city)return snapshot;
  const addresses=Array.isArray(order.customer?.addresses)?order.customer.addresses:[];
- const a=addresses.find((x:any)=>x.id===order.service_customer_address_id)||addresses.find((x:any)=>x.is_default)||addresses[0];
- return a?[a.street,a.number,a.complement,a.neighborhood,a.city,a.state,a.zip_code].filter(Boolean).join(", "):parts.filter(Boolean).join(", ");
+ const selected=addresses.find((x:any)=>x.id===order.service_customer_address_id)||addresses.find((x:any)=>x.is_default)||addresses[0];
+ if(!selected)return snapshot;
+ return normalizeAddress({
+  street:selected.street||"",number:selected.number||"",complement:selected.complement||"",
+  neighborhood:selected.neighborhood||"",city:selected.city||"",state:selected.state||"",
+  zip_code:formatZipCode(selected.zip_code||""),
+ });
+}
+function formatDestination(address:Address){
+ return [address.street,address.number,address.complement,address.neighborhood,address.city,address.state,address.zip_code]
+  .map(value=>String(value||"").trim()).filter(Boolean).join(", ");
 }
 const terminal=(j:LogisticsJob)=>["received","delivered","cancelled"].includes(j.status);
 export function OrderLogisticsSection({order,menuOpen,onMenuClose}:{order:any;menuOpen?:boolean;onMenuClose?:()=>void}) {
@@ -41,22 +57,25 @@ function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order
  const open=menuOpen??localOpen;
  const [step,setStep]=useState<"request"|"history">("request");
  const [kind,setKind]=useState<JobKind>("pickup");
- const [custom,setCustom]=useState(false),[address,setAddress]=useState("");
- const [scheduled,setScheduled]=useState("");
+ const [custom,setCustom]=useState(false),[address,setAddress]=useState<Address>({...emptyAddress});
+ const [scheduledDate,setScheduledDate]=useState(""),[scheduledTime,setScheduledTime]=useState("");
+ const scheduled=scheduledDate&&scheduledTime?scheduledDate+"T"+scheduledTime:"";
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[success,setSuccess]=useState("");
  const qc=useQueryClient();
- const defaultAddress=orderAddress(order);
- const destination=custom?address:defaultAddress;
+ const defaultFields=orderAddressFields(order);
+ const defaultAddress=formatDestination(defaultFields);
+ const destination=custom?formatDestination(address):defaultAddress;
+ const addressValid=!custom||Object.keys(validateCustomerAddress(address)).length===0;
  const jobs=useQuery({queryKey:["logistics-jobs",org,order.id],queryFn:()=>listJobs(org,order.id),enabled:menuOpen===undefined||open,retry:false,refetchOnWindowFocus:false,staleTime:30000});
  const rows=[...(jobs.data??[])].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
  const active=rows.find(j=>!terminal(j));const latest=active??rows[0];
- const valid=!active&&destination.trim().length>=5&&Number.isFinite(Date.parse(scheduled))&&Date.parse(scheduled)>Date.now()&&jobs.isSuccess;
- const close=()=>{if(busy)return;setStep("request");setError("");setSuccess("");setScheduled("");setCustom(false);setAddress("");setKind("pickup");if(menuOpen!==undefined)onMenuClose?.();else setLocalOpen(false);};
+ const valid=!active&&addressValid&&destination.trim().length>=5&&Number.isFinite(Date.parse(scheduled))&&Date.parse(scheduled)>Date.now()&&jobs.isSuccess;
+ const close=()=>{if(busy)return;setStep("request");setError("");setSuccess("");setScheduledDate("");setScheduledTime("");setCustom(false);setAddress({...emptyAddress});setKind("pickup");if(menuOpen!==undefined)onMenuClose?.();else setLocalOpen(false);};
  const save=async()=>{if(!valid||busy)return;setBusy(true);setError("");setSuccess("");try{
  const start=new Date(scheduled);
  // Keep the existing internal planning window: one hour from the requested appointment.
  await requestJob(org,order.id,{kind,address:destination.trim(),window_start:start.toISOString(),window_end:new Date(start.getTime()+3600000).toISOString()});
- setSuccess("Solicitação registrada.");setScheduled("");await qc.invalidateQueries({queryKey:["logistics-jobs",org]});
+ setSuccess("Solicitação registrada.");setScheduledDate("");setScheduledTime("");await qc.invalidateQueries({queryKey:["logistics-jobs",org]});
  }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  return <>
  {menuOpen===undefined&&<div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={()=>{setStep("request");setLocalOpen(true);setError("");setSuccess("");}} className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-foreground hover:bg-muted"><Truck size={14}/> Logística{latest&&<span className={"max-w-28 truncate rounded-full px-1.5 py-0.5 text-[10px] "+(active?"bg-primary/10 text-primary":"bg-muted text-muted-foreground")} title={title(latest.kind)+" · "+labels[latest.status]}>{labels[latest.status]}</span>}</button></div>}
@@ -67,10 +86,28 @@ function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order
  {jobs.isError?<p role="alert" className="py-6 text-center text-sm text-muted-foreground">Não foi possível consultar o histórico.</p>:jobs.isPending?<p className="py-6 text-center text-sm text-muted-foreground">Carregando...</p>:!rows.length?<div className="py-10 text-center text-sm text-muted-foreground">Nenhum histórico logístico.</div>:rows.map(job=><div key={job.id} className="space-y-2 rounded-lg border border-border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{title(job.kind)}</strong><span className="rounded-full bg-muted px-2 py-1 text-xs font-semibold">{labels[job.status]}</span></div><p className="text-xs text-muted-foreground">Agendado: {date(job.window_start)}</p><p>{job.address}</p><LogisticsJobTools org={org} job={job} manager/></div>)}</div>:
  <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
  {latest&&<div className="rounded-lg border border-border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Status logístico {active?"atual":"mais recente"}</p><div className="mt-1 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">{title(latest.kind)} · {labels[latest.status]}</strong><span className="text-xs">{date(latest.window_start)}</span></div><p className="mt-1 text-xs text-muted-foreground">{latest.address}</p>{active&&<p className="mt-2 text-xs text-muted-foreground">Existe uma operação em andamento. Consulte o histórico para acompanhar ou reagendar.</p>}</div>}
- <label className="block text-xs font-semibold">Operação<select className={field} value={kind} disabled={Boolean(active)||busy} onChange={e=>setKind(e.target.value as JobKind)}><option value="pickup">Solicitar coleta</option><option value="delivery">Solicitar entrega</option></select></label>
- <div className="space-y-2"><div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">Endereço</span><AdminButton variant="ghost" size="sm" disabled={Boolean(active)||busy} onClick={()=>{if(custom){setCustom(false);setAddress("");}else{setAddress(defaultAddress);setCustom(true);}}}>{custom?"Usar endereço da OS":<><Pencil size={13}/> Alterar endereço</>}</AdminButton></div>
- {custom?<textarea aria-label="Endereço da coleta ou entrega" className={field} value={address} minLength={5} maxLength={1000} required disabled={Boolean(active)||busy} onChange={e=>setAddress(e.target.value)}/>:<div className="flex gap-2 rounded-lg border border-border bg-muted/20 p-3 text-sm"><MapPin size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><span>{defaultAddress||"Nenhum endereço cadastrado. Clique em Alterar endereço."}</span></div>}</div>
- <label className="block text-xs font-semibold">Data e horário da {kind==="pickup"?"coleta":"entrega"}<input className={field} type="datetime-local" required disabled={Boolean(active)||busy} value={scheduled} onChange={e=>setScheduled(e.target.value)}/></label>
+ <FSelect label="Operação" required value={kind} disabled={Boolean(active)||busy}
+   onChange={(e:any)=>setKind(e.target.value as JobKind)}
+   options={[{value:"pickup",label:"Solicitar coleta"},{value:"delivery",label:"Solicitar entrega"}]}/>
+ <div className="space-y-3">
+   <div className="flex items-center justify-between gap-2">
+     <AdminFieldLabel label="Endereço" required className="!mb-0"/>
+     <AdminButton variant="ghost" size="sm" disabled={Boolean(active)||busy} onClick={()=>{
+       if(custom){setCustom(false);setAddress({...emptyAddress});}
+       else{setAddress(defaultFields);setCustom(true);}
+     }}>{custom?"Usar endereço da OS":<><Pencil size={13}/> Alterar endereço</>}</AdminButton>
+   </div>
+   {custom?<AddressFields value={address} onChange={setAddress} inputClassName={INPUT}
+     labelClassName="text-[11px] font-bold uppercase tracking-wider text-muted-foreground"
+     required disabled={Boolean(active)||busy} lookupInitialZip={false}/>:<div className="flex gap-2 rounded-lg border border-border bg-card p-3 text-sm">
+     <MapPin size={16} className="mt-0.5 shrink-0 text-muted-foreground"/>
+     <span>{defaultAddress||"Nenhum endereço cadastrado. Clique em Alterar endereço."}</span>
+   </div>}
+ </div>
+ <div className="grid grid-cols-2 gap-3">
+   <FInput id="logistics-scheduled-date" label={kind==="pickup"?"Data da coleta":"Data da entrega"} type="date" required disabled={Boolean(active)||busy} value={scheduledDate} onChange={(e:any)=>setScheduledDate(e.target.value)}/>
+   <FInput id="logistics-scheduled-time" label="Horário" type="time" required disabled={Boolean(active)||busy} value={scheduledTime} onChange={(e:any)=>setScheduledTime(e.target.value)}/>
+ </div>
  {jobs.isError&&<p role="alert" className="text-xs text-red-600">Não foi possível consultar o status logístico.</p>}
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{success&&<p role="status" className="text-sm text-emerald-600">{success}</p>}
  </form>}
