@@ -1536,6 +1536,23 @@ if(action==="contacts_groups_manage") {
       const thread=matching[0];
       if(!thread)return json({success:true,found:false,
         can_start:!selectedLinkedConversation&&allowed("start")});
+      // Explicit signature sending may claim a waiting attendance or start a new
+      // protocol for a finished thread. Ordinary OS/contact previews stay read-only.
+      if(action==="os_join" && body.signature_invite===true &&
+        (thread.status==="waiting" || thread.status==="finished")){
+        if(!allowed("send"))
+          return json({success:false,error:"Seu perfil não permite enviar mensagens."},403);
+        if(thread.status==="waiting"){
+          if(!allowed("assume") || thread.assigned_to || (!canManage && !allowed("view_queues")))
+            return json({success:false,error:"Seu perfil não permite assumir este atendimento."},403);
+          // The existing assume action checks department membership and claims
+          // atomically; do not grant participation or ownership here.
+          return json({success:true,found:true,conversation_id:thread.id,signature_next_action:"assume"});
+        }
+        if(!allowed("start"))
+          return json({success:false,error:"Seu perfil não permite iniciar um novo atendimento."},403);
+        return json({success:true,found:true,conversation_id:thread.id,signature_next_action:"restart"});
+      }
       const otherOperator=thread.status==="in_att" &&
         Boolean(thread.assigned_to && thread.assigned_to!==actorId);
       const alreadyOwn=thread.assigned_to===actorId;
@@ -1611,6 +1628,12 @@ if(action==="contacts_groups_manage") {
         .eq("chat_jid",jid).limit(1);
       if(matchError)throw matchError;
       const previouslyKnown=knownThreads?.[0];
+      // For a signature restart, the verified WhatsApp identity must still be
+      // exactly the closed thread authorized by os_join, never another contact.
+      const expectedClosedId=String(body.linked_conversation_id||"");
+      if(expectedClosedId && (!uuid(expectedClosedId) ||
+        previouslyKnown?.id!==expectedClosedId || previouslyKnown.status!=="finished"))
+        return json({success:false,error:"A situação ou identidade do atendimento mudou. Confira a conversa antes de enviar."},409);
       // Envio inicial confirmado: não criar/reabrir protocolo por abrir a OS,
       // nem por apenas escolher "Iniciar conversa". O primeiro protocolo nasce
       // somente depois de a ponte confirmar uma mensagem real.
