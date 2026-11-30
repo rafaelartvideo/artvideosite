@@ -415,8 +415,40 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
     count: countBySituation.get(String(item.id)) || 0,
     can_upload: await memberHasPermission(admin, organizationId, session.created_by, "orders.images.situation." + item.id + ".upload"),
   })));
+  // Only the latest enabled completion attachment per type, scoped to this paired OS.
+  // The caller has already revalidated the session and document permission.
+  const completionPreviews: { attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[] = [];
+  if (session.mobile_flow === "payment_proof") {
+    const evidenceTypeIds = (attachmentTypesResult.data || []).filter((type: any) => {
+      const name = type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+      return (name === "comprovante de pagamento" && completionEvidence.payment_enabled)
+        || (name === "evidencia de entrega" && completionEvidence.delivery_enabled);
+    }).map((type: any) => String(type.id));
+    const remainingSeconds = Math.floor((Date.parse(session.expires_at) - Date.now()) / 1000);
+    if (evidenceTypeIds.length && remainingSeconds > 0) {
+      const { data: rows, error } = await admin.from("service_order_situation_media")
+        .select("id,attachment_type_id,media_id,media:media(id,organization_id,bucket_id,storage_path,file_name,mime_type)")
+        .eq("organization_id", organizationId).eq("service_order_id", session.service_order_id!)
+        .is("situation_id", null).in("attachment_type_id", evidenceTypeIds)
+        .order("created_at", { ascending: false }).order("id", { ascending: false });
+      if (error) throw error;
+      const seen = new Set<string>();
+      for (const row of rows || []) {
+        const typeId = String(row.attachment_type_id);
+        if (seen.has(typeId)) continue;
+        const media = (Array.isArray(row.media) ? row.media[0] : row.media) as any;
+        if (!media || media.organization_id !== organizationId || media.bucket_id !== "service-images"
+          || !String(media.storage_path).startsWith("orders/" + session.service_order_id + "/attachments/")
+          || (!ACCEPTED_IMAGE_TYPES.has(media.mime_type) && media.mime_type !== "application/pdf")) continue;
+        seen.add(typeId);
+        const { data: signed } = await admin.storage.from("service-images").createSignedUrl(media.storage_path, Math.min(remainingSeconds, 300));
+        completionPreviews.push({ attachment_type_id: typeId, media_id: String(media.id), file_name: String(media.file_name || "Arquivo anexado"), mime_type: String(media.mime_type), url: signed?.signedUrl || null });
+      }
+    }
+  }
   return {
     attachment_types: attachmentTypesResult.data || [],
+    completion_previews: completionPreviews,
     attachment_count: attachmentCount,
     situations: permittedSituations,
     completion_evidence: completionEvidence,
