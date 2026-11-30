@@ -1,4 +1,5 @@
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
+import { OrderLogisticsSection, canUseOrderLogistics } from "@/features/field-tracking/presentation/LogisticsJobsWorkspace";
 import { OrdersTableSkeleton } from "./OrdersSkeletons";
 import { OrderConclusionButton } from "./OrderConclusionButton";
 import { OrderReturnStartDialog } from "./OrderReturnStartDialog";
@@ -6,7 +7,7 @@ import { Skeleton } from "@/shared/ui/primitives/skeleton";
 import { isOrderSituationLocked } from "../domain/order-situation-lock";
 import { getOrderStatusHex } from "../domain/order-status-palette";
 import { useState } from "react";
-import { Check, ClipboardList, Clock3, Edit2, Printer, RotateCcw } from "lucide-react";
+import { Check, ClipboardList, Clock3, Edit2, Printer, RotateCcw, Truck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { formatPhone } from "@/shared/domain/formatters";
@@ -44,7 +45,8 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   formatDate: (value?: string | null, time?: boolean) => string; equipmentSummary: (order: any) => string;
   page: number; pageSize: number; totalPages: number; onPageChange: (page: number) => void; onPageSizeChange: (pageSize: number) => void;
 }) {
-  const { profile } = useAuth();
+  const { profile, activeOrganizationId, hasModule } = useAuth();
+  const [logisticsOrder, setLogisticsOrder] = useState<any | null>(null);
   const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
   const [expandedSituationOrderId, setExpandedSituationOrderId] = useState<string | null>(null);
   const [historyOrder, setHistoryOrder] = useState<any | null>(null);
@@ -143,7 +145,8 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
     const allowSituationChange = canChangeOrderSituation(order);
     const canReopenOrReturn = hasPermission("orders.create") && Boolean(order.completed_at) && !isCancelled(order);
     const canStartReturn = returnMode(order) === "return";
-    const hasAnyAction = canPrint || allowSituationChange || editable || canReopenOrReturn;
+    const canLogistics = canOpenDetails && resolveServiceType(order)?.is_disposal !== true && canUseOrderLogistics(order,activeOrganizationId,hasModule,hasPermission);
+    const hasAnyAction = canPrint || allowSituationChange || editable || canReopenOrReturn || canLogistics;
 
     return <DropdownMenu onOpenChange={open => { if (!open) setExpandedSituationOrderId(null); }}>
       <DropdownMenuTrigger asChild>
@@ -161,6 +164,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
           {printingOrderId === order.id ? "Preparando A4..." : "Imprimir A4"}
         </DropdownMenuItem>}
 
+        {canLogistics && <DropdownMenuItem onSelect={() => setLogisticsOrder(order)} className="gap-2 font-semibold"><Truck size={15}/> Logística</DropdownMenuItem>}
         {canReopenOrReturn && <DropdownMenuItem onSelect={() => setReturnTarget(order)} className="gap-2 font-semibold">
           <RotateCcw size={15} /> {canStartReturn ? "Iniciar retorno" : "Reabrir OS"}
         </DropdownMenuItem>}
@@ -210,6 +214,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   };
 
   return <>
+    {logisticsOrder && <OrderLogisticsSection order={logisticsOrder} menuOpen onMenuClose={()=>setLogisticsOrder(null)}/>}
     {actionToast && <Toast message={actionToast.msg} type={actionToast.type} onClose={() => setActionToast(null)} />}
 
     <AdminDialog
