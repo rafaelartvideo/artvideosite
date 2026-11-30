@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {House,Route,Wallet,CarFront,MapPin,Phone,MessageCircle,Navigation,CheckCircle2,Flag,Truck,ClipboardCheck} from "lucide-react";
+import {House,Route,Wallet,CarFront,MapPin,Phone,MessageCircle,Navigation,CheckCircle2,Flag,Truck,ClipboardCheck,History} from "lucide-react";
 import {useAuth} from "@/lib/auth";
 import {AdminButton,AdminCard,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {OperationalShell,useOperationalManifest,type OperationalTab} from "@/shared/ui/operational/OperationalShell";
@@ -13,8 +13,9 @@ import {googleNavigationUrl,wazeNavigationUrl} from "../domain/navigation-links.
 import {summarizeFieldTrip,currentSpeedKmh} from "../domain/field-trip.mjs";
 import {LogisticsJobTools} from "./LogisticsJobTools";
 import {Expenses} from "./LogisticsPilotWorkspace";
-type Tab="home"|"route"|"expenses"|"vehicle";
-const tabs:OperationalTab<Tab>[]=[{id:"home",label:"Início",icon:House},{id:"route",label:"Rota",icon:Route},{id:"expenses",label:"Despesas",icon:Wallet},{id:"vehicle",label:"Veículo",icon:CarFront}];
+import {DriverClosedHistory} from "./ClosedJourneyHistory";
+type Tab="home"|"route"|"expenses"|"vehicle"|"history";
+const tabs:OperationalTab<Tab>[]=[{id:"home",label:"Início",icon:House},{id:"route",label:"Rota",icon:Route},{id:"expenses",label:"Despesas",icon:Wallet},{id:"vehicle",label:"Veículo",icon:CarFront},{id:"history",label:"Histórico",icon:History}];
 const field="w-full rounded-lg border border-border bg-background px-3 py-3 text-base text-foreground";
 const fmt=(n:number)=>n.toLocaleString("pt-BR",{maximumFractionDigits:1});
 const time=(s:string)=>new Date(s).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
@@ -33,9 +34,9 @@ export function DriverPortal(){
  const allowed=Boolean(activeOrganizationId&&user?.id&&employee?.id&&employee?.is_active!==false&&hasModule("field_tracking")&&hasPermission("field_tracking.share"));
  const org=activeOrganizationId??"";
  const q=useQuery({queryKey:["driver-portal",org,user?.id],queryFn:()=>driverPortalContext(org),enabled:allowed,staleTime:30000,refetchInterval:60000,refetchIntervalInBackground:false,retry:false});
- return <OperationalShell title="Painel do motorista" subtitle={employee?.full_name??undefined} tabs={tabs} active={tab} onChange={setTab} onRefresh={()=>{void q.refetch();if(q.data?.shift.id){void qc.invalidateQueries({queryKey:["logistics-my-jobs",org,q.data.shift.id]});void qc.invalidateQueries({queryKey:["logistics-route-plans",org,q.data.shift.id]});void qc.invalidateQueries({queryKey:["driver-trip",org,q.data.shift.id]});}}} refreshing={q.isFetching} onSignOut={()=>void signOut()}>
+ return <OperationalShell title="Painel do motorista" subtitle={employee?.full_name??undefined} tabs={tabs} active={tab} onChange={setTab} onRefresh={()=>{void q.refetch();void qc.invalidateQueries({queryKey:["driver-closed-history",org,user?.id]});if(q.data?.shift.id){void qc.invalidateQueries({queryKey:["logistics-my-jobs",org,q.data.shift.id]});void qc.invalidateQueries({queryKey:["logistics-route-plans",org,q.data.shift.id]});void qc.invalidateQueries({queryKey:["driver-trip",org,q.data.shift.id]});}}} refreshing={q.isFetching} onSignOut={()=>void signOut()}>
  {organizations.length>1&&<label className="block text-xs font-semibold">Empresa<select className={field} value={org} onChange={e=>void setActiveOrganization(e.target.value)}>{organizations.filter(o=>o.is_direct_member).map(o=><option key={o.organization_id} value={o.organization_id}>{o.organization_name}</option>)}</select></label>}
- {!allowed?<AdminCard className="p-5 text-sm">Seu acesso não está habilitado para o painel do motorista. Solicite à gestão a permissão de compartilhamento de localização.</AdminCard>:q.isPending?<AdminCard className="p-5 text-sm">Carregando jornada...</AdminCard>:q.isError?<AdminCard className="space-y-3 p-5"><p>Não foi possível consultar a jornada.</p><AdminButton onClick={()=>void q.refetch()}>Tentar novamente</AdminButton></AdminCard>:!q.data?<AdminCard className="space-y-3 p-5 text-center"><Truck className="mx-auto text-muted-foreground" size={36}/><h2 className="font-bold">Nenhuma jornada aberta</h2><p className="text-sm text-muted-foreground">A gestão precisa vincular um motorista, veículo e rastreador e abrir a jornada.</p><AdminButton variant="secondary" onClick={()=>void q.refetch()}>Atualizar</AdminButton></AdminCard>:<DriverDay key={org+":"+q.data.shift.id} org={org} context={q.data} tab={tab} onTab={setTab} refresh={()=>void q.refetch()}/>}
+ {!allowed?<AdminCard className="p-5 text-sm">Seu acesso não está habilitado para o painel do motorista. Solicite à gestão a permissão de compartilhamento de localização.</AdminCard>:tab==="history"?<DriverClosedHistory key={org+":"+user?.id} org={org} userId={user!.id}/>:q.isPending?<AdminCard className="p-5 text-sm">Carregando jornada...</AdminCard>:q.isError?<AdminCard className="space-y-3 p-5"><p>Não foi possível consultar a jornada.</p><AdminButton onClick={()=>void q.refetch()}>Tentar novamente</AdminButton></AdminCard>:!q.data?<AdminCard className="space-y-3 p-5 text-center"><Truck className="mx-auto text-muted-foreground" size={36}/><h2 className="font-bold">Nenhuma jornada aberta</h2><p className="text-sm text-muted-foreground">A gestão precisa vincular um motorista, veículo e rastreador e abrir a jornada.</p><AdminButton variant="secondary" onClick={()=>void q.refetch()}>Atualizar</AdminButton><AdminButton variant="secondary" onClick={()=>setTab("history")}>Histórico de jornadas</AdminButton></AdminCard>:<DriverDay key={org+":"+q.data.shift.id} org={org} context={q.data} tab={tab} onTab={setTab} refresh={()=>{void q.refetch();void qc.invalidateQueries({queryKey:["driver-closed-history",org,user?.id]});}}/>}
  </OperationalShell>;
 }
 function DriverDay({org,context,tab,onTab,refresh}:{org:string;context:DriverPortalContext;tab:Tab;onTab:(t:Tab)=>void;refresh:()=>void}){
