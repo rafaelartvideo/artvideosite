@@ -828,6 +828,7 @@ export function OrderDetailsPage(props: Props) {
                 {(printingThis || downloadingThis) && <span className="sr-only" aria-live="polite">{printingThis ? "Preparando impressão" : "Preparando download"}</span>}
               </div>;
             })}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.length === 0 && <DropdownMenuItem disabled>Nenhum outro modelo disponível.</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu></div>}
+              {!monitorView && !isDisposal && <OrderLogisticsSection order={detail} />}
               {!isDisposal && !returnDiagnosisActive && hasPermission("orders.section.parts") && quoteExecutionAllowed && <div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={() => onOpenSubpage("part-requests")} className="admin-action-blue-outline inline-flex w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-2 text-[10px] sm:px-3 sm:text-xs font-bold transition-colors"><PackagePlus size={14} /> Solicitações de peças{pendingPartRequests > 0 && <span title="Solicitações em aberto" className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-amber-950">{pendingPartRequests}</span>}{completedPartRequests > 0 && <span title="Solicitações concluídas" className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-white">{completedPartRequests}</span>}</button></div>}
             </div>
             <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 md:flex md:w-auto md:flex-wrap">
@@ -919,7 +920,6 @@ export function OrderDetailsPage(props: Props) {
               ? openOrderWhatsApp
               : undefined}
           />
-          {!monitorView && !isDisposal && <OrderLogisticsSection order={detail} />}
           {!isDisposal && <OrderFinancialSummary detail={detail} formatCurrency={formatCurrency} />}
           {!isDisposal && <OrderSolutionSummary detail={detail} usedItems={detailUsedItems} solutionImages={detailSolutionImages} usedItemsTotal={detailUsedItemsTotal} solutionCount={solutionCount} activeAttempt={activeSolutionAttempt} canUndo={!monitorView && hasPermission("orders.solve") && !detail.completed_at} formatSolvedAt={formatSolvedAt} formatCurrency={formatCurrency} onViewImage={setViewImage} onOpenRecords={openSolutionRecords} onUndo={openUndoSolution} />}
         </>}
