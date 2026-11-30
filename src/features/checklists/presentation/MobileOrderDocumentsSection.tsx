@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Camera, FileText, ImagePlus, Loader2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
@@ -54,6 +54,21 @@ export function MobileOrderDocumentsSection({
   const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
   const busy = uploadingTarget !== null;
   const [viewerTypeId, setViewerTypeId] = useState<string | null>(null);
+  const [openingPreview, setOpeningPreview] = useState(false);
+  const [previewReceivedAt, setPreviewReceivedAt] = useState(Date.now());
+  useEffect(() => { setPreviewReceivedAt(Date.now()); }, [documents.completion_previews]);
+  useEffect(() => { setViewerTypeId(null); }, [pairing.id]);
+  const openPreview = async (typeId: string) => {
+    if (openingPreview) return;
+    // Renew a near-expiry signed URL only on demand; no polling is necessary.
+    if (Date.now() - previewReceivedAt > 240_000) {
+      setOpeningPreview(true);
+      try { await onRefresh(); }
+      catch { onNotice({ type: "error", text: "Não foi possível atualizar a prévia. Verifique a conexão." }); return; }
+      finally { setOpeningPreview(false); }
+    }
+    setViewerTypeId(typeId);
+  };
   const viewer = documents.completion_previews?.find(item => item.attachment_type_id === viewerTypeId);
   const evidenceTypes = documents.attachment_types.filter(type => {
     const normalized = type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
@@ -108,7 +123,7 @@ export function MobileOrderDocumentsSection({
               disabled={busy} loading={uploadingTarget === "attachment:" + type.id}
               onFiles={files => void upload("attachment", type.id, files.slice(0, 1))} />
           </div>
-          {preview && <button type="button" disabled={!preview.url} onClick={() => setViewerTypeId(type.id)}
+          {preview && <button type="button" disabled={!preview.url || openingPreview} onClick={() => void openPreview(type.id)}
             className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-[#d9e1ec] bg-white p-2.5 text-left disabled:cursor-default">
             {preview.url && preview.mime_type.startsWith("image/") ? <img src={preview.url} alt={`Prévia: ${type.name}`} className="h-14 w-14 shrink-0 rounded-md object-cover" /> : <FileText size={24} className="shrink-0 text-[#0057e7]" />}
             <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-[#0d1b2e]">{preview.file_name}</span><span className="mt-0.5 block text-[11px] text-[#64748b]">{preview.url ? "Anexado à OS" : "Anexo salvo · prévia indisponível"}</span></span>
