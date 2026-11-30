@@ -117,7 +117,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
       </nav>
       {activeTab==="dashboard"&&<FiscalTenantDashboard organizationId={organizationId}/>}
       {activeTab==="issue"&&hasPermission("fiscal.homologation.issue")&&<section className="space-y-3 rounded-lg border border-border bg-card p-4"><div><h2 className="text-sm font-semibold">Emissão de notas</h2><p className="text-xs text-muted-foreground">NF-e em homologação. NFS-e e NFC-e aguardam validação da integração. Nenhuma emissão em produção.</p></div><NfeHomologationPanel tenant organizationId={organizationId} canDownload={hasPermission("fiscal.documents.download")}/></section>}
-      {activeTab==="drafts"&&hasPermission("fiscal.drafts.manage")&&<FiscalTenantDrafts organizationId={organizationId}/>}
+      {activeTab==="drafts"&&hasPermission("fiscal.drafts.manage")&&<FiscalTenantDrafts organizationId={organizationId} onGoToIssue={()=>setTab("issue")}/>}
       {activeTab==="settings"&&hasPermission("fiscal.settings.manage")&&<FiscalTenantSettings organizationId={organizationId}/>}
       {activeTab==="documents"&&<section className="space-y-3 rounded-lg border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
