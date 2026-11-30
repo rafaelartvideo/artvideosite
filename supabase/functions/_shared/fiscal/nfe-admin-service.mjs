@@ -1,7 +1,7 @@
 import {buildHomologationNfe,createNfeHomologationService} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 const uuid=/^[0-9a-f-]{36}$/i;
-const select="id,binding_id,organization_id,account_id,cnpj,external_company_id,session_revision,state,remote_id,remote_revision,protocol,error_code,created_at,updated_at";
+const select="id,binding_id,organization_id,account_id,cnpj,external_company_id,session_revision,state,remote_id,remote_revision,protocol,error_code,created_at,updated_at,order_draft_id";
 const reject=code=>{throw new Error(code)};
 function result(r){if(r.error)reject("FISCAL_PERSISTENCE_FAILED");return r.data;}
 function integer(v){const n=Number(v);return Number.isSafeInteger(n)&&n>0?n:null;}
@@ -247,7 +247,7 @@ export function recoverableDraft(detail,expected,remoteId,companyId){
 }
 // Entry is only reachable after existing platform operator membership and both
 // management permissions have been checked. No tenant may call these actions.
-export async function handleNfeAdmin({admin,provider,account,companies,body,actorId}){
+export async function handleNfeAdmin({admin,provider,account,companies,body,actorId,linkedDraftId=null}){
   if(!uuid.test(body.organizationId||""))reject("INVALID_ORGANIZATION");
   const [org,binding,module]=await Promise.all([
     admin.from("organizations").select("document").eq("id",body.organizationId).eq("status","active").maybeSingle(),
@@ -379,8 +379,8 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     // The request key makes local preparation idempotent. An existing open
     // operation must be resumed, not replaced. Never overwrite the snapshot.
     const previous=result(await scoped(table().select(select)).eq("request_key",body.requestKey).maybeSingle());
-    if(previous)return previous;
-    return result(await table().insert({...scope,external_company_id:id,session_revision:a.session_revision,
+    if(previous){if((previous.order_draft_id??null)!==linkedDraftId)reject("OPERATION_CONFLICT");return previous;}
+    return result(await table().insert({...scope,external_company_id:id,session_revision:a.session_revision,order_draft_id:linkedDraftId,
       request_key:body.requestKey,profile_id:profileId,profile_version:profileVersion,payload,created_by:actorId}).select(select).single());
   }
   if(!uuid.test(body.operationId||""))reject("INVALID_OPERATION");

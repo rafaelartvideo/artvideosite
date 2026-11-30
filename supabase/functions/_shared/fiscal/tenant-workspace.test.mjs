@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {tenantPermission,orderDraftSummary} from "./tenant-workspace.mjs";
+import {tenantPermission,orderDraftSummary,buildLinkedOrderNfe} from "./tenant-workspace.mjs";
 test("tenant fiscal permission separation; no issuer binding or real configuration writes",()=>{
  const perms=new Set(["fiscal.documents.view","fiscal.settings.manage"]);
  const allow=k=>perms.has(k);
@@ -18,4 +18,17 @@ test("local OS draft never infers discount allocation or accepts special or inco
  assert.throws(()=>orderDraftSummary({...o,final_total:"141"},"55"),/TOTALS_UNVERIFIED/);
  assert.throws(()=>orderDraftSummary({...o,return_root_id:"other"},"55"),/REVIEW_REQUIRED/);
  assert.throws(()=>orderDraftSummary(o,"65"),/REVIEW_REQUIRED/);
+});
+
+test("linked NF-e uses only confirmed product-only cash pilot, persisted profile and OS source",()=>{
+ const order={completed_at:"2026-11-29",updated_at:"2026-11-29T10:00:00Z",service_type:{charge_customer:true},service_price:"0",parts_total:"100",subtotal:"100",discount_amount:"5",final_total:"95",customer:{customer_type:"PF",document:"12345678901",full_name:"Teste",addresses:[{street:"Rua",number:"10",neighborhood:"Centro",city:"Aracaju",state:"SE",zip_code:"49000000",is_default:true}]}};
+ const args={order,items:[{item_type:"product",inventory_item_id:"product",quantity:1,additional_cost:0,unit_price:100,subtotal:100,title_snapshot:"Produto"}],usedCount:0,entry:{entry_type:"receivable",approval_status:"approved",original_amount:95,issue_date:"2026-11-29",source_details:{payment_plan:[{payment_method_id:"cash",amount:95}]}},installments:[{total_installments:1,original_amount:95,due_date:"2026-11-29"}],method:{id:"cash",method_type:"cash"},link:{model:"55",target_id:"product",catalog_code:"7870",profile_id:"profile",profile_version:1},draft:{id:"draft",model:"55",state:"review",source_updated_at:order.updated_at,summary:orderDraftSummary(order,"55")},series:"889",municipality:"2800308",confirm:true};
+ assert.equal(buildLinkedOrderNfe(args).commercial.unitPrice,"100.00");
+ assert.equal(buildLinkedOrderNfe(args).commercial.discount,"5.00");
+ assert.equal(buildLinkedOrderNfe(args).catalogCode,"7870");
+ assert.throws(()=>buildLinkedOrderNfe({...args,method:{id:"cash",method_type:"pix"}}),/PAYMENT_OUTSIDE_PILOT/);
+ assert.throws(()=>buildLinkedOrderNfe({...args,usedCount:1}),/ORDER_OUTSIDE_PILOT/);
+ assert.throws(()=>buildLinkedOrderNfe({...args,link:null}),/PROFILE_LINK_REQUIRED/);
+ assert.throws(()=>buildLinkedOrderNfe({...args,draft:{...args.draft,source_updated_at:"old"}}),/SOURCE_CHANGED/);
+ assert.equal(tenantPermission("draft_prepare_nfe",k=>k!=="fiscal.homologation.issue"),false);
 });
