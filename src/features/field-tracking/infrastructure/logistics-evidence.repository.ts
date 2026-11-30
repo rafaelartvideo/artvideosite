@@ -35,3 +35,9 @@ export async function prepareSignature(dataUrl:string,signer:string,statement:st
  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));if(!blob)throw Error("Não foi possível preparar a assinatura.");return blob;
  }finally{signature.close();}
 }
+
+export async function evidenceUrls(paths:string[]):Promise<Record<string,string>>{
+ if(!paths.length)return {};
+ const {data,error}=await supabase.storage.from(bucket).createSignedUrls(paths,300);if(error)throw error;
+ return Object.fromEntries((data??[]).filter(row=>row.path&&row.signedUrl&&!row.error).map(row=>[row.path!,row.signedUrl!]));
+}
