@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema} from "./nfe-admin-service.mjs";
+import {normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema,projectNfseReview} from "./nfe-admin-service.mjs";
 
 const profile={id:7,version:2,model:"55",label:"Venda de teste"};
 test("reads the nested product code from current bootstrap profiles",()=>{
@@ -26,4 +26,17 @@ test("unrecognized product fields are diagnosed by key only",()=>{
  const schema=describeNfeProductSchema([{...profile,products:[{unknown_code:"7870",token:"secret-value"}]}]);
  assert.deepEqual(schema,[{model:"55",count:1,productFields:["unknown_code","token"]}]);
  assert.equal(JSON.stringify(schema).includes("secret-value"),false);
+});
+
+test("NFS-e review projects only homologation fields without credentials",()=>{
+ const options={environment:2,expected_version:3,fiscal_admin:true,state:"pending",fields:{im:"123",iss_rate:"5.0000",series:"53",fiscal_confirmed:false,token:"SECRET",responsible:"Bearer SECRET"},definition:{fields:[{name:"im",required:true}]}};
+ const result=projectNfseReview(options);
+ assert.equal(result.sections.length,3);
+ assert.equal(result.sections[0].fields[0].required,true);
+ assert.equal(result.sections[0].fields[0].value,"123");
+ assert.equal(result.sections[2].fields.find(f=>f.name==="fiscal_confirmed").value,false);
+ assert.equal(result.expectedVersion,3);
+ assert.equal(JSON.stringify(result).includes("SECRET"),false);
+ assert.equal(projectNfseReview({...options,environment:1}),null);
+ assert.equal(projectNfseReview({fields:{im:"123"}}),null);
 });
