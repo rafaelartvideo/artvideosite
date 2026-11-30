@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import {
   emptyAddress, fetchAddressByZipCode, formatZipCode,
   type Address, type CustomerAddressField, type CustomerAddressFieldErrors,
@@ -84,8 +85,10 @@ export function AddressFields({
   );
   const zipField = <div className="min-w-0">
     {label("CEP", "zip_code")}
+    <div className="relative min-w-0">
     <input
-      className={inputClassName}
+      className={`${inputClassName}${loadingZip ? " pr-10" : ""}`}
+      aria-busy={loadingZip}
       value={value.zip_code}
       aria-invalid={Boolean(errors.zip_code) || undefined}
       disabled={disabled}
@@ -96,7 +99,8 @@ export function AddressFields({
       onChange={(event) => update("zip_code", formatZipCode(event.target.value))}
       autoComplete="postal-code"
     />
-    {loadingZip && <p className="mt-1 text-[10px] text-[#5a6a82]">Consultando CEP...</p>}
+    {loadingZip && <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-primary" role="status" aria-label="Consultando CEP"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
+    </div>
     {zipError && <p className="mt-1 text-[10px] text-amber-700">{zipError}</p>}
     {errorText("zip_code")}
   </div>;
