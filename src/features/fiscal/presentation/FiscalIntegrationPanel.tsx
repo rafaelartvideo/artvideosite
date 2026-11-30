@@ -7,6 +7,39 @@ type Account={id:string;provider:string;label:string;cnpj_limit:number;is_active
 type Company={name:string;cnpj:string};
 type ProfileSummary={id:string|number|null;version:string|number|null;model:string|number|null;catalogCode:string|number|null;status:string|number|null;fields:string[]};
 type EmissionDiagnosis={emitterId:number;environment:2;identity:"confirmed"|"unverified";models:unknown;profileCount:number|null;profiles?:ProfileSummary[];profileFields?:string[];productionEnabled:false};
+type MunicipalDiagnosis={available?:boolean;status?:string;series?:{series?:string}[];issues?:string[]};
+type NfsePreparation={issuerId:number;environment:2;serviceDiagnosis:MunicipalDiagnosis|null;consumerDiagnosis:MunicipalDiagnosis|null;serviceProfiles:{id:string|number|null;version:string|number|null;fields:unknown}[];preparation:unknown;providerStatus:number|null;providerCode:string|null;productionEnabled:false};
+function NfsePreparationPanel({accountId,organizationId}:{accountId:string;organizationId:string}){
+  const [loading,setLoading]=useState(false);
+  const [data,setData]=useState<NfsePreparation|null>(null);
+  const [error,setError]=useState("");
+  async function check(){
+    if(loading)return;
+    setLoading(true);setError("");setData(null);
+    try{
+      const r=await supabase.functions.invoke("fiscal-admin",{body:{action:"nfse_preparation",accountId,organizationId}});
+      if(r.error||!r.data?.data)throw Error("Não foi possível consultar a preparação da NFS-e. Confira o vínculo fiscal da empresa.");
+      setData(r.data.data as NfsePreparation);
+    }catch(e){setError(e instanceof Error?e.message:"Falha na consulta.");}
+    finally{setLoading(false);}
+  }
+  const model=data?.serviceDiagnosis;
+  return <section className="space-y-3 rounded-lg border border-border p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div><h4 className="text-sm font-semibold">Nota fiscal de serviços · NFS-e</h4><p className="text-xs text-muted-foreground">Preparação municipal em homologação. Nenhuma emissão ou alteração fiscal será realizada nesta consulta.</p></div>
+      <AdminButton size="sm" variant="secondary" disabled={loading} onClick={()=>void check()}>{loading?"Consultando…":"Consultar preparação NFS-e"}</AdminButton>
+    </div>
+    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+    {data&&<div className="space-y-2 text-sm">
+      <p role="status" className="font-medium">{model?.available===true&&model.status==="ready"?"Preparação disponível no provedor":model?"Preparação municipal pendente":"Disponibilidade não confirmada"}</p>
+      <p className="text-xs text-muted-foreground">Empresa {data.issuerId} · Séries: {Array.isArray(model?.series)?model.series.map(s=>s.series).filter(Boolean).join(", ")||"Não informadas":"Não informadas"} · Perfis NFS-e: {data.serviceProfiles.length}</p>
+      {Array.isArray(model?.issues)&&model.issues.filter(x=>typeof x==="string").map((issue,i)=><p key={i} className="text-sm text-muted-foreground">{issue}</p>)}
+      {data.providerStatus!==null&&<p className="text-xs text-muted-foreground">Consulta das opções de preparação não confirmada · HTTP {data.providerStatus||"indisponível"}{data.providerCode?" · "+data.providerCode:""}</p>}
+      <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Campos técnicos de preparação</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/30 p-3">{JSON.stringify({profiles:data.serviceProfiles,options:data.preparation},null,2)}</pre></details>
+      <p className="text-xs text-muted-foreground">Emissão de NFS-e ainda não implementada neste piloto. A autorização de NF-e permanece independente.</p>
+    </div>}
+  </section>;
+}
 export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated}:{organizationId:string;targetCompany:{id:string;name:string}|null;onActivated:(id:string)=>void}){
   const [busy,setBusy]=useState<string|null>(null);
   const [editing,setEditing]=useState<string|null>(null);
@@ -117,6 +150,7 @@ export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/30 p-3 text-xs">{JSON.stringify(emission.result.models,null,2)}</pre>
           <p className="text-xs text-muted-foreground">A consulta não cria rascunhos, não habilita produção e não transmite notas.</p>
           <NfeHomologationPanel key={a.id+":"+targetCompany.id+":"+emission.result.emitterId} accountId={a.id} organizationId={targetCompany.id} emitterId={emission.result.emitterId}/>
+          <NfsePreparationPanel key={"nfse:"+a.id+":"+targetCompany.id} accountId={a.id} organizationId={targetCompany.id}/>
         </div>}
       </div>}
       <p className="text-xs text-muted-foreground">{a.inventory_verified_at?"Inventário verificado em "+new Date(a.inventory_verified_at).toLocaleString("pt-BR"):"Inventário ainda não verificado"}</p>
