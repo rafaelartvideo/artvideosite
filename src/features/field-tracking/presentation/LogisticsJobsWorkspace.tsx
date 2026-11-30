@@ -1,10 +1,10 @@
-import { useState } from "react";
-import { Truck, History, Pencil, MapPin } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Truck, History, Pencil, MapPin, RotateCcw } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AdminButton, AdminCard, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
-import { AdminFieldLabel, FInput, FSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { AdminButton, AdminCard, AdminDialog, AdminIconButton, Section } from "@/shared/ui/admin/AdminLayout";
+import { FInput, FSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AddressFields, normalizeAddress } from "@/shared/ui/address/AddressFields";
-import { emptyAddress, formatZipCode, validateCustomerAddress, type Address } from "@/lib/address";
+import { emptyAddress, formatZipCode, getAddressMapUrl, validateCustomerAddress, type Address } from "@/lib/address";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useAuth } from "@/lib/auth";
 import { advanceJob, listJobs, requestJob, type JobKind, type JobStatus, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
@@ -56,6 +56,12 @@ function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order
  const [localOpen,setLocalOpen]=useState(false);
  const open=menuOpen??localOpen;
  const [step,setStep]=useState<"request"|"history">("request");
+ const dialogBodyRef=useRef<HTMLDivElement>(null);
+ // Each view starts at the top; avoid interpolating a previous view's height,
+ // which temporarily makes the dialog body overflow during the switch.
+ useLayoutEffect(()=>{
+  if(open&&dialogBodyRef.current)dialogBodyRef.current.scrollTop=0;
+ },[open,step]);
  const [kind,setKind]=useState<JobKind>("pickup");
  const [custom,setCustom]=useState(false),[address,setAddress]=useState<Address>({...emptyAddress});
  const [scheduledDate,setScheduledDate]=useState(""),[scheduledTime,setScheduledTime]=useState("");
@@ -65,6 +71,7 @@ function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order
  const defaultFields=orderAddressFields(order);
  const defaultAddress=formatDestination(defaultFields);
  const destination=custom?formatDestination(address):defaultAddress;
+ const mapUrl=getAddressMapUrl(custom?address:defaultFields);
  const addressValid=!custom||Object.keys(validateCustomerAddress(address)).length===0;
  const jobs=useQuery({queryKey:["logistics-jobs",org,order.id],queryFn:()=>listJobs(org,order.id),enabled:menuOpen===undefined||open,retry:false,refetchOnWindowFocus:false,staleTime:30000});
  const rows=[...(jobs.data??[])].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
@@ -79,7 +86,7 @@ function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order
  }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  return <>
  {menuOpen===undefined&&<div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={()=>{setStep("request");setLocalOpen(true);setError("");setSuccess("");}} className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-foreground hover:bg-muted"><Truck size={14}/> Logística{latest&&<span className={"max-w-28 truncate rounded-full px-1.5 py-0.5 text-[10px] "+(active?"bg-primary/10 text-primary":"bg-muted text-muted-foreground")} title={title(latest.kind)+" · "+labels[latest.status]}>{labels[latest.status]}</span>}</button></div>}
- <AdminDialog open={open} onClose={close} title={step==="history"?"Histórico logístico":"Logística"} description={"OS "+(order.os_number??"—")} className="max-w-xl" transitionKey={step} minimizable={!busy}
+ <AdminDialog open={open} onClose={close} title={step==="history"?"Histórico logístico":"Logística"} description={"OS "+(order.os_number??"—")} className="max-w-xl" bodyRef={dialogBodyRef} bodyClassName="overflow-x-hidden overscroll-contain" minimizable={!busy}
  headerActions={step==="request"&&<AdminIconButton variant="ghost" ariaLabel="Histórico logístico" title="Histórico logístico" disabled={busy} onClick={()=>{setStep("history");setError("");}}><History size={17}/></AdminIconButton>}
  footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={step==="history"?()=>setStep("request"):close}>{step==="history"?"Voltar":"Fechar"}</AdminButton>{step==="request"&&<AdminButton disabled={!valid||busy} loading={busy} onClick={()=>void save()}>Registrar</AdminButton>}</div>}>
  {step==="history"?<div className="space-y-3">
@@ -89,21 +96,23 @@ function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order
  <FSelect label="Operação" required value={kind} disabled={Boolean(active)||busy}
    onChange={(e:any)=>setKind(e.target.value as JobKind)}
    options={[{value:"pickup",label:"Solicitar coleta"},{value:"delivery",label:"Solicitar entrega"}]}/>
- <div className="space-y-3">
-   <div className="flex items-center justify-between gap-2">
-     <AdminFieldLabel label="Endereço" required className="!mb-0"/>
-     <AdminButton variant="ghost" size="sm" disabled={Boolean(active)||busy} onClick={()=>{
+ <Section title="Endereço" actions={<>
+   {mapUrl&&<a href={mapUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir mapa" title="Abrir mapa"
+     className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-card-foreground transition-colors hover:bg-muted md:w-auto md:gap-1.5 md:px-3">
+     <MapPin size={16} className="shrink-0"/><span className="hidden text-xs font-semibold md:inline">Mapa</span>
+   </a>}
+   <AdminButton variant="secondary" size="sm" aria-label={custom?"Usar endereço da OS":"Editar endereço"}
+     title={custom?"Usar endereço da OS":"Editar endereço"} disabled={Boolean(active)||busy} onClick={()=>{
        if(custom){setCustom(false);setAddress({...emptyAddress});}
        else{setAddress(defaultFields);setCustom(true);}
-     }}>{custom?"Usar endereço da OS":<><Pencil size={13}/> Alterar endereço</>}</AdminButton>
-   </div>
+     }}>{custom?<><RotateCcw size={15}/> Usar endereço da OS</>:<><Pencil size={15}/> Editar</>}</AdminButton>
+ </>} contentClassName="!p-3 sm:!p-4">
    {custom?<AddressFields value={address} onChange={setAddress} inputClassName={INPUT}
      labelClassName="text-[11px] font-bold uppercase tracking-wider text-muted-foreground"
-     required disabled={Boolean(active)||busy} lookupInitialZip={false}/>:<div className="flex gap-2 rounded-lg border border-border bg-card p-3 text-sm">
-     <MapPin size={16} className="mt-0.5 shrink-0 text-muted-foreground"/>
-     <span>{defaultAddress||"Nenhum endereço cadastrado. Clique em Alterar endereço."}</span>
-   </div>}
- </div>
+     required disabled={Boolean(active)||busy} lookupInitialZip={false}/>:<p className="break-words text-sm leading-relaxed text-foreground">
+     {defaultAddress||"Nenhum endereço cadastrado. Clique em Editar."}
+   </p>}
+ </Section>
  <div className="grid grid-cols-2 gap-3">
    <FInput id="logistics-scheduled-date" label={kind==="pickup"?"Data da coleta":"Data da entrega"} type="date" required disabled={Boolean(active)||busy} value={scheduledDate} onChange={(e:any)=>setScheduledDate(e.target.value)}/>
    <FInput id="logistics-scheduled-time" label="Horário" type="time" required disabled={Boolean(active)||busy} value={scheduledTime} onChange={(e:any)=>setScheduledTime(e.target.value)}/>
