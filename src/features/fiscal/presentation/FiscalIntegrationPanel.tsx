@@ -10,7 +10,7 @@ type EmissionDiagnosis={emitterId:number;environment:2;identity:"confirmed"|"unv
 type MunicipalDiagnosis={available?:boolean;status?:string;series?:{series?:string}[];issues?:string[]};
 type PreparationModel="55"|"NFSE"|"65";
 type NfseReviewField={name:string;label:string;value:string|number|boolean|null;required:boolean;locked?:boolean;declaration?:boolean};
-type NfseReview={sections:{title:string;fields:NfseReviewField[]}[];expectedVersion:number|null;canPrepare:boolean;state:string|null;declarations?:string[];modelConfirmed?:boolean;schemaRecognized?:boolean};
+type NfseReview={sections:{title:string;fields:NfseReviewField[]}[];expectedVersion:number|null;canPrepare:boolean;state:string|null;declarations?:string[];modelConfirmed?:boolean;schemaRecognized?:boolean;providerVersion?:number|null;providerSaved?:boolean|null;evidencePresent?:boolean|null;reviewReason?:string|null};
 type NfsePreparation={issuerId:number;environment:2;serviceDiagnosis:MunicipalDiagnosis|null;consumerDiagnosis:MunicipalDiagnosis|null;serviceProfiles:{id:string|number|null;version:string|number|null;fields?:unknown;label?:string}[];preparation:unknown;review?:NfseReview|null;providerStatus:number|null;providerCode:string|null;productionEnabled:false};
 function FiscalPreparationPanel({accountId,organizationId,fiscalModel}:{accountId:string;organizationId:string;fiscalModel:PreparationModel}){
   const service=fiscalModel==="NFSE";
@@ -78,12 +78,14 @@ function FiscalPreparationPanel({accountId,organizationId,fiscalModel}:{accountI
       {data.serviceProfiles.some(p=>p.label)&&<div className="space-y-1"><p className="font-medium">Perfis fiscais existentes</p>{data.serviceProfiles.map((p,i)=><div key={String(p.id)+":"+i} className="rounded-md border border-border px-3 py-2"><span>{p.label||"Perfil fiscal"}</span><span className="ml-2 text-xs text-muted-foreground">Revisão {p.version??"—"}</span></div>)}</div>}
       {data.review&&<div className="space-y-3 rounded-lg border border-border p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><h5 className="font-medium">Configuração fiscal · {title}</h5><p className="text-xs text-muted-foreground">Dados atuais do Fiscontrole · Homologação · Revisão {data.review.expectedVersion??"—"}</p></div>
+          <div><h5 className="font-medium">Configuração fiscal · {title}</h5><p className="text-xs text-muted-foreground">Dados atuais do Fiscontrole · Homologação{data.review.expectedVersion!==null?` · Revisão ${data.review.expectedVersion}`:data.review.providerVersion!=null?` · Versão da preparação ${data.review.providerVersion}`:" · Revisão não informada"}</p></div>
           <div className="flex gap-2"><AdminButton size="sm" variant="secondary" disabled={loading} onClick={()=>{setReviewOpen(v=>!v);setReviewStep(0);}}>{reviewOpen?"Fechar revisão":"Revisar dados fiscais"}</AdminButton>
           {data.review.canPrepare&&data.review.expectedVersion!==null&&!editingReview&&<AdminButton size="sm" disabled={loading} onClick={startEdit}>Editar preparação</AdminButton>}</div>
         </div>
-        {!data.review.canPrepare&&<p className="text-xs text-muted-foreground">{fiscalModel==="65"?"Configuração de NFC-e em consulta; gravação ainda não validada.":"A edição depende de um contrato de preparação reconhecido e de autorização fiscal no provedor."}</p>}
+        {data.review.providerSaved!=null&&<p className="text-xs text-muted-foreground">{data.review.providerSaved?"Preparação registrada no provedor.":"O provedor não confirmou uma preparação salva."}</p>}
+        {!data.review.canPrepare&&<p className="text-xs text-muted-foreground">{fiscalModel==="65"?"Configuração de NFC-e em consulta; gravação ainda não validada.":data.review.reviewReason==="expanded_contract"?"Consulta ampliada disponível. Gravação protegida até confirmação do contrato de preparação ampliada (NF-e).":"A edição depende de um contrato de preparação reconhecido e de autorização fiscal no provedor."}</p>}
         {reviewOpen&&<div className="space-y-3">
+          {data.review.evidencePresent!=null&&<p className="text-xs text-muted-foreground">Evidência fiscal: {data.review.evidencePresent?"Informada no provedor":"Não informada"}</p>}
           <div className="flex flex-wrap gap-1.5" aria-label="Etapas da revisão fiscal">{data.review.sections.map((section,index)=><button key={section.title} type="button" aria-current={reviewStep===index?"step":undefined} onClick={()=>setReviewStep(index)} className={`rounded-md border px-2.5 py-1.5 text-xs font-medium ${reviewStep===index?"border-primary text-primary":"border-border text-muted-foreground"}`}>{index+1}. {section.title}</button>)}</div>
           <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
             {data.review.sections[reviewStep]?.fields.map(field=><div key={field.name} className="min-w-0">

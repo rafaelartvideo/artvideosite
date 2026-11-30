@@ -158,15 +158,15 @@ export function buildNfsePreparationPayload(raw,changes,expectedVersion,confirm)
 // structured values. The actual NF-e write contract still requires live testing.
 const GOODS_GROUPS=[
  {title:"Empresa",fields:{crt:"Código do regime tributário (CRT)",regime:"Regime tributário",ie:"Inscrição estadual",inscricao_estadual:"Inscrição estadual",responsible:"Responsável pela revisão",model:"Modelo"}},
- {title:"Operação e perfil",fields:{profile_id:"Perfil fiscal",profile_version:"Versão do perfil",label:"Nome do perfil",nature:"Natureza da operação",natureza_operacao:"Natureza da operação",direction:"Tipo de operação",cfop:"CFOP",final_consumer:"Consumidor final",recipient_kind:"Tipo de destinatário",destination_scope:"Destino da operação",payment_policy:"Política de pagamento"}},
- {title:"Produtos",fields:{catalog_code:"Código do catálogo",product_code:"Código do produto",description:"Descrição",ncm:"NCM",cest:"CEST",gtin:"GTIN",origin:"Origem",orig:"Origem",unit:"Unidade comercial",commercial_unit:"Unidade comercial"}},
- {title:"Tributos",fields:{csosn:"CSOSN",icms_cst:"CST ICMS",icms_rate:"Alíquota ICMS (%)",icms_st_rate:"Alíquota ICMS-ST (%)",ipi_cst:"CST IPI",ipi_rate:"Alíquota IPI (%)",pis_cst:"CST PIS",pis_rate:"Alíquota PIS (%)",cofins_cst:"CST COFINS",cofins_rate:"Alíquota COFINS (%)"}},
- {title:"IBS/CBS",fields:{ibs_cst:"CST IBS/CBS",ibs_class:"Classificação tributária IBS/CBS",ibs_rate:"Alíquota IBS (%)",ibs_uf_rate:"Alíquota IBS estadual (%)",ibs_municipal_rate:"Alíquota IBS municipal (%)",cbs_rate:"Alíquota CBS (%)",operation_code:"Indicador da operação"}},
- {title:"Numeração e revisão",fields:{series:"Série",next_number:"Próximo número",valid_from:"Vigência inicial",valid_until:"Revisão até",credentialing_confirmed:"Credenciamento confirmado",credentialing_declared:"Credenciamento declarado",operation_confirmed:"Operação confirmada",fiscal_confirmed:"Revisão fiscal confirmada",numbering_confirmed:"Numeração confirmada"}}
+ {title:"Operação e perfil",fields:{profile_id:"Perfil fiscal",profile_version:"Versão do perfil",label:"Nome do perfil",nature:"Natureza da operação",natureza_operacao:"Natureza da operação",direction:"Tipo de operação",operation_kind:"Tipo de operação",cfop:"CFOP",final_consumer:"Consumidor final",recipient_kind:"Tipo de destinatário",destination_scope:"Destino da operação",payment_policy:"Política de pagamento"}},
+ {title:"Produtos",fields:{catalog_code:"Código do catálogo",product_code:"Código do produto",product_name:"Nome do produto",description:"Descrição",ncm:"NCM",cest:"CEST",gtin:"GTIN",origin:"Origem",orig:"Origem",unit:"Unidade comercial",commercial_unit:"Unidade comercial"}},
+ {title:"Tributos",fields:{csosn:"CSOSN",icms_code:"Código ICMS / CSOSN",difal:"DIFAL",benefit_code:"Código de benefício fiscal",icms_cst:"CST ICMS",icms_rate:"Alíquota ICMS (%)",icms_st_rate:"Alíquota ICMS-ST (%)",ipi_code:"Código IPI",ipi_cst:"CST IPI",ipi_rate:"Alíquota IPI (%)",pis:"Código PIS",pis_cst:"CST PIS",pis_rate:"Alíquota PIS (%)",cofins:"Código COFINS",cofins_cst:"CST COFINS",cofins_rate:"Alíquota COFINS (%)"}},
+ {title:"IBS/CBS",fields:{ibs_cst:"CST IBS/CBS",ibs_class:"Classificação tributária IBS/CBS",ibs_rate:"Alíquota IBS (%)",ibs_uf_rate:"Alíquota IBS estadual (%)",ibs_mun_rate:"Alíquota IBS municipal (%)",ibs_municipal_rate:"Alíquota IBS municipal (%)",cbs_rate:"Alíquota CBS (%)",operation_code:"Indicador da operação"}},
+ {title:"Numeração e revisão",fields:{series:"Série",next_number:"Próximo número",fiscal_version:"Versão fiscal",valid_from:"Vigência inicial",valid_until:"Revisão até",credentialing_confirmed:"Credenciamento confirmado",credentialing_declared:"Credenciamento declarado",operation_confirmed:"Operação confirmada",fiscal_confirmed:"Revisão fiscal confirmada",numbering_confirmed:"Numeração confirmada"}}
 ];
 const GOODS_DECLARATIONS=["credentialing_confirmed","credentialing_declared","operation_confirmed","fiscal_confirmed","numbering_confirmed"];
 const GOODS_REQUIRED_DECLARATIONS=["operation_confirmed","fiscal_confirmed","numbering_confirmed"];
-const GOODS_LOCKED=["model","series","next_number","profile_id","profile_version","catalog_code","product_code"];
+const GOODS_LOCKED=["model","series","next_number","profile_id","profile_version","catalog_code","product_code","fiscal_version"];
 function safeGoodsValue(v){
  if(typeof v==="boolean")return v;
  if(typeof v==="number"&&Number.isSafeInteger(v)&&Math.abs(v)<1e12)return v;
@@ -191,8 +191,10 @@ export function projectGoodsPreparation(raw,model){
  const recognized=Object.keys(raw.fields).every(k=>fields.some(f=>f.name===k))&&fields.every(f=>f.value!==null);
  const declarations=fields.filter(f=>f.declaration).map(f=>f.name);
  const expectedVersion=Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null;
- const canPrepare=model==="55"&&identity.match&&raw.fiscal_admin===true&&recognized&&expectedVersion!==null&&GOODS_REQUIRED_DECLARATIONS.every(k=>declarations.includes(k))&&declarations.every(k=>typeof raw.fields[k]==="boolean")&&typeof raw.fields.series==="string"&&/^\d{1,3}$/.test(raw.fields.series)&&/^\d+$/.test(String(raw.fields.next_number??""));
- return {sections,expectedVersion,canPrepare,declarations,modelConfirmed:identity.match,schemaRecognized:recognized,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
+ const canPrepare=model==="55"&&!Object.hasOwn(raw,"expanded")&&identity.match&&raw.fiscal_admin===true&&recognized&&expectedVersion!==null&&GOODS_REQUIRED_DECLARATIONS.every(k=>declarations.includes(k))&&declarations.every(k=>typeof raw.fields[k]==="boolean")&&typeof raw.fields.series==="string"&&/^\d{1,3}$/.test(raw.fields.series)&&/^\d+$/.test(String(raw.fields.next_number??""));
+ const providerVersion=Number.isSafeInteger(raw.version)&&raw.version>=0?raw.version:null;
+ const reviewReason=model==="65"?"nfce_read_only":Object.hasOwn(raw,"expanded")?"expanded_contract":!identity.match?"model_unverified":expectedVersion===null?"revision_unverified":raw.fiscal_admin!==true?"permission_unverified":!recognized?"schema_unrecognized":!canPrepare?"confirmation_required":null;
+ return {sections,expectedVersion,providerVersion,providerSaved:typeof raw.saved==="boolean"?raw.saved:null,evidencePresent:typeof raw.fields.evidence==="string"?!!raw.fields.evidence.trim():null,reviewReason,canPrepare,declarations,modelConfirmed:identity.match,schemaRecognized:recognized,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
 }
 export function buildGoodsPreparationPayload(raw,model,changes,expectedVersion,confirm){
  const review=projectGoodsPreparation(raw,model);

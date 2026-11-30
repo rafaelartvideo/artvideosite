@@ -71,3 +71,20 @@ test("goods preparation separates models and never projects secret values or unk
  assert.throws(()=>buildGoodsPreparationPayload(raw,"55",{},4,true),/NOT_CONFIRMED/);
  assert.throws(()=>buildGoodsPreparationPayload({...raw,model:"65"},"65",declarations,4,true),/NOT_CONFIRMED/);
 });
+
+test("observed NF-e options expose actual fiscal scalar fields without treating version as write revision",()=>{
+ const raw={version:1,environment:2,saved:true,company:{cnpj:"30349123000101"},expanded:{version:"1",cfops:{sale:{}}},scope:"test",fields:{ie:"123",crt:"1",ncm:"85299020",pis:"99",cest:"2111200",cfop:"5102",unit:"UN",difal:false,cofins:"99",nature:"Venda",origin:"0",series:"889",cbs_rate:"0.9",evidence:"PRIVATE_EVIDENCE",ipi_code:"53",pis_rate:"0",ibs_class:"000001",icms_code:"102",cofins_rate:"0",ibs_uf_rate:"0.1",next_number:"8",responsible:"Contador",valid_until:"2027-10-21",benefit_code:"",ibs_mun_rate:"0",product_code:"7870",product_name:"Painel",final_consumer:"1",fiscal_version:"1",operation_kind:"sale",payment_policy:"cash",recipient_kind:"noncontributor"}};
+ const review=projectGoodsPreparation(raw,"55");
+ assert.equal(review.providerVersion,1);
+ assert.equal(review.expectedVersion,null);
+ assert.equal(review.providerSaved,true);
+ assert.equal(review.canPrepare,false);
+ assert.equal(review.reviewReason,"expanded_contract");
+ assert.equal(review.evidencePresent,true);
+ const fields=review.sections.flatMap(s=>s.fields);
+ assert.equal(fields.length,Object.keys(raw.fields).length-1);
+ assert.equal(fields.find(f=>f.name==="icms_code").value,"102");
+ assert.equal(fields.find(f=>f.name==="difal").value,false);
+ assert.equal(JSON.stringify(review).includes("PRIVATE_EVIDENCE"),false);
+ assert.throws(()=>buildGoodsPreparationPayload(raw,"55",{},1,true),/NOT_CONFIRMED/);
+});
