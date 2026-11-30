@@ -106,7 +106,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    }
    if(action==="nfse_draft_validate")return providerCall(action,{confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    const items=result(await acting.from("service_order_items").select("item_type,title_snapshot,quantity,unit_price,additional_cost,subtotal").eq("organization_id",org).eq("service_order_id",order.id));
-   if(!Array.isArray(items)||items.length!==1||items[0].item_type!=="service"||Number(items[0].quantity)!==1||cents(items[0].unit_price)!==totals.service||cents(items[0].subtotal)!==totals.service||cents(items[0].additional_cost??0)!==0)fail("FISCAL_NFSE_SINGLE_SERVICE_REQUIRED");
+   if(!Array.isArray(items)||items.length!==1||!["service","custom_service"].includes(items[0].item_type)||Number(items[0].quantity)!==1||cents(items[0].unit_price)!==totals.service||cents(items[0].subtotal)!==totals.service||cents(items[0].additional_cost??0)!==0)fail("FISCAL_NFSE_SINGLE_SERVICE_REQUIRED");
    const customer=order.customer,addresses=Array.isArray(customer?.addresses)?customer.addresses:[],defaults=addresses.filter(a=>a.is_default===true);
    const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
    const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");return v.trim()};
