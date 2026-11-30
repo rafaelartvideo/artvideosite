@@ -218,12 +218,12 @@ export function useOrderServiceAddress({
         // ViaCEP identifies municipality and UF independently of logradouro.
         // The IBGE list is a convenience, not a prerequisite for filling them.
         updateFields({
-          service_state: uf,
-          service_city: city,
-          service_neighborhood: address.neighborhood || "",
-          service_street: address.street || "",
+          ...(uf ? {service_state:uf} : {}),
+          ...(city ? {service_city:city} : {}),
+          ...(address.neighborhood ? {service_neighborhood:address.neighborhood} : {}),
+          ...(address.street ? {service_street:address.street} : {}),
         });
-        const cities = await loadIbgeCities(uf);
+        const cities = uf ? await loadIbgeCities(uf) : [];
         if (requestId !== zipRequestRef.current) return;
         const officialCity = cities.find(item => normalizeLookup(item.nome) === normalizeLookup(city));
         if (officialCity && officialCity.nome !== city) {
