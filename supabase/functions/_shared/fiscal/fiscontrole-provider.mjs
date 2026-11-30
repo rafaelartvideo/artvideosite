@@ -5,7 +5,7 @@ const TYPES = new Set(["nfe", "nfce", "cte", "nfse", "eventonfe", "eventocte"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CNPJ = /^\d{14}$/;
 const EMISSION_READ = new Set(["bootstrap", "catalog", "list", "detail", "download", "panel_detail", "panel_download", "preparation_options", "nfe_preparation_options"]);
-const DRAFT = new Set(["create", "save", "validate", "prepare_nfse"]);
+const DRAFT = new Set(["create", "save", "validate", "prepare_nfse", "prepare_nfe"]);
 const EXTERNAL = new Set(["issue", "process_pending", "event"]);
 
 export class FiscalProviderError extends Error {
@@ -140,7 +140,7 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
       requireThat(validObject(payload), "Payload inválido");
       requireThat(Object.keys(payload).every(k => !["tenant","client","user","certificate","signature","private_key"].includes(k)), "Contexto fiscal não permitido");
       if (!read) requireThat(environment === 2 && allowHomologationWrites === true, "Escritas fiscais bloqueadas nesta integração");
-      if (operation === "prepare_nfse") requireThat(confirm === true && payload.model === "NFSE" && Number.isSafeInteger(payload.expected_version) && validObject(payload.fields), "Confirmação explícita de preparação obrigatória");
+      if (operation === "prepare_nfse" || operation === "prepare_nfe") requireThat(confirm === true && payload.model === (operation === "prepare_nfe" ? "55" : "NFSE") && Number.isSafeInteger(payload.expected_version) && payload.expected_version >= 0 && validObject(payload.fields), "Confirmação explícita de preparação obrigatória");
       if (external) {
         requireThat(confirm === true, "Confirmação explícita obrigatória");
         requireThat(typeof payload.id === "string" && UUID.test(payload.id), "UUID do documento inválido");

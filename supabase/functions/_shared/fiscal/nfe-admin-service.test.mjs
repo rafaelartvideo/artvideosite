@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema,projectNfseReview,buildNfsePreparationPayload} from "./nfe-admin-service.mjs";
+import {normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema,projectNfseReview,buildNfsePreparationPayload,projectGoodsPreparation,buildGoodsPreparationPayload} from "./nfe-admin-service.mjs";
 
 const profile={id:7,version:2,model:"55",label:"Venda de teste"};
 test("reads the nested product code from current bootstrap profiles",()=>{
@@ -51,4 +51,23 @@ test("NFS-e preparation requires fresh version, four explicit attestations and u
  assert.throws(()=>buildNfsePreparationPayload(options,{...declarations,next_number:"1"},3,true),/NUMBERING_LOCKED/);
  assert.throws(()=>buildNfsePreparationPayload(options,{...declarations,token:"secret"},3,true),/SCHEMA_UNRECOGNIZED/);
  assert.throws(()=>buildNfsePreparationPayload({...options,environment:1},declarations,3,true),/CONFIRMATION_REQUIRED/);
+});
+
+test("goods preparation separates models and never projects secret values or unknown configuration",()=>{
+ const raw={model:"55",environment:2,expected_version:4,fiscal_admin:true,fields:{series:"889",next_number:"8",crt:"1",cfop:"5102",operation_confirmed:false,fiscal_confirmed:false,numbering_confirmed:false}};
+ assert.equal(projectGoodsPreparation(raw,"55").canPrepare,true);
+ assert.equal(projectGoodsPreparation(raw,"65"),null);
+ assert.equal(projectGoodsPreparation({...raw,environment:1},"55"),null);
+ assert.equal(projectGoodsPreparation({...raw,model:"65"},"65").canPrepare,false);
+ assert.equal(projectGoodsPreparation({...raw,model:undefined},"55").canPrepare,false);
+ const withSecret=projectGoodsPreparation({...raw,fields:{...raw.fields,csc:"SECRET",password:"PRIVATE"}},"55");
+ assert.equal(withSecret.canPrepare,false);
+ assert.equal(JSON.stringify(withSecret).includes("SECRET"),false);
+ assert.equal(JSON.stringify(withSecret).includes("PRIVATE"),false);
+ const declarations={operation_confirmed:true,fiscal_confirmed:true,numbering_confirmed:true};
+ assert.deepEqual(buildGoodsPreparationPayload(raw,"55",{...declarations,cfop:"5102"},4,true),{model:"55",expected_version:4,fields:{...raw.fields,...declarations}});
+ assert.throws(()=>buildGoodsPreparationPayload(raw,"55",declarations,3,true),/VERSION_CHANGED/);
+ assert.throws(()=>buildGoodsPreparationPayload(raw,"55",{...declarations,next_number:"1"},4,true),/LOCKED_FIELD/);
+ assert.throws(()=>buildGoodsPreparationPayload(raw,"55",{},4,true),/NOT_CONFIRMED/);
+ assert.throws(()=>buildGoodsPreparationPayload({...raw,model:"65"},"65",declarations,4,true),/NOT_CONFIRMED/);
 });

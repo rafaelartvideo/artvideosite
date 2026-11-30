@@ -79,3 +79,16 @@ test("HTTP 200 does not imply authorization; missing protocol fails closed", () 
   assert.equal(isAuthorizedFiscalDocument({ state: "authorized", protocol: " " }), false);
   assert.equal(isAuthorizedFiscalDocument({ state: "authorized", protocol: "123" }), true);
 });
+
+test("NF-e preparation writes require opt-in, homologation, model 55 and confirmation", async()=>{
+ const {provider,calls}=fixture({allowHomologationWrites:true});
+ const args={operation:"prepare_nfe",company:2541,environment:2,payload:{model:"55",expected_version:4,fields:{series:"889"}}};
+ assert.throws(()=>provider.emission(args),/Confirmação/);
+ assert.throws(()=>provider.emission({...args,confirm:true,environment:1}),/bloqueadas/);
+ assert.throws(()=>provider.emission({...args,confirm:true,payload:{...args.payload,model:"65"}}),/Confirmação/);
+ assert.throws(()=>fixture().provider.emission({...args,confirm:true}),/bloqueadas/);
+ await provider.emission({...args,confirm:true});
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].url,"https://www.fiscontrole.com.br/app/api/v1/emissao-api/v1/prepare_nfe");
+ assert.deepEqual(calls[0].body,{company:2541,environment:2,payload:args.payload});
+});

@@ -153,6 +153,64 @@ export function buildNfsePreparationPayload(raw,changes,expectedVersion,confirm)
   if(!/^\d+$/.test(fields.next_number??"")||!fields.series)reject("NFSE_PREPARATION_INVALID_FIELDS");
   return {model:"NFSE",expected_version:expectedVersion,fields};
 }
+// Only scalar, explicitly allowed fiscal fields may be projected. Never
+// return CSC, credentials, certificates, raw provider configuration or unknown
+// structured values. The actual NF-e write contract still requires live testing.
+const GOODS_GROUPS=[
+ {title:"Empresa",fields:{crt:"Código do regime tributário (CRT)",regime:"Regime tributário",ie:"Inscrição estadual",inscricao_estadual:"Inscrição estadual",responsible:"Responsável pela revisão",model:"Modelo"}},
+ {title:"Operação e perfil",fields:{profile_id:"Perfil fiscal",profile_version:"Versão do perfil",label:"Nome do perfil",nature:"Natureza da operação",natureza_operacao:"Natureza da operação",direction:"Tipo de operação",cfop:"CFOP",final_consumer:"Consumidor final",recipient_kind:"Tipo de destinatário",destination_scope:"Destino da operação",payment_policy:"Política de pagamento"}},
+ {title:"Produtos",fields:{catalog_code:"Código do catálogo",product_code:"Código do produto",description:"Descrição",ncm:"NCM",cest:"CEST",gtin:"GTIN",origin:"Origem",orig:"Origem",unit:"Unidade comercial",commercial_unit:"Unidade comercial"}},
+ {title:"Tributos",fields:{csosn:"CSOSN",icms_cst:"CST ICMS",icms_rate:"Alíquota ICMS (%)",icms_st_rate:"Alíquota ICMS-ST (%)",ipi_cst:"CST IPI",ipi_rate:"Alíquota IPI (%)",pis_cst:"CST PIS",pis_rate:"Alíquota PIS (%)",cofins_cst:"CST COFINS",cofins_rate:"Alíquota COFINS (%)"}},
+ {title:"IBS/CBS",fields:{ibs_cst:"CST IBS/CBS",ibs_class:"Classificação tributária IBS/CBS",ibs_rate:"Alíquota IBS (%)",ibs_uf_rate:"Alíquota IBS estadual (%)",ibs_municipal_rate:"Alíquota IBS municipal (%)",cbs_rate:"Alíquota CBS (%)",operation_code:"Indicador da operação"}},
+ {title:"Numeração e revisão",fields:{series:"Série",next_number:"Próximo número",valid_from:"Vigência inicial",valid_until:"Revisão até",credentialing_confirmed:"Credenciamento confirmado",credentialing_declared:"Credenciamento declarado",operation_confirmed:"Operação confirmada",fiscal_confirmed:"Revisão fiscal confirmada",numbering_confirmed:"Numeração confirmada"}}
+];
+const GOODS_DECLARATIONS=["credentialing_confirmed","credentialing_declared","operation_confirmed","fiscal_confirmed","numbering_confirmed"];
+const GOODS_REQUIRED_DECLARATIONS=["operation_confirmed","fiscal_confirmed","numbering_confirmed"];
+const GOODS_LOCKED=["model","series","next_number","profile_id","profile_version","catalog_code","product_code"];
+function safeGoodsValue(v){
+ if(typeof v==="boolean")return v;
+ if(typeof v==="number"&&Number.isSafeInteger(v)&&Math.abs(v)<1e12)return v;
+ if(typeof v!=="string"||v.length>240||/[\p{Cc}\p{Cf}]|https?:\/\/|-----BEGIN|\bBearer\s+|\b(?:token|senha|secret|password|private_key|csc)\s*[:=]/iu.test(v))return null;
+ return v;
+}
+function goodsModelIdentity(raw,model){
+ const signals=[raw?.model,raw?.fields?.model].filter(v=>v!==undefined&&v!==null);
+ return {match:signals.length>0&&signals.every(v=>String(v)===model),mismatch:signals.some(v=>String(v)!==model)};
+}
+export function projectGoodsPreparation(raw,model){
+ if(!["55","65"].includes(model)||!raw||typeof raw!=="object"||Array.isArray(raw)||raw.environment!==2||!raw.fields||typeof raw.fields!=="object"||Array.isArray(raw.fields))return null;
+ const identity=goodsModelIdentity(raw,model);
+ if(identity.mismatch)return null;
+ const definitions=Array.isArray(raw.definition?.fields)?raw.definition.fields:[];
+ const sections=GOODS_GROUPS.map(group=>({title:group.title,fields:Object.entries(group.fields).filter(([name])=>Object.hasOwn(raw.fields,name)).map(([name,label])=>{
+   const value=safeGoodsValue(raw.fields[name]);
+   return {name,label,value,required:definitions.some(d=>d?.name===name&&d.required===true),locked:GOODS_LOCKED.includes(name),declaration:GOODS_DECLARATIONS.includes(name)};
+ })})).filter(g=>g.fields.length);
+ if(!sections.length)return null;
+ const fields=sections.flatMap(s=>s.fields);
+ const recognized=Object.keys(raw.fields).every(k=>fields.some(f=>f.name===k))&&fields.every(f=>f.value!==null);
+ const declarations=fields.filter(f=>f.declaration).map(f=>f.name);
+ const expectedVersion=Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null;
+ const canPrepare=model==="55"&&identity.match&&raw.fiscal_admin===true&&recognized&&expectedVersion!==null&&GOODS_REQUIRED_DECLARATIONS.every(k=>declarations.includes(k))&&declarations.every(k=>typeof raw.fields[k]==="boolean")&&typeof raw.fields.series==="string"&&/^\d{1,3}$/.test(raw.fields.series)&&/^\d+$/.test(String(raw.fields.next_number??""));
+ return {sections,expectedVersion,canPrepare,declarations,modelConfirmed:identity.match,schemaRecognized:recognized,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
+}
+export function buildGoodsPreparationPayload(raw,model,changes,expectedVersion,confirm){
+ const review=projectGoodsPreparation(raw,model);
+ if(model!=="55"||confirm!==true||!review?.canPrepare)reject("GOODS_PREPARATION_NOT_CONFIRMED");
+ if(review.expectedVersion!==expectedVersion)reject("GOODS_PREPARATION_VERSION_CHANGED");
+ if(!changes||typeof changes!=="object"||Array.isArray(changes))reject("GOODS_PREPARATION_INVALID_FIELDS");
+ const list=review.sections.flatMap(s=>s.fields);
+ if(Object.keys(changes).some(k=>!list.some(f=>f.name===k)))reject("GOODS_PREPARATION_INVALID_FIELDS");
+ const fields={};
+ for(const f of list){
+   const v=Object.hasOwn(changes,f.name)?changes[f.name]:f.value;
+   if(f.locked&&v!==f.value)reject("GOODS_PREPARATION_LOCKED_FIELD");
+   if(f.declaration&&(!Object.hasOwn(changes,f.name)||v!==true))reject("GOODS_PREPARATION_NOT_CONFIRMED");
+   if(typeof v!==typeof f.value||safeGoodsValue(v)===null||(f.required&&typeof v==="string"&&!v.trim()))reject("GOODS_PREPARATION_INVALID_FIELDS");
+   fields[f.name]=v;
+ }
+ return {model,expected_version:expectedVersion,fields};
+}
 export function describePreparationOptions(raw){
   const signals=new Set(["available","ready","valid","validated","configured","supported","enabled","blocked","required","status","state"]);
   const states=new Set(["ready","missing_configuration","pending","blocked","validated","invalid","unsupported","available","unavailable"]);
@@ -212,7 +270,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const profiles=normalizeNfeProfiles(raw?.catalog?.profiles);
     const model=raw?.launch?.diagnosis?.models?.["55"];
     const series=Array.isArray(model?.series)?model.series.map(s=>String(s?.series??"")).filter(s=>/^\d{1,3}$/.test(s)):[];
-    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series,...(includeService?{serviceDiagnosis:diag.models?.NFSE??diag.models?.nfse??null,consumerDiagnosis:diag.models?.["65"]??diag.models?.nfce??null,serviceProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>String(p?.model??p?.modelo??"").toUpperCase()==="NFSE").slice(0,30).map(p=>({id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,fields:describePreparationOptions(p)})):[]}: {})};
+    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series,...(includeService?{serviceDiagnosis:diag.models?.NFSE??diag.models?.nfse??null,consumerDiagnosis:diag.models?.["65"]??diag.models?.nfce??null,goodsDiagnosis:diag.models?.["55"]??diag.models?.nfe??null,goodsProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>["55","65"].includes(String(p?.model??p?.modelo))).slice(0,60).map(p=>({model:String(p.model??p.modelo),id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label)})):[],serviceProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>String(p?.model??p?.modelo??"").toUpperCase()==="NFSE").slice(0,30).map(p=>({id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,fields:describePreparationOptions(p)})):[]}: {})};
   }
   if(body.action==="nfe_bind"){
     const id=integer(body.emitterId);
@@ -235,6 +293,39 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   if(issuer.identity_source==="single_company_panel"&&!panelAllowed)reject("EMITTER_IDENTITY_UNVERIFIED");
   const table=()=>admin.from("fiscal_homologation_operations");
   const scoped=q=>q.eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("external_company_id",id);
+  if(body.action==="goods_preparation"||body.action==="goods_prepare"){
+    const model=body.fiscalModel;
+    const saving=body.action==="goods_prepare";
+    if(!["55","65"].includes(model)||saving&&model!=="55")reject("GOODS_PREPARATION_INVALID_MODEL");
+    let data=await bootstrap(id,issuer.identity_source,true);
+    let preparation=null,review=null,providerStatus=null,providerCode=null,saved=false;
+    try{
+      const options=await provider.emission({operation:"nfe_preparation_options",company:id,environment:2,payload:{model}});
+      if(norm(options?.company?.cnpj)!==b.cnpj)reject("EMITTER_ID_MISMATCH");
+      if(options?.environment!==2||goodsModelIdentity(options,model).mismatch)reject("GOODS_PREPARATION_CONTEXT_UNVERIFIED");
+      preparation=describePreparationOptions(options);
+      review=projectGoodsPreparation(options,model);
+      if(saving){
+        const payload=buildGoodsPreparationPayload(options,model,body.fields,body.expectedVersion,body.confirm);
+        await provider.emission({operation:"prepare_nfe",company:id,environment:2,payload,confirm:true});
+        const after=await provider.emission({operation:"nfe_preparation_options",company:id,environment:2,payload:{model}});
+        if(norm(after?.company?.cnpj)!==b.cnpj||after?.environment!==2||!goodsModelIdentity(after,model).match)reject("GOODS_PREPARATION_RESULT_UNCERTAIN");
+        review=projectGoodsPreparation(after,model);
+        if(!review||review.expectedVersion===null||review.expectedVersion<=body.expectedVersion||!Object.entries(payload.fields).every(([k,v])=>after.fields?.[k]===v))reject("GOODS_PREPARATION_RESULT_UNCERTAIN");
+        preparation=describePreparationOptions(after);
+        data=await bootstrap(id,issuer.identity_source,true);
+        saved=true;
+      }
+    }catch(error){
+      if(saving||["EMITTER_ID_MISMATCH","GOODS_PREPARATION_CONTEXT_UNVERIFIED"].includes(error?.message))throw error;
+      providerStatus=error?.name==="FiscalProviderError"?error.status??0:0;
+      providerCode=error?.name==="FiscalProviderError"?error.providerCode??null:null;
+    }
+    const diagnosis=model==="55"?data.goodsDiagnosis:data.consumerDiagnosis;
+    const profiles=data.goodsProfiles.filter(p=>p.model===model);
+    console.info(JSON.stringify({event:"goods_preparation_diagnosis",model,issuerId:id,profileCount:profiles.length,preparation,providerStatus,providerCode,canPrepare:review?.canPrepare??false,saved}));
+    return {issuerId:id,environment:2,model,serviceDiagnosis:diagnosis,serviceProfiles:profiles,preparation,review,providerStatus,providerCode,productionEnabled:false,saved};
+  }
   if(body.action==="nfse_preparation"||body.action==="nfse_prepare"){
     const data=await bootstrap(id,issuer.identity_source,true);
     let preparation=null,review=null,providerStatus=null,providerCode=null;
