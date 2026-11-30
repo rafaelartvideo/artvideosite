@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, RefreshCw, ShieldCheck, ChevronLeft, ChevronRight } from "lucide-react";
+import { FileText, Download, CodeXml } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { AdminButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminCardHeader, AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminSearchPanel, AdminSearchTextField, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
+import { AdminSelect, AdminFieldLabel } from "@/shared/ui/admin/AdminFormControls";
+import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
+import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { FiscalTenantDashboard, FiscalTenantDrafts, type FiscalWorkspaceTab } from "./FiscalTenantWorkspace";
 import { FiscalTenantSettings } from "./FiscalTenantSettings";
@@ -14,7 +19,7 @@ const models = [
 ] as const;
 type Status = { provider:string; cnpj:string; syncEnabled:boolean; productionEnabled:boolean };
 type DocumentRow = { id:string; document_type:string; fiscal_key:string; issued_at_raw:string|null; captured_at:string };
-type DocumentPage = { data:DocumentRow[]; pagination:{page:number;limit:number;hasMore:boolean} };
+type DocumentPage = { data:DocumentRow[]; pagination:{page:number;limit:number;hasMore:boolean;totalItems:number} };
 async function invoke<T>(body:Record<string,unknown>):Promise<T>{
   const result=await supabase.functions.invoke("fiscal-read",{body});
   if(result.error || !result.data) throw new Error("Não foi possível consultar a integração fiscal. Confira a habilitação e o vínculo da empresa.");
@@ -33,22 +38,38 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const [type,setType]=useState("");
   const [keyInput,setKeyInput]=useState("");
   const [fiscalKey,setFiscalKey]=useState("");
+  useEffect(()=>{const timer=window.setTimeout(()=>{const key=keyInput.trim().replace(/\s+/g,"");if(!key||/^[A-Za-z0-9-]{1,100}$/.test(key)){setFiscalKey(key);setPage(1);}},350);return()=>window.clearTimeout(timer);},[keyInput]);
   const [order,setOrder]=useState<"recent"|"oldest">("recent");
   const [busy,setBusy]=useState(false);
   const [pausing,setPausing]=useState(false);
   const [notice,setNotice]=useState("");
   const [error,setError]=useState("");
   const [page,setPage]=useState(1);
+  const [pageSize,setPageSize]=useState(()=>initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS,ADMIN_PAGE_SIZE_STORAGE_KEY,DEFAULT_ADMIN_PAGE_SIZE));
+  const [downloading,setDownloading]=useState<string|null>(null);
   const [tab,setTab]=useState<FiscalWorkspaceTab>("dashboard");
   const [focusedOperation,setFocusedOperation]=useState<string|null>(null);
   const tabs:{key:FiscalWorkspaceTab;label:string}[]=[{key:"dashboard",label:"Visão geral"},{key:"documents",label:"Documentos capturados"},...(hasPermission("fiscal.homologation.issue")?[{key:"issue" as const,label:"Emitir nota"}]:[]),...(hasPermission("fiscal.drafts.manage")?[{key:"drafts" as const,label:"Rascunhos"}]:[]),...(hasPermission("fiscal.settings.manage")?[{key:"settings" as const,label:"Configurações"}]:[])];
   const activeTab=tabs.some(t=>t.key===tab)?tab:"dashboard";
   const status=useQuery({queryKey:["fiscal-status",organizationId],queryFn:()=>invoke<{data:Status}>({action:"status",organizationId}),retry:false,staleTime:30000});
   const documents=useQuery({
-    queryKey:["fiscal-documents",organizationId,type,page,fiscalKey,order],
-    queryFn:()=>invoke<DocumentPage>({action:"list",organizationId,...(type?{type}:{}),...(fiscalKey?{fiscalKey}:{}),order,page,limit:25}),
-    enabled:status.isSuccess&&activeTab==="documents",retry:false,staleTime:15000,
+    queryKey:["fiscal-documents",organizationId,type,page,pageSize,fiscalKey,order],
+    queryFn:()=>invoke<DocumentPage>({action:"list",organizationId,...(type?{type}:{}),...(fiscalKey?{fiscalKey}:{}),order,page,limit:pageSize}),
+    enabled:status.isSuccess&&activeTab==="documents",retry:false,staleTime:15000,refetchOnWindowFocus:true,
   });
+  useEffect(()=>{
+    if(!status.isSuccess)return;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const invalidate=()=>{clearTimeout(timer);timer=setTimeout(()=>{
+      void queryClient.invalidateQueries({queryKey:["fiscal-documents",organizationId]});
+      void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});
+    },250);};
+    const channel=supabase.channel("fiscal-document-changes:"+organizationId)
+      .on("postgres_changes",{event:"*",schema:"public",table:"fiscal_document_changes",filter:"organization_id=eq."+organizationId},invalidate)
+      .subscribe(state=>{if(state==="SUBSCRIBED")invalidate();});
+    return()=>{clearTimeout(timer);void supabase.removeChannel(channel);};
+  },[organizationId,status.isSuccess,queryClient]);
+  useEffect(()=>{const total=documents.data?.pagination.totalItems;if(total!==undefined&&page>Math.max(1,Math.ceil(total/pageSize)))setPage(Math.max(1,Math.ceil(total/pageSize)));},[documents.data?.pagination.totalItems,page,pageSize]);
   async function sync(){
     const control=syncControl.current;
     if(control.running||!control.mounted)return;
@@ -85,10 +106,12 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
       control.running=false;
       if(control.mounted){setBusy(false);setPausing(false);setPage(1);}
       void queryClient.invalidateQueries({queryKey:["fiscal-documents",organizationId]});
+      void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});
     }
   }
   async function download(documentId:string,kind:"xml"|"pdf"="xml"){
-    setError("");
+    if(downloading)return;
+    setDownloading(documentId+":"+kind);setError("");
     try{
       if(kind==="pdf"){
         const result=await invoke<{data:{contentBase64:string;filename:string}}>({action:"download",organizationId,documentId,kind});
@@ -99,20 +122,16 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
         const result=await invoke<{data:{url:string}}>({action:"download",organizationId,documentId,kind});
         const link=document.createElement("a");link.href=result.data.url;link.rel="noopener noreferrer";link.click();
       }
-    }catch{setError(kind==="pdf"?"Não foi possível baixar o documento auxiliar. Verifique a disponibilidade no Fiscontrole.":"Não foi possível baixar o XML.");}
+    }catch{setError(kind==="pdf"?"Não foi possível baixar o documento auxiliar. Verifique a disponibilidade no Fiscontrole.":"Não foi possível baixar o XML.");}finally{setDownloading(null);}
   }
   const modelLabel=(key:string)=>models.find(([value])=>value===key)?.[1]||key;
+  const fileActions=(doc:DocumentRow)=><><AdminIconButton ariaLabel="Baixar XML" title="Baixar XML" disabled={downloading!==null} loading={downloading===doc.id+":xml"} onClick={()=>void download(doc.id)}><CodeXml size={16}/></AdminIconButton>{["nfe","cte"].includes(doc.document_type)&&/^\d{44}$/.test(doc.fiscal_key)&&<AdminIconButton ariaLabel={doc.document_type==="nfe"?"Baixar DANFE":"Baixar DACTE"} title={doc.document_type==="nfe"?"Baixar DANFE":"Baixar DACTE"} disabled={downloading!==null} loading={downloading===doc.id+":pdf"} onClick={()=>void download(doc.id,"pdf")}><Download size={16}/></AdminIconButton>}</>;
   return <div className="min-w-0 space-y-4">
-    <PageHeader title="Fiscal" subtitle="Documentos fiscais e integração da empresa." actions={<AdminButton variant="secondary" onClick={()=>{void status.refetch(); if(status.isSuccess&&activeTab==="documents")void documents.refetch(); void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}} disabled={status.isFetching||documents.isFetching}><RefreshCw size={16}/> Atualizar</AdminButton>}/>
+    <PageHeader title="Fiscal" subtitle="Documentos fiscais e integração da empresa."/>
     {status.isPending?<AdminWorkspaceSkeleton/>:status.isError?<div role="alert" className="rounded-lg border border-border bg-card p-4 text-sm">
       <div className="font-semibold">Integração fiscal indisponível</div>
       <p className="mt-1 text-muted-foreground">O módulo precisa de vínculo ativo, autorização e configuração no Fiscontrole. Consulte a administração da Union World.</p>
     </div>:<>
-      <section className="flex flex-wrap items-center gap-4 rounded-lg border border-border bg-card p-4">
-        <ShieldCheck size={22} className="text-primary"/>
-        <div className="flex-1"><div className="text-sm font-semibold">{status.data.data.provider==="fiscontrole"?"Fiscontrole":status.data.data.provider}</div><div className="text-xs text-muted-foreground">CNPJ {status.data.data.cnpj} · {status.data.data.syncEnabled?"Sincronização habilitada":"Sincronização desabilitada"}</div></div>
-        <span className="text-xs text-muted-foreground">Emissão em produção indisponível</span>
-      </section>
       <nav role="tablist" aria-label="Área fiscal" className="flex flex-wrap gap-1 rounded-lg border border-border bg-muted/25 p-1">
         {tabs.map(t=><button key={t.key} type="button" role="tab" aria-selected={activeTab===t.key} disabled={busy} onClick={()=>{setFocusedOperation(null);setTab(t.key);}} className={`rounded-md px-3 py-2 text-sm font-medium transition-colors ${activeTab===t.key?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground"}`}>{t.label}</button>)}
       </nav>
@@ -120,30 +139,32 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
       {activeTab==="issue"&&hasPermission("fiscal.homologation.issue")&&<section className="space-y-3 rounded-lg border border-border bg-card p-4"><div><h2 className="text-sm font-semibold">Emissão de notas</h2><p className="text-xs text-muted-foreground">NF-e em homologação. NFS-e e NFC-e aguardam validação da integração. Nenhuma emissão em produção.</p></div><NfeHomologationPanel key={focusedOperation||"default"} preferredOperationId={focusedOperation} tenant organizationId={organizationId} canDownload={hasPermission("fiscal.documents.download")} canManageEvents={hasPermission("fiscal.homologation.events")}/></section>}
       {activeTab==="drafts"&&hasPermission("fiscal.drafts.manage")&&<FiscalTenantDrafts organizationId={organizationId} onGoToIssue={id=>{setFocusedOperation(id);setTab("issue");}}/>}
       {activeTab==="settings"&&hasPermission("fiscal.settings.manage")&&<FiscalTenantSettings organizationId={organizationId}/>}
-      {activeTab==="documents"&&<section className="space-y-3 rounded-lg border border-border bg-card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-sm font-semibold"><FileText size={17}/> Documentos capturados</h2>
-          <div className="flex flex-wrap gap-2"><select aria-label="Modelo fiscal" className="h-9 rounded-lg border border-border bg-background px-3 text-sm" value={type} disabled={busy} onChange={e=>{setType(e.target.value);setPage(1);}}>{models.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>{hasPermission("fiscal.sync.manage")&&status.data.data.syncEnabled&&(busy?<AdminButton size="sm" variant="secondary" disabled={pausing} onClick={()=>{syncControl.current.stop=true;setPausing(true);}}>{pausing?"Pausando…":"Pausar sincronização"}</AdminButton>:<AdminButton size="sm" variant="secondary" onClick={()=>void sync()}>{type?"Sincronizar modelo":"Sincronizar todos"}</AdminButton>)}</div>
-        </div>
-        <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]" onSubmit={e=>{e.preventDefault();const key=keyInput.trim().replace(/\s+/g,"");if(key&&!/^[A-Za-z0-9-]{1,100}$/.test(key)){setError("Informe uma chave ou identificador válido.");return;}setError("");setFiscalKey(key);setPage(1);}}>
-          <input aria-label="Chave ou identificador fiscal" placeholder="Chave de acesso ou identificador exato" className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-sm" value={keyInput} maxLength={100} disabled={busy} onChange={e=>setKeyInput(e.target.value)}/>
-          <AdminButton type="submit" size="sm" disabled={busy}>Buscar</AdminButton>
-          <AdminButton type="button" variant="secondary" size="sm" disabled={busy||(!keyInput&&!fiscalKey)} onClick={()=>{setKeyInput("");setFiscalKey("");setError("");setPage(1);}}>Limpar</AdminButton>
-          <select aria-label="Ordenação dos documentos" className="h-9 rounded-lg border border-border bg-background px-3 text-sm" value={order} disabled={busy} onChange={e=>{setOrder(e.target.value==="oldest"?"oldest":"recent");setPage(1);}}><option value="recent">Capturados mais recentes</option><option value="oldest">Capturados mais antigos</option></select>
-        </form>
-        {busy&&<p className="text-xs text-muted-foreground">Mantenha esta tela aberta. A pausa ocorre após o lote atual; os documentos já importados ficam salvos.</p>}
-        {notice&&<p role="status" className="text-sm">{notice}</p>}{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-        {documents.isPending?<AdminWorkspaceSkeleton/>:documents.isError?<p role="alert" className="text-sm text-destructive">Não foi possível carregar os documentos.</p>:documents.data?.data.length===0?<p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento capturado nesta consulta.</p>:<div className="overflow-x-auto">
-          <table className="w-full text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="p-3">Modelo</th><th className="p-3">Identificador</th><th className="p-3">Emissão informada</th><th className="p-3">Capturado em</th>{hasPermission("fiscal.documents.download")&&<th className="p-3">Arquivos</th>}</tr></thead><tbody className="divide-y divide-border">
-            {documents.data?.data.map(doc=><tr key={doc.id}><td className="whitespace-nowrap p-3">{modelLabel(doc.document_type)}</td><td className="break-all p-3 font-mono text-xs">{doc.fiscal_key}</td><td className="whitespace-nowrap p-3">{doc.issued_at_raw||"—"}</td><td className="whitespace-nowrap p-3">{new Date(doc.captured_at).toLocaleString("pt-BR")}</td>{hasPermission("fiscal.documents.download")&&<td className="p-3"><div className="flex flex-wrap gap-2"><AdminButton size="sm" variant="secondary" onClick={()=>void download(doc.id)}>XML</AdminButton>{["nfe","cte"].includes(doc.document_type)&&/^\d{44}$/.test(doc.fiscal_key)&&<AdminButton size="sm" variant="secondary" onClick={()=>void download(doc.id,"pdf")}>{doc.document_type==="nfe"?"DANFE":"DACTE"}</AdminButton>}</div></td>}</tr>)}
-          </tbody></table>
-        </div>}
-        <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground"><span>Página {page}</span>
-          <AdminButton variant="secondary" size="sm" disabled={busy||page===1||documents.isFetching} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={16}/> Anterior</AdminButton>
-          <AdminButton variant="secondary" size="sm" disabled={busy||!documents.data?.pagination.hasMore||documents.isFetching} onClick={()=>setPage(p=>p+1)}>Próxima <ChevronRight size={16}/></AdminButton>
-        </div>
-        <p className="text-xs text-muted-foreground">A listagem mostra documentos capturados, não confirma a totalidade das emissões nem a situação fiscal atual.</p>
-      </section>}
+      {activeTab==="documents"&&<div className="space-y-4">
+        <AdminSearchPanel title="Buscar documentos fiscais" fields={[
+          {value:"key",label:"Chave de acesso",content:<AdminSearchTextField label="Chave / identificador" value={keyInput} onChange={setKeyInput} placeholder="Buscar pela chave ou identificador"/>},
+          {value:"model",label:"Modelo",content:<div><AdminFieldLabel label="Modelo fiscal"/><AdminSelect ariaLabel="Modelo fiscal" value={type} disabled={busy} onValueChange={v=>{setType(v);setPage(1);}} options={models.map(([value,label])=>({value,label}))}/></div>}
+        ]} headerActions={<><AdminSearchSortMenu value={order} onChange={v=>{setOrder(v);setPage(1);}} options={[{value:"recent",label:"Mais recentes"},{value:"oldest",label:"Mais antigos"}]}/><AdminSearchClearButton onClick={()=>{if(busy)return;setType("");setKeyInput("");setFiscalKey("");setOrder("recent");setPage(1);}}/></>}/>
+        <AdminCard square><AdminCardHeader><h2 className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.12em]"><FileText size={16}/> Documentos fiscais</h2>{hasPermission("fiscal.sync.manage")&&status.data.data.syncEnabled&&(busy?<AdminButton size="sm" variant="secondary" disabled={pausing} onClick={()=>{syncControl.current.stop=true;setPausing(true);}}>{pausing?"Pausando…":"Pausar sincronização"}</AdminButton>:<AdminButton size="sm" variant="secondary" onClick={()=>void sync()}>{type?"Sincronizar modelo":"Sincronizar todos"}</AdminButton>)}</AdminCardHeader>
+          {(notice||error)&&<div className="space-y-1 px-4 py-3">{notice&&<p role="status" className="text-xs">{notice}</p>}{error&&<p role="alert" className="text-xs text-destructive">{error}</p>}</div>}
+        </AdminCard>
+        <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+        {documents.isPending?<AdminWorkspaceSkeleton searchFields={0} rows={5} columns={6} variant="table"/>:documents.isError?<p role="alert" className="p-4 text-sm text-destructive">Não foi possível carregar os documentos.</p>:documents.data?.data.length===0?<p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento encontrado.</p>:<>
+          <div className="hidden overflow-x-auto md:block"><TopTableScrollbar/>
+          <table className="w-full border-collapse text-left text-xs"><thead><tr className="border-b border-border bg-muted/45 text-muted-foreground"><th className="px-4 py-3">Modelo</th><th className="px-4 py-3">Número</th><th className="px-4 py-3">Série</th><th className="px-4 py-3">Emissão</th><th className="px-4 py-3">Origem</th><th className="px-4 py-3">Chave / identificador</th>{hasPermission("fiscal.documents.download")&&<th className="px-4 py-3 text-right">Arquivos</th>}</tr></thead><tbody>
+          {documents.data?.data.map(doc=>{const info=documentKeyInfo(doc,status.data.data.cnpj);return <tr key={doc.id} className="border-b border-border last:border-b-0 hover:bg-muted/45"><td className="whitespace-nowrap px-4 py-3 font-semibold">{modelLabel(doc.document_type)}</td><td className="px-4 py-3 tabular-nums">{info.number}</td><td className="px-4 py-3 tabular-nums">{info.series}</td><td className="whitespace-nowrap px-4 py-3">{doc.issued_at_raw||"—"}</td><td className="whitespace-nowrap px-4 py-3">{info.origin}</td><td className="max-w-[260px] px-4 py-3"><span className="block truncate font-mono text-xs" title={doc.fiscal_key}>{doc.fiscal_key}</span></td>{hasPermission("fiscal.documents.download")&&<td className="px-4 py-3"><div className="flex justify-end gap-1">{fileActions(doc)}</div></td>}</tr>})}
+          </tbody></table></div>
+          <div className="divide-y divide-border md:hidden">{documents.data?.data.map(doc=>{const info=documentKeyInfo(doc,status.data.data.cnpj);return <div key={doc.id} className="space-y-2 p-3"><div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{modelLabel(doc.document_type)} {info.number!=="—"?"· "+info.number:""}</span>{hasPermission("fiscal.documents.download")&&<div className="flex gap-1">{fileActions(doc)}</div>}</div><p className="text-xs text-muted-foreground">{doc.issued_at_raw||"Data não informada"} · {info.origin}</p><p className="break-all font-mono text-[11px]">{doc.fiscal_key}</p></div>})}</div>
+        </>}
+        {documents.data&&<PaginationBar page={page} pageSize={pageSize} totalItems={documents.data.pagination.totalItems??0} onPageChange={setPage} onPageSizeChange={v=>{setPageSize(v);setPage(1);}} showFilteredTotal/>}
+        </AdminCard>
+      </div>}
     </>}
   </div>;
+}
+
+function documentKeyInfo(doc:DocumentRow,cnpj:string){
+  const expected:Record<string,string>={nfe:"55",nfce:"65",cte:"57"};
+  const key=doc.fiscal_key;
+  if(!expected[doc.document_type]||!/^\d{44}$/.test(key)||key.slice(20,22)!==expected[doc.document_type])return {number:"—",series:"—",origin:"—"};
+  return {number:String(Number(key.slice(25,34))),series:String(Number(key.slice(22,25))),origin:key.slice(6,20)===cnpj?"Própria":"Terceiro"};
 }

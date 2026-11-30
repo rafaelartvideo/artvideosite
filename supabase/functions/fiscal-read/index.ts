@@ -172,7 +172,7 @@ Deno.serve(async (request: Request) => {
     if(body.fiscalKey!==undefined&&(typeof body.fiscalKey!=="string"||!(/^[A-Za-z0-9-]{1,100}$/.test(body.fiscalKey))))return reply(400,{error:"INVALID_FILTER"});
     if(body.order!==undefined&&!["recent","oldest"].includes(body.order))return reply(400,{error:"INVALID_FILTER"});
     let query = admin.from("fiscal_captured_documents")
-      .select("id,document_type,fiscal_key,issued_at_raw,captured_at")
+      .select("id,document_type,fiscal_key,issued_at_raw,captured_at",{count:"exact"})
       .eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
     if (body.type!==undefined) query=query.eq("document_type",body.type);
     if(body.fiscalKey!==undefined)query=query.eq("fiscal_key",body.fiscalKey);
@@ -180,7 +180,7 @@ Deno.serve(async (request: Request) => {
     const start=(page-1)*limit;
     const result=await query.order("captured_at",{ascending}).order("id",{ascending}).range(start,start+limit);
     if (result.error || !Array.isArray(result.data)) return unavailable();
-    return reply(200,{data:result.data.slice(0,limit),pagination:{page,limit,hasMore:result.data.length>limit}});
+    return reply(200,{data:result.data.slice(0,limit),pagination:{page,limit,hasMore:result.data.length>limit,totalItems:result.count??0}});
   } catch {
     // Never expose credentials, SQL errors or remote fiscal data to clients.
     return unavailable();
