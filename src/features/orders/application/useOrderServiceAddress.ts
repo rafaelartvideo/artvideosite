@@ -99,15 +99,16 @@ export function useOrderServiceAddress({
 
   const loadIbgeCities = async (state: string, preferredCity?: string) => {
     const uf = state.trim().toUpperCase();
+    const requestId = ++citiesRequestRef.current;
     if (!uf) {
       setIbgeCities([]);
+      setIbgeCitiesLoading(false);
       return [];
     }
-
-    const requestId = ++citiesRequestRef.current;
     const cached = citiesCacheRef.current[uf];
     if (cached) {
       setIbgeCities(cached);
+      setIbgeCitiesLoading(false);
       if (preferredCity) {
         const officialCity = cached.find(city => normalizeLookup(city.nome) === normalizeLookup(preferredCity));
         if (officialCity) updateFields({ service_city: officialCity.nome });
@@ -115,9 +116,10 @@ export function useOrderServiceAddress({
       return cached;
     }
 
+    setIbgeCities([]);
     setIbgeCitiesLoading(true);
     try {
-      const response = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios?orderBy=nome`);
+      const response = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios?orderBy=nome`, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error("Falha ao carregar cidades.");
       const cities = await response.json() as IbgeCity[];
       if (requestId !== citiesRequestRef.current) return [];
@@ -211,15 +213,23 @@ export function useOrderServiceAddress({
           setServiceAddressMessage("CEP não encontrado. Verifique ou preencha o endereço manualmente.");
           return;
         }
+        const uf = String(address.state || "").trim().toUpperCase();
+        const city = String(address.city || "").trim();
+        // ViaCEP identifies municipality and UF independently of logradouro.
+        // The IBGE list is a convenience, not a prerequisite for filling them.
         updateFields({
-          service_state: address.state || "",
+          service_state: uf,
+          service_city: city,
           service_neighborhood: address.neighborhood || "",
           service_street: address.street || "",
         });
-        const cities = await loadIbgeCities(address.state || "", address.city || "");
+        const cities = await loadIbgeCities(uf);
         if (requestId !== zipRequestRef.current) return;
-        if (!cities.some(city => normalizeLookup(city.nome) === normalizeLookup(address.city))) {
-          updateFields({ service_city: address.city || "" });
+        const officialCity = cities.find(item => normalizeLookup(item.nome) === normalizeLookup(city));
+        if (officialCity && officialCity.nome !== city) {
+          setForm((current:any) => current.service_state===uf && current.service_city===city &&
+            normalizeDigits(current.service_zip_code)===normalizeDigits(zipCode)
+            ? {...current,service_city:officialCity.nome} : current);
         }
         setServiceAddressMessage("");
       })
