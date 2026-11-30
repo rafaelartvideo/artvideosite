@@ -41,6 +41,7 @@ export async function sendOrderSignatureViaUnionWhatsApp(input: {
   const joined = await operateUnionWhatsAppInbox(
     organizationId, crypto.randomUUID(), "os_join", {
       service_order_id: orderId,
+      signature_invite: true,
       ...(recipient.kind === "linked"
         ? { linked_conversation_id: recipient.conversation_id }
         : { registered_phone_field: recipient.field || "whatsapp", entity_contact_id: recipient.entity_contact_id }),
@@ -48,6 +49,25 @@ export async function sendOrderSignatureViaUnionWhatsApp(input: {
   );
   const clientMessageId = crypto.randomUUID();
   if (joined.found && joined.conversation_id) {
+    if (joined.signature_next_action === "restart") {
+      // start sends the first message, opens the new protocol only after
+      // confirmation, and assigns it to the current operator.
+      const restarted = await operateUnionWhatsAppInbox(
+        organizationId, crypto.randomUUID(), "start", {
+          phone: recipient.phone, contact_name: signerName || recipient.name,
+          first_message: message.trim(), client_message_id: clientMessageId,
+          linked_conversation_id: joined.conversation_id,
+        },
+      );
+      if (!restarted.first_message_sent || restarted.conversation_id !== joined.conversation_id)
+        throw new Error("Não foi possível confirmar o novo atendimento.");
+      return;
+    }
+    if (joined.signature_next_action === "assume") {
+      // Claim through the standard queue action, preserving the open protocol
+      // and enforcing operator permissions and department membership.
+      await operateUnionWhatsAppInbox(organizationId, joined.conversation_id, "assume");
+    }
     const sent = await operateUnionWhatsAppInbox(
       organizationId, joined.conversation_id, "send_text", {
         text: message, client_message_id: clientMessageId,
