@@ -184,7 +184,7 @@ export function MobileDeviceCapturePage() {
     : null;
 
   const [pairing, setPairing] = useState<Pairing | null>(() => initialPairing);
-  const [captureContext, setCaptureContext] = useState<"order" | "product">(initialParams.get("context") === "product" ? "product" : "order");
+  const [captureContext, setCaptureContext] = useState<"order" | "product" | "registration">(initialParams.get("context") === "registration" ? "registration" : initialParams.get("context") === "product" ? "product" : "order");
   const [connectionState, setConnectionState] = useState<"idle" | "checking" | "connected" | "expired">(
     initialPairing ? "checking" : "idle",
   );
@@ -313,7 +313,7 @@ export function MobileDeviceCapturePage() {
         setExpiresAt(String(result.expires_at || ""));
         setPhotoCount(Number(result.photo_count || 0));
         setHasCover(Boolean(result.has_cover));
-        setCaptureContext(result.capture_context === "product" ? "product" : "order");
+        setCaptureContext(result.capture_context === "registration" ? "registration" : result.capture_context === "product" ? "product" : "order");
         keepFixedCaptureUrl();
       } catch (error) {
         if (cancelled) return;
@@ -537,7 +537,7 @@ export function MobileDeviceCapturePage() {
       setPhotoCount(result.photoCount);
       if (captureContext === "product") setHasCover(result.hasCover);
       setNotice({
-        text: captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do equipamento enviada para o computador.",
+        text: captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do equipamento enviada para o computador.",
         type: "success",
       });
       return true;
@@ -682,7 +682,7 @@ export function MobileDeviceCapturePage() {
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0057e7]"><Smartphone size={20} /></span>
-            <div className="min-w-0"><p className="text-sm font-black">Union World • {captureContext === "product" ? "Cadastro de produto" : "Captura da OS"}</p><p className="mt-0.5 text-xs text-white/65">Celular conectado ao computador</p></div>
+            <div className="min-w-0"><p className="text-sm font-black">Union World • {captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Cadastro de produto" : "Captura da OS"}</p><p className="mt-0.5 text-xs text-white/65">Celular conectado ao computador</p></div>
           </div>
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-black text-emerald-300"><Wifi size={12} /> CONECTADO</span>
         </div>
@@ -698,7 +698,7 @@ export function MobileDeviceCapturePage() {
 
         {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.text}</div>}
 
-        <section className="overflow-hidden rounded-2xl border border-[#0d1b2e]/8 bg-white shadow-sm">
+        {captureContext !== "registration" && <section className="overflow-hidden rounded-2xl border border-[#0d1b2e]/8 bg-white shadow-sm">
           <div className="border-b border-[#0d1b2e]/8 p-4">
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e8eef8] text-[#0057e7]"><ScanLine size={18} /></span>
@@ -733,31 +733,31 @@ export function MobileDeviceCapturePage() {
               <button type="button" disabled={!serial.trim() || serialSending || serialPhotoReading} onClick={() => void sendSerial()} aria-label="Enviar série para o computador" className="flex w-12 shrink-0 items-center justify-center rounded-xl bg-[#0d1b2e] text-white disabled:opacity-40">{serialSending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>
             </div>
           </div>
-        </section>
+        </section>}
 
         <section className="rounded-2xl border border-[#0d1b2e]/8 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eef5ff] text-[#0057e7]"><Camera size={18}/></span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-black text-[#0d1b2e]">{captureContext === "product" ? "Foto da capa" : "Fotos do equipamento"}</h2>
-              <p className="text-xs text-[#5a6a82]">{captureContext === "product" ? "Envie ou substitua apenas a foto principal do produto." : "As fotos aparecem automaticamente na OS do computador."}</p>
+              <h2 className="text-sm font-black text-[#0d1b2e]">{captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Foto da capa" : "Fotos do equipamento"}</h2>
+              <p className="text-xs text-[#5a6a82]">{captureContext === "registration" ? "A foto enviada aparece no formulário do computador." : captureContext === "product" ? "Envie ou substitua apenas a foto principal do produto." : "As fotos aparecem automaticamente na OS do computador."}</p>
             </div>
           </div>
-          {captureContext === "product" ? <>
-            <p aria-live="polite" className="mt-3 text-center text-xs font-bold text-[#5a6a82]">{photoCount} de 4 fotos enviadas</p>
+          {captureContext !== "order" ? <>
+            <p aria-live="polite" className="mt-3 text-center text-xs font-bold text-[#5a6a82]">{photoCount} de {captureContext === "registration" ? 5 : 4} fotos enviadas</p>
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" disabled={uploadingKind !== null || (photoCount >= 4 && !hasCover)}
+              <button type="button" disabled={uploadingKind !== null || (captureContext === "registration" ? photoCount >= 5 : photoCount >= 4 && !hasCover)}
                 onClick={() => labelInputRef.current?.click()}
                 className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0057e7]/25 bg-[#eef5ff] px-3 text-sm font-black text-[#0057e7] disabled:opacity-45">
                 {uploadingKind === "label" ? <Loader2 size={18} className="animate-spin"/> : <Camera size={18}/>} Câmera
               </button>
-              <button type="button" disabled={uploadingKind !== null || (photoCount >= 4 && !hasCover)}
+              <button type="button" disabled={uploadingKind !== null || (captureContext === "registration" ? photoCount >= 5 : photoCount >= 4 && !hasCover)}
                 onClick={() => coverGalleryInputRef.current?.click()}
                 className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0d1b2e]/10 bg-white px-3 text-sm font-black text-[#0d1b2e] disabled:opacity-45">
                 {uploadingKind === "label" ? <Loader2 size={18} className="animate-spin"/> : <ImagePlus size={18}/>} Galeria
               </button>
             </div>
-            {photoCount >= 4 && !hasCover && <p className="mt-3 text-center text-xs text-amber-700">Remova uma foto no computador para liberar espaço.</p>}
+            {captureContext === "product" && photoCount >= 4 && !hasCover && <p className="mt-3 text-center text-xs text-amber-700">Remova uma foto no computador para liberar espaço.</p>}
             <input ref={labelInputRef} type="file" accept="image/*" capture="environment" className="hidden"
               onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; void uploadPhoto("label", file); }}/>
             <input ref={coverGalleryInputRef} type="file" accept="image/*" className="hidden"
@@ -802,7 +802,7 @@ export function MobileDeviceCapturePage() {
 
         {captureContext === "order" && <MobileEntryChecklist sessionId={pairing.sessionId} token={pairing.token} />}
 
-        <button type="button" onClick={disconnectDevice} disabled={uploadingKind !== null} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#0d1b2e]/15 bg-white px-4 text-sm font-black text-[#0d1b2e]"><Unplug size={17} /> {captureContext === "product" ? "Desconectar e conectar outro produto" : "Desconectar e conectar outra OS"}</button>
+        <button type="button" onClick={disconnectDevice} disabled={uploadingKind !== null} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#0d1b2e]/15 bg-white px-4 text-sm font-black text-[#0d1b2e]"><Unplug size={17} /> {captureContext === "registration" ? "Desconectar" : captureContext === "product" ? "Desconectar e conectar outro produto" : "Desconectar e conectar outra OS"}</button>
         <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#5a6a82]"><WifiOff size={12} /> A conexão também encerra automaticamente quando o QR/código expirar ou o PC fechar a sessão.</div>
       </main>
     </div>
