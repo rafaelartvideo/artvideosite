@@ -56,3 +56,14 @@ export async function listDriverRegistrationPhotos(org:string):Promise<Record<st
  if(signError)throw signError;
  return Object.fromEntries(rows.flatMap(r=>{const url=urls?.find(u=>u.path===r.storage_path)?.signedUrl;return url?[[r.employee_id,url]]:[];}));
 }
+
+/** Closed shifts are paged separately so the board never loads the entire history. */
+export async function listClosedShifts(org:string,page:number,pageSize=6){
+ const start=Math.max(0,page)*pageSize;
+ const response=await supabase.from("logistics_shifts")
+  .select("id,driver_id,vehicle_id,tracker_id,started_at,ended_at,initial_odometer_km,final_odometer_km",{count:"exact"})
+  .eq("organization_id",org).not("ended_at","is",null)
+  .order("ended_at",{ascending:false}).order("id",{ascending:false})
+  .range(start,start+pageSize-1);
+ return {rows:result<Shift[]>(response),total:response.count??0};
+}
