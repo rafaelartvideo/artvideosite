@@ -146,23 +146,19 @@ function MapViewport({
 }) {
   const map = useMap();
 
+  const selected = selectedId ? units.find(unit => unit.id === selectedId) : null;
+  const selectedLat = selected?.latitude ?? null;
+  const selectedLon = selected?.longitude ?? null;
+  const pointsKey = selectedLat != null && selectedLon != null ? "[]" : JSON.stringify(units.filter(unit => unit.latitude != null && unit.longitude != null).map(unit => [Number(unit.latitude), Number(unit.longitude)]));
   useEffect(() => {
-    const selected = selectedId ? units.find(unit => unit.id === selectedId) : null;
-    if (selected?.latitude != null && selected.longitude != null) {
-      map.flyTo([selected.latitude, selected.longitude], Math.max(map.getZoom(), 15), { duration: 0.65 });
+    if (selectedLat != null && selectedLon != null) {
+      map.flyTo([Number(selectedLat), Number(selectedLon)], Math.max(map.getZoom(), 15), { duration: 0.65 });
       return;
     }
-
-    const points = units
-      .filter(unit => unit.latitude != null && unit.longitude != null)
-      .map(unit => [Number(unit.latitude), Number(unit.longitude)] as [number, number]);
-
-    if (points.length === 1) {
-      map.setView(points[0], 14);
-    } else if (points.length > 1) {
-      map.fitBounds(points, { padding: [44, 44], maxZoom: 15 });
-    }
-  }, [map, selectedId, units]);
+    const points = JSON.parse(pointsKey) as [number, number][];
+    if (points.length === 1) map.setView(points[0], 14);
+    else if (points.length > 1) map.fitBounds(points, { padding: [44, 44], maxZoom: 15 });
+  }, [map, selectedId, selectedLat, selectedLon, pointsKey]);
 
   return null;
 }
@@ -215,7 +211,8 @@ export function TabFieldTracking() {
   const [settingsOpen,setSettingsOpen] = useState(false);
   const selectTracker = (id:string) => { if(id!==selectedId)setHistoryOpen(false);setSelectedId(id);setDetailOpen(true); };
   const [historyHours, setHistoryHours] = useState<1 | 6 | 24>(6);
-  useEffect(() => { setSelectedId(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); }, [activeOrganizationId]);
+  useEffect(() => { setSelectedId(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); setTrackerDialogOpen(false); setServerDialogOpen(false); setManualDialogOpen(false); setIdentifierResetUnit(null); setTraccarSetup(null); setServerToken(""); setServerInfo(null); }, [activeOrganizationId]);
+  useEffect(()=>{if(workspace!=="map"){setDetailOpen(false);setHistoryOpen(false);}},[workspace]);
   const [trackingEnabled, setTrackingEnabledState] = useState(false);
   const [trackingBusy, setTrackingBusy] = useState(false);
   const [trackerDialogOpen, setTrackerDialogOpen] = useState(false);
