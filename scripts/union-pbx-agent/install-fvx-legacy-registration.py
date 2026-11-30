@@ -42,19 +42,38 @@ def section(raw,name):
     if len(matches)!=1:raise RuntimeError('Contexto não confirmado.')
     return matches[0].group()
 def reload():
-    cli('dialplan reload');cli('pjsip reload')
-def confirm(compiler):
-    for _ in range(20):
-        ready=True
+    # CLI exit 0 alone does not confirm that Asterisk recognized a command.
+    for command in ('dialplan reload','module reload res_pjsip.so','module reload res_pjsip_outbound_registration.so'):
+        output=cli(command)
+        if re.search(r'(?i)no such|not found|unable|failed|cannot|error',output) or 'reload' not in output.lower():
+            raise RuntimeError('Asterisk não confirmou: '+command)
+        print('Reload confirmado:',command,flush=True)
+def field(detail,key):
+    match=re.search(r'(?m)^[ \t]*'+re.escape(key)+r'[ \t]*:[ \t]*(.*)$',detail)
+    return match[1].strip() if match else None
+def confirm(compiler,legacy=True):
+    previous=None
+    deadline=time.monotonic()+65
+    while time.monotonic()<deadline:
+        results=[]
         for cid in IDS:
-            n=compiler.names(ORG,cid);detail=cli('pjsip show registration '+n['registration'])
-            if not re.search(r'\bRegistered\b',detail):ready=False
-            if not re.search(r'(?m)^\s*client_uri\s*:\s*sip:[^@\s]+@sip2\.fvx\.com\.br\s*$',detail):ready=False
-            if not re.search(r'(?m)^\s*contact_user\s*:[ \t]*(?:s)?[ \t]*$',detail):ready=False
-            if 'AGI(' not in cli('dialplan show s@'+n['inbound']):ready=False
-        if ready:return
-        time.sleep(1)
-    raise RuntimeError('Registro ou contexto das duas contas não confirmado.')
+            n=compiler.names(ORG,cid)
+            detail=cli('pjsip show registration '+n['registration'])
+            registered=bool(re.search(r'\bRegistered\b',detail))
+            client=field(detail,'client_uri')
+            contact=field(detail,'contact_user')
+            client_ok=bool(client and re.fullmatch(r'sip:[^@\s]+@sip2\.fvx\.com\.br'+('' if legacy else ':5060'),client))
+            contact_ok=contact in ('','s') if legacy else contact==n['endpoint']
+            context=cli('dialplan show s@'+n['inbound'])
+            route_ok=(bool(re.search(r'\bAGI\s*\(',context)) if legacy else bool(re.search(r'\bHangup\s*\(\s*21\s*\)',context)))
+            results.append((registered,client_ok,contact_ok,route_ok))
+        if results!=previous:
+            for account,checks in zip(('201','202'),results):
+                print('Conta '+account+': '+', '.join(k+'='+('OK' if v else 'PENDENTE') for k,v in zip(('registro','client_uri','contact_user','contexto_s'),checks)),flush=True)
+            previous=results
+        if all(all(r) for r in results):return
+        time.sleep(2)
+    raise RuntimeError('Registro ou contexto não confirmado; veja os indicadores acima.')
 def main():
     if os.geteuid()!=0:raise RuntimeError('Execute como root.')
     idle();sys.path.insert(0,str(ROOT))
@@ -129,9 +148,17 @@ def main():
         except BaseException:
             for unit in stopped:subprocess.run(['systemctl','stop',unit],check=False,timeout=45,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             for p in reversed(changed):atomic(p,*saved[p])
-            if changed:reload()
+            rollback_error=None
+            if changed:
+                try:
+                    reload()
+                    confirm(old,legacy=False)
+                except Exception as exc:
+                    rollback_error=exc
             for unit in reversed(stopped):run('systemctl','start',unit)
-            print('Alterações revertidas. Backup:',backup,flush=True)
+            print('Arquivos anteriores restaurados. Backup:',backup,flush=True)
+            if rollback_error:
+                print('ATENÇÃO: registro após reversão não confirmado.',flush=True)
             raise
     print('Backup:',backup)
     print('Contas 201 e 202 registradas em formato legado.')
