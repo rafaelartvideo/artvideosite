@@ -62,6 +62,7 @@ import {
 import { RegistrationContactsPage } from "./RegistrationContactsPage";
 import { RegistrationDetails } from "./RegistrationDetails";
 import { RegistrationEditor } from "./RegistrationEditor";
+import { saveRegistrationPhoto } from "../infrastructure/registration-photo.repository";
 import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
 import { saveEmployeeAccessHours } from "../infrastructure/employee-access-hours.repository";
 import type { EmployeeAccessHours } from "../domain/employee-access-hours";
@@ -291,6 +292,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         : null;
 
   const [saving, setSaving] = useState(false);
+  const [photoFile,setPhotoFile]=useState<File|null>(null);
+  const savedRegistrationId=useRef<string|null>(null);
   const [registrationFieldErrors, setRegistrationFieldErrors] = useState<RegistrationFieldErrors>({});
   const [addressValidationAttempted, setAddressValidationAttempted] = useState(false);
   const [selected, setSelected] = useState<Registration | null>(null);
@@ -356,6 +359,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     if (creating) {
       if (editorBaseHydratedRef.current === "new") return;
       setSelected(null);
+      setPhotoFile(null);
+      savedRegistrationId.current=null;
       setForm(driverQuickCreate ? {...emptyRegistrationForm(), person_type: "PF", roles: ["employee"], job_title:"Motorista"} : platformUsersOnly
         ? { ...emptyRegistrationForm(), person_type: "PF", roles: ["employee"] }
         : emptyRegistrationForm());
@@ -376,6 +381,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     if (!routeRegistration || detailPreview || editorBaseHydratedRef.current === routeRegistration.id) return;
     const profileId = routeRegistration.employee_details?.[0]?.profile_id || routeRegistration.legacy_employee?.profile_id || null;
     setSelected(routeRegistration);
+    setPhotoFile(null);
+    savedRegistrationId.current=null;
     setForm(registrationFormFromRecord(routeRegistration));
     setAddresses(registrationAddressesFromRecord(routeRegistration));
     setAddressValidationAttempted(false);
@@ -519,7 +526,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     setSaving(true);
     try {
       const { data, error } = await saveRegistration({
-        id: selected?.id || null,
+        id: selected?.id || savedRegistrationId.current || null,
         organizationId: activeOrganizationId,
         entity: registrationEntityPayload(form),
         roles: form.roles,
@@ -528,6 +535,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       if (error || !data) throw error || new Error("Cadastro não retornado após salvar.");
 
       const savedId = String(data);
+      savedRegistrationId.current=savedId;
       if(driverQuickCreate && !selected) {
         const partial = await getRegistration(activeOrganizationId,savedId);
         if(partial.data) setSelected(partial.data as Registration);
@@ -634,6 +642,12 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         if (!refreshedAgain.error && refreshedAgain.data) refreshed = refreshedAgain.data as unknown as Registration;
       }
 
+      if(photoFile){
+        await saveRegistrationPhoto(activeOrganizationId,savedId,photoFile);
+        setPhotoFile(null);
+        void queryClient.invalidateQueries({queryKey:["registration-photo",activeOrganizationId,savedId]});
+        void queryClient.invalidateQueries({queryKey:["fleet-driver-avatars",activeOrganizationId]});
+      }
       queryClient.setQueryData(queryKeys.registrations.detail(activeOrganizationId, savedId), refreshed);
       void queryClient.invalidateQueries({ queryKey: queryKeys.registrations.list(activeOrganizationId), refetchType: "none" });
       setSelected(refreshed);
@@ -799,6 +813,9 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         onToggleRole={toggleRole}
         employeeOnly={platformUsersOnly || driverQuickCreate}
         driverQuickCreate={driverQuickCreate}
+        photoFile={photoFile}
+        photoEntityId={selected?.id || savedRegistrationId.current}
+        onPhotoChange={setPhotoFile}
       />
     </>;
   }
