@@ -306,7 +306,9 @@ export function inspectNfseValidation(raw,previous,company){
    (doc.revision==null||Number.isSafeInteger(doc.revision)&&doc.revision>=previous.remote_revision);
  const state=identity?classifyValidation(doc):"validation_unknown";
  const remoteState=identity&&["draft","created","prepared","validated","invalid","rejected","failed","validation_failed","authorized","queued","processing"].includes(doc.state??doc.status)?doc.state??doc.status:null;
- return {patch:{state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":state==="validation_rejected"?"FISCAL_PROVIDER_VALIDATION_REJECTED":null,...(identity&&Number.isSafeInteger(doc.revision)?{remote_revision:doc.revision}:{})},diagnostic:{identityMatched:identity,remoteState,response:describeValidationResponse(raw)}};
+ const unassigned=v=>v==null||v===""||v===0;
+ const retryAllowed=identity&&remoteState==="draft"&&Number.isSafeInteger(doc.revision)&&doc.revision>=previous.remote_revision&&["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(doc,k)&&unassigned(doc[k]));
+ return {patch:{state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":state==="validation_rejected"?"FISCAL_PROVIDER_VALIDATION_REJECTED":null,...(identity&&Number.isSafeInteger(doc.revision)?{remote_revision:doc.revision}:{})},diagnostic:{identityMatched:identity,remoteState,retryAllowed,response:describeValidationResponse(raw)}};
 }
 async function consultNfseValidation(provider,previous,company){
  try{
@@ -427,19 +429,24 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(opts?.environment!==1||norm(opts?.company?.cnpj)!==b.cnpj)reject("EMITTER_IDENTITY_UNVERIFIED");
     if(data.serviceDiagnosis?.available!==true||data.serviceDiagnosis?.status!=="ready"||opts.state!=="validated"||!Array.isArray(opts.issues)||opts.issues.length)reject("MODEL_NOT_READY");
     if(body.action==="nfse_draft_validate"){
-      if(body.confirm!==true||!previous||previous.order_draft_id!==linkedDraftId||previous.state!=="draft"||previous.session_revision!==a.session_revision||previous.source_updated_at!==sourceUpdatedAt)reject("OPERATION_CONFLICT");
+      if(body.confirm!==true||!previous||previous.order_draft_id!==linkedDraftId||!["draft","validation_unknown"].includes(previous.state)||previous.session_revision!==a.session_revision||previous.source_updated_at!==sourceUpdatedAt)reject("OPERATION_CONFLICT");
       const p=data.serviceProfiles.find(p=>String(p.id)===previous.profile_id&&String(p.version)===previous.profile_version);
       if(!p||!data.serviceDiagnosis.series?.some(s=>String(s.series)===previous.payload.series)||!fullUuid.test(previous.remote_id||""))reject("PROFILE_OR_SERIES_UNVERIFIED");
-      const claim=result(await scoped(table().update({state:"validating",updated_by:actorId,updated_at:new Date().toISOString()})).eq("id",previous.id).eq("state","draft").select(fields).maybeSingle());
+      if(previous.state==="validation_unknown"){
+        const checked=await consultNfseValidation(provider,previous,id);
+        if(!checked.diagnostic.retryAllowed){const current=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());if(!current)reject("OPERATION_NOT_AVAILABLE");return {...current,diagnostic:checked.diagnostic};}
+      }
+      const claim=result(await scoped(table().update({state:"validating",updated_by:actorId,updated_at:new Date().toISOString()})).eq("id",previous.id).eq("state",previous.state).eq("updated_at",previous.updated_at).select(fields).maybeSingle());
       if(!claim)reject("OPERATION_CONFLICT");
       let patch={state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"};
-      let diagnostic={};
+      let diagnostic={},validationMessage=null;
       try{
-        const raw=await provider.emission({operation:"validate",company:id,environment:1,payload:{id:previous.remote_id,profile_id:p.id,profile_version:p.version}});
+        const raw=await provider.emission({operation:"validate",company:id,environment:1,payload:{id:previous.remote_id,profile_id:p.id,profile_version:p.version},diagnosticCommercial:previous.payload.commercial});
         const inspected=inspectNfseValidation(raw,previous,id);
         patch=inspected.patch;diagnostic=inspected.diagnostic;
       }catch(e){
-        diagnostic={providerStatus:e?.name==="FiscalProviderError"?e.status??0:0,providerCode:e?.name==="FiscalProviderError"?e.providerCode??null:null};
+        diagnostic={providerStatus:e?.name==="FiscalProviderError"?e.status??0:0,providerCode:e?.name==="FiscalProviderError"?e.providerCode??null:null,phase:e?.name==="FiscalProviderError"?e.phase??null:null,validationFields:e?.name==="FiscalProviderError"?e.validationFields??[]:[]};
+        validationMessage=e?.name==="FiscalProviderError"?e.validationMessage??null:null;
         if(e?.name==="FiscalProviderError"&&e.status===422)patch={state:"validation_rejected",error_code:"FISCAL_PROVIDER_VALIDATION_REJECTED"};
       }
       if(patch.state==="validation_unknown"){
@@ -450,7 +457,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       console.info(JSON.stringify({event:"nfse_validation_response",operationId:previous.id,state:patch.state,diagnostic}));
       const done=result(await scoped(table().update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",previous.id).eq("state","validating").select(fields).maybeSingle());
       if(!done)reject("OPERATION_CONFLICT");
-      return {...done,diagnostic};
+      return {...done,diagnostic:{...diagnostic,...(validationMessage?{validationMessage}:{})}};
     }
     if(previous)reject("FISCAL_DRAFT_ALREADY_LINKED");
     const profiles=data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode);

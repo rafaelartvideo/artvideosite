@@ -59,7 +59,7 @@ function validObject(value) {
 export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false } = {}) {
   requireThat(typeof token === "string" && token.trim() === token && token.length > 0 && !/\s/.test(token), "Token de sessão inválido");
   requireThat(typeof fetchImpl === "function" && Number.isSafeInteger(timeoutMs) && timeoutMs > 0, "Transporte inválido");
-  async function post(url, body, { key, emission = false, mutation = false } = {}) {
+  async function post(url, body, { key, emission = false, mutation = false, diagnosticCommercial } = {}) {
     const headers = { "Content-Type": "application/json", Authorization: "Bearer " + token };
     if (key) headers["Idempotency-Key"] = key;
     const controller = new AbortController();
@@ -81,10 +81,10 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
       const known=["model","series","commercial","customer","tax_id","name","ie_indicator","address","street","number","district","city","uf","municipality","postal_code","items","catalog_code","description","quantity","unit_price","discount","payment","type","amount","profile_id","profile_version"];
       const diagnostic=emission&&(!response.ok||result?.ok!==true)?JSON.stringify({error:result?.error,message:result?.message,detail:result?.detail,errors:result?.errors}).slice(0,12000):"";
       const validationFields=known.filter(field=>new RegExp("(^|[^A-Za-z0-9_])"+field+"([^A-Za-z0-9_]|$)","i").test(diagnostic));
-      const validationMessage=emission&&response.status===422?safeFiscalValidationMessage(result,body,token):null;
+      const validationMessage=emission&&(response.status===422||diagnosticCommercial&&result?.ok!==true)?safeFiscalValidationMessage(result,diagnosticCommercial?{payload:{commercial:diagnosticCommercial}}:body,token):null;
       if (!response.ok) throw new FiscalProviderError("Falha HTTP do provedor fiscal", {status:response.status,uncertain:mutation&&(response.status>=500||response.status===408||response.status===429),providerCode,validationFields,validationMessage,phase:"http"});
       if (!validObject(result)) throw new FiscalProviderError("Resposta fiscal inválida", {status:response.status,uncertain:mutation,phase:"response_shape"});
-      if (emission && result.ok !== true) throw new FiscalProviderError("Operação fiscal não confirmada pelo provedor", {status:response.status,uncertain:mutation,providerCode,validationFields,phase:"provider_error"});
+      if (emission && result.ok !== true) throw new FiscalProviderError("Operação fiscal não confirmada pelo provedor", {status:response.status,uncertain:mutation,providerCode,validationFields,validationMessage,phase:"provider_error"});
       return emission ? result.data : result;
     } catch (error) {
       if (error instanceof FiscalProviderError) throw error;
@@ -131,7 +131,7 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
       requireThat(["nfe","cte"].includes(type)&&typeof key==="string"&&/^\d{44}$/.test(key), "Chave de documento inválida");
       return post(BASE + "/dfe/download/da", {chave:key});
     },
-    emission({ operation, company, environment, payload = {}, confirm = false, key }) {
+    emission({ operation, company, environment, payload = {}, confirm = false, key, diagnosticCommercial }) {
       validateContext(company, environment);
       const read = EMISSION_READ.has(operation);
       const draft = DRAFT.has(operation);
@@ -153,7 +153,7 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
       }
       const body = { company, environment, payload };
       if (external && operation !== "process_pending") body.confirm = true;
-      return post(EMISSION + "/" + operation, body, { key: external && operation !== "process_pending" ? key : undefined, emission: true, mutation: !read });
+      return post(EMISSION + "/" + operation, body, { key: external && operation !== "process_pending" ? key : undefined, emission: true, mutation: !read, diagnosticCommercial:operation==="validate"?diagnosticCommercial:undefined });
     },
   });
 }
