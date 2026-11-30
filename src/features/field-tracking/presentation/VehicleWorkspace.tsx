@@ -73,11 +73,11 @@ const colors=[["Branco","#ffffff"],["Preto","#171717"],["Prata","#bfc3c7"],["Cin
 function ColorField({value,hex,onChange}:{value:string|null;hex:string;onChange:(name:string,hex:string)=>void}){
  const [open,setOpen]=useState(false),[search,setSearch]=useState("");
  const input=useRef<HTMLInputElement>(null);
- const colorList=useRef<HTMLDivElement>(null);
+ const [colorList,setColorList]=useState<HTMLDivElement|null>(null);
  // The dialog scroll lock can cancel native wheel scrolling on portaled content.
  useEffect(()=>{
   if(!open)return;
-  const list=colorList.current;if(!list)return;
+  const list=colorList;if(!list)return;
   const onWheel=(event:WheelEvent)=>{
    if(!event.deltaY)return;
    event.preventDefault();event.stopPropagation();
@@ -86,7 +86,7 @@ function ColorField({value,hex,onChange}:{value:string|null;hex:string;onChange:
   };
   list.addEventListener("wheel",onWheel,{passive:false});
   return()=>list.removeEventListener("wheel",onWheel);
- },[open]);
+ },[open,colorList]);
  const label=value??colors.find(([,h])=>h.toLowerCase()===hex.toLowerCase())?.[0]??"";
  const matches=colors.filter(([n])=>n.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"").includes(search.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"")));
  const choose=(n:string,h:string)=>{onChange(n,h);setOpen(false);};
@@ -94,7 +94,7 @@ function ColorField({value,hex,onChange}:{value:string|null;hex:string;onChange:
  <Popover open={open} onOpenChange={setOpen}>
  <PopoverAnchor asChild><div className="relative"><input ref={input} className={INPUT+" pr-10"} value={open?search:label} placeholder="Selecione ou digite a cor" onFocus={()=>{setSearch("");setOpen(true);}} onClick={()=>{if(!open){setSearch("");setOpen(true);}}} onChange={e=>{setSearch(e.target.value);setOpen(true);}} onKeyDown={e=>{if(e.key==="Escape"&&open){e.stopPropagation();setOpen(false);}if(e.key==="Enter"&&open){e.preventDefault();if(matches.length)choose(matches[0][0],matches[0][1]);}}} aria-expanded={open} role="combobox" aria-autocomplete="list" aria-label="Cor do veículo"/><button type="button" aria-label="Mostrar cores" className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-muted-foreground" onMouseDown={e=>e.preventDefault()} onClick={()=>{if(open)setOpen(false);else{setSearch("");input.current?.focus();setOpen(true);}}}><ChevronDown size={16}/></button></div></PopoverAnchor>
  <PopoverContent side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-[300] w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-24px)] !p-1" style={{width:"var(--radix-popover-trigger-width)"}} onOpenAutoFocus={e=>e.preventDefault()} onCloseAutoFocus={e=>e.preventDefault()} onInteractOutside={e=>{if(e.target===input.current||input.current?.parentElement?.contains(e.target as Node))e.preventDefault();}}>
- <div ref={colorList} role="listbox" aria-label="Cores" className="max-h-36 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]" onTouchMoveCapture={e=>e.stopPropagation()}>{matches.map(([n,h])=><button key={n} role="option" aria-selected={label===n} type="button" className="flex h-9 w-full items-center gap-2 rounded px-3 text-left text-sm hover:bg-muted focus:bg-muted" onMouseDown={e=>e.preventDefault()} onClick={()=>choose(n,h)}><span className="size-4 rounded-full border border-border" style={{backgroundColor:h}}/>{n}</button>)}{!matches.length&&<p className="px-3 py-2 text-sm text-muted-foreground">Nenhuma cor encontrada.</p>}</div></PopoverContent>
+ <div ref={setColorList} role="listbox" aria-label="Cores" className="max-h-36 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]" onTouchMoveCapture={e=>e.stopPropagation()}>{matches.map(([n,h])=><button key={n} role="option" aria-selected={label===n} type="button" className="flex h-9 w-full items-center gap-2 rounded px-3 text-left text-sm hover:bg-muted focus:bg-muted" onMouseDown={e=>e.preventDefault()} onClick={()=>choose(n,h)}><span className="size-4 rounded-full border border-border" style={{backgroundColor:h}}/>{n}</button>)}{!matches.length&&<p className="px-3 py-2 text-sm text-muted-foreground">Nenhuma cor encontrada.</p>}</div></PopoverContent>
  </Popover></div>;
 }
 type PhotoChoice=File|string;
