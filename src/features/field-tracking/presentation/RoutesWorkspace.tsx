@@ -34,9 +34,9 @@ function FitPoints({points}:{points:[number,number][]}){
  useEffect(()=>{const p=JSON.parse(key) as [number,number][];if(p.length===1)map.setView(p[0],15);else if(p.length>1)map.fitBounds(p,{padding:[32,32],maxZoom:16});},[map,key]);
  return null;
 }
-export function RoutesWorkspace({organizationId:org,units,onOpenFleet,onOpenJobs}:{organizationId:string;units:FieldTrackingUnit[];onOpenFleet?:()=>void;onOpenJobs?:()=>void}){
+export function RoutesWorkspace({organizationId:org,units,onOpenFleet,onOpenJobs,initialShift}:{organizationId:string;units:FieldTrackingUnit[];initialShift?:string;onOpenFleet?:()=>void;onOpenJobs?:()=>void}){
  const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),retry:false,staleTime:60000,refetchOnWindowFocus:false});
- const [selected,setSelected]=useState("");
+ const [selected,setSelected]=useState(initialShift??"");
  if(fleet.isPending)return <AdminCard className="p-4">Carregando jornadas...</AdminCard>;
  if(fleet.isError||!fleet.data)return <AdminCard className="p-4">Não foi possível consultar jornadas. <AdminButton variant="secondary" onClick={()=>void fleet.refetch()}>Atualizar</AdminButton></AdminCard>;
  const {activeShifts,vehicles,drivers,employees}=fleet.data;
