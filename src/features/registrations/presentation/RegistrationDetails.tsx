@@ -1,5 +1,7 @@
 import { CalendarClock, Link2, MapPin, Phone } from "lucide-react";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { readRegistrationPhoto } from "../infrastructure/registration-photo.repository";
 import { WhatsAppContactAction } from "@/features/whatsapp-channels/presentation/WhatsAppContactAction";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { CustomerAccessInviteSection } from "@/features/customers/presentation/CustomerAccessInviteSection";
@@ -72,6 +74,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
   const { activeOrganizationId, activeOrganization, hasPermission } = useAuth();
   const platformUsersOnly = activeOrganization?.is_platform_operator === true;
   const roles = activeRegistrationRoles(selected);
+  const photo=useQuery({queryKey:["registration-photo",selected.organization_id,selected.id],queryFn:()=>readRegistrationPhoto(selected.organization_id,selected.id),enabled:!preview,staleTime:10*60_000,retry:false});
   const employeeRecord = selected.legacy_employee;
   const accessActive = employeeRecord?.is_active !== false && accessForm.enabled !== false;
   const accessUsername = accessForm.username || usernameFromAuthEmail(accessForm.email) || "—";
@@ -136,6 +139,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
       </div>
 
       <div className="grid items-start gap-5">
+        {photo.data&&<Section title="Foto do cadastro"><img src={photo.data} alt="Foto do cadastro" className="size-24 rounded-full border border-border object-cover"/></Section>}
         <Section title="Dados Pessoais" actions={whatsappAction}><div className="grid gap-4 sm:grid-cols-2">
           {selected.person_type === "PF" && detailValue("Nome completo", selected.name || "—")}
           {detailValue(selected.person_type === "PJ" ? "CNPJ" : "CPF", selected.document ? (selected.person_type === "PJ" ? formatCnpj(selected.document) : formatCpf(selected.document)) : "—")}
