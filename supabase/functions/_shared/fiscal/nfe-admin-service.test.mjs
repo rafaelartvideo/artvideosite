@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema,projectNfseReview} from "./nfe-admin-service.mjs";
+import {normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema,projectNfseReview,buildNfsePreparationPayload} from "./nfe-admin-service.mjs";
 
 const profile={id:7,version:2,model:"55",label:"Venda de teste"};
 test("reads the nested product code from current bootstrap profiles",()=>{
@@ -39,4 +39,16 @@ test("NFS-e review projects only homologation fields without credentials",()=>{
  assert.equal(JSON.stringify(result).includes("SECRET"),false);
  assert.equal(projectNfseReview({...options,environment:1}),null);
  assert.equal(projectNfseReview({fields:{im:"123"}}),null);
+});
+
+test("NFS-e preparation requires fresh version, four explicit attestations and unchanged numbering",()=>{
+ const declarations={municipal_habilitation_declared:true,operation_confirmed:true,fiscal_confirmed:true,numbering_confirmed:true};
+ const options={environment:2,fiscal_admin:true,expected_version:3,fields:{series:"53",next_number:"53",service_code:"140201",...Object.fromEntries(Object.keys(declarations).map(k=>[k,false]))}};
+ const payload=buildNfsePreparationPayload(options,{...declarations,service_code:"140201"},3,true);
+ assert.deepEqual(payload,{model:"NFSE",expected_version:3,fields:{...options.fields,...declarations}});
+ assert.throws(()=>buildNfsePreparationPayload(options,declarations,2,true),/VERSION_CHANGED/);
+ assert.throws(()=>buildNfsePreparationPayload(options,{},3,true),/CONFIRMATION_REQUIRED/);
+ assert.throws(()=>buildNfsePreparationPayload(options,{...declarations,next_number:"1"},3,true),/NUMBERING_LOCKED/);
+ assert.throws(()=>buildNfsePreparationPayload(options,{...declarations,token:"secret"},3,true),/SCHEMA_UNRECOGNIZED/);
+ assert.throws(()=>buildNfsePreparationPayload({...options,environment:1},declarations,3,true),/CONFIRMATION_REQUIRED/);
 });
