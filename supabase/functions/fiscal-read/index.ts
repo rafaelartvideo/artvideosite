@@ -175,7 +175,7 @@ Deno.serve(async (request: Request) => {
       .select("id,document_type,fiscal_key,issued_at_raw,captured_at",{count:"exact"})
       .eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
     if (body.type!==undefined) query=query.eq("document_type",body.type);
-    if(body.fiscalKey!==undefined)query=query.eq("fiscal_key",body.fiscalKey);
+    if(body.fiscalKey!==undefined)query=query.ilike("fiscal_key","%"+body.fiscalKey+"%");
     const ascending=body.order==="oldest";
     const start=(page-1)*limit;
     const result=await query.order("captured_at",{ascending}).order("id",{ascending}).range(start,start+limit);

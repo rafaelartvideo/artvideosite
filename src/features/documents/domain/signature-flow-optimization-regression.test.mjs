@@ -15,9 +15,9 @@ test("send dialog reuses the previously fetched signature requests and hides all
   assert.match(dialog, /if \(!open \|\| providedRequests \|\| !order\?\.organization_id \|\| !order\?\.id\) return/);
   assert.match(dialog, /listOrderSignatureRequests\(order\.organization_id, order\.id\)/);
   assert.match(dialog, /const checkingRequests = providedRequests \?/);
-  assert.match(dialog, /const preparing = checkingRequests/);
+  assert.match(dialog, /const preparing = checkingRequests \|\| saving/);
   assert.match(dialog, /min-h-\[240px\].*items-center justify-center/);
-  assert.match(dialog, /LoadingState text="Preparando envio para assinatura\.\.\."/);
+  assert.match(dialog, /LoadingState text=\{saving\?"Preparando assinatura\.\.\.":"Preparando envio para assinatura\.\.\."\}/);
   assert.doesNotMatch(dialog, /Verificando assinaturas ativas da OS/);
   assert.match(dialog, /\[configuredTemplate, company\] = await Promise\.all/);
 });
@@ -65,4 +65,23 @@ test("both signature entry points are safe: the OS shortcut mounts only when ope
   assert.match(dialog, /const checkingRequests = providedRequests \?/);
   assert.match(dialog, /currentRequestsError = providedRequests \?/);
   assert.match(dialog, /if \(message\.includes\("Já existe uma solicitação ativa"\)\) refreshRequests\(\)/);
+});
+
+test("saved signer contacts stay scoped to the visible order and the new flow never waits on email",()=>{
+ const dialog=read("src/features/orders/presentation/OrderSignatureRequestDialog.tsx");
+ const server=read("supabase/functions/document-signature-admin/main.ts");
+ const terminal=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
+ assert.match(dialog,/listOrderSignatureContacts\(order\.organization_id,order\.id\)/);
+ assert.match(dialog,/contact_id:contactId/);
+ assert.match(dialog,/skip_email: true/);
+ assert.match(dialog,/confirmedPhone===selectedSignerPhone/);
+ assert.match(dialog,/sm:grid-cols-3/);
+ assert.match(server,/async function signerContactsAction/);
+ const contacts=server.slice(server.indexOf("async function signerContactsAction"),server.indexOf("async function listAction"));
+ assert.match(contacts,/requirePermission\(adminClient,user.id,organizationId,"documents.signatures.send"\)/);
+ assert.match(contacts,/ensureOrderVisible\(authClient,organizationId,serviceOrderId\)/);
+ assert.match(contacts,/\.eq\("legacy_customer_id",order.customer_id\)/);
+ assert.match(contacts,/\.eq\("entity_id",entity.id\)\.eq\("is_active",true\)/);
+ assert.doesNotMatch(contacts,/select\(".*email/);
+ assert.match(terminal,/useLayoutEffect\(\(\)=>\{const body=dialogBodyRef.current;if\(body\)body.scrollTop=0/);
 });
