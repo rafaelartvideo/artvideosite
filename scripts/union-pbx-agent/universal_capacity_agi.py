@@ -167,18 +167,35 @@ def inbound_merge_mode(org,provider_id):
         return raw[0] if len(raw)==2 and raw[0] in ('observe','enforce') and raw[1]==provider_id else None
     except (OSError,UnicodeError,ValueError):return None
 
+def inbound_identity_field(agi,expression):
+    try:return getvar(agi,expression).strip()
+    except Exception:return ''
+
 def inbound_fingerprint(agi,provider_id,did):
-    """RFC 3261 merged initial request identity, scoped to provider and DID.
-    On absent/ambiguous headers, leave normal call routing unchanged."""
-    try:
-        call_id=getvar(agi,'CHANNEL(pjsip,call-id)')
-        tag=getvar(agi,'PJSIP_HEADER_PARAM(From,header,tag)')
-        cseq=getvar(agi,'PJSIP_HEADER(read,CSeq)')
-        if not re.fullmatch(r'[!-~]{1,255}',call_id) or not re.fullmatch(r"[A-Za-z0-9.!%*_+~`'\-]{1,128}",tag):return None
-        match=re.fullmatch(r'([0-9]{1,10})[ \t]+INVITE',cseq)
-        if not match or int(match[1])>=2**31:return None
-        return hashlib.sha256(json.dumps([provider_id,did,call_id,tag,int(match[1])],separators=(',',':')).encode()).hexdigest()
-    except Exception:return None
+    """Use native dialog remote tag (the caller's From tag on an inbound leg).
+    The original header is a fallback, not an assumption about caller number.
+    Only complete, valid identifiers can suppress a request."""
+    call_id=inbound_identity_field(agi,'CHANNEL(pjsip,call-id)')
+    tag=inbound_identity_field(agi,'CHANNEL(pjsip,remote_tag)')
+    if not tag:
+        raw=inbound_identity_field(agi,'PJSIP_HEADER(read,From)')
+        # Asterisk prints the original parsed SIP header; accept one final
+        # external tag only, never a URI parameter or quoted display-name tag.
+        matches=re.findall(r'(?:^|;)\s*tag=([A-Za-z0-9.!%*_+~\x60\x27\-]{1,128})(?=\s*(?:;|$))',raw.rsplit('>',1)[-1])
+        if len(matches)==1 and '>' in raw:tag=matches[0]
+    cseq=inbound_identity_field(agi,'PJSIP_HEADER(read,CSeq)')
+    missing=[]
+    if not re.fullmatch(r'[!-~]{1,255}',call_id):missing.append('call_id')
+    if not re.fullmatch(r"[A-Za-z0-9.!%*_+~\x60\x27\-]{1,128}",tag):missing.append('from_tag')
+    match=re.fullmatch(r'([0-9]{1,10})[ \t]+INVITE',cseq)
+    if not match or int(match[1])>=2**31:missing.append('cseq')
+    if missing:
+        try:
+            import syslog
+            syslog.syslog(syslog.LOG_INFO,'union-pbx inbound_merge_identity missing='+','.join(missing))
+        except (ImportError,OSError):pass
+        return None
+    return hashlib.sha256(json.dumps([provider_id,did,call_id,tag,int(match[1])],separators=(',',':')).encode()).hexdigest()
 
 def report_inbound_merge(org,mode,result):
     try:
