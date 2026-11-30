@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Download, ExternalLink, FileText, LoaderCircle, PanelTop, RotateCcw, RotateCw, Scan, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, ExternalLink, FileText, LoaderCircle, PanelTop, Play, Video, RotateCcw, RotateCw, Scan, X, ZoomIn, ZoomOut } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useDetachedMediaWindow } from "./useDetachedMediaWindow";
 import { downloadMediaWebp } from "../application/download-media-webp";
@@ -15,6 +15,24 @@ type WhatsAppMediaViewerProps = {
   onDocumentAction?:(action:"open"|"download",owner:Window)=>Promise<void>;
 };
 
+// A prévia é apenas uma capa visual: nenhum vídeo ou URL privada é
+// solicitado antes do clique. Não simular um frame que o provedor não enviou.
+export function WhatsAppVideoPreview({name="Vídeo",busy=false,available=true,onOpen}:{
+  name?:string;busy?:boolean;available?:boolean;onOpen:()=>void;
+}){
+  return <button type="button" disabled={busy||!available} onClick={onOpen}
+    aria-label={available?"Reproduzir vídeo: "+name:"Vídeo indisponível"} aria-busy={busy}
+    className="group relative flex aspect-video w-[220px] max-w-full items-center justify-center overflow-hidden rounded-md bg-slate-900 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default sm:w-[260px]">
+    <Video size={70} strokeWidth={1} aria-hidden="true" className="absolute text-white/10"/>
+    <span className="relative flex h-11 w-11 items-center justify-center rounded-full bg-black/60 ring-1 ring-white/25 transition-colors group-hover:bg-black/80">
+      {busy?<LoaderCircle size={23} className="animate-spin"/>:<Play size={22} fill="currentColor" className="ml-0.5"/>}
+    </span>
+    <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/75 to-transparent px-2 pb-2 pt-5 text-left text-xs font-medium">
+      {busy?"Carregando vídeo…":available?name:"Vídeo indisponível"}
+    </span>
+  </button>;
+}
+
 type Point = {x:number;y:number};
 const MIN_ZOOM=1;
 const MAX_ZOOM=5;
@@ -27,6 +45,9 @@ export function UnionWhatsAppMediaViewer({
 }:WhatsAppMediaViewerProps){
   const isImage=type==="image"||type==="sticker";
   const isPhoto=type==="image";
+  const isVideo=type==="video";
+  const [videoError,setVideoError]=useState(false);
+  const videoRef=useRef<HTMLVideoElement|null>(null);
   const {detached,detach,reintegrate,error:windowError}=useDetachedMediaWindow(name);
   const [downloadBusy,setDownloadBusy]=useState(false);
   const [downloadError,setDownloadError]=useState("");
@@ -105,6 +126,18 @@ export function UnionWhatsAppMediaViewer({
     dragRef.current=null;
     pinchRef.current=null;
   },[url,type]);
+  useEffect(()=>{
+    if(!isVideo)return;
+    setVideoError(false);
+    const video=videoRef.current;
+    return()=>{
+      if(video){
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      }
+    };
+  },[isVideo,url,detached]);
   useLayoutEffect(()=>{
     if(!isImage)return;
     const viewport=viewportRef.current;
@@ -233,7 +266,12 @@ export function UnionWhatsAppMediaViewer({
             touchAction:"none",cursor:zoom>1?"grab":"zoom-in"}}
           className="max-h-full max-w-full select-none rounded-lg object-contain shadow-xl"/>
         :type==="video"
-          ?<video controls autoPlay={false} src={url} className="max-h-full max-w-full"/>
+          ?<div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-3">
+            <video key={url} ref={videoRef} controls playsInline preload="none" autoPlay={false} src={url}
+              aria-label={name} onError={()=>setVideoError(true)}
+              className="max-h-full max-w-full rounded-lg bg-black object-contain shadow-xl"/>
+            {videoError&&<p role="alert" className="rounded-md bg-black/75 px-3 py-2 text-center text-sm text-white">Não foi possível reproduzir este vídeo. Feche e abra novamente ou baixe o arquivo.</p>}
+          </div>
           :type==="audio"
             ?<audio controls src={url} className="w-full max-w-sm"/>
             :<FileText size={54} className="text-white"/>}
@@ -281,11 +319,11 @@ export function UnionWhatsAppMediaViewer({
           {downloadBusy?<LoaderCircle size={14} className="animate-spin"/>:<Download size={14}/>}
           {downloadBusy?"Baixando...":"Baixar"}
         </button>
-      </> : onDocumentAction&&type==="file"?<button type="button" disabled={downloadBusy} onClick={event=>void documentAction("open",event.currentTarget.ownerDocument.defaultView||window)} className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground">Abrir arquivo</button> : <a href={url} target="_blank" rel="noopener noreferrer"
+      </> : isVideo ? null : onDocumentAction&&type==="file"?<button type="button" disabled={downloadBusy} onClick={event=>void documentAction("open",event.currentTarget.ownerDocument.defaultView||window)} className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground">Abrir arquivo</button> : <a href={url} target="_blank" rel="noopener noreferrer"
         className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground">
         Abrir arquivo
       </a>}
-      {type==="file" && (onDocumentAction?<button type="button" disabled={downloadBusy} onClick={event=>void documentAction("download",event.currentTarget.ownerDocument.defaultView||window)} className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground">Baixar</button>:<a href={downloadUrl||url} target="_blank" rel="noopener noreferrer"
+      {(type==="file"||isVideo) && (onDocumentAction?<button type="button" disabled={downloadBusy} onClick={event=>void documentAction("download",event.currentTarget.ownerDocument.defaultView||window)} className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground">Baixar</button>:<a href={downloadUrl||url} target="_blank" rel="noopener noreferrer"
         download={name} className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground">
         Baixar
       </a>)}
