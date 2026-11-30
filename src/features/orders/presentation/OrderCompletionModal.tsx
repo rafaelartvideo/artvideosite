@@ -1,7 +1,7 @@
 import { AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, FileCheck2, MapPin, Package, Printer, Wrench } from "lucide-react";
+import { Check, FileCheck2, MapPin, Package, Printer, Wrench } from "lucide-react";
 import { getAddressMapUrl, type Address } from "@/lib/address";
 import {
   AdminButton,
@@ -262,10 +262,10 @@ export function OrderCompletionModal({
   if (completion.completedSuccessfully) {
     return <AdminDialog
       open={completion.open} onClose={close}
-      title={"OS " + (detail.os_number || "") + " concluída"}
-      description="A ordem de serviço foi concluída com sucesso."
-      className="max-w-xl"
-      footer={<div className="flex min-w-0 flex-wrap justify-end gap-3">
+      title="Conclusão da OS"
+      minimizable={false}
+      className="max-w-lg"
+      footer={<div className="flex w-full min-w-0 flex-wrap justify-center gap-3">
         <BtnSecondary onClick={close} disabled={saving || completion.certificateBusy}>Fechar</BtnSecondary>
         {completion.generatesWarranty && (completion.issuedCertificate ? <BtnPrimary onClick={() => void completion.printCertificate()}
           disabled={completion.certificateBusy} loading={completion.certificateBusy} loadingText="Preparando...">
@@ -276,14 +276,14 @@ export function OrderCompletionModal({
         </BtnPrimary>)}
       </div>}
     >
-      <div className="space-y-4 py-3">
-        <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
-          <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-600" />
-          <div><p className="text-sm font-bold text-foreground">Ordem de serviço concluída</p>
-            <p className="text-xs text-muted-foreground">{customerName(customer)} · OS {detail.os_number}</p></div>
+      <div className="space-y-5 py-3">
+        <div role="status" className="flex flex-col items-center gap-3 px-2 py-5 text-center">
+          <div className="grid size-20 place-items-center rounded-full bg-emerald-100 dark:bg-emerald-500/15"><span className="grid size-14 place-items-center rounded-full bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950"><Check size={32} strokeWidth={2.8} aria-hidden="true" /></span></div>
+          <div><p className="text-xl font-bold text-foreground">Ordem de serviço concluída</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">OS {detail.os_number} · {customerName(customer)}</p></div>
         </div>
-        {completion.generatesWarranty && (completion.issuedCertificate ? <div className="rounded-xl border border-border p-4">
-          <p className="text-sm font-bold text-foreground">Certificado de garantia gerado automaticamente</p>
+        {completion.generatesWarranty && (completion.issuedCertificate ? <div className="rounded-xl border border-border p-4 text-center">
+          <p className="text-sm font-bold text-foreground">Certificado de garantia gerado</p>
           <p className="mt-1 text-xs text-muted-foreground">
             {completion.issuedCertificate.warranty_option_label} · {completion.issuedCertificate.warranty_days} dias ·
             válido até {new Date(completion.issuedCertificate.expires_at + "T12:00:00").toLocaleDateString("pt-BR")}
@@ -304,8 +304,6 @@ export function OrderCompletionModal({
             Abrir em Contas a Receber
           </a>
         </div>}
-        {completion.paymentProofAttached && <p className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={16} /> Comprovante de pagamento salvo nos documentos da OS.</p>}
-        {completion.deliveryEvidenceAttached && <p className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={16} /> Evidência de entrega salva nos documentos da OS.</p>}
         {completion.issuedCertificate && completion.certificateError && <p role="alert" className="text-xs font-semibold text-red-600">{completion.certificateError}</p>}
       </div>
     </AdminDialog>;
@@ -314,7 +312,6 @@ export function OrderCompletionModal({
   const completionBlocked = completion.returnAwaitingClassification || completion.discountExceedsMax
     || completion.discountExceedsServicePrice
     || (!completion.coverageFree && Boolean(completion.servicePriceValidationMessage))
-    || Boolean(completion.financeValidationMessage)
     || completion.financeOptionsLoading
     || completion.commercialItemsLoading
     || (completion.generatesWarranty && completion.warrantyLoading)
@@ -322,10 +319,6 @@ export function OrderCompletionModal({
     || (completion.commercialPricing && Boolean(completion.commercialItemsError))
     || completion.paymentProofRequirementLoading
     || Boolean(completion.paymentProofRequirementError)
-    || (completion.paymentProofEnabled && !completion.coverageFree && completion.paymentProofRequired && !completion.paymentProofFile
-      && !completion.paymentProofAttached && !completion.paymentProofAlreadyOnOrder)
-    || (completion.deliveryEvidenceEnabled && completion.deliveryEvidenceRequired && !completion.deliveryEvidenceFile
-      && !completion.deliveryEvidenceAttached && !completion.deliveryEvidenceAlreadyOnOrder)
     || (Boolean(completion.deliveryEvidenceFile) && !completion.paymentProofRequirementLoading && !completion.deliveryEvidenceAlreadyOnOrder
       && Boolean(completion.paymentProofRequirementError))
     || (Boolean(completion.paymentProofFile) && (completion.paymentProofTypeLoading || Boolean(completion.paymentProofTypeError)));
