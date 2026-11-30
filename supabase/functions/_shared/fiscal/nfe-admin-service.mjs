@@ -1,5 +1,6 @@
 import {buildHomologationNfe,createNfeHomologationService} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
+import {handleNfeEvent} from "./nfe-events.mjs";
 const uuid=/^[0-9a-f-]{36}$/i;
 const select="id,binding_id,organization_id,account_id,cnpj,external_company_id,session_revision,state,remote_id,remote_revision,protocol,error_code,created_at,updated_at,order_draft_id";
 const reject=code=>{throw new Error(code)};
@@ -387,6 +388,9 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   const existing=result(await scoped(table().select("*")).eq("id",body.operationId).maybeSingle());
   if(!existing||existing.session_revision!==a.session_revision)reject("OPERATION_NOT_AVAILABLE");
   const data=await bootstrap(id,issuer.identity_source);
+  if(["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check"].includes(body.action)){
+    return handleNfeEvent({admin,provider,scope,operation:existing,companyId:id,body,actorId});
+  }
   if(["nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"].includes(body.action)){
     if(existing.state!=="create_uncertain"||existing.remote_id)reject("OPERATION_CONFLICT");
     const remote=await provider.emission({operation:"list",company:id,environment:2});

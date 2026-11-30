@@ -351,6 +351,7 @@ const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
 };
 
 export function permissionDependencies(key: string) {
+  if (key === "fiscal.homologation.events") return ["fiscal.documents.view","fiscal.homologation.issue"];
   if (key.startsWith("fiscal.")) return key === "fiscal.documents.view" ? [] : ["fiscal.documents.view"];
   if (key.startsWith("internal_chat.")) return key === "internal_chat.use" ? [] : ["internal_chat.use"];
   // WhatsApp não possui chave whatsapp.view: exige a leitura da caixa de entrada.
