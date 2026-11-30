@@ -12,6 +12,7 @@ import { getStoreProductExtras, loadStorePickupOption, loadStorePaymentStatus, c
 import { formatCurrency } from "@/shared/domain/formatters";
 import {QRCodeSVG} from "qrcode.react";
 import { useAuth } from "@/lib/auth";
+import { fetchAddressByZipCode } from "@/lib/address";
 import { formatSitePhone, listSiteAddresses, loadSiteProfile, saveSiteAddress, type SiteAddress } from "@/features/customer-account/infrastructure/customer-account-settings.repository";
 import {EmbeddedMercadoPagoPayment} from "./EmbeddedMercadoPagoPayment";
 import { CustomerFeedbackToast, type CustomerFeedback } from "@/features/customer-account/presentation/CustomerFeedbackToast";
@@ -244,6 +245,8 @@ export function StoreCheckoutPage({ slug }: { slug: string | null }) {
     : !extrasQuery.isError && Number.isFinite(unitPrice)
       && unitPrice > 0 && stock !== null && stock >= quantity && quantity > 0 && quantity <= 10;
   const zipDigits = postalCode.replace(/\D/g, "");
+  const addressLookupScope = useRef({zip:zipDigits,choice:addressChoice});
+  addressLookupScope.current = {zip:zipDigits,choice:addressChoice};
   const key = (cartMode ? JSON.stringify(cartItems) : productId + ":" + quantity) + ":" + zipDigits;
   const quotedOptions = quoteKey === key ? options : [];
   const selectedShipping = deliveryMode==="pickup" ? pickupQuery.data ?? null :
@@ -333,16 +336,13 @@ export function StoreCheckoutPage({ slug }: { slug: string | null }) {
     }
     setAddressLoading(true);
     try {
-      const response = await fetch("https://viacep.com.br/ws/" + zipDigits + "/json/", {
-        signal: AbortSignal.timeout(7000),
-      });
-      if (!response.ok) throw new Error("Endereço indisponível");
-      const data = await response.json();
-      if (data.erro) throw new Error("CEP não encontrado");
+      const address = await fetchAddressByZipCode(zipDigits);
+      if (!address) throw new Error("CEP não encontrado");
+      if (addressLookupScope.current.zip!==zipDigits || addressLookupScope.current.choice!==addressChoice) return;
       setBuyer(current => ({
-        ...current, street: data.logradouro || current.street,
-        district: data.bairro || current.district,
-        city: data.localidade || current.city, state: data.uf || current.state,
+        ...current, street: address.street || current.street,
+        district: address.neighborhood || current.district,
+        city: address.city || current.city, state: address.state || current.state,
       }));
     } catch {
       // Endereço é opcionalmente autocompletado: o cliente sempre pode digitar.
