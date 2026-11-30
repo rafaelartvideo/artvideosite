@@ -164,14 +164,14 @@ def inbound_merge_mode(org,provider_id):
             info=os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or info.st_mode&0o022 or info.st_size>128:return None
             raw=stream.read(129).decode('ascii').strip().split()
-        return raw[0] if len(raw)==2 and raw[0] in ('observe','enforce') and raw[1]==provider_id else None
+        return raw[0] if len(raw)==2 and raw[0] in ('observe','enforce','fvx-observe','fvx-enforce') and raw[1]==provider_id else None
     except (OSError,UnicodeError,ValueError):return None
 
 def inbound_identity_field(agi,expression):
     try:return getvar(agi,expression).strip()
     except Exception:return ''
 
-def inbound_fingerprint(agi,provider_id,did):
+def inbound_fingerprint(agi,provider_id,did,*,fvx=False):
     """Use native dialog remote tag (the caller's From tag on an inbound leg).
     The original header is a fallback, not an assumption about caller number.
     Only complete, valid identifiers can suppress a request."""
@@ -195,7 +195,12 @@ def inbound_fingerprint(agi,provider_id,did):
             syslog.syslog(syslog.LOG_INFO,'union-pbx inbound_merge_identity missing='+','.join(missing))
         except (ImportError,OSError):pass
         return None
-    return hashlib.sha256(json.dumps([provider_id,did,call_id,tag,int(match[1])],separators=(',',':')).encode()).hexdigest()
+    # FVX forks via separate dialogs with rewritten From tags and CSeq.
+    # This opt-in correlation is NOT RFC 3261 merged-request detection.
+    # Keep requiring valid initial INVITE metadata, and scope the key to
+    # the configured provider, DID and identical queue destination.
+    fields=['fvx-call-id',provider_id,did,call_id] if fvx else [provider_id,did,call_id,tag,int(match[1])]
+    return hashlib.sha256(json.dumps(fields,separators=(',',':')).encode()).hexdigest()
 
 def report_inbound_merge(org,mode,result):
     try:
@@ -203,12 +208,14 @@ def report_inbound_merge(org,mode,result):
         syslog.syslog(syslog.LOG_INFO,'union-pbx inbound_merge org='+org+' mode='+mode+' result='+result)
     except (ImportError,OSError):pass
 
-def reject_merged_request(agi):
+def reject_merged_request(agi,*,fvx=False):
     # This channel never enters a queue and is not a separate customer call.
     # Retain a sanitized audit event in syslog, rather than a missed-call CDR.
     try:agi.request('SET VARIABLE CDR_PROP(disable) 1')
     except Exception:pass
-    try:agi.request('EXEC PJSIPHangup 482')
+    # A separate FVX dialog is not a protocol-level merged request. Use a
+    # branch-local 486, never a global 6xx response or a false 482.
+    try:agi.request('EXEC PJSIPHangup '+('486' if fvx else '482'))
     except Exception:pass
 
 def run(arguments,env,agi):
@@ -279,12 +286,24 @@ def run(arguments,env,agi):
         binding=value.get('destinations',{}).get(did['id'])
         if not isinstance(binding,dict) or set(binding)!={'context','extension'}:fail()
         merge_mode=inbound_merge_mode(org,c['provider_id'])
-        fingerprint=inbound_fingerprint(agi,c['provider_id'],did['number']) if merge_mode else None
-        duplicate=ledger.reserve_inbound(org,snap['revision'],boot,token,cid,pools_for(d,cid),time.time(),origin_uniqueid=unique,fingerprint=fingerprint,enforce=merge_mode=='enforce')
+        fvx=merge_mode in ('fvx-observe','fvx-enforce')
+        if fvx:
+            # Only the observed FVX registration topology: two enabled
+            # accounts for the same DID, both pointing to the same queue.
+            peers=[x for x in d['connections'] if x['provider_id']==c['provider_id'] and x['enabled'] and x['inbound_enabled']]
+            peer_dids=[x for x in d['dids'] if x['enabled'] and x['number']==did['number'] and x['connection_id'] in {p['id'] for p in peers}]
+            if (len(peers)!=2 or any(p['host'].lower()!='sip2.fvx.com.br' or p['auth_mode']!='registration' for p in peers)
+                or len(peer_dids)!=2 or len({x['connection_id'] for x in peer_dids})!=2
+                or any(x['destination_kind']!='queue' or x['destination_id']!=did['destination_id'] for x in peer_dids)):
+                merge_mode=None
+                fvx=False
+        fingerprint=inbound_fingerprint(agi,c['provider_id'],did['number'],fvx=fvx) if merge_mode else None
+        enforce=merge_mode in ('enforce','fvx-enforce')
+        duplicate=ledger.reserve_inbound(org,snap['revision'],boot,token,cid,pools_for(d,cid),time.time(),origin_uniqueid=unique,fingerprint=fingerprint,enforce=enforce)
         if merge_mode:
             report_inbound_merge(org,merge_mode,'duplicate' if duplicate else 'unique' if fingerprint else 'missing_identity')
-        if duplicate and merge_mode=='enforce':
-            reject_merged_request(agi)
+        if duplicate and enforce:
+            reject_merged_request(agi,fvx=fvx)
             return
         setvar(agi,'UWUT_DEST_CONTEXT',binding['context']);setvar(agi,'UWUT_DEST_EXTEN',binding['extension'])
         setvar(agi,'__UWCM_EXTERNAL','1')

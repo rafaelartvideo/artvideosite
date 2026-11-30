@@ -61,6 +61,13 @@ class AdmissionTests(unittest.TestCase):
         fallback=dict(values,**{'CHANNEL(pjsip,remote_tag)':'','PJSIP_HEADER(read,From)':'<sip:123@carrier>;tag=from123'})
         self.assertEqual(key,inbound_fingerprint(Fake(fallback),'provider','7931422005'))
         self.assertIsNone(inbound_fingerprint(Fake(dict(fallback,**{'PJSIP_HEADER(read,From)':'<sip:123@carrier;tag=from123>'})),'provider','7931422005'))
+        fvx_key=inbound_fingerprint(Fake(values),'provider','7931422005',fvx=True)
+        self.assertEqual(fvx_key,inbound_fingerprint(Fake(dict(values,**{'CHANNEL(pjsip,remote_tag)':'rewritten','PJSIP_HEADER(read,CSeq)':'914 INVITE'})),'provider','7931422005',fvx=True))
+        self.assertNotEqual(fvx_key,inbound_fingerprint(Fake(dict(values,**{'CHANNEL(pjsip,call-id)':'different@provider'})),'provider','7931422005',fvx=True))
+        self.assertNotEqual(fvx_key,inbound_fingerprint(Fake(values),'provider','7931422006',fvx=True))
+        self.assertIsNone(inbound_fingerprint(Fake(dict(values,**{'PJSIP_HEADER(read,CSeq)':''})),'provider','7931422005',fvx=True))
+        fvx_fake=Fake(values);reject_merged_request(fvx_fake,fvx=True)
+        self.assertEqual(fvx_fake.commands,['SET VARIABLE CDR_PROP(disable) 1','EXEC PJSIPHangup 486'])
         fake=Fake(values);reject_merged_request(fake)
         self.assertEqual(fake.commands,['SET VARIABLE CDR_PROP(disable) 1','EXEC PJSIPHangup 482'])
 
