@@ -65,7 +65,9 @@ test("conclusão bloqueia apenas quando obrigatório e não existe comprovante",
   assert.match(hook, /getOrderCompletionEvidenceConfig\(organizationId, serviceOrderId\)/);
   assert.match(hook, /setPaymentProofAlreadyOnOrder\(config\.payment_attached\)/);
   assert.match(hook, /paymentProofRequired && !paymentProofFile && !paymentProofAttached && !paymentProofAlreadyOnOrder/);
-  assert.match(modal, /completion\.paymentProofRequired && !completion\.paymentProofFile/);
+  // A exigência continua no submit e no banco; o botão permite tentar concluir para exibir as validações.
+  assert.match(modal, /onClick=\{\(\) => void completion\.submit\(\)\}/);
+  assert.match(hook, /Anexe o comprovante de pagamento antes de concluir a OS/);
   assert.match(payment, /\(obrigatório\)/);
   assert.match(payment, /paymentProofAlreadyOnOrder/);
   assert.match(payment, /deliveryEvidenceAlreadyOnOrder/);
