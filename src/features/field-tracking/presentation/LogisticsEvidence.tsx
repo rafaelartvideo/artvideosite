@@ -1,0 +1,40 @@
+import {useRef,useState} from "react";
+import {useQuery,useQueryClient} from "@tanstack/react-query";
+import {AdminButton,AdminDialog} from "@/shared/ui/admin/AdminLayout";
+import {systemErrorMessage} from "@/shared/domain/error-message";
+import {SignaturePad,type SignaturePadHandle} from "@/features/document-signature-public/presentation/SignaturePad";
+import {OrderImageLightbox,type OrderImage} from "@/features/orders/presentation/OrderImages";
+import {listEvidence,evidenceUrl,evidenceUrls,uploadEvidence,prepareEvidencePhoto,prepareSignature,type Evidence} from "../infrastructure/logistics-evidence.repository";
+import type {LogisticsJob} from "../infrastructure/logistics-jobs.repository";
+const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
+export function LogisticsEvidence({org,job}:{org:string;job:LogisticsJob}){
+ const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
+ const [signing,setSigning]=useState(false);const [signer,setSigner]=useState("");const [accepted,setAccepted]=useState(false);const [ink,setInk]=useState(false);
+ const [preview,setPreview]=useState<OrderImage|null>(null);
+ const pad=useRef<SignaturePadHandle>(null);const fileInput=useRef<HTMLInputElement>(null);
+ const qc=useQueryClient();
+ const q=useQuery({queryKey:["logistics-evidence",org,job.id],queryFn:()=>listEvidence(org,job.id),enabled:open,retry:false,refetchOnWindowFocus:false});
+ const rows=q.data?.slice(0,50)??[];
+ const thumbs=useQuery({queryKey:["logistics-evidence-urls",org,job.id,rows.map(r=>r.path)],queryFn:()=>evidenceUrls(rows.map(r=>r.path)),enabled:open&&rows.length>0,staleTime:180000,gcTime:300000,retry:false});
+ const canUpload=job.status==="arrived";
+ const statement=(job.kind==="pickup"?"Confirmo a entrega do aparelho ao motorista":"Confirmo o recebimento do aparelho")+" — OS "+(job.order_number??"—")+".";
+ const save=async(kind:"photo"|"signature",prepare:()=>Promise<Blob>)=>{if(busy||!canUpload)return;setBusy(true);setError("");setSuccess("");try{await uploadEvidence(org,job.id,kind,await prepare());setSuccess("Evidência registrada.");setSigning(false);setSigner("");setAccepted(false);setInk(false);await qc.invalidateQueries({queryKey:["logistics-evidence",org,job.id]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);if(fileInput.current)fileInput.current.value="";}};
+ const view=async(row:Evidence)=>{setError("");try{setPreview({key:row.path,name:row.kind==="signature"?"Confirmação de recebimento.png":"Evidência logística.jpg",url:await evidenceUrl(row.path)});}catch(e){setError(systemErrorMessage(e));}};
+ return <><AdminButton variant="secondary" onClick={()=>{setOpen(true);setError("");setSuccess("");}}>Evidências</AdminButton>
+ <AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={"Evidências · OS "+(job.order_number??"—")} className="max-w-xl">
+ <div className="space-y-3">
+ <p className="text-xs text-muted-foreground">{canUpload?"Registre a condição do aparelho e a confirmação do cliente antes de confirmar a coleta ou entrega.":"Novos anexos são permitidos somente na etapa de chegada ao cliente."}</p>
+ {canUpload&&<><input ref={fileInput} type="file" accept="image/*" className="sr-only" aria-label="Adicionar foto" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void save("photo",()=>prepareEvidencePhoto(f));}}/>
+ <button type="button" disabled={busy} onClick={()=>fileInput.current?.click()} className="w-full rounded-lg border border-dashed border-border p-3 text-sm disabled:opacity-50">Adicionar foto</button>
+ <AdminButton variant="secondary" disabled={busy} onClick={()=>{setSigning(!signing);setSigner("");setAccepted(false);setInk(false);}}> {signing?"Cancelar assinatura":"Colher assinatura"}</AdminButton>
+ {signing&&<div className="space-y-3 rounded-lg border border-border p-3"><strong className="text-sm">Confirmação manuscrita</strong><p className="text-sm">{statement}</p><label className="block text-xs">Nome de quem entrega ou recebe<input className={field} maxLength={120} value={signer} disabled={busy} onChange={e=>setSigner(e.target.value)}/></label>
+ <label className="flex gap-2 items-start text-sm"><input type="checkbox" checked={accepted} disabled={busy} onChange={e=>setAccepted(e.target.checked)}/>Li e confirmo a declaração acima. A assinatura deve ser feita pela própria pessoa identificada.</label>
+ <SignaturePad ref={pad} disabled={busy||!accepted} onInkChange={setInk}/>
+ <AdminButton variant="primary" disabled={busy||!accepted||!ink||!signer.trim()} onClick={()=>{const data=pad.current?.toPngDataUrl();if(data)void save("signature",()=>prepareSignature(data,signer.trim(),statement));}}>Salvar confirmação</AdminButton><p className="text-xs text-muted-foreground">Registro manuscrito operacional; não realiza verificação de identidade nem certificação digital.</p></div>}</>}
+ {busy&&<p role="status" className="text-sm">Salvando evidência...</p>}{error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{success&&<p role="status" className="text-sm text-emerald-600">{success}</p>}
+ {q.isPending?<p className="text-sm">Carregando evidências...</p>:q.isError?<p role="alert" className="text-sm">Não foi possível consultar as evidências.</p>:!rows.length?<p className="text-xs text-muted-foreground">Nenhuma evidência registrada.</p>:<><div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{rows.map(row=><button key={row.path} type="button" onClick={()=>void view(row)} className="overflow-hidden rounded-lg border border-border text-left">
+ {thumbs.data?.[row.path]?<img src={thumbs.data[row.path]} alt={row.kind==="signature"?"Assinatura":"Foto do aparelho"} loading="lazy" className="h-24 w-full bg-white object-contain"/>:<div className="flex h-24 items-center justify-center bg-muted text-xs">Visualizar</div>}
+ <div className="p-2 text-xs"><strong>{row.kind==="signature"?"Assinatura":"Foto"}</strong><p className="text-muted-foreground">{new Date(row.created_at).toLocaleString("pt-BR")}</p></div></button>)}</div>{q.data!.length>50&&<p className="text-xs">Exibindo as últimas 50 evidências.</p>}</>}
+ </div></AdminDialog>
+ {preview&&<OrderImageLightbox image={preview} onClose={()=>setPreview(null)}/>}</>;
+}
