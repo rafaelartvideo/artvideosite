@@ -153,6 +153,7 @@ export function LogisticsJobsWorkspace({organizationId:org}:{organizationId:stri
   return <section className="space-y-3 border-t border-border pt-5">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-base font-semibold">Coletas e entregas <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[#0057e7] px-1.5 text-xs font-bold tabular-nums text-white">{(jobs.data??[]).length}{(jobs.data??[]).length===200?"+":""}</span></h2></div>
     <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_210px_auto]"><FInput value={search} onChange={(e:any)=>setSearch(e.target.value)} placeholder="Buscar OS, cliente ou endereço" aria-label="Buscar operação"/><FSelect value={filter} onChange={(e:any)=>setFilter(e.target.value as typeof filter)} options={[{value:"all",label:"Todas as operações"},{value:"pickup",label:"Coletas"},{value:"delivery",label:"Entregas"},{value:"unlinked",label:"Aguardando vínculo à OS"}]}/><NewPreorderPickup org={org}/></div>
+    <div role="separator" className="border-t border-border"/>
     <div className="min-w-0 rounded-xl border border-dashed border-border p-3">
     {!visible.length&&<AdminSectionEmpty className="min-h-32">Nenhuma operação encontrada.</AdminSectionEmpty>}
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{visible.map(job=><AdminCard key={job.id} className="flex h-full flex-col">
