@@ -23,6 +23,9 @@ declare const __PUBLIC_SITE_URL__: string;
 const APP_TARGET = __APP_TARGET__;
 const PUBLIC_SITE_URL = __PUBLIC_SITE_URL__.replace(/\/+$/, "");
 
+const DriverPortal = lazy(() => import("@/features/field-tracking/presentation/DriverPortal").then(m=>({default:m.DriverPortal})));
+const DriverTermsGate = lazy(() => import("@/features/terms/presentation/TermsAcceptanceGate").then(m=>({default:m.TermsAcceptanceGate})));
+const DriverLocationGate = lazy(() => import("@/features/field-tracking/presentation/FieldTrackingReporter").then(m=>({default:m.FieldTrackingReporter})));
 const AdminLogin = lazy(() =>
   import("@/features/auth/presentation/AdminLogin").then(({ AdminLogin }) => ({ default: AdminLogin })),
 );
@@ -204,7 +207,7 @@ function ScrollToTop() {
 function AuthenticatedAdminRealtimeSync() {
   const { session, accessWindow } = useAuth();
   const { pathname } = useLocation();
-  if (!session || !accessWindow?.allowed || !pathname.startsWith("/admin")) return null;
+  if (!session || !accessWindow?.allowed || !pathname.startsWith("/admin") || /^\/admin\/motorista\/?$/.test(pathname)) return null;
   return <><QueryRealtimeSync /><OrderIntakeRealtime /></>;
 }
 
@@ -323,7 +326,7 @@ function AdminEntry() {
   // Keep logout on the login URL without reloading the entire CRM. This also
   // replaces protected deep links when a visitor opens them while signed out.
   useEffect(() => {
-    if (loading || session || (location.pathname === "/admin" && !location.search && !location.hash)) return;
+    if (loading || session || /^\/admin\/motorista\/?$/.test(location.pathname) || (location.pathname === "/admin" && !location.search && !location.hash)) return;
     navigate("/admin", { replace: true });
   }, [loading, session, location.pathname, location.search, location.hash, navigate]);
   const requestedOrganizationId = new URLSearchParams(location.search).get("org");
@@ -411,6 +414,15 @@ function AdminEntry() {
         onSignOut={signOut}
       />
     );
+  }
+
+  // The driver portal shares CRM authentication, company, schedule and term gates.
+  if (/^\/admin\/motorista\/?$/.test(location.pathname)) {
+    return <Suspense fallback={<AdminFallback progress={99} status="Abrindo painel do motorista" />}>
+      <AdminDialogManagerProvider key={activeOrganization.organization_id}>
+        {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms}/></div> : <><DriverPortal/><DriverLocationGate/></>}
+      </AdminDialogManagerProvider>
+    </Suspense>;
   }
 
   // The detached OS window passes through exactly the same authentication,
