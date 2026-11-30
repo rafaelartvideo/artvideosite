@@ -78,7 +78,7 @@ export function UnionPbxFloatingPhone({
   const [position,setPosition]=useState<Point|null>(null);
   const nodeRef=useRef<HTMLElement|null>(null);
   const toolbarClearance=useFloatingToolbarClearance(nodeRef,position,expanded);
-  const home=useFloatingHomeLayout("pbx",nodeRef,!position,expanded,toolbarClearance);
+  const home=useFloatingHomeLayout("pbx",nodeRef,compactViewport||!position,expanded,toolbarClearance);
   const drag=useRef<DragState|null>(null);
   const lastCallState=useRef<CallState>("idle");
   const lastRetrying=useRef(false);
@@ -163,7 +163,7 @@ export function UnionPbxFloatingPhone({
   }:{right:DEFAULT_MARGIN,bottom:Math.max(DEFAULT_MARGIN,toolbarClearance)};
   if(toolbarClearance>0)style.maxHeight=`max(140px, calc(100dvh - ${toolbarClearance+MARGIN}px))`;
   if(home){style.right=home.right;style.bottom=home.bottom;style.maxHeight=home.maxHeight;}
-  if(compactViewport){style.left=12;style.right=12;style.top="auto";style.bottom=`max(${Math.max(MARGIN,toolbarClearance,home?.bottom ? Number(home.bottom)||0 : 0)}px, env(safe-area-inset-bottom, 0px))`;style.width="auto";}
+  if(compactViewport){style.left=12;style.right=12;style.top="auto";style.bottom=`max(${Math.max(MARGIN,toolbarClearance,home?.bottom ?? 0)}px, env(safe-area-inset-bottom, 0px))`;style.width="auto";}
   const keyboardMove=(event:ReactKeyboardEvent<HTMLDivElement>)=>{
     if(compactViewport||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home"].includes(event.key))return;
     event.preventDefault();
