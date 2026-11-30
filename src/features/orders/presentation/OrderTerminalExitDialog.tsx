@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
@@ -139,7 +139,7 @@ export function OrderTerminalExitDialog({
   useEffect(()=>{if(step!=="signature")setSignatureBusy(false);},[step]);
   const signatureRefreshInFlight=useRef(false);
   const dialogBodyRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{if(dialogBodyRef.current)dialogBodyRef.current.scrollTop=0;},[step,initiating]);
+  useLayoutEffect(()=>{const body=dialogBodyRef.current;if(body)body.scrollTop=0;},[step,initiating]);
 
   const template=templates.find(t=>t.is_active!==false&&t.document_type===cfg.docType);
   // Antecipa apenas o código do renderizador, após abrir a OS e sem consultas extras.
@@ -350,6 +350,8 @@ export function OrderTerminalExitDialog({
     headerActions={isReturn&&step==="form"?<span className="mr-2 whitespace-nowrap text-xs text-muted-foreground">{initiating?"Etapa 1 de 2":"Etapa 2 de 2"}</span>:undefined}
     className="w-[calc(100vw-1.5rem)] max-w-3xl"
     bodyRef={dialogBodyRef}
+    closable={!submitting&&!uploading&&!signatureBusy}
+    disableAnimation={step==="form"}
     transitionKey={step==="form"?(initiating?"start":"confirm"):step}
     preparing={!initialAttempt&&(loading||(!initiating&&templatesLoading))&&step==="form"}
     preparingKey={orderId+":"+outcome}

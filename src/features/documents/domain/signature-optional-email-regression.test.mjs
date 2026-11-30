@@ -7,7 +7,11 @@ test("external signatures do not require an email in any template", () => {
   const admin = read("supabase/functions/document-signature-admin/main.ts");
   const migration = read("supabase/migrations/20261128113000_document_signature_email_optional.sql");
   assert.doesNotMatch(dialog, /cliente precisa ter um e-mail/);
-  assert.ok(dialog.includes("contactEmail.trim() && !isValidEmail(contactEmail.trim())"));
+  assert.doesNotMatch(dialog,/contactEmail|selectedSignerEmail|E-mail \(opcional\)/);
+  assert.match(dialog,/skip_email: true/);
+  assert.match(admin,/input\?\.skip_email===true \? ""/);
+  assert.match(dialog,/if \(contactPhone\.trim\(\) && !\[10,11\]\.includes/);
+  assert.match(dialog,/isValidCpf\(contactDocument\)/);
   assert.ok(admin.includes("if (signer.email && !EMAIL_PATTERN.test"));
   assert.ok(admin.includes("if (externalSigner.email) try"));
   assert.doesNotMatch(migration, /external_signer_email/);

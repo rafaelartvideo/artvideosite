@@ -92,6 +92,12 @@ export async function attachFrozenPrintPdf(
   });
 }
 
+export type DocumentSignatureContact={id:string;name:string;phone:string|null;whatsapp:string|null};
+export async function listOrderSignatureContacts(organizationId:string,serviceOrderId:string){
+  const result=await invokeSignatureAdmin<{contacts:DocumentSignatureContact[]}>("signer_contacts",{organization_id:organizationId,service_order_id:serviceOrderId});
+  return result.contacts||[];
+}
+
 export async function listOrderSignatureRequests(organizationId: string, serviceOrderId: string) {
   const result = await invokeSignatureAdmin<{ requests: DocumentSignatureRequestSummary[] }>("list", {
     organization_id: organizationId,

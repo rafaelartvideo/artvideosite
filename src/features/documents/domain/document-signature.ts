@@ -87,6 +87,8 @@ export type CreateDocumentSignatureRequestInput = {
     name: string;
     document: string;
     email: string;
+    skip_email?: boolean;
+    contact_id?: string;
     phone?: string | null;
   } | null;
   manual_employee_entity_id?: string | null;
