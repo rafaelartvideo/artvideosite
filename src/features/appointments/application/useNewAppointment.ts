@@ -133,13 +133,8 @@ export function useNewAppointment({
     if (zipCode.replace(/\D/g, "").length !== 8) return;
     const address = await fetchAddressByZipCode(zipCode);
     if (!address) return;
-    setForm(current => ({
-      ...current,
-      zip_code: zipCode,
-      street: address.street || current.street,
-      neighborhood: address.neighborhood || current.neighborhood,
-      city: address.city || current.city,
-      state: address.state || current.state,
+    setForm(current => formatZipCode(current.zip_code) !== zipCode ? current : ({
+      ...current, ...address, zip_code: zipCode,
     }));
   };
 
