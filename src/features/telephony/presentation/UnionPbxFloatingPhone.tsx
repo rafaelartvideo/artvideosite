@@ -68,6 +68,13 @@ export function UnionPbxFloatingPhone({
   onClose: () => void;
 }) {
   const [expanded,setExpanded]=useState(false);
+  const [compactViewport,setCompactViewport]=useState(()=>window.matchMedia("(max-width: 639px)").matches);
+  useEffect(()=>{
+    const media=window.matchMedia("(max-width: 639px)");
+    const update=()=>setCompactViewport(media.matches);
+    update();media.addEventListener("change",update);
+    return()=>media.removeEventListener("change",update);
+  },[]);
   const [position,setPosition]=useState<Point|null>(null);
   const nodeRef=useRef<HTMLElement|null>(null);
   const toolbarClearance=useFloatingToolbarClearance(nodeRef,position,expanded);
@@ -108,7 +115,7 @@ export function UnionPbxFloatingPhone({
   },[toolbarClearance]);
 
   const pointerDown=(event:ReactPointerEvent<HTMLDivElement>)=>{
-    if(event.button!==0)return;
+    if(compactViewport||event.button!==0)return;
     const node=nodeRef.current;
     if(!node)return;
     const box=node.getBoundingClientRect();
@@ -149,15 +156,16 @@ export function UnionPbxFloatingPhone({
     registration==="registered"?(callResult||"Conectado"):registration==="connecting"?"Conectando...":"Desconectado";
   const tone=retrying?"bg-amber-500":callState==="incoming"?"bg-amber-500":registration==="registered"?"bg-emerald-500":
     registration==="connecting"?"bg-amber-500":"bg-red-500";
-  const style:CSSProperties=position?{
+  const style:CSSProperties=!compactViewport&&position?{
     left:position.x,
     top:nodeRef.current?clamp(position.y,MARGIN,bounds(nodeRef.current,toolbarClearance).maxY):position.y,
     right:"auto",bottom:"auto",
   }:{right:DEFAULT_MARGIN,bottom:Math.max(DEFAULT_MARGIN,toolbarClearance)};
   if(toolbarClearance>0)style.maxHeight=`max(140px, calc(100dvh - ${toolbarClearance+MARGIN}px))`;
   if(home){style.right=home.right;style.bottom=home.bottom;style.maxHeight=home.maxHeight;}
+  if(compactViewport){style.left=12;style.right=12;style.top="auto";style.bottom=`max(${Math.max(MARGIN,toolbarClearance,home?.bottom ? Number(home.bottom)||0 : 0)}px, env(safe-area-inset-bottom, 0px))`;style.width="auto";}
   const keyboardMove=(event:ReactKeyboardEvent<HTMLDivElement>)=>{
-    if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home"].includes(event.key))return;
+    if(compactViewport||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home"].includes(event.key))return;
     event.preventDefault();
     if(event.key==="Home"){reset();return;}
     const node=nodeRef.current;
@@ -182,12 +190,12 @@ export function UnionPbxFloatingPhone({
     className={`admin-crm fixed z-[105] flex max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-[0_16px_52px_rgba(0,0,0,0.19)] ${expanded?"w-[min(430px,calc(100vw-1.5rem))]":"w-[min(370px,calc(100vw-1.5rem))]"}`}
   >
     <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-2">
-      <div role="button" tabIndex={0} aria-label="Arrastar mini-PABX; use as setas para mover e Home para reposicionar"
+      <div role={compactViewport?undefined:"button"} tabIndex={compactViewport?undefined:0} aria-label={compactViewport?undefined:"Arrastar mini-PABX; use as setas para mover e Home para reposicionar"}
         title="Arraste para mover o mini-PABX" onKeyDown={keyboardMove}
         onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
         onPointerCancel={pointerUp} className="flex min-w-0 flex-1 touch-none select-none items-center gap-2 rounded-lg px-1 py-1.5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-primary/50"
-        style={{cursor:"grab"}}>
-        <GripHorizontal size={17} className="shrink-0 text-muted-foreground"/>
+        style={{cursor:compactViewport?"default":"grab"}}>
+        {!compactViewport&&<GripHorizontal size={17} className="shrink-0 text-muted-foreground"/>}
         <span className="relative flex h-2.5 w-2.5 shrink-0">
           <span className={`absolute inset-0 animate-ping rounded-full opacity-30 ${tone}`}/>
           <span className={`relative h-2.5 w-2.5 rounded-full ${tone}`}/>
@@ -197,21 +205,21 @@ export function UnionPbxFloatingPhone({
           <span className="block truncate text-[11px] text-muted-foreground">{status}{caller && (callState!=="idle" || retrying)?" · "+caller:""}</span>
         </span>
       </div>
-      <button type="button" title="Alinhar no canto inicial" aria-label="Restaurar posição do mini-PABX"
-        onClick={reset} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary">
+      {!compactViewport&&<button type="button" title="Alinhar no canto inicial" aria-label="Restaurar posição do mini-PABX"
+        onClick={reset} className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary">
         <CornerDownRight size={17}/>
-      </button>
+      </button>}
       <button type="button" title="Abrir módulo completo" aria-label="Abrir PABX completo" onClick={onOpenFull}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary">
+        className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary">
         <ExternalLink size={16}/>
       </button>
       <button type="button" aria-expanded={expanded} aria-label={expanded?"Recolher mini-PABX":"Expandir discador"}
         title={expanded?"Recolher":"Expandir discador"} onClick={()=>setExpanded(v=>!v)}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary hover:bg-primary/10">
+        className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-primary hover:bg-primary/10">
         {expanded?<ChevronDown size={19}/>:<ChevronUp size={19}/>}
       </button>
       <button type="button" title="Fechar" aria-label="Fechar mini-PABX" onClick={onClose}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50">
+        className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50">
         <X size={17}/>
       </button>
     </div>
