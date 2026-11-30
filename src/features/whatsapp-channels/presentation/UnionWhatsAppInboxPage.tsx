@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { createMediaPreviewUrls } from "../application/media-preview-urls.mjs";
 import { saveDocumentBlob } from "../application/document-access";
-import { getWhatsAppMediaLinks, getWhatsAppDocument, whatsappMediaKey } from "../application/private-media-access";
+import { actOnSharedDocument, getWhatsAppMediaLinks, getWhatsAppDocument, whatsappMediaKey } from "../application/private-media-access";
 import { privateMediaCache } from "@/shared/application/private-media-cache";
 import { parseWhatsAppLocation } from "../domain/whatsapp-location";
 import { EmojiPicker } from "@/shared/ui/whatsapp/EmojiPicker";
@@ -23,7 +23,7 @@ import { UnionWhatsAppContactEditDialog } from "./UnionWhatsAppContactEditDialog
 import { UnionWhatsAppContactDetails } from "./UnionWhatsAppContactDetails";
 import { FutureOpportunityEditor,FutureOpportunitiesWorkspace } from "./FutureOpportunities";
 import { countAvailableFutureOpportunities,futureOpportunityQueryKey,markFutureOpportunityConverted,type FutureOpportunity } from "../infrastructure/future-opportunities.repository";
-import { UnionWhatsAppMediaViewer } from "./UnionWhatsAppMediaViewer";
+import { UnionWhatsAppMediaViewer, WhatsAppVideoPreview } from "./UnionWhatsAppMediaViewer";
 import { HistoricalMessageBody } from "./HistoricalMessageBody";
 import { HistoryPager, ProtocolStatus, protocolTitle } from "./UnionWhatsAppProtocolHistory";
 import { UnionWhatsAppStickerPicker } from "./UnionWhatsAppStickerPicker";
@@ -198,6 +198,39 @@ function WhatsAppVoicePlayer({src,loading=false,error="",onRetry,compact=false}:
   </div>;
 }
 
+function WhatsAppVideoMessage({message,organizationId,content}:{
+  message:UnionWhatsAppMessage;organizationId:string;content:string;
+}){
+  const [url,setUrl]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const active=useRef(true);
+  const gate=useRef(false);
+  const available=Boolean(organizationId&&(message.media_path||message.media_available));
+  const name=message.media_name||"Vídeo";
+  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
+  const getLinks=(force=false)=>getWhatsAppMediaLinks(organizationId,message.conversation_id,message.id,force);
+  const open=async()=>{
+    if(!available||gate.current)return;
+    gate.current=true;setBusy(true);setError("");
+    try{
+      const links=await getLinks();
+      if(active.current)setUrl(links.url);
+    }catch(reason){if(active.current)setError(systemErrorMessage(reason,"Não foi possível abrir o vídeo. Tente novamente."));}
+    finally{gate.current=false;if(active.current)setBusy(false);}
+  };
+  return <>
+    <div className="space-y-2">
+      <WhatsAppVideoPreview name={name} busy={busy} available={available} onOpen={()=>void open()}/>
+      {content&&<p className="text-sm leading-5"><WhatsAppFormattedText text={content}/></p>}
+      {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
+    </div>
+    {url&&<UnionWhatsAppMediaViewer url={url} type="video" name={name}
+      onClose={()=>setUrl("")}
+      onDocumentAction={(action,owner)=>actOnSharedDocument(action,owner,()=>getLinks())}/>}
+  </>;
+}
+
 export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticker, stickerSaved = false }: {
   message: UnionWhatsAppMessage; organizationId: string; onMediaLoad?: () => void;
   onSaveSticker?: (message:UnionWhatsAppMessage)=>void;
@@ -307,6 +340,10 @@ export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticke
   if (message.message_type === "text" || message.message_type === "unknown") {
     return <p className="text-sm leading-5"><WhatsAppFormattedText text={content || "Mensagem"}/></p>;
   }
+  if(message.message_type==="video" || (message.message_type==="file" && message.media_mime?.startsWith("video/"))){
+    return <WhatsAppVideoMessage key={organizationId+":"+message.conversation_id+":"+message.id}
+      message={message} organizationId={organizationId} content={content}/>;
+  }
   if (message.message_type === "location") {
     const position=parseWhatsAppLocation(message.body_text);
     return <div className="flex max-w-[320px] items-start gap-3 rounded-lg border border-border/70 bg-background/40 p-3">
@@ -384,8 +421,7 @@ export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticke
         onLoad={onMediaLoad} onError={onImageError} loading="lazy"
         className="max-h-80 w-auto max-w-full rounded-md object-contain"/>
     </button>}
-    {mediaUrl && message.message_type === "video" && <video src={mediaUrl} preload="metadata" controls
-      className="max-h-80 w-full rounded-md" />}
+
     {hasStoredMedia && message.message_type === "file" && <div className="flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border/70 px-2.5 py-2 text-xs">
       <FileText size={14} className="shrink-0"/>
       <button type="button" disabled={Boolean(documentAction)} onClick={event=>void actOnDocument("open",event.currentTarget.ownerDocument.defaultView||window)}
