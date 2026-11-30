@@ -99,6 +99,23 @@ export function compareCommercialSchema(raw,expected){
   compare(expected.commercial,row.commercial,"commercial",0);
   return {available:true,differences:differences.slice(0,40)};
 }
+// Preparation options have no complete published response schema. Inspect
+// only bounded field names, types and known readiness flags; never send raw
+// provider configuration (which may contain municipal credentials) to clients.
+export function describePreparationOptions(raw){
+  const signals=new Set(["available","ready","valid","validated","configured","supported","enabled","blocked","required","status","state"]);
+  const states=new Set(["ready","missing_configuration","pending","blocked","validated","invalid","unsupported","available","unavailable"]);
+  let budget=180;
+  function inspect(value,depth=0){
+    if(budget--<=0||depth>4)return {type:"truncated"};
+    if(value===null)return {type:"null"};
+    if(Array.isArray(value))return {type:"array",count:value.length,...(value.length?{item:inspect(value[0],depth+1)}:{})};
+    if(typeof value!=="object")return {type:typeof value};
+    const fields=Object.entries(value).filter(([key])=>/^[a-zA-Z_][a-zA-Z0-9_]{0,49}$/.test(key)&&!/(password|senha|token|secret|segredo|private|certificate|certificado|credential|credencial|csc|api_key|access_key)/i.test(key)).slice(0,35);
+    return {type:"object",fields:Object.fromEntries(fields.map(([key,v])=>[key,signals.has(key)&&(typeof v==="boolean"||typeof v==="string"&&states.has(v))?v:inspect(v,depth+1)]))};
+  }
+  return inspect(raw);
+}
 function exactSnapshot(expected,actual){
   if(expected===null||typeof expected!=="object")return expected===actual;
   if(Array.isArray(expected))return Array.isArray(actual)&&actual.length===expected.length&&expected.every((x,i)=>exactSnapshot(x,actual[i]));
@@ -136,7 +153,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   let issuer=result(await admin.from("fiscal_homologation_issuers").select("*").eq("binding_id",b.id).maybeSingle());
   const scope={binding_id:b.id,organization_id:b.organization_id,account_id:b.account_id,cnpj:b.cnpj};
   const panelAllowed=companies.length===1&&inventory.length===1;
-  async function bootstrap(id,source){
+  async function bootstrap(id,source,includeService=false){
     const raw=await provider.emission({operation:"bootstrap",company:id,environment:2});
     const diag=summarizeEmissionBootstrap(raw,b.cnpj,id);
     if(diag.identity==="mismatch")reject("EMITTER_ID_MISMATCH");
@@ -144,7 +161,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const profiles=normalizeNfeProfiles(raw?.catalog?.profiles);
     const model=raw?.launch?.diagnosis?.models?.["55"];
     const series=Array.isArray(model?.series)?model.series.map(s=>String(s?.series??"")).filter(s=>/^\d{1,3}$/.test(s)):[];
-    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series};
+    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series,...(includeService?{serviceDiagnosis:diag.models?.NFSE??diag.models?.nfse??null,consumerDiagnosis:diag.models?.["65"]??diag.models?.nfce??null,serviceProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>String(p?.model??p?.modelo??"").toUpperCase()==="NFSE").slice(0,30).map(p=>({id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,fields:describePreparationOptions(p)})):[]}: {})};
   }
   if(body.action==="nfe_bind"){
     const id=integer(body.emitterId);
@@ -167,6 +184,20 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   if(issuer.identity_source==="single_company_panel"&&!panelAllowed)reject("EMITTER_IDENTITY_UNVERIFIED");
   const table=()=>admin.from("fiscal_homologation_operations");
   const scoped=q=>q.eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("external_company_id",id);
+  if(body.action==="nfse_preparation"){
+    const data=await bootstrap(id,issuer.identity_source,true);
+    let preparation=null,providerStatus=null,providerCode=null;
+    try{
+      const options=await provider.emission({operation:"preparation_options",company:id,environment:2,payload:{model:"NFSE"}});
+      preparation=describePreparationOptions(options);
+    }catch(error){
+      providerStatus=error?.name==="FiscalProviderError"?error.status??0:0;
+      providerCode=error?.name==="FiscalProviderError"?error.providerCode??null:null;
+    }
+    const output={issuerId:id,environment:2,serviceDiagnosis:data.serviceDiagnosis,consumerDiagnosis:data.consumerDiagnosis,serviceProfiles:data.serviceProfiles,preparation,providerStatus,providerCode,productionEnabled:false};
+    console.info(JSON.stringify({event:"nfse_preparation_diagnosis",issuerId:id,serviceDiagnosis:data.serviceDiagnosis,profileCount:data.serviceProfiles.length,preparation,providerStatus,providerCode}));
+    return output;
+  }
   if(body.action==="nfe_status"){
     const data=await bootstrap(id,issuer.identity_source);
     const operations=result(await scoped(table().select(select)).order("created_at",{ascending:false}).limit(20));
