@@ -1,12 +1,12 @@
 import { supabase } from "@/lib/supabase";
 export type JobKind = "pickup" | "delivery";
 export type JobStatus = "requested"|"assigned"|"loaded"|"arrived"|"collected"|"received"|"delivered"|"cancelled";
-export type LogisticsJob = {id:string;order_id:string;order_number:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string;window_end:string;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null};
-const fields = "id,order_id,order_number,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes";
+export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string;window_end:string;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null};
+const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes";
 export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[]> {
   let query=supabase.from("logistics_jobs").select(fields).eq("organization_id",org);
   if(orderId) query=query.eq("order_id",orderId);
-  else query=query.not("status","in","(received,delivered,cancelled)");
+  else query=query.or("status.not.in.(received,delivered,cancelled),and(status.eq.received,order_id.is.null)");
   const {data,error}=await query.order("window_start").limit(orderId?50:200);
   if(error) throw error;
   return (data??[]) as LogisticsJob[];
@@ -37,4 +37,17 @@ export async function resolveIncident(org:string,id:string,resolution:string){
 export async function rescheduleJob(org:string,job:LogisticsJob,start:string,end:string,notes:string){
  const {data,error}=await supabase.from("logistics_jobs").update({window_start:start,window_end:end,notes}).eq("organization_id",org).eq("id",job.id).eq("status",job.status).eq("window_start",job.window_start).eq("window_end",job.window_end).select("id");
  if(error)throw error;if(data?.length!==1)throw Error("Operação alterada por outro usuário. Atualize a lista.");
+}
+
+export const jobReference=(job:LogisticsJob)=>job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase();
+export async function requestPreorderPickup(org:string,input:{pickup_contact:string;pickup_phone:string;pickup_equipment:string;address:string;window_start:string;window_end:string}){
+ const {error}=await supabase.from("logistics_jobs").insert({...input,organization_id:org,kind:"pickup"});if(error)throw error;
+}
+export async function findPickupOrder(org:string,number:string){
+ const {data,error}=await supabase.from("service_orders").select("id,os_number,customer_id").eq("organization_id",org).eq("os_number",number.trim()).is("cancelled_at",null).limit(2);if(error)throw error;
+ if(data?.length!==1)throw Error("OS não encontrada ou número ambíguo. Confira o cadastro.");
+ return data[0];
+}
+export async function linkPickupOrder(org:string,job:string,order:string){
+ const {data,error}=await supabase.from("logistics_jobs").update({order_id:order}).eq("organization_id",org).eq("id",job).eq("status","received").is("order_id",null).select("id");if(error)throw error;if(data?.length!==1)throw Error("Coleta já vinculada ou indisponível.");
 }
