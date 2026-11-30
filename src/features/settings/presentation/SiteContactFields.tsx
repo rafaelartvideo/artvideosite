@@ -33,20 +33,15 @@ export function SiteContactFields({
     if (previousZipRef.current === zip) return;
     previousZipRef.current = zip;
     const digits = zip.replace(/\D/g, "");
-    if (digits.length !== 8) { setZipError(""); return; }
+    if (digits.length !== 8) { setZipError(""); setLoadingZip(false); return; }
     let active = true;
     setZipError("");
     setLoadingZip(true);
     fetchAddressByZipCode(digits).then(address => {
       if (!active) return;
       if (!address) { setZipError("CEP não encontrado."); return; }
-      for (const [key, value] of Object.entries({
-        zip_code: address.zip_code || zip,
-        street: address.street || "",
-        neighborhood: address.neighborhood || "",
-        city: address.city || "",
-        state: address.state || "",
-      })) onChangeRef.current(key, String(value));
+      for (const [key, value] of Object.entries(address))
+        if (typeof value === "string" && value.trim()) onChangeRef.current(key, value);
     }).catch(() => {
       if (active) setZipError("Não foi possível consultar este CEP.");
     }).finally(() => { if (active) setLoadingZip(false); });
