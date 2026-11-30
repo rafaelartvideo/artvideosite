@@ -79,6 +79,3 @@ verify_jwt = false
 [functions.order-intake]
 verify_jwt = false
 
-# Cálculo de rotas: valida token com auth.getUser e usa RLS antes de reservar quota.
-[functions.logistics-google-routes]
-verify_jwt = false
