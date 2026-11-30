@@ -51,7 +51,7 @@ export function DeviceCaptureBridge({
   productHasCover,
 }: {
   disabled?: boolean;
-  context?: "order" | "product";
+  context?: "order" | "product" | "registration";
   equipmentTypeId?: string | null;
   standalonePhotos?: boolean;
   onSerial: (serial: string) => void;
@@ -328,13 +328,13 @@ export function DeviceCaptureBridge({
         connected={connected}
         disabled={disabled || !activeOrganizationId}
         onClick={openBridge}
-        title={standalonePhotos ? "Fotografar o veículo pelo celular" : context === "product" ? "Fotografar o produto e escanear seus códigos pelo celular" : "Usar a câmera do celular nesta OS"}
+        title={context === "registration" ? "Fotografar o cadastro pelo celular" : standalonePhotos ? "Fotografar o veículo pelo celular" : context === "product" ? "Fotografar o produto e escanear seus códigos pelo celular" : "Usar a câmera do celular nesta OS"}
       />
 
       <AdminDialog
         open={open}
         onClose={() => setOpen(false)}
-        title={standalonePhotos ? "Conectar celular ao veículo" : context === "product" ? "Conectar celular ao produto" : "Conectar celular à Nova OS"}
+        title={context === "registration" ? "Conectar celular ao cadastro" : standalonePhotos ? "Conectar celular ao veículo" : context === "product" ? "Conectar celular ao produto" : "Conectar celular à Nova OS"}
         description="No celular, abra a página fixa de captura. Conecte escaneando o QR ou digitando o código exibido abaixo."
         className="max-w-md"
       >
@@ -359,7 +359,7 @@ export function DeviceCaptureBridge({
             </div>
             <div className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${connected ? "border-emerald-200 bg-emerald-50" : "border-[#0057e7]/20 bg-[#eef5ff]"}`}>
               <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${connected ? "bg-emerald-600 text-white" : "bg-[#0057e7] text-white"}`}>{connected ? <Wifi size={17} /> : <Smartphone size={17} />}</span>
-              <div className="min-w-0 flex-1"><p className={`text-sm font-black ${connected ? "text-emerald-700" : "text-[#0d1b2e]"}`}>{connected ? "Celular conectado" : "Aguardando o celular"}</p><p className="mt-0.5 text-xs text-[#5a6a82]">{connected ? (standalonePhotos ? "Use Etiqueta para a placa e Equipamento para as demais fotos do veículo." : context === "product" ? "Fotos e códigos aparecem automaticamente no cadastro do produto." : "Série, fotos e checklist aparecem automaticamente nesta OS.") : <>Abra <strong>{fixedCaptureUrl}</strong> no celular e use o QR ou o código.</>}</p></div>
+              <div className="min-w-0 flex-1"><p className={`text-sm font-black ${connected ? "text-emerald-700" : "text-[#0d1b2e]"}`}>{connected ? "Celular conectado" : "Aguardando o celular"}</p><p className="mt-0.5 text-xs text-[#5a6a82]">{connected ? (context === "registration" ? "A foto aparece automaticamente no cadastro." : standalonePhotos ? "Use Etiqueta para a placa e Equipamento para as demais fotos do veículo." : context === "product" ? "Fotos e códigos aparecem automaticamente no cadastro do produto." : "Série, fotos e checklist aparecem automaticamente nesta OS.") : <>Abra <strong>{fixedCaptureUrl}</strong> no celular e use o QR ou o código.</>}</p></div>
             </div>
 
             <div className={`grid gap-2 ${standalonePhotos ? "grid-cols-2" : "grid-cols-3"}`}>
