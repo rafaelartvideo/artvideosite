@@ -38,3 +38,8 @@ export async function logisticsFinanceCategories(org:string){
 export async function exportExpense(org:string,id:string,category:string,due:string,counterpart:string){
  const {data,error}=await supabase.rpc("export_logistics_expense",{p_org:org,p_expense:id,p_category:category,p_due:due,p_counterpart:counterpart});if(error)throw error;return data as string;
 }
+
+export type PerformanceRow={group_type:"driver"|"vehicle";group_id:string;group_name:string;shifts:number;km:number;expenses:number;fuel_liters:number;pickups:number;deliveries:number;on_time:number;measured:number;avg_pickup_minutes:number|null;avg_delivery_minutes:number|null};
+export async function logisticsPerformance(org:string,from:string,to:string):Promise<PerformanceRow[]>{
+ const {data,error}=await supabase.rpc("logistics_performance",{p_org:org,p_from:from,p_to:to});if(error)throw error;return (data??[]) as PerformanceRow[];
+}
