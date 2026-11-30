@@ -1,124 +1,122 @@
-import { useMemo,useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMapEvents } from "react-leaflet";
-import { AdminButton, AdminCard } from "@/shared/ui/admin/AdminLayout";
-import { systemErrorMessage } from "@/shared/domain/error-message";
-import { evaluateRoute,optimizeRoute,MAX_ROUTE_STOPS } from "../domain/route-planner.mjs";
-import type { FieldTrackingUnit } from "../domain/field-tracking";
-import { listFleet } from "../infrastructure/logistics.repository";
-import { NavigationLinks } from "./NavigationLinks";
-import { googleRouteLinks } from "../domain/navigation-links.mjs";
-import { listRouteJobs,listRoutePlans,saveRoutePlan,type RouteInput,type RoutePoint,type RouteStop } from "../infrastructure/logistics-routes.repository";
-
+import {useEffect,useMemo,useState} from "react";
+import {useQuery,useQueryClient} from "@tanstack/react-query";
+import {CircleMarker,MapContainer,Polyline,TileLayer,Tooltip,useMap,useMapEvents} from "react-leaflet";
+import {ArrowDown,ArrowUp,MapPin,Plus,Trash2,Route} from "lucide-react";
+import {AdminButton,AdminCard} from "@/shared/ui/admin/AdminLayout";
+import {systemErrorMessage} from "@/shared/domain/error-message";
+import {evaluateRoute,optimizeRoute,MAX_ROUTE_STOPS} from "../domain/route-planner.mjs";
+import type {FieldTrackingUnit} from "../domain/field-tracking";
+import {listFleet} from "../infrastructure/logistics.repository";
+import {advanceJob,listJobs,jobReference,type LogisticsJob} from "../infrastructure/logistics-jobs.repository";
+import {NewPreorderPickup} from "./LogisticsPreorder";
+import {NavigationLinks} from "./NavigationLinks";
+import {googleRouteLinks} from "../domain/navigation-links.mjs";
+import {listRouteJobs,listRoutePlans,saveRoutePlan,type RouteInput,type RoutePoint,type RouteStop} from "../infrastructure/logistics-routes.repository";
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
 const fmt=(v:number)=>v.toLocaleString("pt-BR",{maximumFractionDigits:1});
-const time=(value:string)=>new Date(value).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
-function MapPicker({onPick}:{onPick:(p:RoutePoint)=>void}) {
-  useMapEvents({click:e=>onPick({latitude:Number(e.latlng.lat.toFixed(6)),longitude:Number(e.latlng.lng.toFixed(6))})});
-  return null;
+const time=(v:string)=>new Date(v).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
+const local=(d:Date)=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+const stopName=(j:LogisticsJob)=> (j.kind==="pickup"?"Coleta":"Entrega")+" · "+jobReference(j);
+const isLink=(s:string)=>/^(https?:\/\/|www\.|maps\.app\.goo\.gl\/|goo\.gl\/)/i.test(s.trim());
+function point(lat:number,lon:number):RoutePoint|null{return Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180?{latitude:lat,longitude:lon}:null;}
+function parsePoint(raw:string):RoutePoint|null{
+ const direct=raw.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+ if(direct)return point(Number(direct[1]),Number(direct[2]));
+ try{const url=new URL(raw);if(!["www.google.com","google.com","maps.google.com","www.google.com.br","maps.google.com.br"].includes(url.hostname))return null;
+ const pin=url.href.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+ if(pin)return point(Number(pin[1]),Number(pin[2]));
+ const q=url.searchParams.get("query")??url.searchParams.get("q");const pair=q?.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);return pair?point(Number(pair[1]),Number(pair[2])):null;
+ }catch{return null;}
 }
-export function RoutesWorkspace({organizationId:org,units}:{organizationId:string;units:FieldTrackingUnit[]}) {
-  const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),retry:false,staleTime:60000,refetchOnWindowFocus:false});
-  const [shift,setShift]=useState("");
-  if(fleet.isPending)return <AdminCard className="p-4">Carregando jornadas...</AdminCard>;
-  if(fleet.isError||!fleet.data)return <AdminCard className="p-4">Não foi possível consultar jornadas. <AdminButton variant="secondary" onClick={()=>void fleet.refetch()}>Atualizar</AdminButton></AdminCard>;
-  const {activeShifts,vehicles,drivers,employees}=fleet.data;
-  const tracker=units.find(u=>u.organization_id===org&&u.id===activeShifts.find(s=>s.id===shift)?.tracker_id);
-  const center: [number,number] = tracker?.latitude!=null&&tracker.longitude!=null ? [Number(tracker.latitude),Number(tracker.longitude)] : [-14.235,-51.9253];
-  return <div className="space-y-3">
-    <AdminCard className="space-y-2 p-3">
-      <label className="block text-sm font-semibold">Jornada do motorista<select className={field} value={shift} onChange={e=>setShift(e.target.value)}><option value="">Selecione uma jornada aberta</option>{activeShifts.map(s=><option key={s.id} value={s.id}>{employees.find(e=>e.id===drivers.find(d=>d.id===s.driver_id)?.employee_id)?.full_name??"Motorista"} · {vehicles.find(v=>v.id===s.vehicle_id)?.name??"Veículo"}</option>)}</select></label>
-    </AdminCard>
-    {shift&&activeShifts.some(s=>s.id===shift)&&<RouteEditor key={org+":"+shift} org={org} shift={shift} center={center} initialZoom={tracker?.latitude!=null&&tracker.longitude!=null?13:4}/>}
-  </div>;
+function MapPicker({onPick,enabled}:{onPick:(p:RoutePoint)=>void;enabled:boolean}){useMapEvents({click:e=>{if(enabled)onPick({latitude:Number(e.latlng.lat.toFixed(6)),longitude:Number(e.latlng.lng.toFixed(6))});}});return null;}
+function FitPoints({points}:{points:[number,number][]}){
+ const map=useMap();const key=JSON.stringify(points);
+ useEffect(()=>{const p=JSON.parse(key) as [number,number][];if(p.length===1)map.setView(p[0],15);else if(p.length>1)map.fitBounds(p,{padding:[32,32],maxZoom:16});},[map,key]);
+ return null;
 }
-function RouteEditor({org,shift,center,initialZoom}:{org:string;shift:string;center:[number,number];initialZoom:number}) {
-  const jobs=useQuery({queryKey:["logistics-route-jobs",org,shift],queryFn:()=>listRouteJobs(org,shift),retry:false,refetchOnWindowFocus:false});
-  const plans=useQuery({queryKey:["logistics-route-plans",org,shift],queryFn:()=>listRoutePlans(org,shift),retry:false,refetchOnWindowFocus:false});
-  const [departure,setDeparture]=useState("");
-  const [speed,setSpeed]=useState("30");
-  const [origin,setOrigin]=useState<RoutePoint|null>(null);
-  const [linkOrigin,setLinkOrigin]=useState("");
-  const [back,setBack]=useState(true);
-  const [stops,setStops]=useState<RouteStop[]>([]);
-  const [target,setTarget]=useState("origin");
-  const [error,setError]=useState("");
-  const [success,setSuccess]=useState("");
-  const [busy,setBusy]=useState(false);
-  const [comparison,setComparison]=useState("");
-  const [pickLat,setPickLat]=useState("");
-  const [pickLon,setPickLon]=useState("");
-  const available=jobs.data??[];
-  const input=useMemo<RouteInput|null>(()=>{
-    if(!origin||!departure||!stops.length||stops.some(s=>!Number.isFinite(s.latitude)||!Number.isFinite(s.longitude))||!Number.isFinite(Date.parse(departure)))return null;
-    return {origin,departure:new Date(departure).toISOString(),speedKmh:Number(speed),returnToOrigin:back,stops};
-  },[origin,departure,stops,speed,back]);
-  const externalLinks=useMemo(()=>{const from=origin??linkOrigin.trim();if(!from||!stops.length)return [];const destinations=stops.map(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)?s:available.find(j=>j.id===s.id)?.address??"");try{return googleRouteLinks(from,destinations,back);}catch{return [];}},[origin,linkOrigin,stops,available,back]);
-  const estimate=useMemo(()=>{if(!input)return null;try{return evaluateRoute(input);}catch{return null;}},[input]);
-  const stale=stops.some(s=>!available.some(j=>j.id===s.id&&Date.parse(j.window_start)===Date.parse(s.window_start)&&Date.parse(j.window_end)===Date.parse(s.window_end)));
-  const pick=(p:RoutePoint)=>{
-    if(!Number.isFinite(p.latitude)||Math.abs(p.latitude)>90||!Number.isFinite(p.longitude)||Math.abs(p.longitude)>180)return;
-    if(target==="origin")setOrigin(p);else setStops(rows=>rows.map(s=>s.id===target?{...s,...p}:s));
-    setComparison("");setSuccess("");
-  };
-  const add=(id:string)=>{
-    const j=available.find(j=>j.id===id);
-    if(!j||stops.length>=MAX_ROUTE_STOPS||stops.some(s=>s.id===id))return;
-    setStops(rows=>[...rows,{id,latitude:NaN,longitude:NaN,window_start:j.window_start,window_end:j.window_end,serviceMinutes:10}]);setTarget(id);setComparison("");setSuccess("");
-  };
-  const move=(i:number,d:number)=>{setStops(rows=>{const copy=[...rows];[copy[i],copy[i+d]]=[copy[i+d],copy[i]];return copy;});setComparison("");setSuccess("");};
-  const optimize=()=>{if(!input||!estimate||stale)return;const result=optimizeRoute(input);setStops(result.stops);setComparison("Antes: "+fmt(result.baseline.km)+" km em linha reta · "+result.baseline.lateStops+" atrasos previstos. Depois: "+fmt(result.optimized.km)+" km · "+result.optimized.lateStops+" atrasos previstos.");setSuccess("");};
-  const canSave=Boolean((origin||linkOrigin.trim())&&departure&&Number.isFinite(Date.parse(departure))&&Number(speed)>=5&&Number(speed)<=100&&stops.length&&stops.every(s=>Number.isInteger(s.serviceMinutes)&&s.serviceMinutes>=1&&s.serviceMinutes<=180)&&!stale);
-  const save=async()=>{if(!canSave||busy)return;setBusy(true);setError("");setSuccess("");try{await saveRoutePlan(org,shift,{origin,originAddress:linkOrigin.trim(),departure:new Date(departure).toISOString(),speedKmh:Number(speed),returnToOrigin:back,stops});setSuccess("Versão do planejamento salva.");await plans.refetch();}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
-  const load=(p:NonNullable<typeof plans.data>[number])=>{
-    const date=new Date(p.planned_departure);const local=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
-    setDeparture(local);setSpeed(String(p.assumed_speed_kmh));setBack(p.return_to_origin);setOrigin(p.origin_lat!=null&&p.origin_lon!=null?{latitude:p.origin_lat,longitude:p.origin_lon}:null);setLinkOrigin(p.origin_address??"");setStops(p.stops.map(s=>({...s,latitude:s.latitude??NaN,longitude:s.longitude??NaN})));setTarget("origin");setComparison("");setSuccess("");setError("");
-  };
-  const path=(origin?[origin,...stops.filter(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)),...(back&&stops.length?[origin]:[])]:[]).map(p=>[p.latitude,p.longitude] as [number,number]);
-  if(jobs.isPending||plans.isPending)return <AdminCard className="p-4">Carregando operações...</AdminCard>;
-  if(jobs.isError||plans.isError)return <AdminCard className="space-y-2 p-4"><p role="alert">Planejamento indisponível ou sem acesso.</p><AdminButton variant="secondary" onClick={()=>{void jobs.refetch();void plans.refetch();}}>Tentar novamente</AdminButton></AdminCard>;
-  return <div className="space-y-3">
-    <AdminCard className="space-y-3 p-4">
-      <h2 className="font-semibold">Planejamento da rota</h2>
-      <p className="text-xs text-muted-foreground">Monte a sequência por endereço ou pelo mapa. Google Maps e Waze calculam o caminho no aplicativo gratuitamente. A simulação no CRM é geográfica, não rodoviária.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs">Saída prevista<input className={field} type="datetime-local" value={departure} onChange={e=>{setDeparture(e.target.value);setComparison("");setSuccess("");}}/></label>
-        <label className="text-xs">Velocidade de simulação (km/h)<input className={field} type="number" min="5" max="100" value={speed} onChange={e=>{setSpeed(e.target.value);setComparison("");setSuccess("");}}/></label>
-      </div>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={back} onChange={e=>{setBack(e.target.checked);setComparison("");setSuccess("");}}/>Incluir retorno à origem</label>
-      <label className="block text-xs">Adicionar operação<select className={field} value="" disabled={stops.length>=MAX_ROUTE_STOPS} onChange={e=>add(e.target.value)}><option value="">Selecione (até 30 paradas)</option>{available.slice(0,100).filter(j=>!stops.some(s=>s.id===j.id)).map(j=><option key={j.id} value={j.id}>{j.kind==="pickup"?"Coleta":"Entrega"} · {j.order_number?"OS "+j.order_number:"Pré-OS "+j.id.slice(0,8).toUpperCase()} · {j.address}</option>)}</select></label>
-      {available.length>100&&<p className="text-xs text-muted-foreground">Lista limitada às primeiras 100 operações elegíveis.</p>}
-      <label className="block text-xs">Marcar ponto no mapa<select className={field} value={target} onChange={e=>setTarget(e.target.value)}><option value="origin">Origem</option>{stops.map((s,i)=><option value={s.id} key={s.id}>Parada {i+1}</option>)}</select></label>
-      <div className="relative isolate overflow-hidden rounded-lg border border-border">
-        <MapContainer center={center} zoom={initialZoom} scrollWheelZoom={false} className="h-[340px] w-full">
-          <TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
-          <MapPicker onPick={pick}/>
-          {origin&&<CircleMarker center={[origin.latitude,origin.longitude]} radius={8} pathOptions={{color:"#059669"}}><Tooltip permanent>Origem</Tooltip></CircleMarker>}
-          {stops.map((s,i)=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)?<CircleMarker key={s.id} center={[s.latitude,s.longitude]} radius={7} pathOptions={{color:"#0131CD"}}><Tooltip permanent>{i+1}</Tooltip></CircleMarker>:null)}
-          {path.length>1&&<Polyline positions={path} pathOptions={{color:"#0131CD",dashArray:"6 6"}}/>}
-        </MapContainer>
-      </div>
-      <div className="grid gap-2 sm:grid-cols-3"><label className="text-xs">Latitude<input className={field} value={pickLat} onChange={e=>setPickLat(e.target.value)} placeholder="-10.95"/></label><label className="text-xs">Longitude<input className={field} value={pickLon} onChange={e=>setPickLon(e.target.value)} placeholder="-37.07"/></label><div className="self-end"><AdminButton variant="secondary" disabled={!pickLat.trim()||!pickLon.trim()||!Number.isFinite(Number(pickLat))||!Number.isFinite(Number(pickLon))||Math.abs(Number(pickLat))>90||Math.abs(Number(pickLon))>180} onClick={()=>pick({latitude:Number(pickLat),longitude:Number(pickLon)})}>Usar coordenadas</AdminButton></div></div>
-      <p className="text-xs text-muted-foreground">Origem: {origin?origin.latitude.toFixed(5)+", "+origin.longitude.toFixed(5):"não marcada"}</p>
-      {stops.map((s,i)=>{const job=available.find(j=>j.id===s.id);const row=estimate?.schedule[i];return <div key={s.id} className="space-y-2 rounded-lg border border-border p-3">
-        <strong className="text-sm">{i+1}. {job? (job.kind==="pickup"?"Coleta":"Entrega")+" · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase()):"Operação não disponível"}</strong>
-        <p className="text-xs">{job?.address??"Atualize ou remova esta parada."}</p>
-        {job&&<NavigationLinks destination={Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)?s:job.address}/>}
-        <p className="text-xs text-muted-foreground">{time(s.window_start)} – {time(s.window_end)} · {Number.isFinite(s.latitude)?"Ponto definido":"Marque o ponto"}</p>
-        {row&&<p className={"text-xs "+(row.lateMinutes>0?"text-red-600":"text-emerald-600")}>Chegada simulada: {time(row.arrival)}{row.waitMinutes>0?" · espera "+fmt(row.waitMinutes)+" min":""}{row.lateMinutes>0?" · atraso "+fmt(row.lateMinutes)+" min":""}</p>}
-        <div className="flex flex-wrap items-end gap-2"><label className="w-28 text-xs">Atendimento (min)<input className={field} type="number" min="1" max="180" value={s.serviceMinutes} onChange={e=>{setStops(rows=>rows.map(x=>x.id===s.id?{...x,serviceMinutes:Number(e.target.value)}:x));setComparison("");setSuccess("");}}/></label>
-          <AdminButton variant="secondary" disabled={i===0} onClick={()=>move(i,-1)}>Subir</AdminButton><AdminButton variant="secondary" disabled={i===stops.length-1} onClick={()=>move(i,1)}>Descer</AdminButton><AdminButton variant="secondary" onClick={()=>{setStops(rows=>rows.filter(x=>x.id!==s.id));if(target===s.id)setTarget("origin");setComparison("");setSuccess("");}}>Remover</AdminButton>
-        </div>
-      </div>;})}
-      {stale&&<p role="alert" className="text-sm text-red-600">Há operações que mudaram. Remova ou adicione novamente as paradas desatualizadas.</p>}
-      {estimate&&<div className="grid grid-cols-2 gap-2 sm:grid-cols-3"><div><p className="text-xs text-muted-foreground">Distância em linha reta</p><strong>{fmt(estimate.km)} km</strong></div><div><p className="text-xs text-muted-foreground">Duração simulada</p><strong>{fmt(estimate.durationMinutes)} min</strong></div><div><p className="text-xs text-muted-foreground">Atrasos previstos</p><strong>{estimate.lateStops}</strong></div><p className="col-span-full text-xs">Término simulado: {time(estimate.finish)}</p></div>}
-      <label className="block text-xs">Endereço de saída para abrir links (opcional se origem marcada no mapa)<input className={field} maxLength={250} value={linkOrigin} disabled={Boolean(origin)} onChange={e=>setLinkOrigin(e.target.value)} placeholder="Endereço da empresa, cidade e UF"/></label>
-      <p className="text-xs text-muted-foreground">Os links gratuitos também funcionam só com os endereços, sem marcar pontos. As coordenadas são opcionais; servem para simular distância geográfica.</p>
-      {externalLinks.length>0&&!stale&&<div className="space-y-2 rounded-lg border border-border p-3"><strong className="text-sm">Abrir roteiro no Google Maps</strong><p className="text-xs text-muted-foreground">Cada trecho contém até três paradas intermediárias. O navegador pode apresentar caminhos diferentes. Confira a sequência antes de sair.</p><div className="flex flex-wrap gap-2">{externalLinks.map((url:string,i:number)=><a key={i} className="rounded-lg border border-border px-3 py-2 text-sm" href={url} target="_blank" rel="noopener noreferrer">{externalLinks.length===1?"Abrir rota":"Abrir trecho "+(i+1)}</a>)}</div></div>}
-      {comparison&&<p className="text-xs text-muted-foreground">{comparison}</p>}
-      {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{success&&<p role="status" className="text-sm text-emerald-600">{success}</p>}
-      <div className="flex flex-wrap gap-2"><AdminButton variant="secondary" disabled={!estimate||stale||busy} onClick={optimize}>Sugerir ordem</AdminButton><AdminButton variant="primary" disabled={!canSave||busy} loading={busy} onClick={()=>void save()}>Salvar versão</AdminButton><AdminButton variant="secondary" onClick={()=>void jobs.refetch()}>Atualizar operações</AdminButton></div>
-    </AdminCard>
-    <AdminCard className="space-y-2 p-3"><h2 className="font-semibold">Últimas versões planejadas</h2>{!plans.data?.length&&<p className="text-xs text-muted-foreground">Nenhuma versão salva.</p>}{plans.data?.map(p=><div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2" key={p.id}><span className="text-xs">{time(p.created_at)} · {p.stops.length} paradas</span><div className="flex flex-wrap gap-2"><AdminButton variant="secondary" onClick={()=>load(p)}>Carregar versão</AdminButton></div></div>)}</AdminCard>
-  </div>;
+export function RoutesWorkspace({organizationId:org,units,onOpenFleet,onOpenJobs}:{organizationId:string;units:FieldTrackingUnit[];onOpenFleet?:()=>void;onOpenJobs?:()=>void}){
+ const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),retry:false,staleTime:60000,refetchOnWindowFocus:false});
+ const [selected,setSelected]=useState("");
+ if(fleet.isPending)return <AdminCard className="p-4">Carregando jornadas...</AdminCard>;
+ if(fleet.isError||!fleet.data)return <AdminCard className="p-4">Não foi possível consultar jornadas. <AdminButton variant="secondary" onClick={()=>void fleet.refetch()}>Atualizar</AdminButton></AdminCard>;
+ const {activeShifts,vehicles,drivers,employees}=fleet.data;
+ const shift=activeShifts.some(s=>s.id===selected)?selected:activeShifts.length===1?activeShifts[0].id:"";
+ const tracker=units.find(u=>u.organization_id===org&&u.id===activeShifts.find(s=>s.id===shift)?.tracker_id);
+ const trackerPoint=tracker?.latitude!=null&&tracker.longitude!=null?point(Number(tracker.latitude),Number(tracker.longitude)):null;
+ const center:[number,number]=trackerPoint?[trackerPoint.latitude,trackerPoint.longitude]:[-14.235,-51.9253];
+ return <div className="space-y-3"><AdminCard className="p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 font-semibold"><Route className="size-5"/> Planejamento de rotas</h2><p className="text-xs text-muted-foreground">Escolha a jornada, adicione as paradas e salve para o motorista.</p></div><label className="min-w-[220px] flex-1 max-w-sm text-xs">Motorista e veículo<select className={field} value={shift} onChange={e=>setSelected(e.target.value)}><option value="">Selecione uma jornada</option>{activeShifts.map(s=><option key={s.id} value={s.id}>{employees.find(e=>e.id===drivers.find(d=>d.id===s.driver_id)?.employee_id)?.full_name??"Motorista"} · {vehicles.find(v=>v.id===s.vehicle_id)?.name??"Veículo"}</option>)}</select></label></div>
+ {!activeShifts.length&&<div className="mt-3 rounded-lg border border-dashed border-border p-4 text-sm"><p>Não há jornada aberta. Inicie uma jornada antes de planejar a rota.</p>{onOpenFleet&&<AdminButton variant="primary" onClick={onOpenFleet}>Abrir frota e jornadas</AdminButton>}</div>}</AdminCard>
+ {shift&&<RouteEditor key={org+":"+shift} org={org} shift={shift} center={center} trackerPoint={trackerPoint} onOpenJobs={onOpenJobs}/>}</div>;
+}
+function RouteEditor({org,shift,center,trackerPoint,onOpenJobs}:{org:string;shift:string;center:[number,number];trackerPoint:RoutePoint|null;onOpenJobs?:()=>void}){
+ const qc=useQueryClient();
+ const jobs=useQuery({queryKey:["logistics-route-jobs",org,shift],queryFn:()=>listRouteJobs(org,shift),retry:false,refetchOnWindowFocus:false});
+ const pending=useQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),retry:false,refetchOnWindowFocus:false});
+ const plans=useQuery({queryKey:["logistics-route-plans",org,shift],queryFn:()=>listRoutePlans(org,shift),retry:false,refetchOnWindowFocus:false});
+ const [departure,setDeparture]=useState(()=>local(new Date()));
+ const [speed,setSpeed]=useState("30"),[origin,setOrigin]=useState<RoutePoint|null>(null),[linkOrigin,setLinkOrigin]=useState(""),[back,setBack]=useState(true);
+ const [stops,setStops]=useState<RouteStop[]>([]),[target,setTarget]=useState<string|null>(null),[advanced,setAdvanced]=useState(false),[adding,setAdding]=useState(false),[search,setSearch]=useState("");
+ const [error,setError]=useState(""),[success,setSuccess]=useState(""),[busy,setBusy]=useState(false),[comparison,setComparison]=useState("");
+ const available=jobs.data??[];
+ const unassigned=(pending.data??[]).filter(j=>j.status==="requested"&&!j.shift_id);
+ const choices=[...available,...unassigned].filter(j=>!stops.some(s=>s.id===j.id)&&[stopName(j),j.address,j.pickup_contact??""].join(" ").toLowerCase().includes(search.toLowerCase()));
+ const reset=()=>{setSuccess("");setComparison("");setError("");};
+ const input=useMemo<RouteInput|null>(()=>origin&&departure&&Number.isFinite(Date.parse(departure))&&stops.length&&stops.every(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude))?{origin,departure:new Date(departure).toISOString(),speedKmh:Number(speed),returnToOrigin:back,stops}:null,[origin,departure,stops,speed,back]);
+ const estimate=useMemo(()=>{if(!input)return null;try{return evaluateRoute(input);}catch{return null;}},[input]);
+ const stale=stops.some(s=>!available.some(j=>j.id===s.id&&Date.parse(j.window_start)===Date.parse(s.window_start)&&Date.parse(j.window_end)===Date.parse(s.window_end)));
+ const validAddress=linkOrigin.trim().length>=5&&!isLink(linkOrigin);
+ const originReady=Boolean(origin||validAddress);
+ const badStop=stops.some(s=>!Number.isInteger(s.serviceMinutes)||s.serviceMinutes<1||s.serviceMinutes>180);
+ const blocker=!originReady?"Informe o endereço de saída ou marque a origem no mapa.":!stops.length?"Adicione pelo menos uma parada.":stale?"Atualize as operações alteradas antes de salvar.":!Number.isFinite(Date.parse(departure))?"Informe a data e hora de saída.":badStop?"Informe um tempo de atendimento entre 1 e 180 minutos.":!Number.isFinite(Number(speed))||Number(speed)<5||Number(speed)>100?"A velocidade de simulação deve ficar entre 5 e 100 km/h.":"";
+ const canSave=!blocker;
+ const externalLinks=useMemo(()=>{const from=origin??(validAddress?linkOrigin.trim():"");if(!from||!stops.length||stale)return [];const destinations=stops.map(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)?s:available.find(j=>j.id===s.id)?.address??"");if(destinations.some(d=>typeof d==="string"&&isLink(d)))return [];try{return googleRouteLinks(from,destinations,back);}catch{return [];}},[origin,validAddress,linkOrigin,stops,available,back,stale]);
+ const pick=(p:RoutePoint)=>{if(target==="origin"){setOrigin(p);setLinkOrigin("");}else if(target)setStops(rows=>rows.map(s=>s.id===target?{...s,...p}:s));setTarget(null);reset();};
+ const add=async(j:LogisticsJob)=>{if(busy||stops.length>=MAX_ROUTE_STOPS||stops.some(s=>s.id===j.id))return;reset();setBusy(true);try{
+ if(j.status==="requested"){await advanceJob(org,j,"assigned",{shift_id:shift});await Promise.all([jobs.refetch(),qc.invalidateQueries({queryKey:["logistics-jobs",org]})]);}
+ const p=parsePoint(j.address);setStops(rows=>[...rows,{id:j.id,latitude:p?.latitude??NaN,longitude:p?.longitude??NaN,window_start:j.window_start,window_end:j.window_end,serviceMinutes:10}]);setAdding(false);setSearch("");
+ }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
+ const move=(i:number,d:number)=>{setStops(rows=>{const copy=[...rows];[copy[i],copy[i+d]]=[copy[i+d],copy[i]];return copy;});reset();};
+ const optimize=()=>{if(!input||!estimate||stale)return;const r=optimizeRoute(input);setStops(r.stops);setComparison("Ordem sugerida por distância em linha reta e horários: "+fmt(r.baseline.km)+" → "+fmt(r.optimized.km)+" km.");setSuccess("");};
+ const save=async()=>{if(!canSave||busy)return;setBusy(true);reset();try{await saveRoutePlan(org,shift,{origin,originAddress:validAddress?linkOrigin.trim():"",departure:new Date(departure).toISOString(),speedKmh:Number(speed),returnToOrigin:back,stops});setSuccess("Rota salva. O motorista já pode consultar em Minha rota.");await plans.refetch();}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
+ const load=(p:NonNullable<typeof plans.data>[number])=>{setDeparture(local(new Date(p.planned_departure)));setSpeed(String(p.assumed_speed_kmh));setBack(p.return_to_origin);setOrigin(p.origin_lat!=null&&p.origin_lon!=null?{latitude:p.origin_lat,longitude:p.origin_lon}:null);setLinkOrigin(p.origin_address??"");setStops(p.stops.map(s=>({...s,latitude:s.latitude??NaN,longitude:s.longitude??NaN})));setTarget(null);reset();};
+ const refresh=async()=>{const result=await jobs.refetch();await pending.refetch();if(result.data&&!result.error){const rows=result.data;setStops(old=>old.flatMap(s=>{const j=rows.find(j=>j.id===s.id);return j?[{...s,window_start:j.window_start,window_end:j.window_end}]:[];}));reset();}};
+ const marked=stops.filter(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude));
+ const coords:[number,number][]=[...(origin?[origin]:[]),...marked].map(p=>[p.latitude,p.longitude]);
+ const path=origin&&marked.length===stops.length&&marked.length?[...coords,...(back?[[origin.latitude,origin.longitude] as [number,number]]:[])]:[];
+ if(jobs.isPending||plans.isPending||pending.isPending)return <AdminCard className="p-4">Carregando operações...</AdminCard>;
+ if(jobs.isError||plans.isError||pending.isError)return <AdminCard className="space-y-2 p-4"><p role="alert">Não foi possível carregar as operações.</p><AdminButton variant="secondary" onClick={()=>{void jobs.refetch();void plans.refetch();void pending.refetch();}}>Tentar novamente</AdminButton></AdminCard>;
+ return <div className="space-y-3"><div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+ <AdminCard className="space-y-4 p-4">
+ <div className="flex items-center justify-between"><h3 className="font-semibold">1. Origem e horário</h3>{originReady&&<span className="text-xs text-emerald-600">Origem definida</span>}</div>
+ <label className="block text-xs">Endereço de saída<input className={field} value={linkOrigin} maxLength={250} onChange={e=>{const v=e.target.value;setLinkOrigin(v);setOrigin(parsePoint(v));reset();}} placeholder="Rua, número, bairro, cidade e UF"/></label>
+ {isLink(linkOrigin)&&!origin&&<p role="alert" className="text-xs text-amber-600">Link encurtado não identifica a localização. Abra o link no Maps, copie o endereço completo ou marque o ponto no mapa.</p>}
+ {origin&&<p className="text-xs text-muted-foreground">Ponto selecionado no mapa · {origin.latitude.toFixed(5)}, {origin.longitude.toFixed(5)}</p>}
+ <div className="flex flex-wrap gap-2"><AdminButton variant="secondary" onClick={()=>setTarget("origin")}><MapPin className="size-4"/> Marcar no mapa</AdminButton>{trackerPoint&&<AdminButton variant="secondary" onClick={()=>{setOrigin(trackerPoint);setLinkOrigin("");setTarget(null);reset();}}>Usar posição do rastreador</AdminButton>}</div>
+ <label className="block text-xs">Saída prevista<input className={field} type="datetime-local" value={departure} onChange={e=>{setDeparture(e.target.value);reset();}}/></label>
+ <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={back} onChange={e=>{setBack(e.target.checked);reset();}}/>Retornar à origem ao finalizar</label>
+ <div className="border-t border-border pt-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">2. Paradas <span className="text-xs text-muted-foreground">({stops.length}/{MAX_ROUTE_STOPS})</span></h3><AdminButton variant="primary" disabled={busy||stops.length>=MAX_ROUTE_STOPS} onClick={()=>setAdding(!adding)}><Plus className="size-4"/> Adicionar parada</AdminButton></div></div>
+ {!stops.length&&<div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhuma parada adicionada. Selecione uma coleta ou entrega para começar.</div>}
+ {adding&&<div className="space-y-2 rounded-lg border border-border p-3"><input className={field} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar OS, cliente ou endereço" aria-label="Buscar parada"/>
+ {choices.length? <div className="max-h-64 space-y-2 overflow-y-auto">{choices.map(j=><div key={j.id} className="flex items-center justify-between gap-2 border-b border-border pb-2"><div className="min-w-0"><strong className="text-sm">{stopName(j)}</strong><p className="break-words text-xs text-muted-foreground">{j.address}</p><p className="text-xs text-muted-foreground">{time(j.window_start)} · {j.status==="requested"?"Sem jornada":"Nesta jornada"}</p></div><AdminButton variant="secondary" disabled={busy} onClick={()=>void add(j)}>{j.status==="requested"?"Atribuir e adicionar":"Adicionar"}</AdminButton></div>)}</div>:<p className="text-sm text-muted-foreground">Nenhuma operação disponível para adicionar.</p>}
+ <p className="text-xs text-muted-foreground">Atribuir e adicionar vincula a operação à jornada imediatamente, mesmo antes de salvar o roteiro.</p><div className="flex flex-wrap gap-2"><NewPreorderPickup org={org}/>{onOpenJobs&&<AdminButton variant="secondary" onClick={onOpenJobs}>Ver coletas e entregas</AdminButton>}<AdminButton variant="secondary" disabled={busy} onClick={()=>void refresh()}>Atualizar lista</AdminButton></div></div>}
+ {stops.map((s,i)=>{const j=available.find(j=>j.id===s.id);return <div key={s.id} className="rounded-lg border border-border p-3"><div className="flex items-start gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-sm font-semibold text-primary">{i+1}</span><div className="min-w-0 flex-1"><strong className="text-sm">{j?stopName(j):"Operação alterada"}</strong><p className="break-words text-xs text-muted-foreground">{j?.address??"Atualize a lista."}</p><p className="text-xs text-muted-foreground">{time(s.window_start)} – {time(s.window_end)}</p></div><div className="flex shrink-0 gap-1"><button type="button" aria-label="Subir parada" title="Subir" disabled={i===0||busy} onClick={()=>move(i,-1)} className="rounded p-1.5 hover:bg-muted disabled:opacity-30"><ArrowUp className="size-4"/></button><button type="button" aria-label="Descer parada" title="Descer" disabled={i===stops.length-1||busy} onClick={()=>move(i,1)} className="rounded p-1.5 hover:bg-muted disabled:opacity-30"><ArrowDown className="size-4"/></button><button type="button" aria-label="Remover do roteiro" title="Remover do roteiro (mantém jornada)" disabled={busy} onClick={()=>{setStops(rows=>rows.filter(x=>x.id!==s.id));if(target===s.id)setTarget(null);reset();}} className="rounded p-1.5 text-red-600 hover:bg-muted"><Trash2 className="size-4"/></button></div></div>
+ <div className="mt-2 flex flex-wrap items-center gap-2"><AdminButton variant="secondary" onClick={()=>setTarget(s.id)}><MapPin className="size-4"/> {Number.isFinite(s.latitude)?"Alterar ponto":"Marcar ponto"}</AdminButton>{j&&(!isLink(j.address)||Number.isFinite(s.latitude))&&<NavigationLinks destination={Number.isFinite(s.latitude)?s:j.address}/>}</div>
+ {advanced&&<label className="mt-2 block text-xs">Tempo no local (min)<input className={field} type="number" min="1" max="180" value={s.serviceMinutes} onChange={e=>{setStops(rows=>rows.map(x=>x.id===s.id?{...x,serviceMinutes:Number(e.target.value)}:x));reset();}}/></label>}</div>;})}
+ {stale&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void refresh()}>Atualizar paradas alteradas</AdminButton>}
+ </AdminCard>
+ <div className="space-y-3"><AdminCard className="space-y-3 p-3"><div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Mapa</h3><span className="text-xs text-muted-foreground">{marked.length}/{stops.length} paradas marcadas</span></div>
+ {target&&<div role="status" className="flex items-center justify-between gap-2 rounded-lg bg-primary/10 p-2 text-xs">Clique no mapa para marcar {target==="origin"?"a origem":"a parada "+(stops.findIndex(s=>s.id===target)+1)}.<AdminButton variant="secondary" onClick={()=>setTarget(null)}>Cancelar</AdminButton></div>}
+ <div className="relative isolate overflow-hidden rounded-lg border border-border"><MapContainer center={center} zoom={trackerPoint?13:4} scrollWheelZoom={false} className="h-[300px] w-full xl:h-[380px]"><TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/><MapPicker enabled={Boolean(target)} onPick={pick}/><FitPoints points={coords}/>{origin&&<CircleMarker center={[origin.latitude,origin.longitude]} radius={8} pathOptions={{color:"#059669"}}><Tooltip permanent>Origem</Tooltip></CircleMarker>}{stops.map((s,i)=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)?<CircleMarker key={s.id} center={[s.latitude,s.longitude]} radius={7} pathOptions={{color:"#2563eb"}}><Tooltip permanent>{i+1}</Tooltip></CircleMarker>:null)}{path.length>1&&<Polyline positions={path} pathOptions={{color:"#2563eb",dashArray:"6 6"}}/>}</MapContainer></div>
+ <p className="text-xs text-muted-foreground">Marcar pontos é opcional. O Google Maps calcula o percurso pelas ruas ao abrir a rota.</p></AdminCard>
+ <AdminCard className="space-y-3 p-4"><h3 className="font-semibold">3. Revisar e salvar</h3><div className="grid grid-cols-2 gap-2"><div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Paradas</p><strong>{stops.length}</strong></div><div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Distância geográfica</p><strong>{estimate?fmt(estimate.km)+" km":"—"}</strong></div></div>
+ <button type="button" className="text-xs font-medium text-primary underline" onClick={()=>setAdvanced(!advanced)}>{advanced?"Ocultar opções avançadas":"Opções avançadas"}</button>
+ {advanced&&<div className="space-y-2"><label className="block text-xs">Velocidade de simulação (km/h)<input className={field} type="number" min="5" max="100" value={speed} onChange={e=>{setSpeed(e.target.value);reset();}}/></label><AdminButton variant="secondary" disabled={!estimate||stale||busy} onClick={optimize}>Sugerir ordem geográfica</AdminButton><p className="text-xs text-muted-foreground">Requer pontos marcados. Não considera trânsito ou vias.</p>{comparison&&<p className="text-xs">{comparison}</p>}</div>}
+ {estimate&&<p className="text-xs text-muted-foreground">Duração simulada: {fmt(estimate.durationMinutes)} min · {estimate.lateStops} atrasos previstos.</p>}
+ {blocker&&<p role="status" className="rounded-lg bg-muted/60 p-3 text-sm">{blocker}</p>}
+ {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{success&&<p role="status" className="text-sm text-emerald-600">{success}</p>}
+ <div className="flex flex-wrap gap-2"><AdminButton variant="primary" disabled={!canSave||busy} loading={busy} onClick={()=>void save()}>Salvar rota</AdminButton><AdminButton variant="secondary" disabled={busy} onClick={()=>void refresh()}>Atualizar operações</AdminButton></div>
+ {externalLinks.length>0&&<div className="flex flex-wrap gap-2">{externalLinks.map((url:string,i:number)=><a key={i} className="rounded-lg border border-border px-3 py-2 text-sm" href={url} target="_blank" rel="noopener noreferrer">{externalLinks.length===1?"Abrir no Google Maps":"Abrir trecho "+(i+1)}</a>)}</div>}
+ {canSave&&!externalLinks.length&&<p className="text-xs text-muted-foreground">Link completo indisponível. Navegue por parada após confirmar os endereços.</p>}
+ </AdminCard></div></div>
+ <AdminCard className="space-y-2 p-4"><h3 className="font-semibold">Rotas salvas</h3>{!plans.data?.length&&<p className="text-xs text-muted-foreground">Nenhuma rota salva nesta jornada.</p>}{plans.data?.map((p,i)=><div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2" key={p.id}><span className="text-sm">{time(p.created_at)} · {p.stops.length} paradas {i===0?"· Atual":""}</span><AdminButton variant="secondary" disabled={busy} onClick={()=>load(p)}>Abrir</AdminButton></div>)}</AdminCard></div>;
 }
