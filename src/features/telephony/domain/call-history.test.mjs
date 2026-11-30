@@ -77,3 +77,13 @@ test('ramal pesquisado é resolvido na empresa atual antes da consulta paginada'
   assert.ok(calls.some(c => c[0] === 'pbx_extensions' && c[1] === 'eq' && c[2] === 'number' && c[3] === 302));
   assert.ok(calls.some(c => c[0] === 'pbx_call_logs' && c[1] === 'or' && c[2].includes(`destination_extension_id.eq.${id}`)));
 });
+
+test('recent calls use grouped server rows before pagination while detailed history retains raw CDR',async()=>{
+ const {queryCallHistory}=await load();
+ const calls=[];
+ const query=new Proxy({}, {get:(_,method)=>(...args)=>{calls.push([method,...args]);return query;}});
+ queryCallHistory({from:table=>{calls.push(['from',table]);return query;}},org,filters,1,10,new AbortController().signal,[],true);
+ assert.deepEqual(calls[0],['from','pbx_call_conversations']);
+ assert.ok(calls.find(c=>c[0]==='select')[1].includes('source_extension,destination_extension'));
+ assert.ok(readFileSync('src/features/telephony/presentation/PbxCrmContactPanel.tsx','utf8').includes('min-h-16 items-center justify-center gap-2 py-4 text-center'));
+});

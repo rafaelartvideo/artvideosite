@@ -67,7 +67,7 @@ export function PbxContactActivity({ organizationId, number, active, revision, o
     queryFn: async ({ signal }) => {
       const filters: HistoryFilters = { from, to, direction: "", disposition: "", number: normalizedNumber };
       const {data,count,error} = await pbxRequest(requestSignal =>
-        loadCallHistory(supabase, organizationId!, filters, page, 10, requestSignal),
+        loadCallHistory(supabase, organizationId!, filters, page, 10, requestSignal, true),
         "Histórico do contato", { signal });
       if (error) throw error;
       return { data: (data || []) as CallHistoryRow[], count: count || 0 };

@@ -135,7 +135,7 @@ export function UnionPbxOperatorWorkspace({
     staleTime: 5 * 60_000,
     queryFn: async ({signal}) => {
       const {data,count,error} = await pbxRequest(requestSignal =>
-        loadCallHistory(supabase, activeOrganizationId!, initialHistoryFilters(), 1, 100, requestSignal),
+        loadCallHistory(supabase, activeOrganizationId!, initialHistoryFilters(), 1, 100, requestSignal, true),
         "Chamadas recentes", {signal});
       if(error) throw error;
       return {rows:(data || []) as CallHistoryRow[], total:count || 0};

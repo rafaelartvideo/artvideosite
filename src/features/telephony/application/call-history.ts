@@ -37,14 +37,14 @@ export function historyFilterValues(organizationId: string | null, filters: Hist
 
 // The explicit organization filter is defense in depth; database RLS authorizes it.
 export function queryCallHistory(client: any, organizationId: string | null, filters: HistoryFilters,
-  page: number, pageSize: number, signal: AbortSignal, extensionIds: string[] = []) {
+  page: number, pageSize: number, signal: AbortSignal, extensionIds: string[] = [], grouped = false) {
   const {from,to,number}=historyFilterValues(organizationId,filters);
   if (extensionIds.length > 1 || extensionIds.some(id => !/^[a-f0-9-]{36}$/i.test(id))) throw new Error('Ramal inválido.');
   if (!Number.isInteger(page) || page < 1 || ![10, 25, 50, 100].includes(pageSize)) throw new Error('Página inválida.');
-  let query = client.from('pbx_call_logs').select(
+  let query = client.from(grouped ? 'pbx_call_conversations' : 'pbx_call_logs').select(
     'id,linked_id,started_at,answered_at,ended_at,source,destination,direction,disposition,duration_seconds,billable_seconds,' +
-    'source_extension:pbx_extensions!pbx_call_logs_source_extension_id_fkey(number,display_name),' +
-    'destination_extension:pbx_extensions!pbx_call_logs_destination_extension_id_fkey(number,display_name)', { count: 'exact' })
+    (grouped ? 'source_extension,destination_extension' : 'source_extension:pbx_extensions!pbx_call_logs_source_extension_id_fkey(number,display_name),' +
+    'destination_extension:pbx_extensions!pbx_call_logs_destination_extension_id_fkey(number,display_name)'), { count: 'exact' })
     .eq('organization_id', organizationId).gte('started_at', from).lt('started_at', to);
   if (filters.direction) query = query.eq('direction', filters.direction);
   if (filters.disposition) query = query.eq('disposition', filters.disposition);
@@ -55,14 +55,14 @@ export function queryCallHistory(client: any, organizationId: string | null, fil
 }
 
 export async function loadCallHistory(client: any, organizationId: string | null, filters: HistoryFilters,
-  page: number, pageSize: number, signal: AbortSignal) {
+  page: number, pageSize: number, signal: AbortSignal, grouped = false) {
   // Build once to validate every field before issuing the optional directory lookup.
-  const validated = queryCallHistory(client, organizationId, filters, page, pageSize, signal);
+  const validated = queryCallHistory(client, organizationId, filters, page, pageSize, signal, [], grouped);
   if (!/^[0-9]{3,4}$/.test(filters.number.trim())) return await validated;
   const { data, error } = await client.from('pbx_extensions').select('id')
     .eq('organization_id', organizationId).eq('number', Number(filters.number.trim())).limit(1).abortSignal(signal);
   if (error) throw new Error('Não foi possível pesquisar o ramal associado.');
-  return await queryCallHistory(client, organizationId, filters, page, pageSize, signal, (data || []).map((row: { id: string }) => row.id));
+  return await queryCallHistory(client, organizationId, filters, page, pageSize, signal, (data || []).map((row: { id: string }) => row.id), grouped);
 }
 
 export function callDuration(seconds: number) {

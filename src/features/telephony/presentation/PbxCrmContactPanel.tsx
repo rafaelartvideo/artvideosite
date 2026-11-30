@@ -73,7 +73,7 @@ export function PbxCrmContactPanel({
 
   return <section aria-label="Dados do cliente no CRM" className="mt-5 border-t border-border pt-4">
     <h4 className="mb-3 text-sm font-bold">Dados do CRM</h4>
-    {!ready ? <p role="status" className="flex items-center gap-2 py-3 text-xs text-primary">
+    {!ready ? <p role="status" className="flex min-h-16 items-center justify-center gap-2 py-4 text-center text-xs text-primary">
       <LoaderCircle size={15} className="animate-spin"/> Consultando cliente vinculado...
     </p> : error ? <div className="space-y-2 text-xs text-muted-foreground">
       <p>{error}</p>
