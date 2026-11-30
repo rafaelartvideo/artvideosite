@@ -54,8 +54,11 @@ export function describeValidationResponse(data){
 export function classifyValidation(data){
   // The docs do not specify a full validation response schema. Do not equate
   // success of the HTTP request to success of local fiscal validation.
-  if(data?.valid===false||data?.validated===false||["invalid","rejected"].includes(data?.status)||Array.isArray(data?.errors)&&data.errors.length>0)return "validation_rejected";
-  if((data?.valid===true||data?.validated===true||data?.status==="validated")&&(!Array.isArray(data?.errors)||!data.errors.length))return "validated";
+  // Fiscontrole /validate returns a document with state:"validated" (confirmed in homologation).
+  if(data?.valid===false||data?.validated===false||[data?.status,data?.state].some(s=>["invalid","rejected","failed","validation_failed"].includes(s))||Array.isArray(data?.errors)&&data.errors.length>0)return "validation_rejected";
+  if(data?.errors!=null&&!Array.isArray(data.errors))return "validation_unknown";
+  if(data?.state!=null&&data.state!=="validated")return "validation_unknown";
+  if((data?.valid===true||data?.validated===true||data?.status==="validated"||data?.state==="validated")&&(!Array.isArray(data?.errors)||!data.errors.length))return "validated";
   return "validation_unknown";
 }
 export function classifyDetail(data){
@@ -98,9 +101,18 @@ export function createNfeHomologationService({repository,provider,companyId}){
     validate:(id,confirm=false)=>step(id,confirm===true?["draft","validation_unknown"]:["draft"],"validating",async row=>{
       if(!uuid.test(row.remote_id??"")||row.protocol)reject("INVALID_OPERATION_ID");
       const result=await call("validate",{id:row.remote_id,profile_id:row.profile_id,profile_version:row.profile_version});
-      const state=classifyValidation(result);
-      console.info(JSON.stringify({event:"nfe_validation_response",operationId:id,state,response:describeValidationResponse(result)}));
-      return {state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":null};
+      const identityMatches=result&&typeof result==="object"&&!Array.isArray(result)&&
+        (result.id===undefined||result.id===row.remote_id)&&
+        (result.company_id===undefined||String(result.company_id)===String(companyId))&&
+        (result.environment===undefined||String(result.environment)==="2")&&
+        (result.model===undefined||String(result.model)==="55")&&
+        (result.series===undefined||String(result.series)===String(row.payload?.series))&&
+        (result.profile_id===undefined||String(result.profile_id)===String(row.profile_id))&&
+        (result.profile_version===undefined||String(result.profile_version)===String(row.profile_version));
+      const revisionMatches=result?.revision===undefined||(Number.isSafeInteger(result.revision)&&result.revision>=(row.remote_revision??0));
+      const state=identityMatches&&revisionMatches?classifyValidation(result):"validation_unknown";
+      console.info(JSON.stringify({event:"nfe_validation_response",operationId:id,state,identityMatches:!!identityMatches,revisionMatches,response:describeValidationResponse(result)}));
+      return {state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":null,...(state==="validated"&&Number.isSafeInteger(result.revision)?{remote_revision:result.revision}:{})};
     },"validation_unknown"),
     issue:(id,confirm)=>{if(confirm!==true)reject("CONFIRMATION_REQUIRED");return step(id,["validated"],"issuing",async row=>{
       if(!uuid.test(row.issue_key)||!uuid.test(row.remote_id))reject("INVALID_OPERATION_ID");
