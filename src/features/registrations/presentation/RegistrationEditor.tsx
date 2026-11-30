@@ -73,6 +73,7 @@ export function RegistrationEditor({
   onToggleRole,
   employeeOnly = false,
   supplierQuickCreate = false,
+  driverQuickCreate = false,
   inlineSupplier = false,
   inlineFooterTarget = null,
 }: {
@@ -102,6 +103,7 @@ export function RegistrationEditor({
   onToggleRole: (role: RegistrationRole) => void;
   employeeOnly?: boolean;
   supplierQuickCreate?: boolean;
+  driverQuickCreate?: boolean;
   inlineSupplier?: boolean;
   inlineFooterTarget?: HTMLElement | null;
 }) {
@@ -245,6 +247,12 @@ export function RegistrationEditor({
     {editorBody}
     {inlineFooterTarget && createPortal(<div className="flex w-full justify-end gap-2">{editorActions}</div>, inlineFooterTarget)}
   </div>;
+
+  if (driverQuickCreate) return <AdminDialog
+    open onClose={onClose} title="Novo motorista" description="Cadastre o funcionário e configure seu acesso ao sistema."
+    className="w-[min(96vw,960px)] !max-w-[960px]" bodyClassName="!p-0 min-h-0 overflow-y-auto"
+    footer={<div className="flex w-full justify-end gap-2">{editorActions}</div>}
+  >{editorBody}</AdminDialog>;
 
   if (supplierQuickCreate) return <AdminDialog
     open
