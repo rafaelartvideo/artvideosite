@@ -1,32 +1,68 @@
-import {useState} from "react";
-import {Plus} from "lucide-react";
-import {FInput,FTextarea} from "@/shared/ui/admin/AdminFormControls";
-import {useQueryClient} from "@tanstack/react-query";
-import {AdminButton,AdminDialog} from "@/shared/ui/admin/AdminLayout";
+import {useState,useEffect,useRef} from "react";
+import {Plus,UserPlus,X} from "lucide-react";
+import {FInput,FTextarea,FSelect,FPhoneInput,INPUT} from "@/shared/ui/admin/AdminFormControls";
+import {useQuery,useQueryClient} from "@tanstack/react-query";
+import {AdminButton,AdminDialog,Section} from "@/shared/ui/admin/AdminLayout";
+import {useAuth} from "@/lib/auth";
+import {supabase} from "@/lib/supabase";
+import {emptyAddress,validateCustomerAddress,type Address} from "@/lib/address";
+import {AddressFields} from "@/shared/ui/address/AddressFields";
+import {formatCpf,formatCnpj,formatPhone,isValidCpf,isValidCnpj,isValidBrazilianPhone} from "@/shared/domain/formatters";
+import {VerifiedWhatsAppPhoneInput} from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
+import {QuickCustomerModal} from "@/features/orders/presentation/QuickCustomerModal";
+import {getCustomer} from "@/features/customers/infrastructure/customers.repository";
+import {findRequestCustomers,requestCustomerName} from "@/features/customer-requests/infrastructure/customer-requests.repository";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 import {requestPreorderPickup,findPickupOrder,linkPickupOrder,jobReference,type LogisticsJob} from "../infrastructure/logistics-jobs.repository";
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
+type PickupCustomer=NonNullable<Awaited<ReturnType<typeof getCustomer>>>;
+const digits=(s:string)=>s.replace(/\D/g,"");
+const localPhone=(s:string)=>{const n=digits(s);return n.length>=12&&n.startsWith("55")?n.slice(2):n;};
 export function NewPreorderPickup({org}:{org:string}){
+ const {hasPermission,activeOrganizationId}=useAuth();
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
- const [name,setName]=useState(""),[phone,setPhone]=useState(""),[equipment,setEquipment]=useState(""),[address,setAddress]=useState(""),[start,setStart]=useState("");
- const qc=useQueryClient();
- const valid=name.trim().length>=2&&phone.replace(/\D/g,"").length>=8&&equipment.trim().length>=2&&address.trim().length>=5&&Number.isFinite(Date.parse(start))&&Date.parse(start)>Date.now();
- const save=async()=>{if(!valid||busy)return;setBusy(true);setError("");try{await requestPreorderPickup(org,{pickup_contact:name.trim(),pickup_phone:phone.trim(),pickup_equipment:equipment.trim(),address:address.trim(),window_start:new Date(start).toISOString(),window_end:new Date(Date.parse(start)+3600000).toISOString()});setOpen(false);setName("");setPhone("");setEquipment("");setAddress("");setStart("");await qc.invalidateQueries({queryKey:["logistics-jobs",org]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
- return <><AdminButton variant="primary" onClick={()=>{setError("");setOpen(true);}}><Plus size={16}/> Nova coleta sem OS</AdminButton><AdminDialog open={open} onClose={()=>{if(!busy)setOpen(false);}} title="Solicitar coleta antes da OS" className="max-w-lg" footer={<div className="flex justify-end gap-2"><AdminButton variant="quaternary" disabled={busy} onClick={()=>setOpen(false)}>Cancelar</AdminButton><AdminButton type="submit" form="preorder-pickup-form" disabled={busy||!valid} loading={busy}>Registrar</AdminButton></div>}>
- <form id="preorder-pickup-form" className="space-y-3" onSubmit={e=>{e.preventDefault();void save();}}>
- <FInput label="Cliente" value={name} onChange={(e:any)=>setName(e.target.value)} maxLength={200} required/>
- <FInput label="Telefone" type="tel" value={phone} onChange={(e:any)=>setPhone(e.target.value)} maxLength={30} required/>
- <FTextarea label="Equipamento e motivo da coleta" value={equipment} onChange={(e:any)=>setEquipment(e.target.value)} maxLength={500} required/>
- <FTextarea label="Endereço completo" value={address} onChange={(e:any)=>setAddress(e.target.value)} maxLength={1000} required/>
- <FInput label="Data e horário da coleta" type="datetime-local" value={start} onChange={(e:any)=>setStart(e.target.value)} required/>
- <p className="text-xs text-muted-foreground">A coleta receberá uma referência própria. Depois do recebimento, abra a OS pelo fluxo normal e vincule-a à coleta.</p>
- {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</form></AdminDialog></>;
+ const [search,setSearch]=useState(""),[term,setTerm]=useState(""),[customer,setCustomer]=useState<PickupCustomer|null>(null),[creating,setCreating]=useState(false),[selecting,setSelecting]=useState(false);
+ const [phone,setPhone]=useState(""),[whatsapp,setWhatsapp]=useState(""),[equipmentType,setEquipmentType]=useState(""),[equipment,setEquipment]=useState(""),[address,setAddress]=useState<Address>({...emptyAddress}),[addressId,setAddressId]=useState(""),[day,setDay]=useState(""),[hour,setHour]=useState("");
+ const version=useRef(0);const qc=useQueryClient();
+ const canCreate=activeOrganizationId===org&&hasPermission("customers.create");
+ useEffect(()=>{const t=setTimeout(()=>setTerm(search.trim()),300);return()=>clearTimeout(t);},[search]);
+ const matches=useQuery({queryKey:["logistics-pickup-customers",org,term],queryFn:()=>findRequestCustomers(org,term),enabled:open&&!customer&&term.length>=2,retry:false,staleTime:15000});
+ const catalog=useQuery({queryKey:["logistics-equipment-types",org],queryFn:async()=>{const {data,error}=await supabase.from("equipment_types").select("id,name").eq("organization_id",org).eq("is_active",true).order("name");if(error)throw error;return data??[];},enabled:open,retry:false,staleTime:60000});
+ const addresses=(customer?.addresses??[]) as Address[];
+ const useAddress=(a?:Address)=>{setAddress({...emptyAddress,...a,zip_code:a?.zip_code??"",street:a?.street??"",number:a?.number??"",complement:a?.complement??"",neighborhood:a?.neighborhood??"",city:a?.city??"",state:a?.state??""});setAddressId(a?.id??"");};
+ const populate=(c:PickupCustomer)=>{setCustomer(c);setPhone(formatPhone(c.phone??""));setWhatsapp(formatPhone(c.whatsapp??""));const list=(c.addresses??[]) as Address[];useAddress(list.find(a=>a.is_default)||list[0]);setSearch("");setError("");};
+ const choose=async(id:string)=>{const n=++version.current;setSelecting(true);setError("");try{const c=await getCustomer(org,id);if(n!==version.current)return;if(!c)throw Error("Cliente indisponível.");populate(c);}catch(e){if(n===version.current)setError(systemErrorMessage(e));}finally{if(n===version.current)setSelecting(false);}};
+ const clearCustomer=()=>{version.current++;setSelecting(false);setCustomer(null);setPhone("");setWhatsapp("");useAddress();setSearch("");};
+ const reset=()=>{clearCustomer();setEquipmentType("");setEquipment("");setDay("");setHour("");setError("");setCreating(false);};
+ const close=()=>{if(!busy){reset();setOpen(false);}};
+ const cpf=customer?.customer_type==="PJ"?formatCnpj(customer.cnpj??""):formatCpf(customer?.document??"");
+ const validDoc=Boolean(customer&&(customer.customer_type==="PJ"?isValidCnpj(customer.cnpj??""):isValidCpf(customer.document??"")));
+ const selectedType=catalog.data?.find(e=>e.id===equipmentType);
+ const start=day&&hour?new Date(day+"T"+hour):null;
+ const valid=Boolean(customer&&validDoc&&isValidBrazilianPhone(phone)&&(!whatsapp.trim()||isValidBrazilianPhone(whatsapp))&&selectedType&&equipment.trim().length>=2&&Object.keys(validateCustomerAddress(address)).length===0&&start&&Number.isFinite(start.getTime())&&start.getTime()>Date.now());
+ const save=async()=>{if(!valid||!customer||!selectedType||!start||busy)return;setBusy(true);setError("");try{
+ const structured={zip_code:address.zip_code.trim(),street:address.street.trim(),number:address.number.trim(),complement:address.complement.trim(),neighborhood:address.neighborhood.trim(),city:address.city.trim(),state:address.state.trim().toUpperCase(),reference:address.reference?.trim()??""};
+ const destination=[structured.street,structured.number,structured.complement,structured.neighborhood,structured.city,structured.state,structured.zip_code,structured.reference].filter(Boolean).join(", ");
+ await requestPreorderPickup(org,{pickup_customer_id:customer.id,pickup_contact:requestCustomerName(customer),pickup_phone:localPhone(phone),pickup_whatsapp:localPhone(whatsapp)||null,pickup_equipment_type_id:selectedType.id,pickup_equipment:(selectedType.name+" · "+equipment.trim()).slice(0,500),pickup_address:structured,address:destination,window_start:start.toISOString(),window_end:new Date(start.getTime()+3600000).toISOString()});
+ reset();setOpen(false);await qc.invalidateQueries({queryKey:["logistics-jobs",org]});
+ }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
+ return <><AdminButton variant="primary" onClick={()=>{reset();setOpen(true);}}><Plus size={16}/> Nova coleta sem OS</AdminButton><AdminDialog open={open} onClose={close} title="Nova coleta sem OS" className="max-w-3xl" bodyClassName="max-h-[min(72dvh,690px)] overflow-y-auto" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={close}>Fechar</AdminButton><AdminButton type="submit" form="preorder-pickup-form" disabled={busy||!valid||selecting} loading={busy}>Registrar</AdminButton></div>}>
+ <form id="preorder-pickup-form" className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
+ <Section title="Cliente" actions={canCreate?<AdminButton size="sm" disabled={busy||selecting} onClick={()=>setCreating(true)}><UserPlus size={15}/> Criar</AdminButton>:undefined}>
+ {customer?<div className="flex items-center justify-between gap-2 rounded-lg border border-border p-3"><div className="min-w-0"><strong className="text-sm">{requestCustomerName(customer)}</strong><p className="text-xs text-muted-foreground">{customer.customer_type==="PJ"?"CNPJ":"CPF"}: {cpf||"Não cadastrado"}</p>{!validDoc&&<p className="text-xs text-red-600">Atualize o documento válido no cadastro do cliente antes de registrar a coleta.</p>}</div><button type="button" disabled={busy} aria-label="Alterar cliente" onClick={clearCustomer}><X size={17}/></button></div>:<><FInput label="Buscar cliente" required value={search} onChange={(e:any)=>setSearch(e.target.value)} placeholder="Nome, CPF, CNPJ ou telefone" disabled={busy||selecting}/>{term.length>=2&&<div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-border">{matches.isFetching||selecting?<p className="p-3 text-xs text-muted-foreground">Consultando...</p>:matches.isError?<p className="p-3 text-xs text-red-600">Não foi possível consultar clientes.</p>:!matches.data?.length?<p className="p-3 text-xs text-muted-foreground">Nenhum cliente encontrado.</p>:matches.data.map(c=><button type="button" key={c.id} onClick={()=>void choose(c.id)} className="block w-full border-b border-border p-2 text-left text-sm last:border-0 hover:bg-muted">{requestCustomerName(c)}<span className="block text-xs text-muted-foreground">{formatPhone(c.phone??c.whatsapp??"")}</span></button>)}</div>}</>}
+ <div className="mt-3 grid gap-3 sm:grid-cols-2"><FPhoneInput label="Telefone" required value={phone} disabled={busy} copyFromWhatsapp={whatsapp} onCopyWhatsapp={setPhone} onChange={(e:any)=>setPhone(e.target.value)}/><VerifiedWhatsAppPhoneInput label="WhatsApp" mobile value={whatsapp} disabled={busy} copyFromPhone={phone} onCopyPhone={setWhatsapp} onChange={(e:any)=>setWhatsapp(e.target.value)}/></div>
+ </Section>
+ <Section title="Equipamento"><div className="space-y-3"><FSelect label="Tipo de equipamento" required value={equipmentType} disabled={busy||catalog.isPending||catalog.isError} options={[{value:"",label:"Selecione"},...(catalog.data??[]).map(e=>({value:e.id,label:e.name}))]} onChange={(e:any)=>setEquipmentType(e.target.value)}/>{catalog.isError&&<p className="text-xs text-red-600">Não foi possível carregar os equipamentos.</p>}<FTextarea label="Descrição e motivo da coleta" required value={equipment} onChange={(e:any)=>setEquipment(e.target.value)} maxLength={350} disabled={busy}/></div></Section>
+ <Section title="Endereço da coleta"><div className="space-y-3">{addresses.length>0&&<FSelect label="Endereço cadastrado" value={addressId} options={[{value:"",label:"Outro endereço"},...addresses.filter(a=>a.id).map(a=>({value:a.id!,label:[a.street,a.number,a.neighborhood,a.city].filter(Boolean).join(", ")}))]} onChange={(e:any)=>useAddress(addresses.find(a=>a.id===e.target.value))} disabled={busy}/>}<AddressFields key={customer?.id+":"+addressId} value={address} onChange={setAddress} required disabled={busy} inputClassName={INPUT} lookupInitialZip={false}/></div></Section>
+ <Section title="Agendamento"><div className="grid grid-cols-2 gap-3"><FInput label="Data" required type="date" value={day} onChange={(e:any)=>setDay(e.target.value)} disabled={busy}/><FInput label="Horário" required type="time" value={hour} onChange={(e:any)=>setHour(e.target.value)} disabled={busy}/></div></Section>
+ {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</form></AdminDialog>
+ {creating&&canCreate&&<QuickCustomerModal onClose={()=>setCreating(false)} onSaved={c=>{populate(c as PickupCustomer);setCreating(false);}} initialValues={{phone,whatsapp,...(isValidCpf(search)?{document:formatCpf(search)}:{})}} description="Cadastre o cliente para solicitar a coleta."/>}</>;
 }
 export function LinkPreorderPickup({org,job}:{org:string;job:LogisticsJob}){
  const [open,setOpen]=useState(false),[number,setNumber]=useState(""),[found,setFound]=useState<{id:string;os_number:string}|null>(null),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const qc=useQueryClient();
  if(job.order_id||job.status!=="received")return null;
- const find=async()=>{if(!number.trim()||busy)return;setBusy(true);setError("");setFound(null);setConfirmed(false);try{setFound(await findPickupOrder(org,number));}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
+ const find=async()=>{if(!number.trim()||busy)return;setBusy(true);setError("");setFound(null);setConfirmed(false);try{const result=await findPickupOrder(org,number);if(job.pickup_customer_id&&result.customer_id!==job.pickup_customer_id)throw Error("A OS pertence a outro cliente.");setFound(result);}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  const link=async()=>{if(!found||!confirmed||busy)return;setBusy(true);setError("");try{await linkPickupOrder(org,job.id,found.id);setOpen(false);await qc.invalidateQueries({queryKey:["logistics-jobs",org]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  return <><AdminButton variant="primary" onClick={()=>{setOpen(true);setError("");setFound(null);setNumber("");setConfirmed(false);}}>Vincular OS</AdminButton><AdminDialog open={open} onClose={()=>{if(!busy)setOpen(false);}} title={"Vincular OS · "+jobReference(job)} className="max-w-lg"><div className="space-y-3"><p className="text-sm">{job.pickup_contact} · {job.pickup_equipment}</p><label className="block text-xs">Número exato da OS já aberta<input className={field} value={number} onChange={e=>{setNumber(e.target.value);setFound(null);setConfirmed(false);}}/></label><AdminButton variant="secondary" disabled={!number.trim()||busy} onClick={()=>void find()}>Consultar OS</AdminButton>
  {found&&<><p className="text-sm">OS {found.os_number} localizada. Confira o cliente e o equipamento nos detalhes da OS antes de vincular.</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Conferi a OS e confirmo que corresponde ao equipamento coletado.</label><AdminButton variant="primary" disabled={!confirmed||busy} onClick={()=>void link()}>Confirmar vínculo definitivo</AdminButton></>}{error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</div></AdminDialog></>;
