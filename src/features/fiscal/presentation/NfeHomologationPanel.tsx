@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { supabase } from "@/lib/supabase";
+import {NfeEventPanel} from "./NfeEventPanel";
 
 type Profile={id:string|number;version:string|number;model:"55";catalogCode:string|number;label?:string;description?:string};
 type Recovery={retryAllowed?:boolean;recognized:boolean;fields:string[];drafts:{id:string;state:string;createdAt:string|null;series:string|null}[]};
@@ -9,7 +10,7 @@ type Status={issuerId:number;identitySource:string;ready:boolean;profiles:Profil
 const labels:Record<string,string>={prepared:"Preparada",creating:"Criando",draft:"Rascunho remoto",create_uncertain:"Criação incerta",validating:"Validando",validated:"Validada localmente",validation_rejected:"Validação rejeitada",validation_unknown:"Validação inconclusiva",issuing:"Reservando emissão",queued:"Na fila",issue_uncertain:"Envio inconclusivo",processing:"Processando",awaiting_confirmation:"Aguardando confirmação fiscal",checking:"Consultando",authorized:"Autorizada em homologação",rejected:"Rejeitada",abandoned:"Encerrada"};
 const errors:Record<string,string>={FISCAL_PROVIDER_VALIDATION_REJECTED:"O Fiscontrole rejeitou os dados enviados (HTTP 422). A operação permanece protegida; confira a validação antes de tentar novamente.",RECOVERY_RETRY_NOT_ALLOWED:"A recuperação não pode ser repetida: a listagem não foi conclusiva ou a conta possui outras empresas.",RECOVERY_CONFIRMATION_REQUIRED:"Selecione um rascunho retornado pelo Fiscontrole e confirme o vínculo.",RECOVERY_DRAFT_NOT_MATCHED:"Os dados do rascunho remoto não correspondem integralmente à operação preparada. O vínculo não foi alterado.",FISCAL_PROVIDER_INVENTORY_UNAVAILABLE:"O Fiscontrole não respondeu à consulta de empresas. Nenhum rascunho foi enviado nesta etapa. Consulte as operações e tente novamente.",FISCAL_ADMIN_UNAVAILABLE:"A administração fiscal está temporariamente indisponível. Consulte as operações antes de repetir.",NFE_HOMOLOGATION_DISABLED:"Piloto de homologação ainda não liberado no servidor.",EMITTER_BINDING_REQUIRED:"Confirme primeiro o vínculo do emitente.",EMITTER_IDENTITY_UNVERIFIED:"O provedor não confirmou o emitente e a verificação manual de conta única não está disponível.",EMITTER_ID_MISMATCH:"O ID não corresponde à empresa.",EMITTER_CONFIRMATION_REQUIRED:"Confirme o CNPJ e o identificador exibidos no painel do Fiscontrole.",MODEL_NOT_READY:"A NF-e deixou de estar pronta em homologação.",PROFILE_OR_SERIES_UNVERIFIED:"O perfil ou a série não está mais disponível. Consulte novamente.",OPERATION_CONFLICT:"A operação já está em outro estado. Consulte o histórico antes de prosseguir.",OPERATION_NOT_AVAILABLE:"Operação indisponível nesta sessão. Não crie outra nota para tentar resolver.",FISCAL_PERSISTENCE_FAILED:"Não foi possível persistir a operação. Consulte o histórico antes de repetir.",NFE_PROVIDER_OR_PERSISTENCE_UNCERTAIN:"Resultado inconclusivo. Consulte o histórico; não repita a criação ou transmissão.",PILOT_ONLY_INTRASTATE_SE:"Este piloto aceita apenas destinatários de Sergipe.",INVALID_FIELD:"Confira os campos comerciais obrigatórios.",INVALID_AMOUNT:"Informe um valor positivo e um desconto menor que o valor do item."};
 const cls="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3 text-sm";
-export function NfeHomologationPanel({accountId,organizationId,emitterId,tenant=false,canDownload=true}:{accountId?:string;organizationId:string;emitterId?:number;tenant?:boolean;canDownload?:boolean}){
+export function NfeHomologationPanel({accountId,organizationId,emitterId,tenant=false,canDownload=true,canManageEvents=false}:{accountId?:string;organizationId:string;emitterId?:number;tenant?:boolean;canDownload?:boolean;canManageEvents?:boolean}){
   const [status,setStatus]=useState<Status|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -129,6 +130,7 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId,tenant=
         </div>
         {["creating","create_uncertain","validating","validation_unknown","validation_rejected","issuing","processing","checking"].includes(operation.state)&&<p className="text-xs text-muted-foreground">Operação bloqueada para revisão ou reconciliação; não crie uma segunda nota.</p>}
       </div>}
+      {tenant&&canManageEvents&&operation?.state==="authorized"&&<NfeEventPanel key={operation.id} organizationId={organizationId} operationId={operation.id}/>}
       {operation?.state==="create_uncertain"&&recovery&&<div className="space-y-2 rounded-lg border border-border p-3 text-sm">
         <h5 className="font-medium">Recuperar rascunho existente</h5>
         <p className="text-xs text-muted-foreground">A busca não cria documentos. O vínculo exige conferência integral dos dados comerciais no servidor. A ausência de resultados não prova que o rascunho não existe.</p>
