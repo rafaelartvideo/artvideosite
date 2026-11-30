@@ -326,7 +326,9 @@ function AdminEntry() {
   // Keep logout on the login URL without reloading the entire CRM. This also
   // replaces protected deep links when a visitor opens them while signed out.
   useEffect(() => {
-    if (loading || session || /^\/admin\/motorista\/?$/.test(location.pathname) || (location.pathname === "/admin" && !location.search && !location.hash)) return;
+    if (loading || session || (location.pathname === "/admin" && !location.search && !location.hash)) return;
+    // The operational portal must retain its own login URL after logout.
+    if (/^\/admin\/motorista\/?$/.test(location.pathname)) return;
     navigate("/admin", { replace: true });
   }, [loading, session, location.pathname, location.search, location.hash, navigate]);
   const requestedOrganizationId = new URLSearchParams(location.search).get("org");
