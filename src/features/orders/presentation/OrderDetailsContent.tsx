@@ -89,7 +89,7 @@ export function OrderCustomerDetailsSection({
   const whatsappContact = phoneContactLinks(customer?.whatsapp || customer?.phone);
   const customerAddress = (customer?.addresses || []).find((item: Address) => item.is_default) || customer?.addresses?.[0];
   const customerMapUrl = detail.service_type?.is_disposal ? null : getAddressMapUrl(customerAddress);
-  const contactActionClass = "inline-flex !h-9 !min-h-9 w-9 shrink-0 items-center justify-center rounded-lg border !leading-none text-xs font-bold normal-case tracking-normal transition-colors sm:w-auto sm:gap-1.5 sm:px-3";
+  const contactActionClass = "inline-flex !h-9 !min-h-9 w-9 shrink-0 items-center justify-center rounded-lg border !leading-none text-xs font-bold normal-case tracking-normal transition-colors sm:w-28 sm:gap-1.5 sm:px-2";
   const actionLabelClass = "hidden sm:inline";
   return hasPermission("orders.section.customer") ? (
         <Section
