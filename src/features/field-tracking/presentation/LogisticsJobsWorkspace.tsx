@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { advanceJob, listJobs, requestJob, type JobKind, type JobStatus, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
 import { NavigationLinks } from "./NavigationLinks";
 import { LogisticsJobTools } from "./LogisticsJobTools";
+import {NewPreorderPickup,LinkPreorderPickup} from "./LogisticsPreorder";
 import { listFleet } from "../infrastructure/logistics.repository";
 
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
@@ -89,15 +90,15 @@ export function LogisticsJobsWorkspace({organizationId:org}:{organizationId:stri
   const {drivers,employees,vehicles,activeShifts}=fleet.data;
   const shiftName=(id:string)=>{const s=activeShifts.find(x=>x.id===id);if(!s)return "Jornada indisponível";return (employees.find(e=>e.id===drivers.find(d=>d.id===s.driver_id)?.employee_id)?.full_name??"Motorista")+" · "+(vehicles.find(v=>v.id===s.vehicle_id)?.name??"Veículo");};
   return <AdminCard className="space-y-3 p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Coletas e entregas em aberto</h2><AdminButton variant="secondary" loading={jobs.isFetching} onClick={()=>{void jobs.refetch();void fleet.refetch();}}>Atualizar</AdminButton></div>
-    <p className="text-xs text-muted-foreground">Até 200 operações, ordenadas por horário agendado. Solicite novas operações nos detalhes da OS.</p>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Coletas e entregas</h2><NewPreorderPickup org={org}/><AdminButton variant="secondary" loading={jobs.isFetching} onClick={()=>{void jobs.refetch();void fleet.refetch();}}>Atualizar</AdminButton></div>
+    <p className="text-xs text-muted-foreground">Até 200 operações, ordenadas por horário agendado. Solicite coletas sem OS aqui ou operações vinculadas nos detalhes da OS.</p>
     {!jobs.data?.length&&<p className="text-sm text-muted-foreground">Nenhuma operação aberta.</p>}
     {jobs.data?.map(job=><div key={job.id} className="space-y-2 rounded-lg border border-border p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2"><div><strong className="text-sm">{title(job.kind)} · OS {job.order_number??"—"}</strong><p className="text-xs text-muted-foreground">{labels[job.status]}</p></div><span className="text-xs">{date(job.window_start)} – {date(job.window_end)}</span></div>
-      <p className="text-sm">{job.address}</p>
+      <div className="flex flex-wrap items-start justify-between gap-2"><div><strong className="text-sm">{title(job.kind)} · {job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase()}</strong><p className="text-xs text-muted-foreground">{labels[job.status]}</p></div><span className="text-xs">{date(job.window_start)} – {date(job.window_end)}</span></div>
+      <p className="text-sm">{job.address}</p>{job.pickup_contact&&<p className="text-sm">{job.pickup_contact} · {job.pickup_phone} · {job.pickup_equipment}</p>}
       {job.address.trim()&&<NavigationLinks destination={job.address}/>}
       {job.shift_id&&<p className="text-xs text-muted-foreground">{shiftName(job.shift_id)}</p>}
-      <LogisticsJobTools org={org} job={job} manager/>
+      <LogisticsJobTools org={org} job={job} manager/><LinkPreorderPickup org={org} job={job}/>
       <div className="flex flex-wrap gap-2">{next(job)&&<AdminButton variant="primary" onClick={()=>choose(job,next(job)!)}>{({assigned:"Atribuir jornada",loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",received:"Confirmar recebimento",delivered:"Confirmar entrega"} as Partial<Record<JobStatus,string>>)[next(job)!]}</AdminButton>}{["requested","assigned"].includes(job.status)&&<AdminButton variant="secondary" onClick={()=>choose(job,"cancelled")}>Cancelar</AdminButton>}</div>
     </div>)}
     <AdminDialog open={Boolean(selected)} onClose={()=>{if(!busy)setSelected(null);}} title={selected?labels[selected.status]:"Operação"} className="max-w-lg">
