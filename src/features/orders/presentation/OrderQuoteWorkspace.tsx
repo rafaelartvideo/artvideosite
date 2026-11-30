@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { createPortal } from "react-dom";
 import { AlertCircle, ArrowRight, CheckCircle2, History, MoreVertical, RotateCcw, XCircle } from "lucide-react";
-import { BtnPrimary, BtnSecondary, Section, AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { BtnPrimary, BtnSecondary, Section, AdminButton, AdminDialog, AdminCard, AdminCardHeader } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { FTextarea } from "@/shared/ui/admin/AdminFormControls";
 import { formatCurrency } from "@/shared/domain/formatters";
@@ -344,9 +344,14 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     <OrderQuotePhotosSection organizationId={org} orderId={orderId}
       canUpload={canManagePhotos && !order.completed_at && !order.cancelled_at}
       canRemove={canRemovePhotos && !order.completed_at && !order.cancelled_at}/>
-    {!!renegotiations.length&&<div className="space-y-2" aria-labelledby="quote-renegotiation-history">
-      <h3 id="quote-renegotiation-history" className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-foreground"><History size={15} aria-hidden="true"/> Histórico de renegociações</h3>
-      <div className="hidden overflow-x-auto border border-border bg-card md:block"><TopTableScrollbar />
+    {!!renegotiations.length&&<div className="space-y-4" aria-labelledby="quote-renegotiation-history">
+      <AdminCard square>
+        <AdminCardHeader>
+          <h3 id="quote-renegotiation-history" className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.12em] text-foreground"><History size={15} aria-hidden="true"/> Histórico de renegociações</h3>
+        </AdminCardHeader>
+      </AdminCard>
+      <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+      <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
         <table className="w-full border-collapse text-left text-xs">
           <thead><tr className="border-b border-border bg-muted/45 text-muted-foreground">
             <th scope="col" className="px-4 py-3">Proposta anterior</th>
@@ -360,14 +365,14 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
             className="cursor-pointer border-b border-border transition-colors last:border-b-0 hover:bg-muted/45 focus-within:bg-muted/45">
             <td className="p-0 font-semibold"><button type="button" onClick={event=>{event.stopPropagation();setSelectedVersion(version);}}
               aria-label={"Abrir detalhes da renegociação, versão "+version.version}
-              className="block w-full px-4 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">Versão {version.version}</button></td>
+              className="block w-full px-4 py-2.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">Versão {version.version}</button></td>
             <td className="px-4 py-4 tabular-nums">{version.submitted_at?new Date(version.submitted_at).toLocaleString("pt-BR"):"—"}</td>
             <td className="px-4 py-4 tabular-nums">{Array.isArray(version.items)?version.items.length:0}</td>
             <td className="px-4 py-4 text-right font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(version).total)}</td>
           </tr>)}</tbody>
         </table>
       </div>
-      <div className="divide-y divide-border border border-border bg-card md:hidden">{renegotiations.map((version,index)=>
+      <div className="divide-y divide-border md:hidden">{renegotiations.map((version,index)=>
         <button type="button" key={String(version.version)+"-"+index}
           onClick={()=>setSelectedVersion(version)}
           className="block w-full p-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
@@ -380,6 +385,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
             {" · "}{Array.isArray(version.items)?version.items.length:0} itens
           </span>
         </button>)}</div>
+      </AdminCard>
     </div>}
     <OrderQuoteComments organizationId={org} orderId={orderId} canComment={canEdit && !busy} />
     </div>
