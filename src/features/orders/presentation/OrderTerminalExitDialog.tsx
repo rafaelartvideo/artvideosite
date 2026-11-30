@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, Ban, CheckCircle2, CircleHelp, FileSignature, ImagePlus, LoaderCircle, PackageCheck } from "lucide-react";
+import { createPortal } from "react-dom";
+import { useMediaUrl } from "@/shared/application/useMediaUrl";
+import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
+import { AlertTriangle, ArrowRight, Ban, CheckCircle2, CircleHelp, FileSignature, FileText, ImagePlus, LoaderCircle, PackageCheck } from "lucide-react";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
@@ -49,6 +52,35 @@ const STOCK_OPTIONS=[
   {value:"not_recovered",label:"Não recuperada — não retornar"},
 ];
 
+function TerminalEvidencePreview({ mediaId, name, mimeType }: {
+  mediaId: string; name: string; mimeType?: string | null;
+}) {
+  const { url, loading, error } = useMediaUrl(mediaId);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [viewerHost, setViewerHost] = useState<HTMLElement | null>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const isImage = Boolean(mimeType?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(name));
+  return <div ref={previewRef} className="flex min-w-0 items-center gap-3 rounded-lg border border-primary/20 bg-card p-2.5">
+    <button type="button" aria-label="Visualizar evidência" disabled={!url}
+      onClick={() => setViewerHost(previewRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || document.body)}
+      className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default">
+      {isImage ? <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted/60">
+        {(loading || (url && loadedUrl !== url && failedUrl !== url)) && <span role="status" aria-label="Carregando miniatura" className="absolute inset-0 flex items-center justify-center"><LoaderCircle size={18} className="animate-spin text-muted-foreground"/></span>}
+        {url && failedUrl !== url && <img src={url} alt="Prévia da evidência" onLoad={() => setLoadedUrl(url)} onError={() => setFailedUrl(url)}
+          className={`h-full w-full object-cover transition-opacity ${loadedUrl === url ? "opacity-100" : "opacity-0"}`}/>}
+        {!loading && (!url || failedUrl === url) && <span className="absolute inset-0 flex items-center justify-center"><ImagePlus size={20} className="text-muted-foreground"/></span>}
+      </div> : <FileText size={22} className="shrink-0 text-primary"/>}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-bold text-foreground" title={name}>{name}</p>
+        <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={13} className="shrink-0"/> Evidência anexada</p>
+        {(error || (url && failedUrl === url)) && <p className="mt-0.5 text-[11px] text-muted-foreground">Prévia indisponível.</p>}
+      </div>
+    </button>
+    {viewerHost && url && createPortal(<UnionWhatsAppMediaViewer url={url} name={name} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)}/>, viewerHost)}
+  </div>;
+}
+
 export function OrderTerminalExitDialog({
   order,outcome,initialReason,initialAttempt,templates,templatesLoading=false,usedItems,partRequests,history,printedBy,onClose,onDone,onReturnChanged,onNotifyCustomer,notificationConversationOpen=false,
 }:{
@@ -86,7 +118,7 @@ export function OrderTerminalExitDialog({
   const returnCategories=["Impossibilidade técnica","Peça indisponível","Orçamento reprovado","Desistência do cliente","Equipamento sem defeito constatado","Reparo economicamente inviável","Outros"];
   const [partnerId,setPartnerId]=useState(String(order.disposal_partner_id||""));
   const [partners,setPartners]=useState<OrderWarrantyPartner[]>([]);
-  const [attachments,setAttachments]=useState<Array<{media_id:string;created_at?:string;attachment_type?:{name:string}|null;media?:{file_name?:string}|null}>>([]);
+  const [attachments,setAttachments]=useState<Array<{media_id:string;created_at?:string;attachment_type?:{name:string}|null;media?:{file_name?:string;mime_type?:string|null}|null}>>([]);
   const [attachmentTypeId,setAttachmentTypeId]=useState("");
   const [evidenceId,setEvidenceId]=useState("");
   const [evidenceFile,setEvidenceFile]=useState<File|null>(null);
@@ -194,6 +226,8 @@ export function OrderTerminalExitDialog({
   const evidenceOptions=attachments.filter(a=>
     a.attachment_type?.name?.trim().toLocaleLowerCase("pt-BR")===cfg.evidence&&(!isReturn||(attempt&&Date.parse(a.created_at||"")>=Date.parse(attempt.started_at)))
   );
+  const selectedEvidence=evidenceOptions.find(a=>a.media_id===evidenceId);
+  const evidencePreview=selectedEvidence ? <TerminalEvidencePreview key={selectedEvidence.media_id} mediaId={selectedEvidence.media_id} name={selectedEvidence.media?.file_name||"Evidência anexada"} mimeType={selectedEvidence.media?.mime_type}/> : null;
   const updateChoice=(id:string,change:Partial<StockChoice>)=>{
     setStockChoices(current=>({...current,[id]:{...(current[id]||INITIAL_CHOICE),...change}}));
   };
@@ -425,7 +459,7 @@ export function OrderTerminalExitDialog({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1">
               <h3 className="text-sm font-bold text-foreground">Evidência de devolução <span className="text-destructive">*</span></h3>
-              {evidenceId?<p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={14} className="shrink-0"/><span className="truncate">{evidenceOptions.find(a=>a.media_id===evidenceId)?.media?.file_name||"Evidência anexada"}</span></p>:<p className="text-xs text-muted-foreground">Foto ou PDF que comprova a entrega.</p>}
+              {!evidenceId&&<p className="text-xs text-muted-foreground">Foto ou PDF que comprova a entrega.</p>}
             </div>
             <label className={`inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-dashed border-border px-5 py-2 text-sm font-semibold ${submitting||uploading||!attachmentTypeId?"cursor-not-allowed opacity-50":"cursor-pointer hover:bg-muted"}`}>
               {uploading?<LoaderCircle size={16} className="animate-spin"/>:<ImagePlus size={16}/>} {uploading?"Anexando...":evidenceId?"Trocar":"Adicionar"}
@@ -433,6 +467,7 @@ export function OrderTerminalExitDialog({
                 onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(file)void upload(file);}} disabled={submitting||uploading||!attachmentTypeId}/>
             </label>
           </div>
+          {evidencePreview}
           {evidenceOptions.length>1&&<FSelect label="Evidência anexada" value={evidenceId} onChange={(e:any)=>setEvidenceId(e.target.value)} options={evidenceOptions.map((item,i)=>({value:item.media_id,label:item.media?.file_name||`Evidência ${i+1}`}))}/>}
           {!loading&&!attachmentTypeId&&<p role="alert" className="text-xs text-destructive">O tipo de evidência não está disponível nesta empresa.</p>}
         </section></>:<>
@@ -461,6 +496,7 @@ export function OrderTerminalExitDialog({
             options={evidenceOptions.map((a,i)=>({
               value:a.media_id,label:a.media?.file_name||`Evidência ${i+1}`
             }))}/>}
+          {evidencePreview}
           <div className="flex flex-wrap items-center gap-3">
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold hover:bg-muted">
               <ImagePlus size={16}/> Selecionar foto ou PDF
