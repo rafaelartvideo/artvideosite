@@ -60,6 +60,22 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [managedExtension, setManagedExtension] = useState<ManagedPbxExtension | null>(null);
   const [externalGrant,setExternalGrant]=useState<ExternalDialGrant|null>(null);
   const canUseExternal=externalDialingAllowed(allowExternalCalls,isPlatformOperatorOrganization,activeOrganizationId,sipUser,externalGrant);
+  const [lineNumbers,setLineNumbers]=useState<{organizationId:string;numbers:string[]}|null>(null);
+  useEffect(()=>{
+    if(!isPageOpen||!activeOrganizationId)return;
+    const controller=new AbortController();
+    void pbxRequest(signal=>supabase.rpc('pbx_operator_line_numbers',{
+      p_organization_id:activeOrganizationId,
+    }).abortSignal(signal),'Número da linha',{signal:controller.signal})
+      .then(({data,error})=>{
+        if(!controller.signal.aborted&&!error&&Array.isArray(data)){
+          const numbers=[...new Set(data.filter((number):number is string=>typeof number==="string"&&/^[0-9]{10,13}$/.test(number)).map(formatPbxNumber))];
+          setLineNumbers({organizationId:activeOrganizationId,numbers});
+        }
+      }).catch(()=>{});
+    return()=>controller.abort();
+  },[activeOrganizationId,isPageOpen]);
+  const configuredLineLabel=lineNumbers?.organizationId===activeOrganizationId?lineNumbers.numbers.join(" · "):"";
   const [checkingManaged, setCheckingManaged] = useState(false);
   const [managedLookupError, setManagedLookupError] = useState("");
   const [directoryRevision, setDirectoryRevision] = useState(0);
@@ -1050,7 +1066,7 @@ setTestFlowError('');
     <div className={isPageOpen ? "min-w-0" : "hidden"} aria-hidden={!isPageOpen}>
       <UnionPbxOperatorWorkspace
         isActive={isPageOpen}
-        lineLabel={isPlatformOperatorOrganization ? "(11) 4290-1575 · Union World" : canUseExternal ? "Telefonia interna e externa" : "Telefonia interna"}
+        lineLabel={configuredLineLabel || (isPlatformOperatorOrganization ? "(11) 4290-1575 · Union World" : canUseExternal ? "Telefonia interna e externa" : "Telefonia interna")}
         extensionLabel={ownNumber ? `Ramal ${ownNumber}` : registration === "registered" ? "Ramal conectado" : "Ramal não conectado"}
         connectionStatus={registration} callState={callState} remoteParty={remoteParty} callerCard={currentCallerCard} completedCall={completedCall}
         directory={directory} queues={testQueues} directoryLoading={directoryLoading}
