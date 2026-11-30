@@ -82,7 +82,12 @@ export function OrderServiceLocationSection({
                       {!form.service_state.trim() && <p className="mt-1 text-xs text-red-600">Informe o estado.</p>}
                     </div>
                     <div>
-                      <OrderAddressSelect label="Cidade" value={form.service_city} disabled={!form.service_state || ibgeCitiesLoading} onChange={value => upF("service_city", value)} placeholder={!form.service_state ? "Selecione o estado primeiro" : ibgeCitiesLoading ? "Carregando cidades..." : "Selecionar cidade..."} options={ibgeCities.map(city => ({ value: city.nome, label: city.nome }))} />
+                      {form.service_state && !ibgeCitiesLoading && ibgeCities.length===0
+                        ? <FInput label="Cidade" required value={form.service_city} onChange={(e:any)=>upF("service_city",e.target.value)} />
+                        : <OrderAddressSelect label="Cidade" value={form.service_city} disabled={!form.service_state || (ibgeCitiesLoading && !form.service_city)} onChange={value => upF("service_city", value)} placeholder={!form.service_state ? "Selecione o estado primeiro" : ibgeCitiesLoading ? "Carregando cidades..." : "Selecionar cidade..."} options={[
+                          ...(form.service_city&&!ibgeCities.some(city=>city.nome===form.service_city)?[{value:form.service_city,label:form.service_city}]:[]),
+                          ...ibgeCities.map(city => ({ value: city.nome, label: city.nome })),
+                        ]} />}
                       {!form.service_city.trim() && <p className="mt-1 text-xs text-red-600">Informe a cidade.</p>}
                     </div>
                     <FInput label="Bairro" value={form.service_neighborhood} onChange={(e: any) => upF("service_neighborhood", e.target.value)} />
