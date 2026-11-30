@@ -43,7 +43,7 @@ function pbxSessionKey(token: string | undefined, userId: string | undefined, or
   if (!token || !userId || !organizationId) return null;
   try {
     const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    const sessionId = JSON.parse(atob(payload)).session_id;
+    const sessionId = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, "="))).session_id;
     return typeof sessionId === "string" && sessionId ? `union-pbx:intent:${userId}:${organizationId}:${sessionId}` : null;
   } catch { return null; }
 }
@@ -416,6 +416,8 @@ setTestFlowError('');
     setRegistration("offline");
     setConnectionNumber(null);
     setPassword("");
+    armedDialRef.current = null;
+    setPendingDialRequest(null);
     setSipUser(isPlatformOperatorOrganization ? SIP_USER : "");
     setNotice("Ramal desconectado.");
   };
@@ -719,8 +721,7 @@ setTestFlowError('');
   }, [callState]);
 
   const connectDirectly = () => {
-    if (registration === "connecting") return;
-    if (registration === "registered") { stop(); return; }
+    if (registration === "connecting" || registration === "registered") { stop(); return; }
     if (uaRef.current) {
       generationRef.current += 1;
       const old = uaRef.current; uaRef.current = null;
