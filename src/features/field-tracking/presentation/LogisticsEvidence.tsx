@@ -17,11 +17,11 @@ export function LogisticsEvidence({org,job}:{org:string;job:LogisticsJob}){
  const rows=q.data?.slice(0,50)??[];
  const thumbs=useQuery({queryKey:["logistics-evidence-urls",org,job.id,rows.map(r=>r.path)],queryFn:()=>evidenceUrls(rows.map(r=>r.path)),enabled:open&&rows.length>0,staleTime:180000,gcTime:300000,retry:false});
  const canUpload=job.status==="arrived";
- const statement=(job.kind==="pickup"?"Confirmo a entrega do aparelho ao motorista":"Confirmo o recebimento do aparelho")+" — OS "+(job.order_number??"—")+".";
+ const statement=(job.kind==="pickup"?"Confirmo a entrega do aparelho ao motorista":"Confirmo o recebimento do aparelho")+" — "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())+".";
  const save=async(kind:"photo"|"signature",prepare:()=>Promise<Blob>)=>{if(busy||!canUpload)return;setBusy(true);setError("");setSuccess("");try{await uploadEvidence(org,job.id,kind,await prepare());setSuccess("Evidência registrada.");setSigning(false);setSigner("");setAccepted(false);setInk(false);await qc.invalidateQueries({queryKey:["logistics-evidence",org,job.id]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);if(fileInput.current)fileInput.current.value="";}};
  const view=async(row:Evidence)=>{setError("");try{setPreview({key:row.path,name:row.kind==="signature"?"Confirmação de recebimento.png":"Evidência logística.jpg",url:await evidenceUrl(row.path)});}catch(e){setError(systemErrorMessage(e));}};
  return <><AdminButton variant="secondary" onClick={()=>{setOpen(true);setError("");setSuccess("");}}>Evidências</AdminButton>
- <AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={"Evidências · OS "+(job.order_number??"—")} className="max-w-xl">
+ <AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={"Evidências · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())} className="max-w-xl">
  <div className="space-y-3">
  <p className="text-xs text-muted-foreground">{canUpload?"Registre a condição do aparelho e a confirmação do cliente antes de confirmar a coleta ou entrega.":"Novos anexos são permitidos somente na etapa de chegada ao cliente."}</p>
  {canUpload&&<><input ref={fileInput} type="file" accept="image/*" className="sr-only" aria-label="Adicionar foto" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void save("photo",()=>prepareEvidencePhoto(f));}}/>
