@@ -406,13 +406,13 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     }
     if(previous)reject("FISCAL_DRAFT_ALREADY_LINKED");
     const profiles=data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode);
-    const series=(data.serviceDiagnosis.series??[]).map(s=>String(s.series??"")).filter(s=>/^\\d{1,3}$/.test(s));
+    const series=(data.serviceDiagnosis.series??[]).map(s=>String(s.series??"")).filter(s=>/^\d{1,3}$/.test(s));
     if(profiles.length!==1||series.length!==1||String(opts.fields?.series)!==series[0])reject("PROFILE_OR_SERIES_UNVERIFIED");
     const p=profiles[0];
     const ref=await inspectNfseCommercialSchema(provider,id);
     if(ref.status!=="reference_found"||ref.formats?.serviceLocation!=="ibge"||ref.formats?.customerMunicipality!=="ibge"||!["date","month"].includes(ref.formats?.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
     const loc=String(opts.company?.municipality??"");
-    if(!/^\\d{7}$/.test(loc)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(input.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
+    if(!/^\d{7}$/.test(loc)||!/^\d{4}-\d{2}-\d{2}$/.test(input.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
     const commercial={...input,competence:ref.formats.competence==="month"?input.competence.slice(0,7):input.competence,service_location:loc,service_selection:{nbs:p.serviceCodes.nbs,national_code:p.serviceCodes.nationalCode}};
     const payload={model:"NFSE",series:series[0],commercial};
     const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,p.id,p.version,sourceUpdatedAt]))))).map(x=>x.toString(16).padStart(2,"0")).join("");

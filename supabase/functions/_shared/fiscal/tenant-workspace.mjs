@@ -101,10 +101,10 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const customer=order.customer,addresses=Array.isArray(customer?.addresses)?customer.addresses:[],defaults=addresses.filter(a=>a.is_default===true);
    const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
    const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");return v.trim()};
-   const taxId=String(customer?.document??"").replace(/\\D/g,""),postal=String(address?.zip_code??"").replace(/\\D/g,"");
+   const taxId=String(customer?.document??"").replace(/\D/g,""),postal=String(address?.zip_code??"").replace(/\D/g,"");
    const uf=String(address?.state??"").toUpperCase();
-   if(!/^(?:\\d{11}|\\d{14})$/.test(taxId)||!/^\\d{8}$/.test(postal)||uf!=="SE"||!/^28\\d{5}$/.test(body.municipality||""))fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");
-   const date=typeof body.competence==="string"&&/^\\d{4}-\\d{2}-\\d{2}$/.test(body.competence)?body.competence:null;
+   if(!/^(?:\d{11}|\d{14})$/.test(taxId)||!/^\d{8}$/.test(postal)||uf!=="SE"||!/^28\d{5}$/.test(body.municipality||""))fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");
+   const date=typeof body.competence==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(body.competence)?body.competence:null;
    if(!date||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||date>new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"}))fail("INVALID_FIELD");
    const commercial={items:[{discount:decimal(totals.discount),quantity:"1",unit_price:decimal(totals.service),description:txt(items[0].title_snapshot,500)}],customer:{name:txt(customer.full_name,160),tax_id:taxId,address:{uf,number:txt(address.number,30),street:txt(address.street,160),district:txt(address.neighborhood,100),complement:String(address.complement??"").slice(0,120),postal_code:postal,municipality:body.municipality}},competence:date};
    return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial});
