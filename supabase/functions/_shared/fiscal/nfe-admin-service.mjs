@@ -214,8 +214,11 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     try{
       const options=await provider.emission({operation:"preparation_options",company:id,environment:2,payload:{model:"NFSE"}});
       preparation=describePreparationOptions(options);
+      if(options?.company?.cnpj&&norm(options.company.cnpj)!==b.cnpj)reject("EMITTER_ID_MISMATCH");
+      if(options?.environment!==2)reject("NFSE_PREPARATION_ENVIRONMENT_UNVERIFIED");
       review=projectNfseReview(options);
     }catch(error){
+      if(["EMITTER_ID_MISMATCH","NFSE_PREPARATION_ENVIRONMENT_UNVERIFIED"].includes(error?.message))throw error;
       providerStatus=error?.name==="FiscalProviderError"?error.status??0:0;
       providerCode=error?.name==="FiscalProviderError"?error.providerCode??null:null;
     }
