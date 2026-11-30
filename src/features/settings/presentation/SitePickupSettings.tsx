@@ -100,7 +100,7 @@ export function SitePickupSettings({ canUpdate, onBack }: { canUpdate: boolean; 
   }, [organizationId]);
 
   useEffect(() => {
-    if (!/^\d{8}$/.test(lookupZip)) return;
+    if (!/^\d{8}$/.test(lookupZip)) {setLookupLoading(false);return;}
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setLookupLoading(true);
@@ -112,10 +112,10 @@ export function SitePickupSettings({ canUpdate, onBack }: { canUpdate: boolean; 
         }
         setForm(current => current.postal_code !== lookupZip ? current : {
           ...current,
-          street: address.street ?? "",
-          district: address.neighborhood ?? "",
-          city: address.city ?? "",
-          state: (address.state ?? "").toUpperCase(),
+          street: address.street || current.street,
+          district: address.neighborhood || current.district,
+          city: address.city || current.city,
+          state: address.state || current.state,
         });
       }).catch(error => {
         if (!cancelled) notifyAdmin(systemErrorMessage(error, "Não foi possível consultar o CEP. Preencha o endereço manualmente."), "warning");
