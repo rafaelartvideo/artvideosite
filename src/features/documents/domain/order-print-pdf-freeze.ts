@@ -164,7 +164,14 @@ export async function freezeOrderPrintPdf(
     doc.body.style.width = `${innerWidthMm}mm`;
     doc.body.style.maxWidth = "none";
     doc.body.style.margin = "0";
-    doc.body.style.padding = "0";
+    // A rasterização pode recortar os descendentes da última linha do documento.
+    // Preserve uma pequena área de segurança no fim da captura, sem alterar
+    // as margens físicas da folha nem a posição dos campos de assinatura.
+    doc.body.style.padding = "0 0 4px";
+    for (const label of doc.body.querySelectorAll<HTMLElement>(".signature-document")) {
+      label.style.lineHeight = "1.5";
+      label.style.paddingBottom = "4px";
+    }
     doc.body.style.background = "#fff";
     doc.body.style.setProperty("-webkit-print-color-adjust", "exact");
     doc.body.style.setProperty("print-color-adjust", "exact");
