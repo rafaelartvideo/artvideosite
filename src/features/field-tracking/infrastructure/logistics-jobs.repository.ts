@@ -20,3 +20,21 @@ export async function advanceJob(org:string,job:LogisticsJob,status:JobStatus,ex
   if(error) throw error;
   if(data?.length!==1) throw Error("Operação alterada por outro usuário. Atualize a lista.");
 }
+
+export type IncidentCategory="absent"|"address"|"vehicle"|"damage"|"delay"|"other";
+export type LogisticsIncident={id:string;job_id:string;category:IncidentCategory;description:string;created_at:string;resolved_at:string|null;resolution:string|null};
+export async function listIncidents(org:string,job:string):Promise<LogisticsIncident[]>{
+ const {data,error}=await supabase.from("logistics_incidents").select("id,job_id,category,description,created_at,resolved_at,resolution").eq("organization_id",org).eq("job_id",job).order("created_at",{ascending:false}).limit(100);
+ if(error)throw error;return (data??[]) as LogisticsIncident[];
+}
+export async function reportIncident(org:string,job:string,category:IncidentCategory,description:string){
+ const {error}=await supabase.from("logistics_incidents").insert({organization_id:org,job_id:job,category,description});if(error)throw error;
+}
+export async function resolveIncident(org:string,id:string,resolution:string){
+ const {data,error}=await supabase.from("logistics_incidents").update({resolution}).eq("organization_id",org).eq("id",id).is("resolved_at",null).select("id");
+ if(error)throw error;if(data?.length!==1)throw Error("Ocorrência já resolvida ou indisponível.");
+}
+export async function rescheduleJob(org:string,job:LogisticsJob,start:string,end:string,notes:string){
+ const {data,error}=await supabase.from("logistics_jobs").update({window_start:start,window_end:end,notes}).eq("organization_id",org).eq("id",job.id).eq("status",job.status).eq("window_start",job.window_start).eq("window_end",job.window_end).select("id");
+ if(error)throw error;if(data?.length!==1)throw Error("Operação alterada por outro usuário. Atualize a lista.");
+}
