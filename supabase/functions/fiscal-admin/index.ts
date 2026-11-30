@@ -37,7 +37,7 @@ Deno.serve(async (request:Request)=>{
     if(new TextEncoder().encode(raw).byteLength>16384)return reply(413,{error:"REQUEST_TOO_LARGE"});
     let body;
     try{body=JSON.parse(raw);}catch{return reply(400,{error:"INVALID_REQUEST"});}
-    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","bind_read","emission_diagnosis","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"].includes(body.action)||
+    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","bind_read","emission_diagnosis","nfse_preparation","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"].includes(body.action)||
       !Object.keys(body).every(k=>["action","accountId","label","cnpjLimit","email","password","organizationId","confirm","emitterId","confirmedCnpj","requestKey","profileId","profileVersion","catalogCode","series","commercial","operationId","kind","remoteId"].includes(k)))return reply(400,{error:"INVALID_REQUEST"});
     if(body.action==="status"){
       const accounts=await admin.from("fiscal_provider_accounts").select("id,provider,label,cnpj_limit,is_active,inventory_verified_at").order("label").limit(100);
@@ -101,6 +101,19 @@ Deno.serve(async (request:Request)=>{
     if(!Array.isArray(response.empresas))return reply(502,{error:"INVALID_PROVIDER_RESPONSE"});
     const companies=response.empresas.map((c:Record<string,unknown>)=>({name:typeof c.nome==="string"?c.nome.slice(0,200):"",cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
     if(companies.some((c:{cnpj:string})=>!/^\d{14}$/.test(c.cnpj)))return reply(502,{error:"INVALID_PROVIDER_RESPONSE"});
+    if(body.action==="nfse_preparation"){
+      // Reuse the verified issuer binding and the same platform permissions.
+      // The adapter is explicitly read-only for preparation diagnostics.
+      try{
+        const result=await handleNfeAdmin({admin,provider,account:account.data,companies,body,actorId:auth.data.user.id});
+        return reply(200,{data:result});
+      }catch(error){
+        const known=new Set(["INVALID_ORGANIZATION","FISCAL_BINDING_REQUIRED","ACCOUNT_NOT_VERIFIED","CNPJ_NOT_AUTHORIZED_BY_PROVIDER","EMITTER_ID_MISMATCH","EMITTER_IDENTITY_UNVERIFIED","EMITTER_BINDING_REQUIRED","FISCAL_BOOTSTRAP_SCHEMA_UNRECOGNIZED"]);
+        const code=error instanceof Error&&known.has(error.message)?error.message:"NFSE_PREPARATION_UNAVAILABLE";
+        console.warn(JSON.stringify({event:"nfse_preparation_failure",code}));
+        return reply(409,{error:code});
+      }
+    }
     if(body.action.startsWith("nfe_")){
       // Dedicated switch: this pilot is never enabled by a read-only binding.
       if(Deno.env.get("FISCAL_NFE_HOMOLOGATION_ENABLED")!=="true")return reply(503,{error:"NFE_HOMOLOGATION_DISABLED"});
