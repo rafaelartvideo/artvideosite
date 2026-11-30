@@ -1,0 +1,21 @@
+import { supabase } from "@/lib/supabase";
+import { prepareImageForUpload, extensionForUploadFile } from "@/shared/application/upload-file-optimizer";
+
+const BUCKET="registration-photos";
+export async function readRegistrationPhoto(org:string,entityId:string){
+  const {data,error}=await supabase.from("registration_photos").select("storage_path").eq("organization_id",org).eq("entity_id",entityId).maybeSingle();
+  if(error)throw error;
+  if(!data?.storage_path)return null;
+  const {data:signed,error:signError}=await supabase.storage.from(BUCKET).createSignedUrl(data.storage_path,3600);
+  if(signError)throw signError;
+  return signed?.signedUrl??null;
+}
+export async function saveRegistrationPhoto(org:string,entityId:string,file:File){
+  const prepared=await prepareImageForUpload(file,"catalog-image");
+  if(!["image/jpeg","image/png","image/webp"].includes(prepared.type)||prepared.size>5*1024*1024||!prepared.size)throw Error("Selecione uma imagem JPG, PNG ou WebP de até 5 MB.");
+  const path=org+"/"+entityId+"/"+crypto.randomUUID()+"."+extensionForUploadFile(prepared);
+  const uploaded=await supabase.storage.from(BUCKET).upload(path,prepared,{contentType:prepared.type,upsert:false});
+  if(uploaded.error)throw uploaded.error;
+  const saved=await supabase.from("registration_photos").upsert({organization_id:org,entity_id:entityId,storage_path:path},{onConflict:"entity_id"});
+  if(saved.error){await supabase.storage.from(BUCKET).remove([path]);throw saved.error;}
+}
