@@ -4,6 +4,7 @@ import { Check, House, LoaderCircle, MapPin, Pencil, Plus, Trash2, X } from "luc
 import { formatSiteZip, listSiteAddresses, removeSiteAddress, saveSiteAddress, type SiteAddress, type SiteAddressInput } from "../infrastructure/customer-account-settings.repository";
 import { CustomerFeedbackToast, type CustomerFeedback } from "./CustomerFeedbackToast";
 import { CustomerSectionLoading } from "./CustomerSectionLoading";
+import { fetchAddressByZipCode } from "@/lib/address";
 
 const emptyAddress: SiteAddressInput = { label: "Casa", postal_code: "", street: "", number: "",
   complement: "", district: "", city: "", state: "", is_default: false };
@@ -46,13 +47,12 @@ export function CustomerAddresses({ userId }: { userId: string }) {
     if (zip.length !== 8) { notify("Informe um CEP válido.", "error"); return; }
     setLoadingZip(true); setFeedback(null);
     try {
-      const response = await fetch("https://viacep.com.br/ws/" + zip + "/json/", { signal: AbortSignal.timeout(7000) });
-      if (!response.ok) throw new Error();
-      const data = await response.json();
-      if (data.erro) throw new Error();
-      setForm(current => current ? { ...current, street: data.logradouro || current.street,
-        district: data.bairro || current.district, city: data.localidade || current.city,
-        state: data.uf || current.state } : current);
+      const address = await fetchAddressByZipCode(zip);
+      if (!address) throw new Error("CEP não encontrado.");
+      setForm(current => current && current.postal_code.replace(/\D/g,"")===zip ? {
+        ...current, street: address.street || current.street,
+        district: address.neighborhood || current.district, city: address.city || current.city,
+        state: address.state || current.state } : current);
     } catch { notify("Não foi possível localizar o CEP. Preencha o endereço manualmente.", "error"); }
     finally { setLoadingZip(false); }
   }
