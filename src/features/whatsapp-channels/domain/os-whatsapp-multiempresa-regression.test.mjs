@@ -577,7 +577,12 @@ test("Prévia de mensagens e filtro de operadores mostram formatação e totais 
   assert.match(inbox,/person\.name\.trim\(\)\.split\(\/\\s\+\/\)\[0\]/);
   assert.match(inbox,/department_filter:canManage\?departmentFilter:"all"/);
   assert.match(inbox,/canManage && <select aria-label="Filtrar departamento"/);
-  assert.match(inbox,/conversationTotal\/50/);
+  assert.match(inbox,/onScroll=\{onConversationListScroll\}/);
+  assert.match(inbox,/void refresh\(false,true\)/);
+  assert.match(inbox,/page:append\?options\.page:0/);
+  assert.match(inbox,/append\?\[\.\.\.current,\.\.\.enriched\]:enriched/);
+  assert.match(inbox,/pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t/);
+  assert.doesNotMatch(inbox,/Página anterior de conversas|Próxima página de conversas/);
   assert.match(inbox,/filter:filter as "in_att"\|"finished"\|"forwarded"/);
   assert.match(repo,/operator_counts\?: Record<string,number>/);
   assert.match(edge,/operator_counts:filterCounts/);
