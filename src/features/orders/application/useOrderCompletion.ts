@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildInstallments } from "@/features/finance/domain/finance-integration.mjs";
 import { completeServiceOrder } from "../infrastructure/orders.repository";
@@ -165,6 +165,7 @@ export function useOrderCompletion({
   const [discountMode, setDiscountModeState] = useState<OrderCompletionDiscountMode>("percentage");
   const [servicePriceInput, setServicePriceInput] = useState("");
   const [installments, setInstallments] = useState<OrderCompletionInstallmentDraft[]>([]);
+  const [completionAttempted, setCompletionAttempted] = useState(false);
   const [financeOptions, setFinanceOptions] = useState<OrderCompletionFinanceOptions>(emptyFinanceOptions);
   const [financeOptionsLoading, setFinanceOptionsLoading] = useState(false);
   const [financeOptionsError, setFinanceOptionsError] = useState("");
@@ -246,10 +247,12 @@ export function useOrderCompletion({
   );
   const openAmount = Math.max(0, Math.round((finalTotal - totalPaidNow) * 100) / 100);
 
-  useEffect(() => {
-    if (!open || !financeEnabled || finalTotal <= 0) return;
+  // Ajustar o parcelamento antes da pintura, evitando uma divergência transitória ao editar o desconto.
+  useLayoutEffect(() => {
+    if (!open || !financeEnabled) return;
     setInstallments(current => {
-      if (!current.length) return current;
+      if (finalTotal <= 0) return current.length ? [] : current;
+      if (!current.length) return splitInstallments(finalTotal, 1, todayIsoDate());
       const currentTotal = Math.round(current.reduce(
         (total, item) => total + Math.max(0, Number(item.amount) || 0),
         0,
@@ -432,6 +435,7 @@ export function useOrderCompletion({
   };
 
   const resetPaymentState = (targetTotal: number) => {
+    setCompletionAttempted(false);
     setInstallments(targetTotal > 0 ? splitInstallments(targetTotal, 1, todayIsoDate()) : []);
     setFinanceOptionsError("");
   };
@@ -649,6 +653,7 @@ export function useOrderCompletion({
   };
 
   const submit = async () => {
+    setCompletionAttempted(true);
     if (returnAwaitingClassification) {
       showToast({ msg: "Classifique a garantia do retorno antes de concluir.", type: "error" });
       return;
@@ -659,7 +664,7 @@ export function useOrderCompletion({
       showToast({ msg: "Não foi possível validar Produtos e Serviços da OS: " + commercialItemsError, type: "error" });
       return;
     }
-    if (financeValidationMessage) { showToast({ msg: financeValidationMessage, type: "error" }); return; }
+    if (financeValidationMessage) return;
     if (generatesWarranty && (warrantyLoading || warrantyError)) {
       showToast({ msg: warrantyError || "Carregando opções de garantia.", type: "error" });
       return;
@@ -806,7 +811,7 @@ export function useOrderCompletion({
     refreshPaymentProofFromMobile,
     canAttachPaymentProof: hasPermission("orders.section.images"),
     installmentTotal, installmentDifference, totalPaidNow, openAmount,
-    financeOptions, financeOptionsLoading, financeOptionsError, financeValidationMessage,
+    financeOptions, financeOptionsLoading, financeOptionsError, financeValidationMessage, completionAttempted,
     commercialItems, commercialItemsLoading, commercialItemsError,
     warrantyOptions, warrantyOptionId, setWarrantyOptionId, warrantyLoading, warrantyError,
     completedSuccessfully, issuedCertificate, certificateError, certificateBusy, retryCertificate, printCertificate,
