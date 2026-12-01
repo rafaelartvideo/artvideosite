@@ -72,3 +72,39 @@ export function catalogCoverage(raw,bootstrapProfiles,company,cnpj,environment){
  const rows=projectCatalogTaxData(profiles),current=keys(bootstrapProfiles),remote=keys(rows);
  return {recognized:profiles!==null,identity:explicit?"confirmed":"unverified",profileCount:profiles?.length??null,normalizedCount:rows.length,matchesBootstrap:profiles!==null&&current.size===remote.size&&[...current].every(k=>remote.has(k)),catalogFields:raw&&typeof raw==="object"?Object.keys(raw).filter(k=>/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(k)&&!/token|password|senha|secret|csc|credential|certificate/i.test(k)).slice(0,25):[]};
 }
+
+// Production recovery is read-only at the provider: never recreate a draft
+// merely because /create returned a timeout or an unrecognized response.
+function recoverySnapshot(expected,actual){
+ if(expected===null||typeof expected!=="object")return expected===actual;
+ if(Array.isArray(expected))return Array.isArray(actual)&&expected.length===actual.length&&expected.every((v,i)=>recoverySnapshot(v,actual[i]));
+ return !!actual&&typeof actual==="object"&&!Array.isArray(actual)&&Object.keys(expected).length===Object.keys(actual).length&&Object.entries(expected).every(([k,v])=>Object.hasOwn(actual,k)&&recoverySnapshot(v,actual[k]));
+}
+export function productionRecoveryCandidates(raw,row,company){
+ const lists=[raw,raw?.documents,raw?.items,raw?.rows,raw?.notes,raw?.data,raw?.list].filter(Array.isArray);
+ const start=Date.parse(row.created_at),end=Date.parse(row.updated_at);
+ if(lists.length!==1||!Number.isFinite(start)||!Number.isFinite(end)||end<start)return {recognized:false,candidates:[],truncated:false};
+ const possible=lists[0].slice(0,100).filter(d=>{
+  const time=Date.parse(d?.created_at);
+  return UUID.test(d?.id||"")&&["draft","created"].includes(d.state??d.status)&&String(d.model).toUpperCase()===row.payload.model&&String(d.series)===String(row.payload.series)&&Number(d.environment)===1&&Number(d.company_id??d.company)===company&&Number.isFinite(time)&&time>=start-14*3600000&&time<=end+14*3600000;
+ });
+ const ids=new Set();
+ return {recognized:true,truncated:lists[0].length>=100||raw?.has_more===true||raw?.pagination?.has_more===true||raw?.paginacao?.tem_mais===true,candidates:possible.filter(d=>!ids.has(d.id)&&ids.add(d.id)).map(d=>({id:d.id,state:d.state??d.status,series:String(d.series),createdAt:d.created_at}))};
+}
+export function matchProductionRecovery(raw,row,remoteId,company){
+ const doc=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+ if(!doc||!UUID.test(remoteId||"")||doc.id!==remoteId||Number(doc.company_id??doc.company)!==company||Number(doc.environment)!==1||String(doc.model).toUpperCase()!==row.payload.model||String(doc.series)!==String(row.payload.series)||!["draft","created"].includes(doc.state??doc.status)||!Number.isSafeInteger(doc.revision)||doc.revision<0)return null;
+ if(!["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(doc,k)&&(doc[k]==null||doc[k]===""||doc[k]===0)))return null;
+ if(doc.profile_id!=null&&String(doc.profile_id)!==String(row.profile_id)||doc.profile_version!=null&&String(doc.profile_version)!==String(row.profile_version))return null;
+ if(!recoverySnapshot(row.payload.commercial,doc.commercial))return null;
+ const candidates=productionRecoveryCandidates([doc],row,company);
+ if(!candidates.candidates.some(x=>x.id===remoteId))return null;
+ if(!Array.isArray(doc.events)||doc.events.length)return null;
+ return {remote_id:remoteId,remote_revision:doc.revision,state:"draft",error_code:null};
+}
+// A pending event must never be transmitted via a note recovery command.
+// Only a fresh live detail with an explicitly queued note is sufficient.
+export function canProcessQueuedNote(raw,row,company){
+ const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+ return !!d&&d.id===row.remote_id&&Number(d.company_id)===company&&Number(d.environment)===1&&String(d.model).toUpperCase()===row.payload.model&&String(d.series)===String(row.payload.series)&&String(d.profile_id)===String(row.profile_id)&&String(d.profile_version)===String(row.profile_version)&&d.state==="queued"&&Number.isSafeInteger(d.revision)&&d.revision>=(row.remote_revision??0)&&Array.isArray(d.events)&&d.events.every(e=>["authorized","rejected"].includes(e?.state))&&!d.access_key&&!d.protocol&&recoverySnapshot(row.payload.commercial,d.commercial);
+}
