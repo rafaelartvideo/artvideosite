@@ -66,7 +66,8 @@ const QueueIntegrationToolPage = lazy(() => import("@/features/queue-integration
 const MarketplaceToolPage = lazy(() => import("@/features/marketplace/presentation/MarketplaceToolPage").then(({ MarketplaceToolPage }) => ({ default: MarketplaceToolPage })));
 const UnionAiToolPage = lazy(() => import("@/features/union-ai/presentation/UnionAiToolPage").then(({ UnionAiToolPage }) => ({ default: UnionAiToolPage })));
 const UnionPbxToolPage = lazy(() => import("@/features/telephony/presentation/UnionPbxToolPage").then(({ UnionPbxToolPage }) => ({ default: UnionPbxToolPage })));
-const UnionPbxSettingsDialog = lazy(() => import("@/features/telephony/presentation/UnionPbxSettingsDialog").then(({ UnionPbxSettingsDialog }) => ({ default: UnionPbxSettingsDialog })));
+const loadPbxSettingsDialog = () => import("@/features/telephony/presentation/UnionPbxSettingsDialog").then(({ UnionPbxSettingsDialog }) => ({ default: UnionPbxSettingsDialog }));
+const UnionPbxSettingsDialog = lazy(loadPbxSettingsDialog);
 const UnionPbxExtensionsPage = lazy(() => import("@/features/telephony/presentation/UnionPbxExtensionsPage").then(({ UnionPbxExtensionsPage }) => ({ default: UnionPbxExtensionsPage })));
 const UnionPbxQueuesPage = lazy(() => import("@/features/telephony/presentation/UnionPbxQueuesPage").then(({ UnionPbxQueuesPage }) => ({ default: UnionPbxQueuesPage })));
 const UnionPbxInboundPage = lazy(() => import("@/features/telephony/presentation/UnionPbxInboundPage").then(({ UnionPbxInboundPage }) => ({ default: UnionPbxInboundPage })));
@@ -706,9 +707,9 @@ export function AdminDashboard({
               onBack={() => navigateAdmin("tools")}
             />
             {pbxModalSection&&<Suspense fallback={<AdminDialog open onClose={()=>setPbxModalSection(null)} title="Configurações do PABX"
-              className="!w-[calc(100vw-1.5rem)] !max-w-[1100px]" minimizable={false}
+              minimizable={false}
               preparing preparingText="Preparando configurações..." preparingKey={pbxModalSection}><div/></AdminDialog>}>
-              <UnionPbxSettingsDialog section={pbxModalSection} onClose={()=>setPbxModalSection(null)}
+              <UnionPbxSettingsDialog key={`${activeOrganizationId}:${pbxModalSection}`} section={pbxModalSection} onClose={()=>setPbxModalSection(null)}
                 canManage={canManagePbxTool} canManageInbound={canManagePbxTool && isPlatformOperatorOrganization}
                 canRecordings={canAccessPbxRecordings} organizationKey={activeOrganizationId}/>
             </Suspense>}

@@ -1,3 +1,4 @@
+import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
 import { FInput, AdminSelect, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
 import { useEffect, useRef, useMemo, useState } from "react";
@@ -68,6 +69,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
   const [members,setMembers]=useState<PbxMember[]>([]);
   const [extensions,setExtensions]=useState<PbxExtension[]>([]);
   const [loading,setLoading]=useState(true);
+  const embedded=usePbxSettingsPreparation(loading);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -225,8 +227,8 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
   }
 
   return <div className="min-w-0 space-y-5">
-    <PageHeader title="Filas do PABX Union"
-      subtitle="Distribua chamadas entre ramais e teste as filas antes de configurar a linha externa."/>
+    {!embedded&&<PageHeader title="Filas do PABX Union"
+      subtitle="Distribua chamadas entre ramais e teste as filas antes de configurar a linha externa."/>}
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
       <div className="flex max-w-2xl items-start gap-3">
         <ShieldCheck size={20} className="mt-0.5 shrink-0 text-primary"/>
@@ -239,10 +241,10 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <AdminButton variant="secondary" type="button" onClick={()=>setReload(n=>n+1)} disabled={saving}
+        {(!embedded||error)&&<AdminButton variant="secondary" type="button" onClick={()=>setReload(n=>n+1)} disabled={saving}
           >
           <RefreshCw size={16}/> Atualizar
-        </AdminButton>
+        </AdminButton>}
         {canManage && <AdminButton variant="primary" type="button" onClick={beginNew} disabled={saving}
           >
           <Plus size={16}/> Nova fila
@@ -325,7 +327,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
         <h2 className="text-sm font-semibold text-foreground">Filas cadastradas</h2>
         <p className="mt-1 text-xs text-muted-foreground">{queues.length} filas · Atualização manual, sem consultas contínuas</p>
       </div>
-      {loading?<AdminWorkspaceSkeleton variant="cards" rows={3} />:queues.length===0?<AdminSectionEmpty>Nenhuma fila cadastrada ainda.</AdminSectionEmpty>:
+      {loading?(embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={3} />):queues.length===0?<AdminSectionEmpty>Nenhuma fila cadastrada ainda.</AdminSectionEmpty>:
         <div className="divide-y divide-border">
           {queues.map(queue=>{
             const assigned=memberByQueue.get(queue.id)||[];
@@ -370,8 +372,8 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
           })}
         </div>}
     </section>
-    <AdminButton variant="ghost" type="button" onClick={onBack} >
+    {!embedded&&<AdminButton variant="ghost" type="button" onClick={onBack} >
       Voltar para o telefone
-    </AdminButton>
+    </AdminButton>}
   </div>;
 }

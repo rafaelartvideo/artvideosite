@@ -1,3 +1,4 @@
+import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, History, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search } from 'lucide-react';
@@ -65,6 +66,7 @@ export function UnionPbxHistoryPage({ onBack }: { onBack: () => void }) {
   const rows = historyQuery.data?.rows || EMPTY_HISTORY_ROWS;
   const total = historyQuery.data?.total || 0;
   const loading = historyQuery.isPending && !historyQuery.data;
+  const embedded=usePbxSettingsPreparation(loading || (summaryQuery.isPending && !summaryQuery.data));
   const error = historyQuery.isError && !historyQuery.data ? 'Não foi possível consultar o histórico.' : '';
   const summary = summaryQuery.data || null;
   const summaryError = summaryQuery.isError && !summary ? 'Não foi possível consultar o resumo. Verifique a conexão.' : '';
@@ -110,11 +112,11 @@ export function UnionPbxHistoryPage({ onBack }: { onBack: () => void }) {
   }
 
   return <div className="space-y-5">
-    <PageHeader title="Histórico de ligações" subtitle="Origem, destino e resultado dos registros recebidos do motor de telefonia."
-      actions={<><AdminButton variant="secondary" onClick={onBack}>Voltar ao telefone</AdminButton>
+    {!embedded&&<PageHeader title="Histórico de ligações" subtitle="Origem, destino e resultado dos registros recebidos do motor de telefonia."/>}
+    <div className="flex justify-end gap-2">{!embedded&&<AdminButton variant="secondary" onClick={onBack}>Voltar ao telefone</AdminButton>}
         <AdminButton variant="secondary" onClick={exportCsv} disabled={loading||exporting||total===0} loading={exporting} loadingText="Preparando CSV..."><Download size={16}/> Exportar CSV</AdminButton>
         {exporting&&<AdminButton variant="ghost" onClick={()=>{exportAbortRef.current?.abort();setExportNotice('Exportação cancelada.');}}>Cancelar exportação</AdminButton>}
-</>} />
+</div>
     <form className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3"
       onSubmit={event => { event.preventDefault(); setFilters({ ...draft }); setPage(1); }}>
       <FInput label="De" aria-label="Data inicial" type="date" value={draft.from} onChange={(e: any) => setDraft({ ...draft, from: e.target.value })} />
@@ -131,7 +133,7 @@ export function UnionPbxHistoryPage({ onBack }: { onBack: () => void }) {
     </form>
     <section className="space-y-2" aria-label="Resumo dos registros">
       <h2 className="text-sm font-semibold">Resumo dos registros</h2>
-      {summaryError?<p role="status" className="text-xs text-muted-foreground">{summaryError}</p>:!summary?<AdminWorkspaceSkeleton variant="cards" rows={1}/>
+      {summaryError?<p role="status" className="text-xs text-muted-foreground">{summaryError}</p>:!summary?(embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={1}/>)
        :<div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{[
         ['Registros',summary.total_records],['Trechos atendidos',summary.answered_records],['Trechos sem atendimento',summary.unanswered_records],
         ['Ocupados e falhas',summary.failed_records],['Identificadores de ligação',summary.identified_conversations],['Após atendimento · soma',callDuration(summary.talk_seconds)],
@@ -143,7 +145,7 @@ export function UnionPbxHistoryPage({ onBack }: { onBack: () => void }) {
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>}
     <section className="overflow-hidden rounded-xl border border-border bg-card" aria-label="Registros de ligações" aria-busy={loading}>
       <div className="border-b border-border px-4 py-3 text-sm font-semibold">{total} registros no filtro</div>
-      {loading ? <AdminWorkspaceSkeleton columns={7} rows={4} />
+      {loading ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton columns={7} rows={4} />)
         : !rows.length && !error ? <AdminSectionEmpty className="gap-2"><History size={28} /><p>Nenhum registro neste período.</p><p>A coleta precisa estar ativa na VPS para receber novas ligações.</p></AdminSectionEmpty>
           : <div className="overflow-x-auto" style={{scrollbarGutter:"stable"}}><table className="w-full min-w-[1120px] table-fixed text-left text-sm">
             <thead className="bg-muted/50 text-xs text-muted-foreground"><tr>

@@ -1,3 +1,4 @@
+import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -26,6 +27,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   const operationLock = useRef(false);
   const [loadedOrg, setLoadedOrg] = useState('');
   const [loading, setLoading] = useState(true);
+  const embedded=usePbxSettingsPreparation(loading);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
@@ -128,12 +130,12 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   const destinationSelect = (title: string, target: FlowTarget, change: (target: FlowTarget) => void) => <div className="space-y-1"><p className="text-xs font-semibold">{title}</p><AdminSelect ariaLabel={title} value={targetValue(target)} disabled={!writable} options={targetOptions} onValueChange={value => change(selectedTarget(value))} /></div>;
 
   return <div className="min-w-0 space-y-5">
-    <PageHeader title="Atendimentos e avisos" subtitle="Menus, horários e destinos para testes internos da sua empresa." />
+    {!embedded&&<PageHeader title="Atendimentos e avisos" subtitle="Menus, horários e destinos para testes internos da sua empresa." />}
     <div className="rounded-lg border border-border bg-muted/20 p-4 text-sm leading-6">Não altera a entrada da operadora. Use o número de teste interno após o fluxo aparecer como aplicado. Novos fluxos são salvos desativados até você habilitar.</div>
-    <div className="flex flex-wrap gap-2"><AdminButton variant="ghost" onClick={onBack}>Voltar para o PABX</AdminButton><AdminButton variant="secondary" disabled={busy || loading} onClick={refresh}>Atualizar dados</AdminButton><AdminButton disabled={!writable} onClick={() => { setForm(newCallFlow()); setHolidays(''); setEditorOpen(true); }}>Novo fluxo</AdminButton></div>
+    <div className="flex flex-wrap gap-2">{!embedded&&<AdminButton variant="ghost" onClick={onBack}>Voltar para o PABX</AdminButton>}{(!embedded||error)&&<AdminButton variant="secondary" disabled={busy || loading} onClick={refresh}>{embedded?"Tentar novamente":"Atualizar dados"}</AdminButton>}<AdminButton disabled={!writable} onClick={() => { setForm(newCallFlow()); setHolidays(''); setEditorOpen(true); }}>Novo fluxo</AdminButton></div>
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>}
     {notice && <p role="status" className="rounded-lg bg-muted p-3 text-sm">{notice}</p>}
-    {!canView ? <p>Você não tem permissão para consultar o PABX.</p> : loading || Boolean(loadedOrg && loadedOrg !== activeOrganizationId) ? <AdminWorkspaceSkeleton /> : <>
+    {!canView ? <p>Você não tem permissão para consultar o PABX.</p> : loading || Boolean(loadedOrg && loadedOrg !== activeOrganizationId) ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton />) : <>
       <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
         <h2 className="font-semibold">Biblioteca de avisos</h2>
         <p className="text-sm text-muted-foreground">Áudios privados da sua empresa. Até 20 MB e 60 segundos; convertidos localmente para WAV mono 8 kHz.</p>

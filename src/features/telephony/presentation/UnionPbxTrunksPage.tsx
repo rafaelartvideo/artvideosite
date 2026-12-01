@@ -1,3 +1,4 @@
+import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
 import { useEffect, useRef, useState } from 'react';
 import { PbxTrunkStatus } from './PbxTrunkStatus';
 import { UnionPbxUniversalTelephony } from './UnionPbxUniversalTelephony';
@@ -32,6 +33,8 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
   const [draft, setDraft] = useState<SipTrunkDraft | null>(null);
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(true);
+  const [universalLoading,setUniversalLoading]=useState(true);
+  const embedded=usePbxSettingsPreparation(loading||universalLoading);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -142,9 +145,9 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
   }
   const update = (field: keyof SipTrunkDraft, value: string | number | boolean | string[]) => setDraft(current => current ? { ...current, [field]: value } : current);
   return <div className="min-w-0 space-y-5 text-foreground">
-    <UnionPbxUniversalTelephony key={organizationId} organizationId={organizationId} />
+    <UnionPbxUniversalTelephony key={organizationId} organizationId={organizationId} onPreparingChange={setUniversalLoading} embedded={embedded} />
     <details data-pbx-previous className="rounded-xl border border-border bg-card p-4 space-y-4"><summary className="cursor-pointer text-sm font-semibold">Linhas existentes · configuração legada</summary><p className="text-sm text-muted-foreground">Use esta seção para consultar ou manter linhas cadastradas antes do assistente. Para novos cadastros, utilize o passo a passo acima. Nenhuma linha existente é migrada automaticamente.</p>
-    <div className="flex flex-wrap gap-2"><AdminButton onClick={onBack}>Voltar</AdminButton><AdminButton disabled={busy || loading} onClick={() => { setPassword(''); setDraft(null); setReload(value => value + 1); }}>Atualizar</AdminButton><AdminButton disabled={busy || loading || !!error} onClick={() => open()}>Cadastrar no formato anterior</AdminButton></div>
+    <div className="flex flex-wrap gap-2">{!embedded&&<AdminButton onClick={onBack}>Voltar</AdminButton>}{(!embedded||error)&&<AdminButton disabled={busy || loading} onClick={() => { setPassword(''); setDraft(null); setReload(value => value + 1); }}>{embedded?"Tentar novamente":"Atualizar"}</AdminButton>}<AdminButton disabled={busy || loading || !!error} onClick={() => open()}>Cadastrar no formato anterior</AdminButton></div>
     <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground space-y-2">
       <p>Na configuração anterior desta seção, somente um tronco de saída pode ficar habilitado por empresa. Para várias contas e operadoras, utilize o assistente acima.</p>
       <p>Você pode salvar com o agente offline. Um agente compatível aplica a configuração somente quando não houver chamadas ativas. Configuração aplicada não confirma registro na operadora.</p>
@@ -153,7 +156,7 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
       {platform&&<p>A FVX da Union continua na configuração existente. A ativação de novos troncos nesta etapa é destinada às empresas parceiras.</p>}
     </div>
     {error && <p role="alert" className="text-destructive">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {loading ? <p role="status">Carregando troncos…</p> : <div className="space-y-3">{legacyTrunks.map(item => <article key={`legacy-${item.id}`} className="rounded-xl border border-border bg-card p-4 space-y-2">
+    {loading ? <PbxSettingsSpinner/> : <div className="space-y-3">{legacyTrunks.map(item => <article key={`legacy-${item.id}`} className="rounded-xl border border-border bg-card p-4 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold break-words">{item.name}</h2><PbxTrunkStatus state={item.status==='failed'?'failed':item.status==='pending'?'pending':item.observed_enabled===false?'disabled':legacyRegistrationLabel(item)==='Registrada na operadora'?'registered':'unknown'}/></div><p className="text-xs text-muted-foreground">Configurada na VPS</p>
       <p className="text-sm">{statusLabels[item.status]} · Estado solicitado: {item.enabled ? 'ativada' : 'desativada'}</p>
       <p className="text-sm">{legacyRegistrationLabel(item)} · Estado observado: {item.observed_enabled === null ? 'desconhecido' : item.observed_enabled ? 'ativada' : 'desativada'}</p>

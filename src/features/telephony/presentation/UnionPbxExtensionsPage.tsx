@@ -1,3 +1,4 @@
+import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
 import { listExtensionCallModes, setExtensionCallMode, callModeLabel, callModeOptions, type CallMode, type CallModePair, type ExtensionCallMode } from "../application/call-modes";
 import { FInput, AdminSelect, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
@@ -49,6 +50,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
   const [extensions, setExtensions] = useState<Extension[]>([]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const embedded=usePbxSettingsPreparation(loading);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -269,13 +271,13 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
   }
 
   return <div className="min-w-0 space-y-5">
-    <PageHeader title="Ramais" subtitle="Cadastre os ramais e escolha os funcionários que vão utilizá-los." />
+    {!embedded&&<PageHeader title="Ramais" subtitle="Cadastre os ramais e escolha os funcionários que vão utilizá-los." />}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-muted-foreground">{loading ? "Carregando ramais…" : `${extensions.length} ${extensions.length === 1 ? "ramal cadastrado" : "ramais cadastrados"}`}</p>
       <div className="flex gap-2">
-        <AdminButton variant="secondary" type="button" onClick={() => setReloadKey(key => key + 1)} aria-label="Atualizar ramais" title="Atualizar" >
+        {(!embedded||error)&&<AdminButton variant="secondary" type="button" onClick={() => setReloadKey(key => key + 1)} aria-label="Atualizar ramais" title="Atualizar" >
           <RefreshCw size={16} /> Atualizar
-        </AdminButton>
+        </AdminButton>}
         {canManage && <AdminButton variant="primary" type="button" onClick={beginNew} disabled={saving} >
           <Plus size={16} /> Novo ramal
         </AdminButton>}
@@ -332,7 +334,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
         <h2 className="text-sm font-semibold text-foreground">Ramais cadastrados</h2>
         <p className="mt-1 text-xs text-muted-foreground">{extensions.length} {extensions.length === 1 ? "ramal" : "ramais"} nesta empresa</p>
       </div>
-      {loading ? <AdminWorkspaceSkeleton variant="cards" rows={3} />
+      {loading ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={3} />)
       : extensions.length === 0 ? <AdminSectionEmpty>Nenhum ramal cadastrado nesta empresa.</AdminSectionEmpty>
       : <div className="divide-y divide-border">
           {extensions.map(item => <div key={item.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -399,6 +401,6 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
     </section>
     {canManage && activeOrganizationId && <UnionPbxAgentPanel organizationId={activeOrganizationId} legacyProfile={isPlatformOperatorOrganization} />}
     <p className="text-xs text-muted-foreground">{isPlatformOperatorOrganization ? "O ramal 301 existente permanece protegido." : null}</p>
-    <AdminButton variant="ghost" type="button" onClick={onBack} >Voltar para o telefone</AdminButton>
+    {!embedded&&<AdminButton variant="ghost" type="button" onClick={onBack} >Voltar para o telefone</AdminButton>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, LoaderCircle, PhoneIncoming, ShieldCheck, Save, Info } from "lucide-react";
@@ -19,6 +20,7 @@ export function UnionPbxInboundPage({onBack}:{onBack:()=>void}) {
   const {activeOrganizationId,hasPermission}=useAuth();
   const canManage=hasPermission("pbx.manage");
   const [loading,setLoading]=useState(true);
+  const embedded=usePbxSettingsPreparation(loading);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -95,8 +97,8 @@ export function UnionPbxInboundPage({onBack}:{onBack:()=>void}) {
   }
 
   return <div className="min-w-0 space-y-5">
-    <PageHeader title="Entrada de chamadas — FVX"
-      subtitle="Planeje o destino das chamadas recebidas sem interromper a linha atual."/>
+    {!embedded&&<PageHeader title="Entrada de chamadas — FVX"
+      subtitle="Planeje o destino das chamadas recebidas sem interromper a linha atual."/>}
     <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
       <div className="flex items-start gap-3">
         <PhoneIncoming size={22} className="mt-0.5 shrink-0 text-primary"/>
@@ -121,7 +123,7 @@ export function UnionPbxInboundPage({onBack}:{onBack:()=>void}) {
 
     <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
       <h2 className="text-base font-semibold text-foreground">Destino planejado</h2>
-      {loading?<AdminWorkspaceSkeleton variant="cards" rows={2} />:
+      {loading?(embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={2} />):
       <>
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
           <input type="radio" name="pbx-inbound-destination" checked={target==="direct_301"}
@@ -158,8 +160,8 @@ export function UnionPbxInboundPage({onBack}:{onBack:()=>void}) {
         </div>}
       </>}
     </section>
-    <AdminButton variant="ghost" type="button" onClick={onBack} >
+    {!embedded&&<AdminButton variant="ghost" type="button" onClick={onBack} >
       <ArrowLeft size={16}/> Voltar ao telefone
-    </AdminButton>
+    </AdminButton>}
   </div>;
 }
