@@ -70,11 +70,11 @@ export function PbxContactDirectory({
     enabled: Boolean(organizationId && active),
     staleTime: 5 * 60_000,
     queryFn: async ({signal}) => {
-      const {data,error} = await supabase.functions.invoke<{success?:boolean;contacts?:PbxDirectoryContact[]}>("union-pbx-contact-cards",{
+      const {data,error} = await supabase.functions.invoke<{success?:boolean;contacts?:PbxDirectoryContact[];total_contacts?:number|null;matched_contacts?:number|null}>("union-pbx-contact-cards",{
         body:{action:"list",organization_id:organizationId,search:debounced},signal,
       });
       if(error || !data?.success || !Array.isArray(data.contacts)) throw new Error("Não foi possível consultar a agenda telefônica.");
-      return data.contacts;
+      return {contacts:data.contacts,total:data.total_contacts??null,matched:data.matched_contacts??null};
     },
   });
   useEffect(()=>{
@@ -82,7 +82,10 @@ export function PbxContactDirectory({
     lastRevisionRef.current = revision;
     void queryClient.invalidateQueries({queryKey:["pbx", "directory", organizationId, user?.id || ""]});
   },[active,organizationId,user?.id,revision,queryClient]);
-  const contacts = agendaQuery.data || EMPTY_DIRECTORY_CONTACTS;
+  const contacts = agendaQuery.data?.contacts || EMPTY_DIRECTORY_CONTACTS;
+  const totalContacts=agendaQuery.data?.total;
+  const matchedContacts=agendaQuery.data?.matched;
+  const formatCount=(count:number)=>count.toLocaleString("pt-BR");
   const error = agendaQuery.isError && !agendaQuery.data ? "Não foi possível consultar a agenda telefônica." : "";
   const normalizedSearch=search.trim().toLowerCase();
   const visibleExtensions=extensions.filter(item=>!normalizedSearch||
@@ -115,13 +118,17 @@ export function PbxContactDirectory({
         <Plus size={16}/> Novo contato
       </button>
     </div>
-    <p className="text-[11px] text-muted-foreground">CRM em primeiro lugar · agenda PABX e contatos do WhatsApp, sem duplicações</p>
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+      <span className="font-medium text-foreground">Total de contatos: {typeof totalContacts==="number"?formatCount(totalContacts):"—"}</span>
+      <span>{extensions.length} {extensions.length===1?"ramal":"ramais"}</span>
+      {debounced&&typeof matchedContacts==="number"&&<span className="w-full">{formatCount(matchedContacts)} {matchedContacts===1?"contato encontrado":"contatos encontrados"}</span>}
+    </div>
     {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
     <div className="max-h-[530px] space-y-1 overflow-y-auto">
       {Array.from({length:Math.ceil(all.length/12)},(_,i)=><DirectoryRows key={organizationId+":"+i}
         contacts={all.slice(i*12,(i+1)*12)} organizationId={organizationId} active={active} revision={revision} onSelect={onSelect}/>)}
       {!all.length&&<p className="py-8 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>}
     </div>
-    {all.length>=100&&<p className="text-[11px] text-muted-foreground">Exibindo os contatos mais recentes. Use a busca para localizar outros.</p>}
+    <p className="text-[11px] text-muted-foreground">Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}{typeof matchedContacts==="number"&&matchedContacts>contacts.length?". Use a busca para localizar outros.":""}</p>
   </div>;
 }

@@ -141,7 +141,9 @@ Deno.serve(async req => {
         pbx=pbx.or(`display_name.ilike.%${fragment}%,phone.ilike.%${fragment}%`);
         wa=wa.or(`display_name.ilike.%${fragment}%,contact_phone.ilike.%${fragment}%`);
       }
-      const [c,p,w]=await Promise.all([crm,pbx,wa]);
+      const [c,p,w,counts]=await Promise.all([crm,pbx,wa,
+        admin.rpc("pbx_directory_contact_count_v1",{p_organization_id:organization_id,p_search:safe}),
+      ]);
       if(c.error||p.error||w.error)throw c.error||p.error||w.error;
       const map=new Map<string,DirectoryEntry>();
       const add=(phone:string|undefined|null,name:string|undefined|null,source:DirectoryEntry["source"])=>{
@@ -151,7 +153,9 @@ Deno.serve(async req => {
       for(const row of c.data||[]) {add(row.whatsapp,row.full_name,"crm");add(row.phone,row.full_name,"crm");}
       for(const row of p.data||[]) add(row.phone,row.display_name,"pbx");
       for(const row of w.data||[]) add(row.contact_phone,row.display_name||row.device_name||row.imported_name||row.profile_name,"whatsapp");
-      return respond({success:true,contacts:Array.from(map.values()).slice(0,100)});
+      return respond({success:true,contacts:Array.from(map.values()).slice(0,100),
+        total_contacts:counts.error?null:counts.data?.total??null,
+        matched_contacts:counts.error?null:counts.data?.matched??null});
     }
     const {data:rows,error:lookupError}=await admin.rpc("pbx_resolve_cached_contacts_v2",{
       p_organization_id:organization_id,p_numbers:numbers,

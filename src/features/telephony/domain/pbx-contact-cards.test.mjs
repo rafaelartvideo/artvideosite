@@ -189,3 +189,12 @@ test("PABX directory progressively reuses saved contact photographs and local-on
   assert.ok(edge.includes('data:image/jpeg;'));
   assert.ok((await transformWithEsbuild(directory,"PbxContactDirectory.tsx",{loader:"tsx"})).code.length>100);
 });
+
+test("PBX directory shows the server-side unique contact total, independent of list limits",()=>{
+  const directory=read("src/features/telephony/presentation/PbxContactDirectory.tsx");
+  const edge=read("supabase/functions/union-pbx-contact-cards/index.ts");
+  assert.ok(edge.includes('admin.rpc("pbx_directory_contact_count_v1"'));
+  assert.ok(edge.includes('total_contacts:counts.error?null'));
+  assert.ok(directory.includes("Total de contatos:"));
+  assert.ok(directory.includes("data.total_contacts??null"));
+});
