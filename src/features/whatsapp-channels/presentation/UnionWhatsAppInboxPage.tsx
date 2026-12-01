@@ -13,6 +13,7 @@ import { EmojiPicker } from "@/shared/ui/whatsapp/EmojiPicker";
 import { listWhatsAppQuickReplies, type WhatsAppQuickReply } from "../infrastructure/whatsapp-quick-replies.repository";
 import { renderWhatsAppQuickReply } from "../domain/quick-reply-variables.mjs";
 import { UnionWhatsAppContactsDialog } from "./UnionWhatsAppContactsDialog";
+import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { UnionWhatsAppGroupsInbox } from "./UnionWhatsAppGroupsInbox";
 import { UnionWhatsAppCrmMenu, type CrmConversationContext } from "./UnionWhatsAppCrmMenu";
 import { useDetachedOrderEditor } from "@/features/orders/presentation/useDetachedOrderEditor";
@@ -671,6 +672,9 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [newPhone, setNewPhone] = useState("");
   const [newName, setNewName] = useState("");
   const [starting, setStarting] = useState(false);
+  const [newConversationDraft,setNewConversationDraft]=useState(false);
+  const firstNewSendRef=useRef<{key:string;id:string}|null>(null);
+  const newStartGate=useRef(false);
   const [checkingNumber, setCheckingNumber] = useState(false);
   const [numberNotice, setNumberNotice] = useState("");
   const [numberError, setNumberError] = useState("");
@@ -2207,6 +2211,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     numberCheckSequence.current+=1;
     setVerifiedContact(null);setNumberNotice("");setNumberError("");
     setCheckingNumber(false);setNewPhone("");setNewName("");
+    setNewConversationDraft(false);firstNewSendRef.current=null;
   },[newConversationOpen]);
 
   const openFromContact = async(contact:UnionWhatsAppContact):Promise<boolean> => {
@@ -2278,40 +2283,69 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   };
 
   const startConversation = async () => {
-    if (!activeOrganizationId || !canAction("start_new_conversation") || starting || checkingNumber || !verifiedContact)return;
-    const digits = brazilNumberDigits(newPhone);
-    // Client-side gate only. The server still checks the WhatsApp identity
-    // again before creating or reopening a conversation.
-    if("55"+digits!==verifiedContact.phone){
-      setVerifiedContact(null);
-      setNumberError("O telefone foi alterado. Verifique novamente antes de abrir.");
+    if (!activeOrganizationId || !activeChannelId || !activeChannelPhone ||
+        !canAction("start_new_conversation") || starting || checkingNumber || !verifiedContact || newStartGate.current)return;
+    const digits=brazilNumberDigits(newPhone);
+    if("55"+digits!==verifiedContact.phone || !/^[1-9][0-9][0-9]{8,9}$/.test(digits)){
+      setVerifiedContact(null);setNumberError("O telefone foi alterado. Verifique novamente antes de abrir.");
       return;
     }
-    if(!/^[1-9][0-9][0-9]{8,9}$/.test(digits)) {
-      reportError("Informe o DDD e um telefone brasileiro válido.");
-      return;
-    }
-    setStarting(true);
-    
+    const org=activeOrganizationId,channel=activeChannelId,account=activeChannelPhone;
+    const sequence=numberCheckSequence.current;
+    const currentScope=()=>organizationRef.current===org && accountRef.current===account && numberCheckSequence.current===sequence;
+    newStartGate.current=true;setStarting(true);setNumberError("");
     try {
-      const result = await operateUnionWhatsAppInbox(
-        activeOrganizationId, crypto.randomUUID(), "start",
-        {phone:"55"+digits,contact_name:newName.trim()},
-      );
-      if (!result.conversation_id) throw new Error("A conversa não foi confirmada.");
-      await refresh(true);
-      setFilter("in_att");
-      setSelectedId(result.conversation_id);
+      // Opening a verified number is read-only. Reuse an accessible active
+      // conversation; otherwise compose the first message before creating a protocol.
+      const existing=await findUnionWhatsAppConversationByContact(org,channel,account,verifiedContact.phone+"@s.whatsapp.net");
+      if(!currentScope())return;
+      if(existing?.status==="in_att"){
+        setDepartmentFilter("all");setOperatorFilter("all");setQuery("");setDebouncedQuery("");setConversationPage(0);
+        setProtocolFilter(null);setSelectedFallback(existing);
+        setFilter(hasForwarding(existing)?"forwarded":"in_att");setSelectedId(existing.id);
+        setNewConversationOpen(false);
+        return;
+      }
+      if(!canAction("start") || !canAction("send") || !hasPermission("whatsapp.inbox.send")){
+        setNumberError("Seu perfil não permite iniciar atendimento e enviar mensagens.");
+        return;
+      }
+      setNewConversationDraft(true);
+    }catch(reason){
+      if(currentScope())setNumberError(systemErrorMessage(reason,"Não foi possível abrir a conversa."));
+    }finally{newStartGate.current=false;setStarting(false);}
+  };
+
+  const sendNewConversationFirstMessage=async(message:string)=>{
+    if(!activeOrganizationId || !activeChannelId || !activeChannelPhone || !verifiedContact ||
+       !newConversationDraft || newStartGate.current || !message.trim() ||
+       !canAction("start_new_conversation") || !canAction("start") || !canAction("send") ||
+       !hasPermission("whatsapp.inbox.send"))return;
+    const org=activeOrganizationId,channel=activeChannelId,account=activeChannelPhone;
+    const sequence=numberCheckSequence.current;
+    const currentScope=()=>organizationRef.current===org && accountRef.current===account && numberCheckSequence.current===sequence;
+    const key=org+":"+channel+":"+account+":"+verifiedContact.phone+":"+message.trim();
+    if(firstNewSendRef.current?.key!==key)firstNewSendRef.current={key,id:crypto.randomUUID()};
+    newStartGate.current=true;setStarting(true);setNumberError("");
+    try{
+      const id=await startUnionWhatsAppWithFirstMessage(org,verifiedContact.phone,newName.trim()||verifiedContact.name,message,firstNewSendRef.current.id);
+      if(!currentScope())return;
+      // Delivery has been confirmed. Close the draft before further reads so a
+      // failed list refresh cannot invite a second send of the same message.
+      firstNewSendRef.current=null;
+      setDepartmentFilter("all");setOperatorFilter("all");setQuery("");setDebouncedQuery("");setConversationPage(0);
+      setProtocolFilter(null);setSelectedFallback(null);setFilter("in_att");setSelectedId(id);
       setNewConversationOpen(false);
-      setNewPhone("");
-      setNewName("");
-      setNumberNotice("");
-      setNumberError("");
-      setVerifiedContact(null);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    } catch(reason) {
-      setNumberError(systemErrorMessage(reason, "Não foi possível iniciar esta conversa."));
-    } finally { setStarting(false); }
+      void getUnionWhatsAppConversation(org,id,channel,account).then(updated=>{
+        if(updated && organizationRef.current===org && accountRef.current===account){
+          setSelectedFallback(current=>current && current.id!==id?current:updated);
+          setConversations(current=>current.some(item=>item.id===id)?current.map(item=>item.id===id?updated:item):[updated,...current]);
+        }
+      }).catch(()=>undefined);
+      requestAnimationFrame(()=>inputRef.current?.focus());
+    }catch(reason){
+      if(currentScope())setNumberError(systemErrorMessage(reason,"Não foi possível enviar a primeira mensagem."));
+    }finally{newStartGate.current=false;setStarting(false);}
   };
 
   const showRouting = async () => {
@@ -3597,7 +3631,17 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         }}
       />}
     {newConversationOpen && canAction("start_new_conversation") && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-3"
-      onClick={event => { if (event.target === event.currentTarget) setNewConversationOpen(false); }}>
+      onClick={event => { if (event.target === event.currentTarget && !starting) setNewConversationOpen(false); }}>
+      {newConversationDraft && verifiedContact && activeOrganizationId ? <div role="dialog" aria-modal="true" aria-label="Nova conversa WhatsApp" className="flex h-[min(76dvh,680px)] w-full max-w-3xl min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
+          <p className="font-black">Nova conversa</p>
+          <button type="button" disabled={starting} aria-label="Fechar" onClick={()=>setNewConversationOpen(false)} className="rounded p-1 hover:bg-muted disabled:opacity-50"><X size={18}/></button>
+        </div>
+        <div className="min-h-0 flex-1"><WhatsAppDraftConversation organizationId={activeOrganizationId}
+          name={newName.trim()||verifiedContact.name} phone={verifiedContact.phone} starting={starting} error={numberError}
+          onSend={sendNewConversationFirstMessage} onChangeRecipient={()=>{setNewConversationDraft(false);setNumberError("");}}
+          onEditMessage={()=>setNumberError("")}/></div>
+      </div> :
       <form onSubmit={event => {
           event.preventDefault();
           if(verifiedContact)void startConversation();
@@ -3607,13 +3651,13 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         className="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-xl">
         <div className="flex items-center justify-between">
           <p className="font-black">Nova conversa</p>
-          <button type="button" aria-label="Fechar" onClick={() => setNewConversationOpen(false)} className="rounded p-1 hover:bg-muted"><X size={18}/></button>
+          <button type="button" disabled={starting} aria-label="Fechar" onClick={() => setNewConversationOpen(false)} className="rounded p-1 hover:bg-muted"><X size={18}/></button>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">Informe o DDD e o telefone. O código do Brasil (+55) é aplicado automaticamente.</p>
         <label className="mt-4 block text-xs font-semibold" htmlFor="union-new-phone"><RequiredFieldLabel label="WhatsApp" required/></label>
         <div className="mt-1 flex w-full items-stretch overflow-hidden rounded-lg border border-border bg-background focus-within:border-primary">
           <span className="flex shrink-0 items-center border-r border-border bg-muted/45 px-3 text-sm font-semibold text-foreground">+55</span>
-          <input id="union-new-phone" required autoFocus inputMode="tel" autoComplete="tel-national"
+          <input id="union-new-phone" required autoFocus disabled={starting} inputMode="tel" autoComplete="tel-national"
             value={newPhone} onChange={event => {
               numberCheckSequence.current+=1;
               setNewPhone(brazilPhoneMask(event.target.value));setNumberNotice("");setNumberError("");
@@ -3655,7 +3699,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           </div>
           <div>
             <label className="block text-xs font-semibold" htmlFor="union-new-name">Nome do contato (opcional)</label>
-            <input id="union-new-name" value={newName} maxLength={120} onChange={event => setNewName(event.target.value)}
+            <input id="union-new-name" disabled={starting} value={newName} maxLength={120} onChange={event => setNewName(event.target.value)}
               placeholder="Informe um nome, se desejar"
               className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary"/>
             {!verifiedContact.name && <p className="mt-1 text-xs text-muted-foreground">
@@ -3664,12 +3708,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           </div>
         </div>}
         <div className="mt-5 flex justify-end gap-2">
-          <AdminButton variant="secondary" onClick={() => setNewConversationOpen(false)}>Cancelar</AdminButton>
+          <AdminButton variant="secondary" disabled={starting} onClick={() => setNewConversationOpen(false)}>Cancelar</AdminButton>
           {verifiedContact && <AdminButton disabled={starting || checkingNumber} onClick={() => void startConversation()}>
             {starting ? "Abrindo..." : "Abrir conversa"}
           </AdminButton>}
         </div>
-      </form>
+      </form>}
     </div>}
     <AdminDialog open={routingOpen && Boolean(selected)}
       onClose={()=>{if(!routingLoading && runningAction!=="transfer")setRoutingOpen(false);}}
