@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Truck, History, Pencil, MapPin, RotateCcw } from "lucide-react";
+import { Truck, History, Pencil, MapPin, RotateCcw, PackagePlus, PackageCheck, GripVertical, Clock3 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminButton, AdminCard, AdminDialog, AdminIconButton, Section, AdminCardHeader, AdminCardContent, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -17,6 +17,17 @@ import { listFleet } from "../infrastructure/logistics.repository";
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
 const labels:Record<JobStatus,string>={requested:"Solicitada",assigned:"Atribuída",loaded:"Carregada",arrived:"Chegada ao cliente",collected:"Coletada · em transporte",received:"Recebida na assistência",delivered:"Entregue ao cliente",cancelled:"Cancelada"};
 const title=(kind:JobKind)=>kind==="pickup"?"Coleta":"Entrega";
+export const LOGISTICS_DRAG_TYPE="application/x-union-logistics-job";
+const statusStyle:Record<JobStatus,string>={
+ requested:"bg-amber-500/10 text-amber-700 dark:text-amber-300",
+ assigned:"bg-blue-500/10 text-blue-700 dark:text-blue-300",
+ loaded:"bg-violet-500/10 text-violet-700 dark:text-violet-300",
+ arrived:"bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
+ collected:"bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
+ received:"bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+ delivered:"bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+ cancelled:"bg-red-500/10 text-red-700 dark:text-red-300"
+};
 const date=(value:string)=>new Date(value).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
 const next=(job:LogisticsJob):JobStatus|null=>{
   if(job.status==="requested")return "assigned";
@@ -123,7 +134,7 @@ function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order
  </form>}
  </AdminDialog></>;
 }
-export function LogisticsJobsWorkspace({organizationId:org}:{organizationId:string}) {
+export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,onDragJob,draggedJob}:{organizationId:string;scope?:"all"|"waiting"|"journey";shiftId?:string;onDragJob?:(id:string|null)=>void;draggedJob?:string|null}) {
   const jobs=useQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),staleTime:30000,retry:false,refetchOnWindowFocus:false});
   const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,retry:false,refetchOnWindowFocus:false});
   const qc=useQueryClient();
@@ -142,28 +153,29 @@ export function LogisticsJobsWorkspace({organizationId:org}:{organizationId:stri
     setBusy(true);setError("");
     try{
       await advanceJob(org,selected.job,selected.status,{...(selected.status==="assigned"?{shift_id:shift}:{}),...(needsPerson?{recipient:person.trim()}:{}),...(notes.trim()?{notes:notes.trim()}: {})});
-      setSelected(null);notifyAdmin("Operação atualizada com sucesso.","success");await qc.invalidateQueries({queryKey:["logistics-jobs",org]});
+      setSelected(null);notifyAdmin("Operação atualizada com sucesso.","success");await Promise.all([qc.invalidateQueries({queryKey:["logistics-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-route-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-my-jobs",org]})]);
     }catch(e){const message=systemErrorMessage(e);setError(message);notifyAdmin(message,"error");}finally{setBusy(false);}
   };
   if(jobs.isPending||fleet.isPending)return <AdminCard className="p-4">Carregando operações...</AdminCard>;
   if(jobs.isError||fleet.isError||!fleet.data)return <AdminCard className="space-y-2 p-4"><p role="alert" className="text-sm">Não foi possível consultar operações e jornadas.</p><AdminButton variant="secondary" onClick={()=>{void jobs.refetch();void fleet.refetch();}}>Tentar novamente</AdminButton></AdminCard>;
   const {drivers,employees,vehicles,activeShifts}=fleet.data;
   const shiftName=(id:string)=>{const s=activeShifts.find(x=>x.id===id);if(!s)return "Jornada indisponível";return (employees.find(e=>e.id===drivers.find(d=>d.id===s.driver_id)?.employee_id)?.full_name??"Motorista")+" · "+(vehicles.find(v=>v.id===s.vehicle_id)?.name??"Veículo");};
-  const visible=(jobs.data??[]).filter(j=>(filter==="all"||(filter==="unlinked"?!j.order_id&&j.status==="received":j.kind===filter))&&[j.order_number,j.pickup_contact,j.pickup_equipment,j.address].join(" ").toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR")));
-  return <section className="space-y-3 border-t border-border pt-5">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-base font-semibold">Coletas e entregas <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[#0057e7] px-1.5 text-xs font-bold tabular-nums text-white">{(jobs.data??[]).length}{(jobs.data??[]).length===200?"+":""}</span></h2></div>
-    <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_210px_auto]"><FInput value={search} onChange={(e:any)=>setSearch(e.target.value)} placeholder="Buscar OS, cliente ou endereço" aria-label="Buscar operação"/><FSelect value={filter} onChange={(e:any)=>setFilter(e.target.value as typeof filter)} options={[{value:"all",label:"Todas as operações"},{value:"pickup",label:"Coletas"},{value:"delivery",label:"Entregas"},{value:"unlinked",label:"Aguardando vínculo à OS"}]}/><NewPreorderPickup org={org}/></div>
-    <div role="separator" className="border-t border-border"/>
-    <div className="min-w-0 rounded-xl border border-dashed border-border p-3">
-    {!visible.length&&<AdminSectionEmpty className="min-h-32">Nenhuma operação encontrada.</AdminSectionEmpty>}
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{visible.map(job=><AdminCard key={job.id} className="flex h-full flex-col">
-      <AdminCardHeader className="!px-3 !py-2.5"><div className="min-w-0"><strong className="text-sm">{title(job.kind)} · {job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase()}</strong><p className="text-xs text-muted-foreground">{labels[job.status]}</p></div><span className="shrink-0 text-xs">{date(job.window_start)}</span></AdminCardHeader>
+  const scoped=(jobs.data??[]).filter(j=>scope==="all"||scope==="journey"?(scope==="all"||j.shift_id===shiftId&&!terminal(j)):!j.shift_id||!activeShifts.some(s=>s.id===j.shift_id)||terminal(j));
+  const visible=scoped.filter(j=>(filter==="all"||(filter==="unlinked"?!j.order_id&&j.status==="received":j.kind===filter))&&[j.order_number,j.pickup_contact,j.pickup_equipment,j.address].join(" ").toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR")));
+  return <section className={scope==="all"?"space-y-3 border-t border-border pt-5":"min-w-0 space-y-3"}>
+    {scope!=="journey"&&<><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-sm font-semibold"><Clock3 size={16} className="text-amber-500"/>{scope==="waiting"?"Em espera":"Coletas e entregas"} <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[#0057e7] px-1.5 text-xs font-bold tabular-nums text-white">{scoped.length}{(jobs.data??[]).length===200?"+":""}</span></h2></div>
+    <div className="grid min-w-0 items-center gap-2 sm:grid-cols-2"><FInput value={search} onChange={(e:any)=>setSearch(e.target.value)} placeholder="Buscar OS, cliente ou endereço" aria-label="Buscar operação"/><FSelect value={filter} onChange={(e:any)=>setFilter(e.target.value as typeof filter)} options={[{value:"all",label:"Todas as operações"},{value:"pickup",label:"Coletas"},{value:"delivery",label:"Entregas"},{value:"unlinked",label:"Aguardando vínculo à OS"}]}/><NewPreorderPickup org={org}/></div>
+    <div role="separator" className="border-t border-border"/>{scope==="waiting"&&<p className="text-xs text-muted-foreground">Arraste uma operação solicitada até uma jornada aberta ou use Atribuir jornada.</p>}</>}
+    <div className={scope==="all"?"min-w-0 rounded-xl border border-dashed border-border p-3":"min-w-0"}>
+    {!visible.length&&(scope==="journey"?<p className="rounded-lg border border-dashed border-border py-3 text-center text-xs text-muted-foreground">Solte uma coleta ou entrega aqui.</p>:<AdminSectionEmpty className="min-h-32">Nenhuma operação em espera.</AdminSectionEmpty>)}
+    <div className={scope==="all"?"grid gap-3 sm:grid-cols-2 xl:grid-cols-3":"grid gap-3"}>{visible.map(job=>{const draggable=job.status==="requested"&&!job.shift_id&&Boolean(onDragJob);const KindIcon=job.kind==="pickup"?PackagePlus:PackageCheck;return <div key={job.id} draggable={draggable} onDragStart={e=>{if(!draggable){e.preventDefault();return;}e.dataTransfer.effectAllowed="move";e.dataTransfer.setData(LOGISTICS_DRAG_TYPE,job.id);onDragJob?.(job.id);}} onDragEnd={()=>onDragJob?.(null)} className={(draggable?"cursor-grab active:cursor-grabbing ":"")+(draggedJob===job.id?"opacity-50 ":"")+"min-w-0 transition-opacity"}><AdminCard className={"flex h-full flex-col overflow-hidden border-l-[3px] "+(job.kind==="pickup"?"!border-l-blue-500":"!border-l-emerald-500")}>
+      <AdminCardHeader className={"!px-3 !py-2.5 "+(job.kind==="pickup"?"!bg-blue-500/5":"!bg-emerald-500/5")}><div className="flex min-w-0 items-start gap-2">{draggable&&<GripVertical aria-hidden="true" size={16} className="mt-1 shrink-0 text-muted-foreground"/>}<span className={"grid size-9 shrink-0 place-items-center rounded-lg "+(job.kind==="pickup"?"bg-blue-500/10 text-blue-600 dark:text-blue-400":"bg-emerald-500/10 text-emerald-600 dark:text-emerald-400")}><KindIcon size={19}/></span><div className="min-w-0"><div className="flex flex-wrap items-center gap-1 text-sm font-bold"><span>{title(job.kind)} ·</span>{job.order_id?<a draggable={false} href={"/admin/orders/"+encodeURIComponent(job.order_id)} target="_blank" rel="noopener noreferrer" className="text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary" title="Abrir ordem de serviço em outra aba">OS {job.order_number??"Ver OS"}</a>:<span>Pré-OS {job.id.slice(0,8).toUpperCase()}</span>}</div><span className={"mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-semibold "+statusStyle[job.status]}><span className="relative flex size-2 shrink-0">{!terminal(job)&&<span className="absolute inline-flex size-full rounded-full bg-current opacity-50 motion-safe:animate-ping"/>}<span className="relative inline-flex size-2 rounded-full bg-current"/></span>{labels[job.status]}</span></div></div><span className="max-w-[100px] shrink-0 text-right text-xs tabular-nums text-muted-foreground">{date(job.window_start)}</span></AdminCardHeader>
       <AdminCardContent className="flex-1 space-y-2 !p-3"><p className="text-sm">{job.address}</p>{job.pickup_contact&&<p className="text-sm">{job.pickup_contact} · {job.pickup_phone} · {job.pickup_equipment}</p>}
       {job.address.trim()&&<NavigationLinks destination={job.address}/>}
-      {job.shift_id&&<p className="text-xs text-muted-foreground">{shiftName(job.shift_id)}</p>}
+      {job.shift_id&&scope!=="journey"&&<p className="text-xs text-muted-foreground">{shiftName(job.shift_id)}</p>}
       <LogisticsJobTools org={org} job={job} manager/><LinkPreorderPickup org={org} job={job}/></AdminCardContent>
       <div className="flex flex-wrap items-center justify-center gap-2 border-t border-border p-3">{next(job)&&<AdminButton variant="primary" onClick={()=>choose(job,next(job)!)}>{({assigned:"Atribuir jornada",loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",received:"Confirmar recebimento",delivered:"Confirmar entrega"} as Partial<Record<JobStatus,string>>)[next(job)!]}</AdminButton>}{["requested","assigned"].includes(job.status)&&<AdminButton variant="secondary" onClick={()=>choose(job,"cancelled")}>Cancelar</AdminButton>}</div>
-    </AdminCard>)}</div></div>
+    </AdminCard></div>;})}</div></div>
     <AdminDialog open={Boolean(selected)} onClose={()=>{if(!busy)setSelected(null);}} title={selected?labels[selected.status]:"Operação"} className="max-w-lg" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>setSelected(null)}>Cancelar</AdminButton><AdminButton type="submit" form="logistics-operation-form" loading={busy} disabled={!selected||busy||(selected.status==="assigned"&&!shift)||(Boolean(needsPerson)&&!person.trim())||(selected.status==="cancelled"&&!notes.trim())}>Confirmar</AdminButton></div>}>
       {selected&&<form id="logistics-operation-form" className="space-y-3" onSubmit={e=>{e.preventDefault();void confirm();}}>
         {selected.status==="assigned"&&<FSelect label="Jornada aberta" required value={shift} onChange={(e:any)=>setShift(e.target.value)} options={[{value:"",label:"Selecione"},...activeShifts.map(s=>({value:s.id,label:shiftName(s.id)}))]}/>}

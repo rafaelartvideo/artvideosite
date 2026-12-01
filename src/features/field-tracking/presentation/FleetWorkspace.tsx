@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Plus, ArrowUp, ArrowDown, Pin, PinOff, Settings2, Flag, UserRound, CarFront, ChevronLeft, ChevronRight, History } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminButton, AdminCard, AdminDialog, AdminCardHeader, AdminCardContent, AdminIconButton, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FSelect, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -11,8 +11,8 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import type { FieldTrackingUnit } from "../domain/field-tracking";
 import { addDriver, finishShift, listFleet, listClosedShifts, createJourney, listDriverAvatars, listDriverRegistrationPhotos, listDriverWhatsapps, type Shift } from "../infrastructure/logistics.repository";
 
-import {listJobs,jobReference} from "../infrastructure/logistics-jobs.repository";
-import {LogisticsJobsWorkspace} from "./LogisticsJobsWorkspace";
+import {listJobs,jobReference,advanceJob} from "../infrastructure/logistics-jobs.repository";
+import {LogisticsJobsWorkspace,LOGISTICS_DRAG_TYPE} from "./LogisticsJobsWorkspace";
 import {RoutesWorkspace} from "./RoutesWorkspace";
 import { ClosedJourneyDetails } from "./ClosedJourneyHistory";
 import { VehicleWorkspace, PersonalVehicleEditor } from "./VehicleWorkspace";
@@ -60,12 +60,18 @@ export function FleetWorkspace({ organizationId, units, mode="fleet" }: {organiz
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [historyPage,setHistoryPage]=useState(0);
+  const [historyOpen,setHistoryOpen]=useState(false);
+  const [draggedJob,setDraggedJob]=useState<string|null>(null);
+  const [dropTarget,setDropTarget]=useState<string|null>(null);
+  const [assigningJob,setAssigningJob]=useState<string|null>(null);
+  const assigningRef=useRef(false);
+  const qc=useQueryClient();
   const [closedDetail,setClosedDetail]=useState<string|null>(null);
-  const history=useQuery({queryKey:["logistics-closed-shifts",organizationId,historyPage],queryFn:()=>listClosedShifts(organizationId,historyPage),enabled:mode==="operations",staleTime:60000,retry:false});
+  const history=useQuery({queryKey:["logistics-closed-shifts",organizationId,historyPage],queryFn:()=>listClosedShifts(organizationId,historyPage),enabled:mode==="operations"&&historyOpen,staleTime:60000,retry:false});
   const perform = async (action:()=>Promise<unknown>, reset:()=>void, message="Registro salvo.") => {
     if(busy) return;
     setBusy(true);setError("");
-    try { await action(); reset(); notifyAdmin(message,"success"); await query.refetch(); if(mode==="operations")void history.refetch(); }
+    try { await action(); reset(); notifyAdmin(message,"success"); await query.refetch(); if(mode==="operations"){void qc.invalidateQueries({queryKey:["logistics-closed-shifts",organizationId]});void qc.invalidateQueries({queryKey:["logistics-jobs",organizationId]});} }
     catch(e) { const message=systemErrorMessage(e);setError(message);notifyAdmin(message,"error"); }
     finally { setBusy(false); }
   };
@@ -88,6 +94,19 @@ export function FleetWorkspace({ organizationId, units, mode="fleet" }: {organiz
   const validIdentity=freeDrivers.some(d=>d.id===driver)&&freeVehicles.some(v=>v.id===vehicle)&&freeTrackers.some(t=>t.id===tracker);
   const validRoute=Number.isFinite(Date.parse(planned))&&(!jobIds.length||(origin.trim().length>=5&&origin.trim().length<=250&&jobIds.every(id=>availableJobs.some(j=>j.id===id))));
   const moveJob=(i:number,delta:number)=>setJobIds(ids=>{const copy=[...ids];[copy[i],copy[i+delta]]=[copy[i+delta],copy[i]];return copy;});
+  const assignDroppedJob=async(jobId:string,shiftId:string)=>{
+    setDraggedJob(null);setDropTarget(null);
+    if(assigningRef.current||busy)return;
+    const job=(jobs.data??[]).find(j=>j.id===jobId&&j.status==="requested"&&!j.shift_id);
+    if(!job||!activeShifts.some(s=>s.id===shiftId)){notifyAdmin("Operação ou jornada indisponível.","error");return;}
+    assigningRef.current=true;setAssigningJob(jobId);
+    try{
+      await advanceJob(organizationId,job,"assigned",{shift_id:shiftId});
+      await Promise.all([qc.invalidateQueries({queryKey:["logistics-jobs",organizationId]}),qc.invalidateQueries({queryKey:["logistics-route-jobs",organizationId]}),qc.invalidateQueries({queryKey:["logistics-my-jobs",organizationId]})]);
+      notifyAdmin("Operação atribuída à jornada.","success");
+    }catch(e){notifyAdmin(systemErrorMessage(e),"error");void jobs.refetch();}
+    finally{assigningRef.current=false;setAssigningJob(null);}
+  };
   const orderedShifts=[...activeShifts].sort((a,b)=>Date.parse(a.started_at)-Date.parse(b.started_at)||a.id.localeCompare(b.id)).map((shift,index)=>({shift,number:index+1})).sort((a,b)=>Number(pinned.includes(b.shift.id))-Number(pinned.includes(a.shift.id))||a.number-b.number);
   return <div className="space-y-3">
     {closedDetail&&<ClosedJourneyDetails org={organizationId} shift={closedDetail} onClose={()=>setClosedDetail(null)}/>}
@@ -122,26 +141,27 @@ export function FleetWorkspace({ organizationId, units, mode="fleet" }: {organiz
 </div>}
       {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</div></AdminDialog>
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2"><h2 className="text-base font-semibold">Jornadas</h2><AdminButton onClick={()=>{setError("");setStep(0);setDriver("");setVehicle("");setTracker("");setJobIds([]);setJobSearch("");setOrigin("");setReturnToOrigin(true);setPlanned((()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);})());setDeparture({tires:false,lights:false,cargo:false});setNewShift(true);}}><Plus size={16}/> Nova jornada</AdminButton></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><h2 className="text-base font-semibold">Jornadas</h2><AdminButton variant="secondary" size="sm" onClick={()=>{setHistoryPage(0);setHistoryOpen(true);}}><History size={16}/> Histórico</AdminButton></div><AdminButton onClick={()=>{setError("");setStep(0);setDriver("");setVehicle("");setTracker("");setJobIds([]);setJobSearch("");setOrigin("");setReturnToOrigin(true);setPlanned((()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);})());setDeparture({tires:false,lights:false,cargo:false});setNewShift(true);}}><Plus size={16}/> Nova jornada</AdminButton></div>
         <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
           <section aria-label="Jornadas em andamento" className="min-w-0 space-y-3 rounded-xl border border-dashed border-border p-3">
             <div className="flex items-center gap-2"><span className="size-2 rounded-full bg-emerald-500"/><h3 className="text-sm font-semibold">Em andamento</h3><span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[#0057e7] px-1.5 text-xs font-bold tabular-nums text-white">{activeShifts.length}</span></div>
             {!activeShifts.length&&<AdminSectionEmpty className="min-h-32 rounded-lg">Nenhuma jornada em andamento.</AdminSectionEmpty>}
-        <div className="grid gap-3 min-[1900px]:grid-cols-2">{orderedShifts.map(({shift:s,number})=>{const assigned=(jobs.data??[]).filter(j=>j.shift_id===s.id);const pending=assigned.filter(j=>!["collected","received","delivered","cancelled"].includes(j.status)).length;const fixed=pinned.includes(s.id);return <AdminCard key={s.id} className="flex h-full flex-col">
+        <div className="grid gap-3 min-[1900px]:grid-cols-2">{orderedShifts.map(({shift:s,number})=>{const assigned=(jobs.data??[]).filter(j=>j.shift_id===s.id);const pending=assigned.filter(j=>!["received","delivered","cancelled"].includes(j.status)).length;const fixed=pinned.includes(s.id);return <div key={s.id} className={"min-w-0 rounded-xl transition-colors "+(dropTarget===s.id?"ring-2 ring-primary bg-primary/5":draggedJob?"ring-1 ring-dashed ring-primary/40":"")} onDragOver={e=>{if(draggedJob&&e.dataTransfer.types.includes(LOGISTICS_DRAG_TYPE)&&!assigningJob&&!busy){e.preventDefault();e.dataTransfer.dropEffect="move";setDropTarget(s.id);}}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setDropTarget(current=>current===s.id?null:current);}} onDrop={e=>{if(!e.dataTransfer.types.includes(LOGISTICS_DRAG_TYPE))return;e.preventDefault();const id=e.dataTransfer.getData(LOGISTICS_DRAG_TYPE);if(id===draggedJob)void assignDroppedJob(id,s.id);else{setDraggedJob(null);setDropTarget(null);}}}><AdminCard className="flex h-full flex-col">
           <AdminCardHeader className="!px-3 !py-2.5"><span className="text-sm font-bold">Jornada {String(number).padStart(2,"0")}</span><div className="flex items-center gap-1"><span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-500/10 px-2 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400"><span className="size-2 rounded-full bg-current"/> Em andamento</span><AdminIconButton variant="ghost" ariaLabel={fixed?"Desafixar jornada":"Fixar jornada"} title={fixed?"Desafixar jornada":"Fixar jornada"} aria-pressed={fixed} onClick={()=>togglePin(s.id)} className={fixed?"text-primary":""}>{fixed?<PinOff size={16}/>:<Pin size={16}/>}</AdminIconButton></div></AdminCardHeader>
-          <AdminCardContent className="flex-1 space-y-3 !p-3"><div className="space-y-1.5 text-sm"><p className="flex items-center gap-2"><UserRound size={15} className="shrink-0 text-muted-foreground"/><strong>{driverName(s.driver_id)}</strong></p><p className="flex items-center gap-2"><CarFront size={15} className="shrink-0 text-muted-foreground"/>{vehicleName(s.vehicle_id)}</p><p className="text-xs text-muted-foreground">{dateText(s.started_at)} · {trackerName(s.tracker_id)}</p></div><div className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-sm"><div><p className="text-xs text-muted-foreground">Paradas pendentes</p><strong>{jobs.isSuccess?pending:"—"}</strong></div><div><p className="text-xs text-muted-foreground">Quilometragem</p><strong>GPS automático</strong></div></div></AdminCardContent>
+          <AdminCardContent className="flex-1 space-y-3 !p-3"><div className="space-y-1.5 text-sm"><p className="flex items-center gap-2"><UserRound size={15} className="shrink-0 text-muted-foreground"/><strong>{driverName(s.driver_id)}</strong></p><p className="flex items-center gap-2"><CarFront size={15} className="shrink-0 text-muted-foreground"/>{vehicleName(s.vehicle_id)}</p><p className="text-xs text-muted-foreground">{dateText(s.started_at)} · {trackerName(s.tracker_id)}</p></div><div className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-sm"><div><p className="text-xs text-muted-foreground">Paradas pendentes</p><strong>{jobs.isSuccess?pending:"—"}</strong></div><div><p className="text-xs text-muted-foreground">Quilometragem</p><strong>GPS automático</strong></div></div><div className="space-y-2 border-t border-border pt-3"><div className="flex items-center justify-between gap-2"><h4 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Operações atribuídas</h4>{dropTarget===s.id&&<span className="text-xs font-semibold text-primary">Solte para atribuir</span>}</div><LogisticsJobsWorkspace organizationId={organizationId} scope="journey" shiftId={s.id}/></div></AdminCardContent>
           <div className="flex flex-wrap items-center justify-center gap-2 border-t border-border px-3 py-3"><AdminButton variant="quaternary" size="sm" onClick={()=>{setError("");setClosing(s);setCargo(false);setNotes("");}}><Flag size={15}/> Encerrar</AdminButton><AdminButton size="sm" onClick={()=>setRouteShift(s.id)}><Settings2 size={15}/> Gerenciar</AdminButton></div>
-        </AdminCard>;})}</div>
+        </AdminCard></div>;})}</div>
           </section>
-          <section aria-label="Jornadas encerradas" className="min-w-0 space-y-3 rounded-xl border border-dashed border-border p-3">
+          <section aria-label="Operações em espera" className="min-w-0 space-y-3 rounded-xl border border-dashed border-border p-3"><LogisticsJobsWorkspace organizationId={organizationId} scope="waiting" draggedJob={draggedJob} onDragJob={id=>{setDraggedJob(id);setDropTarget(null);}}/></section>
+        </div>
+          <AdminDialog open={historyOpen&&!closedDetail} onClose={()=>setHistoryOpen(false)} title="Histórico de jornadas encerradas" className="max-w-5xl" footer={<AdminButton variant="secondary" onClick={()=>setHistoryOpen(false)}>Fechar</AdminButton>}><section aria-label="Jornadas encerradas" className="min-w-0 space-y-3 rounded-xl border border-dashed border-border p-3">
             <div className="flex items-center gap-2"><History size={15} className="text-muted-foreground"/><h3 className="text-sm font-semibold">Encerradas</h3><span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[#0057e7] px-1.5 text-xs font-bold tabular-nums text-white">{history.data?.total??"—"}</span></div>
             {history.isPending?<AdminSectionEmpty className="min-h-32">Carregando histórico...</AdminSectionEmpty>:history.isError?<AdminSectionEmpty className="min-h-32"><span>Não foi possível carregar o histórico.</span><AdminButton variant="secondary" size="sm" onClick={()=>void history.refetch()}>Tentar novamente</AdminButton></AdminSectionEmpty>:!history.data?.rows.length?<AdminSectionEmpty className="min-h-32">Nenhuma jornada encerrada.</AdminSectionEmpty>:<div className="grid gap-3 min-[1900px]:grid-cols-2">{history.data.rows.map(s=><AdminCard key={s.id} className="flex flex-col">
               <AdminCardHeader className="!px-3 !py-2.5"><span className="text-sm font-bold">Jornada</span><span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-1 text-xs font-semibold text-muted-foreground"><span className="size-2 rounded-full bg-current"/> Encerrada</span></AdminCardHeader>
               <AdminCardContent className="space-y-3 !p-3"><div className="space-y-1.5 text-sm"><p className="flex items-center gap-2"><UserRound size={15} className="shrink-0 text-muted-foreground"/><strong>{driverName(s.driver_id)}</strong></p><p className="flex items-center gap-2"><CarFront size={15} className="shrink-0 text-muted-foreground"/>{vehicleName(s.vehicle_id)}</p><p className="text-xs text-muted-foreground">Saída: {dateText(s.started_at)}</p><p className="text-xs text-muted-foreground">Encerramento: {s.ended_at?dateText(s.ended_at):"—"}</p></div><div className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-sm"><div><p className="text-xs text-muted-foreground">Planejada (geográfica)</p><strong>{s.planned_geographic_km==null?"—":numberText(s.planned_geographic_km)+" km"}</strong></div><div><p className="text-xs text-muted-foreground">{s.gps_distance_km!=null?(s.gps_quality==="partial"?"GPS parcial":"Distância GPS"):"Distância (hodômetro)"}</p><strong>{s.gps_distance_km!=null?numberText(s.gps_distance_km)+" km":s.final_odometer_km==null||s.initial_odometer_km==null?"—":numberText(Number(s.final_odometer_km)-Number(s.initial_odometer_km))+" km"}</strong></div></div><AdminButton variant="secondary" className="w-full" onClick={()=>setClosedDetail(s.id)}>Ver detalhes</AdminButton></AdminCardContent>
             </AdminCard>)}</div>}
             {!!history.data&&history.data.total>6&&<div className="flex items-center justify-between gap-2 border-t border-border pt-3"><span className="text-xs text-muted-foreground">Página {historyPage+1} de {Math.ceil(history.data.total/6)}</span><div className="flex gap-1"><AdminIconButton variant="secondary" ariaLabel="Página anterior" disabled={historyPage===0||history.isFetching} onClick={()=>setHistoryPage(p=>Math.max(0,p-1))}><ChevronLeft size={16}/></AdminIconButton><AdminIconButton variant="secondary" ariaLabel="Próxima página" disabled={(historyPage+1)*6>=history.data.total||history.isFetching} onClick={()=>setHistoryPage(p=>p+1)}><ChevronRight size={16}/></AdminIconButton></div></div>}
-          </section>
-        </div>
+          </section></AdminDialog>
         {closing&&<AdminDialog open onClose={()=>{if(!busy)setClosing(null);}} title="Encerrar jornada" description={vehicleName(closing.vehicle_id)} className="max-w-lg" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>setClosing(null)}>Cancelar</AdminButton><AdminButton type="submit" form="fleet-close-form" loading={busy} disabled={busy||(!cargo&&!notes.trim())}>Confirmar</AdminButton></div>}><form id="fleet-close-form" className="space-y-3" onSubmit={e=>{e.preventDefault();if(cargo||notes.trim())void perform(()=>finishShift(organizationId,closing.id,null,{cargo,damage_notes:notes.trim()}),()=>{setClosing(null);setHistoryPage(0);},"Jornada encerrada com sucesso.");}}>
           <p className="text-sm text-muted-foreground">A distância GPS disponível será calculada e salva ao confirmar o encerramento.</p>
           <FToggle label="Carga conferida no retorno" checked={cargo} onChange={setCargo}/>
@@ -149,7 +169,6 @@ export function FleetWorkspace({ organizationId, units, mode="fleet" }: {organiz
           {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
         </form></AdminDialog>}
       </section>
-      <LogisticsJobsWorkspace organizationId={organizationId}/>
       {routeShift&&<AdminDialog open onClose={()=>setRouteShift(null)} title="Gerenciar jornada" className="max-w-6xl" footer={<AdminButton variant="secondary" onClick={()=>setRouteShift(null)}>Fechar</AdminButton>}><RoutesWorkspace organizationId={organizationId} units={units} initialShift={routeShift}/></AdminDialog>}
     </>}
   </div>;
