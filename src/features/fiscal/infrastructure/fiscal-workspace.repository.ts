@@ -2,6 +2,9 @@ import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
  FISCAL_SALE_REVIEW_REQUIRED:"A emissão exige venda confirmada, entregue e paga, sem cancelamento, troca ou devolução. Confira o pedido.",
+ FISCAL_MANIFESTATION_SECRET_REQUIRED:"A conta precisa de credenciais de serviço específicas para manifestação fiscal.",
+ FISCAL_MANIFESTATION_RECIPIENT_UNVERIFIED:"Não foi possível confirmar que a NF-e pertence ao destinatário desta empresa.",
+ FISCAL_MANIFESTATION_REVIEW_REQUIRED:"Existe uma manifestação ainda não conciliada. Não repita o envio.",
  FISCAL_PAYMENT_REVIEW_REQUIRED:"Os pagamentos precisam ser conferidos antes da classificação fiscal.",
  FISCAL_GOODS_PROFILE_CONFLICT:"Os produtos precisam compartilhar um perfil fiscal vigente compatível.",
  FISCAL_NFSE_SERVICE_TOTALS:"Confira quantidades, valores e descontos dos serviços. Os itens devem somar o valor registrado na OS.",

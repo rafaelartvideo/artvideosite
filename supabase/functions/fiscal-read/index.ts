@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
 import { tenantFiscalActions, handleTenantFiscal } from "../_shared/fiscal/tenant-workspace.mjs";
+import { serviceCredentials } from "../_shared/fiscal/recipient-manifestation.mjs";
 
 const url = Deno.env.get("SUPABASE_URL") || "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
@@ -75,6 +76,10 @@ Deno.serve(async (request: Request) => {
       try{
         const value=await handleTenantFiscal({admin,acting,account:account.data,binding:b,body,actorId:user.id,permitted,
           allowWrites:Deno.env.get("FISCAL_NFE_HOMOLOGATION_ENABLED")==="true",
+          resolveManifestationCredentials:async()=>{
+            if(Deno.env.get("FISCAL_MANIFESTATION_ENABLED")!=="true"||!uuid.test(b.account_id))return null;
+            return serviceCredentials(Deno.env.get("FISCAL_MANIFESTATION_SERVICE_"+b.account_id.replace(/-/g,"").toUpperCase()));
+          },
           resolveToken:async()=>{
             const ref=account.data.credential_ref;
             if(typeof ref==="string"&&/^vault_[0-9a-f-]{36}$/.test(ref)){
