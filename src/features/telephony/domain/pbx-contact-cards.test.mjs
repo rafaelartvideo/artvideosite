@@ -156,6 +156,9 @@ test("incoming phone resolves cached PBX name before call history exists and loa
   assert.match(edge,/matches\.length!==1/);
   assert.match(edge,/permissions\.has\("orders\.details\.view"\)/);
   assert.doesNotMatch(edge,/WuzAPI\(/);
+  assert.ok(edge.includes("crm_orders:orderResult.data||[]"));
+  assert.ok(panel.includes("const orders = data.crm_orders ?? data.orders;"));
+  assert.ok(panel.includes("orders: Array.isArray(orders) ? orders : []"));
   assert.ok((await transformWithEsbuild(panel,"PbxCrmContactPanel.tsx",{loader:"tsx"})).code.length>100);
 });
 

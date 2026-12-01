@@ -59,22 +59,18 @@ test("mini-PABX and full panel share CRM and history below the active-call contr
   assert.ok((await transformWithEsbuild(page,pagePath,{loader:"tsx"})).code.length>150);
 });
 
-test("queue retries retain caller context without exposing stale answer actions",async()=>{
+test("completed SIP sessions immediately release the dialer and new invites ring independently",async()=>{
   const pagePath="src/features/telephony/presentation/UnionPbxToolPage.tsx";
   const floatingPath="src/features/telephony/presentation/UnionPbxFloatingPhone.tsx";
   const page=read(pagePath),floating=read(floatingPath);
-  assert.match(page,/INCOMING_RETRY_GRACE_MS = 8_000/);
-  assert.match(page,/failed && session\.direction === "incoming"/);
-  assert.match(page,/!wasConfirmed && !locallyRejected && ua\.isRegistered/);
-  assert.match(page,/if \(retryRef\.current !== pending\) return/);
-  assert.match(page,/previousRetry\.phone !== phone/);
-  assert.match(page,/if \(callState === "incoming"\) locallyRejectedRef\.current = sessionRef\.current/);
-  assert.match(page,/const displayingCall = callState !== "idle" \|\| incomingRetry/);
-  assert.match(page,/const showIdleDialer = callState === "idle" && !incomingRetry/);
-  assert.match(page,/incomingRetry && <p role="status"/);
-  assert.match(page,/retrying=\{incomingRetry\}/);
-  assert.match(floating,/retrying\?"Aguardando novo toque/);
-  assert.doesNotMatch(page,/incomingRetry && <AdminButton[^>]*onClick=\{answer\}/);
+  assert.doesNotMatch(page,/incomingRetry|retryRef|INCOMING_RETRY_GRACE_MS|Aguardando novo toque/);
+  assert.doesNotMatch(floating,/retrying|Aguardando novo toque/);
+  assert.ok(page.includes('const displayingCall = callState !== "idle";'));
+  assert.ok(page.includes('const showIdleDialer = callState === "idle";'));
+  assert.ok(page.includes('sessionRef.current = null;\n          setCallState("idle");'));
+  assert.ok(page.includes('session.direction === "incoming" ? "incoming" : "dialing"'));
+  assert.ok(page.includes('session.on("ended", () => finish(false));'));
+  assert.ok(page.includes('session.on("failed", (event) => finish(true,event));'));
   assert.ok((await transformWithEsbuild(page,pagePath,{loader:"tsx"})).code.length>150);
   assert.ok((await transformWithEsbuild(floating,floatingPath,{loader:"tsx"})).code.length>150);
 });
@@ -209,9 +205,9 @@ test("default floating homes share actual dimensions and wrap without overlap",a
  }
 });
 
-test("mini-PABX recolhe ao terminar uma chamada ou a espera de novo toque",()=>{
+test("mini-PABX recolhe ao terminar uma chamada",()=>{
  const source=read("src/features/telephony/presentation/UnionPbxFloatingPhone.tsx");
- assert.ok(source.includes('if(callState==="idle"&&!retrying&&(lastCallState.current!=="idle"||lastRetrying.current))setExpanded(false)'));
+ assert.ok(source.includes('if(callState==="idle"&&lastCallState.current!=="idle")setExpanded(false)'));
  assert.ok(source.includes('callResult||"Conectado"'));
 });
 

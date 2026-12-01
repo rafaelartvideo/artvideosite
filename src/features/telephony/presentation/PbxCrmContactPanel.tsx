@@ -8,7 +8,11 @@ import type { CrmConversationContext } from "@/features/whatsapp-channels/presen
 import { pbxContactPhoneKey } from "../application/pbx-saved-contact-cards";
 import { formatPbxNumber } from "../domain/pbx-display";
 
-type Response = CrmConversationContext & { success?: boolean; error?: string; can_view_orders?: boolean };
+type Response = Omit<CrmConversationContext, "orders"> & {
+  orders?: CrmConversationContext["orders"];
+  crm_orders?: CrmConversationContext["orders"];
+  success?: boolean; error?: string; can_view_orders?: boolean;
+};
 type Panel = "registration" | "equipments" | "orders" | null;
 
 function Field({ label, value }: { label: string; value?: string | null }) {
@@ -47,14 +51,20 @@ export function PbxCrmContactPanel({
   const query = useQuery({
     queryKey: ["pbx", "crm-contact", organizationId, cacheKey, user?.id || "", canViewOrders],
     enabled: Boolean(active && organizationId && cacheKey && canViewCustomers),
-    staleTime: 5 * 60_000,
+    staleTime: 30_000,
+    refetchOnMount: "always",
     queryFn: async ({signal}) => {
       const {data,error} = await supabase.functions.invoke<Response>("union-pbx-contact-cards",{
         body:{action:"context",organization_id:organizationId,phone:cacheKey},
         signal,
       });
       if(error || !data?.success) throw new Error(data?.error || "Dados do CRM indisponíveis.");
-      return data;
+      // The PBX edge function returns crm_orders, while the shared CRM panel uses orders.
+      const orders = data.crm_orders ?? data.orders;
+      if (canViewOrders && data.customer && data.can_view_orders !== false && !Array.isArray(orders)) {
+        throw new Error("Não foi possível consultar as OS do cliente.");
+      }
+      return { ...data, orders: Array.isArray(orders) ? orders : [] };
     },
   });
   const context = query.data || null;
@@ -68,7 +78,7 @@ export function PbxCrmContactPanel({
   const panels=[
     {id:"registration" as const,title:"Dados de cadastro",icon:UserRound},
     {id:"equipments" as const,title:"Equipamentos",icon:Cpu,count:context?.equipments?.length||0},
-    ...(canViewOrders?[{id:"orders" as const,title:"OS recentes",icon:ClipboardList,count:context?.orders?.length||0}]:[]),
+    ...(canViewOrders && context?.can_view_orders !== false?[{id:"orders" as const,title:"OS recentes",icon:ClipboardList,count:context?.orders?.length||0}]:[]),
   ];
 
   return <section aria-label="Dados do cliente no CRM" className="mt-5 border-t border-border pt-4">

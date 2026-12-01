@@ -36,7 +36,6 @@ const SIP_WSS = `wss://${SIP_HOST}/ws`;
 
 type RegistrationState = "offline" | "connecting" | "registered" | "error";
 type CallState = "idle" | "dialing" | "incoming" | "active";
-const INCOMING_RETRY_GRACE_MS = 8_000;
 // Only an intent is persisted, scoped to the CRM login, company and tab.
 // The managed SIP secret is always obtained again through the encrypted handoff.
 function pbxSessionKey(token: string | undefined, userId: string | undefined, organizationId: string | null | undefined) {
@@ -54,7 +53,6 @@ function writePbxIntent(key: string | null, enabled: boolean) {
   if (!key) return;
   try { if (enabled) sessionStorage.setItem(key, "1"); else sessionStorage.removeItem(key); } catch { /* private mode */ }
 }
-type IncomingRetry = { phone: string; startedAt: number; at: number; timer?: ReturnType<typeof setTimeout> };
 type InternalDirectoryEntry = { number: number; endpoint_name: string; display_name: string; desired_enabled: boolean; provisioning_status: string; is_managed: boolean };
 
 type SipSession = CallControlSession & PbxDigitSession & {
@@ -204,10 +202,8 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [callKeypadExpanded, setCallKeypadExpanded] = useState(false);
   useEffect(() => { if (callState !== "active") setCallKeypadExpanded(false); }, [callState]);
   const [remoteParty, setRemoteParty] = useState("");
-  const [incomingRetry, setIncomingRetry] = useState(false);
-  const retryRef = useRef<IncomingRetry | null>(null);
   const locallyRejectedRef = useRef<SipSession | null>(null);
-  const callerCards=usePbxSavedContactCards(activeOrganizationId,callState!=="idle" || incomingRetry,[remoteParty]);
+  const callerCards=usePbxSavedContactCards(activeOrganizationId,callState!=="idle",[remoteParty]);
   const currentCallerCard=callerCards[pbxContactPhoneKey(remoteParty)];
   const callerInitials=(currentCallerCard?.name||"").trim().split(/\s+/)
     .filter(Boolean).map(part=>part[0]).slice(0,2).join("").toUpperCase()||"☎";
@@ -362,7 +358,7 @@ setTestFlowError('');
   ]);
 
   const internalDestinationReady = dialTarget === "900" || dialableNumbers.has(Number(dialTarget));
-  const registeredAndIdle = registration === "registered" && callState === "idle" && !incomingRetry && !outputPending;
+  const registeredAndIdle = registration === "registered" && callState === "idle" && !outputPending;
   const selectSection = (section: UnionPbxSection) => {
     if (section === "historico") onHistory?.();
     else if (section === "gravacoes") onRecordings?.();
@@ -387,9 +383,6 @@ setTestFlowError('');
 
   const stop = () => {
     writePbxIntent(intentKey, false);
-    if (retryRef.current?.timer) clearTimeout(retryRef.current.timer);
-    retryRef.current = null;
-    setIncomingRetry(false);
     locallyRejectedRef.current = null;
     generationRef.current += 1;
     credentialAbortRef.current?.abort();
@@ -423,8 +416,6 @@ setTestFlowError('');
   };
 
   useEffect(() => () => {
-    if (retryRef.current?.timer) clearTimeout(retryRef.current.timer);
-    retryRef.current = null;
     ringbackRef.current?.dispose();
     generationRef.current += 1;
     credentialAbortRef.current?.abort();
@@ -507,9 +498,6 @@ setTestFlowError('');
       });
       ua.on("disconnected", () => {
         if (!isCurrent()) return;
-        if (retryRef.current?.timer) clearTimeout(retryRef.current.timer);
-        retryRef.current = null;
-        setIncomingRetry(false);
         if (!sessionRef.current) setRemoteParty("");
         ringbackRef.current?.dispose();
         setRegistration("connecting");
@@ -527,16 +515,6 @@ setTestFlowError('');
         const reportedPhone = session.remote_identity?.uri?.user || "Chamada";
         const phone = session.direction === "incoming" && isOwnPbxLine(reportedPhone,ownLineRef.current)
           ? "Número não identificado" : reportedPhone;
-        const previousRetry = retryRef.current;
-        if (previousRetry) {
-          if (previousRetry.timer) clearTimeout(previousRetry.timer);
-          retryRef.current = null;
-          setIncomingRetry(false);
-          if (previousRetry.phone !== phone) setCompletedCall(previous => ({
-            sequence: previous.sequence + 1, number: previousRetry.phone,
-            startedAt: previousRetry.startedAt, at: previousRetry.at,
-          }));
-        }
         sessionRef.current = session;
         // A new call supersedes any queued CRM click; never dial after an unrelated call ends.
         armedDialRef.current=null;
@@ -584,35 +562,15 @@ setTestFlowError('');
           clearAudio();
           const locallyRejected = locallyRejectedRef.current === session;
           if (locallyRejected) locallyRejectedRef.current = null;
-          const possibleQueueRetry = failed && session.direction === "incoming"
-            && !wasConfirmed && !locallyRejected && ua.isRegistered?.();
-          if (possibleQueueRetry) {
-            // A sessão cancelada nunca poderá ser atendida. A UI aguarda um novo INVITE.
-            const pending: IncomingRetry = {phone,startedAt:sessionStartedAt,at:Date.now()};
-            pending.timer = setTimeout(() => {
-              if (retryRef.current !== pending) return;
-              retryRef.current = null;
-              setIncomingRetry(false);
-              if (!sessionRef.current) {setRemoteParty("");setNotice("Chamada encerrada.");setCallResult("Chamada encerrada.");}
-              setCompletedCall(previous => ({
-                sequence:previous.sequence+1,number:pending.phone,
-                startedAt:pending.startedAt,at:pending.at,
-              }));
-            },INCOMING_RETRY_GRACE_MS);
-            retryRef.current=pending;
-            setIncomingRetry(true);
-            setNotice("Aguardando novo toque...");
-          } else {
-            setIncomingRetry(false);
-            setRemoteParty("");
-            const result=callEndMessage(failed,wasConfirmed||wasAccepted,locallyRejected,event?.cause,event?.message?.status_code);
-            setNotice(result);
-            setCallResult(result);
-            setCompletedCall(previous => ({
-              sequence:previous.sequence+1,number:phone,
-              startedAt:sessionStartedAt,at:Date.now(),
-            }));
-          }
+          // A completed SIP session releases the operator immediately. A new INVITE is handled independently.
+          setRemoteParty("");
+          const result=callEndMessage(failed,wasConfirmed||wasAccepted,locallyRejected,event?.cause,event?.message?.status_code);
+          setNotice(result);
+          setCallResult(result);
+          setCompletedCall(previous => ({
+            sequence:previous.sequence+1,number:phone,
+            startedAt:sessionStartedAt,at:Date.now(),
+          }));
         };
         session.on("ended", () => finish(false));
         session.on("failed", (event) => finish(true,event));
@@ -791,7 +749,7 @@ setTestFlowError('');
 
   const originateExternal = (destination: string, label: string) => {
     if (!canMakeExternalCalls) { setNotice("Só recebe: este tipo de ligação está bloqueado para o ramal."); return; }
-    if (!canUseExternal || !uaRef.current?.isRegistered?.() || sessionRef.current || retryRef.current || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId) return;
+    if (!canUseExternal || !uaRef.current?.isRegistered?.() || sessionRef.current || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId) return;
     setCallResult("");
     setNotice("Chamando " + label + " pela operadora configurada...");
     try {
@@ -825,7 +783,7 @@ setTestFlowError('');
         setMiniClosed(false);
         return true;
       }
-      if (callState !== "idle" || incomingRetry || sessionRef.current || outputPendingRef.current) {
+      if (callState !== "idle" || sessionRef.current || outputPendingRef.current) {
         setNotice("Já existe uma chamada em andamento ou o áudio está sendo preparado.");
         setMiniClosed(false);
         return true;
@@ -879,7 +837,7 @@ setTestFlowError('');
       window.removeEventListener(PHONE_CALL_EVENT, handleIntegrationCall);
       document.removeEventListener("click", handlePhoneAnchorClick, true);
     };
-  }, [activeOrganizationId, canUseExternal, canMakeExternalCalls, registration, callState, incomingRetry, microphoneId,externalGrant?.allowed]);
+  }, [activeOrganizationId, canUseExternal, canMakeExternalCalls, registration, callState, microphoneId,externalGrant?.allowed]);
 
   // A click on Connect explicitly authorizes this one destination, not a
   // background queue. Consume the request before originating (including StrictMode).
@@ -891,7 +849,7 @@ setTestFlowError('');
   };
   useEffect(()=>{
     if(!pendingDialRequest||armedDialRef.current!==pendingDialRequest)return;
-    if(registration==="error"||callState!=="idle"||incomingRetry||sessionRef.current){
+    if(registration==="error"||callState!=="idle"||sessionRef.current){
       armedDialRef.current=null;
       return;
     }
@@ -902,12 +860,12 @@ setTestFlowError('');
       armedDialRef.current=null;
       return;
     }
-    if (!canMakeExternalCalls || !canUseExternal || !destination || !uaRef.current?.isRegistered?.() || sessionRef.current || retryRef.current || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId || (!isPlatformOperatorOrganization&&!appliedCallMode)) return;
+    if (!canMakeExternalCalls || !canUseExternal || !destination || !uaRef.current?.isRegistered?.() || sessionRef.current || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId || (!isPlatformOperatorOrganization&&!appliedCallMode)) return;
     armedDialRef.current=null;
     setPendingDialRequest(null);
     setMiniClosed(false);
     originateExternal(destination, raw);
-  },[pendingDialRequest,registration,callState,incomingRetry,canMakeExternalCalls,canUseExternal,externalGrant?.allowed,appliedCallMode,outputPending,activeOrganizationId,sipUser,microphoneId,isPlatformOperatorOrganization]);
+  },[pendingDialRequest,registration,callState,canMakeExternalCalls,canUseExternal,externalGrant?.allowed,appliedCallMode,outputPending,activeOrganizationId,sipUser,microphoneId,isPlatformOperatorOrganization]);
   useEffect(()=>{
     if(!pendingDialRequest||registration!=="registered"||armedDialRef.current!==pendingDialRequest)return;
     const timer=setTimeout(()=>{
@@ -1025,8 +983,8 @@ setTestFlowError('');
     }
   };
 
-  const displayingCall = callState !== "idle" || incomingRetry;
-  const showIdleDialer = callState === "idle" && !incomingRetry;
+  const displayingCall = callState !== "idle";
+  const showIdleDialer = callState === "idle";
   const dialerContent = <div className="space-y-3">
     <div className={displayingCall ? "mx-auto w-full max-w-[390px] space-y-3" : "space-y-3"}>
     {callModeUnavailable && <p role="status" className="text-xs text-muted-foreground">Modo de chamada sem atualização. A central continua verificando as permissões.</p>}
@@ -1034,7 +992,7 @@ setTestFlowError('');
             ? "border-amber-400/35 bg-amber-500/10" : "border-primary/20 bg-primary/5"}`}>
             <p className={`mb-2 text-center text-sm font-semibold ${held && callState === "active"
               ? "text-amber-700 dark:text-amber-300" : "text-foreground"}`}>
-              {incomingRetry ? "Aguardando novo toque..." : callState === "incoming" ? "Chamada recebida" : callState === "dialing" ? "Chamando..." : held ? "Em espera" : "Em ligação"}
+              {callState === "incoming" ? "Chamada recebida" : callState === "dialing" ? "Chamando..." : held ? "Em espera" : "Em ligação"}
             </p>
             <div className="flex min-w-0 items-center justify-center gap-2.5">
               {pbxContactPhoneKey(remoteParty) && <span className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary">
@@ -1112,9 +1070,6 @@ setTestFlowError('');
             </AdminButton>
             
           </>}
-          {incomingRetry && <p role="status" className="rounded-lg bg-muted/50 px-3 py-3 text-center text-xs text-muted-foreground">
-            A tentativa anterior terminou. Se houver novo toque, o botão Atender aparecerá automaticamente.
-          </p>}
           {callState === "incoming" && <div className="grid grid-cols-2 gap-2" role="group" aria-label="Responder chamada recebida">
             <AdminButton variant="success" className="!w-full" onClick={answer} disabled={outputPending}>
               <PhoneIncoming size={17}/> Atender
@@ -1223,7 +1178,7 @@ setTestFlowError('');
     </AdminDialog>
     {!isPageOpen && (registration !== "offline" || callState !== "idle") && !miniClosed && (
       <UnionPbxFloatingPhone
-        registration={registration} callState={callState} retrying={incomingRetry} callResult={callResult}
+        registration={registration} callState={callState} callResult={callResult}
         extension={ownNumber ?? null}
         caller={displayingCall ? currentCallerCard?.name || formatPbxNumber(remoteParty) : undefined}
         onOpenFull={onOpen}
