@@ -198,7 +198,13 @@ test("default floating homes share actual dimensions and wrap without overlap",a
  assert.deepEqual(layout([pbx],700,700),{});
  for(const [file,id] of [["src/features/telephony/presentation/UnionPbxFloatingPhone.tsx","pbx"],["src/features/whatsapp-channels/presentation/UnionWhatsAppFloatingPanel.tsx","attendance"]]){
   const s=read(file);
-  assert.ok(s.includes('useFloatingHomeLayout("'+id+'",nodeRef,!position'));
+  const atHome = id === "pbx" ? "compactViewport||!position" : "!position&&!hidden";
+  assert.ok(s.includes('useFloatingHomeLayout("'+id+'",nodeRef,'+atHome+',expanded,toolbarClearance)'));
+  if(id === "pbx"){
+   assert.ok(s.includes('window.matchMedia("(max-width: 639px)")'));
+   assert.ok(s.includes('const style:CSSProperties=!compactViewport&&position?'));
+   assert.ok(s.includes('home?.bottom ?? 0'));
+  }
   assert.ok(s.includes("style.right=home.right;style.bottom=home.bottom;style.maxHeight=home.maxHeight"));
  }
 });

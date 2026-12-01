@@ -226,3 +226,16 @@ test("resposta antiga não substitui a busca atual nem reaparece após limpar o 
     client.clear();
   }
 });
+
+test("Detalhes da OS distribui ações principais em duas colunas no mobile", async () => {
+  const details = read("src/features/orders/presentation/OrderDetailsPage.tsx");
+  assert.ok((await transformWithEsbuild(details, "OrderDetailsPage.tsx", { loader: "tsx" })).code.length > 0);
+  const start = details.indexOf('className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2');
+  const end = details.indexOf('<OrderChecklistToolbarButton', start);
+  assert.ok(start >= 0 && end > start);
+  const toolbar = details.slice(start, end);
+  for (const token of ["md:flex", "md:flex-wrap", "max-md:[&>div>button]:min-h-11", "max-md:[&>div>button]:w-full", "max-md:[&>div>button]:whitespace-normal", "Imprimir", "OrderFiscalPreviewButton", "OrderLogisticsSection", "Solicitações de peças"]) {
+    assert.ok(toolbar.includes(token), "Ação ou estilo ausente: " + token);
+  }
+  assert.ok(!toolbar.includes("flex-nowrap"));
+});
