@@ -56,7 +56,7 @@ function validateContext(company, environment) {
 function validObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false, allowNfseProductionIssue = false, allowNfseProductionPreparation = false, allowNfseProductionCancel = false } = {}) {
+export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false, allowNfseProductionIssue = false, allowNfseProductionPreparation = false, allowNfseProductionCancel = false, allowGoodsProductionPreparation = false, allowGoodsProductionDrafts = false, allowGoodsProductionIssue = false } = {}) {
   requireThat(typeof token === "string" && token.trim() === token && token.length > 0 && !/\s/.test(token), "Token de sessão inválido");
   requireThat(typeof fetchImpl === "function" && Number.isSafeInteger(timeoutMs) && timeoutMs > 0, "Transporte inválido");
   async function post(url, body, { key, emission = false, mutation = false, diagnosticCommercial } = {}) {
@@ -145,7 +145,10 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
         const nfseIssue=environment===1&&allowNfseProductionIssue===true&&["issue","process_pending"].includes(operation)&&Object.keys(payload).length===1&&UUID.test(payload.id||"");
         const nfsePrep=environment===1&&allowNfseProductionPreparation===true&&operation==="prepare_nfse"&&payload.model==="NFSE";
         const nfseCancel=environment===1&&allowNfseProductionCancel===true&&(operation==="event"&&payload.kind==="cancel"&&UUID.test(payload.id||"")||operation==="process_pending"&&Object.keys(payload).length===1&&UUID.test(payload.id||""));
-        requireThat(environment===2&&allowHomologationWrites===true||nfseDraft||nfseIssue||nfsePrep||nfseCancel, "Escritas fiscais bloqueadas nesta integração");
+        const goodsPrep=environment===1&&allowGoodsProductionPreparation===true&&operation==="prepare_nfe"&&payload.model==="55";
+        const goodsDraft=environment===1&&allowGoodsProductionDrafts===true&&(operation==="create"&&payload.model==="55"||operation==="validate"&&UUID.test(payload.id||"")&&Object.keys(payload).every(k=>["id","profile_id","profile_version"].includes(k)));
+        const goodsIssue=environment===1&&allowGoodsProductionIssue===true&&["issue","process_pending"].includes(operation)&&Object.keys(payload).length===1&&UUID.test(payload.id||"");
+        requireThat(environment===2&&allowHomologationWrites===true||nfseDraft||nfseIssue||nfsePrep||nfseCancel||goodsPrep||goodsDraft||goodsIssue, "Escritas fiscais bloqueadas nesta integração");
       }
       if (operation === "prepare_nfse" || operation === "prepare_nfe") requireThat(confirm === true && payload.model === (operation === "prepare_nfe" ? "55" : "NFSE") && Number.isSafeInteger(payload.expected_version) && payload.expected_version >= 0 && validObject(payload.fields), "Confirmação explícita de preparação obrigatória");
       if (external) {

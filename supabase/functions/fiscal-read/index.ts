@@ -35,7 +35,7 @@ Deno.serve(async (request: Request) => {
     try { body = JSON.parse(raw); } catch { return reply(400,{error:"INVALID_REQUEST"}); }
     if (!body || typeof body !== "object" || Array.isArray(body) || !uuid.test(body.organizationId || "") ||
       !["status","list","sync","download",...tenantFiscalActions].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
-    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId","fiscalKey","order","kind","model","fiscalModel","targetId","search","profileId","profileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","competence","eventId","eventText","attest","fields","expectedVersion","reasonCode"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
+    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId","fiscalKey","order","kind","model","fiscalModel","targetId","search","profileId","profileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","competence","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
     const organizationId: string = body.organizationId;
     const acting = createClient(url, anon, { auth: authOptions, global: {headers:{Authorization:"Bearer "+bearer}} });
     const userResult = await acting.auth.getUser(bearer);

@@ -90,5 +90,5 @@ test("NF-e preparation writes require opt-in, homologation, model 55 and confirm
  await provider.emission({...args,confirm:true});
  assert.equal(calls.length,1);
  assert.equal(calls[0].url,"https://www.fiscontrole.com.br/app/api/v1/emissao-api/v1/prepare_nfe");
- assert.deepEqual(calls[0].body,{company:2541,environment:2,payload:args.payload});
+ assert.deepEqual(calls[0].body,{company:2541,environment:2,payload:args.payload,confirm:true});
 });

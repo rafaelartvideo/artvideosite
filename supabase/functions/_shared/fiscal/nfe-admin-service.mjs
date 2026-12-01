@@ -17,12 +17,12 @@ function productCode(product){
   const values=[product.catalog_code,product.catalogCode,product.code,product.codigo,product.cProd,product.product_code,product.internal_code,product.codigo_interno].filter(validIdentifier).map(String);
   return new Set(values).size===1?values[0]:null;
 }
-export function normalizeNfeProfiles(profiles){
+export function normalizeNfeProfiles(profiles,expectedModel="55"){
   if(!Array.isArray(profiles))return [];
   const output=[];
   for(const p of profiles){
     const id=p?.id??p?.profile_id,version=p?.version??p?.profile_version,model=p?.model??p?.modelo;
-    if(!validIdentifier(id)||!validIdentifier(version)||!["55","nfe"].includes(String(model).toLowerCase()))continue;
+    if(!validIdentifier(id)||!validIdentifier(version)||!(expectedModel==="55"?["55","nfe"]:expectedModel==="65"?["65","nfce"]:[]).includes(String(model).toLowerCase()))continue;
     // Preserve the direct contract for older responses, plus the product list
     // returned by the current bootstrap. Do not turn arbitrary object keys into codes.
     const list=Array.isArray(p.products)?p.products:p.products&&typeof p.products==="object"?Object.values(p.products):[];
@@ -32,7 +32,7 @@ export function normalizeNfeProfiles(profiles){
       if(!code)continue;
       const label=labelText(p.label);
       const description=labelText(item?.description??item?.descricao??item?.name??item?.label);
-      const entry={id,version,model:"55",catalogCode:code,label,description};
+      const entry={id,version,model:expectedModel,catalogCode:code,label,description};
       if(!output.some(x=>x.id===id&&x.version===version&&x.catalogCode===code))output.push(entry);
     }
   }
@@ -178,8 +178,8 @@ function goodsModelIdentity(raw,model){
  const signals=[raw?.model,raw?.fields?.model].filter(v=>v!==undefined&&v!==null);
  return {match:signals.length>0&&signals.every(v=>String(v)===model),mismatch:signals.some(v=>String(v)!==model)};
 }
-export function projectGoodsPreparation(raw,model){
- if(!["55","65"].includes(model)||!raw||typeof raw!=="object"||Array.isArray(raw)||raw.environment!==2||!raw.fields||typeof raw.fields!=="object"||Array.isArray(raw.fields))return null;
+export function projectGoodsPreparation(raw,model,environment=2){
+ if(!["55","65"].includes(model)||!raw||typeof raw!=="object"||Array.isArray(raw)||raw.environment!==environment||![1,2].includes(environment)||!raw.fields||typeof raw.fields!=="object"||Array.isArray(raw.fields))return null;
  const identity=goodsModelIdentity(raw,model);
  if(identity.mismatch||model==="65"&&!identity.match)return null;
  const definitions=Array.isArray(raw.definition?.fields)?raw.definition.fields:[];
@@ -197,8 +197,8 @@ export function projectGoodsPreparation(raw,model){
  const reviewReason=model==="65"?"nfce_read_only":Object.hasOwn(raw,"expanded")?"expanded_contract":!identity.match?"model_unverified":expectedVersion===null?"revision_unverified":raw.fiscal_admin!==true?"permission_unverified":!recognized?"schema_unrecognized":!canPrepare?"confirmation_required":null;
  return {sections,expectedVersion,providerVersion,providerSaved:typeof raw.saved==="boolean"?raw.saved:null,evidencePresent:typeof raw.fields.evidence==="string"?!!raw.fields.evidence.trim():null,reviewReason,canPrepare,declarations,modelConfirmed:identity.match,schemaRecognized:recognized,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
 }
-export function buildGoodsPreparationPayload(raw,model,changes,expectedVersion,confirm){
- const review=projectGoodsPreparation(raw,model);
+export function buildGoodsPreparationPayload(raw,model,changes,expectedVersion,confirm,environment=2){
+ const review=projectGoodsPreparation(raw,model,environment);
  if(model!=="55"||confirm!==true||!review?.canPrepare)reject("GOODS_PREPARATION_NOT_CONFIRMED");
  if(review.expectedVersion!==expectedVersion)reject("GOODS_PREPARATION_VERSION_CHANGED");
  if(!changes||typeof changes!=="object"||Array.isArray(changes))reject("GOODS_PREPARATION_INVALID_FIELDS");
@@ -400,7 +400,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const profiles=normalizeNfeProfiles(raw?.catalog?.profiles);
     const model=raw?.launch?.diagnosis?.models?.["55"];
     const series=Array.isArray(model?.series)?model.series.map(s=>String(s?.series??"")).filter(s=>/^\d{1,3}$/.test(s)):[];
-    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series,...(includeService?{serviceDiagnosis:diag.models?.NFSE??diag.models?.nfse??null,consumerDiagnosis:diag.models?.["65"]??diag.models?.nfce??null,goodsDiagnosis:diag.models?.["55"]??diag.models?.nfe??null,goodsProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>["55","65"].includes(String(p?.model??p?.modelo))).slice(0,60).map(p=>({model:String(p.model??p.modelo),id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label)})):[],serviceProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>String(p?.model??p?.modelo??"").toUpperCase()==="NFSE").slice(0,30).map(p=>({id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label??p.service_name),serviceCodes:{nbs:typeof p.service?.cNBS==="string"&&/^[0-9.]{1,24}$/.test(p.service.cNBS)?p.service.cNBS:null,nationalCode:typeof p.service?.cTribNac==="string"&&/^[0-9.]{1,24}$/.test(p.service.cTribNac)?p.service.cTribNac:null},fields:describePreparationOptions(p)})):[]}: {})};
+    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series,...(includeService?{serviceDiagnosis:diag.models?.NFSE??diag.models?.nfse??null,consumerDiagnosis:diag.models?.["65"]??diag.models?.nfce??null,goodsDiagnosis:diag.models?.["55"]??diag.models?.nfe??null,consumerProfiles:normalizeNfeProfiles(raw?.catalog?.profiles,"65"),goodsProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>["55","65"].includes(String(p?.model??p?.modelo))).slice(0,60).map(p=>({model:String(p.model??p.modelo),id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label)})):[],serviceProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>String(p?.model??p?.modelo??"").toUpperCase()==="NFSE").slice(0,30).map(p=>({id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label??p.service_name),serviceCodes:{nbs:typeof p.service?.cNBS==="string"&&/^[0-9.]{1,24}$/.test(p.service.cNBS)?p.service.cNBS:null,nationalCode:typeof p.service?.cTribNac==="string"&&/^[0-9.]{1,24}$/.test(p.service.cTribNac)?p.service.cTribNac:null},fields:describePreparationOptions(p)})):[]}: {})};
   }
   if(body.action==="nfe_bind"){
     const id=integer(body.emitterId);
@@ -423,28 +423,29 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   if(issuer.identity_source==="single_company_panel"&&!panelAllowed)reject("EMITTER_IDENTITY_UNVERIFIED");
   const table=()=>admin.from("fiscal_homologation_operations");
   const scoped=q=>q.eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("external_company_id",id);
-  if(body.action==="goods_preparation"||body.action==="goods_prepare"){
+  if(["goods_preparation","goods_prepare","goods_production_status","goods_production_prepare"].includes(body.action)){
     const model=body.fiscalModel;
-    const saving=body.action==="goods_prepare";
+    const saving=["goods_prepare","goods_production_prepare"].includes(body.action);
+    const environment=body.action.startsWith("goods_production_")?1:2;
     if(!["55","65"].includes(model)||saving&&model!=="55")reject("GOODS_PREPARATION_INVALID_MODEL");
-    let data=await bootstrap(id,issuer.identity_source,true);
+    let data=await bootstrap(id,issuer.identity_source,true,environment);
     let preparation=null,review=null,providerStatus=null,providerCode=null,saved=false;
     try{
-      const options=await provider.emission({operation:"nfe_preparation_options",company:id,environment:2,payload:{model}});
+      const options=await provider.emission({operation:"nfe_preparation_options",company:id,environment,payload:{model}});
       if(norm(options?.company?.cnpj)!==b.cnpj)reject("EMITTER_ID_MISMATCH");
-      if(options?.environment!==2)reject("GOODS_PREPARATION_CONTEXT_UNVERIFIED");
+      if(options?.environment!==environment)reject("GOODS_PREPARATION_CONTEXT_UNVERIFIED");
       if(model==="55"&&goodsModelIdentity(options,model).mismatch)reject("GOODS_PREPARATION_CONTEXT_UNVERIFIED");
       preparation=describePreparationOptions(options);
-      review=projectGoodsPreparation(options,model);
+      review=projectGoodsPreparation(options,model,environment);
       if(saving){
-        const payload=buildGoodsPreparationPayload(options,model,body.fields,body.expectedVersion,body.confirm);
-        await provider.emission({operation:"prepare_nfe",company:id,environment:2,payload,confirm:true});
-        const after=await provider.emission({operation:"nfe_preparation_options",company:id,environment:2,payload:{model}});
-        if(norm(after?.company?.cnpj)!==b.cnpj||after?.environment!==2||!goodsModelIdentity(after,model).match)reject("GOODS_PREPARATION_RESULT_UNCERTAIN");
-        review=projectGoodsPreparation(after,model);
+        const payload=buildGoodsPreparationPayload(options,model,body.fields,body.expectedVersion,body.confirm,environment);
+        await provider.emission({operation:"prepare_nfe",company:id,environment,payload,confirm:true});
+        const after=await provider.emission({operation:"nfe_preparation_options",company:id,environment,payload:{model}});
+        if(norm(after?.company?.cnpj)!==b.cnpj||after?.environment!==environment||!goodsModelIdentity(after,model).match)reject("GOODS_PREPARATION_RESULT_UNCERTAIN");
+        review=projectGoodsPreparation(after,model,environment);
         if(!review||review.expectedVersion===null||review.expectedVersion<=body.expectedVersion||!Object.entries(payload.fields).every(([k,v])=>after.fields?.[k]===v))reject("GOODS_PREPARATION_RESULT_UNCERTAIN");
         preparation=describePreparationOptions(after);
-        data=await bootstrap(id,issuer.identity_source,true);
+        data=await bootstrap(id,issuer.identity_source,true,environment);
         saved=true;
       }
     }catch(error){
@@ -455,7 +456,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const diagnosis=model==="55"?data.goodsDiagnosis:data.consumerDiagnosis;
     const profiles=data.goodsProfiles.filter(p=>p.model===model);
     console.info(JSON.stringify({event:"goods_preparation_diagnosis",model,issuerId:id,profileCount:profiles.length,preparation,providerStatus,providerCode,canPrepare:review?.canPrepare??false,saved}));
-    return {issuerId:id,environment:2,model,serviceDiagnosis:diagnosis,serviceProfiles:profiles,preparation,review,providerStatus,providerCode,productionEnabled:false,saved};
+    return {issuerId:id,environment,model,serviceDiagnosis:diagnosis,serviceProfiles:profiles,preparation,review,providerStatus,providerCode,productionEnabled:environment===1&&diagnosis?.available===true&&diagnosis.status==="ready",saved};
   }
   // Production consultation is deliberately separate from homologation writes.
   // Never copy an RPS series or profile version across environments.
@@ -698,8 +699,9 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     return output;
   }
   if(body.action==="fiscal_profile_catalog"){
-    const data=await bootstrap(id,issuer.identity_source,true);
-    return {profiles:[...data.profiles,...data.serviceProfiles.filter(p=>validIdentifier(p.id)&&validIdentifier(p.version)).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label||"Perfil de serviço"}))]};
+    const environment=body.environment===1?1:2;
+    const data=await bootstrap(id,issuer.identity_source,true,environment);
+    return {profiles:[...data.profiles,...data.consumerProfiles,...data.serviceProfiles.filter(p=>validIdentifier(p.id)&&validIdentifier(p.version)).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label||"Perfil de serviço"}))]};
   }
   if(body.action==="nfe_status"){
     const data=await bootstrap(id,issuer.identity_source);
