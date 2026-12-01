@@ -324,19 +324,27 @@ export function projectNfseIssueDetail(raw,row,company){
  if(!d||d.id!==row.remote_id||Number(d.company_id)!==company||Number(d.environment)!==1||String(d.model).toUpperCase()!=="NFSE"||String(d.series)!==String(row.payload?.series)||String(d.profile_id)!==String(row.profile_id)||String(d.profile_version)!==String(row.profile_version)||!Number.isSafeInteger(d.revision)||d.revision<row.remote_revision)return null;
  const value=v=>typeof v==="string"&&v.trim().length<=100&&/^[A-Za-z0-9.\/_-]+$/.test(v.trim())?v.trim():Number.isSafeInteger(v)&&v>0?String(v):null;
  const protocol=value(d.protocol);
+ const key=typeof d.access_key==="string"?d.access_key.trim().replace(/^NFS/,""):null;
+ // National NFS-e: 7 municipality + 1 generator + 1 registration kind +
+ // 14 federal registration + 13 official invoice number + 4 YYMM + 9 code + DV.
+ // Require the actual issuer, a valid numeric key and the authorized provider state.
+ const keyValid=!!key&&/^\d{50}$/.test(key)&&/^[12]2$/.test(key.slice(7,9))&&key.slice(9,23)===row.cnpj&&/^(0[1-9]|1[0-2])$/.test(key.slice(38,40))&&!/^0+$/.test(key.slice(23,36))&&(()=>{const rem=[...key.slice(0,49)].reverse().reduce((sum,d,i)=>sum+Number(d)*(2+i%8),0)%11;return Number(key[49])===(rem<2?0:11-rem)})();
  // NFS-e may distinguish the reserved RPS (number) from the official
  // municipal number (official_id). Never label an RPS as the NFS-e number.
  const official=value(d.official_id);
- const number=official&&/^\d{1,30}$/.test(official)?official:null;
+ const numericOfficial=official&&/^\d{1,30}$/.test(official)?official:null;
+ const number=keyValid?key.slice(23,36):numericOfficial;
  const state=d.state;
  const allowed=["draft","validated","queued","processing","authorized","rejected","cancelled"];
  if(!allowed.includes(state))return null;
- if(state==="authorized"&&(!protocol||!number))return null;
+ if(state==="authorized"&&(!number||!keyValid&&!protocol))return null;
+ if(state==="authorized"&&keyValid&&numericOfficial&&numericOfficial.replace(/^0+/,"")!==number.replace(/^0+/,""))return null;
+ if(state==="authorized"&&row.access_key&&(!keyValid||row.access_key!==key))return null;
  const unnumbered=["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(d,k)&&(d[k]==null||d[k]===""||d[k]===0));
  // Verify unchanged commercial values before making the first fiscal request.
  const normalize=v=>Array.isArray(v)?v.map(normalize):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalize(v[k])])):v;
  const sameCommercial=JSON.stringify(normalize(d.commercial))===JSON.stringify(normalize(row.payload?.commercial));
- return {state,revision:d.revision,protocol,number:state==="authorized"?number:null,canIssue:state==="validated"&&unnumbered&&sameCommercial};
+ return {state,revision:d.revision,protocol,number:state==="authorized"?number:null,accessKey:state==="authorized"&&keyValid?key:null,rpsNumber:value(d.number),canIssue:state==="validated"&&unnumbered&&sameCommercial};
 }
 export function describeNfseIssueDetail(raw,row,company){
  const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
@@ -445,7 +453,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const {orderId,sourceUpdatedAt,commercial:input}=nfseContext;
     const table=()=>admin.from("fiscal_nfse_production_drafts");
     const scoped=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("service_order_id",orderId);
-    const fields="id,state,remote_id,remote_revision,error_code,created_at,updated_at,issue_enabled,official_number,protocol";
+    const fields="id,state,remote_id,remote_revision,error_code,created_at,updated_at,issue_enabled,official_number,protocol,access_key,rps_number";
     const previous=result(await scoped(table().select("*")).maybeSingle());
     const issueStates=["issuing","queued","processing","awaiting_confirmation","issue_uncertain","authorized","rejected","cancelled"];
     const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_download"].includes(body.action);
@@ -468,7 +476,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         if(!["authorized","cancelled","rejected","queued","processing"].includes(d.state))return {...await current(),diagnostic};
         if(d.state==="cancelled"&&!row.official_number)return current();
         const state=d.state==="processing"?"awaiting_confirmation":d.state;
-        return {...await transition(row,{state,remote_revision:d.revision,error_code:null,...(d.number?{official_number:d.number}:{}),...(d.protocol?{protocol:d.protocol}:{})}),diagnostic};
+        return {...await transition(row,{state,remote_revision:d.revision,error_code:null,...(d.number?{official_number:d.number}:{}),...(d.protocol?{protocol:d.protocol}:{}),...(d.accessKey?{access_key:d.accessKey}:{}),...(d.rpsNumber?{rps_number:d.rpsNumber}:{})}),diagnostic};
       };
       if(body.action==="nfse_draft_check"){
         // Avoid racing an active write; a stranded claim may be reconciled after two minutes.
@@ -478,7 +486,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       if(body.action==="nfse_draft_download"){
         if(previous.state!=="authorized")reject("DOCUMENT_NOT_AUTHORIZED");
         const d=await detail();
-        if(d?.state!=="authorized"||d.number!==previous.official_number||d.protocol!==previous.protocol)reject("DOCUMENT_NOT_AUTHORIZED");
+        if(d?.state!=="authorized"||d.number!==previous.official_number||d.protocol!==previous.protocol||!!previous.access_key&&d.accessKey!==previous.access_key)reject("DOCUMENT_NOT_AUTHORIZED");
         return nfseAuthorizedFile(provider,previous,id,body.kind);
       }
       if(previous.issue_enabled!==true||body.confirm!==true||previous.source_updated_at!==sourceUpdatedAt||!fullUuid.test(previous.issue_key||""))reject("CONFIRMATION_REQUIRED");

@@ -83,7 +83,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
  if(action==="draft_list"){
    const rows=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).order("updated_at",{ascending:false}).limit(100));
    const operations=rows.length?result(await scope(admin.from("fiscal_homologation_operations").select("id,order_draft_id,state")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).in("order_draft_id",rows.map(r=>r.id))):[];
-   const nfse=rows.length?result(await scope(admin.from("fiscal_nfse_production_drafts").select("id,order_draft_id,state,error_code,issue_enabled,official_number,protocol")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).in("order_draft_id",rows.map(r=>r.id))):[];
+   const nfse=rows.length?result(await scope(admin.from("fiscal_nfse_production_drafts").select("id,order_draft_id,state,error_code,issue_enabled,official_number,protocol,access_key,rps_number")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).in("order_draft_id",rows.map(r=>r.id))):[];
    return rows.map(r=>({...r,operation:operations.find(o=>o.order_draft_id===r.id)??null,nfseOperation:nfse.find(o=>o.order_draft_id===r.id)??null}));
  }
  if(nfseDraftActions.includes(action)){
