@@ -87,13 +87,20 @@ jobs:
         run: npm run build:site
       - name: Build CRM
         run: npm run build:crm
-      - name: Fingerprint exact build contents
+      - name: Fingerprint build contents excluding commit metadata
         id: hash
         shell: bash
         run: |
           set -euo pipefail
           release_hash() {
-            (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
+            (
+              cd "$1"
+              # Ignore only the diagnostic commit marker in index.html. Every other byte
+              # of the release remains part of the fingerprint.
+              find . -type f ! -path './index.html' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+              index_hash="$(sed -E 's/(name="union-build-sha" content=")[0-9a-f]{40}"/\1release"/g' index.html | sha256sum | awk '{print $1}')"
+              printf '%s  ./index.html\n' "$index_hash"
+            ) | sha256sum | awk '{print $1}'
           }
           crm_hash="$(release_hash dist-crm)"
           site_hash="$(release_hash dist-site)"
