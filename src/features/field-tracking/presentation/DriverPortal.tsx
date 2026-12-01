@@ -89,7 +89,7 @@ function DriverDay({org,context,tab,onTab,refresh}:{org:string;context:DriverPor
  const ordered=[...list].sort((a,b)=>(order.includes(a.id)?order.indexOf(a.id):999)-(order.includes(b.id)?order.indexOf(b.id):999));
  const outdated=Boolean(plan?.stops.some(s=>{const j=list.find(x=>x.id===s.id);return j&&!complete(j)&&(Date.parse(s.window_start)!==Date.parse(j.window_start)||Date.parse(s.window_end)!==Date.parse(j.window_end));}));
  const next=ordered.find(j=>!complete(j)&&nextStatus(j)),done=ordered.filter(j=>complete(j)&&j.status!=="cancelled").length,total=ordered.filter(j=>j.status!=="cancelled").length,pending=ordered.filter(j=>!["received","delivered","cancelled"].includes(j.status));
- const gpsActive=Boolean(tracker?.is_active&&tracker.is_sharing&&[tracker.last_seen_at,tracker.last_recorded_at].every(t=>{const lag=now-Date.parse(t??"");return Number.isFinite(lag)&&lag>=-30000&&lag<=60000;}));
+ const gpsActive=Boolean(tracker?.is_active&&tracker.is_sharing&&[tracker.last_seen_at,tracker.last_recorded_at].every(t=>{const lag=now-Date.parse(t??"");return Number.isFinite(lag)&&lag>=-30000&&lag<=(tracker.provider==="traccar_client"?120000:60000);}));
  const speed=tracker?currentSpeedKmh(tracker,now):null;
  function renderJobCard(job:LogisticsJob,compact=false){
   const contact=contacts.find(c=>c.id===job.id),phone=phoneNumber(job.pickup_phone??contact?.phone),whatsapp=phoneNumber(job.pickup_customer_id?job.pickup_whatsapp:(job.pickup_whatsapp??contact?.phone)),started=displacements.find(d=>d.job_id===job.id)?.started_at;
