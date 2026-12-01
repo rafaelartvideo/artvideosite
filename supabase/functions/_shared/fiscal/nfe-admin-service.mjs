@@ -721,10 +721,11 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     return {profiles:[...data.profiles,...data.consumerProfiles,...data.serviceProfiles.filter(p=>validIdentifier(p.id)&&validIdentifier(p.version)).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label||"Perfil de serviço"}))]};
   }
   if(["goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard"].includes(body.action)){
-    const {orderId,sourceUpdatedAt}=nfseContext??{};
-    if(!fullUuid.test(linkedDraftId||"")||!fullUuid.test(orderId||"")||typeof sourceUpdatedAt!=="string")reject("INVALID_OPERATION");
+    const {orderId,sourceUpdatedAt,sourceType="os"}=nfseContext??{};
+    const sale=sourceType==="sale";
+    if(!["os","sale"].includes(sourceType)||(!sale&&!fullUuid.test(linkedDraftId||""))||(sale&&linkedDraftId!==null)||!fullUuid.test(orderId||"")||typeof sourceUpdatedAt!=="string")reject("INVALID_OPERATION");
     const ledger=()=>admin.from("fiscal_goods_production_operations");
-    const scopedGoods=q=>q.eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("external_company_id",id).eq("environment",1).eq("model","55").eq("service_order_id",orderId);
+    const scopedGoods=q=>q.eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("external_company_id",id).eq("environment",1).eq("model","55").eq(sale?"sales_order_id":"service_order_id",orderId);
     const previous=result(await scopedGoods(ledger().select("*")).maybeSingle());
     if(previous&&(previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision))reject("OPERATION_CONFLICT");
     const current=async()=>{const row=result(await scopedGoods(ledger().select(goodsFields)).maybeSingle());if(!row)reject("OPERATION_NOT_AVAILABLE");return row};
@@ -772,7 +773,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,profileId,profileVersion,sourceUpdatedAt,orderId]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
       if(body.action==="goods_draft_preview")return {payload,profileLabel:profile.label,profileVersion,fingerprint};
       if(body.confirm!==true||body.requestKey!==fingerprint)reject("CONFIRMATION_REQUIRED");
-      const inserted=await ledger().insert({...scope,external_company_id:id,session_revision:a.session_revision,order_draft_id:linkedDraftId,service_order_id:orderId,source_updated_at:sourceUpdatedAt,model:"55",profile_id:profileId,profile_version:profileVersion,payload,state:"creating",created_by:actorId,updated_by:actorId}).select(goodsFields).single();
+      const inserted=await ledger().insert({...scope,external_company_id:id,session_revision:a.session_revision,order_draft_id:linkedDraftId,service_order_id:sale?null:orderId,sales_order_id:sale?orderId:null,source_updated_at:sourceUpdatedAt,model:"55",profile_id:profileId,profile_version:profileVersion,payload,state:"creating",created_by:actorId,updated_by:actorId}).select(goodsFields).single();
       if(inserted.error?.code==="23505")reject("FISCAL_DRAFT_ALREADY_LINKED");
       const row=result(inserted);
       try{const raw=await call("create",payload);const d=assertProviderDraft(raw?.document??raw?.note??raw?.data??raw);return transition(row,{state:"draft",remote_id:d.id,remote_revision:d.revision,error_code:null})}

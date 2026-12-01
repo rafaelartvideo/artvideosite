@@ -8,10 +8,10 @@ type EventStatus={documentState:string|null;available:Kind[];eventsRecognized:bo
 const terminal=["authorized","rejected","discarded"];
 const labels:Record<string,string>={prepared:"Preparado localmente",sending:"Enfileirando",queued:"Na fila",uncertain:"Resultado incerto",processing:"Processando",awaiting_confirmation:"Aguardando confirmação",authorized:"Autorizado em homologação",rejected:"Rejeitado",discarded:"Descartado antes do envio"};
 const kindLabel=(k:Kind)=>k==="cancel"?"Cancelamento":"Carta de correção";
-export function NfeEventPanel({organizationId,operationId,draftId}:{organizationId:string;operationId:string;draftId?:string}){
+export function NfeEventPanel({organizationId,operationId,draftId,sourceType="os"}:{organizationId:string;operationId:string;draftId?:string;sourceType?:"os"|"sale"}){
  const production=!!draftId;const environmentLabel=production?"produção":"homologação";
  const actionName=(action:string)=>production?action.replace(/^nfe_/,"goods_"):action;
- const context=production?{draftId}:{operationId};
+ const context=production?{draftId,sourceType}:{operationId};
  const [kind,setKind]=useState<Kind|"">("");const [eventText,setEventText]=useState("");const [attest,setAttest]=useState(false);const [busy,setBusy]=useState(false);const [blocked,setBlocked]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
  const q=useQuery({queryKey:["fiscal-workspace",organizationId,"nfe-events",production?1:2,operationId],queryFn:()=>fiscalWorkspaceCall<EventStatus>(actionName("nfe_event_status"),organizationId,context),enabled:false,retry:false,staleTime:0});
  async function refresh(){setError("");const result=await q.refetch();setBlocked(result.isError);}

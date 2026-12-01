@@ -10,6 +10,7 @@ import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import {DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem} from "@/shared/ui/primitives/dropdown-menu";
 import { SalesDeliveryDialog } from "./SalesDeliveryDialog";
 import { SalesReturnsDialog } from "./SalesReturnsDialog";
+import {PrepareProductionNfe, type Draft} from "@/features/fiscal/presentation/FiscalTenantWorkspace";
 import {
   cancelSalesOrder, getSalesOrderDetail, updateSalesOrderFulfillment,
   type SalesOrderHistoryEvent,
@@ -61,7 +62,7 @@ export function SalesOrderDetailDialog({
   onClose: () => void;
   onChanged?: (message: string) => void;
 }) {
-  const { hasPermission } = useAuth();
+  const { hasPermission,hasModule } = useAuth();
   const historyRef=useRef<HTMLElement|null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -76,6 +77,7 @@ export function SalesOrderDetailDialog({
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deliveryOpen,setDeliveryOpen]=useState(false);
   const [returnsOpen,setReturnsOpen]=useState(false);
+  const [fiscalOpen,setFiscalOpen]=useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const detailQuery = useQuery({
@@ -150,6 +152,7 @@ export function SalesOrderDetailDialog({
             <DropdownMenuItem onSelect={()=>historyRef.current?.scrollIntoView({behavior:"smooth",block:"start"})}>
               <History size={15} className="mr-2"/> Visualizar histórico
             </DropdownMenuItem>
+            {order&&hasModule("fiscal")&&["fiscal.documents.view","fiscal.drafts.manage","fiscal.homologation.issue","sales.view","customers.view","customers.addresses.view"].every(hasPermission)&&<DropdownMenuItem onSelect={()=>setFiscalOpen(true)}><FileText size={15} className="mr-2"/> Emitir / consultar NF-e</DropdownMenuItem>}
             {canOpenFinance&&order?.financial_entry_id&&
               <DropdownMenuItem onSelect={()=>openFinance(order.financial_entry_id!)}>
                 <Wallet size={15} className="mr-2"/> Receber no Financeiro
@@ -361,6 +364,7 @@ export function SalesOrderDetailDialog({
       onClose={()=>setDeliveryOpen(false)}
       onSaved={message=>{invalidate();onChanged?.(message);}}
     />}
+    {order&&fiscalOpen&&<PrepareProductionNfe organizationId={organizationId} sourceType="sale" draft={{id:orderId,os_number:String(order.order_number),model:"55",state:"review",summary:{modelSubtotal:Math.round(order.subtotal*100),final:Math.round(order.total_amount*100),discount:Math.round(order.discount_amount*100),mixed:false,discountReview:false},created_at:"",updated_at:"",source_updated_at:""} satisfies Draft} onClose={()=>setFiscalOpen(false)}/>}
     {order && returnsOpen && <SalesReturnsDialog
       organizationId={organizationId}
       order={order}
