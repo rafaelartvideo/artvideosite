@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
  FISCAL_NFSE_FORMAT_UNVERIFIED:"O formato de competência ou município da NFS-e de referência não foi reconhecido. Nenhum rascunho foi criado.",
- FISCAL_NFSE_MIXED_ORDER:"O primeiro teste de NFS-e aceita somente OS com serviço, sem produtos.",
+ FISCAL_NFSE_MIXED_ORDER:"A emissão conjunta de produtos e serviços exige revisão da separação fiscal e do desconto.",
  FISCAL_NFSE_SINGLE_SERVICE_REQUIRED:"Selecione uma OS concluída com um único serviço registrado, quantidade 1 e valor conferido.",
  FISCAL_NFSE_CUSTOMER_INCOMPLETE:"Confira CPF/CNPJ, endereço completo e código IBGE do tomador em Sergipe.",
  MODEL_NOT_READY:"O Fiscontrole não confirmou a preparação fiscal de produção.",

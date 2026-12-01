@@ -118,7 +118,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const date=typeof body.competence==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(body.competence)?body.competence:null;
    if(!date||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||date>new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"}))fail("INVALID_FIELD");
    const commercial={items:[{discount:decimal(totals.discount),quantity:"1",unit_price:decimal(totals.service),description:txt(items[0].title_snapshot,500)}],customer:{name:txt(customer.full_name,160),tax_id:taxId,address:{uf,number:txt(address.number,30),street:txt(address.street,160),district:txt(address.neighborhood,100),complement:String(address.complement??"").slice(0,120),postal_code:postal,municipality:body.municipality}},competence:date};
-   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial});
+   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial,issuePermitted:permitted("fiscal.homologation.issue")});
  }
  if(action==="draft_prepare_nfe"){
    if(!allowWrites)fail("NFE_HOMOLOGATION_DISABLED");
@@ -155,6 +155,10 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const summary=orderDraftSummary(order,body.model);
    const existing=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).eq("service_order_id",order.id).eq("model",body.model).eq("state","review").maybeSingle());
    if(existing){
+      if(body.model==="NFSE"){
+        const nfseOperation=result(await scope(admin.from("fiscal_nfse_production_drafts").select("id,state,error_code,issue_enabled,official_number,protocol,access_key,rps_number")).eq("order_draft_id",existing.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle());
+        if(nfseOperation)return {...existing,nfseOperation};
+      }
       if(existing.source_updated_at!==order.updated_at)fail("FISCAL_DRAFT_SOURCE_CHANGED");
       return existing;
    }

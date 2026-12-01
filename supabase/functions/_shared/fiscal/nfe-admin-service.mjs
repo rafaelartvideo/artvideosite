@@ -583,7 +583,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,p.id,p.version,sourceUpdatedAt]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
     if(body.action==="nfse_draft_preview")return {payload,profileLabel:p.label,profileVersion:p.version,fingerprint};
     if(body.confirm!==true||body.requestKey!==fingerprint)reject("CONFIRMATION_REQUIRED");
-    const insert=await table().insert({...scope,service_order_id:orderId,order_draft_id:linkedDraftId,external_company_id:id,session_revision:a.session_revision,source_updated_at:sourceUpdatedAt,profile_id:String(p.id),profile_version:String(p.version),payload,state:"creating",created_by:actorId,updated_by:actorId}).select(fields).single();
+    const insert=await table().insert({...scope,service_order_id:orderId,order_draft_id:linkedDraftId,external_company_id:id,session_revision:a.session_revision,source_updated_at:sourceUpdatedAt,profile_id:String(p.id),profile_version:String(p.version),payload,state:"creating",issue_enabled:nfseContext.issuePermitted===true,created_by:actorId,updated_by:actorId}).select(fields).single();
     if(insert.error?.code==="23505")reject("FISCAL_DRAFT_ALREADY_LINKED");
     const row=result(insert);
     let patch={state:"create_uncertain",error_code:"FISCAL_RESULT_UNCERTAIN"};
