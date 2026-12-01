@@ -323,7 +323,11 @@ export function projectNfseIssueDetail(raw,row,company){
  const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
  if(!d||d.id!==row.remote_id||Number(d.company_id)!==company||Number(d.environment)!==1||String(d.model).toUpperCase()!=="NFSE"||String(d.series)!==String(row.payload?.series)||String(d.profile_id)!==String(row.profile_id)||String(d.profile_version)!==String(row.profile_version)||!Number.isSafeInteger(d.revision)||d.revision<row.remote_revision)return null;
  const value=v=>typeof v==="string"&&v.trim().length<=100&&/^[A-Za-z0-9.\/_-]+$/.test(v.trim())?v.trim():Number.isSafeInteger(v)&&v>0?String(v):null;
- const protocol=value(d.protocol),number=value(d.number);
+ const protocol=value(d.protocol);
+ // NFS-e may distinguish the reserved RPS (number) from the official
+ // municipal number (official_id). Never label an RPS as the NFS-e number.
+ const official=value(d.official_id);
+ const number=official&&/^\d{1,30}$/.test(official)?official:null;
  const state=d.state;
  const allowed=["draft","validated","queued","processing","authorized","rejected","cancelled"];
  if(!allowed.includes(state))return null;
@@ -332,7 +336,14 @@ export function projectNfseIssueDetail(raw,row,company){
  // Verify unchanged commercial values before making the first fiscal request.
  const normalize=v=>Array.isArray(v)?v.map(normalize):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalize(v[k])])):v;
  const sameCommercial=JSON.stringify(normalize(d.commercial))===JSON.stringify(normalize(row.payload?.commercial));
- return {state,revision:d.revision,protocol,number,canIssue:state==="validated"&&unnumbered&&sameCommercial};
+ return {state,revision:d.revision,protocol,number:state==="authorized"?number:null,canIssue:state==="validated"&&unnumbered&&sameCommercial};
+}
+export function describeNfseIssueDetail(raw,row,company){
+ const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+ const symbolic=v=>typeof v==="string"&&/^[a-zA-Z0-9_-]{1,48}$/.test(v)?v:null;
+ const present=v=>v!=null&&v!==""&&v!==0;
+ const type=v=>v===null?"null":Array.isArray(v)?"array":typeof v;
+ return {identityMatched:d?.id===row.remote_id,companyMatched:Number(d?.company_id)===company,environmentMatched:Number(d?.environment)===1,modelMatched:String(d?.model).toUpperCase()==="NFSE",seriesMatched:String(d?.series)===String(row.payload?.series),profileMatched:String(d?.profile_id)===String(row.profile_id)&&String(d?.profile_version)===String(row.profile_version),revision:Number.isSafeInteger(d?.revision)?d.revision:null,remoteState:symbolic(d?.state),retryUnsent:d?.can_retry_unsent===true,numberType:type(d?.number),officialIdType:type(d?.official_id),officialIdNumeric:typeof d?.official_id==="number"&&Number.isSafeInteger(d.official_id)||typeof d?.official_id==="string"&&/^\d{1,30}$/.test(d.official_id),protocolType:type(d?.protocol),protocolPresent:present(d?.protocol),accessKeyPresent:present(d?.access_key),availableDocumentsType:type(d?.available_documents)};
 }
 async function nfseAuthorizedFile(provider,row,company,kind){
  if(!["authorized","pdf"].includes(kind))reject("INVALID_FILE_KIND");
@@ -445,16 +456,19 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         const updated=result(await scoped(table().update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",row.id).eq("state",row.state).eq("updated_at",row.updated_at).select(fields).maybeSingle());
         if(!updated)reject("OPERATION_CONFLICT");return updated;
       };
-      const detail=async()=>projectNfseIssueDetail(await provider.emission({operation:"detail",company:id,environment:1,payload:{id:previous.remote_id}}),previous,id);
+      const rawDetail=()=>provider.emission({operation:"detail",company:id,environment:1,payload:{id:previous.remote_id}});
+      const detail=async()=>projectNfseIssueDetail(await rawDetail(),previous,id);
       const sync=async(row)=>{
-        let d;try{d=await detail()}catch{return current()}
-        if(!d||d.revision<row.remote_revision)return current();
+        let d,diagnostic;
+        try{const raw=await rawDetail();diagnostic=describeNfseIssueDetail(raw,previous,id);d=projectNfseIssueDetail(raw,previous,id);}
+        catch(e){return {...await current(),diagnostic:{providerStatus:e?.status??0,providerCode:e?.providerCode??null,phase:e?.phase??null}}}
+        if(!d||d.revision<row.remote_revision)return {...await current(),diagnostic};
         // Never regress an already authorized or cancelled document on a stale read.
         if(row.state==="cancelled"||row.state==="authorized"&&d.state!=="cancelled"&&d.state!=="authorized")return current();
-        if(!["authorized","cancelled","rejected","queued","processing"].includes(d.state))return current();
+        if(!["authorized","cancelled","rejected","queued","processing"].includes(d.state))return {...await current(),diagnostic};
         if(d.state==="cancelled"&&!row.official_number)return current();
         const state=d.state==="processing"?"awaiting_confirmation":d.state;
-        return transition(row,{state,remote_revision:d.revision,error_code:null,...(d.number?{official_number:d.number}:{}),...(d.protocol?{protocol:d.protocol}:{})});
+        return {...await transition(row,{state,remote_revision:d.revision,error_code:null,...(d.number?{official_number:d.number}:{}),...(d.protocol?{protocol:d.protocol}:{})}),diagnostic};
       };
       if(body.action==="nfse_draft_check"){
         // Avoid racing an active write; a stranded claim may be reconciled after two minutes.
