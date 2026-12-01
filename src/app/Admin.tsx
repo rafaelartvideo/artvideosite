@@ -155,6 +155,7 @@ export function AdminDashboard({
   const roleName = loading ? "CARREGANDO..." : ((role as any)?.name ? String((role as any).name).toUpperCase() : "SEM PERFIL");
   const activeOrganization = organizations.find(organization => organization.organization_id === activeOrganizationId) ?? null;
   useEffect(() => {setPbxModalSection(null);},[activeOrganizationId]);
+  useEffect(()=>{if(activeTab==="tools"&&route.resourceId==="union-pbx"&&user?.id&&activeOrganizationId)void loadPbxSettingsDialog().catch(()=>{});},[activeTab,route.resourceId,user?.id,activeOrganizationId]);
   const activeOrganizationName = activeOrganization?.organization_name || null;
   const isPlatformOperatorOrganization = activeOrganization?.is_platform_operator === true;
   const isArtVideoOrganization = activeOrganization?.is_artvideo_tenant === true;
