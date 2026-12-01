@@ -5,6 +5,35 @@ import { transformWithEsbuild } from "vite";
 
 const read=path=>readFileSync(path,"utf8");
 
+/** Only a scoped, non-secret reconnect flag may survive a page reload. */
+function assertPbxIntentStorageOnly(source) {
+  assert.doesNotMatch(source, /localStorage|service_role|SUPABASE_SERVICE_ROLE_KEY/i);
+  const allowed = [
+    'sessionStorage.getItem(key)',
+    'sessionStorage.setItem(key, "1")',
+    'sessionStorage.removeItem(key)',
+  ];
+  let remainder = source;
+  for (const call of allowed) {
+    assert.equal(remainder.split(call).length, 2, "Expected exactly one scoped flag operation: " + call);
+    remainder = remainder.replace(call, "");
+  }
+  assert.doesNotMatch(remainder, /sessionStorage/);
+  assert.ok(source.includes('return Boolean(key && sessionStorage.getItem(key) === "1")'));
+  assert.ok(source.includes('if (enabled) sessionStorage.setItem(key, "1"); else sessionStorage.removeItem(key)'));
+  assert.ok(source.includes('if (!key) return;'));
+  assert.ok(source.includes('if (!token || !userId || !organizationId) return null;'));
+  assert.ok(source.includes(').session_id;'));
+  assert.ok(source.includes('`union-pbx:intent:${userId}:${organizationId}:${sessionId}`'));
+  assert.ok(source.includes('pbxSessionKey(authSession?.access_token, user?.id, activeOrganizationId)'));
+  assert.ok(source.includes('writePbxIntent(intentKey, false)'));
+  assert.ok(source.includes('if (username !== SIP_USER && navigator.locks) writePbxIntent(intentKey, true)'));
+  assert.ok(source.includes('!navigator.locks || !readPbxIntent(intentKey)'));
+  assert.ok(source.includes('acquireManagedPbxCredentials('));
+  assert.ok(source.includes('await startSip(sip.username,sip.password,generation)'));
+}
+
+
 test("Pedidos Avulsos e Painel do Técnico ficam no hub CRM da Union",async()=>{
   const hub=read("src/features/admin-shell/presentation/PlatformCrmHub.tsx");
   const sidebar=read("src/features/admin-shell/presentation/AdminSidebar.tsx");
@@ -53,7 +82,7 @@ test("PABX Union permanece montado ao navegar e encerra em troca de empresa ou u
   assert.doesNotMatch(floating, />Desconectar</);
   assert.match(phone, /sessionRef.current\?\.terminate\(\)/);
   assert.match(phone, /uaRef.current\?\.stop\(\)/);
-  assert.doesNotMatch(phone, /localStorage|sessionStorage|service_role/);
+  assertPbxIntentStorageOnly(phone);
   assert.ok((await transformWithEsbuild(phone, "UnionPbxToolPage.tsx", {loader:"tsx"})).code.length>200);
 });
 
@@ -120,7 +149,7 @@ test("PABX vinculado ao funcionário usa segredo efêmero e preserva ramal 301",
   assert.match(agent,/rsa_padding_mode:oaep/);
   assert.match(agent,/encrypt_login_for_browser/);
   assert.doesNotMatch(handoff,/localStorage|sessionStorage|SUPABASE_SERVICE_ROLE_KEY/);
-  assert.doesNotMatch(screen,/localStorage|sessionStorage|SUPABASE_SERVICE_ROLE_KEY/);
+  assertPbxIntentStorageOnly(screen);
   assert.ok((await transformWithEsbuild(screen,"UnionPbxToolPage.tsx",{loader:"tsx"})).code.length>200);
   assert.ok((await transformWithEsbuild(handoff,"managed-browser-credentials.ts",{loader:"ts"})).code.length>200);
 });
