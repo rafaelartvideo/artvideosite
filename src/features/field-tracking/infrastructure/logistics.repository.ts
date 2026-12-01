@@ -3,7 +3,7 @@ import { supabase } from "@/lib/supabase";
 export type Driver = { id: string; employee_id: string; is_active: boolean };
 import type {VehicleType} from "./vehicle-profile.repository";
 export type Vehicle = { id: string; name: string; plate: string; capacity_kg: number | null; capacity_m3: number | null; is_active: boolean; vehicle_type?:VehicleType; brand?:string|null; model?:string|null; model_year?:number|null; color_hex?:string; availability?:"available"|"maintenance"|"unavailable"; registration_pending?:boolean; owner_driver_id?:string|null; baseline_odometer_km?:number|null };
-export type Shift = { id: string; driver_id: string; vehicle_id: string; tracker_id: string; started_at: string; ended_at: string | null; initial_odometer_km: number | null; final_odometer_km: number | null; gps_distance_km?:number|null; gps_quality?:"complete"|"partial"|"unavailable"|null; planned_geographic_km?:number|null };
+export type Shift = { id: string; driver_id: string; vehicle_id: string; tracker_id: string; started_at: string; start_pending?:boolean; planned_start_at?:string|null; ended_at: string | null; initial_odometer_km: number | null; final_odometer_km: number | null; gps_distance_km?:number|null; gps_quality?:"complete"|"partial"|"unavailable"|null; planned_geographic_km?:number|null };
 export type EmployeeOption = { id: string; full_name: string; is_active: boolean; profile_id?:string|null; phone?:string|null; cpf?:string|null; function_name?:string|null };
 function result<T>(response: { data: unknown; error: unknown }): T {
   if (response.error) throw response.error;
@@ -14,8 +14,8 @@ export async function listFleet(org: string) {
     supabase.from("logistics_drivers").select("id,employee_id,is_active").eq("organization_id",org).order("id").limit(500),
     supabase.from("logistics_vehicles").select("id,name,plate,capacity_kg,capacity_m3,is_active,vehicle_type,brand,model,model_year,color_hex,availability,registration_pending,owner_driver_id,baseline_odometer_km").eq("organization_id",org).order("name").limit(500),
     supabase.from("employees").select("id,full_name,is_active,profile_id,phone,cpf,function_name").eq("organization_id",org).order("full_name").limit(500),
-    supabase.from("logistics_shifts").select("id,driver_id,vehicle_id,tracker_id,started_at,ended_at,initial_odometer_km,final_odometer_km,gps_distance_km,gps_quality,planned_geographic_km").eq("organization_id",org).is("ended_at",null).order("started_at",{ascending:false}).limit(500),
-    supabase.from("logistics_shifts").select("id,driver_id,vehicle_id,tracker_id,started_at,ended_at,initial_odometer_km,final_odometer_km,gps_distance_km,gps_quality,planned_geographic_km").eq("organization_id",org).not("ended_at","is",null).order("started_at",{ascending:false}).limit(50),
+    supabase.from("logistics_shifts").select("id,driver_id,vehicle_id,tracker_id,started_at,start_pending,planned_start_at,ended_at,initial_odometer_km,final_odometer_km,gps_distance_km,gps_quality,planned_geographic_km").eq("organization_id",org).is("ended_at",null).order("started_at",{ascending:false}).limit(500),
+    supabase.from("logistics_shifts").select("id,driver_id,vehicle_id,tracker_id,started_at,start_pending,planned_start_at,ended_at,initial_odometer_km,final_odometer_km,gps_distance_km,gps_quality,planned_geographic_km").eq("organization_id",org).not("ended_at","is",null).order("started_at",{ascending:false}).limit(50),
   ]);
   return { drivers: result<Driver[]>(drivers), vehicles: result<Vehicle[]>(vehicles), employees: result<EmployeeOption[]>(employees), activeShifts: result<Shift[]>(activeShifts), recentShifts: result<Shift[]>(recentShifts) };
 }
@@ -61,7 +61,7 @@ export async function listDriverRegistrationPhotos(org:string):Promise<Record<st
 export async function listClosedShifts(org:string,page:number,pageSize=6){
  const start=Math.max(0,page)*pageSize;
  const response=await supabase.from("logistics_shifts")
-  .select("id,driver_id,vehicle_id,tracker_id,started_at,ended_at,initial_odometer_km,final_odometer_km,gps_distance_km,gps_quality,planned_geographic_km",{count:"exact"})
+  .select("id,driver_id,vehicle_id,tracker_id,started_at,start_pending,planned_start_at,ended_at,initial_odometer_km,final_odometer_km,gps_distance_km,gps_quality,planned_geographic_km",{count:"exact"})
   .eq("organization_id",org).not("ended_at","is",null)
   .order("ended_at",{ascending:false}).order("id",{ascending:false})
   .range(start,start+pageSize-1);

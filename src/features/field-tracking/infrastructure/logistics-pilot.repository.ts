@@ -8,7 +8,7 @@ export async function myActiveShift(org:string,employeeId:string):Promise<Shift|
  const {data:driver,error}=await supabase.from("logistics_drivers").select("id").eq("organization_id",org).eq("employee_id",employeeId).eq("is_active",true).maybeSingle();
  if(error)throw error;
  if(!driver)return null;
- const {data,error:err}=await supabase.from("logistics_shifts").select("id,driver_id,vehicle_id,tracker_id,started_at,ended_at,initial_odometer_km,final_odometer_km").eq("organization_id",org).eq("driver_id",driver.id).is("ended_at",null).maybeSingle();
+ const {data,error:err}=await supabase.from("logistics_shifts").select("id,driver_id,vehicle_id,tracker_id,started_at,start_pending,planned_start_at,ended_at,initial_odometer_km,final_odometer_km").eq("organization_id",org).eq("driver_id",driver.id).is("ended_at",null).maybeSingle();
  if(err)throw err;return data as Shift|null;
 }
 export async function myShiftJobs(org:string,shift:string):Promise<LogisticsJob[]>{

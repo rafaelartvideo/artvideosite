@@ -1,7 +1,7 @@
 import {supabase} from "@/lib/supabase";
 import type {VehicleType} from "./vehicle-profile.repository";
 export type DriverPortalContext={
- shift:{id:string;vehicle_id:string;tracker_id:string;started_at:string;initial_odometer_km:number|null;departure_checklist:{tires:boolean;lights:boolean;cargo:boolean}};
+ shift:{id:string;vehicle_id:string;tracker_id:string;started_at:string;start_pending?:boolean;planned_start_at?:string|null;initial_odometer_km:number|null;departure_checklist:{tires:boolean;lights:boolean;cargo:boolean}};
  vehicle:{name:string;plate:string;brand:string|null;model:string|null;vehicle_type:VehicleType;color_hex:string;urban_kml:number|null;tank_liters:number|null;fuel_type?:string|null;gnv_urban_kmm3?:number|null;gnv_capacity_m3?:number|null;maintenance_due:string|null};
  tracker:{is_active:boolean;is_sharing:boolean;last_seen_at:string|null;last_recorded_at:string|null;speed_mps:number|null}|null;
  contacts:{id:string;name:string|null;phone:string|null;equipment:string|null}[];
@@ -19,4 +19,8 @@ export async function startDisplacement(org:string,job:string){
 }
 export async function closeDriverShift(org:string,shift:string,final:number|null,cargo:boolean,notes:string){
  const {error}=await supabase.rpc("driver_finish_own_shift",{p_org:org,p_shift:shift,p_final:final,p_cargo:cargo,p_notes:notes});if(error)throw error;
+}
+
+export async function beginDriverJourney(org:string,shift:string){
+ const {data,error}=await supabase.rpc("driver_begin_journey",{p_org:org,p_shift:shift});if(error)throw error;return data as string;
 }
