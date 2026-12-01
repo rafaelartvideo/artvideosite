@@ -483,7 +483,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   }
   // Production consultation is deliberately separate from homologation writes.
   // Never copy an RPS series or profile version across environments.
-  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_recovery_list","nfse_recovery_link"].includes(body.action)){
+  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link"].includes(body.action)){
     if(!nfseContext||!fullUuid.test(linkedDraftId||"")||id!==2541)reject("FISCAL_ACCESS_DENIED");
     const {orderId,sourceUpdatedAt,commercial:input}=nfseContext;
     const table=()=>admin.from("fiscal_nfse_production_drafts");
@@ -498,7 +498,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       }});
     }
     const issueStates=["issuing","queued","processing","awaiting_confirmation","issue_uncertain","authorized","rejected","cancelled"];
-    const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process"].includes(body.action);
+    const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(body.action);
     if(issueAction||body.action==="nfse_draft_check"&&previous&&issueStates.includes(previous.state)){
       if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||!fullUuid.test(previous.remote_id||""))reject("OPERATION_CONFLICT");
       const current=async()=>{const row=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());if(!row)reject("OPERATION_NOT_AVAILABLE");return row;};
@@ -521,6 +521,13 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         const state=d.state==="processing"?"awaiting_confirmation":d.state==="queued"&&row.state!=="queued"?"awaiting_confirmation":d.state;
         return {...await transition(row,{state,...(state==="cancelled"&&previous.cancel_state?{cancel_state:"authorized"}:{}),remote_revision:d.revision,error_code:null,...(d.number?{official_number:d.number}:{}),...(d.protocol?{protocol:d.protocol}:{}),...(d.accessKey?{access_key:d.accessKey}:{}),...(d.rpsNumber?{rps_number:d.rpsNumber}:{})}),diagnostic};
       };
+      if(body.action==="nfse_cancel_download"){
+        if(previous.state!=="cancelled"||previous.cancel_state!=="authorized"||!Number.isSafeInteger(previous.cancel_sequence)||previous.cancel_sequence<1)reject("FISCAL_EVENT_NOT_AVAILABLE");
+        const raw=await rawDetail(),d=projectNfseIssueDetail(raw,previous,id),doc=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+        const event=Array.isArray(doc?.events)?doc.events.find(e=>e?.kind==="cancel"&&Number(e.sequence)===previous.cancel_sequence&&e.state==="authorized"):null;
+        if(d?.state!=="cancelled"||!event)reject("FISCAL_EVENT_CONTEXT_UNVERIFIED");
+        return verifiedFiscalFile(await readStoredEmission(provider,{company:id,environment:1,id:previous.remote_id,kind:"event",sequence:previous.cancel_sequence}),"event","nfse-cancelamento-"+previous.remote_id+"-"+previous.cancel_sequence+".xml");
+      }
       if(["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process"].includes(body.action)){
         if(!["authorized","cancelled"].includes(previous.state))reject("DOCUMENT_NOT_AUTHORIZED");
         const raw=await rawDetail(),d=projectNfseIssueDetail(raw,previous,id);

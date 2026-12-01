@@ -1,12 +1,13 @@
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 import {handleNfeAdmin} from "./nfe-admin-service.mjs";
+import {planOrderDocuments,planPdvDocuments,planFiscalPayments} from "./source-fiscal-plan.mjs";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail=code=>{throw Error(code)};
 const result=r=>{if(r.error)fail("FISCAL_WORKSPACE_PERSISTENCE_FAILED");return r.data};
 const models=["55","NFSE"];
 const configuration=["fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
-const draftActions=["draft_list","draft_save","draft_discard","draft_prepare_nfe"];
-const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_recovery_list","nfse_recovery_link"];
+const draftActions=["fiscal_order_plan","fiscal_pdv_plan","draft_list","draft_save","draft_discard","draft_prepare_nfe"];
+const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
 const goodsDraftActions=["goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_recovery_list","goods_recovery_link"];
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
@@ -17,8 +18,10 @@ export function tenantPermission(action,permitted,sourceType="os"){
  if(!permitted("fiscal.documents.view"))return false;
  if(action==="workspace_summary")return true;
  if(configuration.includes(action))return permitted("fiscal.settings.manage");
+ if(action==="fiscal_order_plan")return permitted("fiscal.drafts.manage")&&["orders.view","orders.details.view","orders.section.financial"].every(permitted);
+ if(action==="fiscal_pdv_plan")return permitted("fiscal.drafts.manage")&&permitted("pdv.view");
  if(draftActions.includes(action))return permitted("fiscal.drafts.manage")&&(!["draft_save","draft_prepare_nfe"].includes(action)||["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"].every(permitted))&&(action!=="draft_prepare_nfe"||permitted("fiscal.homologation.issue"));
- if(nfseDraftActions.includes(action))return (!["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process"].includes(action)||permitted("fiscal.homologation.events")&&permitted("fiscal.homologation.issue"))&&(!["nfse_draft_issue","nfse_draft_process"].includes(action)||permitted("fiscal.homologation.issue"))&&(action!=="nfse_draft_download"||permitted("fiscal.documents.download"))&&permitted("fiscal.drafts.manage")&&permitted("fiscal.settings.manage")&&["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"].every(permitted);
+ if(nfseDraftActions.includes(action))return (!["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(action)||permitted("fiscal.homologation.events")&&permitted("fiscal.homologation.issue"))&&(!["nfse_draft_issue","nfse_draft_process"].includes(action)||permitted("fiscal.homologation.issue"))&&(!["nfse_draft_download","nfse_cancel_download"].includes(action)||permitted("fiscal.documents.download"))&&permitted("fiscal.drafts.manage")&&permitted("fiscal.settings.manage")&&["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"].every(permitted);
  if(goodsEventActions.includes(action))return (action!=="goods_event_download"||permitted("fiscal.documents.download"))&&permitted("fiscal.homologation.events")&&permitted("fiscal.homologation.issue")&&permitted("fiscal.drafts.manage")&&sourcePermissions.every(permitted);
  if(goodsDraftActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(action!=="goods_draft_download"||permitted("fiscal.documents.download"))&&sourcePermissions.every(permitted);
  if(eventActions.includes(action))return (action!=="nfe_event_download"||permitted("fiscal.documents.download"))&&permitted("fiscal.homologation.issue")&&permitted("fiscal.homologation.events");
@@ -155,7 +158,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!draft)fail("FISCAL_DRAFT_NOT_FOUND");
    const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(full_name,document,addresses:customer_addresses(street,number,complement,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
-   if(["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process"].includes(action))return providerCall(action,{eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
+   if(["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(action))return providerCall(action,{eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    if(["nfse_recovery_list","nfse_recovery_link"].includes(action))return providerCall(action,{remoteId:body.remoteId,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    if(["nfse_draft_check","nfse_draft_download"].includes(action))return providerCall(action,{kind:body.kind},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    const totals=orderDraftSummary(order,"NFSE");
@@ -172,9 +175,10 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    }
    if(["nfse_draft_issue","nfse_draft_process"].includes(action))return providerCall(action,{confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    if(action==="nfse_draft_validate")return providerCall(action,{confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
-   const items=result(await acting.from("service_order_items").select("item_type,title_snapshot,quantity,unit_price,additional_cost,subtotal").eq("organization_id",org).eq("service_order_id",order.id));
+   const items=result(await acting.from("service_order_items").select("id,item_type,title_snapshot,quantity,unit_price,additional_cost,subtotal").eq("organization_id",org).eq("service_order_id",order.id).order("id").limit(101));
    const commercialItems=buildNfseServiceItems(items,totals);
    const provenShape=commercialItems.length===1&&commercialItems[0].quantity==="1";
+   const serviceIssuePermission=permitted("fiscal.homologation.issue");
    const customer=order.customer,addresses=Array.isArray(customer?.addresses)?customer.addresses:[],defaults=addresses.filter(a=>a.is_default===true);
    const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
    const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");return v.trim()};
@@ -184,7 +188,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const date=typeof body.competence==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(body.competence)?body.competence:null;
    if(!date||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||date>new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"}))fail("INVALID_FIELD");
    const commercial={items:commercialItems,customer:{name:txt(customer.full_name,160),tax_id:taxId,address:{uf,number:txt(address.number,30),street:txt(address.street,160),district:txt(address.neighborhood,100),complement:String(address.complement??"").slice(0,120),postal_code:postal,municipality:body.municipality}},competence:date};
-   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial,issuePermitted:provenShape&&permitted("fiscal.homologation.issue")});
+   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial,issuePermitted:serviceIssuePermission,requiresSeparateIssue:!provenShape});
  }
  if(body.sourceType==="sale"&&(goodsDraftActions.includes(action)||goodsEventActions.includes(action))){
    if(!uuid.test(body.draftId||""))fail("INVALID_ORDER_ID");
@@ -247,6 +251,33 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const input=buildLinkedOrderNfe({order,items,usedCount:usedResult.count,entry,installments:result(installmentsResult),method:result(methodResult),...(production?{links:result(linkResult)}:{link:result(linkResult)?.[0]??null}),draft,series:body.series,municipality:body.municipality,confirm:production?true:body.confirm});
    if(production)return providerCall(action,{...input,confirm:body.confirm,requestKey:body.requestKey},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    return providerCall("nfe_prepare",input,false,draft.id);
+ }
+ if(action==="fiscal_order_plan"){
+   if(!uuid.test(body.orderId||""))fail("INVALID_ORDER_ID");
+   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal)").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
+   if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
+   const plan=planOrderDocuments(order);
+   const [goods,services]=await Promise.all([
+    scope(admin.from("fiscal_goods_production_operations").select("state,official_number")).eq("service_order_id",order.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle(),
+    scope(admin.from("fiscal_nfse_production_drafts").select("state,official_number")).eq("service_order_id",order.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle()
+   ]);
+   const existing={"55":result(goods),NFSE:result(services)};
+   return {...plan,sourceId:order.id,sourceUpdatedAt:order.updated_at,documents:plan.documents.map(d=>({...d,existing:existing[d.model]}))};
+ }
+ if(action==="fiscal_pdv_plan"){
+   if(!uuid.test(body.orderId||""))fail("INVALID_ORDER_ID");
+   const sale=result(await acting.from("pdv_sales").select("id,organization_id,status,subtotal,discount_amount,surcharge_amount,total_amount,change_amount,sold_at,cancelled_at").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
+   if(!sale||sale.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
+   const [a,p]=await Promise.all([
+    acting.from("pdv_sale_items").select("id,inventory_item_id,line_subtotal,discount_amount,line_total").eq("organization_id",org).eq("sale_id",sale.id).order("id").limit(101),
+    acting.from("pdv_sale_payments").select("method_type_snapshot,amount").eq("organization_id",org).eq("sale_id",sale.id).order("id").limit(101)
+   ]);
+   const items=result(a),payments=result(p);
+   if(!Array.isArray(items)||!items.length||items.length>100||items.some(i=>!uuid.test(i.inventory_item_id||"")))fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
+   const links=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","65").eq("environment",1).eq("session_revision",account.session_revision).in("target_id",[...new Set(items.map(i=>i.inventory_item_id))]));
+   const plan=planPdvDocuments(sale,items,payments,links);
+   const availability=await providerCall("fiscal_api_status",{environment:1});
+   return {...plan,sourceId:sale.id,availability:availability.models?.find(m=>m.model==="65")??null};
  }
  if(action==="draft_save"){
    validateModel();
