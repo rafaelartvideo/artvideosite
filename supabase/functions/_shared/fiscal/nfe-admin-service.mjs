@@ -662,7 +662,8 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       return {...done,diagnostic:{...diagnostic,...(validationMessage?{validationMessage}:{})}};
     }
     if(previous)reject("FISCAL_DRAFT_ALREADY_LINKED");
-    const profiles=data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode);
+    const selected=nfseContext.selectedServiceProfile;
+    const profiles=data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode&&(!selected||String(p.id)===String(selected.id)&&String(p.version)===String(selected.version)));
     const series=(data.serviceDiagnosis.series??[]).map(s=>String(s.series??"")).filter(s=>/^\d{1,3}$/.test(s));
     if(profiles.length!==1||series.length!==1||String(opts.fields?.series)!==series[0])reject("PROFILE_OR_SERIES_UNVERIFIED");
     const p=profiles[0];
