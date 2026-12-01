@@ -353,6 +353,17 @@ export function describeNfseIssueDetail(raw,row,company){
  const type=v=>v===null?"null":Array.isArray(v)?"array":typeof v;
  return {identityMatched:d?.id===row.remote_id,companyMatched:Number(d?.company_id)===company,environmentMatched:Number(d?.environment)===1,modelMatched:String(d?.model).toUpperCase()==="NFSE",seriesMatched:String(d?.series)===String(row.payload?.series),profileMatched:String(d?.profile_id)===String(row.profile_id)&&String(d?.profile_version)===String(row.profile_version),revision:Number.isSafeInteger(d?.revision)?d.revision:null,remoteState:symbolic(d?.state),retryUnsent:d?.can_retry_unsent===true,numberType:type(d?.number),officialIdType:type(d?.official_id),officialIdNumeric:typeof d?.official_id==="number"&&Number.isSafeInteger(d.official_id)||typeof d?.official_id==="string"&&/^\d{1,30}$/.test(d.official_id),protocolType:type(d?.protocol),protocolPresent:present(d?.protocol),accessKeyPresent:present(d?.access_key),availableDocumentsType:type(d?.available_documents)};
 }
+// Only accept reason codes explicitly advertised by the authenticated provider.
+export function nfseCancelOptions(raw){
+ const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+ const entries=Array.isArray(d?.available_events)?d.available_events:[];
+ const available=entries.find(e=>e&&typeof e==="object"&&e.kind==="cancel"&&[e.available,e.allowed,e.enabled].includes(true)&&![e.available,e.allowed,e.enabled].includes(false));
+ const codes=Array.isArray(available?.reason_codes)?available.reason_codes:[];
+ return codes.flatMap(x=>{
+  if(!x||typeof x!=="object"||!["string","number"].includes(typeof x.code)||!/^\d{1,8}$/.test(String(x.code))||typeof x.label!=="string"||!x.label.trim()||x.label.length>150)return [];
+  return [{code:String(x.code),value:x.code,label:x.label}];
+ });
+}
 async function nfseAuthorizedFile(provider,row,company,kind){
  if(!["authorized","pdf"].includes(kind))reject("INVALID_FILE_KIND");
  const file=await provider.emission({operation:"download",company,environment:1,payload:{id:row.remote_id,kind}});
@@ -448,15 +459,15 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   }
   // Production consultation is deliberately separate from homologation writes.
   // Never copy an RPS series or profile version across environments.
-  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download"].includes(body.action)){
+  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process"].includes(body.action)){
     if(!nfseContext||!fullUuid.test(linkedDraftId||"")||id!==2541)reject("FISCAL_ACCESS_DENIED");
     const {orderId,sourceUpdatedAt,commercial:input}=nfseContext;
     const table=()=>admin.from("fiscal_nfse_production_drafts");
     const scoped=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("service_order_id",orderId);
-    const fields="id,state,remote_id,remote_revision,error_code,created_at,updated_at,issue_enabled,official_number,protocol,access_key,rps_number";
+    const fields="id,state,remote_id,remote_revision,error_code,created_at,updated_at,issue_enabled,official_number,protocol,access_key,rps_number,cancel_state";
     const previous=result(await scoped(table().select("*")).maybeSingle());
     const issueStates=["issuing","queued","processing","awaiting_confirmation","issue_uncertain","authorized","rejected","cancelled"];
-    const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_download"].includes(body.action);
+    const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process"].includes(body.action);
     if(issueAction||body.action==="nfse_draft_check"&&previous&&issueStates.includes(previous.state)){
       if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||!fullUuid.test(previous.remote_id||""))reject("OPERATION_CONFLICT");
       const current=async()=>{const row=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());if(!row)reject("OPERATION_NOT_AVAILABLE");return row;};
@@ -476,8 +487,50 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         if(!["authorized","cancelled","rejected","queued","processing"].includes(d.state))return {...await current(),diagnostic};
         if(d.state==="cancelled"&&!row.official_number)return current();
         const state=d.state==="processing"?"awaiting_confirmation":d.state;
-        return {...await transition(row,{state,remote_revision:d.revision,error_code:null,...(d.number?{official_number:d.number}:{}),...(d.protocol?{protocol:d.protocol}:{}),...(d.accessKey?{access_key:d.accessKey}:{}),...(d.rpsNumber?{rps_number:d.rpsNumber}:{})}),diagnostic};
+        return {...await transition(row,{state,...(state==="cancelled"&&previous.cancel_state?{cancel_state:"authorized"}:{}),remote_revision:d.revision,error_code:null,...(d.number?{official_number:d.number}:{}),...(d.protocol?{protocol:d.protocol}:{}),...(d.accessKey?{access_key:d.accessKey}:{}),...(d.rpsNumber?{rps_number:d.rpsNumber}:{})}),diagnostic};
       };
+      if(["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process"].includes(body.action)){
+        if(!["authorized","cancelled"].includes(previous.state))reject("DOCUMENT_NOT_AUTHORIZED");
+        const raw=await rawDetail(),d=projectNfseIssueDetail(raw,previous,id);
+        const doc=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+        if(!d||!["authorized","cancelled"].includes(d.state))reject("FISCAL_EVENT_CONTEXT_UNVERIFIED");
+        if(d.state==="cancelled"){
+          const row=previous.state==="cancelled"?await current():await transition(previous,{state:"cancelled",cancel_state:"authorized",error_code:null,remote_revision:d.revision});
+          return {...row,cancelOptions:[]};
+        }
+        if(previous.state!=="authorized"||d.number!==previous.official_number||d.accessKey!==previous.access_key||d.protocol!==previous.protocol)reject("FISCAL_EVENT_CONTEXT_UNVERIFIED");
+        const reasons=nfseCancelOptions(raw);
+        const events=Array.isArray(doc.events)?doc.events:null;
+        const event=events?.find(x=>x?.kind==="cancel"&&(previous.cancel_sequence?Number(x.sequence)===previous.cancel_sequence:x.idempotency_key===previous.cancel_key));
+        const sequence=Number(event?.sequence);
+        const validSequence=Number.isSafeInteger(sequence)&&sequence>0&&sequence<10000;
+        if(body.action==="nfse_cancel_status"){
+          if(previous.cancel_state&&event&&validSequence&&["queued","pending","prepared","rejected"].includes(event.state)&&["sending","uncertain","queued"].includes(previous.cancel_state)){
+            const state=event.state==="rejected"?"rejected":"queued";
+            return {...await transition(previous,{cancel_state:state,cancel_sequence:sequence}),cancelOptions:[]};
+          }
+          if(previous.cancel_state&&event?.state==="rejected"&&previous.cancel_state!=="authorized"&&previous.cancel_state!=="rejected")return {...await transition(previous,{cancel_state:"rejected"}),cancelOptions:[]};
+          return {...await current(),cancelOptions:previous.cancel_state?[]:reasons.map(({code,label})=>({code,label}))};
+        }
+        if(body.confirm!==true||!fullUuid.test(previous.cancel_key||"")||!events)reject("CONFIRMATION_REQUIRED");
+        if(body.action==="nfse_cancel_send"){
+          const reason=reasons.find(x=>x.code===String(body.reasonCode));
+          const text=typeof body.eventText==="string"?body.eventText.trim():"";
+          if(previous.cancel_state||!reason||body.attest!==true||text.length<15||text.length>255||/[\p{Cc}\p{Cf}]/u.test(text)||events.some(x=>!["authorized","rejected"].includes(x?.state)))reject("FISCAL_EVENT_NOT_AVAILABLE");
+          const claim=await transition(previous,{cancel_state:"sending",cancel_requested_at:new Date().toISOString(),cancel_requested_by:actorId,cancel_reason:text,cancel_reason_code:reason.code});
+          let response;try{response=await provider.emission({operation:"event",company:id,environment:1,payload:{id:previous.remote_id,kind:"cancel",event:{text,operation_not_completed:true,reason_code:reason.value}},confirm:true,key:previous.cancel_key});}
+          catch{return transition(claim,{cancel_state:"uncertain"})}
+          const resultEvent=response?.event??response;
+          const seq=Number(resultEvent?.sequence);
+          if(resultEvent?.kind!=="cancel"||!Number.isSafeInteger(seq)||seq<1||seq>=10000)return transition(claim,{cancel_state:"uncertain"});
+          return transition(claim,{cancel_state:"queued",cancel_sequence:seq});
+        }
+        if(previous.cancel_state!=="queued"||!event||!validSequence||!["queued","pending","prepared"].includes(event.state)||events.filter(x=>!["authorized","rejected"].includes(x?.state)).length!==1)reject("FISCAL_EVENT_QUEUE_UNVERIFIED");
+        const claim=await transition(previous,{cancel_state:"processing"});
+        try{await provider.emission({operation:"process_pending",company:id,environment:1,payload:{id:previous.remote_id},confirm:true});}
+        catch{return transition(claim,{cancel_state:"awaiting_confirmation"})}
+        return sync(await transition(claim,{cancel_state:"awaiting_confirmation"}));
+      }
       if(body.action==="nfse_draft_check"){
         // Avoid racing an active write; a stranded claim may be reconciled after two minutes.
         if(["issuing","processing"].includes(previous.state)&&Date.now()-Date.parse(previous.updated_at)<120000)return current();

@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {projectNfseReview} from "./nfe-admin-service.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
-test("production review is read-only, and homologation is isolated",()=>{
+test("production review respects fiscal administrator authorization and isolates environments",()=>{
  const raw={environment:1,fiscal_admin:true,expected_version:3,fields:{series:"53",next_number:"10",service_code:"140201"}};
  assert.equal(projectNfseReview(raw),null);
  const review=projectNfseReview(raw,1);
- assert.equal(review.canPrepare,false);
+ assert.equal(review.canPrepare,true);
+ assert.equal(projectNfseReview({...raw,fiscal_admin:false},1).canPrepare,false);
  assert.equal(review.expectedVersion,3);
  assert.equal(projectNfseReview({...raw,environment:2},1),null);
  assert.equal(projectNfseReview({...raw,environment:2}).canPrepare,true);

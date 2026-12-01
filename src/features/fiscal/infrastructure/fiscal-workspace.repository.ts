@@ -20,7 +20,7 @@ const messages:Record<string,string>={
  FISCAL_PROFILE_LINK_REQUIRED:"Vincule primeiro o produto a um perfil de NF-e vigente em Configurações.",
  FISCAL_CUSTOMER_OUTSIDE_PILOT:"Confira o destinatário PF e o endereço fiscal único em Sergipe.",
  FISCAL_DRAFT_ALREADY_LINKED:"Este rascunho já está vinculado a uma operação. Consulte a emissão.",
- FISCAL_EVENT_NOT_AVAILABLE:"O Fiscontrole não confirmou a disponibilidade deste evento em homologação.",
+ FISCAL_EVENT_NOT_AVAILABLE:"O Fiscontrole não confirmou a disponibilidade ou os dados obrigatórios deste evento fiscal.",
  FISCAL_EVENT_CONTEXT_UNVERIFIED:"Não foi possível conferir o documento fiscal e seu protocolo no provedor.",
  FISCAL_EVENT_TEXT_INVALID:"Confira a justificativa: 15 a 255 caracteres para cancelamento ou 15 a 1.000 para CC-e, sem quebras de linha.",
  FISCAL_EVENT_ALREADY_OPEN:"Já existe um evento pendente para esta nota. Consulte-o antes de preparar outro.",
