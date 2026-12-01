@@ -75,13 +75,13 @@ function DriverShift({org,shift,refresh}:{org:string;shift:string;refresh:()=>vo
  {ordered.map((j,i)=><div key={j.id} className="space-y-1 border-t border-border pt-2 text-sm"><strong>{i+1}. {j.kind==="pickup"?"Coleta":"Entrega"} · {j.order_number?"OS "+j.order_number:"Pré-OS "+j.id.slice(0,8).toUpperCase()}</strong><p className="text-xs text-muted-foreground">{labels[j.status]} · {date(j.window_start)}</p>{!["received","delivered","cancelled"].includes(j.status)&&<><p>{j.address}</p><NavigationLinks destination={j.address}/><LogisticsJobTools org={org} job={j}/></>}</div>)}
  </AdminCard><Expenses org={org} shift={shift}/></div>;
 }
-export function LogisticsDashboard({org}:{org:string}){
- const [since]=useState(()=>new Date(Date.now()-30*86400000).toISOString());
- const q=useQuery({queryKey:["logistics-metrics",org,since],queryFn:()=>logisticsMetrics(org,since),retry:false,staleTime:60000,refetchOnWindowFocus:false});
+export function LogisticsDashboard({org,since:providedSince}:{org:string;since?:string}){
+ const [defaultSince]=useState(()=>new Date(Date.now()-30*86400000).toISOString());const since=providedSince??defaultSince;
+ const q=useQuery({queryKey:["logistics-metrics",org,since],queryFn:()=>logisticsMetrics(org,since),retry:false,staleTime:60000,gcTime:30*60_000,refetchOnWindowFocus:false});
  const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),retry:false,staleTime:60000,refetchOnWindowFocus:false});
  const [shift,setShift]=useState("");
- if(q.isPending||fleet.isPending)return <AdminCard className="p-4">Carregando indicadores...</AdminCard>;
- if(q.isError||fleet.isError)return <AdminCard className="p-4">Indicadores indisponíveis. <AdminButton variant="secondary" onClick={()=>{void q.refetch();void fleet.refetch();}}>Atualizar</AdminButton></AdminCard>;
+ if(q.isPending||fleet.isPending)return <div className="min-h-24" aria-busy="true"/>;
+ if(!q.data||!fleet.data)return <AdminCard className="p-4">Indicadores indisponíveis. <AdminButton variant="secondary" onClick={()=>{void q.refetch();void fleet.refetch();}}>Atualizar</AdminButton></AdminCard>;
  const jobs=q.data.jobs.slice(0,500),shifts=q.data.shifts.slice(0,500),expenses=q.data.expenses.slice(0,500);
  const km=shifts.reduce((n,s)=>n+(s.gps_quality==="complete"&&s.gps_distance_km!=null?Number(s.gps_distance_km):s.final_odometer_km!=null&&s.initial_odometer_km!=null?Math.max(0,Number(s.final_odometer_km)-Number(s.initial_odometer_km)):0),0);
  const total=expenses.reduce((n,e)=>n+Number(e.amount),0);

@@ -31,13 +31,16 @@ import {
 import "leaflet/dist/leaflet.css";
 import { FleetWorkspace } from "./FleetWorkspace";
 import { LogisticsDashboard } from "./LogisticsPilotWorkspace";
+import {listFleet} from "../infrastructure/logistics.repository";
+import {listJobs} from "../infrastructure/logistics-jobs.repository";
+import {logisticsMetrics} from "../infrastructure/logistics-pilot.repository";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { cn } from "@/shared/domain/formatters";
 import { AdminButton, AdminCard, AdminDialog, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs, type AdminSubsectionItem } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminSelect, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
-import { LifecycleStatusBadge, LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { LifecycleStatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import {
   fieldTrackingStatus,
   fieldTrackingStatusLabel,
@@ -198,6 +201,7 @@ export function TabFieldTracking() {
   const canManage = hasPermission("field_tracking.manage");
   const [now, setNow] = useState(Date.now());
   const [workspace,setWorkspace] = useState<Workspace>("map");
+  const [metricsSince]=useState(()=>new Date(Date.now()-30*86400000).toISOString());
   useEffect(() => { setWorkspace("map"); }, [activeOrganizationId, canView, canManage]);
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -241,6 +245,7 @@ export function TabFieldTracking() {
     queryKey: ["field-tracking-units", activeOrganizationId],
     enabled: Boolean(activeOrganizationId && canView),
     queryFn: () => listFieldTrackingUnits(activeOrganizationId!),
+    staleTime:30000,gcTime:30*60_000,
   });
 
   useEffect(() => {
@@ -256,6 +261,7 @@ export function TabFieldTracking() {
     return () => { if (pending !== undefined) clearTimeout(pending); unsubscribe(); };
   }, [activeOrganizationId, canView, queryClient]);
 
+  useEffect(()=>{if(!activeOrganizationId||!canView||!canManage||!unitsQuery.isSuccess)return;const org=activeOrganizationId;void queryClient.prefetchQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),staleTime:30000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-metrics",org,metricsSince],queryFn:()=>logisticsMetrics(org,metricsSince),staleTime:60000,gcTime:30*60_000,retry:false});},[activeOrganizationId,canView,canManage,queryClient,unitsQuery.isSuccess,metricsSince]);
   const units = unitsQuery.data || [];
   const enriched = useMemo(
     () => units.map(unit => ({ ...unit, trackingStatus: fieldTrackingStatus(unit, now) })),
@@ -469,7 +475,7 @@ export function TabFieldTracking() {
       </>}
     />
     {canView&&canManage&&<AdminSubsectionTabs value={workspace} items={WORKSPACES} onChange={value=>{setWorkspace(value);setDetailOpen(false);setHistoryOpen(false);}} ariaLabel="Seções do Mapa de Campo"/>}
-    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations"/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
+    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId} since={metricsSince}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations"/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
       <AdminCard className="p-8 text-center">
         <Navigation className="mx-auto text-primary" size={28} />
         <h2 className="mt-3 text-base font-black text-foreground">Rastreamento do dispositivo</h2>
@@ -477,7 +483,7 @@ export function TabFieldTracking() {
           Seu perfil pode compartilhar a própria localização, mas não possui permissão para visualizar o mapa e a posição dos demais rastreadores.
         </p>
       </AdminCard>
-    ) : unitsQuery.isPending ? <LoadingState text="Carregando mapa de campo..." /> : (
+    ) : unitsQuery.isPending ? <div className="min-h-24" aria-busy="true"/> : (
       <>
         {unitsQuery.isError&&<div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">Não foi possível consultar os rastreadores.<AdminButton variant="secondary" onClick={()=>void unitsQuery.refetch()}>Tentar novamente</AdminButton></div>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">

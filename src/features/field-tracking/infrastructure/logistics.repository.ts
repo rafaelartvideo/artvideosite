@@ -74,3 +74,6 @@ export async function listDriverWhatsapps(org:string,employeeIds:string[]):Promi
  if(error)throw error;
  return Object.fromEntries((data??[]).filter(e=>e.legacy_employee_id&&e.whatsapp).map(e=>[e.legacy_employee_id!,e.whatsapp!]));
 }
+
+export type DriverTrackerMode="none"|"new_traccar"|"existing_traccar"|"browser";
+export async function registerDriverWithTracker(org:string,employee:string,mode:DriverTrackerMode,existing:string|null=null):Promise<{driver_id:string;tracker:{unit_id:string;unit_name?:string;device_identifier?:string|null}|null}>{const {data,error}=await supabase.rpc("register_logistics_driver_with_tracker",{p_org:org,p_employee:employee,p_mode:mode,p_existing:existing});if(error)throw error;return data;}
