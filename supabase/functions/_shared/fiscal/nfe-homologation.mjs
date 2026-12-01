@@ -129,3 +129,21 @@ export function createNfeHomologationService({repository,provider,companyId}){
     },"awaiting_confirmation")
   });
 }
+
+export function buildProductionNfe(input,profiles,profileId,profileVersion,series){
+ if(!input||!Array.isArray(profiles))reject("INVALID_PROFILE");
+ const items=input.items;
+ const primary=profiles.find(p=>p.id===profileId&&p.version===profileVersion&&p.model==="55"&&String(p.catalogCode)===String(items?.[0]?.catalog_code));
+ if(!primary||!Array.isArray(items)||!items.length||items.length>100)reject("INVALID_PROFILE");
+ const normalized=items.map(item=>{
+   const code=String(identifier(item.catalog_code));
+   if(profiles.filter(p=>p.id===profileId&&p.version===profileVersion&&p.model==="55"&&String(p.catalogCode)===code).length!==1)reject("INVALID_PROFILE");
+   if(typeof item.quantity!=="string"||!/^[1-9]\d{0,4}$/.test(item.quantity)||Number(item.quantity)>10000)reject("INVALID_AMOUNT");
+   const unit=cents(item.unit_price),discount=cents(item.discount),gross=unit*BigInt(item.quantity);
+   if(unit<=0n||discount>=gross)reject("INVALID_AMOUNT");
+   return {row:{catalog_code:code,description:str(item.description,120),quantity:item.quantity,unit_price:decimal(unit),discount:decimal(discount)},gross,discount};
+ });
+ const gross=normalized.reduce((a,i)=>a+i.gross,0n),discount=normalized.reduce((a,i)=>a+i.discount,0n);
+ const base=buildHomologationNfe({customer:input.customer,description:normalized[0].row.description,unitPrice:decimal(gross),discount:decimal(discount)},primary,series);
+ return {...base,commercial:{...base.commercial,items:normalized.map(i=>i.row)}};
+}

@@ -1,4 +1,4 @@
-import {buildHomologationNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
+import {buildHomologationNfe,buildProductionNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 import {handleNfeEvent} from "./nfe-events.mjs";
 import {readStoredEmission,verifiedFiscalFile,projectCatalogTaxData,catalogCoverage,productionRecoveryCandidates,matchProductionRecovery,canProcessQueuedNote} from "./fiscal-api-contract.mjs";
@@ -799,12 +799,12 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(previous&&previous.source_updated_at!==sourceUpdatedAt)reject("FISCAL_DRAFT_SOURCE_CHANGED");
     const data=await bootstrap(id,issuer.identity_source,false,1);
     if(!data.ready)reject("MODEL_NOT_READY");
-    const freshProfile=(row)=>data.series.includes(row.payload.series)&&!!selectNfeProfile(data.profiles,row.profile_id,row.profile_version,row.payload.commercial.items[0]?.catalog_code);
+    const freshProfile=(row)=>data.series.includes(row.payload.series)&&Array.isArray(row.payload.commercial.items)&&row.payload.commercial.items.length>0&&row.payload.commercial.items.every(item=>!!selectNfeProfile(data.profiles,row.profile_id,row.profile_version,item.catalog_code));
     if(["goods_draft_preview","goods_draft_create"].includes(body.action)){
       if(previous)reject("FISCAL_DRAFT_ALREADY_LINKED");
       const profile=selectNfeProfile(data.profiles,body.profileId,body.profileVersion,body.catalogCode);
       if(!profile||!data.series.includes(body.series))reject("PROFILE_OR_SERIES_UNVERIFIED");
-      const built=buildHomologationNfe(body.commercial,profile,body.series);
+      const built=Array.isArray(body.commercial?.items)?buildProductionNfe(body.commercial,data.profiles,body.profileId,body.profileVersion,body.series):buildHomologationNfe(body.commercial,profile,body.series);
       const {profileId,profileVersion,...payload}=built;
       const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,profileId,profileVersion,sourceUpdatedAt,orderId]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
       if(body.action==="goods_draft_preview")return {payload,profileLabel:profile.label,profileVersion,fingerprint};
