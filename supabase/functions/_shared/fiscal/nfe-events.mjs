@@ -15,9 +15,10 @@ export function eventPayload(id,kind,text,attest,confirm){
  if(trimmed.length<15||trimmed.length>(kind==="cancel"?255:1000))fail("FISCAL_EVENT_TEXT_INVALID");
  return {id,kind,event:{text:trimmed,...(kind==="cancel"?{operation_not_completed:true}:{fiscal_review_confirmed:true})}};
 }
-export function projectEventDetail(raw,operation,companyId){
+export function projectEventDetail(raw,operation,companyId,environment=2){
  // Current provider detail identifies the note with these documented fields.
- if(raw?.id!==operation.remote_id||Number(raw?.company_id)!==companyId||raw?.environment!==2||String(raw?.model)!=="55")fail("FISCAL_EVENT_CONTEXT_UNVERIFIED");
+ if(raw?.id!==operation.remote_id||Number(raw?.company_id)!==companyId||Number(raw?.environment)!==environment||String(raw?.model)!=="55")fail("FISCAL_EVENT_CONTEXT_UNVERIFIED");
+ if(environment===1&&(raw.access_key!==operation.access_key||String(raw.series)!==String(operation.payload?.series)||raw.protocol!==operation.protocol))fail("FISCAL_EVENT_CONTEXT_UNVERIFIED");
  const available=Array.isArray(raw.available_events)?raw.available_events.flatMap(e=>{
    if(typeof e==="string"&&KINDS.includes(e))return [e];
    if(e&&KINDS.includes(e.kind)&&[e.available,e.allowed,e.enabled].includes(true)&&![e.available,e.allowed,e.enabled].includes(false))return [e.kind];
@@ -40,13 +41,13 @@ export function classifyEvent(detail,row){
  if(["queued","pending","prepared"].includes(e.state))return {state:"queued",remote_sequence:e.sequence};
  return null;
 }
-export async function handleNfeEvent({admin,provider,scope,operation,companyId,body,actorId}){
- if(operation.model!=="55"||operation.environment!==2||operation.state!=="authorized"||!operation.protocol||!UUID.test(operation.remote_id||""))fail("DOCUMENT_NOT_AUTHORIZED");
+export async function handleNfeEvent({admin,provider,scope,operation,companyId,body,actorId,environment=2}){
+ if(![1,2].includes(environment)||operation.model!=="55"||operation.environment!==environment||!(operation.state==="authorized"||environment===1&&operation.state==="cancelled"&&["nfe_event_status","nfe_event_check"].includes(body.action))||!operation.protocol||!UUID.test(operation.remote_id||""))fail("DOCUMENT_NOT_AUTHORIZED");
  const fields="id,kind,event_text,state,remote_sequence,official_code,protocol,created_at,updated_at";
- const table=()=>admin.from("fiscal_homologation_events");
- const scoped=q=>q.eq("organization_id",scope.organization_id).eq("binding_id",scope.binding_id).eq("operation_id",operation.id).eq("environment",2);
- const call=(operationName,payload,extra={})=>provider.emission({operation:operationName,company:companyId,environment:2,payload,...extra});
- const detail=async()=>projectEventDetail(await call("detail",{id:operation.remote_id}),operation,companyId);
+ const table=()=>admin.from(environment===1?"fiscal_goods_production_events":"fiscal_homologation_events");
+ const scoped=q=>q.eq("organization_id",scope.organization_id).eq("binding_id",scope.binding_id).eq("operation_id",operation.id).eq("environment",environment);
+ const call=(operationName,payload,extra={})=>provider.emission({operation:operationName,company:companyId,environment,payload,...extra});
+ const detail=async()=>{const raw=await call("detail",{id:operation.remote_id});return projectEventDetail(raw?.document??raw?.note??raw?.data??raw,operation,companyId,environment);};
  const list=async()=>result(await scoped(table().select(fields)).order("created_at",{ascending:false}).limit(50));
  const now=()=>new Date().toISOString();
  const finish=async(row,expected,patch)=>{
@@ -64,7 +65,7 @@ export async function handleNfeEvent({admin,provider,scope,operation,companyId,b
    if(!d.eventsRecognized||d.documentState!=="authorized"||!d.available.includes(payload.kind))fail("FISCAL_EVENT_NOT_AVAILABLE");
    const open=result(await scoped(table().select("id")).not("state","in","(authorized,rejected,discarded)").maybeSingle());
    if(open)fail("FISCAL_EVENT_ALREADY_OPEN");
-   const inserted=await table().insert({organization_id:scope.organization_id,binding_id:scope.binding_id,operation_id:operation.id,kind:payload.kind,event_text:payload.event.text,created_by:actorId,updated_by:actorId}).select(fields).single();
+   const inserted=await table().insert({organization_id:scope.organization_id,binding_id:scope.binding_id,operation_id:operation.id,environment,kind:payload.kind,event_text:payload.event.text,created_by:actorId,updated_by:actorId}).select(fields).single();
    if(inserted.error?.code==="23505")fail("FISCAL_EVENT_ALREADY_OPEN");
    return result(inserted);
  }

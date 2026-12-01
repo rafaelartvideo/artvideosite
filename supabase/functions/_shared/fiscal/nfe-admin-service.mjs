@@ -720,7 +720,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const data=await bootstrap(id,issuer.identity_source,true,environment);
     return {profiles:[...data.profiles,...data.consumerProfiles,...data.serviceProfiles.filter(p=>validIdentifier(p.id)&&validIdentifier(p.version)).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label||"Perfil de serviço"}))]};
   }
-  if(["goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download"].includes(body.action)){
+  if(["goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard"].includes(body.action)){
     const {orderId,sourceUpdatedAt}=nfseContext??{};
     if(!fullUuid.test(linkedDraftId||"")||!fullUuid.test(orderId||"")||typeof sourceUpdatedAt!=="string")reject("INVALID_OPERATION");
     const ledger=()=>admin.from("fiscal_goods_production_operations");
@@ -743,6 +743,10 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       if(["issuing","queued","processing","awaiting_confirmation","issue_uncertain"].includes(row.state)&&["queued","processing"].includes(d.state))return transition(row,{state:d.state==="queued"&&row.state==="queued"?"queued":"awaiting_confirmation",remote_revision:d.revision});
       return current();
     };
+    if(body.action.startsWith("goods_event_")){
+      if(!previous)reject("OPERATION_NOT_AVAILABLE");
+      return handleNfeEvent({admin,provider,scope,operation:previous,companyId:id,body:{...body,action:body.action.replace(/^goods_/,"nfe_")},actorId,environment:1});
+    }
     if(body.action==="goods_draft_status"){
       if(previous)return {operation:await current(),ready:false,series:[]};
       const data=await bootstrap(id,issuer.identity_source,false,1);
@@ -760,7 +764,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(!data.ready)reject("MODEL_NOT_READY");
     const freshProfile=(row)=>data.series.includes(row.payload.series)&&!!selectNfeProfile(data.profiles,row.profile_id,row.profile_version,row.payload.commercial.items[0]?.catalog_code);
     if(["goods_draft_preview","goods_draft_create"].includes(body.action)){
-      if(previous){if(body.action==="goods_draft_create")return current();reject("FISCAL_DRAFT_ALREADY_LINKED")}
+      if(previous)reject("FISCAL_DRAFT_ALREADY_LINKED");
       const profile=selectNfeProfile(data.profiles,body.profileId,body.profileVersion,body.catalogCode);
       if(!profile||!data.series.includes(body.series))reject("PROFILE_OR_SERIES_UNVERIFIED");
       const built=buildHomologationNfe(body.commercial,profile,body.series);
@@ -769,7 +773,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       if(body.action==="goods_draft_preview")return {payload,profileLabel:profile.label,profileVersion,fingerprint};
       if(body.confirm!==true||body.requestKey!==fingerprint)reject("CONFIRMATION_REQUIRED");
       const inserted=await ledger().insert({...scope,external_company_id:id,session_revision:a.session_revision,order_draft_id:linkedDraftId,service_order_id:orderId,source_updated_at:sourceUpdatedAt,model:"55",profile_id:profileId,profile_version:profileVersion,payload,state:"creating",created_by:actorId,updated_by:actorId}).select(goodsFields).single();
-      if(inserted.error?.code==="23505")return current();
+      if(inserted.error?.code==="23505")reject("FISCAL_DRAFT_ALREADY_LINKED");
       const row=result(inserted);
       try{const raw=await call("create",payload);const d=assertProviderDraft(raw?.document??raw?.note??raw?.data??raw);return transition(row,{state:"draft",remote_id:d.id,remote_revision:d.revision,error_code:null})}
       catch{return transition(row,{state:"create_uncertain",error_code:"FISCAL_RESULT_UNCERTAIN"})}
