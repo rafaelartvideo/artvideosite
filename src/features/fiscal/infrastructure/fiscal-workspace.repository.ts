@@ -6,6 +6,8 @@ const messages:Record<string,string>={
  FISCAL_NFSE_SINGLE_SERVICE_REQUIRED:"Selecione uma OS concluída com um único serviço registrado, quantidade 1 e valor conferido.",
  FISCAL_NFSE_CUSTOMER_INCOMPLETE:"Confira CPF/CNPJ, endereço completo e código IBGE do tomador em Sergipe.",
  MODEL_NOT_READY:"O Fiscontrole não confirmou a preparação fiscal de produção.",
+ FISCAL_NFSE_ISSUE_REVIEW_REQUIRED:"O Fiscontrole não confirmou o mesmo rascunho validado sem numeração ou os dados comerciais divergiram. Consulte a situação antes de transmitir.",
+ DOCUMENT_NOT_AUTHORIZED:"A autorização municipal ainda não foi confirmada.",
  FISCAL_ACCESS_DENIED:"Você não possui a permissão fiscal necessária.",
  FISCAL_ORDER_REVIEW_REQUIRED:"A OS não está concluída ou possui um atendimento especial que exige revisão.",
  FISCAL_ORDER_TOTALS_UNVERIFIED:"Confira os valores comerciais da OS antes de preparar a nota.",
