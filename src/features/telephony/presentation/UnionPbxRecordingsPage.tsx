@@ -1,20 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Play, Pause, Search, Mic, Settings2 } from 'lucide-react';
+import { Download, Play, Search, Mic, Settings2, ArrowDownLeft, ArrowUpRight, Phone, Upload, Filter, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase, supabaseUrl } from '@/lib/supabase';
 import { FInput, FToggle, AdminSelect, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
-import { PageHeader, AdminButton, AdminIconButton, AdminSectionEmpty } from '@/shared/ui/admin/AdminLayout';
+import { PageHeader, AdminButton, AdminIconButton, AdminSectionEmpty, AdminDialog, AdminCard } from '@/shared/ui/admin/AdminLayout';
 import { AdminSubsectionTabs } from '@/shared/ui/admin/AdminSubsectionTabs';
 import { PaginationBar } from '@/shared/ui/admin/AdminPagination';
 import { downloadBlobFile } from '@/shared/application/download-file';
-import { PbxSettingsSpinner, usePbxSettingsPreparation } from './PbxSettingsPreparation';
+import { PbxSettingsSpinner, usePbxSettingsPreparation, PbxSettingsFooter } from './PbxSettingsPreparation';
 import { formatPbxNumber } from '../domain/pbx-display';
-import { callDuration } from '../application/call-history';
-import { createRecordingsApi, newRecordingPolicy, type RecordingRow, type RecordingPolicy, type RecordingPolicyDraft, type RecordingPrompt, type RecordingScope } from '../application/recordings';
+import { preparePbxPrompt } from '../application/pbx-prompt-audio';
+import { createPbxCallFlowsApi } from '../application/pbx-call-flows';
+import { createRecordingsApi, newRecordingPolicy, formatRecordingDuration, type RecordingFilters, type RecordingRow, type RecordingPolicy, type RecordingPolicyDraft, type RecordingPrompt, type RecordingScope } from '../application/recordings';
 
 type Tab='general'|'recordings';
 const direction:Record<RecordingScope,string>={internal:'Interna',inbound:'Entrada',outbound:'Saída'};
+const emptyFilters:RecordingFilters={employee:'',extension:'',customer:'',from:'',to:''};
 const scopes: [RecordingScope,string][] = [['internal','Internas'],['inbound','Recebidas'],['outbound','Realizadas']];
 
 export function UnionPbxRecordingsPage({ onBack }: { onBack: () => void }) {
@@ -22,21 +24,27 @@ export function UnionPbxRecordingsPage({ onBack }: { onBack: () => void }) {
  const manage = hasPermission('pbx.recordings.manage'); const view = hasPermission('pbx.recordings.view');
  if (!manage && !view) return <p role="alert">Você não tem permissão para acessar gravações.</p>;
  if (!activeOrganizationId) return <p>Selecione uma empresa.</p>;
- return <RecordingsWorkspace key={`${activeOrganizationId}:${manage}:${view}:${user?.id||''}`} organizationId={activeOrganizationId} manage={manage} view={view} userId={user?.id||''} onBack={onBack} />;
+ return <RecordingsWorkspace key={`${activeOrganizationId}:${manage}:${view}:${user?.id||''}`} organizationId={activeOrganizationId} manage={manage} view={view} canUpload={hasPermission('pbx.manage')} canSeeCustomers={hasPermission('customers.view')} userId={user?.id||''} onBack={onBack} />;
 }
-function RecordingsWorkspace({ organizationId, manage, view, userId, onBack }: { organizationId: string; manage: boolean; view: boolean; userId:string; onBack: () => void }) {
+function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCustomers, userId, onBack }: { organizationId: string; manage: boolean; view: boolean; canUpload:boolean; canSeeCustomers:boolean; userId:string; onBack: () => void }) {
  const scope = useRef<AbortController | null>(null); const audio = useRef<HTMLAudioElement | null>(null); const operation = useRef(false);
  const mediaScope=useRef<AbortController|null>(null);
  const [tab,setTab]=useState<Tab>(manage?'general':'recordings');
  const [policy, setPolicy] = useState<RecordingPolicy | null>(null); const [draft, setDraft] = useState<RecordingPolicyDraft>(newRecordingPolicy);
  const [prompts, setPrompts] = useState<RecordingPrompt[]>([]);
  const [acknowledged, setAcknowledged] = useState(false); const [loading, setLoading] = useState(manage); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [reload, setReload] = useState(0);
- const [playing,setPlaying]=useState(''); const [paused,setPaused]=useState(false);const [mediaBusy,setMediaBusy]=useState('');const [mediaError,setMediaError]=useState('');
+ const [playerUrl,setPlayerUrl]=useState(''); const [playerRow,setPlayerRow]=useState<RecordingRow|null>(null);const [mediaBusy,setMediaBusy]=useState('');const [mediaError,setMediaError]=useState('');
  const [search,setSearch]=useState('');const [filter,setFilter]=useState('');const [page,setPage]=useState(1);const [pageSize,setPageSize]=useState(10);
+ const [filters,setFilters]=useState<RecordingFilters>(emptyFilters);
+ const [filterDraft,setFilterDraft]=useState<RecordingFilters>(emptyFilters);const [filtersOpen,setFiltersOpen]=useState(false);
+ const [durationUnit,setDurationUnit]=useState<'auto'|'seconds'|'minutes'|'hours'>('auto');
+ const hasFilters=Boolean(filter||Object.values(filters).some(Boolean));
+ const [noticeFile,setNoticeFile]=useState<File|null>(null);const [noticeLabel,setNoticeLabel]=useState('');const [uploading,setUploading]=useState(false);const [uploadError,setUploadError]=useState('');const [fileVersion,setFileVersion]=useState(0);
+ const uploadLock=useRef(false);
  const recordings=useQuery({
-   queryKey:['pbx','recordings',organizationId,userId,filter,page,pageSize],
+   queryKey:['pbx','recordings',organizationId,userId,filter,filters,page,pageSize],
    enabled:view&&tab==='recordings',staleTime:30_000,refetchInterval:30_000,
-   queryFn:({signal})=>createRecordingsApi(supabase,organizationId,signal).search(filter,page,pageSize),
+   queryFn:({signal})=>createRecordingsApi(supabase,organizationId,signal).search(filter,page,pageSize,filters),
  });
  const listLoading=view&&tab==='recordings'&&recordings.isPending&&!recordings.data;
  const embedded=usePbxSettingsPreparation(tab==='general'?loading:listLoading);
@@ -57,7 +65,7 @@ function RecordingsWorkspace({ organizationId, manage, view, userId, onBack }: {
   }
   return () => { controller.abort(); scope.current = null; if (media) { media.pause(); media.removeAttribute('src'); media.load(); } };
  }, [organizationId, manage, reload]);
- useLayoutEffect(()=>()=>{mediaScope.current?.abort();},[]);
+ useLayoutEffect(()=>()=>{mediaScope.current?.abort();const media=audio.current;if(media){media.pause();media.removeAttribute('src');media.load();}},[]);
  useEffect(()=>{
    if(!manage||policy?.status!=='pending')return;
    const controller=new AbortController();
@@ -66,7 +74,7 @@ function RecordingsWorkspace({ organizationId, manage, view, userId, onBack }: {
  },[organizationId,manage,policy?.status]);
  const update = <K extends keyof RecordingPolicyDraft>(key: K, value: RecordingPolicyDraft[K]) => { setDraft(d => ({ ...d, [key]: value })); setAcknowledged(false); };
  async function save() {
-  const controller = scope.current; if (!manage || !controller || controller.signal.aborted || loading || operation.current) return;
+  const controller = scope.current; if (!manage || !controller || controller.signal.aborted || loading || uploading || operation.current) return;
   operation.current = true; setBusy(true); setError(''); setNotice('');
   try {
    await createRecordingsApi(supabase, organizationId, controller.signal).save(draft, acknowledged, prompts.map(p => p.id));
@@ -76,14 +84,10 @@ function RecordingsWorkspace({ organizationId, manage, view, userId, onBack }: {
  }
  function changeTab(next:Tab){
   if(next===tab)return;
-  mediaScope.current?.abort();mediaScope.current=null;clearAudio();setPlaying('');setPaused(false);setMediaBusy('');setMediaError('');setTab(next);
+  mediaScope.current?.abort();mediaScope.current=null;clearAudio();setPlayerRow(null);setPlayerUrl('');setMediaBusy('');setMediaError('');setTab(next);
  }
  async function access(row:RecordingRow, action:'play'|'download'){
   if(!view||row.status!=='ready'||mediaScope.current)return;
-  if(action==='play'&&playing===row.id&&audio.current){
-   if(audio.current.paused){try{await audio.current.play();}catch{setMediaError('Use os controles de áudio para reproduzir a gravação.');}}else audio.current.pause();
-   return;
-  }
   const controller=new AbortController();mediaScope.current=controller;setMediaBusy(row.id+':'+action);setMediaError('');
   try{
    const url=await createRecordingsApi(supabase,organizationId,controller.signal).playback(row.id,supabaseUrl);
@@ -92,39 +96,66 @@ function RecordingsWorkspace({ organizationId, manage, view, userId, onBack }: {
     const response=await fetch(url,{signal:controller.signal,credentials:'omit'});
     if(!response.ok)throw new Error('download');
     const blob=await response.blob();if(!controller.signal.aborted)downloadBlobFile(blob,`gravacao-${row.id}.wav`);
-   }else if(audio.current){
-    clearAudio();audio.current.src=url;setPlaying(row.id);setPaused(false);
-    try{await audio.current.play();}catch{if(!controller.signal.aborted){setPaused(true);setMediaError('Use os controles de áudio para reproduzir a gravação.');}}
+   }else{
+    clearAudio();setPlayerUrl(url);setPlayerRow(row);
    }
   }catch{if(!controller.signal.aborted)setMediaError(action==='download'?'Não foi possível baixar a gravação.':'Não foi possível acessar esta gravação.');}
   finally{if(mediaScope.current===controller){mediaScope.current=null;setMediaBusy('');}}
  }
- return <div className="min-w-0 space-y-4 text-foreground">
+ async function uploadNotice(){
+  const controller=scope.current;
+  if(!canUpload||!manage||!controller||controller.signal.aborted||!noticeFile||uploadLock.current||busy||loading)return;
+  const label=noticeLabel.trim();if(label.length<2||label.length>80){setUploadError('Informe um nome de 2 a 80 caracteres.');return;}
+  uploadLock.current=true;setUploading(true);setUploadError('');
+  try{
+   const prepared=await preparePbxPrompt(noticeFile,controller.signal);
+   const api=createPbxCallFlowsApi(supabase,organizationId,controller.signal);
+   const prompt=await api.reservePrompt(label,prepared);
+   if(controller.signal.aborted)return;
+   await api.uploadPrompt(prompt,prepared.blob);
+   if(controller.signal.aborted)return;
+   await api.finishPrompt(prompt.id);
+   const updated=await createRecordingsApi(supabase,organizationId,controller.signal).prompts();
+   if(controller.signal.aborted)return;
+   setPrompts(updated);update('notice_prompt_id',prompt.id);setNoticeFile(null);setNoticeLabel('');setFileVersion(n=>n+1);setNotice('Aviso enviado e selecionado. Salve a configuração para utilizá-lo.');
+  }catch{if(!controller.signal.aborted)setUploadError('Não foi possível concluir o envio. Confira o arquivo; avisos pendentes podem ser recuperados em URA e horários.');}
+  finally{uploadLock.current=false;if(!controller.signal.aborted)setUploading(false);}
+ }
+ const durationText=(value:number)=>{const seconds=Math.max(0,Number(value)||0);return durationUnit==='seconds'?Math.floor(seconds)+' s':durationUnit==='minutes'?(seconds/60).toLocaleString('pt-BR',{maximumFractionDigits:2})+' min':durationUnit==='hours'?(seconds/3600).toLocaleString('pt-BR',{maximumFractionDigits:3})+' h':formatRecordingDuration(seconds);};
+ function closePlayer(){mediaScope.current?.abort();mediaScope.current=null;setMediaBusy('');clearAudio();setPlayerRow(null);setPlayerUrl('');setMediaError('');}
+ return <div className="min-w-0 space-y-3 text-foreground">
   {!embedded&&<PageHeader title="Gravações" subtitle="Gravação automática por empresa, com acesso e retenção controlados." actions={<AdminButton variant="secondary" onClick={onBack}>Voltar</AdminButton>}/>}
   <AdminSubsectionTabs<Tab> ariaLabel="Configurações de gravações" value={tab} onChange={changeTab} items={[
     ...(manage?[{id:'general' as const,label:'Geral',Icon:Settings2}]:[]),
     ...(view?[{id:'recordings' as const,label:'Gravação',Icon:Mic}]:[]),
   ]}/>
   {tab==='general'&&manage&&(loading?<PbxSettingsSpinner/>:<div className="space-y-4">
-   <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3 text-sm">
-    <span className={policy?.enabled&&policy.status==='applied'&&policy.runtime_ready?'font-medium text-emerald-600 dark:text-emerald-400':'font-medium text-muted-foreground'} role="status">
-      {policy?.enabled&&policy.status==='applied'&&policy.runtime_ready?'Gravação automática ativa':policy?.status==='failed'?'Falha na aplicação':policy?.enabled?'Aguardando aplicação pela central':'Gravação automática desativada'}
-    </span>
-    {manage&&!policy?.runtime_ready&&<span className="text-xs text-muted-foreground">Central ainda não confirmou a disponibilidade.</span>}
-    {policy?.last_error&&<span role="alert" className="text-xs text-destructive">A central informou falha na aplicação.</span>}
-   </div>
+   {policy?.enabled&&<p role="status" className="text-sm text-muted-foreground">{policy.status==='applied'&&policy.runtime_ready?'Gravação automática ativa':policy.status==='failed'?'Falha na aplicação':'Aguardando aplicação pela central'}</p>}
+   {!policy?.runtime_ready&&<p className="text-xs text-muted-foreground">Central ainda não confirmou a disponibilidade para ativação.</p>}
+   {policy?.last_error&&<p role="alert" className="text-sm text-destructive">A central informou falha na aplicação.</p>}
    {error&&<div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">{error}</p><AdminButton variant="secondary" onClick={()=>setReload(n=>n+1)}>Tentar novamente</AdminButton></div>}
    {notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
-   {manage && <form onSubmit={e => { e.preventDefault(); void save(); }} className="space-y-4">
-    <h2 className="text-sm font-semibold">Política da empresa</h2>
-    <fieldset disabled={busy || !!error || loading} className="space-y-4">
-     <FToggle label="Habilitar gravação automática" checked={draft.enabled} disabled={busy || !!error || (!policy?.runtime_ready && !draft.enabled)} onChange={value=>update('enabled',value)}/>
-     <fieldset className="flex flex-wrap gap-4"><legend className="mb-2 text-sm font-medium">Tipos de chamada</legend>{scopes.map(([value,label]) => <label key={value} className="flex gap-2 items-center text-sm"><input type="checkbox" checked={draft.scopes.includes(value)} onChange={e => update('scopes', e.target.checked ? [...draft.scopes,value] : draft.scopes.filter(s => s !== value))} />{label}</label>)}</fieldset>
-     <FInput id="recording-purpose" label="Finalidade" maxLength={1000} value={draft.purpose} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('purpose', e.target.value)} />
+   {manage && <form id="pbx-recording-policy-form" onSubmit={e => { e.preventDefault(); void save(); }} className="space-y-4">
+    <fieldset disabled={busy || !!error || loading || uploading} className="space-y-4">
+     <div className="grid gap-4 md:grid-cols-2 md:items-start"><div className="space-y-2"><h2 className="text-sm font-semibold">Política da empresa</h2><FToggle label="Habilitar gravação automática" checked={draft.enabled} disabled={busy || !!error || (!policy?.runtime_ready && !draft.enabled)} onChange={value=>update('enabled',value)}/></div>
+     <fieldset className="flex flex-wrap gap-4"><legend className="mb-2 text-sm font-medium">Tipos de chamada</legend>{scopes.map(([value,label]) => <label key={value} className="flex gap-2 items-center text-sm"><input type="checkbox" checked={draft.scopes.includes(value)} onChange={e => update('scopes', e.target.checked ? [...draft.scopes,value] : draft.scopes.filter(s => s !== value))} />{label}</label>)}</fieldset></div>
+     <div className="grid gap-3 md:grid-cols-3"><FInput id="recording-purpose" label="Finalidade" maxLength={1000} value={draft.purpose} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('purpose', e.target.value)} />
      <div><AdminFieldLabel label="Base legal definida pela empresa" /><AdminSelect ariaLabel="Base legal" value={draft.legal_basis || ''} onValueChange={value => update('legal_basis', value as RecordingPolicyDraft['legal_basis'] || null)} options={[{value:'',label:'Selecione'},{value:'consent',label:'Consentimento'},{value:'contract',label:'Execução de contrato'},{value:'legal_obligation',label:'Obrigação legal'},{value:'legitimate_interest',label:'Legítimo interesse'}]} /></div>
-     <FInput id="recording-information" label="Referência de transparência aos participantes" maxLength={2000} value={draft.information_reference} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('information_reference', e.target.value)} />
+     <FInput id="recording-information" label="Referência de transparência aos participantes" maxLength={2000} value={draft.information_reference} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('information_reference', e.target.value)} /></div>
      <FToggle label="Reproduzir aviso sonoro (opcional)" checked={draft.notice_enabled} onChange={value=>update('notice_enabled',value)}/>
-     {draft.notice_enabled && <div><AdminFieldLabel label="Aviso enviado pela empresa" /><AdminSelect ariaLabel="Aviso sonoro" value={draft.notice_prompt_id || ''} onValueChange={value => update('notice_prompt_id', value || null)} options={[{value:'',label:'Selecione um aviso'},...prompts.map(p => ({value:p.id,label:p.label}))]} /><p className="text-xs text-muted-foreground">Envie o áudio em URA e horários. O aviso é selecionado independentemente do menu de atendimento.</p></div>}
+     {draft.notice_enabled && <div className="space-y-3 border-t border-border pt-3">
+      <div className="grid gap-3 md:grid-cols-2 md:items-end">
+       <div><AdminFieldLabel label="Aviso sonoro"/><AdminSelect ariaLabel="Aviso sonoro" value={draft.notice_prompt_id||''} onValueChange={value=>update('notice_prompt_id',value||null)} options={[{value:'',label:prompts.length?'Selecione um aviso':'Nenhum aviso cadastrado'},...prompts.map(p=>({value:p.id,label:p.label}))]}/></div>
+       <p className="text-xs leading-relaxed text-muted-foreground">A central reproduz o aviso selecionado aos participantes conforme a política aplicada. Os arquivos são compartilhados com a biblioteca privada de URA da empresa.</p>
+      </div>
+      {canUpload?<div className="grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
+       <FInput id="recording-notice-name" label="Nome do novo aviso" maxLength={80} value={noticeLabel} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setNoticeLabel(event.target.value)}/>
+       <FInput key={fileVersion} id="recording-notice-file" label="Arquivo de áudio" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg" onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setNoticeFile(event.target.files?.[0]||null)}/>
+       <AdminButton variant="secondary" disabled={!noticeFile||noticeLabel.trim().length<2||uploading||busy} loading={uploading} loadingText="Enviando..." onClick={()=>void uploadNotice()}><Upload size={16}/> Enviar aviso</AdminButton>
+      </div>:<p className="text-xs text-muted-foreground">O envio de novos avisos requer permissão de gerenciamento do PABX.</p>}
+      {uploadError&&<p role="alert" className="text-xs text-destructive">{uploadError}</p>}
+      <p className="text-xs text-muted-foreground">Até 20 MB e 60 segundos, com conversão para WAV de telefonia.</p>
+     </div>}
      <div className="grid gap-4 sm:grid-cols-3">
       <FInput id="recording-retention" label="Retenção (dias)" type="number" min={1} max={90} value={draft.retention_days} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('retention_days', Number(e.target.value))} />
       <FInput id="recording-quota" label="Espaço (MiB)" type="number" min={64} max={10240} value={draft.quota_bytes / 1048576} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('quota_bytes', Number(e.target.value) * 1048576)} />
@@ -132,41 +163,57 @@ function RecordingsWorkspace({ organizationId, manage, view, userId, onBack }: {
      </div>
      {draft.enabled && <label className="flex gap-2 items-start text-sm"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Confirmo que a empresa definiu base legal, finalidade, transparência, retenção e acesso autorizado às gravações.</label>}
     </fieldset>
-    <div className="flex justify-end border-t border-border pt-4"><AdminButton type="submit" disabled={busy || loading || !!error || (draft.enabled && (!policy?.runtime_ready || !acknowledged))} loading={busy} loadingText="Salvando...">Salvar configuração</AdminButton></div>
+    <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy||uploading} onClick={onBack}>Cancelar</AdminButton><AdminButton type="submit" form="pbx-recording-policy-form" disabled={busy || loading || uploading || !!error || (draft.enabled && (!policy?.runtime_ready || !acknowledged))} loading={busy} loadingText="Salvando...">Salvar</AdminButton></PbxSettingsFooter>
    </form>}
 
   </div>)}
-  <audio ref={audio} controls hidden={tab!=='recordings'||!playing} preload="none" className="w-full" onPlay={()=>setPaused(false)} onPause={()=>setPaused(true)} onEnded={()=>setPaused(true)} onError={()=>{if(playing){clearAudio();setPlaying('');setMediaError('Não foi possível reproduzir esta gravação. Solicite o acesso novamente.');}}}/>
+  {playerRow&&<AdminDialog open onClose={closePlayer} title="Gravação da chamada" description={playerRow.contact_name||formatPbxNumber(playerRow.contact_number||'')} minimizable={false} showOverlay={false}
+    footer={<div className="flex justify-end gap-2"><AdminButton variant="tertiary" disabled={Boolean(mediaBusy)} onClick={()=>void access(playerRow,'download')}><Download size={16}/> Baixar</AdminButton><AdminButton variant="secondary" onClick={closePlayer}>Fechar</AdminButton></div>}>
+    <div className="space-y-4"><p className="text-sm text-muted-foreground">{new Date(playerRow.started_at).toLocaleString('pt-BR')} · {formatRecordingDuration(playerRow.duration_seconds)} · {direction[playerRow.scope]}</p>
+     <audio ref={audio} src={playerUrl} controls preload="metadata" className="w-full" onError={()=>setMediaError('Não foi possível reproduzir o áudio. Feche e abra novamente.')}/>
+     {mediaError&&<p role="alert" className="text-sm text-destructive">{mediaError}</p>}
+    </div>
+   </AdminDialog>}
+
   {tab==='recordings'&&view&&<div className="space-y-3">
-   <div className="border-b border-border pb-4">
-    <label className="relative block w-full"><Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
+   <div className="space-y-3 border-b border-border pb-3"><div className="flex items-center gap-2">
+    <label className="relative block min-w-0 flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
      <input type="search" value={search} maxLength={100} onChange={event=>setSearch(event.target.value)} placeholder="Buscar por número, cliente, ramal ou funcionário" aria-label="Buscar gravações"
       className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm outline-none focus:border-primary"/>
-    </label>
+    </label><AdminButton variant={hasFilters?'tertiary':'secondary'} onClick={()=>{setFilterDraft(filters);setFiltersOpen(open=>!open);}}><Filter size={16}/> Filtros</AdminButton></div>
+    {filtersOpen&&<div className="space-y-3">
+     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <FInput label="Funcionário" value={filterDraft.employee} onChange={(e:React.ChangeEvent<HTMLInputElement>)=>setFilterDraft(f=>({...f,employee:e.target.value}))}/>
+      <FInput label="Ramal" value={filterDraft.extension} onChange={(e:React.ChangeEvent<HTMLInputElement>)=>setFilterDraft(f=>({...f,extension:e.target.value}))}/>
+      {canSeeCustomers&&<FInput label="Cliente cadastrado" value={filterDraft.customer} onChange={(e:React.ChangeEvent<HTMLInputElement>)=>setFilterDraft(f=>({...f,customer:e.target.value}))}/>}
+      <FInput label="De" type="date" value={filterDraft.from} onChange={(e:React.ChangeEvent<HTMLInputElement>)=>setFilterDraft(f=>({...f,from:e.target.value}))}/>
+      <FInput label="Até" type="date" min={filterDraft.from||undefined} value={filterDraft.to} onChange={(e:React.ChangeEvent<HTMLInputElement>)=>setFilterDraft(f=>({...f,to:e.target.value}))}/>
+     </div><div className="flex justify-end gap-2"><AdminButton variant="secondary" onClick={()=>{setFilterDraft(emptyFilters);setFilters(emptyFilters);setSearch('');setPage(1);}}>Limpar</AdminButton><AdminButton disabled={Boolean(filterDraft.from&&filterDraft.to&&filterDraft.from>filterDraft.to)} onClick={()=>{setFilters(filterDraft);setPage(1);setFiltersOpen(false);}}>Aplicar filtros</AdminButton></div>
+    </div>}
    </div>
    {mediaError&&<p role="alert" className="text-sm text-destructive">{mediaError}</p>}
    {listLoading?<PbxSettingsSpinner/>:recordings.isError?<div className="space-y-2 text-center text-sm text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><AdminButton variant="secondary" onClick={()=>void recordings.refetch()}>Tentar novamente</AdminButton></div>:
-   <section className="overflow-hidden rounded-lg border border-border bg-card" aria-label="Gravações da empresa">
+   <section aria-label="Gravações da empresa"><AdminCard square>
     <div className="overflow-x-auto">
      <table className="w-full min-w-[760px] text-left text-sm">
-      <thead className="border-b border-border bg-muted/50 text-xs text-muted-foreground"><tr>{['Data da gravação','Duração','Tipo','Ramal','Funcionário','Cliente / número','Ações'].map(label=><th scope="col" key={label} className="whitespace-nowrap px-3 py-3 font-semibold">{label}</th>)}</tr></thead>
+      <thead className="border-b border-border bg-muted/50 text-xs text-muted-foreground"><tr>{['Data da gravação','Duração','Tipo','Ramal / Funcionário','Cliente / Número','Ações'].map(label=><th scope="col" key={label} className="whitespace-nowrap px-3 py-3 font-semibold">{label==='Duração'?<div className="flex items-center gap-1"><span>Duração</span><select aria-label="Unidade de duração" className="max-w-20 bg-transparent text-xs" value={durationUnit} onChange={e=>setDurationUnit(e.target.value as typeof durationUnit)}><option value="auto">Auto</option><option value="seconds">s</option><option value="minutes">min</option><option value="hours">h</option></select></div>:label}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id} className="border-b border-border/60 last:border-b-0 hover:bg-muted/40">
        <td className="whitespace-nowrap px-3 py-3">{row.started_at?new Date(row.started_at).toLocaleString('pt-BR'):'—'}</td>
-       <td className="whitespace-nowrap px-3 py-3 tabular-nums">{callDuration(row.duration_seconds||0)}</td>
-       <td className="px-3 py-3">{direction[row.scope]||'—'}</td>
-       <td className="px-3 py-3">{row.extension_number??'—'}{row.extension_name&&<p className="text-xs text-muted-foreground">{row.extension_name}</p>}</td>
-       <td className="px-3 py-3">{row.employee_name||'—'}</td>
+       <td className="whitespace-nowrap px-3 py-3 tabular-nums">{durationText(row.duration_seconds||0)}</td>
+       <td className="px-3 py-3"><span className="inline-flex items-center gap-1 whitespace-nowrap">{row.scope==='inbound'?<ArrowDownLeft size={15} className="text-emerald-600"/>:row.scope==='outbound'?<ArrowUpRight size={15} className="text-primary"/>:<Phone size={15} className="text-muted-foreground"/>}{direction[row.scope]||'—'}</span></td>
+       <td className="px-3 py-3"><p className="font-medium">{row.extension_number??'—'}{row.extension_name?` · ${row.extension_name}`:''}</p>{row.employee_name&&<p className="text-xs text-muted-foreground">{row.employee_name}</p>}</td>
        <td className="px-3 py-3"><p className="font-medium">{row.contact_name||formatPbxNumber(row.contact_number||'')||'Não identificado'}</p>{row.contact_name&&row.contact_number&&<p className="text-xs text-muted-foreground">{formatPbxNumber(row.contact_number)}</p>}</td>
        <td className="px-3 py-3"><div className="flex items-center gap-1">
-        <AdminIconButton ariaLabel={playing===row.id&&!paused?'Pausar gravação':'Reproduzir gravação'} title={playing===row.id&&!paused?'Pausar':'Reproduzir'} disabled={Boolean(mediaBusy)||row.status!=='ready'} loading={mediaBusy===row.id+':play'} onClick={()=>void access(row,'play')}>{playing===row.id&&!paused?<Pause size={16}/>:<Play size={16}/>}</AdminIconButton>
-        <AdminIconButton ariaLabel="Baixar gravação" title="Baixar" disabled={Boolean(mediaBusy)||row.status!=='ready'} loading={mediaBusy===row.id+':download'} onClick={()=>void access(row,'download')}><Download size={16}/></AdminIconButton>
+        <AdminIconButton variant="success" ariaLabel="Reproduzir gravação" title="Reproduzir" disabled={Boolean(mediaBusy)||row.status!=='ready'} loading={mediaBusy===row.id+':play'} onClick={()=>void access(row,'play')}><Play size={16}/></AdminIconButton>
+        <AdminIconButton variant="tertiary" ariaLabel="Baixar gravação" title="Baixar" disabled={Boolean(mediaBusy)||row.status!=='ready'} loading={mediaBusy===row.id+':download'} onClick={()=>void access(row,'download')}><Download size={16}/></AdminIconButton>
        </div></td>
       </tr>)}</tbody>
      </table>
     </div>
-    {!rows.length&&<AdminSectionEmpty>{filter?'Nenhuma gravação encontrada para esta busca.':'Nenhuma gravação disponível nesta empresa.'}</AdminSectionEmpty>}
-    <PaginationBar page={page} pageSize={pageSize} totalItems={total} onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size);setPage(1);}} defaultPageSize={10} pageSizeOptions={[10,20,50]} storageKey="union.pbx.recordings.pageSize" showFilteredTotal/>
-   </section>}
+    {!rows.length&&<AdminSectionEmpty>{hasFilters?'Nenhuma gravação encontrada para esta busca.':'Nenhuma gravação disponível nesta empresa.'}</AdminSectionEmpty>}
+    <PaginationBar page={page} pageSize={pageSize} totalItems={total} onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size);setPage(1);}} defaultPageSize={10} pageSizeOptions={[10,20,50]} storageKey="union.pbx.recordings.pageSize" showFilteredTotal={hasFilters}/>
+   {!hasFilters&&<p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">Total de gravações: {total.toLocaleString("pt-BR")}</p>}
+   </AdminCard></section>}
   </div>}
  </div>;
 }

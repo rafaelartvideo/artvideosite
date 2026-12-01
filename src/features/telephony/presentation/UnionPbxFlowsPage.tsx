@@ -1,4 +1,4 @@
-import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -182,7 +182,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
           <h3 className="text-sm font-semibold">Fora do horário</h3><AdminSelect ariaLabel="Aviso fora do horário" value={form.config.closed_prompt_id || ''} disabled={!writable} options={promptOptions} onValueChange={value=>updateConfig({closed_prompt_id:value||null})} />
           {destinationSelect('Destino fora do horário',form.config.closed_target,closed_target=>updateConfig({closed_target}))}
         </div>
-        <div className="flex flex-wrap gap-2"><AdminButton disabled={!writable} loading={busy} loadingText="Salvando..." onClick={save}>Salvar fluxo</AdminButton><AdminButton variant="ghost" disabled={busy} onClick={()=>setEditorOpen(false)}>Cancelar edição</AdminButton></div>
+        <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={()=>setEditorOpen(false)}>Cancelar</AdminButton><AdminButton disabled={!writable} loading={busy} loadingText="Salvando..." onClick={save}>Salvar fluxo</AdminButton></PbxSettingsFooter>
       </section>}
       <section className="space-y-3"><h2 className="font-semibold">Fluxos internos</h2>
         {!flows.length && <AdminSectionEmpty>Nenhum fluxo cadastrado. Crie um atendimento para testar um menu ou encaminhamento interno.</AdminSectionEmpty>}

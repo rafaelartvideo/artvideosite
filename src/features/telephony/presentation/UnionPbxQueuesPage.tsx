@@ -1,4 +1,4 @@
-import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
 import { FInput, AdminSelect, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
 import { useEffect, useRef, useMemo, useState } from "react";
@@ -312,14 +312,14 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
           </p>}
         </div>
       </div>
-      <div className="flex flex-wrap justify-end gap-2">
+      <PbxSettingsFooter>
         <AdminButton variant="secondary" type="button" onClick={()=>setFormOpen(false)} disabled={saving}
           >Cancelar</AdminButton>
         <AdminButton variant="primary" type="button" onClick={()=>void save(form)} disabled={saving}
           >
           {saving?<LoaderCircle size={16} className="animate-spin"/>:<Save size={16}/>} Salvar fila
         </AdminButton>
-      </div>
+      </PbxSettingsFooter>
     </section>}
 
     <section className="overflow-hidden rounded-xl border border-border bg-card">

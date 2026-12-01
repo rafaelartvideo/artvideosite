@@ -5,6 +5,8 @@ export type RecordingPolicyDraft = { enabled: boolean; scopes: RecordingScope[];
 export type RecordingPolicy = RecordingPolicyDraft & { revision: string; runtime_ready: boolean; status: 'pending' | 'applied' | 'failed'; updated_at: string; last_error: string | null };
 export type Recording = { id: string; call_log_id: string; event_id: string; scope: RecordingScope; status: string; size_bytes: number; duration_seconds: number; expires_at: string; started_at: string; source: string; destination: string };
 export type RecordingRow = Recording & { extension_number:number|null; extension_name:string|null; employee_name:string|null; contact_number:string|null; contact_name:string|null };
+export type RecordingFilters={employee:string;extension:string;customer:string;from:string;to:string};
+export function formatRecordingDuration(seconds:number){const total=Math.max(0,Math.floor(Number.isFinite(seconds)?seconds:0));const h=Math.floor(total/3600),m=Math.floor(total%3600/60),sec=total%60;return h?`${h}h ${String(m).padStart(2,"0")}min ${String(sec).padStart(2,"0")}s`:m?`${m}min ${String(sec).padStart(2,"0")}s`:`${sec}s`;}
 export type RecordingPage = {rows:RecordingRow[];total:number};
 export type RecordingPrompt = { id: string; label: string; status: string; organization_id: string };
 export function newRecordingPolicy(): RecordingPolicyDraft { return { enabled: false, scopes: [], notice_enabled: true, notice_prompt_id: null, purpose: '', legal_basis: null, information_reference: '', retention_days: 30, quota_bytes: 1073741824, max_duration_seconds: 3600 }; }
@@ -29,7 +31,7 @@ export function createRecordingsApi(client: SupabaseClient, organizationId: stri
  return {
   async policy() { const row = await rpc<(RecordingPolicy & { error?: string | null }) | null>('pbx_get_recording_policy'); return row ? { ...newRecordingPolicy(), ...row, last_error: row.last_error || (row.error ? 'Falha na aplicação.' : null) } : null; },
   list: () => rpc<Recording[]>('pbx_list_recordings', { p_limit: 50 }),
-  search: (search:string,page:number,pageSize:number) => rpc<RecordingPage>('pbx_search_recordings_v1',{p_search:search,p_page:page,p_page_size:pageSize}),
+  search: (search:string,page:number,pageSize:number,filters?:RecordingFilters) => rpc<RecordingPage>('pbx_search_recordings_v2',{p_search:search,p_page:page,p_page_size:pageSize,p_employee:filters?.employee||'',p_extension:filters?.extension||'',p_customer:filters?.customer||'',p_from:filters?.from||null,p_to:filters?.to||null}),
   async prompts(): Promise<RecordingPrompt[]> {
    const result = await pbxRequest(abort => client.from('pbx_audio_prompts').select('id,label,status,organization_id').eq('organization_id', organizationId).eq('status','uploaded').limit(300).abortSignal(abort), 'Avisos de gravação', { signal });
    if (result.error) throw new Error('Não foi possível consultar os avisos.');

@@ -1,4 +1,4 @@
-import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
 import { useEffect, useRef, useState } from 'react';
 import { PbxTrunkStatus } from './PbxTrunkStatus';
 import { UnionPbxUniversalTelephony } from './UnionPbxUniversalTelephony';
@@ -176,7 +176,7 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
       <div className="flex flex-wrap gap-2"><AdminButton disabled={busy || !!error} onClick={() => open(item)}>Editar</AdminButton><AdminButton disabled={busy || !!error || item.status === 'pending' || (!item.enabled && (platform || !item.allowed_extension_ids.length || item.allowed_extension_ids.some(id => !eligible.some(extension => extension.id === id))))} onClick={() => void toggle(item, false)}>{item.enabled ? 'Desativar' : 'Ativar'}</AdminButton>{item.status === 'failed' && <AdminButton disabled={busy || !!error} onClick={() => void mutate(item)}>Reprocessar</AdminButton>}</div>
       {disableConfirmation(item, false)}
     </article>)}</div>}
-    {draft && <form className="rounded-xl border border-border bg-card p-4 space-y-4" onSubmit={event => { event.preventDefault(); void mutate(); }}>
+    {draft && <form id="pbx-legacy-trunk-form" className="rounded-xl border border-border bg-card p-4 space-y-4" onSubmit={event => { event.preventDefault(); void mutate(); }}>
       <h2 className="font-semibold">{draft.id ? 'Editar tronco' : 'Novo tronco'}</h2>
       <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
         {(['name', 'provider', 'host', 'username', 'transport', 'realm'] as const).map(field => <FInput key={field} id={`trunk-${field}`} label={{ name: 'Nome', provider: 'Operadora', host: 'Servidor SIP', username: 'Usuário SIP', transport: 'Transporte existente na central', realm: 'Realm' }[field]} value={draft[field]} onChange={(event: React.ChangeEvent<HTMLInputElement>) => update(field, event.target.value)} />)}
@@ -187,7 +187,7 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
       <fieldset disabled={busy} className="space-y-2"><legend className="font-medium">Ramais autorizados a usar a saída</legend>{!eligible.length && <p className="text-sm text-muted-foreground">Nenhum ramal habilitado com configuração aplicada disponível.</p>}{eligible.map(extension => <label key={extension.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.allowed_extension_ids.includes(extension.id)} onChange={event => update('allowed_extension_ids', event.target.checked ? [...draft.allowed_extension_ids, extension.id] : draft.allowed_extension_ids.filter(id => id !== extension.id))} />{extension.number} — {extension.display_name}</label>)}
         {draft.allowed_extension_ids.some(id => !eligible.some(extension => extension.id === id)) && <p role="alert" className="text-sm text-destructive">Há ramais indisponíveis na autorização existente. <AdminButton type="button" variant="ghost" onClick={() => update('allowed_extension_ids', draft.allowed_extension_ids.filter(id => eligible.some(extension => extension.id === id)))}>Remover ramais indisponíveis</AdminButton></p>}
       </fieldset>
-      <div className="flex gap-2"><AdminButton type="submit" disabled={busy || loading}>{busy ? 'Salvando…' : 'Salvar configuração'}</AdminButton><AdminButton disabled={busy} onClick={() => { setPassword(''); setDraft(null); }}>Cancelar</AdminButton></div>
+      <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={() => { setPassword(''); setDraft(null); }}>Cancelar</AdminButton><AdminButton type="submit" form="pbx-legacy-trunk-form" disabled={busy || loading}>{busy ? 'Salvando…' : 'Salvar configuração'}</AdminButton></PbxSettingsFooter>
     </form>}
     </details>
   </div>;

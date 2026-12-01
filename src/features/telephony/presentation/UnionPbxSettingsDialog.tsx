@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import type { UnionPbxSection } from "./UnionPbxSectionTabs";
-import { PbxSettingsPreparation } from "./PbxSettingsPreparation";
+import { PbxSettingsPreparation, PbxSettingsFooterContext } from "./PbxSettingsPreparation";
 import { UnionPbxExtensionsPage as Extensions } from "./UnionPbxExtensionsPage";
 import { UnionPbxQueuesPage as Queues } from "./UnionPbxQueuesPage";
 import { UnionPbxFlowsPage as Flows } from "./UnionPbxFlowsPage";
@@ -19,14 +19,19 @@ export function UnionPbxSettingsDialog({section,onClose,canManage,canRecordings,
  section:UnionPbxSection|null;onClose:()=>void;canManage:boolean;canRecordings:boolean;canManageInbound:boolean;organizationKey:string;
 }){
  const [preparing,setPreparing]=useState(true);
+ const [footerCount,setFooterCount]=useState(0);
+ const [footerTarget,setFooterTarget]=useState<HTMLDivElement|null>(null);
+ const register=useCallback((delta:number)=>setFooterCount(count=>Math.max(0,count+delta)),[]);
  const authorized=section==="historico"||section==="gravacoes"&&canRecordings||
  (section==="entrada"?canManageInbound:section==="ramais"||section==="filas"||section==="fluxos"||section==="troncos")&&canManage;
  return <AdminDialog open={Boolean(section)} onClose={onClose}
   title={section?sectionTitles[section]:"Configurações PABX"} description={section?descriptions[section]:undefined}
   className={section==="historico"||section==="gravacoes"?"!w-[calc(100vw-1.5rem)] !max-w-[1100px]":"!w-[calc(100vw-1.5rem)] !max-w-[900px]"}
+  bodyClassName={section==="gravacoes"?"!pt-0":undefined} footer={footerCount>0?<div ref={setFooterTarget} className="flex flex-wrap items-center justify-end gap-3"/>:undefined}
   minimizable={false} preparing={Boolean(authorized&&section&&preparing)}
   preparingKey={organizationKey+":"+section} preparingText="Preparando informações...">
   <PbxSettingsPreparation.Provider value={setPreparing}>
+  <PbxSettingsFooterContext.Provider value={{target:footerTarget,register}}>
    {authorized&&section?(
     section==="ramais"?<Extensions key={organizationKey} onBack={onClose}/>:
     section==="filas"?<Queues key={organizationKey} onBack={onClose}/>:
@@ -36,6 +41,7 @@ export function UnionPbxSettingsDialog({section,onClose,canManage,canRecordings,
     section==="gravacoes"?<Recordings key={organizationKey} onBack={onClose}/>:
     section==="historico"?<History key={organizationKey} onBack={onClose}/>:null
    ):<p className="text-sm text-muted-foreground">Sem permissão para acessar esta configuração.</p>}
+  </PbxSettingsFooterContext.Provider>
   </PbxSettingsPreparation.Provider>
  </AdminDialog>;
 }

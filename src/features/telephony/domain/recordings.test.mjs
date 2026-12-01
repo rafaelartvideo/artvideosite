@@ -48,6 +48,8 @@ test('recordings UI parses and keeps policy, playback permissions and tenant lif
 test('recording list is server-paginated and both playback and download use authorized media',async()=>{
  const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');
  const api=await load();const calls=[];const client={rpc(name,params){calls.push({name,params});return{abortSignal:async()=>({data:{rows:[],total:0},error:null})}}};
- assert.deepEqual(await api.createRecordingsApi(client,'own').search('301',2,10),{rows:[],total:0});assert.equal(calls[0].name,'pbx_search_recordings_v1');assert.equal(calls[0].params.p_organization_id,'own');assert.equal(calls[0].params.p_search,'301');assert.equal(calls[0].params.p_page,2);
+ assert.deepEqual(await api.createRecordingsApi(client,'own').search('301',2,10),{rows:[],total:0});assert.equal(calls[0].name,'pbx_search_recordings_v2');assert.equal(calls[0].params.p_organization_id,'own');assert.equal(calls[0].params.p_search,'301');assert.equal(calls[0].params.p_page,2);
  for(const snippet of ['AdminSubsectionTabs<Tab>','label:\'Geral\'','label:\'Gravação\'','Buscar por número, cliente, ramal ou funcionário','PaginationBar','downloadBlobFile','extension_number','employee_name','contact_name'])assert.ok(page.includes(snippet),snippet);
 });
+
+test('recording duration and modal layout use shared components',async()=>{const api=await load();assert.equal(api.formatRecordingDuration(139.74000000000001),'2min 19s');assert.equal(api.formatRecordingDuration(3661),'1h 01min 01s');assert.equal(api.formatRecordingDuration(12.4),'12s');const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');for(const snippet of ['PbxSettingsFooter','<AdminCard square>','showFilteredTotal={hasFilters}','preparePbxPrompt','variant="success"','variant="tertiary"','Cliente / Número'])assert.ok(page.includes(snippet),snippet);});

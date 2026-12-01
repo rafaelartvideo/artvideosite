@@ -1,4 +1,4 @@
-import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
 import { listExtensionCallModes, setExtensionCallMode, callModeLabel, callModeOptions, type CallMode, type CallModePair, type ExtensionCallMode } from "../application/call-modes";
 import { FInput, AdminSelect, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
@@ -321,12 +321,12 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
       </div>
       {!editingId&&groupSettings&&editableGroups.length>0&&<div className="mt-4 space-y-1"><label className="block text-sm font-medium">Grupo de saída</label><AdminSelect ariaLabel="Grupo de saída do novo ramal" value={newGroup} onValueChange={setNewGroup} options={[{value:'',label:'Sem autorização de saída externa'},...editableGroups.map(g=>({value:g.id,label:g.name+(g.id===groupSettings.default_group_id?' (padrão)':'')}))]}/><p className="text-xs text-muted-foreground">O vínculo será aplicado automaticamente após o provisionamento do ramal e a confirmação da central.</p></div>}
       <p className="mt-3 text-xs text-muted-foreground">Para preservar a configuração atual, o número não pode ser alterado depois do cadastro. Desative o ramal e crie outro se precisar mudar a numeração.</p>
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
+      <PbxSettingsFooter>
         <AdminButton variant="secondary" type="button" disabled={saving} onClick={cancelForm} >Cancelar</AdminButton>
         <AdminButton variant="primary" type="button" disabled={saving} onClick={() => void save()} >
           {saving ? <LoaderCircle className="animate-spin" size={16}/> : <Save size={16}/>} Salvar
         </AdminButton>
-      </div>
+      </PbxSettingsFooter>
     </section>}
 
     <section className="overflow-hidden rounded-xl border border-border bg-card">

@@ -1,4 +1,4 @@
-import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, LoaderCircle, PhoneIncoming, ShieldCheck, Save, Info } from "lucide-react";
@@ -150,14 +150,14 @@ export function UnionPbxInboundPage({onBack}:{onBack:()=>void}) {
         {plan&&<p className="flex items-center gap-2 text-xs text-muted-foreground">
           <Info size={15}/> Último planejamento registrado: {new Date(plan.updated_at).toLocaleString("pt-BR")}
         </p>}
-        {canManage&&<div className="flex justify-end">
+        {canManage&&<PbxSettingsFooter>
           <AdminButton variant="primary" type="button" onClick={()=>void save()}
             disabled={saving||(target==="queue"&&!options.length)}
             >
             {saving?<LoaderCircle size={16} className="animate-spin"/>:<Save size={16}/>}
             Salvar planejamento
           </AdminButton>
-        </div>}
+        </PbxSettingsFooter>}
       </>}
     </section>
     {!embedded&&<AdminButton variant="ghost" type="button" onClick={onBack} >
