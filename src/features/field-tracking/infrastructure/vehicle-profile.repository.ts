@@ -21,7 +21,7 @@ export async function addVehicleRecord(org:string,id:string,record:Omit<VehicleR
  const {error}=await supabase.from("logistics_vehicle_records").insert({...record,organization_id:org,vehicle_id:id});if(error)throw error;
 }
 export async function vehicleOdometer(org:string,id:string){
- const {data,error}=await supabase.from("logistics_shifts").select("final_odometer_km,initial_odometer_km").eq("organization_id",org).eq("vehicle_id",id).order("started_at",{ascending:false}).limit(1).maybeSingle();if(error)throw error;return data?Number(data.final_odometer_km??data.initial_odometer_km):null;
+ const {data,error}=await supabase.from("logistics_shifts").select("final_odometer_km,initial_odometer_km").eq("organization_id",org).eq("vehicle_id",id).or("initial_odometer_km.not.is.null,final_odometer_km.not.is.null").order("started_at",{ascending:false}).limit(1).maybeSingle();if(error)throw error;const value=data?.final_odometer_km??data?.initial_odometer_km;return value==null?null:Number(value);
 }
 const bucket="logistics-vehicle-files";
 export async function listVehicleFiles(org:string,id:string):Promise<VehicleFile[]>{

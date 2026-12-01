@@ -83,7 +83,7 @@ export function LogisticsDashboard({org}:{org:string}){
  if(q.isPending||fleet.isPending)return <AdminCard className="p-4">Carregando indicadores...</AdminCard>;
  if(q.isError||fleet.isError)return <AdminCard className="p-4">Indicadores indisponíveis. <AdminButton variant="secondary" onClick={()=>{void q.refetch();void fleet.refetch();}}>Atualizar</AdminButton></AdminCard>;
  const jobs=q.data.jobs.slice(0,500),shifts=q.data.shifts.slice(0,500),expenses=q.data.expenses.slice(0,500);
- const km=shifts.reduce((n,s)=>n+Math.max(0,Number(s.final_odometer_km)-Number(s.initial_odometer_km)),0);
+ const km=shifts.reduce((n,s)=>n+(s.gps_quality==="complete"&&s.gps_distance_km!=null?Number(s.gps_distance_km):s.final_odometer_km!=null&&s.initial_odometer_km!=null?Math.max(0,Number(s.final_odometer_km)-Number(s.initial_odometer_km)):0),0);
  const total=expenses.reduce((n,e)=>n+Number(e.amount),0);
  const average=(rows:number[])=>rows.length?fmt(rows.reduce((a,b)=>a+b,0)/rows.length)+" min":"—";
  const duration=(start:string|null,end:string|null)=>start&&end?Math.max(0,(Date.parse(end)-Date.parse(start))/60000):null;

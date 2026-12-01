@@ -26,7 +26,7 @@ export async function addExpense(org:string,shift:string,input:{category:Expense
 export async function logisticsMetrics(org:string,since:string){
  const [jobs,shifts,expenses]=await Promise.all([
  supabase.from("logistics_jobs").select("id,kind,status,window_end,arrived_at,collected_at,finished_at").eq("organization_id",org).gte("finished_at",since).in("status",["received","delivered"]).limit(501),
- supabase.from("logistics_shifts").select("id,initial_odometer_km,final_odometer_km,started_at,ended_at").eq("organization_id",org).gte("ended_at",since).limit(501),
+ supabase.from("logistics_shifts").select("id,initial_odometer_km,final_odometer_km,gps_distance_km,gps_quality,started_at,ended_at").eq("organization_id",org).gte("ended_at",since).limit(501),
  listExpenses(org,undefined,since)]);
  if(jobs.error)throw jobs.error;if(shifts.error)throw shifts.error;
  return {jobs:jobs.data??[],shifts:shifts.data??[],expenses};
