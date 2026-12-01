@@ -17,7 +17,7 @@ const messages:Record<string,string>={
  FISCAL_DRAFT_EXISTS:"Já existe um rascunho para esta OS e modelo. Consulte a lista.",
  FISCAL_ORDER_OUTSIDE_PILOT:"A OS não se enquadra no piloto de NF-e de um único produto, sem serviços ou peças de resolução.",
  FISCAL_PAYMENT_OUTSIDE_PILOT:"A forma de pagamento registrada não corresponde ao piloto à vista em dinheiro.",
- FISCAL_PROFILE_LINK_REQUIRED:"Vincule primeiro o produto a um perfil de NF-e vigente em Configurações.",
+ FISCAL_PROFILE_LINK_REQUIRED:"Vincule primeiro o produto a um perfil de NF-e vigente no ambiente selecionado, em Configurações.",
  FISCAL_CUSTOMER_OUTSIDE_PILOT:"Confira o destinatário PF e o endereço fiscal único em Sergipe.",
  FISCAL_DRAFT_ALREADY_LINKED:"Este rascunho já está vinculado a uma operação. Consulte a emissão.",
  FISCAL_EVENT_NOT_AVAILABLE:"O Fiscontrole não confirmou a disponibilidade ou os dados obrigatórios deste evento fiscal.",
