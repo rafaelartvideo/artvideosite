@@ -1,6 +1,7 @@
 import {buildHomologationNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 import {handleNfeEvent} from "./nfe-events.mjs";
+import {readStoredEmission,verifiedFiscalFile,projectCatalogTaxData,catalogCoverage} from "./fiscal-api-contract.mjs";
 const uuid=/^[0-9a-f-]{36}$/i;
 const select="id,binding_id,organization_id,account_id,cnpj,external_company_id,session_revision,state,remote_id,remote_revision,protocol,error_code,created_at,updated_at,order_draft_id";
 const reject=code=>{throw new Error(code)};
@@ -383,14 +384,8 @@ export function projectGoodsProductionDetail(raw,row,company){
 }
 async function nfseAuthorizedFile(provider,row,company,kind){
  if(!["authorized","pdf"].includes(kind))reject("INVALID_FILE_KIND");
- const file=await provider.emission({operation:"download",company,environment:1,payload:{id:row.remote_id,kind}});
- if(typeof file?.content_base64!=="string"||file.content_base64.length>14*1024*1024||typeof file.checksum!=="string"||! /^[a-f0-9]{64}$/i.test(file.checksum)||(kind==="pdf"?file.mime!=="application/pdf":!["application/xml","text/xml"].includes(file.mime)))reject("FILE_RESPONSE_UNRECOGNIZED");
- let bytes;try{bytes=Uint8Array.from(atob(file.content_base64),c=>c.charCodeAt(0))}catch{reject("FILE_RESPONSE_UNRECOGNIZED")}
- if(!bytes.length||bytes.length>10*1024*1024)reject("FILE_RESPONSE_UNRECOGNIZED");
- const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
- if(sha!==file.checksum.toLowerCase())reject("FILE_CHECKSUM_MISMATCH");
- if(kind==="pdf"&&String.fromCharCode(...bytes.slice(0,5))!=="%PDF-")reject("FILE_RESPONSE_UNRECOGNIZED");
- return {contentBase64:file.content_base64,mime:file.mime,filename:(row.model==="55"?"nfe-":row.model==="65"?"nfce-":"nfse-")+row.official_number+(kind==="pdf"?".pdf":".xml")};
+ const file=await readStoredEmission(provider,{company,environment:1,id:row.remote_id,kind});
+ return verifiedFiscalFile(file,kind,(row.model==="55"?"nfe-":row.model==="65"?"nfce-":"nfse-")+row.official_number+(kind==="pdf"?".pdf":".xml"));
 }
 export async function handleNfeAdmin({admin,provider,account,companies,body,actorId,linkedDraftId=null,nfseContext=null}){
   if(!uuid.test(body.organizationId||""))reject("INVALID_ORGANIZATION");
@@ -417,7 +412,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const profiles=normalizeNfeProfiles(raw?.catalog?.profiles);
     const model=raw?.launch?.diagnosis?.models?.["55"];
     const series=Array.isArray(model?.series)?model.series.map(s=>String(s?.series??"")).filter(s=>/^\d{1,3}$/.test(s)):[];
-    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),series,...(includeService?{serviceDiagnosis:diag.models?.NFSE??diag.models?.nfse??null,consumerDiagnosis:diag.models?.["65"]??diag.models?.nfce??null,goodsDiagnosis:diag.models?.["55"]??diag.models?.nfe??null,consumerProfiles:normalizeNfeProfiles(raw?.catalog?.profiles,"65"),goodsProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>["55","65"].includes(String(p?.model??p?.modelo))).slice(0,60).map(p=>({model:String(p.model??p.modelo),id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label)})):[],serviceProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>String(p?.model??p?.modelo??"").toUpperCase()==="NFSE").slice(0,30).map(p=>({id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label??p.service_name),serviceCodes:{nbs:typeof p.service?.cNBS==="string"&&/^[0-9.]{1,24}$/.test(p.service.cNBS)?p.service.cNBS:null,nationalCode:typeof p.service?.cTribNac==="string"&&/^[0-9.]{1,24}$/.test(p.service.cTribNac)?p.service.cTribNac:null},fields:describePreparationOptions(p)})):[]}: {})};
+    return {identity:diag.identity,ready:model?.available===true&&model?.status==="ready",profiles,profileFields:diag.profileFields,productSchema:describeNfeProductSchema(raw?.catalog?.profiles),taxCatalog:projectCatalogTaxData(raw?.catalog?.profiles),series,...(includeService?{serviceDiagnosis:diag.models?.NFSE??diag.models?.nfse??null,consumerDiagnosis:diag.models?.["65"]??diag.models?.nfce??null,goodsDiagnosis:diag.models?.["55"]??diag.models?.nfe??null,consumerProfiles:normalizeNfeProfiles(raw?.catalog?.profiles,"65"),goodsProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>["55","65"].includes(String(p?.model??p?.modelo))).slice(0,60).map(p=>({model:String(p.model??p.modelo),id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label)})):[],serviceProfiles:Array.isArray(raw?.catalog?.profiles)?raw.catalog.profiles.filter(p=>String(p?.model??p?.modelo??"").toUpperCase()==="NFSE").slice(0,30).map(p=>({id:validIdentifier(p.id??p.profile_id)?p.id??p.profile_id:null,version:validIdentifier(p.version??p.profile_version)?p.version??p.profile_version:null,label:labelText(p.label??p.service_name),serviceCodes:{nbs:typeof p.service?.cNBS==="string"&&/^[0-9.]{1,24}$/.test(p.service.cNBS)?p.service.cNBS:null,nationalCode:typeof p.service?.cTribNac==="string"&&/^[0-9.]{1,24}$/.test(p.service.cTribNac)?p.service.cTribNac:null},fields:describePreparationOptions(p)})):[]}: {})};
   }
   if(body.action==="nfe_bind"){
     const id=integer(body.emitterId);
@@ -494,10 +489,11 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         if(!updated)reject("OPERATION_CONFLICT");return updated;
       };
       const rawDetail=()=>provider.emission({operation:"detail",company:id,environment:1,payload:{id:previous.remote_id}});
+      const storedDetail=()=>readStoredEmission(provider,{company:id,environment:1,id:previous.remote_id});
       const detail=async()=>projectNfseIssueDetail(await rawDetail(),previous,id);
       const sync=async(row)=>{
         let d,diagnostic;
-        try{const raw=await rawDetail();diagnostic=describeNfseIssueDetail(raw,previous,id);d=projectNfseIssueDetail(raw,previous,id);}
+        try{const raw=await storedDetail();diagnostic=describeNfseIssueDetail(raw,previous,id);d=projectNfseIssueDetail(raw,previous,id);}
         catch(e){return {...await current(),diagnostic:{providerStatus:e?.status??0,providerCode:e?.providerCode??null,phase:e?.phase??null}}}
         if(!d||d.revision<row.remote_revision)return {...await current(),diagnostic};
         // Never regress an already authorized or cancelled document on a stale read.
@@ -715,12 +711,33 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     console.info(JSON.stringify({event:"nfse_preparation_diagnosis",issuerId:id,serviceDiagnosis:data.serviceDiagnosis,profileCount:data.serviceProfiles.length,preparation,providerStatus,providerCode}));
     return output;
   }
+  if(body.action==="fiscal_api_status"||body.action==="fiscal_catalog_details"){
+    const environment=body.environment;
+    if(![1,2].includes(environment))reject("INVALID_ENVIRONMENT");
+    const data=await bootstrap(id,issuer.identity_source,true,environment);
+    const profiles=[...data.profiles,...data.consumerProfiles,...data.serviceProfiles.filter(p=>validIdentifier(p.id)&&validIdentifier(p.version)).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label||"Perfil de serviço"}))];
+    let catalog;
+    try{
+      const raw=await provider.emission({operation:"catalog",company:id,environment});
+      catalog=catalogCoverage(raw,data.taxCatalog,id,b.cnpj,environment);
+    }catch(error){
+      if(error?.message==="EMITTER_ID_MISMATCH")throw error;
+      catalog={recognized:false,providerStatus:error?.status??0,providerCode:error?.providerCode??null};
+    }
+    const modelStatus=(model,diagnosis)=>({model,available:diagnosis?.available===true,status:diagnosis?.status??null,series:diagnosis?.series??[],issues:Array.isArray(diagnosis?.issues)?diagnosis.issues:[],profiles:profiles.filter(p=>p.model===model).length});
+    if(body.action==="fiscal_catalog_details"){
+      const model=body.fiscalModel;
+      if(!["55","65","NFSE"].includes(model))reject("INVALID_MODEL");
+      return {environment,model,catalog,profiles:profiles.filter(p=>p.model===model).map(p=>({...p,taxFields:data.taxCatalog.find(x=>x.model===p.model&&x.id===p.id&&x.version===p.version&&x.catalogCode===p.catalogCode)??null}))};
+    }
+    return {environment,issuerId:id,identity:data.identity,catalog,models:[modelStatus("55",data.goodsDiagnosis),modelStatus("65",data.consumerDiagnosis),modelStatus("NFSE",data.serviceDiagnosis)]};
+  }
   if(body.action==="fiscal_profile_catalog"){
     const environment=body.environment===1?1:2;
     const data=await bootstrap(id,issuer.identity_source,true,environment);
     return {profiles:[...data.profiles,...data.consumerProfiles,...data.serviceProfiles.filter(p=>validIdentifier(p.id)&&validIdentifier(p.version)).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label||"Perfil de serviço"}))]};
   }
-  if(["goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard"].includes(body.action)){
+  if(["goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"].includes(body.action)){
     const {orderId,sourceUpdatedAt,sourceType="os"}=nfseContext??{};
     const sale=sourceType==="sale";
     if(!["os","sale"].includes(sourceType)||(!sale&&!fullUuid.test(linkedDraftId||""))||(sale&&linkedDraftId!==null)||!fullUuid.test(orderId||"")||typeof sourceUpdatedAt!=="string")reject("INVALID_OPERATION");
@@ -735,7 +752,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const sync=async(row)=>{
       if(!fullUuid.test(row.remote_id||""))return current();
       if(["creating","validating","issuing","processing"].includes(row.state)&&Date.now()-Date.parse(row.updated_at)<120000)return current();
-      let d;try{d=await readDetail({...previous,...row})}catch{return current()}
+      let d;try{d=projectGoodsProductionDetail(await readStoredEmission(provider,{company:id,environment:1,id:row.remote_id}),{...previous,...row},id)}catch{return current()}
       if(!d)return current();
       if(row.state==="cancelled"||row.state==="authorized"&&!["authorized","cancelled"].includes(d.state))return current();
       if(["authorized","cancelled"].includes(d.state))return transition(row,{state:d.state,remote_revision:d.revision,official_number:d.number,access_key:d.accessKey,protocol:d.protocol,error_code:null});
@@ -842,7 +859,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   const existing=result(await scoped(table().select("*")).eq("id",body.operationId).maybeSingle());
   if(!existing||existing.session_revision!==a.session_revision)reject("OPERATION_NOT_AVAILABLE");
   const data=await bootstrap(id,issuer.identity_source);
-  if(["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard"].includes(body.action)){
+  if(["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"].includes(body.action)){
     return handleNfeEvent({admin,provider,scope,operation:existing,companyId:id,body,actorId});
   }
   if(["nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"].includes(body.action)){
@@ -893,18 +910,8 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(existing.state!=="authorized"||!existing.remote_id||!existing.protocol)reject("DOCUMENT_NOT_AUTHORIZED");
     const kind=body.kind;
     if(!["authorized","pdf"].includes(kind))reject("INVALID_FILE_KIND");
-    const file=await provider.emission({operation:"download",company:id,environment:2,payload:{id:existing.remote_id,kind}});
-    const mime=kind==="pdf"?"application/pdf":file?.mime;
-    if(typeof file?.content_base64!=="string"||file.content_base64.length>14*1024*1024||typeof file?.checksum!=="string"||
-       !/^[a-f0-9]{64}$/i.test(file.checksum)||!["application/pdf","application/xml","text/xml"].includes(mime)||
-       (kind==="pdf"&&file.mime!=="application/pdf")||(kind==="authorized"&&!["application/xml","text/xml"].includes(file.mime)))reject("FILE_RESPONSE_UNRECOGNIZED");
-    let bytes;
-    try{bytes=Uint8Array.from(atob(file.content_base64),c=>c.charCodeAt(0));}catch{reject("FILE_RESPONSE_UNRECOGNIZED");}
-    if(!bytes?.length||bytes.length>10*1024*1024)reject("FILE_RESPONSE_UNRECOGNIZED");
-    const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
-    if(digest!==file.checksum.toLowerCase())reject("FILE_CHECKSUM_MISMATCH");
-    if(kind==="pdf"&&String.fromCharCode(...bytes.slice(0,5))!=="%PDF-")reject("FILE_RESPONSE_UNRECOGNIZED");
-    return {contentBase64:file.content_base64,mime,filename:"nfe-homologacao-"+existing.remote_id+(kind==="pdf"?".pdf":".xml")};
+    const file=await readStoredEmission(provider,{company:id,environment:2,id:existing.remote_id,kind});
+    return verifiedFiscalFile(file,kind,"nfe-homologacao-"+existing.remote_id+(kind==="pdf"?".pdf":".xml"));
   }
   if(["nfe_create","nfe_validate","nfe_issue"].includes(body.action)){
     if(!data.ready||!data.series.includes(existing.payload.series)||!data.profiles.some(p=>p.id===existing.profile_id&&p.version===existing.profile_version&&String(p.catalogCode)===existing.payload.commercial.items[0].catalog_code))reject("PROFILE_OR_SERIES_UNVERIFIED");

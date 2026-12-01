@@ -1,5 +1,6 @@
 // Documented Fiscontrole /event contract; only NF-e homologation. Fail
 // closed on unknown response envelopes and never repeat an ambiguous write.
+import {readStoredEmission,verifiedFiscalFile} from "./fiscal-api-contract.mjs";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KINDS=["cancel","correct"];
 const states=["prepared","queued","pending","processing","awaiting_confirmation","authorized","rejected"];
@@ -42,7 +43,7 @@ export function classifyEvent(detail,row){
  return null;
 }
 export async function handleNfeEvent({admin,provider,scope,operation,companyId,body,actorId,environment=2}){
- if(![1,2].includes(environment)||operation.model!=="55"||operation.environment!==environment||!(operation.state==="authorized"||environment===1&&operation.state==="cancelled"&&["nfe_event_status","nfe_event_check"].includes(body.action))||!operation.protocol||!UUID.test(operation.remote_id||""))fail("DOCUMENT_NOT_AUTHORIZED");
+ if(![1,2].includes(environment)||operation.model!=="55"||operation.environment!==environment||!(operation.state==="authorized"||environment===1&&operation.state==="cancelled"&&["nfe_event_status","nfe_event_check","nfe_event_download"].includes(body.action))||!operation.protocol||!UUID.test(operation.remote_id||""))fail("DOCUMENT_NOT_AUTHORIZED");
  const fields="id,kind,event_text,state,remote_sequence,official_code,protocol,created_at,updated_at";
  const table=()=>admin.from(environment===1?"fiscal_goods_production_events":"fiscal_homologation_events");
  const scoped=q=>q.eq("organization_id",scope.organization_id).eq("binding_id",scope.binding_id).eq("operation_id",operation.id).eq("environment",environment);
@@ -72,6 +73,13 @@ export async function handleNfeEvent({admin,provider,scope,operation,companyId,b
  if(typeof body.eventId!=="string"||!UUID.test(body.eventId))fail("INVALID_EVENT_ID");
  const row=result(await scoped(table().select("*")).eq("id",body.eventId).maybeSingle());
  if(!row)fail("FISCAL_EVENT_NOT_FOUND");
+ if(body.action==="nfe_event_download"){
+   if(row.state!=="authorized"||!row.remote_sequence||!row.protocol||!row.official_code)fail("FISCAL_EVENT_NOT_AVAILABLE");
+   const d=await detail(),matched=classifyEvent(d,row);
+   if(!d.eventsRecognized||matched?.state!=="authorized"||matched.protocol!==row.protocol||matched.official_code!==row.official_code)fail("FISCAL_EVENT_CONTEXT_UNVERIFIED");
+   const file=await readStoredEmission(provider,{company:companyId,environment,id:operation.remote_id,kind:"event",sequence:row.remote_sequence});
+   return verifiedFiscalFile(file,"event","nfe-"+row.kind+"-"+operation.remote_id+"-"+row.remote_sequence+".xml");
+ }
  if(body.action==="nfe_event_discard"){
    if(body.confirm!==true||row.state!=="prepared")fail("FISCAL_EVENT_STATE_CONFLICT");
    return finish(row,"prepared",{state:"discarded"});
