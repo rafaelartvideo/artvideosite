@@ -4,13 +4,51 @@ import { ContactRound, LoaderCircle, Plus, Search } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { formatPbxNumber } from "../domain/pbx-display";
-import { pbxContactPhoneKey } from "../application/pbx-saved-contact-cards";
+import { pbxContactPhoneKey, usePbxSavedContactCards } from "../application/pbx-saved-contact-cards";
 
 export type PbxDirectoryContact = { number: string; name: string; source: "crm" | "pbx" | "whatsapp" | "ramal" };
 const EMPTY_DIRECTORY_CONTACTS: PbxDirectoryContact[] = [];
 const sourceText: Record<PbxDirectoryContact["source"],string> = {
   crm: "CRM", pbx: "PABX", whatsapp: "WhatsApp", ramal: "Ramal",
 };
+// Fetch photos in small groups only as the operator scrolls to them.
+function DirectoryRows({contacts,organizationId,active,revision,onSelect}:{
+  contacts:PbxDirectoryContact[];organizationId:string|null;active:boolean;revision:number;
+  onSelect:(contact:PbxDirectoryContact)=>void;
+}) {
+  const container=useRef<HTMLDivElement>(null);
+  const [seen,setSeen]=useState(false);
+  const [broken,setBroken]=useState<Record<string,string>>({});
+  useEffect(()=>{
+    if(!active||seen)return;
+    if(typeof IntersectionObserver==="undefined"){setSeen(true);return;}
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)){setSeen(true);observer.disconnect();}
+    },{rootMargin:"120px"});
+    if(container.current)observer.observe(container.current);
+    return()=>observer.disconnect();
+  },[active,seen]);
+  useEffect(()=>{setBroken({});},[organizationId,revision]);
+  const cards=usePbxSavedContactCards(organizationId,active&&seen,contacts.map(contact=>contact.number),revision);
+  return <div ref={container}>
+    {contacts.map(contact=>{
+      const key=pbxContactPhoneKey(contact.number);
+      const url=cards[key]?.avatarUrl;
+      const photo=url&&broken[key]!==url?url:null;
+      const initials=contact.name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase();
+      return <button type="button" key={contact.source+":"+contact.number} onClick={()=>onSelect(contact)}
+        className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-transparent p-2.5 text-left transition-colors hover:border-border hover:bg-muted/60">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
+          {photo?<img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
+            onError={()=>setBroken(old=>({...old,[key]:photo}))}/>:initials||<ContactRound size={17}/>}
+        </span>
+        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{contact.name}</span>
+          <span className="block text-xs text-muted-foreground">{formatPbxNumber(contact.number)}</span></span>
+        <span className="shrink-0 text-[10px] text-muted-foreground">{sourceText[contact.source]}</span>
+      </button>;
+    })}
+  </div>;
+}
 export function PbxContactDirectory({
   organizationId, active, revision, extensions, onSelect, onNew,
 }: {
@@ -80,14 +118,8 @@ export function PbxContactDirectory({
     <p className="text-[11px] text-muted-foreground">CRM em primeiro lugar · agenda PABX e contatos do WhatsApp, sem duplicações</p>
     {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
     <div className="max-h-[530px] space-y-1 overflow-y-auto">
-      {all.map(contact=><button type="button" key={contact.source+":"+contact.number}
-        onClick={()=>onSelect(contact)}
-        className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-transparent p-2.5 text-left transition-colors hover:border-border hover:bg-muted/60">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><ContactRound size={17}/></span>
-        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{contact.name}</span>
-          <span className="block text-xs text-muted-foreground">{formatPbxNumber(contact.number)}</span></span>
-        <span className="shrink-0 text-[10px] text-muted-foreground">{sourceText[contact.source]}</span>
-      </button>)}
+      {Array.from({length:Math.ceil(all.length/12)},(_,i)=><DirectoryRows key={organizationId+":"+i}
+        contacts={all.slice(i*12,(i+1)*12)} organizationId={organizationId} active={active} revision={revision} onSelect={onSelect}/>)}
       {!all.length&&<p className="py-8 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>}
     </div>
     {all.length>=100&&<p className="text-[11px] text-muted-foreground">Exibindo os contatos mais recentes. Use a busca para localizar outros.</p>}

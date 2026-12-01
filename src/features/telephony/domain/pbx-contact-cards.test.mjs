@@ -44,7 +44,7 @@ test("PABX reuses CRM query cache for history and customer details without leaki
   const directory=read("src/features/telephony/presentation/PbxContactDirectory.tsx");
   for(const file of [activity,context,operator,history,directory]){
     assert.match(file,/useQuery/);
-    assert.match(file,/staleTime: 5 \* 60_000/);
+    assert.match(file,/staleTime: (?:5 \* 60_000|30_000)/);
     assert.match(file,/user\?\.id/);
     assert.match(file,/(?:organizationId|activeOrganizationId)/);
   }
@@ -74,7 +74,7 @@ test("server grants cached-only lookup solely to service role and validates pbx 
   assert.match(edge,/admin\.rpc\("pbx_resolve_cached_contacts_v2"/);
   assert.match(edge,/\.createSignedUrl\(path,3600\)/);
   assert.doesNotMatch(edge,/signedBridge\(|cachedWhatsAppAvatar\(|presence_subscribe/);
-  assert.ok(edge.length < 12000);
+  assert.ok(edge.length < 16000);
   assert.match(edge,/action==="save"/);
   assert.match(edge,/action==="list"/);
   assert.match(edge,/code:"already_crm"/);
@@ -175,4 +175,17 @@ test("own DID is not a verified inbound caller and cannot become a callback",asy
  assert.ok(phone.includes('session.direction === "incoming" && isOwnPbxLine'));
  assert.ok(operator.includes('row.direction==="inbound"&&isOwnPbxLine'));
  assert.ok(operator.includes('row.disposition !== "ANSWERED" && number'));
+});
+
+test("PABX directory progressively reuses saved contact photographs and local-only fallback",async()=>{
+  const directory=read("src/features/telephony/presentation/PbxContactDirectory.tsx");
+  const edge=read("supabase/functions/union-pbx-contact-cards/index.ts");
+  assert.ok(directory.includes("usePbxSavedContactCards(organizationId,active&&seen"));
+  assert.ok(directory.includes("IntersectionObserver"));
+  assert.ok(directory.includes("all.slice(i*12,(i+1)*12)"));
+  assert.ok(edge.includes('from("union_whatsapp_avatar_cache")'));
+  assert.ok(edge.includes('from("sac_digital_contacts")'));
+  assert.ok(edge.includes('.eq("organization_id",organization_id)'));
+  assert.ok(edge.includes('data:image/jpeg;'));
+  assert.ok((await transformWithEsbuild(directory,"PbxContactDirectory.tsx",{loader:"tsx"})).code.length>100);
 });

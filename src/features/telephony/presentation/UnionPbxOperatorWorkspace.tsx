@@ -450,11 +450,19 @@ export function UnionPbxOperatorWorkspace({
                   const extension = directory.find(item => String(item.number) === number);
                   const saved = savedCards[pbxContactPhoneKey(number)];
                   const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Número não identificado";
+                  const avatarKey=pbxContactPhoneKey(number);
+                  const avatar=saved?.avatarUrl&&!brokenAvatar[avatarKey+":"+saved.avatarUrl]?saved.avatarUrl:null;
                   return <div key={row.id} className="rounded-lg border border-border p-3">
                     <button type="button" className="w-full min-w-0 text-left"
                       onClick={() => {setSelectedId(row.id);setSelectedExtension(null);setSelectedExternal(null);setDetailsOpen(true);}}>
                       <div className="flex min-w-0 items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-sm font-semibold">{name}</span>
+                        <span className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                            {avatar?<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
+                              onError={()=>setBrokenAvatar(old=>({...old,[avatarKey+":"+avatar]:true}))}/>:initials(name)}
+                          </span>
+                          <span className="min-w-0 truncate text-sm font-semibold">{name}</span>
+                        </span>
                         {row.disposition === "ANSWERED" ? <PhoneIncoming size={16} className="shrink-0 text-emerald-600"/> : <PhoneMissed size={16} className="shrink-0 text-red-600"/>}
                       </div>
                       <p className="mt-1 truncate text-xs text-muted-foreground">{formatPbxNumber(row.source) || "Não identificado"} → {formatPbxNumber(row.destination)}</p>

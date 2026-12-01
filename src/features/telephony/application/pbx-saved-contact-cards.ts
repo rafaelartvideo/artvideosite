@@ -9,7 +9,7 @@ type EndpointResponse = {
 };
 
 const CACHE_FOUND_MS = 15 * 60 * 1000; // Well below the private Storage signed URL TTL.
-const CACHE_MISSING_MS = 5 * 60 * 1000;
+const CACHE_MISSING_MS = 60 * 1000;
 
 /** Only Brazilian external numbers, never ramals, can map to CRM / WhatsApp contacts. */
 export function pbxContactPhoneKey(raw: string): string {
@@ -60,7 +60,7 @@ export function usePbxSavedContactCards(
       for (const key of fresh) {
         const row = byKey.get(key);
         const identity = { name: row?.name || null, avatarUrl: row?.avatar_url || null, source: row?.source || null };
-        cache.current.set(key, { value: identity, expiresAt: Date.now() + (row?.avatar_url || row?.name ? CACHE_FOUND_MS : CACHE_MISSING_MS) });
+        cache.current.set(key, { value: identity, expiresAt: Date.now() + (row?.avatar_url ? CACHE_FOUND_MS : CACHE_MISSING_MS) });
         updates[key] = identity;
       }
       setCards(old => ({ ...old, ...updates }));
@@ -71,5 +71,5 @@ export function usePbxSavedContactCards(
     });
     return () => controller.abort();
   }, [organizationId, enabled, keys, revision]);
-  return cards;
+  return cacheOrg.current === organizationId && cacheRevision.current === revision ? cards : {};
 }

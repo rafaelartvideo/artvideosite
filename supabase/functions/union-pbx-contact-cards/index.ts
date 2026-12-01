@@ -158,18 +158,57 @@ Deno.serve(async req => {
     });
     if(lookupError)throw lookupError;
     const candidates=(Array.isArray(rows)?rows:[]) as IdentityRow[];
+    const missingKeys=[...new Set(candidates.map(row=>phoneKey(row.number)).filter(Boolean))];
+    const savedByPhone=new Map<string,string>();
+    if(missingKeys.length) {
+      // A cached phone JID can exist without a current directory row. Never match LID/group identifiers as phone numbers.
+      const jids=missingKeys.flatMap(key=>[key+"@s.whatsapp.net",key+"@c.us"]);
+      const {data:cached}=await admin.from("union_whatsapp_avatar_cache")
+        .select("channel_id,chat_jid,storage_path,checked_at")
+        .eq("organization_id",organization_id).in("chat_jid",jids)
+        .not("storage_path","is",null).order("checked_at",{ascending:false}).limit(120);
+      for(const row of cached||[]) {
+        const key=phoneKey(String(row.chat_jid).split("@")[0]);
+        const path=String(row.storage_path||"");
+        if(key && !savedByPhone.has(key) && path.startsWith(organization_id+"/"+row.channel_id+"/avatars/"))
+          savedByPhone.set(key,path);
+      }
+    }
     const result=await Promise.all(candidates.slice(0,12).map(async row=>{
       // Never expose Storage paths or return WhatsApp CDN URLs.
-      const path=row.avatar_path;
       let avatar_url:string|null=null;
-      if(path&&path.startsWith(organization_id+"/")&&
-        /^[-\w/]+\/[-\w/]+\/avatars\/[-a-f0-9]+$/.test(path)) {
-        const {data:link,error}=await admin.storage.from("union-whatsapp-media")
-          .createSignedUrl(path,3600);
-        if(!error&&link?.signedUrl)avatar_url=link.signedUrl;
+      for(const path of new Set([row.avatar_path,savedByPhone.get(phoneKey(row.number))])) {
+        if(path&&path.startsWith(organization_id+"/")&&
+          /^[-\w/]+\/[-\w/]+\/avatars\/[-a-f0-9]+$/.test(path)) {
+          const {data:link,error}=await admin.storage.from("union-whatsapp-media").createSignedUrl(path,3600);
+          if(!error&&link?.signedUrl){avatar_url=link.signedUrl;break;}
+        }
       }
       return {number:row.number,name:row.display_name||null,source:row.source||null,avatar_url};
     }));
+    // Reuse actual locally imported SAC photographs, not its generic placeholder or expired provider links.
+    const unresolved=result.filter(row=>!row.avatar_url && row.source==="crm");
+    if(unresolved.length) {
+      const {data:permissionRows}=await scoped.rpc("my_organization_permissions",{p_organization_id:organization_id});
+      if(Array.isArray(permissionRows)&&permissionRows.some((p:Record<string,unknown>)=>p.permission_key==="customers.view")) {
+        const keys=[...new Set(unresolved.map(row=>phoneKey(row.number)).filter(Boolean))];
+        const variants=keys.flatMap(key=>[key,key.slice(2),"0"+key,"0"+key.slice(2)]);
+        const {data:legacy}=await admin.from("sac_digital_contacts")
+          .select("phone,avatar_url,updated_at").eq("organization_id",organization_id)
+          .in("phone",variants).like("avatar_url","data:image/%")
+          .order("updated_at",{ascending:false}).limit(60);
+        const photos=new Map<string,string>();
+        for(const row of legacy||[]) {
+          const key=phoneKey(String(row.phone||""));
+          const value=String(row.avatar_url||"");
+          // Strict raster-only data; never accept remote URLs, SVG or arbitrary content.
+          if(key && !photos.has(key) && value.length<=270000 &&
+            /^data:image\/(?:jpg|jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value))
+            photos.set(key,value.replace(/^data:image\/jpg;/,"data:image/jpeg;"));
+        }
+        for(const row of unresolved) row.avatar_url=photos.get(phoneKey(row.number))||null;
+      }
+    }
     return respond({success:true,contacts:result});
   } catch {
     return respond({success:false,error:"Não foi possível consultar os contatos salvos."},503);
