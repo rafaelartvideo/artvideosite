@@ -125,13 +125,13 @@ export function projectNfseReview(raw,environment=2){
     return {name,label,value:safe(raw.fields[name]),required:d?.required===true};
   })})).filter(g=>g.fields.length);
   if(!sections.length)return null;
-  return {sections,expectedVersion:Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null,canPrepare:environment===2&&raw.fiscal_admin===true,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
+  return {sections,expectedVersion:Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null,canPrepare:raw.fiscal_admin===true,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
 }
 // Candidate write contract inferred from the documented preparation endpoint
 // and its versioned read response. Do not treat the response as saved until
 // the provider's read-back confirms the exact fields and a newer revision.
-export function buildNfsePreparationPayload(raw,changes,expectedVersion,confirm){
-  const review=projectNfseReview(raw);
+export function buildNfsePreparationPayload(raw,changes,expectedVersion,confirm,environment=2){
+  const review=projectNfseReview(raw,environment);
   if(confirm!==true||!review?.canPrepare)reject("NFSE_PREPARATION_CONFIRMATION_REQUIRED");
   if(review.expectedVersion===null||expectedVersion!==review.expectedVersion)reject("NFSE_PREPARATION_VERSION_CHANGED");
   if(!changes||typeof changes!=="object"||Array.isArray(changes))reject("NFSE_PREPARATION_INVALID_FIELDS");
@@ -596,11 +596,20 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(!done)reject("OPERATION_CONFLICT");
     return done;
   }
-  if(body.action==="nfse_production_status"){
+  if(body.action==="nfse_production_status"||body.action==="nfse_production_prepare"){
     const data=await bootstrap(id,issuer.identity_source,true,1);
     const options=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});
     if(options?.environment!==1)reject("NFSE_PREPARATION_ENVIRONMENT_UNVERIFIED");
     if(norm(options?.company?.cnpj)!==b.cnpj)reject("EMITTER_IDENTITY_UNVERIFIED");
+    if(body.action==="nfse_production_prepare"){
+      const payload=buildNfsePreparationPayload(options,body.fields,body.expectedVersion,body.confirm,1);
+      await provider.emission({operation:"prepare_nfse",company:id,environment:1,payload,confirm:true});
+      const after=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});
+      const verified=projectNfseReview(after,1);
+      if(after?.environment!==1||norm(after?.company?.cnpj)!==b.cnpj||!verified||verified.expectedVersion===null||verified.expectedVersion<=body.expectedVersion||!Object.entries(payload.fields).filter(([k])=>k!=="next_number").every(([k,v])=>after.fields?.[k]===v))reject("FISCAL_NFSE_PREPARATION_UNCERTAIN");
+      const fresh=await bootstrap(id,issuer.identity_source,true,1);
+      return {issuerId:id,environment:1,serviceDiagnosis:fresh.serviceDiagnosis,consumerDiagnosis:null,serviceProfiles:fresh.serviceProfiles,preparation:describePreparationOptions(after),review:verified,providerStatus:null,providerCode:null,productionEnabled:fresh.serviceDiagnosis?.available===true,saved:true};
+    }
     return {issuerId:id,environment:1,serviceDiagnosis:data.serviceDiagnosis,consumerDiagnosis:null,
       serviceProfiles:data.serviceProfiles,preparation:describePreparationOptions(options),
       review:projectNfseReview(options,1),commercialSchema:await inspectNfseCommercialSchema(provider,id),providerStatus:null,providerCode:null,productionEnabled:false};

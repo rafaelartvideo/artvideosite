@@ -1,6 +1,8 @@
 import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
+ FISCAL_NFSE_SERVICE_TOTALS:"Confira quantidades, valores e descontos dos serviços. Os itens devem somar o valor registrado na OS.",
+ FISCAL_NFSE_PREPARATION_UNCERTAIN:"O provedor ainda não confirmou a gravação. Consulte a configuração antes de repetir.",
  FISCAL_NFSE_FORMAT_UNVERIFIED:"O formato de competência ou município da NFS-e de referência não foi reconhecido. Nenhum rascunho foi criado.",
  FISCAL_NFSE_MIXED_ORDER:"A emissão conjunta de produtos e serviços exige revisão da separação fiscal e do desconto.",
  FISCAL_NFSE_SINGLE_SERVICE_REQUIRED:"Selecione uma OS concluída com um único serviço registrado, quantidade 1 e valor conferido.",
