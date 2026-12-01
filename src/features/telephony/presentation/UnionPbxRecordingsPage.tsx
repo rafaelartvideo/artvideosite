@@ -22,9 +22,12 @@ const scopes: [RecordingScope,string][] = [['internal','Internas'],['inbound','R
 export function UnionPbxRecordingsPage({ onBack }: { onBack: () => void }) {
  const { activeOrganizationId, hasPermission, user } = useAuth();
  const manage = hasPermission('pbx.recordings.manage'); const view = hasPermission('pbx.recordings.view');
+ // The shared audio prompt API requires pbx.manage; it does not grant recording access.
+ const canUpload = manage && hasPermission('pbx.manage');
+ const canSeeCustomers = hasPermission('customers.view');
  if (!manage && !view) return <p role="alert">Você não tem permissão para acessar gravações.</p>;
  if (!activeOrganizationId) return <p>Selecione uma empresa.</p>;
- return <RecordingsWorkspace key={`${activeOrganizationId}:${manage}:${view}:${user?.id||''}`} organizationId={activeOrganizationId} manage={manage} view={view} canUpload={hasPermission('pbx.manage')} canSeeCustomers={hasPermission('customers.view')} userId={user?.id||''} onBack={onBack} />;
+ return <RecordingsWorkspace key={`${activeOrganizationId}:${manage}:${view}:${canUpload}:${canSeeCustomers}:${user?.id||''}`} organizationId={activeOrganizationId} manage={manage} view={view} canUpload={canUpload} canSeeCustomers={canSeeCustomers} userId={user?.id||''} onBack={onBack} />;
 }
 function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCustomers, userId, onBack }: { organizationId: string; manage: boolean; view: boolean; canUpload:boolean; canSeeCustomers:boolean; userId:string; onBack: () => void }) {
  const scope = useRef<AbortController | null>(null); const audio = useRef<HTMLAudioElement | null>(null); const operation = useRef(false);
