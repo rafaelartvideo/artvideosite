@@ -1316,7 +1316,13 @@ test("Atendimento finalizado nao volta para Aguardando sem primeira mensagem",()
   assert.doesNotMatch(inbox,/onClick=\{\(\) => void operate\("reopen"\)\}/);
   assert.match(inbox,/canAction\("reopen"\) && canAction\("start"\) && selected\.contact_phone && !draftingFinished/);
   assert.match(inbox,/onClick=\{startNewProtocol\}>/);
-  assert.match(inbox,/selected\.status==="finished" && draftingFinished \? <form/);
+  assert.match(inbox,/selected\.status==="finished" && draftingFinished \? renderConversationComposer\(true,true\)/);
+  const composer=inbox.slice(inbox.indexOf("const renderConversationComposer="),inbox.indexOf("const renderConversationComposer=")+18000);
+  assert.match(composer,/const value=finished\?finishedFirstMessage:draft/);
+  assert.match(composer,/if\(first\)\{if\(finished\)void sendFinishedFirstMessage\(\);else void sendNewConversationFirstMessage\(value\);\}else sendText\(\)/);
+  assert.match(composer,/<form[\s\S]*?onSubmit=\{event => \{ event\.preventDefault\(\); submit\(\); \}\}/);
+  assert.match(composer,/disabled=\{busy \|\| \(!first && \(recording \|\| imageOptimizing\)\) \|\| \(!value\.trim\(\) && \(first \|\| !attachment\)\)\}/);
+  assert.match(inbox,/!finishedFirstMessage\.trim\(\)\)return;/);
   assert.match(inbox,/if\(!selected \|\| selected\.status!=="finished"/);
   assert.match(inbox,/await startUnionWhatsAppWithFirstMessage\(/);
   assert.match(repository,/if\(!text\)throw new Error\("Digite a primeira mensagem antes de iniciar o atendimento\."/);
