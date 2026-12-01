@@ -1,3 +1,4 @@
+import {OperationalLoading} from "@/shared/ui/operational/OperationalShell";
 import { useState } from "react";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { AdminCard,AdminButton } from "@/shared/ui/admin/AdminLayout";
@@ -23,13 +24,14 @@ function driverNext(j:LogisticsJob):JobStatus|null {
 const actionLabel:Partial<Record<JobStatus,string>>={loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",delivered:"Confirmar entrega"};
 
 export function Expenses({org,shift,allowFinance=true}:{org:string;shift:string;allowFinance?:boolean}){
- const q=useQuery({queryKey:["logistics-expenses",org,shift],queryFn:()=>listExpenses(org,shift),retry:false,refetchOnWindowFocus:false});
+ const q=useQuery({queryKey:["logistics-expenses",org,shift],queryFn:()=>listExpenses(org,shift),retry:false,refetchOnWindowFocus:!allowFinance,refetchInterval:allowFinance?false:60000,refetchIntervalInBackground:false});
  const qc=useQueryClient();
  const [category,setCategory]=useState<ExpenseCategory>("fuel");
  const [amount,setAmount]=useState("");const [liters,setLiters]=useState("");const [description,setDescription]=useState("");
  const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");const [error,setError]=useState("");
  const valid=Number.isFinite(Number(amount))&&Number(amount)>0&&Number(amount)<=100000&&description.trim().length>0&&(category!=="fuel"||!liters||Number(liters)>0);
  const save=async()=>{if(!valid||busy)return;setBusy(true);setError("");setMessage("");try{await addExpense(org,shift,{category,amount:Number(amount),description:description.trim(),liters:category==="fuel"&&liters?Number(liters):null});setAmount("");setLiters("");setDescription("");setMessage("Despesa registrada.");await qc.invalidateQueries({queryKey:["logistics-expenses",org]});await qc.invalidateQueries({queryKey:["logistics-metrics",org]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
+ if(!allowFinance&&q.isPending)return <OperationalLoading/>;
  return <AdminCard className="space-y-3 p-4"><h2 className="font-semibold">Despesas da jornada</h2><form className="grid gap-2 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();void save();}}>
  <label className="text-xs">Categoria<select className={field} value={category} onChange={e=>setCategory(e.target.value as ExpenseCategory)}>{Object.entries(categories).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  <label className="text-xs">Valor (R$)<input className={field} type="number" min="0.01" max="100000" step="0.01" required value={amount} onChange={e=>setAmount(e.target.value)}/></label>
