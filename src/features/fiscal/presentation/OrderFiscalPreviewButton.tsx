@@ -72,9 +72,9 @@ function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onClose}:{
   const p=q.data;
   const address=p?.customer.address;
   if(nfseDraft)return <PrepareLinkedNfse organizationId={organizationId} draft={nfseDraft} onClose={()=>{void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});onClose();}}/>;
-  return <AdminDialog open onClose={onClose} title="Fiscal" description={"OS "+orderNumber+" · Prévia comercial sem validade fiscal"} className="max-w-3xl" minimizable={false} footer={<div className="flex w-full justify-end"><BtnSecondary onClick={onClose}>Fechar</BtnSecondary></div>}>
+  return <AdminDialog open onClose={onClose} title="Fiscal" description={"OS "+orderNumber+" · Documentos fiscais"} className="max-w-3xl" minimizable={false} footer={<div className="flex w-full justify-end"><BtnSecondary onClick={onClose}>Fechar</BtnSecondary></div>}>
     {q.isPending?<PreviewSkeleton/>:q.isError?<div className="space-y-3"><p role="alert" className="text-sm text-destructive">Não foi possível consultar a OS e seus itens. Confira as permissões e tente novamente.</p><AdminButton variant="secondary" onClick={()=>void q.refetch()} disabled={q.isFetching}>Tentar novamente</AdminButton></div>:p&&<div className="space-y-4 text-sm">
-      <p className="text-xs leading-relaxed text-muted-foreground">Prévia comercial. Nenhuma nota será criada ou transmitida. Os valores abaixo não são bases de cálculo de tributos.</p>
+      
       <Section title="Cliente">
         <dl className="grid gap-4 sm:grid-cols-2">
           <div><dt className="text-xs font-medium text-muted-foreground">{p.customer.company?"Razão social":"Nome"}</dt><dd className="mt-1 break-words font-medium">{p.customer.name||"Não informado"}</dd></div>
