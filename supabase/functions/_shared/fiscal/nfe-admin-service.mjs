@@ -448,7 +448,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       const detail=async()=>projectNfseIssueDetail(await provider.emission({operation:"detail",company:id,environment:1,payload:{id:previous.remote_id}}),previous,id);
       const sync=async(row)=>{
         let d;try{d=await detail()}catch{return current()}
-        if(!d)return current();
+        if(!d||d.revision<row.remote_revision)return current();
         // Never regress an already authorized or cancelled document on a stale read.
         if(row.state==="cancelled"||row.state==="authorized"&&d.state!=="cancelled"&&d.state!=="authorized")return current();
         if(!["authorized","cancelled","rejected","queued","processing"].includes(d.state))return current();
