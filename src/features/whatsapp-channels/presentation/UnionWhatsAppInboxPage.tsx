@@ -13,7 +13,6 @@ import { EmojiPicker } from "@/shared/ui/whatsapp/EmojiPicker";
 import { listWhatsAppQuickReplies, type WhatsAppQuickReply } from "../infrastructure/whatsapp-quick-replies.repository";
 import { renderWhatsAppQuickReply } from "../domain/quick-reply-variables.mjs";
 import { UnionWhatsAppContactsDialog } from "./UnionWhatsAppContactsDialog";
-import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { UnionWhatsAppGroupsInbox } from "./UnionWhatsAppGroupsInbox";
 import { UnionWhatsAppCrmMenu, type CrmConversationContext } from "./UnionWhatsAppCrmMenu";
 import { useDetachedOrderEditor } from "@/features/orders/presentation/useDetachedOrderEditor";
@@ -672,7 +671,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [newPhone, setNewPhone] = useState("");
   const [newName, setNewName] = useState("");
   const [starting, setStarting] = useState(false);
-  const [newConversationDraft,setNewConversationDraft]=useState(false);
+  const [newConversationDraft,setNewConversationDraft]=useState<{org:string;channel:string;account:string;phone:string;name:string;avatarUrl:string|null;existingId:string|null}|null>(null);
+  const newDraftRef=useRef(newConversationDraft);
+  newDraftRef.current=newConversationDraft;
+  const [newDraftError,setNewDraftError]=useState("");
   const firstNewSendRef=useRef<{key:string;id:string}|null>(null);
   const newStartGate=useRef(false);
   const [checkingNumber, setCheckingNumber] = useState(false);
@@ -741,7 +743,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     if(!field)return;
     field.style.height="48px";
     field.style.height=Math.min(Math.max(field.scrollHeight,48),132)+"px";
-  },[draft,selectedId]);
+  },[draft,selectedId,newConversationDraft?.phone,finishedFirstMessage,draftingFinished]);
   useEffect(() => {
     if(!actionPanel)return;
     const onPointer=(event:PointerEvent)=>{
@@ -1039,7 +1041,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     setMediaPreview(null);
     setPending([]);
     setRoutingOpen(false);
-    setNewConversationOpen(false);
+    setNewConversationOpen(false);setNewConversationDraft(null);newDraftRef.current=null;firstNewSendRef.current=null;setNewDraftError("");
     setContactsOpen(false);
     setEditContactId(null);
     setOrdersOpen(false);
@@ -1071,7 +1073,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     setMessages([]);setSelectedId(null);setSelectedFallback(null);setProtocolFilter(null);setProtocolsOpen(false);setProtocols([]);
     setLinkedCustomers({});setContactsOpen(false);
     setQueueSettings(DEFAULT_WHATSAPP_QUEUE_SETTINGS);
-    setNewConversationOpen(false);
+    setNewConversationOpen(false);setNewConversationDraft(null);newDraftRef.current=null;firstNewSendRef.current=null;setNewDraftError("");
     messageIdentity.current+=1;
   },[activeOrganizationId,channelReady,activeChannelId,activeChannelPhone]);
   // Não liberar os painéis até lista e departamentos terminarem de carregar.
@@ -2211,7 +2213,6 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     numberCheckSequence.current+=1;
     setVerifiedContact(null);setNumberNotice("");setNumberError("");
     setCheckingNumber(false);setNewPhone("");setNewName("");
-    setNewConversationDraft(false);firstNewSendRef.current=null;
   },[newConversationOpen]);
 
   const openFromContact = async(contact:UnionWhatsAppContact):Promise<boolean> => {
@@ -2230,6 +2231,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     }
     if(organizationRef.current!==org||accountRef.current!==account)return false;
     if(existing){
+      if(newStartGate.current)return false;closeNewConversationDraft();
       setDepartmentFilter("all");setOperatorFilter("all");
       setQuery("");setDebouncedQuery("");setConversationPage(0);
       setProtocolFilter(null);setSelectedFallback(existing);
@@ -2243,6 +2245,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       return false;
     }
     const display=contact.display_name||contact.imported_name||contact.profile_name||"";
+    if(newStartGate.current)return false;closeNewConversationDraft();
     setNewPhone(brazilPhoneMask(contact.contact_phone));
     setNewName(display);
     setNewConversationOpen(true);
@@ -2310,41 +2313,48 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         setNumberError("Seu perfil não permite iniciar atendimento e enviar mensagens.");
         return;
       }
-      setNewConversationDraft(true);
+      const target={org,channel,account,phone:verifiedContact.phone,name:newName.trim()||verifiedContact.name||verifiedContact.phone,avatarUrl:verifiedContact.avatarUrl,existingId:existing?.id||null};
+      newDraftRef.current=target;setNewConversationDraft(target);firstNewSendRef.current=null;setNewDraftError("");
+      setDraft("");setQuickReplyHasOperator(false);setReplyTarget(null);setAttachment(null);setMediaPreview(null);setEmojiOpen(false);setStickerOpen(false);setActionPanel(null);
+      setProtocolFilter(null);setSelectedFallback(existing||null);setSelectedId(existing?.id||null);
+      if(existing){setDepartmentFilter("all");setOperatorFilter("all");setQuery("");setDebouncedQuery("");setConversationPage(0);setFilter(hasForwarding(existing)?"forwarded":existing.status==="abandoned"?"waiting":existing.status);}
+      setNewConversationOpen(false);
+      requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));
     }catch(reason){
       if(currentScope())setNumberError(systemErrorMessage(reason,"Não foi possível abrir a conversa."));
     }finally{newStartGate.current=false;setStarting(false);}
   };
 
+  const closeNewConversationDraft=()=>{
+    if(newStartGate.current || !newDraftRef.current)return;
+    newDraftRef.current=null;setNewConversationDraft(null);firstNewSendRef.current=null;setNewDraftError("");
+    setDraft("");setQuickReplyHasOperator(false);setEmojiOpen(false);setActionPanel(null);
+  };
   const sendNewConversationFirstMessage=async(message:string)=>{
-    if(!activeOrganizationId || !activeChannelId || !activeChannelPhone || !verifiedContact ||
-       !newConversationDraft || newStartGate.current || !message.trim() ||
-       !canAction("start_new_conversation") || !canAction("start") || !canAction("send") ||
-       !hasPermission("whatsapp.inbox.send"))return;
-    const org=activeOrganizationId,channel=activeChannelId,account=activeChannelPhone;
-    const sequence=numberCheckSequence.current;
-    const currentScope=()=>organizationRef.current===org && accountRef.current===account && numberCheckSequence.current===sequence;
-    const key=org+":"+channel+":"+account+":"+verifiedContact.phone+":"+message.trim();
+    const target=newDraftRef.current;
+    if(!target || target.org!==activeOrganizationId || target.channel!==activeChannelId || target.account!==activeChannelPhone ||
+       newStartGate.current || !message.trim() || !canAction("start_new_conversation") ||
+       !canAction("start") || !canAction("send") || !hasPermission("whatsapp.inbox.send"))return;
+    const {org,channel,account}=target;
+    const currentScope=()=>organizationRef.current===org && accountRef.current===account && newDraftRef.current===target;
+    const key=org+":"+channel+":"+account+":"+target.phone+":"+message.trim();
     if(firstNewSendRef.current?.key!==key)firstNewSendRef.current={key,id:crypto.randomUUID()};
-    newStartGate.current=true;setStarting(true);setNumberError("");
+    newStartGate.current=true;setStarting(true);setNewDraftError("");
     try{
-      const id=await startUnionWhatsAppWithFirstMessage(org,verifiedContact.phone,newName.trim()||verifiedContact.name,message,firstNewSendRef.current.id);
+      const id=await startUnionWhatsAppWithFirstMessage(org,target.phone,target.name,message,firstNewSendRef.current.id);
       if(!currentScope())return;
-      // Delivery has been confirmed. Close the draft before further reads so a
-      // failed list refresh cannot invite a second send of the same message.
-      firstNewSendRef.current=null;
+      firstNewSendRef.current=null;newDraftRef.current=null;setNewConversationDraft(null);setDraft("");setQuickReplyHasOperator(false);
       setDepartmentFilter("all");setOperatorFilter("all");setQuery("");setDebouncedQuery("");setConversationPage(0);
-      setProtocolFilter(null);setSelectedFallback(null);setFilter("in_att");setSelectedId(id);
-      setNewConversationOpen(false);
+      setProtocolFilter(null);setSelectedFallback(null);setFilter("in_att");setSelectedId(id);setEmojiOpen(false);setActionPanel(null);
       void getUnionWhatsAppConversation(org,id,channel,account).then(updated=>{
         if(updated && organizationRef.current===org && accountRef.current===account){
           setSelectedFallback(current=>current && current.id!==id?current:updated);
           setConversations(current=>current.some(item=>item.id===id)?current.map(item=>item.id===id?updated:item):[updated,...current]);
         }
       }).catch(()=>undefined);
-      requestAnimationFrame(()=>inputRef.current?.focus());
+      if(target.existingId===id)void refreshMessages(id,true);
     }catch(reason){
-      if(currentScope())setNumberError(systemErrorMessage(reason,"Não foi possível enviar a primeira mensagem."));
+      if(currentScope())setNewDraftError(systemErrorMessage(reason,"Não foi possível enviar a primeira mensagem."));
     }finally{newStartGate.current=false;setStarting(false);}
   };
 
@@ -2794,6 +2804,176 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     finally{setStickerBusy(null);}
   };
 
+  // Shared conversation composer, including the first message.
+  const renderConversationComposer=(first:boolean,finished=false)=>{
+    const value=finished?finishedFirstMessage:draft;
+    const busy=first&&(finished?sendingFinishedMessage:starting);
+    const firstError=first?(finished?finishedStartError:newDraftError):"";
+    const customerName=finished?(selected?.contact_name||""):(first?newConversationDraft?.name||"":selected?.contact_name||"");
+    const setValue=(next:string)=>{
+      if(finished){setFinishedFirstMessage(next);setFinishedStartError("");}
+      else{setDraft(next);if(first)setNewDraftError("");}
+    };
+    const submit=()=>{if(first){if(finished)void sendFinishedFirstMessage();else void sendNewConversationFirstMessage(value);}else sendText();};
+    return <div className="mx-auto max-w-4xl">{firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}{finished && <button type="button" disabled={busy} onClick={()=>{setDraftingFinished(false);setFinishedFirstMessage("");setFinishedStartError("");}} className="mb-2 text-xs text-muted-foreground hover:underline">Cancelar nova conversa</button>}
+                {!first && imageOptimizing && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+                  <LoaderCircle size={14} className="animate-spin"/> Otimizando imagem antes do envio...
+                </div>}
+                {!first && recording && <div role="status" className="mb-2 flex items-center gap-2 text-xs font-semibold text-red-600">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-red-600"/>
+                  Gravando · {String(Math.floor(recordingSeconds/60)).padStart(2,"0")}:{String(recordingSeconds%60).padStart(2,"0")}
+                  <button type="button" onClick={()=>stopRecording(true)} className="ml-auto rounded-md border border-border px-2 py-1 text-muted-foreground hover:bg-muted">Cancelar</button>
+                  <button type="button" onClick={()=>stopRecording(false)} className="rounded-md bg-primary px-2 py-1 text-primary-foreground">Concluir</button>
+                </div>}
+                {!first && replyTarget && <div className="mb-2 flex items-center gap-2 rounded-lg border-l-[3px] border-primary bg-muted/50 px-3 py-2 text-xs">
+                  <Reply size={17} className="shrink-0 text-primary"/>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-primary">Respondendo {replyTarget.direction==="incoming"?"ao cliente":"à sua mensagem"}</p>
+                    <p className="truncate text-muted-foreground">{quotedSummary(replyTarget.body_text,replyTarget.message_type)}</p>
+                  </div>
+                  <button type="button" aria-label="Cancelar resposta" title="Cancelar resposta"
+                    onClick={()=>setReplyTarget(null)} className="rounded p-1 text-muted-foreground hover:bg-background">
+                    <X size={18}/>
+                  </button>
+                </div>}
+                {!first && attachment && <div className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+                  {mediaPreview && attachment.type.startsWith("image/") && <img src={mediaPreview} alt="Prévia do anexo" className="h-10 w-10 rounded object-cover" />}
+                  {attachment.type.startsWith("audio/") ?
+                    <WhatsAppVoicePlayer src={mediaPreview} compact/> :
+                    <><Paperclip size={15} className="shrink-0"/>
+                      <span className="min-w-0 flex-1 truncate">{attachment.name} · {(attachment.size/1048576).toFixed(2)} MB</span></>}
+                  <button type="button" onClick={() => {setAttachment(null); if (mediaPreview) previewUrls.release(mediaPreview); setMediaPreview(null); if(mediaInputRef.current) mediaInputRef.current.value="";}}
+                    aria-label="Remover anexo" className="rounded p-1 hover:bg-muted"><X size={17}/></button>
+                </div>}
+                <form ref={actionPanelRef} className={`relative flex min-w-0 flex-wrap items-end rounded-xl border border-border bg-muted/55 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 xl:flex-nowrap ${detachedWindow ? "md:flex-nowrap" : ""}`}
+                  onSubmit={event => { event.preventDefault(); submit(); }}>
+                  <input ref={stickerFileInputRef} type="file" className="hidden"
+                    accept="image/webp,.webp" aria-label="Enviar figurinha WebP"
+                    onChange={event=>{const file=event.target.files?.[0]||null;
+                      event.currentTarget.value="";
+                      if(file)void uploadStickerToLibrary(file);
+                    }}/>
+                  <input ref={mediaInputRef} type="file" className="hidden"
+                    accept="image/jpeg,image/png,image/webp,audio/ogg,audio/opus,audio/mp4,audio/mpeg,audio/webm,video/mp4,video/3gpp,application/pdf,text/plain,application/zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+                    aria-label="Selecionar anexo" onChange={event => { void onChooseMedia(event.target.files?.[0] || null); }}/>
+                  <button type="button" disabled={first || Boolean(replyTarget)} aria-label="Anexar imagem, áudio, vídeo ou arquivo"
+                    title="Anexar (figurinhas WebP até 1 MB; imagens 10 MB; áudio 16 MB; vídeo/documentos 25 MB)"
+                    onClick={() => mediaInputRef.current?.click()}
+                    className={`order-1 flex h-10 w-11 shrink-0 items-center justify-center border-r border-border text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 xl:order-none xl:h-12 xl:w-12 xl:rounded-l-[11px] ${detachedWindow ? "md:order-none md:h-12 md:w-12 md:rounded-l-[11px]" : ""}`}>
+                    <Paperclip size={22}/>
+                  </button>
+                  <div className={`relative order-1 flex h-10 shrink-0 xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""}`}>
+                    <button type="button" disabled={first || Boolean(replyTarget)} aria-label="Selecionar figurinha" aria-expanded={stickerOpen}
+                      title="Figurinhas da empresa" onClick={()=>{setEmojiOpen(false);setStickerOpen(open=>!open);}}
+                      className={`flex h-10 w-11 items-center justify-center border-r border-border text-foreground hover:bg-muted xl:h-12 ${detachedWindow ? "md:h-12" : ""} ${stickerOpen?"bg-primary-soft text-primary":""}`}>
+                      <Sticker size={21}/>
+                    </button>
+                    {!first && stickerOpen && <UnionWhatsAppStickerPicker
+                      stickers={stickers} loading={stickerLoading} busyId={stickerBusy}
+                      onSend={sticker=>void sendSavedSticker(sticker.id,sticker.preview_url||undefined)}
+                      onFavorite={sticker=>void toggleFavoriteSticker(sticker)}
+                      onRemove={sticker=>void removeSavedSticker(sticker)}
+                      onUpload={()=>stickerFileInputRef.current?.click()}
+                      onClose={()=>setStickerOpen(false)}/>}
+                    <button type="button" aria-label="Selecionar emoji" aria-expanded={emojiOpen}
+                      disabled={busy} onClick={() => setEmojiOpen(v => !v)}
+                      className={`flex h-10 w-11 items-center justify-center border-r border-border text-foreground hover:bg-muted xl:h-12 xl:w-12 ${detachedWindow ? "md:h-12 md:w-12" : ""} ${emojiOpen ? "bg-primary-soft text-primary" : ""}`}>
+                      <Smile size={22}/>
+                    </button>
+                    {emojiOpen && <EmojiPicker recentEmojis={[]} onSelect={emoji => { setValue(value+emoji); inputRef.current?.focus(); setEmojiOpen(false); }}/>}
+                  </div>
+                  <div className={`order-1 flex h-10 shrink-0 xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""}`}>
+                    <button type="button" aria-label="Mais opções da conversa" title="Mais opções da conversa"
+                      disabled={busy} aria-expanded={Boolean(actionPanel)} aria-haspopup="menu"
+                      onClick={()=>{setEmojiOpen(false);setStickerOpen(false);setActionPanel(current=>current ? null : "actions");}}
+                      className={`flex h-10 w-11 items-center justify-center border-r border-border text-foreground hover:bg-muted xl:h-12 xl:w-10 ${detachedWindow ? "md:h-12 md:w-10" : ""} ${actionPanel?"bg-primary-soft text-primary":""}`}>
+                      <ChevronUp size={20}/>
+                    </button>
+                    {actionPanel && <div role="menu" aria-label="Opções da conversa"
+                      className={`absolute inset-x-0 bottom-[calc(100%+8px)] z-[60] flex w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card p-3 text-foreground shadow-xl ${actionPanel==="actions"?"max-h-[min(44dvh,320px)]":"h-[min(44dvh,320px)]"}`}>
+                      {actionPanel==="actions" ? <div className="space-y-1">
+                        <p className="px-2 pb-1 text-xs font-bold text-muted-foreground">Opções da conversa</p>
+                        <button type="button" role="menuitem" onClick={()=>void openQuickReplies()}
+                          className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
+                          <MessageSquareText size={17}/> Mensagens rápidas
+                        </button>
+                        {!first && onPrepareOrderDocument && <button type="button" role="menuitem"
+                          onClick={()=>setActionPanel("documents")}
+                          className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
+                          <FileText size={17}/> Enviar documento da OS
+                        </button>}
+                      </div> : <div className="flex min-h-0 flex-1 flex-col">
+                        <div className="mb-3 flex shrink-0 items-center gap-2">
+                          <button type="button" onClick={()=>setActionPanel("actions")}
+                            title="Voltar às opções" aria-label="Voltar às opções"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+                            <ChevronLeft size={18}/>
+                          </button>
+                          <p className="text-sm font-bold">{actionPanel==="quick"?"Mensagens rápidas":"Documentos da OS"}</p>
+                        </div>
+                        <div className="min-h-0 flex-1 overflow-y-auto">
+                        {actionPanel==="quick" ? quickLoading ?
+                          <div role="status" aria-label="Carregando mensagens rápidas"
+                            className="flex h-full min-h-16 items-center justify-center">
+                            <LoaderCircle size={18} className="animate-spin text-muted-foreground"/>
+                          </div> :
+                          quickError ? <p role="alert" className="text-xs text-destructive">{quickError}</p> :
+                          quickReplies.length===0 ? <p className="py-4 text-center text-xs text-muted-foreground">Nenhuma mensagem configurada. Abra Configurações dos Atendimentos → Mensagens rápidas.</p> :
+                          <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-5">
+                            {quickReplies.map(item=><button key={item.id} type="button" role="menuitem"
+                              title={item.message} onClick={()=>{
+                                setValue(renderWhatsAppQuickReply(item.message,{
+                                  operatorName:profile?.full_name||"",customerName:customerName,
+                                  protocol:!first && selected?.last_protocol_number ? unionWhatsAppProtocolLabel(selected.last_protocol_number) : "",
+                                }).slice(0,first?3900:4000));
+                                setQuickReplyHasOperator(/\{\s*operador(?:_completo)?\s*\}/i.test(item.message));
+                                setActionPanel(null);inputRef.current?.focus({preventScroll:true});
+                              }}
+                              className="min-h-16 rounded-lg border border-border px-2 py-2 text-center text-xs font-semibold hover:border-primary hover:bg-primary/5">
+                              <span className="line-clamp-2 break-words">{item.title}</span>
+                            </button>)}
+                          </div> : <div className="max-h-64 space-y-1 overflow-y-auto">
+                            {(orderDocumentOptions||[]).length===0 ? <p className="py-4 text-center text-xs text-muted-foreground">Não há documentos disponíveis para envio nesta OS.</p> :
+                              (orderDocumentOptions||[]).map(item=><button key={item.id} type="button" role="menuitem"
+                                disabled={Boolean(documentPreparing)} onClick={()=>void prepareOrderDocument(item.id)}
+                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs hover:bg-muted disabled:opacity-50">
+                                <FileText size={16}/><span className="min-w-0 flex-1 truncate">{item.label}</span>
+                                {documentPreparing===item.id && <LoaderCircle className="animate-spin" size={15}/>}
+                              </button>)}
+                          </div>}
+                        {actionPanel==="documents" && <p className="mt-2 text-xs text-muted-foreground">
+                          O PDF será anexado ao campo de mensagem. Revise antes de enviar.
+                        </p>}
+                        </div>
+                      </div>}
+                    </div>}
+                  </div>
+                  <span aria-hidden="true" className={`order-1 block h-0 basis-full xl:hidden ${detachedWindow ? "md:hidden" : ""}`}/>
+                  <textarea ref={inputRef} rows={1} aria-label="Mensagem" value={value} maxLength={first?3900:4000} disabled={busy}
+                    lang="pt-BR" spellCheck={true} autoCapitalize="sentences"
+                    placeholder={!first && attachment ? "Legenda (opcional)" : "Digite uma mensagem"}
+                    onChange={event => setValue(event.target.value)}
+                    onFocus={()=>setActionPanel(null)}
+                    onKeyDown={event => {
+                      if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault(); submit();
+                      }
+                    }}
+                    className={`order-2 min-h-12 max-h-[132px] min-w-0 flex-1 self-end resize-none overflow-y-auto bg-transparent px-3 py-3 text-base leading-6 text-foreground outline-none placeholder:text-muted-foreground/65 xl:order-none xl:text-sm ${detachedWindow ? "md:order-none md:text-sm" : ""}`}
+                  />
+                  {!value.trim() && (first || (!replyTarget && !attachment)) && <button type="button" aria-label={recording?"Parar gravação":"Gravar áudio"}
+                    disabled={first} title={first?"Áudio disponível após a primeira mensagem":"Gravar áudio"} onClick={()=>recording ? stopRecording(false) : void startRecording()}
+                    className={`order-2 flex h-12 w-11 shrink-0 self-end items-center justify-center border-l border-border hover:bg-muted xl:order-none xl:w-12 ${detachedWindow ? "md:order-none md:w-12" : ""} ${recording?"text-red-600":"text-foreground"}`}>
+                    {recording ? <Square size={20}/> : <Mic size={21}/>}
+                  </button>}
+                  <button type="submit" disabled={busy || (!first && (recording || imageOptimizing)) || (!value.trim() && (first || !attachment))} aria-label="Enviar mensagem" title="Enviar mensagem"
+                    className={`order-2 flex h-12 w-12 shrink-0 self-end items-center justify-center rounded-r-[11px] border-l border-primary/20 bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45 xl:order-none ${detachedWindow ? "md:order-none" : ""}`}>
+                    {busy ? <LoaderCircle size={20} className="animate-spin"/> : <Send size={22}/>}
+                  </button>
+                </form>
+              </div>;
+  };
+
   if (!canView) return <div className="p-5 text-sm text-muted-foreground">Você não possui permissão para visualizar atendimentos WhatsApp nesta empresa.</div>;
 
   return <div className={embedded ? "flex h-full min-h-0 flex-col" : "min-w-0 space-y-2 md:space-y-3"}>
@@ -2917,12 +3097,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         ? <UnionWhatsAppGroupsInbox organizationId={activeOrganizationId} accountPhone={activeChannelPhone}
           canManage={canAction("manage_groups")} canSend={canSend} onBack={()=>setGroupConversationsOpen(false)}/>
         : <div className={embedded ? "grid h-full min-h-0 grid-cols-1 grid-rows-1" : "grid h-full min-h-0 grid-cols-1 grid-rows-1 lg:grid-cols-[340px_minmax(0,1fr)] lg:grid-rows-1"}>
-        <aside className={`${embedded ? "hidden" : selectedId ? "hidden lg:flex" : "flex"} h-full min-h-0 min-w-0 flex-col overflow-hidden border-b border-border bg-card lg:border-b-0 lg:border-r`}>
+        <aside className={`${embedded ? "hidden" : (selectedId || newConversationDraft) ? "hidden lg:flex" : "flex"} h-full min-h-0 min-w-0 flex-col overflow-hidden border-b border-border bg-card lg:border-b-0 lg:border-r`}>
           <div className="shrink-0 border-b border-border bg-muted/35 px-3 py-2">
             <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-black text-foreground sm:text-base" title={`${counts.total} conversa(s) · ${counts.unread} não lida(s) · ${conversationTotal??0} no filtro`}>Conversas</p>
             <div className="flex items-center gap-1" aria-label="Ações das conversas">
-              {canAction("manage_groups") && <button type="button" onClick={()=>{setSelectedId(null);setGroupConversationsOpen(true);}}
+              {canAction("manage_groups") && <button type="button" onClick={()=>{if(newStartGate.current)return;closeNewConversationDraft();setSelectedId(null);setGroupConversationsOpen(true);}}
                 title="Conversas de grupos" aria-label="Abrir conversas de grupos"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary">
                 <Users size={17}/>
@@ -2933,7 +3113,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
               </button>}
               {canAction("start_new_conversation") && <button type="button" title="Nova conversa" aria-label="Nova conversa" onClick={() => {
                 numberCheckSequence.current+=1;
-                setNewPhone("");setNewName("");setVerifiedContact(null);setNumberNotice("");setNumberError("");
+                if(newStartGate.current)return;closeNewConversationDraft();setNewPhone("");setNewName("");setVerifiedContact(null);setNumberNotice("");setNumberError("");
                 setNewConversationOpen(true);
               }} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-primary hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-primary">
                 <Plus size={19}/>
@@ -3047,7 +3227,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                  (item.department_id
                    ? businessClock.data.departments?.[item.department_id]===false
                    : businessClock.data.company_open===false);
-              return <button key={item.id} type="button" onClick={() => {setSelectedFallback(item);setSelectedId(item.id);}}
+              return <button key={item.id} type="button" onClick={() => {if(newStartGate.current)return;closeNewConversationDraft();setSelectedFallback(item);setSelectedId(item.id);}}
                 className={`box-border flex w-full min-w-0 items-start gap-2.5 border-b border-border px-2.5 py-2.5 text-left transition-colors last:border-b-0 md:gap-2.5 md:px-3 md:py-2 [@media(max-height:800px)]:py-1.5 ${selected ? "border-l-[3px] border-l-primary bg-primary-soft" : item.unread_count > 0 ? "border-l-[3px] border-l-emerald-500/70 bg-emerald-500/10 hover:bg-emerald-500/15" : "bg-card hover:bg-muted/55"}`}>
                 <WhatsAppContactAvatar key={item.id} name={name} selected={selected}
                   identity={{organizationId:item.organization_id,accountPhone:item.account_phone,
@@ -3091,8 +3271,17 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           {(conversationFade||conversationHasMore) && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-card via-card/60 to-transparent"/>}
           </div>
         </aside>
-        <section className={`${embedded ? "relative flex h-full w-full overflow-hidden" : selectedId ? "fixed inset-x-0 bottom-0 top-[var(--admin-shell-header-height,4rem)] z-[45] flex w-full overflow-hidden overscroll-contain lg:relative lg:inset-auto lg:h-auto lg:w-auto" : "hidden lg:relative lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden bg-card`}>
-          {!selected ? <div role="status" className="flex h-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+        <section className={`${embedded ? "relative flex h-full w-full overflow-hidden" : (selectedId || newConversationDraft) ? "fixed inset-x-0 bottom-0 top-[var(--admin-shell-header-height,4rem)] z-[45] flex w-full overflow-hidden overscroll-contain lg:relative lg:inset-auto lg:h-auto lg:w-auto" : "hidden lg:relative lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden bg-card`}>
+          {newConversationDraft && !selectedId ? <>
+            <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 py-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
+              <button type="button" disabled={starting} onClick={closeNewConversationDraft} aria-label="Voltar para conversas" className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted lg:hidden"><ChevronLeft size={25}/></button>
+              <WhatsAppContactAvatar name={newConversationDraft.name} src={newConversationDraft.avatarUrl} size="header"/>
+              <div className="min-w-0 flex-1"><p className="truncate text-sm font-black text-foreground">{newConversationDraft.name}</p><p className="truncate text-xs text-muted-foreground">{formatWhatsAppPhone(newConversationDraft.phone)} <span className="ml-2 inline-flex rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold">Nova conversa</span></p></div>
+              <AdminButton variant="tertiary" size="sm" disabled={starting} onClick={closeNewConversationDraft}><X size={16}/> Fechar</AdminButton>
+            </header>
+            <div className="relative min-h-0 flex-1 overflow-hidden"><div className="h-full overflow-y-auto overscroll-contain bg-muted/25 px-3 py-4 [scrollbar-gutter:stable] sm:px-5" style={{ backgroundImage: "url('/assets/crm/whatsapp-chat-pattern.svg')", backgroundRepeat:"repeat", backgroundSize:"270px 270px", overflowAnchor:"none" }}><p className="p-5 text-center text-xs text-muted-foreground">Nenhuma mensagem armazenada nesta conversa.</p></div></div>
+            <footer className="relative z-30 shrink-0 border-t border-border bg-card px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-3 sm:pt-3 sm:pb-3">{renderConversationComposer(true)}</footer>
+          </> : !selected ? <div role="status" className="flex h-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
             {selectedId ? <>
               {conversationOpeningError
                 ? <p className="text-sm text-muted-foreground">Não foi possível preparar a conversa.</p>
@@ -3114,7 +3303,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 pt-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
               <button type="button" onClick={()=>{
                   if (embedded) { onBack(); return; }
-                  setSelectedId(null);setProtocolFilter(null);setEmojiOpen(false);
+                  if(newStartGate.current)return;closeNewConversationDraft();setSelectedId(null);setProtocolFilter(null);setEmojiOpen(false);
                 }} aria-label={embedded ? "Fechar conversa" : "Voltar para conversas"}
                 className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted lg:hidden"><ChevronLeft size={25}/></button>
               <button type="button" aria-label="Ver detalhes do contato" title="Ver detalhes do contato"
@@ -3208,11 +3397,11 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                      {runningAction==="finish" ? "Finalizando..." : "Finalizar"}
                    </AdminButton>}
                 </>}
-                {embedded && !protocolFilter && selected.status === "finished" && canAction("start") && selected.contact_phone && !draftingFinished &&
+                {embedded && !protocolFilter && selected.status === "finished" && canAction("start") && selected.contact_phone && !draftingFinished && !newConversationDraft &&
                   <AdminButton size="sm" disabled={Boolean(runningAction)}
                     onClick={startNewProtocol}>Iniciar conversa</AdminButton>}
                 {!embedded && !protocolFilter && selected.status === "finished" &&
-                  canAction("reopen") && canAction("start") && selected.contact_phone && !draftingFinished &&
+                  canAction("reopen") && canAction("start") && selected.contact_phone && !draftingFinished && !newConversationDraft &&
                   <AdminButton variant="secondary" size="sm" disabled={Boolean(runningAction)}
                     onClick={startNewProtocol}><MessageSquareText size={15}/> Iniciar conversa</AdminButton>}
               </div>}
@@ -3403,178 +3592,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             <footer className="relative z-30 shrink-0 border-t border-border bg-card px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-3 sm:pt-3 sm:pb-3">
               {conversationOpening ? <div role="status" className="mx-auto max-w-4xl py-2 text-center text-xs text-muted-foreground">
                 {conversationOpeningError ? "Aguardando recuperação das informações da conversa." : "Preparando atendimento..."}
-              </div> : canReply ? <div className="mx-auto max-w-4xl">
-                {imageOptimizing && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-                  <LoaderCircle size={14} className="animate-spin"/> Otimizando imagem antes do envio...
-                </div>}
-                {recording && <div role="status" className="mb-2 flex items-center gap-2 text-xs font-semibold text-red-600">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-red-600"/>
-                  Gravando · {String(Math.floor(recordingSeconds/60)).padStart(2,"0")}:{String(recordingSeconds%60).padStart(2,"0")}
-                  <button type="button" onClick={()=>stopRecording(true)} className="ml-auto rounded-md border border-border px-2 py-1 text-muted-foreground hover:bg-muted">Cancelar</button>
-                  <button type="button" onClick={()=>stopRecording(false)} className="rounded-md bg-primary px-2 py-1 text-primary-foreground">Concluir</button>
-                </div>}
-                {replyTarget && <div className="mb-2 flex items-center gap-2 rounded-lg border-l-[3px] border-primary bg-muted/50 px-3 py-2 text-xs">
-                  <Reply size={17} className="shrink-0 text-primary"/>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold text-primary">Respondendo {replyTarget.direction==="incoming"?"ao cliente":"à sua mensagem"}</p>
-                    <p className="truncate text-muted-foreground">{quotedSummary(replyTarget.body_text,replyTarget.message_type)}</p>
-                  </div>
-                  <button type="button" aria-label="Cancelar resposta" title="Cancelar resposta"
-                    onClick={()=>setReplyTarget(null)} className="rounded p-1 text-muted-foreground hover:bg-background">
-                    <X size={18}/>
-                  </button>
-                </div>}
-                {attachment && <div className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
-                  {mediaPreview && attachment.type.startsWith("image/") && <img src={mediaPreview} alt="Prévia do anexo" className="h-10 w-10 rounded object-cover" />}
-                  {attachment.type.startsWith("audio/") ?
-                    <WhatsAppVoicePlayer src={mediaPreview} compact/> :
-                    <><Paperclip size={15} className="shrink-0"/>
-                      <span className="min-w-0 flex-1 truncate">{attachment.name} · {(attachment.size/1048576).toFixed(2)} MB</span></>}
-                  <button type="button" onClick={() => {setAttachment(null); if (mediaPreview) previewUrls.release(mediaPreview); setMediaPreview(null); if(mediaInputRef.current) mediaInputRef.current.value="";}}
-                    aria-label="Remover anexo" className="rounded p-1 hover:bg-muted"><X size={17}/></button>
-                </div>}
-                <form ref={actionPanelRef} className={`relative flex min-w-0 flex-wrap items-end rounded-xl border border-border bg-muted/55 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 xl:flex-nowrap ${detachedWindow ? "md:flex-nowrap" : ""}`}
-                  onSubmit={event => { event.preventDefault(); sendText(); }}>
-                  <input ref={stickerFileInputRef} type="file" className="hidden"
-                    accept="image/webp,.webp" aria-label="Enviar figurinha WebP"
-                    onChange={event=>{const file=event.target.files?.[0]||null;
-                      event.currentTarget.value="";
-                      if(file)void uploadStickerToLibrary(file);
-                    }}/>
-                  <input ref={mediaInputRef} type="file" className="hidden"
-                    accept="image/jpeg,image/png,image/webp,audio/ogg,audio/opus,audio/mp4,audio/mpeg,audio/webm,video/mp4,video/3gpp,application/pdf,text/plain,application/zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
-                    aria-label="Selecionar anexo" onChange={event => { void onChooseMedia(event.target.files?.[0] || null); }}/>
-                  <button type="button" disabled={Boolean(replyTarget)} aria-label="Anexar imagem, áudio, vídeo ou arquivo"
-                    title="Anexar (figurinhas WebP até 1 MB; imagens 10 MB; áudio 16 MB; vídeo/documentos 25 MB)"
-                    onClick={() => mediaInputRef.current?.click()}
-                    className={`order-1 flex h-10 w-11 shrink-0 items-center justify-center border-r border-border text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 xl:order-none xl:h-12 xl:w-12 xl:rounded-l-[11px] ${detachedWindow ? "md:order-none md:h-12 md:w-12 md:rounded-l-[11px]" : ""}`}>
-                    <Paperclip size={22}/>
-                  </button>
-                  <div className={`relative order-1 flex h-10 shrink-0 xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""}`}>
-                    <button type="button" disabled={Boolean(replyTarget)} aria-label="Selecionar figurinha" aria-expanded={stickerOpen}
-                      title="Figurinhas da empresa" onClick={()=>{setEmojiOpen(false);setStickerOpen(open=>!open);}}
-                      className={`flex h-10 w-11 items-center justify-center border-r border-border text-foreground hover:bg-muted xl:h-12 ${detachedWindow ? "md:h-12" : ""} ${stickerOpen?"bg-primary-soft text-primary":""}`}>
-                      <Sticker size={21}/>
-                    </button>
-                    {stickerOpen && <UnionWhatsAppStickerPicker
-                      stickers={stickers} loading={stickerLoading} busyId={stickerBusy}
-                      onSend={sticker=>void sendSavedSticker(sticker.id,sticker.preview_url||undefined)}
-                      onFavorite={sticker=>void toggleFavoriteSticker(sticker)}
-                      onRemove={sticker=>void removeSavedSticker(sticker)}
-                      onUpload={()=>stickerFileInputRef.current?.click()}
-                      onClose={()=>setStickerOpen(false)}/>}
-                    <button type="button" aria-label="Selecionar emoji" aria-expanded={emojiOpen}
-                      onClick={() => setEmojiOpen(v => !v)}
-                      className={`flex h-10 w-11 items-center justify-center border-r border-border text-foreground hover:bg-muted xl:h-12 xl:w-12 ${detachedWindow ? "md:h-12 md:w-12" : ""} ${emojiOpen ? "bg-primary-soft text-primary" : ""}`}>
-                      <Smile size={22}/>
-                    </button>
-                    {emojiOpen && <EmojiPicker recentEmojis={[]} onSelect={emoji => { setDraft(current => current + emoji); inputRef.current?.focus(); setEmojiOpen(false); }}/>}
-                  </div>
-                  <div className={`order-1 flex h-10 shrink-0 xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""}`}>
-                    <button type="button" aria-label="Mais opções da conversa" title="Mais opções da conversa"
-                      aria-expanded={Boolean(actionPanel)} aria-haspopup="menu"
-                      onClick={()=>{setEmojiOpen(false);setStickerOpen(false);setActionPanel(current=>current ? null : "actions");}}
-                      className={`flex h-10 w-11 items-center justify-center border-r border-border text-foreground hover:bg-muted xl:h-12 xl:w-10 ${detachedWindow ? "md:h-12 md:w-10" : ""} ${actionPanel?"bg-primary-soft text-primary":""}`}>
-                      <ChevronUp size={20}/>
-                    </button>
-                    {actionPanel && <div role="menu" aria-label="Opções da conversa"
-                      className={`absolute inset-x-0 bottom-[calc(100%+8px)] z-[60] flex w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card p-3 text-foreground shadow-xl ${actionPanel==="actions"?"max-h-[min(44dvh,320px)]":"h-[min(44dvh,320px)]"}`}>
-                      {actionPanel==="actions" ? <div className="space-y-1">
-                        <p className="px-2 pb-1 text-xs font-bold text-muted-foreground">Opções da conversa</p>
-                        <button type="button" role="menuitem" onClick={()=>void openQuickReplies()}
-                          className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
-                          <MessageSquareText size={17}/> Mensagens rápidas
-                        </button>
-                        {onPrepareOrderDocument && <button type="button" role="menuitem"
-                          onClick={()=>setActionPanel("documents")}
-                          className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
-                          <FileText size={17}/> Enviar documento da OS
-                        </button>}
-                      </div> : <div className="flex min-h-0 flex-1 flex-col">
-                        <div className="mb-3 flex shrink-0 items-center gap-2">
-                          <button type="button" onClick={()=>setActionPanel("actions")}
-                            title="Voltar às opções" aria-label="Voltar às opções"
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
-                            <ChevronLeft size={18}/>
-                          </button>
-                          <p className="text-sm font-bold">{actionPanel==="quick"?"Mensagens rápidas":"Documentos da OS"}</p>
-                        </div>
-                        <div className="min-h-0 flex-1 overflow-y-auto">
-                        {actionPanel==="quick" ? quickLoading ?
-                          <div role="status" aria-label="Carregando mensagens rápidas"
-                            className="flex h-full min-h-16 items-center justify-center">
-                            <LoaderCircle size={18} className="animate-spin text-muted-foreground"/>
-                          </div> :
-                          quickError ? <p role="alert" className="text-xs text-destructive">{quickError}</p> :
-                          quickReplies.length===0 ? <p className="py-4 text-center text-xs text-muted-foreground">Nenhuma mensagem configurada. Abra Configurações dos Atendimentos → Mensagens rápidas.</p> :
-                          <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-5">
-                            {quickReplies.map(item=><button key={item.id} type="button" role="menuitem"
-                              title={item.message} onClick={()=>{
-                                setDraft(renderWhatsAppQuickReply(item.message,{
-                                  operatorName:profile?.full_name||"",customerName:selected?.contact_name||"",
-                                  protocol:selected?.last_protocol_number ? unionWhatsAppProtocolLabel(selected.last_protocol_number) : "",
-                                }).slice(0,4000));
-                                setQuickReplyHasOperator(/\{\s*operador(?:_completo)?\s*\}/i.test(item.message));
-                                setActionPanel(null);inputRef.current?.focus({preventScroll:true});
-                              }}
-                              className="min-h-16 rounded-lg border border-border px-2 py-2 text-center text-xs font-semibold hover:border-primary hover:bg-primary/5">
-                              <span className="line-clamp-2 break-words">{item.title}</span>
-                            </button>)}
-                          </div> : <div className="max-h-64 space-y-1 overflow-y-auto">
-                            {(orderDocumentOptions||[]).length===0 ? <p className="py-4 text-center text-xs text-muted-foreground">Não há documentos disponíveis para envio nesta OS.</p> :
-                              (orderDocumentOptions||[]).map(item=><button key={item.id} type="button" role="menuitem"
-                                disabled={Boolean(documentPreparing)} onClick={()=>void prepareOrderDocument(item.id)}
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs hover:bg-muted disabled:opacity-50">
-                                <FileText size={16}/><span className="min-w-0 flex-1 truncate">{item.label}</span>
-                                {documentPreparing===item.id && <LoaderCircle className="animate-spin" size={15}/>}
-                              </button>)}
-                          </div>}
-                        {actionPanel==="documents" && <p className="mt-2 text-xs text-muted-foreground">
-                          O PDF será anexado ao campo de mensagem. Revise antes de enviar.
-                        </p>}
-                        </div>
-                      </div>}
-                    </div>}
-                  </div>
-                  <span aria-hidden="true" className={`order-1 block h-0 basis-full xl:hidden ${detachedWindow ? "md:hidden" : ""}`}/>
-                  <textarea ref={inputRef} rows={1} aria-label="Mensagem" value={draft} maxLength={4000}
-                    lang="pt-BR" spellCheck={true} autoCapitalize="sentences"
-                    placeholder={attachment ? "Legenda (opcional)" : "Digite uma mensagem"}
-                    onChange={event => setDraft(event.target.value)}
-                    onFocus={()=>setActionPanel(null)}
-                    onKeyDown={event => {
-                      if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                        event.preventDefault(); sendText();
-                      }
-                    }}
-                    className={`order-2 min-h-12 max-h-[132px] min-w-0 flex-1 self-end resize-none overflow-y-auto bg-transparent px-3 py-3 text-base leading-6 text-foreground outline-none placeholder:text-muted-foreground/65 xl:order-none xl:text-sm ${detachedWindow ? "md:order-none md:text-sm" : ""}`}
-                  />
-                  {!replyTarget && !draft.trim() && !attachment && <button type="button" aria-label={recording?"Parar gravação":"Gravar áudio"}
-                    title="Gravar áudio" onClick={()=>recording ? stopRecording(false) : void startRecording()}
-                    className={`order-2 flex h-12 w-11 shrink-0 self-end items-center justify-center border-l border-border hover:bg-muted xl:order-none xl:w-12 ${detachedWindow ? "md:order-none md:w-12" : ""} ${recording?"text-red-600":"text-foreground"}`}>
-                    {recording ? <Square size={20}/> : <Mic size={21}/>}
-                  </button>}
-                  <button type="submit" disabled={recording || imageOptimizing || (!draft.trim() && !attachment)} aria-label="Enviar mensagem" title="Enviar mensagem"
-                    className={`order-2 flex h-12 w-12 shrink-0 self-end items-center justify-center rounded-r-[11px] border-l border-primary/20 bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45 xl:order-none ${detachedWindow ? "md:order-none" : ""}`}>
-                    <Send size={22}/>
-                  </button>
-                </form>
-              </div> : selected.status==="finished" && draftingFinished ? <form
-                className="mx-auto max-w-4xl space-y-2" onSubmit={event=>{event.preventDefault();void sendFinishedFirstMessage();}}>
-                <textarea value={finishedFirstMessage} onChange={event=>setFinishedFirstMessage(event.target.value)}
-                  rows={2} maxLength={4000} autoFocus
-                  placeholder="Escreva a primeira mensagem para iniciar uma nova conversa..."
-                  className="w-full resize-y rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-primary"/>
-                {finishedStartError && <p role="alert" className="text-xs text-destructive">{finishedStartError}</p>}
-                <div className="flex justify-end gap-2">
-                  <AdminButton variant="secondary" size="sm" disabled={sendingFinishedMessage}
-                    onClick={()=>{setDraftingFinished(false);setFinishedFirstMessage("");setFinishedStartError("");}}>Cancelar</AdminButton>
-                  <AdminButton size="sm" disabled={sendingFinishedMessage||!finishedFirstMessage.trim()}
-                    loading={sendingFinishedMessage} onClick={()=>void sendFinishedFirstMessage()}>
-                    {sendingFinishedMessage?"Enviando...":"Enviar mensagem"}
-                  </AdminButton>
-                </div>
-              </form> : <p className="py-2 text-center text-xs text-muted-foreground">
+              </div> : newConversationDraft?.existingId===selected.id ? renderConversationComposer(true) : canReply ? renderConversationComposer(false) : selected.status==="finished" && draftingFinished ? renderConversationComposer(true,true) : <p className="py-2 text-center text-xs text-muted-foreground">
                 {selected.status === "waiting" ? "Assuma o atendimento para responder." :
                   selected.status === "finished" ? "Atendimento finalizado. Inicie uma conversa para responder." :
                   "Esta conversa está atribuída a outro atendente."}
@@ -3632,16 +3650,6 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       />}
     {newConversationOpen && canAction("start_new_conversation") && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-3"
       onClick={event => { if (event.target === event.currentTarget && !starting) setNewConversationOpen(false); }}>
-      {newConversationDraft && verifiedContact && activeOrganizationId ? <div role="dialog" aria-modal="true" aria-label="Nova conversa WhatsApp" className="flex h-[min(76dvh,680px)] w-full max-w-3xl min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl">
-        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
-          <p className="font-black">Nova conversa</p>
-          <button type="button" disabled={starting} aria-label="Fechar" onClick={()=>setNewConversationOpen(false)} className="rounded p-1 hover:bg-muted disabled:opacity-50"><X size={18}/></button>
-        </div>
-        <div className="min-h-0 flex-1"><WhatsAppDraftConversation organizationId={activeOrganizationId}
-          name={newName.trim()||verifiedContact.name} phone={verifiedContact.phone} starting={starting} error={numberError}
-          onSend={sendNewConversationFirstMessage} onChangeRecipient={()=>{setNewConversationDraft(false);setNumberError("");}}
-          onEditMessage={()=>setNumberError("")}/></div>
-      </div> :
       <form onSubmit={event => {
           event.preventDefault();
           if(verifiedContact)void startConversation();
@@ -3713,7 +3721,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             {starting ? "Abrindo..." : "Abrir conversa"}
           </AdminButton>}
         </div>
-      </form>}
+      </form>
     </div>}
     <AdminDialog open={routingOpen && Boolean(selected)}
       onClose={()=>{if(!routingLoading && runningAction!=="transfer")setRoutingOpen(false);}}
