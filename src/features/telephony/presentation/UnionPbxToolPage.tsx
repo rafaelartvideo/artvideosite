@@ -57,6 +57,8 @@ type InternalDirectoryEntry = { number: number; endpoint_name: string; display_n
 
 type SipSession = CallControlSession & PbxDigitSession & {
   direction?: string;
+  isEnded: () => boolean;
+  isInProgress: () => boolean;
   remote_identity?: { uri?: { user?: string } };
   connection?: RTCPeerConnection;
   on: (event: string, handler: (...args: any[]) => void) => void;
@@ -95,7 +97,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [pendingDialRequest, setPendingDialRequest] = useState<{ phone: string } | null>(null);
   const armedDialRef=useRef<{phone:string}|null>(null);
   const [callResult,setCallResult]=useState("");
-  useEffect(()=>{if(!callResult)return;const timer=setTimeout(()=>setCallResult(""),6500);return()=>clearTimeout(timer);},[callResult]);
+  useEffect(()=>{if(!callResult)return;const timer=setTimeout(()=>{setCallResult("");setNotice(current=>current===callResult?"":current);},6500);return()=>clearTimeout(timer);},[callResult]);
   const [registration, setRegistration] = useState<RegistrationState>("offline");
   const needsLineNumbers=isPageOpen||registration==="connecting"||registration==="registered";
   useEffect(()=>{
@@ -240,6 +242,11 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
     });
   };
   const sessionRef = useRef<SipSession | null>(null);
+  const finishSessionRef = useRef<((failed:boolean,event?:{cause?:unknown;message?:{status_code?:number}})=>void)|null>(null);
+  const sessionWatchRef = useRef<ReturnType<typeof setInterval>|null>(null);
+  const answerPendingRef = useRef<SipSession|null>(null);
+  const [answerPending,setAnswerPending]=useState(false);
+  const clearSessionWatch=()=>{if(sessionWatchRef.current!==null)clearInterval(sessionWatchRef.current);sessionWatchRef.current=null;};
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const ringbackRef = useRef<ReturnType<typeof createCallRingback> | null>(null);
   const generationRef = useRef(0);
@@ -384,6 +391,7 @@ setTestFlowError('');
   const stop = () => {
     writePbxIntent(intentKey, false);
     locallyRejectedRef.current = null;
+    clearSessionWatch();finishSessionRef.current=null;answerPendingRef.current=null;setAnswerPending(false);
     generationRef.current += 1;
     credentialAbortRef.current?.abort();
     credentialAbortRef.current = null;
@@ -417,6 +425,7 @@ setTestFlowError('');
 
   useEffect(() => () => {
     ringbackRef.current?.dispose();
+    clearSessionWatch();finishSessionRef.current=null;answerPendingRef.current=null;
     generationRef.current += 1;
     credentialAbortRef.current?.abort();
     if (registrationTimerRef.current) clearTimeout(registrationTimerRef.current);
@@ -498,6 +507,12 @@ setTestFlowError('');
       });
       ua.on("disconnected", () => {
         if (!isCurrent()) return;
+        const interrupted=sessionRef.current;
+        // A lost signaling connection cannot deliver CANCEL for an unanswered call.
+        if(interrupted&&!interrupted.isEstablished()) {
+          try{interrupted.terminate();}catch{/* transport already unavailable */}
+          if(sessionRef.current===interrupted)finishSessionRef.current?.(true,{cause:"Connection Error"});
+        }
         if (!sessionRef.current) setRemoteParty("");
         ringbackRef.current?.dispose();
         setRegistration("connecting");
@@ -508,6 +523,7 @@ setTestFlowError('');
           try { session.terminate(); } catch { /* sessao encerrada */ }
           return;
         }
+        if(sessionRef.current?.isEnded())finishSessionRef.current?.(false);
         if (sessionRef.current && sessionRef.current !== session) {
           try { session.terminate(); } catch { /* ocupada */ }
           return;
@@ -515,7 +531,11 @@ setTestFlowError('');
         const reportedPhone = session.remote_identity?.uri?.user || "Chamada";
         const phone = session.direction === "incoming" && isOwnPbxLine(reportedPhone,ownLineRef.current)
           ? "Número não identificado" : reportedPhone;
+        if(sessionRef.current===session||session.isEnded())return;
+        clearSessionWatch();
         sessionRef.current = session;
+        answerPendingRef.current=null;setAnswerPending(false);
+        setNotice("");
         // A new call supersedes any queued CRM click; never dial after an unrelated call ends.
         armedDialRef.current=null;
         setPendingDialRequest(null);
@@ -536,18 +556,19 @@ setTestFlowError('');
         setRemoteParty(phone);
         setMuted(false);
         setCallState(session.direction === "incoming" ? "incoming" : "dialing");
-        attachMedia(session, generation);
         let wasConfirmed = false;
         let wasAccepted = false;
-        session.on("accepted", () => { if(isCurrent() && sessionRef.current===session)wasAccepted=true; });
+        session.on("accepted", () => { if(isCurrent() && sessionRef.current===session){wasAccepted=true;setNotice("Conectando chamada...");} });
         session.on("confirmed", () => {
           if (!isCurrent() || sessionRef.current!==session) return;
           wasConfirmed = true;
+          answerPendingRef.current=null;setAnswerPending(false);
           setCallState("active");
           setNotice("Chamada em andamento.");
         });
         const finish = (failed: boolean, event?: {cause?:unknown;message?:{status_code?:number}}) => {
           if (!isCurrent() || sessionRef.current !== session) return;
+          clearSessionWatch();finishSessionRef.current=null;answerPendingRef.current=null;setAnswerPending(false);
           controlAbortRef.current?.abort();
           controlAbortRef.current = null;
           controlLockRef.current = false;
@@ -572,8 +593,15 @@ setTestFlowError('');
             startedAt:sessionStartedAt,at:Date.now(),
           }));
         };
+        finishSessionRef.current=finish;
         session.on("ended", () => finish(false));
         session.on("failed", (event) => finish(true,event));
+        // Listen before attaching media. Reconcile the actual SDK state if a
+        // terminal event was missed, including browser visibility changes.
+        const reconcile=()=>{if(!isCurrent()||sessionRef.current!==session){clearSessionWatch();return;}if(session.isEnded())finish(false);};
+        sessionWatchRef.current=setInterval(reconcile,500);
+        attachMedia(session, generation);
+        reconcile();
       });
       registrationTimerRef.current = setTimeout(() => {
         if (!isCurrent() || ua.isRegistered?.()) return;
@@ -879,12 +907,22 @@ setTestFlowError('');
 
   const answer = () => {
     if (outputPendingRef.current) { setNotice('Aguarde a confirmação da saída de áudio antes de atender.'); return; }
-    if (callState !== "incoming" || !sessionRef.current) return;
+    const session=sessionRef.current;
+    if (callState !== "incoming" || !session || answerPendingRef.current===session) return;
+    if(session.isEnded()||!session.isInProgress()){
+      if(session.isEnded())finishSessionRef.current?.(false);
+      return;
+    }
+    answerPendingRef.current=session;setAnswerPending(true);
+    setCallResult("");setNotice("Atendendo chamada...");
     try {
-      sessionRef.current.answer({ mediaConstraints: microphoneConstraints(microphoneId) });
-      setNotice("Atendendo chamada...");
+      session.answer({ mediaConstraints: microphoneConstraints(microphoneId) });
+      if(sessionRef.current===session&&session.isEnded())finishSessionRef.current?.(false);
     } catch {
-      setNotice("Nao foi possivel atender. Verifique o microfone.");
+      if(sessionRef.current!==session)return;
+      answerPendingRef.current=null;setAnswerPending(false);
+      if(session.isEnded())finishSessionRef.current?.(false);
+      else setNotice("Não foi possível atender. Verifique o microfone.");
     }
   };
 
@@ -892,8 +930,10 @@ setTestFlowError('');
     if (callState === "incoming") locallyRejectedRef.current = sessionRef.current;
     else if(sessionRef.current)locallyRejectedRef.current=sessionRef.current;
     ringbackRef.current?.dispose();
-    try { sessionRef.current?.terminate(); }
-    catch { setNotice("Nao foi possivel encerrar a chamada."); }
+    const session=sessionRef.current;
+    try { session?.terminate(); }
+    catch { if(sessionRef.current===session&&!session?.isEnded())setNotice("Não foi possível encerrar a chamada."); }
+    if(session&&sessionRef.current===session&&session.isEnded())finishSessionRef.current?.(false);
   };
 
   const toggleMute = () => {
@@ -1071,7 +1111,7 @@ setTestFlowError('');
             
           </>}
           {callState === "incoming" && <div className="grid grid-cols-2 gap-2" role="group" aria-label="Responder chamada recebida">
-            <AdminButton variant="success" className="!w-full" onClick={answer} disabled={outputPending}>
+            <AdminButton variant="success" className="!w-full" onClick={answer} disabled={outputPending||answerPending} loading={answerPending} loadingText="Atendendo...">
               <PhoneIncoming size={17}/> Atender
             </AdminButton>
             <AdminButton variant="danger" className="!w-full" onClick={hangup}>

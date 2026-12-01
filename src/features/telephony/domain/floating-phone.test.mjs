@@ -222,3 +222,14 @@ test("managed phone restores only the current CRM login intent and coordinates t
   assert.match(page,/beforeunload/);
   assert.match(page,/acquireManagedPbxCredentials/);
 });
+
+test("incoming SIP session reconciles terminal state and prevents answering twice",()=>{
+ const page=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
+ assert.match(page,/session\.isEnded\(\)\|\|!session\.isInProgress\(\)/);
+ assert.match(page,/answerPendingRef\.current===session/);
+ assert.match(page,/sessionWatchRef\.current=setInterval\(reconcile,500\)/);
+ assert.match(page,/clearSessionWatch\(\);finishSessionRef\.current=null/);
+ assert.match(page,/if\(session\.isEnded\(\)\)finish\(false\)/);
+ assert.match(page,/sessionRef\.current = session;[\s\S]*?setNotice\(""\)/);
+ assert.match(page,/disabled=\{outputPending\|\|answerPending\}/);
+});
