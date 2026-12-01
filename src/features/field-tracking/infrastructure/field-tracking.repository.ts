@@ -268,3 +268,5 @@ export async function listRecentFieldTrackingPoints(
   const points = ((data ?? []) as FieldTrackingPoint[]).reverse();
   return { points, limited: points.length >= 1000, since: since.toISOString(), until: until.toISOString() };
 }
+
+export async function setupDriverTraccar(org:string,driver:string,existing:string|null=null,rotate=false):Promise<{unit_id:string;unit_name:string;device_identifier:string|null;identifier_hint:string|null}>{const {data,error}=await supabase.rpc("setup_driver_traccar",{p_org:org,p_driver:driver,p_existing:existing,p_rotate:rotate});if(error)throw error;return data;}

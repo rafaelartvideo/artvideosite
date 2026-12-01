@@ -14,6 +14,7 @@ import {summarizeFieldTrip,currentSpeedKmh} from "../domain/field-trip.mjs";
 import {LogisticsJobTools} from "./LogisticsJobTools";
 import {Expenses} from "./LogisticsPilotWorkspace";
 import {DriverClosedHistory} from "./ClosedJourneyHistory";
+import {TraccarJourneyStatus} from "./DriverTraccarSetup";
 import {DriverGpsStatus,requestDriverPosition} from "./DriverJourneyGps";
 const JourneyMap=lazy(()=>import("./JourneyMap"));
 type Tab="home"|"route"|"expenses"|"vehicle"|"history";
@@ -35,10 +36,11 @@ export function DriverPortal(){
  const qc=useQueryClient();
  const allowed=Boolean(activeOrganizationId&&user?.id&&employee?.id&&employee?.is_active!==false&&hasModule("field_tracking")&&hasPermission("field_tracking.share"));
  const org=activeOrganizationId??"";
- const q=useQuery({queryKey:["driver-portal",org,user?.id],queryFn:()=>driverPortalContext(org),enabled:allowed,staleTime:30000,refetchInterval:60000,refetchIntervalInBackground:false,retry:false});
+ const q=useQuery({queryKey:["driver-portal",org,user?.id],queryFn:()=>driverPortalContext(org),enabled:allowed,staleTime:30000,refetchInterval:30000,refetchIntervalInBackground:false,retry:false});
  const companyOptions=organizations.filter(o=>o.is_direct_member||o.organization_id===org);
  const company=<select aria-label="Empresa" className="w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground" value={org} onChange={e=>void setActiveOrganization(e.target.value)}>{companyOptions.map(o=><option key={o.organization_id} value={o.organization_id}>{o.organization_name}</option>)}</select>;
  return <OperationalShell title="Painel do motorista" subtitle={employee?.full_name??undefined} tabs={tabs} active={tab} onChange={t=>{setTab(t);window.scrollTo({top:0});}} company={companyOptions.length?company:undefined} onSignOut={()=>void signOut()}>
+ {allowed&&q.data?.tracker?.provider==="traccar_client"&&<TraccarJourneyStatus org={org} shiftId={q.data.shift.id} pending={Boolean(q.data.shift.start_pending)} tracker={q.data.tracker} refresh={()=>void q.refetch()}/>}
  {allowed&&q.data&&!q.data.shift.start_pending&&q.data.tracker?.phone_tracking&&<DriverGpsStatus key={org+":"+q.data.shift.id} org={org} shiftId={q.data.shift.id}/>}
  {!allowed?<div className="py-8 text-center text-sm text-muted-foreground">Seu acesso não está habilitado para o painel do motorista. Solicite à gestão a permissão de compartilhamento de localização.</div>:tab==="history"?<DriverClosedHistory key={org+":"+user?.id} org={org} userId={user!.id}/>:q.isPending?<OperationalLoading/>:q.isError&&!q.data?<div className="space-y-3 py-8 text-center"><p>Não foi possível consultar a jornada.</p><AdminButton onClick={()=>void q.refetch()}>Tentar novamente</AdminButton></div>:!q.data?<DriverIdle tab={tab} onTab={setTab}/>:q.data.shift.start_pending?<DriverWaiting key={org+":"+q.data.shift.id} org={org} context={q.data} tab={tab} onStarted={()=>{setTab("home");void q.refetch();void qc.invalidateQueries({queryKey:["driver-trip",org,q.data!.shift.id]});}}/>:<DriverDay key={org+":"+q.data.shift.id} org={org} context={q.data} tab={tab} onTab={t=>{setTab(t);window.scrollTo({top:0});}} refresh={()=>{void q.refetch();void qc.invalidateQueries({queryKey:["driver-closed-history",org,user?.id]});}}/>}
  </OperationalShell>;
@@ -58,7 +60,7 @@ function DriverWaiting({org,context,tab,onStarted}:{org:string;context:DriverPor
  const start=async()=>{if(busy)return;setBusy(true);setError("");try{if(context.tracker?.phone_tracking)await requestDriverPosition();await beginDriverJourney(org,shift.id);onStarted();}catch(e){setError(systemErrorMessage(e));setBusy(false);}};
  return <><AdminCard className="space-y-4 p-4"><div className="flex items-center gap-3"><div className="grid size-12 shrink-0 place-items-center rounded-xl bg-amber-500/10 text-amber-600"><Truck size={26}/></div><div className="min-w-0 flex-1"><h2 className="font-bold">{vehicle.name}</h2><p className="text-xs text-muted-foreground">{vehicle.plate}</p></div><span className="rounded-full bg-amber-500/10 px-2 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">Em espera</span></div>
  <p className="text-sm text-muted-foreground">{shift.planned_start_at?"Saída prevista: "+new Date(shift.planned_start_at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"Horário previsto não informado."}</p>
- <p className="text-sm">Confira as operações atribuídas antes de iniciar. A duração e a quilometragem GPS serão contabilizadas a partir do início efetivo. {context.tracker?.phone_tracking?"Ao iniciar, autorize a localização precisa do celular.":"A posição será recebida do rastreador externo vinculado."}</p>
+ <p className="text-sm">Confira as operações atribuídas antes de iniciar. A duração e a quilometragem GPS serão contabilizadas a partir do início efetivo. {context.tracker?.phone_tracking?"Ao iniciar, autorize a localização precisa do celular.":context.tracker?.provider==="traccar_client"?"Ative o serviço no Traccar Client antes de sair e mantenha-o ativo durante a jornada.":"A posição será recebida do rastreador externo vinculado."}</p>
  <AdminButton className="min-h-12 w-full" loading={busy} disabled={busy} onClick={()=>void start()}><Flag size={18}/> Iniciar jornada</AdminButton>
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</AdminCard>
  {tab==="route"&&<Suspense fallback={<OperationalLoading/>}><JourneyMap org={org} shiftId={shift.id} jobs={rows} tracker={context.tracker??undefined}/></Suspense>}

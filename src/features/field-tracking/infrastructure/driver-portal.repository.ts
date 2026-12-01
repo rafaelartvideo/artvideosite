@@ -3,7 +3,7 @@ import type {VehicleType} from "./vehicle-profile.repository";
 export type DriverPortalContext={
  shift:{id:string;vehicle_id:string;tracker_id:string;started_at:string;start_pending?:boolean;planned_start_at?:string|null;initial_odometer_km:number|null;departure_checklist:{tires:boolean;lights:boolean;cargo:boolean}};
  vehicle:{name:string;plate:string;brand:string|null;model:string|null;vehicle_type:VehicleType;color_hex:string;urban_kml:number|null;tank_liters:number|null;fuel_type?:string|null;gnv_urban_kmm3?:number|null;gnv_capacity_m3?:number|null;maintenance_due:string|null};
- tracker:{id?:string;phone_tracking?:boolean;latitude?:number|null;longitude?:number|null;accuracy_m?:number|null;heading?:number|null;is_active:boolean;is_sharing:boolean;last_seen_at:string|null;last_recorded_at:string|null;speed_mps:number|null}|null;
+ tracker:{id?:string;provider?:"native"|"traccar_client"|"traccar_server";name?:string;battery_level?:number|null;charging?:boolean|null;phone_tracking?:boolean;latitude?:number|null;longitude?:number|null;accuracy_m?:number|null;heading?:number|null;is_active:boolean;is_sharing:boolean;last_seen_at:string|null;last_recorded_at:string|null;speed_mps:number|null}|null;
  contacts:{id:string;name:string|null;phone:string|null;equipment:string|null}[];
  displacements:{job_id:string;started_at:string}[];
 };
