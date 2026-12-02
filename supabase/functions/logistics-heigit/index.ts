@@ -12,15 +12,23 @@ const clean=(s:unknown)=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]
 const base="https://api.heigit.org";
 const endpoints={directions:"/openrouteservice/v2/directions/driving-car/geojson",matrix:"/openrouteservice/v2/matrix/driving-car",snap:"/openrouteservice/v2/snap/driving-car",optimization:"/vroom/v0",geocode:"/pelias/v1/search"};
 type Endpoint=keyof typeof endpoints;
-class ProviderError extends Error{constructor(public code:string,public status:number=502){super(code);}}
+class ProviderError extends Error{constructor(public code:string,public status:number=502,public upstreamStatus?:number,public upstreamCode?:number){super(code);}}
 async function provider(endpoint:Endpoint,key:string,admin:ReturnType<typeof createClient>,body?:unknown,params?:URLSearchParams){
  const reservation=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:endpoint});
  if(reservation.error)throw new ProviderError("quota_unavailable",503);
  if(reservation.data!==true)throw new ProviderError("quota_reached",429);
  const url=new URL(base+endpoints[endpoint]);if(params)url.search=params.toString();
- const response=await fetch(url,{method:params?"GET":"POST",headers:{"Authorization":key,"Content-Type":"application/json","Accept":"application/json"},body:params?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000),redirect:"error"});
- if(!response.ok)throw new ProviderError(response.status===429?"quota_reached":response.status===401||response.status===403?"provider_key_rejected":"provider_unavailable",response.status===429?429:502);
- return await response.json();
+ let response:Response;
+ try{response=await fetch(url,{method:params?"GET":"POST",headers:{"Authorization":key,"Content-Type":"application/json; charset=utf-8","Accept":endpoint==="directions"?"application/geo+json, application/json":"application/json"},body:params?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000),redirect:"error"});}
+ catch(e){console.warn(JSON.stringify({event:"heigit_provider_transport",endpoint,kind:e instanceof Error?e.name:"unknown"}));throw new ProviderError(e instanceof Error&&["TimeoutError","AbortError"].includes(e.name)?"provider_timeout":"provider_transport",503);}
+ if(!response.ok){
+  let upstreamCode:number|undefined;
+  try{const data=await response.json();const n=data?.error?.code;if(typeof n==="number"&&Number.isSafeInteger(n))upstreamCode=n;}catch{}
+  console.warn(JSON.stringify({event:"heigit_provider_error",endpoint,status:response.status,upstreamCode}));
+  const code=response.status===429?"quota_reached":response.status===401||response.status===403?"provider_key_rejected":upstreamCode===2010?"point_not_routable":upstreamCode===2009?"route_not_found":response.status===400||response.status===422?"provider_invalid_request":response.status===404?"provider_endpoint_not_found":"provider_unavailable";
+  throw new ProviderError(code,response.status===429?429:502,response.status,upstreamCode);
+ }
+ try{return await response.json();}catch{console.warn(JSON.stringify({event:"heigit_provider_invalid_response",endpoint,status:response.status}));throw new ProviderError("provider_invalid_response",502,response.status);}
 }
 const fail=(code:string,status=400)=>json({success:false,code},status);
 Deno.serve(async req=>{
@@ -49,7 +57,7 @@ Deno.serve(async req=>{
   if(!key)return fail("key_missing",503);
   if(action==="test"){
    // Two fixed public landmarks, never real customer data.
-   const out=await provider("directions",key,admin,{coordinates:[[-46.6333,-23.5505],[-46.6559,-23.5614]],instructions:false});
+   const out=await provider("directions",key,admin,{coordinates:[[8.681495,49.41461],[8.686507,49.41943]]});
    const summary=out?.features?.[0]?.properties?.summary;
    return json({success:true,connected:Number.isFinite(summary?.distance)&&Number.isFinite(summary?.duration)});
   }
@@ -72,7 +80,7 @@ Deno.serve(async req=>{
   }
   if(action==="directions"){
    if(!coords(input.coordinates,2,32))return fail("invalid_coordinates");
-   const data=await provider("directions",key,admin,{coordinates:input.coordinates,instructions:false,geometry:true});
+   const data=await provider("directions",key,admin,{coordinates:input.coordinates,instructions:false});
    const f=data?.features?.[0],summary=f?.properties?.summary,geometry=f?.geometry?.coordinates;
    if(!Array.isArray(geometry)||geometry.length<2||geometry.length>100000||!geometry.every(coordinate)||!Number.isFinite(summary?.distance)||!Number.isFinite(summary?.duration))return fail("invalid_route",502);
    return json({success:true,geometry,distance_m:summary.distance,duration_s:summary.duration,attribution:"© openrouteservice by HeiGIT | © OpenStreetMap contributors",license:"CC BY-SA 4.0"});
@@ -98,5 +106,5 @@ Deno.serve(async req=>{
    return json({success:true,order});
   }
   return fail("invalid_request");
- }catch(e){return e instanceof ProviderError?fail(e.code,e.status):fail("integration_unavailable",503);}
+ }catch(e){return e instanceof ProviderError?json({success:false,code:e.code,upstream_status:e.upstreamStatus,upstream_code:e.upstreamCode},e.status):fail("integration_unavailable",503);}
 });
