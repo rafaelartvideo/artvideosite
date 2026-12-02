@@ -1,0 +1,102 @@
+import {createClient} from "npm:@supabase/supabase-js@2.112.3";
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
+const uuid=(x:unknown)=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
+function envKey(old:string,modern:string){const v=Deno.env.get(old);if(v)return v;try{const keys=JSON.parse(Deno.env.get(modern)||"{}");return String(keys.default||Object.values(keys)[0]||"");}catch{return "";}}
+type Coord=[number,number];
+const coordinate=(p:unknown):p is Coord=>Array.isArray(p)&&p.length===2&&p.every(v=>typeof v==="number"&&Number.isFinite(v))&&p[0]>=-180&&p[0]<=180&&p[1]>=-90&&p[1]<=90;
+const brazil=(p:unknown):p is Coord=>coordinate(p)&&p[0]>=-74&&p[0]<=-28&&p[1]>=-34&&p[1]<=6;
+const coords=(p:unknown,min=1,max=32):p is Coord[]=>Array.isArray(p)&&p.length>=min&&p.length<=max&&p.every(brazil);
+const plain=(s:unknown,max=250)=>typeof s==="string"&&s.trim().length>=5&&s.length<=max&&!/[\r\n<>]/.test(s)&&!/(https?:\/\/|@)/i.test(s);
+const clean=(s:unknown)=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+const base="https://api.heigit.org";
+const endpoints={directions:"/openrouteservice/v2/directions/driving-car/geojson",matrix:"/openrouteservice/v2/matrix/driving-car",snap:"/openrouteservice/v2/snap/driving-car",optimization:"/vroom/v0",geocode:"/pelias/v1/search"};
+type Endpoint=keyof typeof endpoints;
+class ProviderError extends Error{constructor(public code:string,public status:number=502){super(code);}}
+async function provider(endpoint:Endpoint,key:string,admin:ReturnType<typeof createClient>,body?:unknown,params?:URLSearchParams){
+ const reservation=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:endpoint});
+ if(reservation.error)throw new ProviderError("quota_unavailable",503);
+ if(reservation.data!==true)throw new ProviderError("quota_reached",429);
+ const url=new URL(base+endpoints[endpoint]);if(params)url.search=params.toString();
+ const response=await fetch(url,{method:params?"GET":"POST",headers:{"Authorization":key,"Content-Type":"application/json","Accept":"application/json"},body:params?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000),redirect:"error"});
+ if(!response.ok)throw new ProviderError(response.status===429?"quota_reached":response.status===401||response.status===403?"provider_key_rejected":"provider_unavailable",response.status===429?429:502);
+ return await response.json();
+}
+const fail=(code:string,status=400)=>json({success:false,code},status);
+Deno.serve(async req=>{
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
+ if(req.method!=="POST")return fail("method",405);
+ const bearer=req.headers.get("Authorization")??"",url=Deno.env.get("SUPABASE_URL")??"",pub=envKey("SUPABASE_ANON_KEY","SUPABASE_PUBLISHABLE_KEYS"),secret=envKey("SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEYS");
+ if(!bearer.startsWith("Bearer ")||!url||!pub||!secret)return fail("unauthorized",401);
+ try{
+  const raw=await req.text();if(raw.length>24000)return fail("payload_too_large",413);
+  let input;try{input=JSON.parse(raw);}catch{return fail("invalid_json");}
+  const org=input?.organization_id,action=input?.action;
+  if(!uuid(org)||!["status","test","geocode","directions","optimization","matrix","snap"].includes(action))return fail("invalid_request");
+  const scoped=createClient(url,pub,{global:{headers:{Authorization:bearer}},auth:{persistSession:false,autoRefreshToken:false}});
+  const admin=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}});
+  const auth=await scoped.auth.getUser();if(auth.error||!auth.data.user)return fail("unauthorized",401);
+  const perms=await scoped.rpc("my_organization_permissions",{p_organization_id:org});
+  const keys=new Set((Array.isArray(perms.data)?perms.data:[]).map((p:Record<string,unknown>)=>String(p.permission_key??"")));
+  if(perms.error||!keys.has("field_tracking.view")||!keys.has("field_tracking.manage"))return fail("forbidden",403);
+  const module=await admin.from("organization_modules").select("is_enabled").eq("organization_id",org).eq("module_key","field_tracking").maybeSingle();
+  if(module.error||module.data?.is_enabled!==true)return fail("forbidden",403);
+  const key=Deno.env.get("ORS_API_KEY")?.trim()??"";
+  // Explicit operational approval after checking provider terms/LGPD. Never send
+  // actual customer addresses or live GPS merely because a key exists.
+  const approved=Deno.env.get("ORS_LOGISTICS_ENABLED")==="true";
+  if(action==="status")return json({success:true,configured:Boolean(key),enabled:Boolean(key&&approved)});
+  if(!key)return fail("key_missing",503);
+  if(action==="test"){
+   // Two fixed public landmarks, never real customer data.
+   const out=await provider("directions",key,admin,{coordinates:[[-46.6333,-23.5505],[-46.6559,-23.5614]],instructions:false});
+   const summary=out?.features?.[0]?.properties?.summary;
+   return json({success:true,connected:Number.isFinite(summary?.distance)&&Number.isFinite(summary?.duration)});
+  }
+  if(!approved)return fail("approval_required",403);
+  if(action==="geocode"){
+   if(!plain(input.address))return fail("invalid_address");
+   const address=String(input.address).trim(),params=new URLSearchParams({text:address,"boundary.country":"BR",size:"5"});
+   const data=await provider("geocode",key,admin,undefined,params);
+   const house=address.match(/,\s*(\d+[a-zA-Z]?)\s*,/)?.[1]??address.match(/\b(?:n[º°o.]?\s*)(\d+[a-zA-Z]?)\b/i)?.[1];
+   const cep=address.match(/\b\d{5}-?\d{3}\b/g)?.at(-1);
+   const features=(Array.isArray(data?.features)?data.features:[]).slice(0,5).flatMap((f:any)=>{
+    const p=f?.properties??{},c=f?.geometry?.coordinates;
+    if(!brazil(c)||typeof p.label!=="string")return [];
+    const confidence=Number(p.confidence??0);
+    // A missing or mismatched postal/house number is not a verified rooftop.
+    const exact=Boolean(house&&p.layer==="address"&&clean(p.housenumber)===clean(house)&&cep&&clean(p.postalcode)===clean(cep)&&confidence>=.8);
+    return [{latitude:c[1],longitude:c[0],label:p.label.slice(0,250),confidence:Number.isFinite(confidence)?confidence:0,exact}];
+   });
+   return json({success:true,candidates:features});
+  }
+  if(action==="directions"){
+   if(!coords(input.coordinates,2,32))return fail("invalid_coordinates");
+   const data=await provider("directions",key,admin,{coordinates:input.coordinates,instructions:false,geometry:true});
+   const f=data?.features?.[0],summary=f?.properties?.summary,geometry=f?.geometry?.coordinates;
+   if(!Array.isArray(geometry)||geometry.length<2||geometry.length>100000||!geometry.every(coordinate)||!Number.isFinite(summary?.distance)||!Number.isFinite(summary?.duration))return fail("invalid_route",502);
+   return json({success:true,geometry,distance_m:summary.distance,duration_s:summary.duration,attribution:"© openrouteservice by HeiGIT | © OpenStreetMap contributors",license:"CC BY-SA 4.0"});
+  }
+  if(action==="matrix"){
+   if(!coords(input.coordinates,2,31))return fail("invalid_coordinates");
+   const data=await provider("matrix",key,admin,{locations:input.coordinates,metrics:["distance","duration"]});
+   return json({success:true,distances:data.distances,durations:data.durations});
+  }
+  if(action==="snap"){
+   if(!coords(input.coordinates,1,30))return fail("invalid_coordinates");
+   const data=await provider("snap",key,admin,{locations:input.coordinates,radius:100});
+   return json({success:true,locations:data.locations??[]});
+  }
+  if(action==="optimization"){
+   const jobs=input.jobs,start=input.start,departure=input.departure,back=input.return_to_origin;
+   if(!brazil(start)||!Number.isSafeInteger(departure)||departure<0||departure>4102444800||typeof back!=="boolean"||!Array.isArray(jobs)||jobs.length<2||jobs.length>30)return fail("invalid_optimization");
+   if(!jobs.every((j:any)=>brazil(j.location)&&Number.isInteger(j.service)&&j.service>=60&&j.service<=10800&&Array.isArray(j.window)&&j.window.length===2&&j.window.every(Number.isSafeInteger)&&j.window[1]>j.window[0]&&j.window[0]>=departure-86400&&j.window[1]<=departure+604800))return fail("invalid_windows");
+   const vehicle={id:1,profile:"driving-car",start,...(back?{end:start}:{}),time_window:[departure,departure+86400]};
+   const data=await provider("optimization",key,admin,{jobs:jobs.map((j:any,i:number)=>({id:i+1,location:j.location,service:j.service,time_windows:[j.window]})),vehicles:[vehicle]});
+   const order=(data?.routes?.[0]?.steps??[]).filter((s:any)=>s.type==="job").map((s:any)=>Number(s.id??s.job)-1);
+   if((data?.unassigned??[]).length||order.length!==jobs.length||new Set(order).size!==jobs.length||order.some((i:number)=>!Number.isInteger(i)||i<0||i>=jobs.length))return fail("no_feasible_route",422);
+   return json({success:true,order});
+  }
+  return fail("invalid_request");
+ }catch(e){return e instanceof ProviderError?fail(e.code,e.status):fail("integration_unavailable",503);}
+});
