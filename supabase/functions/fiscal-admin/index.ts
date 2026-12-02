@@ -37,7 +37,7 @@ Deno.serve(async (request:Request)=>{
     if(new TextEncoder().encode(raw).byteLength>16384)return reply(413,{error:"REQUEST_TOO_LARGE"});
     let body;
     try{body=JSON.parse(raw);}catch{return reply(400,{error:"INVALID_REQUEST"});}
-    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","bind_read","emission_diagnosis","nfse_preparation","nfse_production_status","nfse_prepare","goods_preparation","goods_prepare","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"].includes(body.action)||
+    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","disconnect","bind_read","emission_diagnosis","nfse_preparation","nfse_production_status","nfse_prepare","goods_preparation","goods_prepare","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"].includes(body.action)||
       !Object.keys(body).every(k=>["action","accountId","label","cnpjLimit","email","password","organizationId","confirm","emitterId","confirmedCnpj","requestKey","profileId","profileVersion","catalogCode","series","commercial","operationId","kind","remoteId","fields","expectedVersion","fiscalModel"].includes(k)))return reply(400,{error:"INVALID_REQUEST"});
     if(body.action==="status"){
       const accounts=await admin.from("fiscal_provider_accounts").select("id,provider,label,cnpj_limit,is_active,inventory_verified_at").order("label").limit(100);
@@ -76,7 +76,7 @@ Deno.serve(async (request:Request)=>{
       return reply(200,{data:{accountId:saved.data,companies,inventoryVerified:false}});
     }
     if(typeof body.accountId!=="string"||!/^[0-9a-f-]{36}$/i.test(body.accountId))return reply(400,{error:"INVALID_ACCOUNT"});
-    const account=await admin.from("fiscal_provider_accounts").select("id,provider,credential_ref,session_revision").eq("id",body.accountId).eq("provider","fiscontrole").maybeSingle();
+    const account=await admin.from("fiscal_provider_accounts").select("id,provider,credential_ref,session_revision,is_active").eq("id",body.accountId).eq("provider","fiscontrole").maybeSingle();
     if(account.error||!account.data)return reply(404,{error:"ACCOUNT_NOT_FOUND"});
     // Read token exclusively from a dedicated server-side secret. Do not accept
     // credentials or arbitrary environment-variable names from the browser.
@@ -88,6 +88,22 @@ Deno.serve(async (request:Request)=>{
       token=secret.data;
     }else if(typeof ref==="string"&&/^FISCAL_FISCONTROLE_TOKEN_[A-Z0-9_]{1,64}$/.test(ref))token=Deno.env.get(ref);
     if(!token)return reply(409,{error:"ACCOUNT_SECRET_NOT_CONFIGURED"});
+    if(body.action==="disconnect"){
+      if(body.confirm!==true)return reply(400,{error:"CONFIRMATION_REQUIRED"});
+      // Pause all tenants before calling the account-wide provider logout. CAS
+      // protects a concurrent session rotation; do not delete fiscal records.
+      const revision=Number(account.data.session_revision);
+      if(!Number.isSafeInteger(revision)||revision<1||revision>=Number.MAX_SAFE_INTEGER)return reply(409,{error:"INVALID_SESSION_REVISION"});
+      const paused=await admin.from("fiscal_provider_accounts").update({is_active:false,inventory_verified_at:null,session_revision:revision+1}).eq("id",account.data.id).eq("session_revision",revision).select("id").maybeSingle();
+      if(paused.error||!paused.data)return reply(409,{error:"FISCAL_SESSION_CHANGED"});
+      let logoutStatus=0;
+      try{
+        const logout=await fetch("https://www.fiscontrole.com.br/app/api/v1/sessao",{method:"DELETE",headers:{Authorization:token},redirect:"error",signal:AbortSignal.timeout(15000)});
+        logoutStatus=logout.status;
+      }catch{/* Unknown remote outcome; never retry automatically. */}
+      const ended=logoutStatus>=200&&logoutStatus<300;
+      return reply(200,{data:{disconnected:ended,localPaused:true,remoteStatus:logoutStatus||null,renewalRequired:true}});
+    }
     const provider=createFiscontroleProvider({token,timeoutMs:45000});
     let response;
     const inventoryStarted=Date.now();
