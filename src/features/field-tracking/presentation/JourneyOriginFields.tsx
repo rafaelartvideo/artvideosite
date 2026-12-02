@@ -37,16 +37,66 @@ export const departureTime=(value:string)=>value.slice(11,16);
 export function JourneySchedule({value,onChange,back,onBack}:{value:string;onChange:(v:string)=>void;back:boolean;onBack:(v:boolean)=>void}){
  return <div className="grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"><FInput label="Data prevista" type="date" required value={departureDate(value)} onChange={(e:any)=>onChange(e.target.value+"T"+departureTime(value))}/><FInput label="Horário previsto" type="time" required value={departureTime(value)} onChange={(e:any)=>onChange(departureDate(value)+"T"+e.target.value)}/><div className="col-span-2 flex min-h-[42px] items-center sm:col-span-1"><FToggle label="Retornar à origem" checked={back} onChange={onBack}/></div></div>;
 }
+const journeyAddressKeys=["street","number","neighborhood","city","state"] as const;
+type JourneyAddressKey=typeof journeyAddressKeys[number];
+type JourneyAddressDraft={zip:string;fields:Record<JourneyAddressKey,string>;missing:JourneyAddressKey[]};
+const journeyAddressLabels:Record<JourneyAddressKey,string>={street:"Rua / Logradouro",number:"Número",neighborhood:"Bairro",city:"Cidade",state:"Estado (UF)"};
+const journeyAddressLimits:Record<JourneyAddressKey,number>={street:100,number:12,neighborhood:50,city:50,state:2};
+function composeJourneyAddress(draft:JourneyAddressDraft){
+ return [...journeyAddressKeys.map(key=>draft.fields[key].trim()),draft.zip].filter(Boolean).join(", ");
+}
 export function JourneyOriginFields({value,onChange,onMark,point}:{value:string;onChange:(v:string)=>void;onMark:()=>void;point?:RoutePoint|null}){
- const [zip,setZip]=useState(()=>formatZipCode(value.match(/\b\d{5}-?\d{3}\b/g)?.at(-1)??"")),[loading,setLoading]=useState(false),[error,setError]=useState("");
- const generation=useRef(0);const lastValue=useRef(value);lastValue.current=value;
  const addressCep=formatZipCode(value.match(/\b\d{5}-?\d{3}\b/g)?.at(-1)??"");
- useEffect(()=>{generation.current++;setZip(addressCep);setLoading(false);setError("");},[addressCep]);
- useEffect(()=>{return()=>{generation.current++;};},[]);
- const lookup=async(raw:string)=>{setZip(formatZipCode(raw));setError("");const id=++generation.current;const digits=raw.replace(/\D/g,"");if(digits.length!==8){setLoading(false);return;}setLoading(true);const previous=lastValue.current;try{const a=await fetchAddressByZipCode(digits);if(id!==generation.current)return;if(!a){setError("CEP não encontrado.");return;}if(lastValue.current===previous)onChange([a.street,a.neighborhood,a.city,a.state,formatZipCode(digits)].filter(Boolean).join(", "));}catch{if(id===generation.current)setError("Não foi possível consultar o CEP.");}finally{if(id===generation.current)setLoading(false);}};
- const hasCep=zip.replace(/\D/g,"").length===8||/\b\d{5}-?\d{3}\b/.test(value);
- return <div className="space-y-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[120px_minmax(0,1fr)_auto]"><div className="col-span-2 sm:col-span-1"><FInput label="CEP" value={zip} onChange={(e:any)=>void lookup(e.target.value)} inputMode="numeric" maxLength={9} placeholder="00000-000" rightAction={loading?<LoaderCircle size={16} className="mr-2 animate-spin text-primary"/>:undefined}/></div><FInput label="Endereço de saída" required value={value} maxLength={250} onChange={(e:any)=>onChange(e.target.value)} placeholder="Rua, número, bairro e cidade"/><AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={value.trim().length<5&&hasCep} onClick={onMark}><MapPin size={18}/></AdminIconButton></div>{error&&<p role="alert" className="text-xs text-amber-600">{error}</p>}</div>;
-
+ const [zip,setZip]=useState(addressCep),[loading,setLoading]=useState(false),[error,setError]=useState(""),[draft,setDraft]=useState<JourneyAddressDraft|null>(null);
+ const generation=useRef(0),lastEmitted=useRef(value);
+ // External changes (saved journey, tracker or a coordinate) reset the local CEP form.
+ // Changes emitted by the missing-field inputs keep their own editing state.
+ useEffect(()=>{if(value===lastEmitted.current)return;lastEmitted.current=value;generation.current++;setZip(addressCep);setDraft(null);setLoading(false);setError("");},[value,addressCep]);
+ useEffect(()=>()=>{generation.current++;},[]);
+ const emit=(next:string)=>{lastEmitted.current=next;onChange(next);};
+ const finishLookup=(formatted:string,a:Awaited<ReturnType<typeof fetchAddressByZipCode>>)=>{
+  const fields={street:a?.street??"",number:"",neighborhood:a?.neighborhood??"",city:a?.city??"",state:a?.state??""};
+  const next:JourneyAddressDraft={zip:formatted,fields,missing:journeyAddressKeys.filter(key=>!fields[key].trim())};
+  setDraft(next);emit(composeJourneyAddress(next));
+ };
+ const lookup=async(raw:string)=>{
+  const formatted=formatZipCode(raw),digits=formatted.replace(/\D/g,""),id=++generation.current;
+  setZip(formatted);setDraft(null);setError("");
+  // A new postal code must not silently keep the coordinates of the old one.
+  if(addressCep&&addressCep!==formatted)emit("");
+  if(digits.length!==8){setLoading(false);return;}
+  setLoading(true);
+  try{
+   const a=await fetchAddressByZipCode(digits);
+   if(id!==generation.current)return;
+   finishLookup(formatted,a);
+   if(!a)setError("CEP não encontrado. Preencha os campos manualmente.");
+  }catch{
+   if(id!==generation.current)return;
+   finishLookup(formatted,null);setError("Não foi possível consultar o CEP. Preencha os campos manualmente.");
+  }finally{if(id===generation.current)setLoading(false);}
+ };
+ const updateField=(key:JourneyAddressKey,raw:string)=>{
+  if(!draft)return;
+  const field=key==="state"?raw.replace(/[^a-z]/gi,"").toUpperCase().slice(0,2):raw;
+  const next={...draft,fields:{...draft.fields,[key]:field}};
+  setDraft(next);emit(composeJourneyAddress(next));
+ };
+ const editAddress=(next:string)=>{generation.current++;setLoading(false);setDraft(null);setError("");setZip(formatZipCode(next.match(/\b\d{5}-?\d{3}\b/g)?.at(-1)??""));emit(next);};
+ const incomplete=Boolean(draft&&(!draft.fields.street.trim()||!draft.fields.city.trim()||!draft.fields.state.trim()));
+ return <div className="space-y-3">
+ <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[120px_minmax(0,1fr)_auto]">
+ <div className="col-span-2 sm:col-span-1"><FInput label="CEP" value={zip} onChange={(e:any)=>void lookup(e.target.value)} inputMode="numeric" maxLength={9} placeholder="00000-000" rightAction={loading?<LoaderCircle size={16} className="mr-2 animate-spin text-primary" role="status" aria-label="Consultando CEP"/>:undefined}/></div>
+ <FInput label="Endereço de saída" required value={value} maxLength={250} onChange={(e:any)=>editAddress(e.target.value)} placeholder="Rua, número, bairro e cidade"/>
+ <AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={loading||(!value.trim()&&zip.length===9)} onClick={onMark}><MapPin size={18}/></AdminIconButton>
+ </div>
+ {error&&<p role="alert" className="text-xs text-amber-600">{error}</p>}
+ {draft&&draft.missing.length>0&&<div className="grid min-w-0 grid-cols-2 gap-3">
+ {draft.missing.some(key=>key!=="number")&&<p className="col-span-2 text-xs text-muted-foreground">Complete os dados que o CEP não informou.</p>}
+ {draft.missing.map(key=><div key={key} className={key==="street"?"col-span-2": "min-w-0"}><FInput label={journeyAddressLabels[key]} required={key==="street"||key==="city"||key==="state"} value={draft.fields[key]} maxLength={journeyAddressLimits[key]} placeholder={key==="number"?"Número ou S/N":undefined} onChange={(e:any)=>updateField(key,e.target.value)}/></div>)}
+ {incomplete&&<p className="col-span-2 text-xs text-muted-foreground">Informe a rua, cidade e UF ou ajuste a origem no mapa.</p>}
+ </div>}
+ </div>;
 }
 export const routePointFromAddress=(address:string):RoutePoint|null=>{let raw=address.trim();try{const u=new URL(raw);if(!["www.google.com","google.com","maps.google.com","www.google.com.br","maps.google.com.br"].includes(u.hostname))return null;const pin=u.href.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);raw=pin?pin[1]+","+pin[2]:u.searchParams.get("query")??u.searchParams.get("q")??"";}catch{}const pair=raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);if(!pair)return null;const latitude=Number(pair[1]),longitude=Number(pair[2]);return Math.abs(latitude)<=90&&Math.abs(longitude)<=180?{latitude,longitude}:null;};
 function FitInitial({points,focus,fitVersion}:{points:[number,number][];focus?:[number,number];fitVersion:number}){
