@@ -63,9 +63,9 @@ export function SiteContactFields({
     onChange={(event: any) => onChange("company_name", event.target.value)} placeholder="Eletrônica Artvideo" />;
   return <div className="grid gap-3 sm:grid-cols-2">
     <div>
-      <FInput label="CEP" value={value("zip_code")} disabled={disabled} maxLength={9}
+      <FInput label="CEP" loading={loadingZip} value={value("zip_code")} disabled={disabled} maxLength={9}
         onChange={(event: any) => onChange("zip_code", formatZipCode(event.target.value))} placeholder="00000-000" />
-      {loadingZip && <p className="mt-1 text-xs text-muted-foreground">Consultando CEP...</p>}
+      
       {zipError && <p className="mt-1 text-xs text-amber-600">{zipError}</p>}
     </div>
     <div><FInput label="Número" value={value("number")} disabled={disabled}
