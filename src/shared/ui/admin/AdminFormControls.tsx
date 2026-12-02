@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, LoaderCircle } from "lucide-react";
 import type { CustomerType } from "@/features/customers/domain/customer-form";
 import {
   cn,
@@ -52,7 +52,7 @@ export function AdminSelect({ value, defaultValue, onValueChange, options, disab
   </Select>;
 }
 
-export function FInput({ label, required, hint, error, disabled = false, ...props }: { label?: string; required?: boolean; hint?: string; error?: string; disabled?: boolean; [key: string]: any }) {
+export function FInput({ label, required, hint, error, disabled = false, loading = false, ...props }: { label?: string; required?: boolean; hint?: string; error?: string; disabled?: boolean; loading?: boolean; [key: string]: any }) {
   const isColorInput = props.type === "color";
   const { className, type, onChange, value, rightAction, rightActionWide = false, ...restProps } = props;
   const commonClassName = cn(INPUT, disabled && "disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground disabled:opacity-65 disabled:hover:bg-muted disabled:focus:ring-0", error && "border-red-500 focus:border-red-500 focus:ring-red-500/40", className);
@@ -82,7 +82,7 @@ export function FInput({ label, required, hint, error, disabled = false, ...prop
         onChange={(event) => onChange?.({ target: { value: event.target.value.toUpperCase() } })}
         className="h-[42px] w-14 shrink-0 cursor-pointer rounded-lg border border-border bg-card p-1 disabled:cursor-default disabled:opacity-60"
       />
-    </div> : <div className="relative min-w-0"><input aria-invalid={Boolean(error) || undefined} className={cn(commonClassName, rightAction && (rightActionWide ? "pr-[194px] max-[430px]:pr-[145px]" : "pr-12"))} disabled={disabled} {...restProps} type={type} value={value} onChange={onChange} />{rightAction && <div className="absolute inset-y-0 right-1 flex items-center">{rightAction}</div>}</div>}
+    </div> : <div className="relative min-w-0"><input aria-invalid={Boolean(error) || undefined} aria-busy={loading || undefined} className={cn(commonClassName, (loading || rightAction) && (rightActionWide && !loading ? "pr-[194px] max-[430px]:pr-[145px]" : "pr-12"))} disabled={disabled} {...restProps} type={type} value={value} onChange={onChange} />{loading ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span> : rightAction && <div className="absolute inset-y-0 right-1 flex items-center">{rightAction}</div>}</div>}
     {error ? <p className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600">{error}</p> : (hint || isColorInput) && <p className="mt-1 break-words text-[10px] leading-relaxed text-muted-foreground">{hint || "Digite o HEX ou clique no seletor de cor."}</p>}
   </div>;
 }
