@@ -38,3 +38,28 @@ export function classifyCandidate(address,p){
  const exact=Boolean(approximate&&postalMatch&&a.house&&p.layer==="address"&&same(p.housenumber,a.house)&&confidence>=.8&&p.match_type!=="fallback");
  return {exact,approximate:approximate&&!exact};
 }
+
+/** Geoapify address lookup: use structured parameters when available, never mix them with text. */
+export function geoapifyQuery(address){
+ const a=parseAddress(address);
+ const base={format:"json",limit:"5",filter:"countrycode:br",lang:"pt"};
+ if(!a.street||!a.city||!a.region)return {...base,text:address};
+ return {...base,street:a.street,...(a.house?{housenumber:a.house}:{}),city:a.city,state:a.region,country:"Brazil",...(a.cep?{postcode:a.cep}:{})};
+}
+const normalizedStreet=s=>fold(s).replace(/^r /,"rua ").replace(/^av /,"avenida ").replace(/^trav /,"travessa ");
+/** A mismatching postal code never changes the customer's saved address or silently confirms a pin. */
+export function classifyGeoapifyCandidate(address,p){
+ const a=parseAddress(address),label=String(p.formatted??""),confidence=Number(p.rank?.confidence??0);
+ if(!a.street||!a.city||!a.region||String(p.country_code??"").toLowerCase()!=="br"||!Number.isFinite(confidence)||confidence<.5)return null;
+ const streetMatch=Boolean(normalizedStreet(p.street)&&normalizedStreet(p.street)===normalizedStreet(a.street));
+ const cityMatch=[p.city,p.municipality,p.county].some(v=>same(v,a.city));
+ const regionMatch=same(p.state_code,a.uf)||same(p.state,a.region);
+ if(!streetMatch||!cityMatch||!regionMatch||!["building","street","amenity"].includes(p.result_type))return null;
+ const postalMismatch=Boolean(a.cep&&p.postcode&&zip(p.postcode)!==zip(a.cep));
+ const neighbourhoodMatch=Boolean(a.neighbourhood&&([p.suburb,p.district,p.neighbourhood,p.quarter].some(v=>same(v,a.neighbourhood))||contains(label,a.neighbourhood)));
+ const buildingMatch=Boolean(a.house&&p.result_type==="building"&&same(p.housenumber,a.house)&&confidence>=.8&&Number(p.rank?.confidence_building_level??0)>=.8&&p.rank?.match_type==="full_match");
+ // Reject a contradictory postal match unless the same actual building AND neighbourhood were found.
+ if(postalMismatch&&!(buildingMatch&&neighbourhoodMatch))return null;
+ const exact=buildingMatch&&!postalMismatch;
+ return {exact,approximate:!exact,buildingMatch,postalMismatch,matchedPostalCode:String(p.postcode??"").slice(0,12),confidence};
+}
