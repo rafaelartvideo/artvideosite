@@ -189,6 +189,16 @@ export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated
     }catch{setError("Não foi possível consultar a preparação fiscal.");}
     finally{setBusy(null);}
   }
+  async function disconnect(accountId:string){
+    if(busy||!window.confirm("Encerrar a sessão fiscal desta conta? Todos os CNPJs vinculados terão a integração pausada. Não faça isso durante uma transmissão."))return;
+    setBusy(accountId);setError("");setNotice("");setDiagnostic(null);setEmission(null);
+    try{
+      const r=await supabase.functions.invoke("fiscal-admin",{body:{action:"disconnect",accountId,confirm:true}});
+      if(r.error||r.data?.data?.localPaused!==true)throw new Error("Não foi possível confirmar a pausa da sessão.");
+      setNotice(r.data.data.disconnected?"Sessão encerrada. Renove a conexão e verifique os vínculos para retomar.":"Conta pausada. O encerramento no Fiscontrole não foi confirmado. Confira o provedor antes de renovar.");
+    }catch{setError("Não foi possível confirmar o encerramento. Confira o estado da conta antes de repetir.");}
+    finally{setBusy(null);void accounts.refetch();}
+  }
   async function test(accountId:string){
     setBusy(accountId);setDiagnostic(null);setError("");
     try{
@@ -214,7 +224,7 @@ export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated
     </form>}
     {accounts.isPending?<p className="text-sm text-muted-foreground">Consultando contas…</p>:accounts.isError?<p role="alert" className="text-sm text-muted-foreground">A administração fiscal ainda não está disponível no servidor.</p>:accounts.data.length===0?<p className="text-sm text-muted-foreground">Nenhuma conta fiscal configurada.</p>:accounts.data.map(a=><div key={a.id} className="space-y-3 rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><div className="text-sm font-semibold">{a.label}</div><div className="text-xs text-muted-foreground">{a.provider} · {a.used} de {a.cnpj_limit} vagas registradas · {a.is_active?"Ativa":"Inativa"}</div></div>
-      {a.provider==="fiscontrole"&&<div className="flex gap-2"><AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>startConnect(a)}>Renovar sessão</AdminButton><AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>void test(a.id)}>{busy===a.id?"Consultando…":"Testar conexão"}</AdminButton>{targetCompany&&<AdminButton size="sm" disabled={busy!==null} onClick={()=>setConfirmAccount(a.id)}>Vincular empresa</AdminButton>}</div>}</div>
+      {a.provider==="fiscontrole"&&<div className="flex gap-2"><AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>startConnect(a)}>Renovar sessão</AdminButton>{a.is_active&&<AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>void disconnect(a.id)}>Encerrar sessão</AdminButton>}<AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>void test(a.id)}>{busy===a.id?"Consultando…":"Testar conexão"}</AdminButton>{targetCompany&&<AdminButton size="sm" disabled={busy!==null} onClick={()=>setConfirmAccount(a.id)}>Vincular empresa</AdminButton>}</div>}</div>
       {confirmAccount===a.id&&targetCompany&&<div className="space-y-2 rounded-lg border border-border p-3"><p className="text-sm">Habilitar consulta e captura fiscal para <strong>{targetCompany.name}</strong> nesta conta? Nenhuma nota será emitida.</p><div className="flex justify-end gap-2"><AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>setConfirmAccount(null)}>Cancelar</AdminButton><AdminButton size="sm" disabled={busy!==null} onClick={()=>void bind(a.id)}>Confirmar vínculo</AdminButton></div></div>}
       {a.provider==="fiscontrole"&&a.is_active&&targetCompany&&<div className="space-y-3 border-t border-border pt-3">
         <div><h3 className="text-sm font-semibold">Preparação para emissão</h3><p className="text-xs text-muted-foreground">Homologação · {targetCompany.name}. Consulta de certificado, perfis, séries e disponibilidade fiscal.</p></div>
