@@ -117,22 +117,23 @@ export function OrderResolutionPage({
 
 
           <Section title="Produtos utilizados">
+            {solveDraft.directStock&&<p className="mb-3 text-xs text-muted-foreground">Baixa direta: os produtos abaixo serão retirados do estoque ao salvar a solução, sem solicitação. Confirme os itens e o saldo disponível.</p>}
             <div className="space-y-3">
-              {solveDraft.usedItems.length === 0 ? <AdminSectionEmpty>Nenhuma peça aprovada para esta OS.</AdminSectionEmpty> : solveDraft.usedItems.map((item: any) => {
+              {solveDraft.usedItems.length === 0 ? <AdminSectionEmpty>{solveDraft.directStock?"Nenhum produto comercial nesta OS.":"Nenhuma peça aprovada para esta OS."}</AdminSectionEmpty> : solveDraft.usedItems.map((item: any) => {
                 const stockItem = inventoryItems.find(entry => entry.id === item.inventory_item_id);
                 const available = Number(stockItem?.quantity ?? 0);
                 const requested = Number(item.quantity || 0);
                 const approved = Number(item.approved_quantity ?? requested);
                 const prewithdrawn = Number(item.prewithdrawn_quantity ?? 0);
-                const stockRequired = Math.max(0, requested - prewithdrawn);
+                const stockRequired = solveDraft.directStock?requested:0;
                 const invalid = requested <= 0 || requested > approved || stockRequired > available;
                 return (
                   <div key={item.inventory_item_id} className="rounded-xl border border-[#0d1b2e]/10 bg-[#f8fafc] p-3">
                     <div className="flex items-start gap-3">
                       <div className="flex-1">
                         <p className="font-semibold text-sm text-[#0d1b2e]">{item.name}</p>
-                        <p className="text-[11px] text-[#5a6a82]">{requested} {item.unit || stockItem?.unit || "un"} aprovadas · Disponível: {available} {item.unit || stockItem?.unit || "un"}</p>
-                        {prewithdrawn > 0 && <p className="mt-1 text-[10px] font-bold text-violet-700">{prewithdrawn} {item.unit || stockItem?.unit || "un"} {prewithdrawn === 1 ? "já retirada" : "já retiradas"} para teste</p>}
+                        <p className="text-[11px] text-[#5a6a82]">{requested} {item.unit || stockItem?.unit || "un"} {solveDraft.directStock?"a baixar":"recebidas"}{solveDraft.directStock?` · Disponível: ${available} un`:""}</p>
+                        {!solveDraft.directStock && prewithdrawn > 0 && <p className="mt-1 text-[10px] font-bold text-violet-700">{prewithdrawn} {item.unit || stockItem?.unit || "un"} já em custódia do técnico</p>}
                         {invalid && <p className="mt-1 text-[10px] font-bold text-red-600">Estoque insuficiente</p>}
                       </div>
                     </div>
@@ -177,7 +178,7 @@ export function OrderResolutionPage({
         </div>
         <AdminStickyToolbar className="justify-end">
           <BtnSecondary onClick={onClose} disabled={saving}>Cancelar</BtnSecondary>
-          <BtnPrimary onClick={onSubmit} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>
+          <BtnPrimary onClick={onSubmit} disabled={Boolean(solveDraft.directStock&&solveDraft.usedItems.some((item:any)=>Number(item.quantity)>Number(inventoryItems.find(entry=>entry.id===item.inventory_item_id)?.quantity??0)))} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>
         </AdminStickyToolbar>
       </AdminPage>
   );
