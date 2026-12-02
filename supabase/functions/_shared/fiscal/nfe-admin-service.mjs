@@ -492,7 +492,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const table=()=>admin.from("fiscal_nfse_production_drafts");
     const scoped=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("service_order_id",orderId);
     const fields="id,state,remote_id,remote_revision,error_code,created_at,updated_at,issue_enabled,official_number,protocol,access_key,rps_number,cancel_state";
-    const previous=result(await scoped(table().select("*")).maybeSingle());
+    const previous=result(await scoped(table().select("*")).neq("state","discarded").maybeSingle());
     if(["nfse_recovery_list","nfse_recovery_link"].includes(body.action)){
       if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision)reject("OPERATION_CONFLICT");
       return recoverProductionDraft({provider,company:id,row:previous,body,transition:async(row,patch)=>{
