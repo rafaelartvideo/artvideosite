@@ -44,10 +44,10 @@ export function AdminFieldLabel({ label, required = false, htmlFor, className }:
 }
 
 
-export function AdminSelect({ value, defaultValue, onValueChange, options, disabled, required, name, className, ariaLabel, dropdownClassName }: { value?: string | number; defaultValue?: string | number; onValueChange: (value: string) => void; options: { value: string | number; label: string }[]; disabled?: boolean; required?: boolean; name?: string; className?: string; ariaLabel?: string; dropdownClassName?: string }) {
+export function AdminSelect({ value, defaultValue, onValueChange, options, disabled, required, name, className, ariaLabel, dropdownClassName, loading = false }: { value?: string | number; defaultValue?: string | number; onValueChange: (value: string) => void; options: { value: string | number; label: string }[]; disabled?: boolean; required?: boolean; name?: string; className?: string; ariaLabel?: string; dropdownClassName?: string; loading?: boolean }) {
   const toSelectValue = (optionValue: unknown) => optionValue === "" || optionValue == null ? EMPTY_SELECT_VALUE : String(optionValue);
-  return <Select value={value !== undefined ? toSelectValue(value) : undefined} defaultValue={defaultValue !== undefined ? toSelectValue(defaultValue) : undefined} onValueChange={nextValue => onValueChange(nextValue === EMPTY_SELECT_VALUE ? "" : nextValue)} disabled={disabled} required={required} name={name}>
-    <SelectTrigger className={cn(INPUT, "h-auto min-h-[42px] cursor-default text-left", className)} aria-label={ariaLabel}><SelectValue /></SelectTrigger>
+  return <Select value={value !== undefined ? toSelectValue(value) : undefined} defaultValue={defaultValue !== undefined ? toSelectValue(defaultValue) : undefined} onValueChange={nextValue => onValueChange(nextValue === EMPTY_SELECT_VALUE ? "" : nextValue)} disabled={disabled || loading} required={required} name={name}>
+    <SelectTrigger className={cn(INPUT, "h-auto min-h-[42px] cursor-default text-left", className)} aria-label={ariaLabel} loading={loading}><SelectValue /></SelectTrigger>
     <SelectContent position="popper" side="bottom" align="start" sideOffset={4} collisionPadding={8} className={cn("z-[300] max-h-[min(20rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] border-border bg-popover text-popover-foreground shadow-xl", dropdownClassName)}>{options.map(option => <SelectItem key={String(option.value) || EMPTY_SELECT_VALUE} value={toSelectValue(option.value)} className="cursor-default focus:bg-primary-soft focus:text-primary">{option.label}</SelectItem>)}</SelectContent>
   </Select>;
 }
