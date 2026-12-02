@@ -33,8 +33,8 @@ export async function finishShift(org: string, id:string, final:number|null, che
   if (rows.length !== 1) throw new Error("Jornada não encontrada ou já encerrada.");
 }
 
-export async function createJourney(org:string,input:{driver:string;vehicle:string;tracker:string|null;initial:number|null;checklist:{tires:boolean;lights:boolean;cargo:boolean};departure:string;origin:string;returnToOrigin:boolean;jobs:string[]}){
- return result<string>(await supabase.rpc("create_logistics_journey",{p_org:org,p_driver:input.driver,p_vehicle:input.vehicle,p_tracker:input.tracker,p_initial:input.initial,p_checklist:input.checklist,p_departure:input.departure,p_origin:input.origin||null,p_return:input.returnToOrigin,p_jobs:input.jobs}));
+export async function createJourney(org:string,input:{driver:string;vehicle:string;tracker:string|null;initial:number|null;checklist:{tires:boolean;lights:boolean;cargo:boolean};departure:string;origin:string;returnToOrigin:boolean;jobs:string[];originPoint?:{latitude:number;longitude:number}|null;stopPoints?:Record<string,{latitude:number;longitude:number}>}){
+ return result<string>(await supabase.rpc("create_logistics_journey_v2",{p_org:org,p_driver:input.driver,p_vehicle:input.vehicle,p_tracker:input.tracker,p_initial:input.initial,p_checklist:input.checklist,p_departure:input.departure,p_origin:input.origin||null,p_return:input.returnToOrigin,p_jobs:input.jobs,p_origin_lat:input.originPoint?.latitude??null,p_origin_lon:input.originPoint?.longitude??null,p_stop_points:input.stopPoints??{}}));
 }
 export async function listDriverAvatars(profileIds:string[]):Promise<Record<string,string>>{
  if(!profileIds.length)return {};
