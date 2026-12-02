@@ -1,5 +1,5 @@
 import { STATUS_TONE_CLASSES, STATUS_TONE_HEX } from "@/shared/domain/status-tone";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
@@ -29,6 +29,8 @@ import {
   useMap,
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+import { LiveVehicleMarker } from "./LiveVehicleMarker";
+import { useLogisticsRealtime } from "./useLogisticsRealtime";
 import { FleetWorkspace } from "./FleetWorkspace";
 import { LogisticsDashboard } from "./LogisticsPilotWorkspace";
 import {listFleet} from "../infrastructure/logistics.repository";
@@ -149,16 +151,26 @@ function MapViewport({
   const selected = selectedId ? units.find(unit => unit.id === selectedId) : null;
   const selectedLat = selected?.latitude ?? null;
   const selectedLon = selected?.longitude ?? null;
-  const pointsKey = selectedLat != null && selectedLon != null ? "[]" : JSON.stringify(units.filter(unit => unit.latitude != null && unit.longitude != null).map(unit => [Number(unit.latitude), Number(unit.longitude)]));
+  const membership = units.filter(unit=>unit.latitude!=null&&unit.longitude!=null).map(unit=>unit.id).sort().join(",");
+  const pointsKey = JSON.stringify(units.filter(unit => unit.latitude != null && unit.longitude != null).map(unit => [Number(unit.latitude), Number(unit.longitude)]));
+  const lastFit=useRef("");
+  const lastSelected=useRef<string|null>(null);
   useEffect(() => {
     if (selectedLat != null && selectedLon != null) {
-      map.flyTo([Number(selectedLat), Number(selectedLon)], Math.max(map.getZoom(), 15), { duration: 0.65 });
+      const p:[number,number]=[Number(selectedLat),Number(selectedLon)];
+      if(lastSelected.current!==selectedId)map.flyTo(p,Math.max(map.getZoom(),15),{duration:.65});
+      else if(!map.getBounds().pad(-.22).contains(p))map.panTo(p,{animate:true,duration:.65});
+      lastSelected.current=selectedId;
       return;
     }
+    lastSelected.current=null;
+    // Do not reset the user's zoom and pan on each incoming GPS update.
+    if(lastFit.current===membership)return;
+    lastFit.current=membership;
     const points = JSON.parse(pointsKey) as [number, number][];
     if (points.length === 1) map.setView(points[0], 14);
     else if (points.length > 1) map.fitBounds(points, { padding: [44, 44], maxZoom: 15 });
-  }, [map, selectedId, selectedLat, selectedLon, pointsKey]);
+  }, [map, selectedId, selectedLat, selectedLon, membership, pointsKey]);
 
   return null;
 }
@@ -262,21 +274,24 @@ export function TabFieldTracking() {
   }, [activeOrganizationId, canView, queryClient]);
 
   useEffect(()=>{if(!activeOrganizationId||!canView||!canManage||!unitsQuery.isSuccess)return;const org=activeOrganizationId;void queryClient.prefetchQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),staleTime:30000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-metrics",org,metricsSince],queryFn:()=>logisticsMetrics(org,metricsSince),staleTime:60000,gcTime:30*60_000,retry:false});},[activeOrganizationId,canView,canManage,queryClient,unitsQuery.isSuccess,metricsSince]);
+  const mapFleet=useQuery({queryKey:["logistics-fleet",activeOrganizationId],queryFn:()=>listFleet(activeOrganizationId!),enabled:workspace==="map"&&Boolean(activeOrganizationId&&canView&&canManage),staleTime:60000,gcTime:30*60_000,retry:false});
+  useLogisticsRealtime(workspace==="map"&&canView&&canManage?activeOrganizationId??"":"",false);
+  const vehicleByTracker=useMemo(()=>new Map((mapFleet.data?.activeShifts??[]).filter(s=>!s.start_pending&&!s.ended_at).map(s=>{const vehicle=mapFleet.data?.vehicles.find(v=>v.id===s.vehicle_id);const driver=mapFleet.data?.drivers.find(d=>d.id===s.driver_id);const employee=mapFleet.data?.employees.find(e=>e.id===driver?.employee_id);return [s.tracker_id,{vehicle,driverName:employee?.full_name} ] as const;})),[mapFleet.data]);
   const units = unitsQuery.data || [];
   const enriched = useMemo(
     () => units.map(unit => ({ ...unit, trackingStatus: fieldTrackingStatus(unit, now) })),
     [units, now],
   );
   const visibleUnits = enriched.filter(unit => {
-    if (typeFilter && unit.unit_type !== typeFilter) return false;
+    if (typeFilter && (vehicleByTracker.has(unit.id)?"vehicle":unit.unit_type) !== typeFilter) return false;
     if (statusFilter && unit.trackingStatus !== statusFilter) return false;
     return true;
   });
   const mappedUnits = visibleUnits.filter(unit => unit.latitude != null && unit.longitude != null);
   const online = enriched.filter(unit => unit.trackingStatus === "online").length;
   const lost = enriched.filter(unit => unit.trackingStatus === "lost").length;
-  const technicians = enriched.filter(unit => unit.unit_type === "technician").length;
-  const vehicles = enriched.filter(unit => unit.unit_type === "vehicle").length;
+  const technicians = enriched.filter(unit => unit.unit_type === "technician"&&!vehicleByTracker.has(unit.id)).length;
+  const vehicles = enriched.filter(unit => unit.unit_type === "vehicle"||vehicleByTracker.has(unit.id)).length;
   const selectedUnit = visibleUnits.find(unit => unit.id === selectedId && unit.organization_id === activeOrganizationId);
   const historyQuery = useQuery({
     queryKey: ["field-trip-history", activeOrganizationId, selectedUnit?.id, historyHours],
@@ -288,7 +303,7 @@ export function TabFieldTracking() {
     retry: false,
   });
   const trip = useMemo(() => historyQuery.data ? summarizeFieldTrip(historyQuery.data.points) : null, [historyQuery.data]);
-  const moving = enriched.filter(unit => unit.unit_type === "vehicle" && (currentSpeedKmh(unit, now) ?? 0) >= 3).length;
+  const moving = enriched.filter(unit => (unit.unit_type === "vehicle" || vehicleByTracker.has(unit.id)) && (currentSpeedKmh(unit, now) ?? 0) >= 3).length;
 
   const enableTracking = () => {
     if (!activeOrganizationId || !user?.id || !canShare) return;
@@ -569,30 +584,20 @@ export function TabFieldTracking() {
                   const status = unit.trackingStatus;
                   const color = statusColor(status);
                   const point: [number, number] = [Number(unit.latitude), Number(unit.longitude)];
-                  return <Fragment key={unit.id}>
-                    {status === "online" && <CircleMarker
-                      center={point}
-                      radius={15}
-                      pathOptions={{ color, fillColor: color, fillOpacity: 0.10, weight: 2, className: "field-tracking-map-pulse" }}
-                    />}
-                    <CircleMarker
-                      center={point}
-                      radius={8}
-                      eventHandlers={{ click: () => setSelectedId(unit.id) }}
-                      pathOptions={{ color: "#fff", fillColor: color, fillOpacity: 1, weight: 3 }}
-                    >
-                      <Popup>
+                  const assignment=vehicleByTracker.get(unit.id);
+                  const isVehicle=unit.unit_type==="vehicle"||Boolean(assignment);
+                  const live=status==="online"&&Boolean(unit.last_recorded_at&&now-Date.parse(unit.last_recorded_at)<120000);
+                  const popup=<Popup>
                         <div className="min-w-[170px]">
-                          <strong>{unit.name}</strong>
+                          <strong>{assignment?.driverName??unit.name}</strong>{assignment?.vehicle&&<div>{assignment.vehicle.name} · {assignment.vehicle.plate}</div>}
                           <div>{status === "stationary" ? formatStatusTime(status, unit.last_seen_at, now) : `${fieldTrackingStatusLabel(status)} · ${formatLastSeen(unit.last_seen_at, now)}`}</div>
                           <div>{unit.tracking_provider === "traccar_client" ? "Traccar Client" : unit.tracking_provider === "traccar_server" ? "Traccar Server" : "Navegador"}</div>
                           {currentSpeedKmh(unit, now) != null && <div>Velocidade: {currentSpeedKmh(unit, now)} km/h</div>}
                           {unit.battery_level != null && <div>Bateria: {Math.round(Number(unit.battery_level))}%{unit.charging ? " · carregando" : ""}</div>}
                           {unit.accuracy_m != null && <div>Precisão: ~{Math.round(Number(unit.accuracy_m))} m</div>}
                         </div>
-                      </Popup>
-                    </CircleMarker>
-                  </Fragment>;
+                      </Popup>;
+                  return isVehicle?<LiveVehicleMarker key={unit.id} position={point} heading={unit.heading} recordedAt={unit.last_recorded_at} live={live} moving={(currentSpeedKmh(unit,now)??0)>=3} color={assignment?.vehicle?.color_hex} eventHandlers={{click:()=>setSelectedId(unit.id)}}>{popup}</LiveVehicleMarker>:<CircleMarker key={unit.id} center={point} radius={8} eventHandlers={{click:()=>setSelectedId(unit.id)}} pathOptions={{color:"#fff",fillColor:color,fillOpacity:1,weight:3}}>{popup}</CircleMarker>;
                 })}
               </MapContainer>
 
@@ -613,7 +618,7 @@ export function TabFieldTracking() {
               </div>
               <div className="divide-y divide-border">
                 {visibleUnits.map(unit => {
-                  const Icon = unitIcon(unit.unit_type);
+                  const Icon = unitIcon(vehicleByTracker.has(unit.id)?"vehicle":unit.unit_type);
                   const status = unit.trackingStatus;
                   return <div
                     key={unit.id}
@@ -635,9 +640,9 @@ export function TabFieldTracking() {
                         />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-black text-foreground">{unit.name}</span>
+                        <span className="block truncate text-xs font-black text-foreground">{vehicleByTracker.get(unit.id)?.driverName??unit.name}</span>
                         <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
-                          {unit.identifier_value
+                          {vehicleByTracker.get(unit.id)?.vehicle?`${vehicleByTracker.get(unit.id)?.vehicle?.name} · ${vehicleByTracker.get(unit.id)?.vehicle?.plate}`:unit.identifier_value
                             ? `${unit.identifier_type === "plate" ? "Placa" : unit.identifier_type === "imei" ? "IMEI" : unit.identifier_type === "serial" ? "Série" : "ID"}: ${unit.identifier_value}`
                             : unit.device_label || (unit.unit_type === "vehicle" ? "Veículo" : unit.unit_type === "device" ? "Dispositivo" : "Técnico")}
                         </span>
