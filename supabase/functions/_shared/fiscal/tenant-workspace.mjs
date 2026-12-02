@@ -19,12 +19,14 @@ const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
 const goodsDraftActions=["goods_draft_defaults","goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_edit_preview","goods_draft_save","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_recovery_list","goods_recovery_link"];
+const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link"];
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
-export const tenantFiscalActions=["workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions];
+export const tenantFiscalActions=["workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
  if(!permitted("fiscal.documents.view"))return false;
+ if(standaloneActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(action!=="avulsa_download"||permitted("fiscal.documents.download"));
  if(action==="workspace_summary"||action==="fiscal_nfe_period")return true;
  if(action==="fiscal_session_status")return permitted("fiscal.settings.manage");
  if(action==="fiscal_batch_download")return permitted("fiscal.sync.manage")&&permitted("fiscal.documents.download");
@@ -194,6 +196,82 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!Array.isArray(inventory.empresas))fail("FISCAL_PROVIDER_INVENTORY_UNAVAILABLE");
    const companies=inventory.empresas.map(c=>({cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
    return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext});
+ }
+ if(standaloneActions.includes(action)){
+   const table=()=>admin.from("fiscal_standalone_drafts");
+   const scoped=q=>scope(q).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
+   const fields="id,model,commercial,profile_id,profile_version,series,total_cents,created_at,session_revision";
+   const opFields="id,standalone_id,state,official_number,protocol,access_key,error_code,remote_revision,updated_at";
+   const ledger=model=>admin.from(model==="55"?"fiscal_goods_production_operations":"fiscal_nfse_production_drafts");
+   const operation=async row=>result(await scoped(ledger(row.model).select(opFields+(row.model==="NFSE"?",issue_enabled":""))).eq("standalone_id",row.id).maybeSingle());
+   const present=(row,op)=>({id:row.id,model:row.model,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,operation:op});
+   if(action==="avulsa_options"){
+     const catalog=await providerCall("fiscal_profile_catalog",{environment:1});
+     const goods=await providerCall("goods_production_status",{model:"55",environment:1});
+     const service=await providerCall("nfse_production_status",{environment:1});
+     const listSeries=d=>Array.isArray(d?.series)?d.series.map(x=>String(x.series)).filter(x=>/^\d{1,3}$/.test(x)):[];
+     return {profiles:catalog.profiles,models:{"55":{ready:goods.productionEnabled===true,series:listSeries(goods.serviceDiagnosis)},NFSE:{ready:service.productionEnabled===true,series:listSeries(service.serviceDiagnosis)}}};
+   }
+   if(action==="avulsa_list"){
+     const rows=result(await scoped(table().select(fields)).order("created_at",{ascending:false}).limit(100));
+     const ids=rows.map(r=>r.id);
+     if(!ids.length)return [];
+     const [g,n]=await Promise.all([scoped(ledger("55").select(opFields)).in("standalone_id",ids),scoped(ledger("NFSE").select(opFields+",issue_enabled")).in("standalone_id",ids)]);
+     const ops=[...result(g),...result(n)];return rows.map(row=>present(row,ops.find(o=>o.standalone_id===row.id)??null));
+   }
+   if(action==="avulsa_create"){
+     if(body.confirm!==true||!uuid.test(body.draftId||"")||!models.includes(body.model)||typeof body.series!=="string"||!/^\d{1,3}$/.test(body.series))fail("INVALID_FIELD");
+     const ident=x=>typeof x==="string"&&/^[A-Za-z0-9_.-]{1,80}$/.test(x)||Number.isSafeInteger(x)&&x>0;
+     if(!ident(body.profileId)||!ident(body.profileVersion))fail("INVALID_PROFILE");
+     const input=body.commercial;
+     const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("INVALID_FIELD");return v.trim();};
+     const digits=(v,re)=>{const val=txt(v,40).replace(/\D/g,"");if(!re.test(val))fail("INVALID_FIELD");return val;};
+     const address=input?.customer?.address;
+     const uf=txt(address?.uf,2).toUpperCase();if(uf!=="SE")fail("PILOT_ONLY_INTRASTATE_SE");
+     const customer={name:txt(input?.customer?.name,120),tax_id:digits(input?.customer?.tax_id,/^(?:\d{11}|\d{14})$/),address:{street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),city:txt(address?.city,80),uf,municipality:digits(address?.municipality,/^28\d{5}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)}};
+     if(!Array.isArray(input?.items)||!input.items.length||input.items.length>10)fail("INVALID_FIELD");
+     let total=0;
+     const items=input.items.map(i=>{
+       const q=String(i.quantity),unit=cents(i.unit_price),discount=cents(i.discount);
+       if(!/^[1-9]\d{0,3}$/.test(q)||unit===null||unit<=0||discount===null||discount>=unit*Number(q)||!Number.isSafeInteger(unit*Number(q)))fail("INVALID_AMOUNT");
+       total+=unit*Number(q)-discount;
+       return {description:txt(i.description,body.model==="55"?120:500),quantity:q,unit_price:decimal(unit),discount:decimal(discount),...(body.model==="55"?{catalog_code:txt(i.catalog_code,80)}:{})};
+     });
+     if(!Number.isSafeInteger(total)||total<=0||total>99999999999)fail("INVALID_AMOUNT");
+     let commercial={customer,items};
+     if(body.model==="NFSE"){
+       const date=String(input.competence??"");
+       if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||date>new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"}))fail("INVALID_FIELD");
+       commercial={...commercial,competence:date};
+     }
+     const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+     const existing=result(await scoped(table().select(fields)).eq("id",body.draftId).maybeSingle());
+     if(existing){if(existing.session_revision!==account.session_revision||existing.model!==body.model||existing.series!==body.series||String(existing.profile_id)!==String(body.profileId)||String(existing.profile_version)!==String(body.profileVersion)||JSON.stringify(canonical(existing.commercial))!==JSON.stringify(canonical(commercial)))fail("OPERATION_CONFLICT");return present(existing,await operation(existing));}
+     const inserted=await table().insert({id:body.draftId,organization_id:org,binding_id:b.id,account_id:b.account_id,cnpj:b.cnpj,model:body.model,commercial,profile_id:body.profileId,profile_version:body.profileVersion,series:body.series,total_cents:total,session_revision:account.session_revision,created_by:actorId}).select(fields).single();
+     if(inserted.error?.code==="23505")fail("OPERATION_CONFLICT");
+     return present(result(inserted),null);
+   }
+   if(!uuid.test(body.draftId||""))fail("INVALID_OPERATION_ID");
+   const row=result(await scoped(table().select(fields)).eq("id",body.draftId).maybeSingle());
+   if(!row)fail("OPERATION_NOT_AVAILABLE");
+   const op=await operation(row);
+   if(action==="avulsa_get")return present(row,op);
+   if(row.session_revision!==account.session_revision)fail("OPERATION_CONFLICT");
+   const nfse=row.model==="NFSE";
+   const ctx={sourceType:"standalone",orderId:row.id,sourceUpdatedAt:row.created_at,commercial:row.commercial,issuePermitted:permitted("fiscal.homologation.issue"),selectedServiceProfile:{id:row.profile_id,version:row.profile_version}};
+   const extra={series:row.series,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,catalogCode:row.commercial.items[0].catalog_code,confirm:body.confirm,requestKey:body.requestKey,kind:body.kind,remoteId:body.remoteId};
+   const prefix=nfse?"nfse":"goods";
+   if(action==="avulsa_preview")return providerCall(prefix+"_draft_preview",extra,false,null,ctx);
+   if(action==="avulsa_prepare"){
+     if(body.confirm!==true||typeof body.requestKey!=="string"||!/^\w{64}$/.test(body.requestKey)||op)fail("CONFIRMATION_REQUIRED");
+     const prepared=await providerCall(prefix+"_draft_create",extra,false,null,ctx);
+     // Keep the remote create and validation independently persisted.
+     if(prepared.state!=="draft")return prepared;
+     return providerCall(prefix+"_draft_validate",{confirm:true},false,null,ctx);
+   }
+   const commands={avulsa_validate:prefix+"_draft_validate",avulsa_issue:prefix+"_draft_issue",avulsa_check:prefix+"_draft_check",avulsa_process:prefix+"_draft_process",avulsa_download:prefix+"_draft_download",avulsa_recovery_list:prefix+"_recovery_list",avulsa_recovery_link:prefix+"_recovery_link"};
+   if(!commands[action]||!op)fail("OPERATION_NOT_AVAILABLE");
+   return providerCall(commands[action],extra,false,null,ctx);
  }
  if(["fiscal_nfe_period","fiscal_session_status","fiscal_batch_download"].includes(action)){
    const token=await resolveToken();
