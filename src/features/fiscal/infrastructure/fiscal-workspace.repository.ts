@@ -1,11 +1,14 @@
 import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
+ FISCAL_PARTNER_DELETE_UNAVAILABLE:"O Fiscontrole não confirmou acesso à exclusão remota com a credencial atual. Nenhuma exclusão foi solicitada.",
+ FISCAL_DELETE_UNCERTAIN:"Exclusão inconclusiva. Não repita nem transmita este rascunho; concilie no Fiscontrole.",
+ FISCAL_DRAFT_EDIT_CONFLICT:"A revisão remota mudou ou não pôde ser confirmada. Consulte o rascunho antes de alterar.",
  FISCAL_SALE_REVIEW_REQUIRED:"A emissão exige venda confirmada, entregue e paga, sem cancelamento, troca ou devolução. Confira o pedido.",
  FISCAL_MANIFESTATION_SECRET_REQUIRED:"A conta precisa de credenciais de serviço específicas para manifestação fiscal.",
  FISCAL_MANIFESTATION_RECIPIENT_UNVERIFIED:"Não foi possível confirmar que a NF-e pertence ao destinatário desta empresa.",
  FISCAL_MANIFESTATION_REVIEW_REQUIRED:"Existe uma manifestação ainda não conciliada. Não repita o envio.",
- FISCAL_PAYMENT_REVIEW_REQUIRED:"Os pagamentos precisam ser conferidos antes da classificação fiscal.",
+ FISCAL_PAYMENT_REVIEW_REQUIRED:"Confira as formas de pagamento: a soma precisa corresponder ao valor fiscal, exceto quando a operação for sem pagamento.",
  FISCAL_GOODS_PROFILE_CONFLICT:"Os produtos precisam compartilhar um perfil fiscal vigente compatível.",
  FISCAL_NFSE_SERVICE_TOTALS:"Confira quantidades, valores e descontos dos serviços. Os itens devem somar o valor registrado na OS.",
  FISCAL_NFSE_PREPARATION_UNCERTAIN:"O provedor ainda não confirmou a gravação. Consulte a configuração antes de repetir.",
