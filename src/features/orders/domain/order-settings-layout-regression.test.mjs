@@ -22,8 +22,13 @@ test("engrenagem das OS aparece junto do título, não no grupo de ações", asy
   assert.ok((await transformWithEsbuild(header, "OrdersHeader.tsx", { loader: "tsx" })).code);
   assert.match(header, /title=\{<span className="inline-flex flex-wrap items-center gap-2"/);
   assert.match(header, /Ordens de Serviço\s*\{canConfigure && onConfigure/);
-  assert.match(header, /<Settings2 size=\{18\}/);
-  assert.equal((header.match(/<Settings2 size=\{18\}/g) || []).length, 1);
+  assert.match(header, /<Settings size=\{20\} strokeWidth=\{2\}/);
+  const inbox = read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const trigger = inbox.slice(inbox.indexOf("data-whatsapp-attendance-settings-trigger"), inbox.indexOf("data-whatsapp-attendance-settings-trigger")+800);
+  const sharedClass = "flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  assert.ok(header.includes(sharedClass));
+  assert.ok(trigger.includes(sharedClass));
+  assert.equal((header.match(/<Settings size=\{20\} strokeWidth=\{2\}/g) || []).length, 1);
 });
 
 test("campos da OS são apresentados em duas colunas com descrições e selects padrão", async () => {
