@@ -20,7 +20,7 @@ const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
 const goodsDraftActions=["goods_draft_defaults","goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_edit_preview","goods_draft_save","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_recovery_list","goods_recovery_link"];
-const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link","avulsa_event_status","avulsa_event_prepare","avulsa_event_send","avulsa_event_process","avulsa_event_check","avulsa_event_discard","avulsa_event_download","avulsa_cancel_status","avulsa_cancel_send","avulsa_cancel_process","avulsa_cancel_download"];
+const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link","avulsa_event_status","avulsa_event_prepare","avulsa_event_send","avulsa_event_process","avulsa_event_check","avulsa_event_discard","avulsa_event_download","avulsa_cancel_status","avulsa_cancel_send","avulsa_cancel_process","avulsa_cancel_download","avulsa_edit_preview","avulsa_edit_save"];
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 export const tenantFiscalActions=["workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
@@ -202,10 +202,17 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const table=()=>admin.from("fiscal_standalone_drafts");
    const scoped=q=>scope(q).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
    const fields="id,model,commercial,profile_id,profile_version,series,total_cents,created_at,session_revision";
-   const opFields="id,standalone_id,state,official_number,protocol,access_key,error_code,remote_revision,updated_at";
+   const opFields="id,standalone_id,state,official_number,protocol,access_key,error_code,remote_revision,updated_at,payload";
    const ledger=model=>admin.from(model==="55"?"fiscal_goods_production_operations":"fiscal_nfse_production_drafts");
    const operation=async row=>result(await scoped(ledger(row.model).select(opFields+(row.model==="NFSE"?",issue_enabled":""))).eq("standalone_id",row.id).maybeSingle());
-   const present=(row,op)=>({id:row.id,model:row.model,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,operation:op});
+   const present=(row,op)=>{
+     const {payload,...operation}=op??{};
+     // The original source is immutable for audit. Present the confirmed
+     // remote commercial snapshot, not an unconfirmed pending_save_payload.
+     const address=payload?.commercial?.customer?.address;
+     const customer=payload?.commercial?.customer?{...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:{...row.commercial.customer.address,...address}}:row.commercial.customer;
+     return {id:row.id,model:row.model,commercial:{...row.commercial,customer},profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,operation:op?operation:null};
+   };
    if(action==="avulsa_options")return providerCall("avulsa_options");
    if(action==="avulsa_list"){
      const rows=result(await scoped(table().select(fields)).order("created_at",{ascending:false}).limit(100));
@@ -268,6 +275,22 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const ctx={sourceType:"standalone",orderId:row.id,sourceUpdatedAt:row.created_at,commercial:providerCommercial,issuePermitted:permitted("fiscal.homologation.issue"),selectedServiceProfile:{id:row.profile_id,version:row.profile_version}};
    const extra={series:row.series,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,catalogCode:row.commercial.items[0].catalog_code,confirm:body.confirm,requestKey:body.requestKey,kind:body.kind,remoteId:body.remoteId,eventId:body.eventId,eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest};
    const prefix=nfse?"nfse":"goods";
+   if(["avulsa_edit_preview","avulsa_edit_save"].includes(action)){
+     if(!op||op.state!=="draft")fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
+     const input=body.commercial?.customer,address=input?.address;
+     const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("INVALID_FIELD");return v.trim();};
+     const digits=(v,re)=>{const val=txt(v,40).replace(/\D/g,"");if(!re.test(val))fail("INVALID_FIELD");return val;};
+     const uf=txt(address?.uf,2).toUpperCase();if(uf!=="SE")fail("PILOT_ONLY_INTRASTATE_SE");
+     const baseAddress={street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),uf,municipality:digits(address?.municipality,/^28\d{5}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)};
+     const city=txt(address?.city,80);
+     const customer={name:txt(input?.name,120),tax_id:digits(input?.tax_id,/^(?:\d{11}|\d{14})$/),address:nfse?{...baseAddress,complement:""}:{...baseAddress,city}};
+     // Only recipient corrections are permitted by the existing safe save
+     // contract. Monetary items, payments, profile, series stay identical.
+     const nextCommercial={...row.commercial,customer};
+     const editedContext={...ctx,commercial:{...providerCommercial,customer}};
+     const command=action==="avulsa_edit_preview"?prefix+"_draft_edit_preview":prefix+"_draft_save";
+     return providerCall(command,{...extra,commercial:nextCommercial,expectedVersion:body.expectedVersion},false,null,editedContext);
+   }
    if(/^avulsa_(event|cancel)_/.test(action)){
      if(!op||!["authorized","cancelled"].includes(op.state)||!permitted("fiscal.homologation.events")||nfse!==action.startsWith("avulsa_cancel_"))fail("FISCAL_ACCESS_DENIED");
      return providerCall(action.replace(/^avulsa_/,prefix+"_"),extra,false,null,ctx);
