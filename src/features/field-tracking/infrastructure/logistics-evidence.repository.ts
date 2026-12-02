@@ -1,13 +1,13 @@
 import {supabase} from "@/lib/supabase";
 const bucket="logistics-evidence";
-export type Evidence={path:string;created_at:string;actor_id:string;kind:"photo"|"signature"};
+export type Evidence={path:string;created_at:string;actor_id:string;kind:"photo"|"signature"|"label"};
 export async function listEvidence(org:string,job:string):Promise<Evidence[]>{
  const {data,error}=await supabase.rpc("list_logistics_evidence",{p_org:org,p_job:job});if(error)throw error;return (data??[]) as Evidence[];
 }
 export async function evidenceUrl(path:string){
  const {data,error}=await supabase.storage.from(bucket).createSignedUrl(path,300);if(error||!data?.signedUrl)throw error??Error("Evidência indisponível.");return data.signedUrl;
 }
-export async function uploadEvidence(org:string,job:string,kind:"photo"|"signature",blob:Blob){
+export async function uploadEvidence(org:string,job:string,kind:"photo"|"signature"|"label",blob:Blob){
  if(blob.size<=0||blob.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(blob.type)||kind==="signature"&&blob.type!=="image/png")throw Error("Imagem inválida ou maior que 5 MB.");
  const {data,error}=await supabase.auth.getUser();if(error||!data.user)throw Error("Sessão indisponível.");
  const ext=blob.type==="image/jpeg"?"jpg":blob.type==="image/webp"?"webp":"png";
