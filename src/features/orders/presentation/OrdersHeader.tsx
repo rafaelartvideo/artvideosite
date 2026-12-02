@@ -1,4 +1,4 @@
-import { LayoutDashboard, List, Plus, Settings2 } from "lucide-react";
+import { LayoutDashboard, List, Plus, Settings } from "lucide-react";
 import { AdminButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { filteredTotalLabel } from "../domain/order-list-display.mjs";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
@@ -34,8 +34,8 @@ export function OrdersHeader({
           onClick={onConfigure}
           aria-label="Configurações das Ordens de Serviço"
           title="Configurações das Ordens de Serviço"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        ><Settings2 size={18} /></button>}
+          className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        ><Settings size={20} strokeWidth={2}/></button>}
       </span>}
       subtitle={loading ? <span role="status" aria-label="Carregando quantidade de OS"><Skeleton aria-hidden="true" className="h-3.5 w-36 motion-reduce:animate-none" /></span> : filteredTotalLabel(total, false)}
       actions={hasActions ? (
