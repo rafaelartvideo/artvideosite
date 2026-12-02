@@ -3,7 +3,7 @@ import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { getStatusBadgeClass } from "@/shared/domain/status-tone";
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Check, ClipboardList, Eraser, Search } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Check, ClipboardList, Eraser, Search, LoaderCircle, UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { cn, formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
 import { AdminButton, AdminCard, AdminDialog, AdminRowActionsTrigger, BtnPrimary, BtnSecondary, PageHeader, Section } from "@/shared/ui/admin/AdminLayout";
@@ -401,15 +401,14 @@ export function TabCustomerRequests() {
               </div>
             : <div className="relative">
                 <div className="flex min-w-0 items-center gap-2">
-                  <input id="customer-request-customer" autoComplete="off" className={cn(INPUT, "h-[42px] flex-1")}
+                  <div className="relative min-w-0 flex-1"><input id="customer-request-customer" autoComplete="off" aria-busy={searchingCustomer} className={cn(INPUT, "h-[42px] pr-10")}
                     placeholder="Nome, CPF, CNPJ ou telefone" value={customerSearch}
-                    onChange={event => { setCustomerSearch(event.target.value); setSearchedCustomerTerm(""); setMatches([]); }} />
-                  {canOfferRegister && <BtnPrimary className="h-[42px] shrink-0" onClick={registerCustomer}>Cadastrar</BtnPrimary>}
+                    onChange={event => { setCustomerSearch(event.target.value); setSearchedCustomerTerm(""); setMatches([]); }} />{searchingCustomer&&<span role="status" aria-label="Buscando clientes" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span>}</div>
+                  {canOfferRegister && <BtnPrimary className="h-[42px] w-[42px] shrink-0 justify-center !p-0" aria-label="Cadastrar cliente" title="Cadastrar cliente" onClick={registerCustomer}><UserPlus size={17}/></BtnPrimary>}
                 </div>
-                {customerSearch.trim().length >= 2 && (searchingCustomer || (searchedCustomerTerm === customerSearch.trim() && matches.length > 0)) &&
+                {customerSearch.trim().length >= 2 && (!searchingCustomer && searchedCustomerTerm === customerSearch.trim() && matches.length > 0) &&
                   <div className="absolute left-0 right-0 top-full z-[60] mt-1 max-h-52 overflow-y-auto rounded-lg border border-border bg-card shadow-xl">
-                    {searchingCustomer ? <InlineLoading className="p-3" text="Buscando clientes..." />
-                      : matches.map(customer => <button key={customer.id} type="button"
+                    {matches.map(customer => <button key={customer.id} type="button"
                           className="block w-full border-b border-border px-3 py-3 text-left text-sm hover:bg-muted last:border-0"
                           onClick={() => { setSelectedCustomer(customer); setCustomerSearch(""); setMatches([]); setSearchedCustomerTerm(""); }}>
                           <span className="block font-semibold">{requestCustomerName(customer)}</span>
