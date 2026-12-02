@@ -7,8 +7,8 @@ import {OrderImageLightbox,type OrderImage} from "@/features/orders/presentation
 import {listEvidence,evidenceUrl,evidenceUrls,uploadEvidence,prepareEvidencePhoto,prepareSignature,type Evidence} from "../infrastructure/logistics-evidence.repository";
 import type {LogisticsJob} from "../infrastructure/logistics-jobs.repository";
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
-export function LogisticsEvidence({org,job}:{org:string;job:LogisticsJob}){
- const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
+export function LogisticsEvidence({org,job,controlledOpen,onOpenChange}:{org:string;job:LogisticsJob;controlledOpen?:boolean;onOpenChange?:(v:boolean)=>void}){
+ const [localOpen,setLocalOpen]=useState(false);const open=controlledOpen??localOpen;const setOpen=(v:boolean)=>{if(controlledOpen===undefined)setLocalOpen(v);else onOpenChange?.(v);};const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
  const [signing,setSigning]=useState(false);const [signer,setSigner]=useState("");const [accepted,setAccepted]=useState(false);const [ink,setInk]=useState(false);
  const [preview,setPreview]=useState<OrderImage|null>(null);
  const pad=useRef<SignaturePadHandle>(null);const fileInput=useRef<HTMLInputElement>(null);
@@ -20,7 +20,7 @@ export function LogisticsEvidence({org,job}:{org:string;job:LogisticsJob}){
  const statement=(job.kind==="pickup"?"Confirmo a entrega do aparelho ao motorista":"Confirmo o recebimento do aparelho")+" — "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())+".";
  const save=async(kind:"photo"|"signature",prepare:()=>Promise<Blob>)=>{if(busy||!canUpload)return;setBusy(true);setError("");setSuccess("");try{await uploadEvidence(org,job.id,kind,await prepare());setSuccess("Evidência registrada.");setSigning(false);setSigner("");setAccepted(false);setInk(false);await qc.invalidateQueries({queryKey:["logistics-evidence",org,job.id]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);if(fileInput.current)fileInput.current.value="";}};
  const view=async(row:Evidence)=>{setError("");try{setPreview({key:row.path,name:row.kind==="signature"?"Confirmação de recebimento.png":row.kind==="label"?"Foto da etiqueta.jpg":"Evidência logística.jpg",url:await evidenceUrl(row.path)});}catch(e){setError(systemErrorMessage(e));}};
- return <><AdminButton variant="secondary" onClick={()=>{setOpen(true);setError("");setSuccess("");}}>Evidências</AdminButton>
+ return <>{controlledOpen===undefined&&<AdminButton variant="secondary" onClick={()=>{setOpen(true);setError("");setSuccess("");}}>Evidências</AdminButton>}
  <AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={"Evidências · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())} className="max-w-xl">
  <div className="space-y-3">
  <p className="text-xs text-muted-foreground">{canUpload?"Registre a condição do aparelho e a confirmação do cliente antes de confirmar a coleta ou entrega.":"Novos anexos são permitidos somente na etapa de chegada ao cliente."}</p>
