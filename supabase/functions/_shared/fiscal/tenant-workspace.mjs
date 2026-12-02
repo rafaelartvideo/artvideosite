@@ -30,7 +30,7 @@ export function tenantPermission(action,permitted,sourceType="os"){
  if(action==="fiscal_batch_download")return permitted("fiscal.sync.manage")&&permitted("fiscal.documents.download");
  if(manifestationActions.includes(action))return permitted("fiscal.homologation.events")&&permitted("fiscal.settings.manage");
  if(configuration.includes(action))return permitted("fiscal.settings.manage");
- if(action==="fiscal_pending_orders")return permitted("fiscal.drafts.manage")&&sourcePermissions.every(permitted);
+ if(action==="fiscal_pending_orders")return sourceType!=="sale"&&permitted("fiscal.drafts.manage")&&["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"].every(permitted);
  if(action==="fiscal_order_plan")return permitted("fiscal.drafts.manage")&&["orders.view","orders.details.view","orders.section.financial"].every(permitted);
  if(action==="fiscal_pdv_plan")return permitted("fiscal.drafts.manage")&&permitted("pdv.view");
  if(draftActions.includes(action))return permitted("fiscal.drafts.manage")&&(!["draft_save","draft_prepare_nfe"].includes(action)||["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"].every(permitted))&&(action!=="draft_prepare_nfe"||permitted("fiscal.homologation.issue"));
