@@ -3,12 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   CalendarDays, CheckCircle2, CreditCard, FileText, Plus, Search, ShoppingBag, Trash2, UserRound,
+  LoaderCircle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
-import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { SalesQuickCustomerDialog } from "./SalesQuickCustomerDialog";
 import { SalesPaymentTermsDialog } from "./SalesPaymentTermsDialog";
 import { listSalesPaymentPresets } from "../infrastructure/sales-operations.repository";
@@ -284,10 +284,10 @@ export function SalesCheckoutDialog({
               <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
               <input value={customerSearch} onChange={event => setCustomerSearch(event.target.value)}
                 placeholder="Buscar por nome, CPF ou WhatsApp" aria-label="Pesquisar cliente"
-                className={INPUT+" h-[42px] pl-9 md:h-9 md:py-1.5 md:text-xs"}/>
+                className={INPUT+" h-[42px] pl-9 pr-10 md:h-9 md:py-1.5 md:text-xs"}/>{customersQuery.isFetching&&<span role="status" aria-label="Buscando clientes" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span>}
             </div>
             <div className="max-h-32 overflow-y-auto rounded-lg border border-border bg-card">
-              {customersQuery.isPending ? <LoadingState text="Buscando clientes..."/>
+              {customersQuery.isFetching ? null
                 : customersQuery.isError
                 ? <p role="alert" className="p-3 text-xs text-destructive">{systemErrorMessage(customersQuery.error,"Não foi possível buscar clientes.")}</p>
                 : (customersQuery.data || []).length
