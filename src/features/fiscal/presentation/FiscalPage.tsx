@@ -45,8 +45,8 @@ const pendingStatusOptions=[{value:"open",label:"Pendentes"},{value:"all",label:
 // Reuse the CRM palette, including dark theme, rather than defining fiscal colors.
 const fiscalStatusTones:Record<string,StatusTone>={
  pending:"pending",local_draft:"neutral",prepared:"neutral",draft:"neutral",
- validated:"waiting",authorized:"success",queued:"waiting",awaiting_confirmation:"waiting",
- processing:"progress",creating:"progress",validating:"progress",issuing:"progress",checking:"progress",editing:"progress",deleting:"progress",
+ validated:"progress",authorized:"success",queued:"waiting",awaiting_confirmation:"waiting",
+ processing:"waiting",creating:"progress",validating:"progress",issuing:"progress",checking:"progress",editing:"progress",deleting:"progress",
  review:"review",validation_unknown:"review",create_uncertain:"review",issue_uncertain:"review",edit_uncertain:"review",delete_uncertain:"review",
  validation_rejected:"danger",rejected:"danger",cancelled:"danger",deleted:"neutral",discarded:"neutral"
 };
