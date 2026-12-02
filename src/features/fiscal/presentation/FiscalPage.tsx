@@ -12,6 +12,7 @@ import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE, DEFAULT_ADMIN_PAGE_SIZE_OPTIO
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { fiscalWorkspaceCall } from "../infrastructure/fiscal-workspace.repository";
+import { FiscalEmissionWizard } from "./FiscalEmissionWizard";
 import { OrderFiscalPreviewDialog } from "./OrderFiscalPreviewButton";
 import { FiscalTenantDashboard, FiscalTenantDrafts, PrepareProductionNfe, PrepareLinkedNfse, type Draft } from "./FiscalTenantWorkspace";
 import { FiscalTenantSettings } from "./FiscalTenantSettings";
@@ -38,12 +39,12 @@ function PendingStatus({row}:{row:PendingRow}){
  const colors:Record<string,string>={pending:"border-orange-500/25 bg-orange-500/10 text-orange-700 dark:text-orange-300",draft:"border-primary/20 bg-primary/10 text-primary",validated:"border-blue-500/25 bg-blue-500/10 text-blue-700 dark:text-blue-300",authorized:"border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",processing:"border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",review:"border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-300",cancelled:"border-border bg-muted/35 text-muted-foreground"};
  return <span className={"inline-flex w-fit rounded-full border px-2 py-1 text-[10px] font-semibold "+(colors[row.group]||colors.review)}>{pendingLabels[row.document.state]||"Em revisão"}</span>;
 }
-function PendingOrders({organizationId,onOpen,onSale,canUseOrders,canUseSales}:{organizationId:string;onOpen:(order:{id:string;os_number:string})=>void;onSale:(draft:Draft)=>void;canUseOrders:boolean;canUseSales:boolean}){
+function PendingOrders({organizationId,onSale,canUseOrders,canUseSales}:{organizationId:string;onSale:(draft:Draft)=>void;canUseOrders:boolean;canUseSales:boolean}){
  const qc=useQueryClient();
  const [source,setSource]=useState("all");const [status,setStatus]=useState("open");
  const [page,setPage]=useState(1);const [search,setSearch]=useState("");const [dateFrom,setDateFrom]=useState("");const [dateTo,setDateTo]=useState("");
  const [pageSize,setPageSize]=useState(()=>initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS,ADMIN_PAGE_SIZE_STORAGE_KEY,DEFAULT_ADMIN_PAGE_SIZE));
- const [localDraft,setLocalDraft]=useState<Draft|null>(null);const [review,setReview]=useState<PendingRow|null>(null);const [saleDetails,setSaleDetails]=useState<string|null>(null);
+ const [localDraft,setLocalDraft]=useState<Draft|null>(null);const [openingRow,setOpeningRow]=useState<PendingRow|null>(null);const [openingError,setOpeningError]=useState("");const openingLock=useRef(false);const [review,setReview]=useState<PendingRow|null>(null);const [saleDetails,setSaleDetails]=useState<string|null>(null);
  const invalidPeriod=!!dateFrom&&!!dateTo&&dateFrom>dateTo;
  const active=!!(search||dateFrom||dateTo||source!=="all"||status!=="open");
  const q=useQuery({queryKey:["fiscal-workspace",organizationId,"pending-orders","unified",page,pageSize,search,source,status,dateFrom,dateTo],queryFn:()=>fiscalWorkspaceCall<PendingPage>("fiscal_pending_queue",organizationId,{page,limit:pageSize,filters:{source,status},...(search?{search}:{}),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})}),enabled:!invalidPeriod,retry:false,staleTime:15000,refetchInterval:60000,refetchOnWindowFocus:true});
@@ -52,13 +53,16 @@ function PendingOrders({organizationId,onOpen,onSale,canUseOrders,canUseSales}:{
  const close=()=>{setLocalDraft(null);void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});};
  const originUrl=(o:PendingRow)=>"/admin/orders/"+encodeURIComponent(o.id)+"?org="+encodeURIComponent(organizationId);
  const openOrigin=(o:PendingRow)=>{if(o.sourceType==="sale")setSaleDetails(o.id);else window.open(originUrl(o),"_blank","noopener,noreferrer");};
- const openRow=(o:PendingRow)=>{
+ const openRow=async(o:PendingRow)=>{
+   if(openingLock.current)return;
    const d=o.document;
    if(o.reviewRequired||!d.model){setReview(o);return;}
    if(o.sourceType==="sale"){if(d.gross==null||d.discount==null||d.net==null){setReview(o);return;}onSale({id:o.id,os_number:o.osNumber,model:"55",state:"review",summary:{modelSubtotal:d.gross,final:d.net,discount:d.discount,mixed:false,discountReview:false},created_at:o.completedAt,updated_at:o.updatedAt??"",source_updated_at:o.updatedAt??""});return;}
-   if(d.localDraft){setLocalDraft(d.localDraft);return;}
-   if(o.group==="authorized"||o.group==="cancelled"){setReview(o);return;}
-   onOpen({id:o.id,os_number:o.osNumber});
+   if(!d.localDraft&&(o.group==="authorized"||o.group==="cancelled")){setReview(o);return;}
+   openingLock.current=true;setOpeningRow(o);setOpeningError("");
+   try{const saved=await fiscalWorkspaceCall<Draft>("draft_save",organizationId,{orderId:o.id,model:d.model});setLocalDraft(saved);setOpeningRow(null);void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}
+   catch(e){setOpeningError(e instanceof Error?e.message:"Não foi possível abrir a preparação fiscal.");}
+   finally{openingLock.current=false;}
  };
  const selectClass="h-[42px] min-h-[42px] md:h-9 md:min-h-9 md:py-1.5 md:text-xs";
  const dateInputClass="h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-primary/5 lg:px-2 xl:text-xs";
@@ -81,6 +85,7 @@ function PendingOrders({organizationId,onOpen,onSale,canUseOrders,canUseSales}:{
  <td className="px-4 py-3"><div className="flex justify-end gap-1" onClick={e=>e.stopPropagation()}><AdminIconButton variant="tertiary" ariaLabel={o.group==="pending"?"Conferir emissão":"Consultar documento"} title={o.group==="pending"?"Conferir emissão":"Consultar documento"} onClick={()=>openRow(o)}><Eye size={16}/></AdminIconButton><AdminIconButton ariaLabel={o.sourceType==="sale"?"Abrir venda":"Abrir OS"} title={o.sourceType==="sale"?"Abrir venda":"Abrir OS em nova aba"} onClick={()=>openOrigin(o)}>{o.sourceType==="sale"?<ClipboardList size={16}/>:<ExternalLink size={16}/>}</AdminIconButton></div></td></tr>)}</tbody></table></div>
  <div className="divide-y divide-border md:hidden">{q.data.rows.map(o=><div key={o.sourceType+o.id+o.document.model} className="space-y-2 p-3"><button type="button" className="w-full text-left" onClick={()=>openRow(o)}><div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{o.sourceType==="sale"?"Venda":"OS"} {o.osNumber} · {o.document.model==="55"?"NF-e":o.document.model==="NFSE"?"NFS-e":"—"}</span><PendingStatus row={o}/></div><p className="mt-1 text-xs">{o.customerName||"Não informado"}</p><p className="text-xs text-muted-foreground">{new Date(o.completedAt).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"})} · {brl(o.document.net)}</p></button><div className="flex justify-end"><AdminIconButton ariaLabel={o.sourceType==="sale"?"Abrir venda":"Abrir OS"} onClick={()=>openOrigin(o)}><ExternalLink size={16}/></AdminIconButton></div></div>)}</div></>}
  <PaginationBar page={page} pageSize={pageSize} totalItems={q.data.total} onPageChange={setPage} onPageSizeChange={v=>{setPageSize(v);setPage(1);}} showFilteredTotal={active}/></AdminCard>}
+ {openingRow&&<FiscalEmissionWizard step={0} title="Emissão fiscal" description={"OS "+openingRow.osNumber+" · "+(openingRow.document.model==="55"?"NF-e":"NFS-e")} busy={!openingError} onClose={()=>{setOpeningRow(null);setOpeningError("");}} footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={!openingError} onClick={()=>{setOpeningRow(null);setOpeningError("");}}>Fechar</AdminButton>{openingError&&<AdminButton onClick={()=>void openRow(openingRow)}>Tentar novamente</AdminButton>}</div>}><div className="flex h-full min-h-40 flex-col items-center justify-center gap-3 text-center">{openingError?<p role="alert" className="text-sm text-destructive">{openingError}</p>:<><span className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden="true"/><p role="status" className="text-sm text-muted-foreground">Consultando preparação fiscal…</p></>}</div></FiscalEmissionWizard>}
  {localDraft&&localDraft.model==="55"&&<PrepareProductionNfe organizationId={organizationId} draft={localDraft} onClose={close}/>}
  {localDraft&&localDraft.model==="NFSE"&&<PrepareLinkedNfse organizationId={organizationId} draft={localDraft} onClose={close}/>}
  {review&&<AdminDialog open title="Conferência fiscal" description={(review.sourceType==="sale"?"Venda ":"OS ")+review.osNumber} className="max-w-lg" minimizable={false} onClose={()=>setReview(null)} footer={<div className="flex w-full justify-end gap-2"><AdminButton variant="secondary" onClick={()=>setReview(null)}>Fechar</AdminButton><AdminButton onClick={()=>{const o=review;setReview(null);openOrigin(o);}}>Abrir origem</AdminButton></div>}><div className="space-y-3 text-sm"><p>Tomador: {review.customerName||"Não informado"}</p><PendingStatus row={review}/><p className="text-muted-foreground">{review.reviewRequired?"A operação exige conciliação dos dados fiscais. Não prepare outro documento antes de conferir o histórico e eventual emissão no Fiscontrole.":"Consulte o histórico fiscal da operação antes de qualquer nova emissão."}</p></div></AdminDialog>}
@@ -218,7 +223,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
     </div>:<>
       <AdminSubsectionTabs value={activeTab} items={tabs} ariaLabel="Área fiscal" onChange={setTab}/>
       {activeTab==="dashboard"&&<FiscalTenantDashboard organizationId={organizationId}/>}
-      {activeTab==="pending"&&(canUseOrders||canUseSales)&&<PendingOrders organizationId={organizationId} onOpen={setSelectedOrder} onSale={setSelectedSale} canUseOrders={canUseOrders} canUseSales={canUseSales}/>}
+      {activeTab==="pending"&&(canUseOrders||canUseSales)&&<PendingOrders organizationId={organizationId} onSale={setSelectedSale} canUseOrders={canUseOrders} canUseSales={canUseSales}/>}
       {activeTab==="drafts"&&hasPermission("fiscal.drafts.manage")&&<FiscalTenantDrafts organizationId={organizationId} onGoToIssue={id=>{setFocusedOperation(id);setIssueMode("homologation");setIssueOpen(true);}}/>}
       {settingsOpen&&hasPermission("fiscal.settings.manage")&&<AdminDialog open title="Configurações fiscais" description="Preparação e vinculação dos perfis fiscais." className="max-w-5xl" minimizable={false} onClose={()=>setSettingsOpen(false)} footer={<div className="flex w-full justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}><FiscalTenantSettings organizationId={organizationId}/></AdminDialog>}
       {issueOpen&&!selectedOrder&&!selectedSale&&<AdminDialog open title="Emitir nota" description="Selecione a origem da operação fiscal. Para NF-e sem OS ou venda, a emissão avulsa está disponível em homologação." className="max-w-3xl" minimizable={false} onClose={()=>setIssueOpen(false)} footer={<div className="flex w-full justify-end"><AdminButton variant="secondary" onClick={()=>setIssueOpen(false)}>Fechar</AdminButton></div>}>
