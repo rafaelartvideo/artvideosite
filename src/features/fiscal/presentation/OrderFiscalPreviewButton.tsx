@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fiscalWorkspaceCall } from "../infrastructure/fiscal-workspace.repository";
 import { FileText } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { AdminButton, AdminDialog, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { PrepareLinkedNfse, PrepareProductionNfe, type Draft } from "./FiscalTenantWorkspace";
+import { FiscalEmissionWizard } from "./FiscalEmissionWizard";
 import { buildOrderFiscalPreview } from "../domain/order-fiscal-preview.mjs";
 
 const brl=(cents:number|null)=>cents===null?"Não informado":(cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -55,26 +56,29 @@ function PreviewSkeleton(){
   </div>;
 }
 
-export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onClose}:{organizationId:string;orderId:string;orderNumber:string|number;onClose:()=>void}){
+export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onClose,preferredModel}:{organizationId:string;orderId:string;orderNumber:string|number;onClose:()=>void;preferredModel?:"55"|"NFSE"}){
   const q=useQuery(previewQuery(organizationId,orderId));
   const {hasPermission}=useAuth();
   const queryClient=useQueryClient();
   const [saving,setSaving]=useState(false);
-  const [draftNotice,setDraftNotice]=useState("");
   const [draftError,setDraftError]=useState("");
-  const [savedModels,setSavedModels]=useState<string[]>([]);
+  const saveLock=useRef(false);
   const [nfseDraft,setNfseDraft]=useState<Draft|null>(null);
   async function saveDraft(model:"55"|"NFSE"){
-    if(saving||q.isFetching||q.isError||!hasPermission("fiscal.drafts.manage")||!q.data?.completedAt)return;
-    setSaving(true);setDraftError("");setDraftNotice("");
-    try{const saved=await fiscalWorkspaceCall<Draft>("draft_save",organizationId,{orderId,model});if(model==="NFSE"||model==="55"){setNfseDraft(saved);void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});return;}setSavedModels(v=>Array.from(new Set([...v,model])));setDraftNotice("Rascunho comercial salvo em Fiscal → Rascunhos. Nenhuma nota foi enviada.");void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}catch(e){setDraftError(e instanceof Error?e.message:"Não foi possível salvar.");}finally{setSaving(false);}
+    if(saveLock.current||saving||q.isFetching||q.isError||!hasPermission("fiscal.drafts.manage")||!q.data?.completedAt)return;
+    saveLock.current=true;setSaving(true);setDraftError("");
+    try{const saved=await fiscalWorkspaceCall<Draft>("draft_save",organizationId,{orderId,model});setNfseDraft(saved);void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}
+    catch(e){setDraftError(e instanceof Error?e.message:"Não foi possível preparar.");}
+    finally{saveLock.current=false;setSaving(false);}
   }
   const p=q.data;
   const address=p?.customer.address;
   if(nfseDraft?.model==="55")return <PrepareProductionNfe organizationId={organizationId} draft={nfseDraft} onClose={()=>{void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});onClose();}}/>;
   if(nfseDraft)return <PrepareLinkedNfse organizationId={organizationId} draft={nfseDraft} onClose={()=>{void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});onClose();}}/>;
-  return <AdminDialog open onClose={onClose} title="Fiscal" description={"OS "+orderNumber+" · Documentos fiscais"} className="max-w-3xl" minimizable={false} footer={<div className="flex w-full justify-end"><BtnSecondary onClick={onClose}>Fechar</BtnSecondary></div>}>
-    {q.isPending?<PreviewSkeleton/>:q.isError?<div className="space-y-3"><p role="alert" className="text-sm text-destructive">Não foi possível consultar a OS e seus itens. Confira as permissões e tente novamente.</p><AdminButton variant="secondary" onClick={()=>void q.refetch()} disabled={q.isFetching}>Tentar novamente</AdminButton></div>:p&&<div className="space-y-4 text-sm">
+  const canPrepare=!!p?.completedAt&&hasPermission("fiscal.drafts.manage");
+  const models:("55"|"NFSE")[]=[...(p&&(p.service??0)>0&&(!preferredModel||preferredModel==="NFSE")?["NFSE" as const]:[]),...(p&&(p.products??0)>0&&(!preferredModel||preferredModel==="55")?["55" as const]:[])];
+  return <FiscalEmissionWizard step={0} busy={saving} onClose={onClose} title="Emissão fiscal" description={"OS "+orderNumber+" · Documentos fiscais"} footer={<div className="flex w-full flex-wrap items-center justify-end gap-2"><BtnSecondary disabled={saving} onClick={onClose}>Fechar</BtnSecondary>{q.isError&&<AdminButton variant="secondary" disabled={q.isFetching} onClick={()=>void q.refetch()}>Tentar novamente</AdminButton>}{canPrepare&&models.map(model=><AdminButton key={model} disabled={saving||q.isFetching} onClick={()=>void saveDraft(model)}>{saving?"Preparando…":model==="NFSE"?"Preparar / consultar NFS-e":"Preparar / consultar NF-e"}</AdminButton>)}</div>}>
+    {q.isPending?<PreviewSkeleton/>:q.isError?<div className="space-y-3"><p role="alert" className="text-sm text-destructive">Não foi possível consultar a OS e seus itens. Confira as permissões e tente novamente.</p></div>:p&&<div className="space-y-4 text-sm">
       
       <Section title="Cliente">
         <dl className="grid gap-4 sm:grid-cols-2">
@@ -94,7 +98,8 @@ export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onC
       <Section title="Conferência antes da emissão">
         <div className="space-y-2">{p.issues.length?<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{p.issues.map((issue:string,index:number)=><li key={index}>{issue}</li>)}</ul>:<p className="text-sm text-muted-foreground">Dados comerciais conferidos. Ainda é necessária a validação dos perfis tributários.</p>}<p className="text-xs text-muted-foreground">A classificação do documento, o rateio de descontos e os tributos deverão ser confirmados na emissão fiscal.</p></div>
       </Section>
-      {hasPermission("fiscal.drafts.manage")&&<Section title="Emissão fiscal"><div className="space-y-3">{p.completedAt?<div className="flex flex-wrap gap-2">{(p.service??0)>0&&<AdminButton size="sm" variant="secondary" disabled={saving||q.isFetching||savedModels.includes("NFSE")} onClick={()=>void saveDraft("NFSE")}>{"Emitir / consultar NFS-e"}</AdminButton>}{(p.products??0)>0&&<AdminButton size="sm" variant="secondary" disabled={saving||q.isFetching||savedModels.includes("55")} onClick={()=>void saveDraft("55")}>{"Emitir / consultar NF-e"}</AdminButton>}</div>:<p className="text-xs text-muted-foreground">Conclua a OS antes de registrar uma preparação comercial.</p>}{draftNotice&&<p role="status" className="text-sm">{draftNotice}</p>}{draftError&&<p role="alert" className="text-sm text-destructive">{draftError}</p>}</div></Section>}
+      {!p.completedAt&&<p className="text-xs text-muted-foreground">Conclua a OS antes de preparar a nota.</p>}
+      {draftError&&<p role="alert" className="text-sm text-destructive">{draftError}</p>}
     </div>}
-  </AdminDialog>;
+  </FiscalEmissionWizard>;
 }
