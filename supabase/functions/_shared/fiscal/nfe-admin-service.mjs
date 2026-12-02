@@ -836,7 +836,11 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(["goods_recovery_list","goods_recovery_link"].includes(body.action))return recoverProductionDraft({provider,company:id,row:previous,body,transition});
     if(body.action.startsWith("goods_event_")){
       if(!previous)reject("OPERATION_NOT_AVAILABLE");
-      return handleNfeEvent({admin,provider,scope,operation:previous,companyId:id,body:{...body,action:body.action.replace(/^goods_/,"nfe_")},actorId,environment:1});
+      const eventResult=await handleNfeEvent({admin,provider,scope,operation:previous,companyId:id,body:{...body,action:body.action.replace(/^goods_/,"nfe_")},actorId,environment:1});
+      // A cancellation event alone is not enough: reconcile the note using
+      // the verified stored official detail before changing its ledger state.
+      if(previous.state==="authorized"&&(eventResult?.documentState==="cancelled"||eventResult?.documentState==="canceled"||eventResult?.kind==="cancel"&&eventResult?.state==="authorized"))await sync(previous);
+      return eventResult;
     }
     if(body.action==="goods_draft_status"){
       if(previous)return {operation:await current(),ready:false,series:[]};
