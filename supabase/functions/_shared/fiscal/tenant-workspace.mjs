@@ -1,3 +1,4 @@
+import {normalizeFiscalPayments} from "./nfe-homologation.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 import {downloadFiscalBatch} from "./fiscal-batch-download.mjs";
 import {groupActions,handleTaxGroups} from "./fiscal-tax-groups.mjs";
@@ -19,14 +20,14 @@ const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
 const goodsDraftActions=["goods_draft_defaults","goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_edit_preview","goods_draft_save","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_recovery_list","goods_recovery_link"];
-const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link"];
+const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link","avulsa_event_status","avulsa_event_prepare","avulsa_event_send","avulsa_event_process","avulsa_event_check","avulsa_event_discard","avulsa_event_download","avulsa_cancel_status","avulsa_cancel_send","avulsa_cancel_process","avulsa_cancel_download"];
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 export const tenantFiscalActions=["workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
  if(!permitted("fiscal.documents.view"))return false;
- if(standaloneActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(action!=="avulsa_download"||permitted("fiscal.documents.download"));
+ if(standaloneActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(!["avulsa_download","avulsa_event_download","avulsa_cancel_download"].includes(action)||permitted("fiscal.documents.download"))&&(!/^avulsa_(event|cancel)_/.test(action)||permitted("fiscal.homologation.events"));
  if(action==="workspace_summary"||action==="fiscal_nfe_period")return true;
  if(action==="fiscal_session_status")return permitted("fiscal.settings.manage");
  if(action==="fiscal_batch_download")return permitted("fiscal.sync.manage")&&permitted("fiscal.documents.download");
@@ -233,6 +234,16 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      });
      if(!Number.isSafeInteger(total)||total<=0||total>99999999999)fail("INVALID_AMOUNT");
      let commercial={customer,items};
+     if(body.model==="55"){
+       if(input.payment!==undefined)fail("FISCAL_PAYMENT_REVIEW_REQUIRED");
+       if(input.payments!==undefined)commercial.payments=normalizeFiscalPayments(input.payments,BigInt(total));
+       if(input.item_profiles!==undefined){
+         if(!input.item_profiles||typeof input.item_profiles!=="object"||Array.isArray(input.item_profiles)||Object.keys(input.item_profiles).length>10)fail("INVALID_PROFILE");
+         const entries=Object.entries(input.item_profiles);
+         if(entries.some(([k,v])=>!/^[A-Za-z0-9_.-]{1,80}$/.test(k)||!items.some(i=>i.catalog_code===k)||!v||!ident(v.id)||!ident(v.version)))fail("INVALID_PROFILE");
+         commercial.item_profiles=Object.fromEntries(entries.map(([k,v])=>[k,{id:v.id,version:v.version}]));
+       }
+     }else if(input.payments!==undefined||input.item_profiles!==undefined||input.payment!==undefined)fail("INVALID_FIELD");
      if(body.model==="NFSE"){
        const date=String(input.competence??"");
        if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||date>new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"}))fail("INVALID_FIELD");
@@ -255,8 +266,12 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const {city:customerCity,...serviceAddress}=row.commercial.customer.address;
    const providerCommercial=nfse?{...row.commercial,customer:{...row.commercial.customer,address:{...serviceAddress,complement:""}}}:row.commercial;
    const ctx={sourceType:"standalone",orderId:row.id,sourceUpdatedAt:row.created_at,commercial:providerCommercial,issuePermitted:permitted("fiscal.homologation.issue"),selectedServiceProfile:{id:row.profile_id,version:row.profile_version}};
-   const extra={series:row.series,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,catalogCode:row.commercial.items[0].catalog_code,confirm:body.confirm,requestKey:body.requestKey,kind:body.kind,remoteId:body.remoteId};
+   const extra={series:row.series,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,catalogCode:row.commercial.items[0].catalog_code,confirm:body.confirm,requestKey:body.requestKey,kind:body.kind,remoteId:body.remoteId,eventId:body.eventId,eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest};
    const prefix=nfse?"nfse":"goods";
+   if(/^avulsa_(event|cancel)_/.test(action)){
+     if(!op||!["authorized","cancelled"].includes(op.state)||!permitted("fiscal.homologation.events")||nfse!==action.startsWith("avulsa_cancel_"))fail("FISCAL_ACCESS_DENIED");
+     return providerCall(action.replace(/^avulsa_/,prefix+"_"),extra,false,null,ctx);
+   }
    if(action==="avulsa_preview")return providerCall(prefix+"_draft_preview",extra,false,null,ctx);
    if(action==="avulsa_prepare"){
      if(body.confirm!==true||typeof body.requestKey!=="string"||!/^[a-f0-9]{64}$/.test(body.requestKey)||op)fail("CONFIRMATION_REQUIRED");
