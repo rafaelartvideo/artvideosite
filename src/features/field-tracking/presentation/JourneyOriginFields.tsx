@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {MapPin,LoaderCircle,X,Maximize2} from "lucide-react";
 import {FInput,FToggle} from "@/shared/ui/admin/AdminFormControls";
-import {AdminIconButton} from "@/shared/ui/admin/AdminLayout";
+import {AdminButton,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
 import {fetchAddressByZipCode,formatZipCode} from "@/lib/address";
 import {MapContainer,TileLayer,CircleMarker,Polyline,Tooltip,useMap,useMapEvents} from "react-leaflet";
 import type {RoutePoint} from "../infrastructure/logistics-routes.repository";
@@ -101,6 +101,15 @@ export function JourneyOriginFields({value,onChange,onMark,point}:{value:string;
  </div>;
 }
 export const routePointFromAddress=(address:string):RoutePoint|null=>{let raw=address.trim();try{const u=new URL(raw);if(!["www.google.com","google.com","maps.google.com","www.google.com.br","maps.google.com.br"].includes(u.hostname))return null;const pin=u.href.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);raw=pin?pin[1]+","+pin[2]:u.searchParams.get("query")??u.searchParams.get("q")??"";}catch{}const pair=raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);if(!pair)return null;const latitude=Number(pair[1]),longitude=Number(pair[2]);return Math.abs(latitude)<=90&&Math.abs(longitude)<=180?{latitude,longitude}:null;};
+/** Explicitly supplied map coordinates are kept separate from address suggestions. */
+export function JourneyPointInput({onPick}:{onPick:(p:RoutePoint)=>void}){
+ const [raw,setRaw]=useState("");
+ const point=routePointFromAddress(raw);
+ return <div className="space-y-2 rounded-lg border border-border p-3">
+ <p className="text-xs text-muted-foreground">Clique no ponto correto no mapa ou copie as coordenadas do Google Maps (clique com o botão direito no local e copie a latitude e longitude).</p>
+ <div className="flex min-w-0 items-end gap-2"><div className="min-w-0 flex-1"><FInput label="Coordenadas" value={raw} onChange={(e:any)=>setRaw(e.target.value)} placeholder="Latitude, longitude" maxLength={500}/></div><AdminButton type="button" variant="secondary" disabled={!point} onClick={()=>{if(point)onPick(point);}}>Usar ponto</AdminButton></div>
+ </div>;
+}
 function FitInitial({points,focus,fitVersion}:{points:[number,number][];focus?:[number,number];fitVersion:number}){
  const map=useMap();const pointKey=JSON.stringify(points),focusKey=JSON.stringify(focus??null);
  const lastFocus=useRef(""),lastFit=useRef(-1),fitted=useRef(false);
