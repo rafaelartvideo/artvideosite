@@ -1,0 +1,36 @@
+import {useMemo,type ReactNode} from "react";
+import {createPortal} from "react-dom";
+import {useQuery} from "@tanstack/react-query";
+import {CircleMarker,Tooltip,Popup} from "react-leaflet";
+import {ExternalLink,PanelTop,X} from "lucide-react";
+import {AdminDialog,AdminButton,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
+import {PortalContainerProvider} from "@/shared/ui/primitives/portal-container";
+import {useDetachedOrderEditor} from "@/features/orders/presentation/useDetachedOrderEditor";
+import {supabase} from "@/lib/supabase";
+import {summarizeStationaryPeriods} from "../domain/field-trip.mjs";
+import type {Shift} from "../infrastructure/logistics.repository";
+
+export type JourneyGpsPoint={id:number;latitude:number;longitude:number;accuracy_m:number|null;recorded_at:string};
+type StationaryStop={latitude:number;longitude:number;startedAt:string;endedAt:string;durationSeconds:number};
+export const journeyMapDialogWidth="!w-[min(1440px,96vw)] !max-w-[min(1440px,96vw)]";
+export const journeyMapDialogBody="h-[min(760px,78dvh)] min-h-0 overflow-y-auto";
+export function JourneyMapDialog({children,onClose,footer,preparing=false,preparingError,onRetry,preparingKey}:{children:ReactNode;onClose:()=>void;footer?:ReactNode;preparing?:boolean;preparingError?:string|null;onRetry?:()=>void;preparingKey?:string}){
+ const {detached,detach,reintegrate}=useDetachedOrderEditor("Mapa da jornada");
+ const close=()=>{if(detached)reintegrate();onClose();};
+ return detached?createPortal(<PortalContainerProvider container={detached.host.ownerDocument.body}><section className="flex h-dvh min-h-0 flex-col bg-background text-foreground"><header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-4"><h1 className="text-base font-bold">Mapa da jornada</h1><div className="flex items-center gap-2"><AdminButton size="sm" variant="secondary" onClick={reintegrate}><PanelTop size={15}/> Reintegrar ao CRM</AdminButton><AdminIconButton variant="ghost" ariaLabel="Fechar" onClick={close}><X size={16}/></AdminIconButton></div></header><div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>{footer&&<div className="shrink-0 border-t border-border bg-muted/60 p-4">{footer}</div>}</section></PortalContainerProvider>,detached.host):<AdminDialog open title="Mapa da jornada" onClose={close} className={journeyMapDialogWidth} bodyClassName={journeyMapDialogBody} preparing={preparing} preparingKey={preparingKey} preparingText="Preparando mapa..." preparingError={preparingError} onRetryPreparing={onRetry} minimizable={false} nestedScrollAssist headerActions={<AdminIconButton ariaLabel="Destacar janela" title="Destacar janela" className="hidden md:inline-flex" onClick={detach}><ExternalLink size={16}/></AdminIconButton>} footer={footer}>{children}</AdminDialog>;
+}
+export function useJourneyGpsPoints(org:string,shiftId:string,shift?:Shift){
+ return useQuery({queryKey:["journey-map-points",org,shiftId,shift?.started_at],enabled:Boolean(shift&&!shift.start_pending),staleTime:60000,refetchInterval:60000,refetchIntervalInBackground:false,retry:false,queryFn:async()=>{const s=shift!;const {data,error}=await supabase.from("field_tracking_points").select("id,latitude,longitude,accuracy_m,recorded_at").eq("organization_id",org).eq("unit_id",s.tracker_id).gte("recorded_at",s.started_at).lte("recorded_at",s.ended_at??new Date().toISOString()).order("recorded_at",{ascending:false}).order("id",{ascending:false}).limit(1000);if(error)throw error;return ((data??[]) as JourneyGpsPoint[]).reverse();}});
+}
+export const isCompletedMapJob=(j:{status:string;kind?:string})=>j.status==="received"||j.status==="delivered"||(j.kind==="pickup"&&j.status==="collected");
+export function useJourneyMapStats(jobs:{status:string;kind?:string}[],points?:JourneyGpsPoint[]){
+ return useMemo(()=>{const active=jobs.filter(j=>j.status!=="cancelled");const completed=active.filter(isCompletedMapJob).length;const stationary=summarizeStationaryPeriods(points??[]) as {stops:StationaryStop[];totalSeconds:number};return {pending:active.length-completed,completed,...stationary};},[jobs,points]);
+}
+const duration=(seconds:number)=>{const mins=Math.floor(seconds/60);return mins>=60?Math.floor(mins/60)+"h "+String(mins%60).padStart(2,"0")+"min":mins+" min";};
+export function JourneyMapStats({stats,hasGps}:{stats:ReturnType<typeof useJourneyMapStats>;hasGps:boolean}){
+ return <div className="grid grid-cols-3 gap-2 text-xs sm:text-sm">{[{label:"Paradas pendentes",value:stats.pending,color:"text-blue-600 dark:text-blue-400"},{label:"Paradas concluídas",value:stats.completed,color:"text-emerald-600 dark:text-emerald-400"},{label:"Tempo parado (GPS)",value:hasGps?duration(stats.totalSeconds):"—",color:"text-amber-600 dark:text-amber-400"}].map(x=><div key={x.label} className="min-w-0 rounded-lg border border-border bg-muted/30 px-3 py-2"><p className="text-xs text-muted-foreground">{x.label}</p><strong className={"text-base tabular-nums "+x.color}>{x.value}</strong></div>)}</div>;
+}
+export function StationaryMarkers({stops}:{stops:StationaryStop[]}){
+ return <>{stops.map(s=><CircleMarker key={s.startedAt} center={[s.latitude,s.longitude]} radius={10} pathOptions={{color:"#b45309",fillColor:"#f59e0b",fillOpacity:.9,weight:3}}><Tooltip permanent direction="top" offset={[0,-9]}>STOP · {duration(s.durationSeconds)}</Tooltip><Popup><strong>Parado por {duration(s.durationSeconds)}</strong><div>Início: {new Date(s.startedAt).toLocaleString("pt-BR")}</div><div>Último registro: {new Date(s.endedAt).toLocaleString("pt-BR")}</div><small>Estimativa pelo GPS.</small></Popup></CircleMarker>)}</>;
+}
+export function StationaryLegend(){return <span className="inline-flex items-center gap-1.5" title="Período observado de pelo menos 2 minutos em até 50 metros. Lacunas de GPS não são somadas."><span className="size-2.5 rounded-full bg-amber-500"/>STOP · tempo parado observado</span>;}
