@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CalendarClock, CheckCircle2, Circle, Plus, Search, Trash2, Users } from "lucide-react";
+import { Bell, CalendarClock, CheckCircle2, Circle, Plus, Search, Trash2, Users, LoaderCircle, UserPlus } from "lucide-react";
 import { cn, formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
 import { useAuth } from "@/lib/auth";
 import { QuickCustomerModal } from "@/features/orders/presentation/QuickCustomerModal";
@@ -418,13 +418,13 @@ export function WorkItemDialog({
                       <div className="flex min-w-0 items-center gap-2">
                         <div className="relative min-w-0 flex-1">
                           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                          <input className={cn(INPUT, "pl-9")} disabled={!isEditable} value={customerSearch}
+                          <input className={cn(INPUT, "pl-9 pr-10")} aria-busy={searchingCustomer} disabled={!isEditable} value={customerSearch}
                             onChange={event => { setCustomerSearch(event.target.value); setCustomerSearchResolved(""); setCustomerResults([]); }}
-                            placeholder="Nome, CPF ou CNPJ" />
+                            placeholder="Nome, CPF ou CNPJ" />{searchingCustomer&&<span role="status" aria-label="Buscando clientes" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span>}
                         </div>
                         {canCreateCustomer && isEditable && <AdminButton variant="tertiary" size="sm"
-                          className="min-h-10 shrink-0" onClick={() => setQuickCustomerOpen(true)}>
-                          <Plus size={14} /> Cadastrar cliente
+                          className="h-[42px] w-[42px] shrink-0 justify-center !p-0" aria-label="Cadastrar cliente" title="Cadastrar cliente" onClick={() => setQuickCustomerOpen(true)}>
+                          <UserPlus size={17} />
                         </AdminButton>}
                       </div>
                     </PopoverAnchor>
@@ -443,7 +443,7 @@ export function WorkItemDialog({
                       </div>
                     </PopoverContent>
                   </Popover>
-                  {searchingCustomer && <InlineLoading text="Buscando clientes..." />}
+                  
                   {customerSearch.trim().length >= 2 && customerSearchResolved === customerSearch
                     && !searchingCustomer && !customerResults.length &&
                     <p className="text-[11px] text-muted-foreground">Nenhum cliente encontrado nesta busca.</p>}
