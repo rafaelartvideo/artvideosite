@@ -34,7 +34,7 @@ function showExpandedSearch(node: ReactNode): ReactNode {
 
 export type AdminSearchField = { value: string; label: string; content: ReactNode };
 
-export function AdminSearchPanel({ title, children, fields, headerActions, allowOverflow = false }: { title: string; children?: ReactNode; fields?: AdminSearchField[]; headerActions?: ReactNode; allowOverflow?: boolean }) {
+export function AdminSearchPanel({ title, children, fields, headerActions, allowOverflow = false, fieldColumns = 3 }: { title: string; children?: ReactNode; fields?: AdminSearchField[]; headerActions?: ReactNode; allowOverflow?: boolean; fieldColumns?: 3 | 4 | 5 }) {
   const panelId = useId();
   const compactViewport = useSyncExternalStore(subscribeCompactSearch, getCompactSearch, getServerCompactSearch);
   const expanded = useSyncExternalStore(
@@ -70,7 +70,7 @@ export function AdminSearchPanel({ title, children, fields, headerActions, allow
     </div>
     <div id={panelId} className={cn("admin-search-panel-content min-w-0", !hasCompact && !expanded ? "hidden" : "p-4 md:p-3")}>
       {hasFields && selectedField && (expanded
-        ? <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{fields?.map(field => <div key={field.value} className="min-w-0">{field.content}</div>)}</div>
+        ? <div className={cn("grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-2", fieldColumns === 5 ? "lg:grid-cols-5" : fieldColumns === 4 ? "lg:grid-cols-4" : "xl:grid-cols-3")}>{fields?.map(field => <div key={field.value} className="min-w-0">{field.content}</div>)}</div>
         : <AdminMobileSearchSwitch mobileOnly={false} value={selectedField.value} options={fields || []} onChange={setFieldValue}>{selectedField.content}</AdminMobileSearchSwitch>)}
       {hasExistingCompact ? content.map((child, index) => index === compactIndex
         ? (!expanded ? cloneElement(compact, { mobileOnly: false }) : null)
