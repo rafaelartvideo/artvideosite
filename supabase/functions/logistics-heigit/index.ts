@@ -64,13 +64,14 @@ Deno.serve(async req=>{
   const raw=await req.text();if(raw.length>24000)return fail("payload_too_large",413);
   let input;try{input=JSON.parse(raw);}catch{return fail("invalid_json");}
   const org=input?.organization_id,action=input?.action;
-  if(!uuid(org)||!["status","test","geocode","directions","optimization","matrix","snap"].includes(action))return fail("invalid_request");
+  if(!uuid(org)||!["status","test","geocode","directions","optimization","matrix","snap","journey_directions"].includes(action))return fail("invalid_request");
   const scoped=createClient(url,pub,{global:{headers:{Authorization:bearer}},auth:{persistSession:false,autoRefreshToken:false}});
   const admin=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}});
   const auth=await scoped.auth.getUser();if(auth.error||!auth.data.user)return fail("unauthorized",401);
   const perms=await scoped.rpc("my_organization_permissions",{p_organization_id:org});
   const keys=new Set((Array.isArray(perms.data)?perms.data:[]).map((p:Record<string,unknown>)=>String(p.permission_key??"")));
-  if(perms.error||!keys.has("field_tracking.view")||!keys.has("field_tracking.manage"))return fail("forbidden",403);
+  const manager=keys.has("field_tracking.view")&&keys.has("field_tracking.manage");
+  if(perms.error||(!manager&&!(action==="journey_directions"&&keys.has("field_tracking.share"))))return fail("forbidden",403);
   const module=await admin.from("organization_modules").select("is_enabled").eq("organization_id",org).eq("module_key","field_tracking").maybeSingle();
   if(module.error||module.data?.is_enabled!==true)return fail("forbidden",403);
   const key=Deno.env.get("ORS_API_KEY")?.trim()??"";
@@ -121,9 +122,19 @@ Deno.serve(async req=>{
    candidates.sort((a,b)=>Number(b.exact)-Number(a.exact)||Number(b.buildingMatch??false)-Number(a.buildingMatch??false)||b.confidence-a.confidence);
    return json({success:true,candidates:candidates.slice(0,5)});
   }
-  if(action==="directions"){
-   if(!coords(input.coordinates,2,32))return fail("invalid_coordinates");
-   const data=await provider("directions",key,admin,{coordinates:input.coordinates,instructions:false});
+  if(action==="directions"||action==="journey_directions"){
+   let routeCoordinates:unknown=input.coordinates;
+   if(action==="journey_directions"){
+    if(!uuid(input.shift_id)||!uuid(input.plan_id))return fail("invalid_request");
+    // Read with the caller's JWT. Existing route-plan RLS grants only the
+    // organization manager or assigned driver access to this plan.
+    const result=await scoped.from("logistics_route_plans").select("id,origin_lat,origin_lon,return_to_origin,destination,stops").eq("organization_id",org).eq("shift_id",input.shift_id).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(1).maybeSingle();
+    const p=result.data;if(result.error||!p||p.id!==input.plan_id)return fail("forbidden",403);
+    const origin=[p.origin_lon,p.origin_lat];const final=p.destination?.mode==="address"?[p.destination.longitude,p.destination.latitude]:p.return_to_origin?origin:null;
+    routeCoordinates=[origin,...(p.stops??[]).map((s:any)=>[s.longitude,s.latitude]),...(final?[final]:[])];
+   }
+   if(!coords(routeCoordinates,2,32))return fail("invalid_coordinates");
+   const data=await provider("directions",key,admin,{coordinates:routeCoordinates,instructions:false});
    const f=data?.features?.[0],summary=f?.properties?.summary,geometry=f?.geometry?.coordinates;
    if(!Array.isArray(geometry)||geometry.length<2||geometry.length>100000||!geometry.every(coordinate)||!Number.isFinite(summary?.distance)||!Number.isFinite(summary?.duration))return fail("invalid_route",502);
    return json({success:true,geometry,distance_m:summary.distance,duration_s:summary.duration,attribution:"© openrouteservice by HeiGIT | © OpenStreetMap contributors",license:"CC BY-SA 4.0"});
