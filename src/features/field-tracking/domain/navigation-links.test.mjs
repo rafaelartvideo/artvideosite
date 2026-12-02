@@ -32,7 +32,7 @@ test("pilot UI does not call the paid Google Routes function",()=>{
   assert.doesNotMatch(repo,/functions\.invoke/);
 });
 
-import {parseAddress, searchVariants, classifyCandidate} from "../../../../supabase/functions/logistics-heigit/geocoding.mjs";
+import {parseAddress, searchVariants, classifyCandidate, geoapifyQuery, classifyGeoapifyCandidate} from "../../../../supabase/functions/logistics-heigit/geocoding.mjs";
 test("geocoding preserves the house and expands UF even when retrying without CEP",()=>{
  const address="Rua 28, 232, Parque dos Faróis, Nossa Senhora do Socorro, SE, 49160-442";
  assert.equal(parseAddress(address).house,"232");
@@ -58,4 +58,22 @@ test("CEP-only origin can be shown but not used for routing",()=>{
  const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
  assert.match(ui,/const routeOrigin=resolvedOrigin\?\?originLocated\.approximatePoint/);
  assert.match(fleet,/const routingOrigin=roadOrigin\?\?originLocated\.approximatePoint/);
+});
+
+test("Geoapify structured search preserves house number and postal code",()=>{
+ const query=geoapifyQuery("Rua Alfa, 23, Bairro Centro, Cidade Exemplo, SE, 49000-001");
+ assert.equal(query.housenumber,"23");assert.equal(query.street,"Rua Alfa");assert.equal(query.city,"Cidade Exemplo");assert.equal(query.state,"Sergipe");assert.equal(query.postcode,"49000-001");assert.equal(query.text,undefined);assert.equal(query.filter,"countrycode:br");
+});
+test("Geoapify building quality distinguishes confirmed matches, postal discrepancies and wrong addresses",()=>{
+ const address="Rua Alfa, 23, Bairro Centro, Cidade Exemplo, SE, 49000-001";
+ const building={formatted:"Rua Alfa 23, Bairro Centro, Cidade Exemplo - SE, 49000-001",street:"Rua Alfa",housenumber:"23",city:"Cidade Exemplo",state:"Sergipe",state_code:"SE",postcode:"49000-001",country_code:"br",result_type:"building",rank:{confidence:1,confidence_building_level:1,match_type:"full_match"}};
+ assert.equal(classifyGeoapifyCandidate(address,building).exact,true);
+ const discrepancy=classifyGeoapifyCandidate(address,{...building,postcode:"49000-002"});
+ assert.equal(discrepancy.exact,false);assert.equal(discrepancy.approximate,true);assert.equal(discrepancy.buildingMatch,true);assert.equal(discrepancy.postalMismatch,true);assert.equal(discrepancy.matchedPostalCode,"49000-002");
+ assert.equal(classifyGeoapifyCandidate(address,{...building,housenumber:"24"}),null);
+ assert.equal(classifyGeoapifyCandidate(address,{...building,street:"Rua Beta"}),null);
+ assert.equal(classifyGeoapifyCandidate(address,{...building,city:"Outro Município"}),null);
+ assert.equal(classifyGeoapifyCandidate(address,{...building,country_code:"us"}),null);
+ assert.equal(classifyGeoapifyCandidate(address,{...building,postcode:"49000-002",formatted:"Rua Alfa 23, Outro Bairro, Cidade Exemplo"}),null);
+ assert.equal(classifyGeoapifyCandidate(address,{...building,result_type:"street",housenumber:undefined}).exact,false);
 });
