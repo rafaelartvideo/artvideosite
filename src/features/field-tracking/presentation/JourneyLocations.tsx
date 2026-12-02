@@ -6,7 +6,7 @@ import {AdminButton,AdminCard,AdminDialog,AdminSectionEmpty} from "@/shared/ui/a
 import {FInput,FSelect,FToggle} from "@/shared/ui/admin/AdminFormControls";
 import {notifyAdmin} from "@/shared/ui/admin/AdminFeedback";
 import {systemErrorMessage} from "@/shared/domain/error-message";
-import {JourneyOriginFields,InitialJourneyMap,JourneyPointInput,routePointFromAddress,validJourneyOriginAddress} from "./JourneyOriginFields";
+import {JourneyOriginFields,InitialJourneyMap,JourneyPointInput,routePointFromAddress,validJourneyOriginAddress,validManualJourneyOrigin} from "./JourneyOriginFields";
 import {useHeiGITLocations} from "./useHeiGITRouting";
 import type {JourneyDestination,RoutePoint} from "../infrastructure/logistics-routes.repository";
 
@@ -26,8 +26,8 @@ export function LocationEditor({org,initial,saveLocal=true,onClose,onSaved}:{org
  const exact=found.point(lookup),suggestion=found.approximatePoint(lookup);
  const searching=Boolean(lookup)&&(found.status.isPending||found.loading);
  useEffect(()=>{if(lookup&&lookup===address&&exact&&!searching){setPoint({latitude:exact.latitude,longitude:exact.longitude});setTarget(null);}},[lookup,address,exact,searching]);
- const pick=(p:RoutePoint)=>{setPoint(p);setLookup("");setTarget(null);if(!validJourneyOriginAddress(address))setAddress(p.latitude.toFixed(6)+", "+p.longitude.toFixed(6));};
- const save=async()=>{if(!point||!validJourneyOriginAddress(address)||!name.trim()||busy)return;setBusy(true);setError("");try{
+ const pick=(p:RoutePoint)=>{setPoint(p);setLookup("");setTarget(null);};
+ const save=async()=>{if(!point||!validManualJourneyOrigin(address)||!name.trim()||busy)return;setBusy(true);setError("");try{
   const input={name:name.trim(),address:address.trim(),latitude:point.latitude,longitude:point.longitude};
   let id=initial?.id;
   if(saveLocal){
@@ -39,7 +39,7 @@ export function LocationEditor({org,initial,saveLocal=true,onClose,onSaved}:{org
   }
   onSaved({mode:"address",...input,locationId:saveLocal?id:undefined});onClose();
  }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
- return <AdminDialog open title={saveLocal?(initial?"Editar local":"Novo local"):"Outro endereço"} className="max-w-3xl" onClose={()=>{if(!busy)onClose();}} footer={<div className="flex justify-between gap-2"><AdminButton variant="secondary" disabled={busy} onClick={onClose}>Cancelar</AdminButton><AdminButton loading={busy} disabled={busy||!point||!validJourneyOriginAddress(address)||!name.trim()} onClick={()=>void save()}>Salvar</AdminButton></div>}>
+ return <AdminDialog open title={saveLocal?(initial?"Editar local":"Novo local"):"Outro endereço"} className="max-w-3xl" onClose={()=>{if(!busy)onClose();}} footer={<div className="flex justify-between gap-2"><AdminButton variant="secondary" disabled={busy} onClick={onClose}>Cancelar</AdminButton><AdminButton loading={busy} disabled={busy||!point||!validManualJourneyOrigin(address)||!name.trim()} onClick={()=>void save()}>Salvar</AdminButton></div>}>
  <div className="space-y-3"><FInput label="Nome do local" required value={name} maxLength={100} onChange={(e:any)=>setName(e.target.value)} placeholder="Loja principal, depósito..."/>
  <JourneyOriginFields value={address} onChange={v=>{setAddress(v);setPoint(null);setLookup("");setTarget(null);}} point={point} onMark={()=>{const p=routePointFromAddress(address);if(p){pick(p);return;}setTarget("location");if(validJourneyOriginAddress(address)&&!searching){if(lookup===address&&!point)found.retry();else setLookup(address);}}}/>
  {suggestion&&!point&&<div className="space-y-2 rounded-lg border border-amber-500/30 p-3 text-xs"><p>{suggestion.label}{suggestion.postalMismatch?" · CEP divergente":" · Localização aproximada"}</p><AdminButton size="sm" variant="secondary" onClick={()=>pick(suggestion)}>Confirmar ponto encontrado</AdminButton></div>}
@@ -48,10 +48,10 @@ export function LocationEditor({org,initial,saveLocal=true,onClose,onSaved}:{org
  {saveLocal&&<FToggle label="Destino final padrão da empresa" checked={makeDefault} onChange={setMakeDefault}/>}
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</div></AdminDialog>;
 }
-export function JourneyDestinationField({org,value,onChange,disabled=false}:{org:string;value:JourneyDestination;onChange:(v:JourneyDestination)=>void;disabled?:boolean}){
+export function JourneyDestinationField({org,value,onChange,disabled=false,selectedExplicitly=true}:{org:string;value:JourneyDestination;onChange:(v:JourneyDestination)=>void;disabled?:boolean;selectedExplicitly?:boolean}){
  const q=useJourneyLocations(org);const [editor,setEditor]=useState<"new"|"other"|null>(null);
- const selected=value.mode==="address"?(value.locationId&&q.data?.some(x=>x.id===value.locationId)?"loc:"+value.locationId:"snapshot"):value.mode;
- return <div className="space-y-2"><FSelect label="Retornar para" value={selected} disabled={disabled} onChange={(e:any)=>{const v=e.target.value;if(v==="new"||v==="other"){setEditor(v);return;}if(v==="none"||v==="origin"){onChange({mode:v});return;}const loc=q.data?.find(x=>"loc:"+x.id===v);if(loc)onChange(asDestination(loc));}} options={[{value:"none",label:"Sem retorno"},{value:"origin",label:"Origem da jornada"},...(q.data??[]).map(x=>({value:"loc:"+x.id,label:x.name+(x.is_default?" · Padrão":"")})),...(selected==="snapshot"&&value.mode==="address"?[{value:"snapshot",label:value.name}]:[]),{value:"other",label:"Outro endereço"},{value:"new",label:"+ Cadastrar endereço padrão"}]}/>
+ const selected=!selectedExplicitly?"":value.mode==="address"?(value.locationId&&q.data?.some(x=>x.id===value.locationId)?"loc:"+value.locationId:"snapshot"):value.mode;
+ return <div className="space-y-2"><FSelect label="Retornar para" required value={selected} disabled={disabled} onChange={(e:any)=>{const v=e.target.value;if(v==="new"||v==="other"){setEditor(v);return;}if(v==="none"||v==="origin"){onChange({mode:v});return;}const loc=q.data?.find(x=>"loc:"+x.id===v);if(loc)onChange(asDestination(loc));}} options={[{value:"none",label:"Sem retorno"},{value:"origin",label:"Origem da jornada"},...(q.data??[]).map(x=>({value:"loc:"+x.id,label:x.name+(x.is_default?" · Padrão":"")})),...(selected==="snapshot"&&value.mode==="address"?[{value:"snapshot",label:value.name}]:[]),{value:"other",label:"Outro endereço"},{value:"new",label:"+ Cadastrar endereço padrão"}]}/>
  {value.mode==="address"&&<p className="flex items-start gap-1 text-xs text-muted-foreground"><MapPin size={14} className="shrink-0"/>{value.address}</p>}
  {q.isError&&<p className="text-xs text-amber-600">Não foi possível carregar os locais cadastrados.</p>}
  {editor&&<LocationEditor org={org} saveLocal={editor==="new"} onClose={()=>setEditor(null)} onSaved={onChange}/>}</div>;
