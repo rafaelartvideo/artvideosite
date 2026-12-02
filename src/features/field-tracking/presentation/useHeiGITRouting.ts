@@ -37,7 +37,7 @@ function approximateCandidate(address:string,candidates:HeiGITCandidate[]){
   if(c.exact||!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||c.confidence<.5)return false;
   const candidateCep=cepOf(c.label);
   if(cep&&candidateCep&&cep!==candidateCep)return false;
-  return Boolean(cep&&candidateCep===cep||street&&city&&words(street).length>=4&&contains(c.label,street)&&contains(c.label,city));
+  return Boolean(street&&city&&words(street).length>=4&&contains(c.label,street)&&contains(c.label,city));
  });
 }
 const isAddress=(s:string)=>s.length>=8&&s.length<=250&&!/^(?:https?:|www\.)/i.test(s)&&!/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/.test(s)&&/\p{L}/u.test(s);
@@ -66,9 +66,9 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
    else{
     let suggestion=approximateCandidate(address,res.candidates);
     const {street,city,state}=addressParts(address);
-    // A house number may not be indexed. Retry the street/city once, but keep the result approximate.
+    // Preserve the house number when retrying without a postal code. The result is still a suggestion.
     if(!suggestion&&active&&cepOf(address)&&street&&city&&state){
-     const fallback=await lookup([street,city,state].join(", "));
+     const fallback=await lookup(address.split(/\b\d{5}-?\d{3}\b/)[0].replace(/[,\s]+$/,""));
      suggestion=approximateCandidate(address,fallback.candidates);
     }
     if(suggestion)approximate[address]=suggestion;
