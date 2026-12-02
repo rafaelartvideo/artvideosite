@@ -1,4 +1,4 @@
-import { INPUT, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
+import { INPUT, FInput, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { MapPin, Search, UserPlus } from "lucide-react";
@@ -112,10 +112,10 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
         <div className="grid gap-3 sm:grid-cols-[170px_minmax(0,1fr)]">
           <label className="space-y-1 text-xs font-semibold"><span><RequiredFieldLabel label="CEP" required/></span>
             <div className="flex gap-1">
-              <input value={address.zip_code||""} inputMode="numeric" maxLength={9}
+              <div className="min-w-0 flex-1"><FInput value={address.zip_code||""} loading={cepLoading} aria-label="CEP" inputMode="numeric" maxLength={9}
                 onChange={e=>changeAddress("zip_code",formatZipCode(e.target.value))}
                 onBlur={()=>{if((address.zip_code||"").replace(/\D/g,"").length===8)void lookupCep();}}
-                className={INPUT+" h-[42px] px-2 md:h-9 md:py-1.5 md:text-xs"}/>
+                className="h-[42px] px-2 md:h-9 md:py-1.5 md:text-xs"/></div>
               <button type="button" onClick={()=>void lookupCep()} disabled={cepLoading}
                 aria-label="Consultar CEP" className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-border">
                 <Search size={16}/>
@@ -155,7 +155,7 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
           </label>
         </div>
       </div>
-      {cepLoading&&<p className="text-xs text-muted-foreground">Consultando CEP...</p>}
+      
       {error&&<p role="alert" className="rounded-lg border border-destructive/20 p-3 text-xs text-destructive">
         {error}
       </p>}
