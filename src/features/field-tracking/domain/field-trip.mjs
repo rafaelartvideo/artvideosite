@@ -58,3 +58,16 @@ export function currentSpeedKmh(unit, now = Date.now()) {
       !Number.isFinite(speed) || speed < 0 || speed > 160 / 3.6) return null;
   return Math.round(speed * 3.6);
 }
+
+// Observed stationary periods: require repeated GPS fixes, never infer time
+// from missing samples, and keep a fixed anchor to avoid counting slow drift.
+export function summarizeStationaryPeriods(points,{radiusM=50,minSeconds=120,maxGapSeconds=120}={}){
+ const stops=[];let anchor=null,last=null,samples=0;
+ const finish=()=>{if(anchor&&last&&samples>=3){const durationSeconds=(Date.parse(last.recorded_at)-Date.parse(anchor.recorded_at))/1000;if(durationSeconds>=minSeconds)stops.push({latitude:anchor.latitude,longitude:anchor.longitude,startedAt:anchor.recorded_at,endedAt:last.recorded_at,durationSeconds});}anchor=null;last=null;samples=0;};
+ for(const p of points){
+  if(!valid(p)){finish();continue;}
+  if(last){const gap=(Date.parse(p.recorded_at)-Date.parse(last.recorded_at))/1000;if(gap<=0)continue;if(gap>maxGapSeconds||distanceKm(anchor,p)*1000>radiusM){finish();}}
+  if(!anchor){anchor=p;samples=0;}last=p;samples++;
+ }
+ finish();return {stops,totalSeconds:stops.reduce((n,s)=>n+s.durationSeconds,0)};
+}
