@@ -65,9 +65,9 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
    if(exact)points[address]=exact;
    else{
     let suggestion=approximateCandidate(address,res.candidates);
-    const {street,city,state,hasHouse}=addressParts(address);
-    // A CEP-filled origin commonly has no house number. Retry a short street/city query once.
-    if(!suggestion&&active&&cepOf(address)&&street&&city&&state&&!hasHouse){
+    const {street,city,state}=addressParts(address);
+    // A house number may not be indexed. Retry the street/city once, but keep the result approximate.
+    if(!suggestion&&active&&cepOf(address)&&street&&city&&state){
      const fallback=await lookup([street,city,state].join(", "));
      suggestion=approximateCandidate(address,fallback.candidates);
     }
