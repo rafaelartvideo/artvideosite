@@ -21,8 +21,8 @@ export async function closeDriverShift(org:string,shift:string,final:number|null
  const {error}=await supabase.rpc("driver_finish_own_shift",{p_org:org,p_shift:shift,p_final:final,p_cargo:cargo,p_notes:notes});if(error)throw error;
 }
 
-export async function beginDriverJourney(org:string,shift:string){
- const {data,error}=await supabase.rpc("driver_begin_journey",{p_org:org,p_shift:shift});if(error)throw error;return data as string;
+export async function beginDriverJourney(org:string,shift:string,position?:GeolocationPosition){
+ const {data,error}=await supabase.rpc("driver_begin_journey_v2",{p_org:org,p_shift:shift,p_lat:position?.coords.latitude??null,p_lon:position?.coords.longitude??null,p_accuracy:position?.coords.accuracy??null,p_recorded:position?new Date(position.timestamp).toISOString():null});if(error)throw error;return data as string;
 }
 
 export async function reportDriverJourneyGps(org:string,shift:string,position:GeolocationPosition){
