@@ -4,6 +4,8 @@ import {Plus,Trash2,Eye} from "lucide-react";
 import {AdminButton,AdminCard,AdminIconButton,Section} from "@/shared/ui/admin/AdminLayout";
 import {FInput,AdminSelect,AdminFieldLabel} from "@/shared/ui/admin/AdminFormControls";
 import {useAuth} from "@/lib/auth";
+import {searchOrderCustomers,getOrderCustomerById} from "@/features/orders/infrastructure/orders-customer.repository";
+import {fetchAddressByZipCode,formatZipCode} from "@/lib/address";
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
 import {FiscalEmissionWizard,fiscalEmissionStep} from "./FiscalEmissionWizard";
 
@@ -31,6 +33,33 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  const [op,setOp]=useState<Operation|null>(initial?.operation??null);
  const [model,setModel]=useState<Model>(initial?.model??"55");
  const [customer,setCustomer]=useState<Customer>(initial?.commercial.customer??blankCustomer);
+ const [customerSearch,setCustomerSearch]=useState("");const [customerTerm,setCustomerTerm]=useState("");const [customerId,setCustomerId]=useState("");const [addressId,setAddressId]=useState("");const [cepLoading,setCepLoading]=useState(false);const [cepError,setCepError]=useState("");const cepRequest=useRef(0);
+ const canSearch=hasPermission("customers.view")&&hasPermission("customers.addresses.view");
+ useEffect(()=>{const timer=window.setTimeout(()=>setCustomerTerm(customerSearch.trim()),300);return()=>window.clearTimeout(timer);},[customerSearch]);
+ const customerQuery=useQuery({queryKey:["fiscal-avulsa-customers",organizationId,customerTerm],enabled:!draft&&canSearch&&!customerId&&customerTerm.length>=3,retry:false,queryFn:async({signal})=>{const {data,error}=await searchOrderCustomers(organizationId,customerTerm,signal);if(error)throw Error("Não foi possível buscar clientes.");return data??[];}});
+ const customerDetail=useQuery({queryKey:["fiscal-avulsa-customer",organizationId,customerId],enabled:!draft&&canSearch&&!!customerId,retry:false,queryFn:async({signal})=>{const {data,error}=await getOrderCustomerById(organizationId,customerId,signal);if(error||!data)throw Error("Não foi possível consultar o cadastro.");return data;}});
+ type SavedAddress={id?:string;is_default?:boolean;zip_code?:string|null;street?:string|null;number?:string|null;neighborhood?:string|null;city?:string|null;state?:string|null};
+ const savedAddresses=(Array.isArray(customerDetail.data?.addresses)?customerDetail.data.addresses:[]) as SavedAddress[];
+ const applyAddress=(a:SavedAddress)=>{cepRequest.current++;setCepLoading(false);setCepError("");setAddressId(a.id??"");setCustomer(c=>({...c,address:{street:a.street??"",number:a.number??"",district:a.neighborhood??"",city:a.city??"",uf:(a.state??"").toUpperCase(),postal_code:formatZipCode(a.zip_code??""),municipality:""}}));};
+ useEffect(()=>{
+   const data=customerDetail.data;if(!data||!customerId||data.id!==customerId)return;
+   cepRequest.current++;setCepLoading(false);setCepError("");
+   setCustomer({name:(data.customer_type==="PJ"?data.legal_name||data.full_name||data.trade_name:data.full_name)||"",tax_id:String(data.customer_type==="PJ"?data.cnpj||data.document||"":data.document||""),address:{...blankCustomer.address,uf:"",municipality:""}});
+   const addresses=(Array.isArray(data.addresses)?data.addresses:[]) as SavedAddress[];
+   const defaults=addresses.filter(a=>a.is_default===true);
+   const chosen=defaults.length===1?defaults[0]:addresses.length===1?addresses[0]:null;
+   if(chosen)applyAddress(chosen);else setAddressId("");
+ },[customerDetail.data,customerId]);
+ const cityQuery=useQuery({queryKey:["ibge","fiscal-cities","SE"],enabled:!draft&&customer.address.uf==="SE"&&!!customer.address.city.trim(),retry:false,staleTime:86400000,queryFn:async({signal})=>{const response=await fetch("https://servicodados.ibge.gov.br/api/v1/localidades/estados/SE/municipios",{signal});if(!response.ok)throw Error("Consulta IBGE indisponível.");const rows:unknown=await response.json();if(!Array.isArray(rows))throw Error("Consulta IBGE inválida.");return rows as {id:number;nome:string}[];}});
+ useEffect(()=>{if(draft||customer.address.uf!=="SE"||customer.address.municipality||!customer.address.city)return;const normalize=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();const match=cityQuery.data?.filter(c=>normalize(c.nome)===normalize(customer.address.city)&&/^28\d{5}$/.test(String(c.id)));if(match?.length===1)setCustomer(c=>({...c,address:{...c.address,municipality:String(match[0].id)}}));},[cityQuery.data,customer.address.city,customer.address.uf,customer.address.municipality,draft]);
+ async function lookupCep(value:string){
+   const token=++cepRequest.current;setCepError("");
+   if(value.replace(/\D/g,"").length!==8){setCepLoading(false);return;}
+   setCepLoading(true);
+   try{const a=await fetchAddressByZipCode(value);if(token!==cepRequest.current)return;if(!a){setCepError("CEP não encontrado. Confira ou informe o endereço manualmente.");return;}setCustomer(c=>{if(c.address.postal_code.replace(/\D/g,"")!==value.replace(/\D/g,""))return c;return {...c,address:{...c.address,postal_code:a.zip_code,street:a.street||c.address.street,district:a.neighborhood||c.address.district,city:a.city||c.address.city,uf:a.state||c.address.uf,municipality:""}};});}
+   catch{if(token===cepRequest.current)setCepError("Não foi possível consultar o CEP. Preencha o endereço manualmente.");}
+   finally{if(token===cepRequest.current)setCepLoading(false);}
+ }
  const [items,setItems]=useState<Item[]>(initial?.commercial.items??[blankItem()]);
  const [competence,setCompetence]=useState(initial?.commercial.competence??today());
  const [profileKey,setProfileKey]=useState("");const [series,setSeries]=useState("");
@@ -44,9 +73,9 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  const selected=uniqueProfiles.find(p=>keyOf(p)===profileKey);
  const products=profiles.filter(p=>keyOf(p)===profileKey&&p.catalogCode);
  const available=options.data?.models[model];
- useEffect(()=>{if(draft)return;if(available?.series.length===1)setSeries(available.series[0]);if(uniqueProfiles.length===1&&!profileKey)setProfileKey(keyOf(uniqueProfiles[0]));},[options.data,model,profileKey,draft]);
+ useEffect(()=>{if(draft)return;if(available?.series.length===1)setSeries(available.series[0]);},[options.data,model,profileKey,draft]);
  const total=items.reduce((sum,i)=>sum+cents(i.unit_price)*Number(i.quantity)-cents(i.discount),0);
- const fieldsReady=!!selected&&!!available?.ready&&available.series.includes(series)&&!!customer.name.trim()&&/^(?:\d{11}|\d{14})$/.test(customer.tax_id.replace(/\D/g,""))&&/^[0-9]{8}$/.test(customer.address.postal_code.replace(/\D/g,""))&&/^28\d{5}$/.test(customer.address.municipality)&&[customer.address.street,customer.address.number,customer.address.district,customer.address.city].every(v=>v.trim())&&items.length>0&&items.every(i=>i.description.trim()&&/^[1-9]\d{0,3}$/.test(i.quantity)&&cents(i.unit_price)>0&&cents(i.discount)>=0&&cents(i.discount)<cents(i.unit_price)*Number(i.quantity)&&(model==="NFSE"||products.some(p=>p.catalogCode===i.catalog_code)))&&Number.isSafeInteger(total)&&total>0&&(model!=="NFSE"||!!competence);
+ const fieldsReady=!cepLoading&&!customerDetail.isFetching&&customer.address.uf==="SE"&&!!selected&&!!available?.ready&&available.series.includes(series)&&!!customer.name.trim()&&/^(?:\d{11}|\d{14})$/.test(customer.tax_id.replace(/\D/g,""))&&/^[0-9]{8}$/.test(customer.address.postal_code.replace(/\D/g,""))&&/^28\d{5}$/.test(customer.address.municipality)&&[customer.address.street,customer.address.number,customer.address.district,customer.address.city].every(v=>v.trim())&&items.length>0&&items.every(i=>i.description.trim()&&/^[1-9]\d{0,3}$/.test(i.quantity)&&cents(i.unit_price)>0&&cents(i.discount)>=0&&cents(i.discount)<cents(i.unit_price)*Number(i.quantity)&&(model==="NFSE"||products.some(p=>p.catalogCode===i.catalog_code)))&&Number.isSafeInteger(total)&&total>0&&(model!=="NFSE"||!!competence);
  const refresh=()=>{void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});};
  async function run(action:string){
    if(lock.current||busy)return;
@@ -88,7 +117,7 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
    catch(e){setError(e instanceof Error?e.message:"Arquivo indisponível.");}finally{lock.current=false;setBusy(false);}
  }
  const changeItem=(index:number,patch:Partial<Item>)=>setItems(prev=>prev.map((item,i)=>i===index?{...item,...patch}:item));
- const changeAddress=(name:keyof Customer["address"],value:string)=>setCustomer(c=>({...c,address:{...c.address,[name]:value}}));
+ const changeAddress=(name:keyof Customer["address"],value:string)=>{if(name==="postal_code"){const formatted=formatZipCode(value);setCustomer(c=>({...c,address:{...c.address,postal_code:formatted,municipality:""}}));void lookupCep(formatted);return;}cepRequest.current++;setCepLoading(false);setCustomer(c=>({...c,address:{...c.address,[name]:value,...(name==="city"||name==="uf"?{municipality:""}:{})}}));};
  const changeModel=(value:string)=>{setModel(value as Model);setProfileKey("");setSeries("");setItems([blankItem()]);};
  const canIssue=op?.state==="validated"&&(model==="55"||op.issue_enabled===true)&&hasPermission("fiscal.homologation.issue");
  const canValidate=!!op&&["draft","validation_unknown"].includes(op.state);
@@ -115,9 +144,15 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  {options.isPending&&<p className="mt-2 text-xs text-muted-foreground">Consultando disponibilidade fiscal…</p>}{options.isError&&<p role="alert" className="text-destructive">{options.error.message}</p>}{available&&!available.ready&&<p className="mt-2 text-destructive">Modelo ainda não confirmado para emissão em produção.</p>}
  {model==="NFSE"&&<div className="mt-3"><FInput label="Competência" type="date" value={competence} onChange={e=>setCompetence(e.target.value)}/></div>}
  </Section>
- <Section title="Tomador / destinatário"><div className="grid gap-3 sm:grid-cols-2"><FInput label="Nome ou razão social" value={customer.name} onChange={e=>setCustomer(c=>({...c,name:e.target.value}))}/><FInput label="CPF/CNPJ" value={customer.tax_id} inputMode="numeric" onChange={e=>setCustomer(c=>({...c,tax_id:e.target.value.replace(/\D/g,"").slice(0,14)}))}/>
+ <Section title="Tomador / destinatário">
+ {canSearch&&<div className="mb-3 space-y-2">
+ {customerId?<div className="flex items-center justify-between gap-2 text-xs"><span>{customerDetail.isFetching?"Consultando cadastro…":"Cliente selecionado · dados utilizados apenas nesta nota"}</span><AdminButton variant="secondary" size="sm" onClick={()=>{cepRequest.current++;setCepLoading(false);setCustomerId("");setCustomerSearch("");setCustomerTerm("");setAddressId("");setCustomer(blankCustomer);}}>Alterar cliente</AdminButton></div>:<><FInput label="Buscar cliente cadastrado" placeholder="Nome, CPF, CNPJ ou telefone" value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)}/>{customerQuery.isFetching?<p className="text-xs text-muted-foreground">Buscando…</p>:customerQuery.isError?<p role="alert" className="text-xs text-destructive">{customerQuery.error.message}</p>:customerTerm.length>=3&&customerQuery.data?.length===0?<p className="text-xs text-muted-foreground">Nenhum cliente encontrado. Preencha os dados manualmente.</p>:customerQuery.data?.map(c=><button key={c.id} type="button" className="block w-full rounded-md border border-border p-2 text-left hover:bg-muted" onClick={()=>setCustomerId(c.id)}>{c.legal_name||c.full_name||c.trade_name}<span className="ml-2 text-xs text-muted-foreground">{c.cnpj||c.document}</span></button>)}</>}
+ {customerDetail.isError&&<p role="alert" className="text-xs text-destructive">{customerDetail.error.message}</p>}
+ {customerId&&savedAddresses.length>1&&<div><AdminFieldLabel label="Endereço cadastrado"/><AdminSelect ariaLabel="Endereço cadastrado" value={addressId} options={[{value:"",label:"Selecione o endereço"},...savedAddresses.filter(a=>a.id).map(a=>({value:a.id!,label:[a.street,a.number,a.city,a.state].filter(Boolean).join(" · ")}))]} onValueChange={v=>{const a=savedAddresses.find(a=>a.id===v);if(a)applyAddress(a);else{setAddressId("");setCustomer(c=>({...c,address:{...blankCustomer.address,uf:"",municipality:""}}));}}}/></div>}
+ </div>}
+ <div className="grid gap-3 sm:grid-cols-2"><FInput label="Nome ou razão social" value={customer.name} onChange={e=>setCustomer(c=>({...c,name:e.target.value}))}/><FInput label="CPF/CNPJ" value={customer.tax_id} inputMode="numeric" onChange={e=>setCustomer(c=>({...c,tax_id:e.target.value.replace(/\D/g,"").slice(0,14)}))}/>
  {([["postal_code","CEP"],["street","Logradouro"],["number","Número"],["district","Bairro"],["city","Cidade"],["municipality","Código IBGE"]] as const).map(([key,label])=><FInput key={key} label={label} value={customer.address[key]} onChange={e=>changeAddress(key,e.target.value)}/>)}
- <FInput label="UF" value="SE" disabled/></div><p className="mt-2 text-xs text-muted-foreground">Fluxo inicial: endereço em Sergipe; NF-e para destinatário não contribuinte.</p></Section>
+ <FInput label="UF" value={customer.address.uf} onChange={e=>changeAddress("uf",e.target.value.toUpperCase().slice(0,2))}/></div>{cepLoading&&<p role="status" className="text-xs text-muted-foreground">Consultando CEP…</p>}{cepError&&<p role="alert" className="text-xs text-destructive">{cepError}</p>}{customer.address.uf&&customer.address.uf!=="SE"&&<p className="text-xs text-destructive">Endereço fora da cobertura do fluxo atual de produção.</p>}<p className="mt-2 text-xs text-muted-foreground">Fluxo inicial: endereço em Sergipe; NF-e para destinatário não contribuinte.</p></Section>
  <Section title={model==="55"?"Produtos":"Serviços"} contentClassName="space-y-3">
  {items.map((item,index)=><div key={index} className="space-y-2 rounded-lg border border-border p-3">
  <div className="flex items-center justify-between"><span className="font-medium">Item {index+1}</span>{items.length>1&&<AdminIconButton ariaLabel="Remover item" onClick={()=>setItems(prev=>prev.filter((_,i)=>i!==index))}><Trash2 size={15}/></AdminIconButton>}</div>
