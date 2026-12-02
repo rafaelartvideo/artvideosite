@@ -1,7 +1,7 @@
 import {buildHomologationNfe,buildProductionNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 import {handleNfeEvent} from "./nfe-events.mjs";
-import {readStoredEmission,verifiedFiscalFile,projectCatalogTaxData,catalogCoverage,productionRecoveryCandidates,matchProductionRecovery,canProcessQueuedNote,reviseProductionDraft,checkProductionDraftSave} from "./fiscal-api-contract.mjs";
+import {readStoredEmission,verifiedFiscalFile,projectCatalogTaxData,catalogCoverage,productionRecoveryCandidates,matchProductionRecovery,canProcessQueuedNote,reviseProductionDraft,checkProductionDraftSave,inspectEditableDraft} from "./fiscal-api-contract.mjs";
 const uuid=/^[0-9a-f-]{36}$/i;
 const select="id,binding_id,organization_id,account_id,cnpj,external_company_id,session_revision,state,remote_id,remote_revision,protocol,error_code,created_at,updated_at,order_draft_id";
 const reject=code=>{throw new Error(code)};
@@ -770,6 +770,33 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       return {environment,model,catalog,profiles:profiles.filter(p=>p.model===model).map(p=>({...p,taxFields:data.taxCatalog.find(x=>x.model===p.model&&x.id===p.id&&x.version===p.version&&x.catalogCode===p.catalogCode)??null}))};
     }
     return {environment,issuerId:id,identity:data.identity,catalog,models:[modelStatus("55",data.goodsDiagnosis),modelStatus("65",data.consumerDiagnosis),modelStatus("NFSE",data.serviceDiagnosis)]};
+  }
+  if(body.action==="avulsa_delete"){
+    if(nfseContext?.sourceType!=="standalone"||!fullUuid.test(nfseContext.orderId||"")||!["55","NFSE"].includes(nfseContext.model)||body.confirm!==true||!Number.isSafeInteger(body.expectedVersion))reject("CONFIRMATION_REQUIRED");
+    const ledger=()=>admin.from(nfseContext.model==="55"?"fiscal_goods_production_operations":"fiscal_nfse_production_drafts");
+    const scoped=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq("external_company_id",id).eq("standalone_id",nfseContext.orderId);
+    const fields="id,state,remote_revision,official_number,protocol,access_key,error_code,updated_at";
+    const row=result(await scoped(ledger().select("*")).maybeSingle());
+    if(!row||row.session_revision!==a.session_revision||row.state!=="draft"||row.issue_requested_at||row.official_number||row.access_key||row.protocol||row.cancel_state||row.remote_revision!==body.expectedVersion||!fullUuid.test(row.remote_id||""))reject("FISCAL_DRAFT_EDIT_UNAVAILABLE");
+    // The new management API is optional for the existing administrative
+    // credential. Fail closed unless the provider explicitly advertises it.
+    let capabilities;
+    try{capabilities=await provider.emission({operation:"partner_capabilities",company:id,environment:1,payload:{}});}catch{reject("FISCAL_PARTNER_DELETE_UNAVAILABLE");}
+    const operations=capabilities?.operations;
+    const available=Array.isArray(operations)?operations.some(x=>x==="partner_draft_delete"||x?.name==="partner_draft_delete"&&x.available===true):operations?.partner_draft_delete===true||operations?.partner_draft_delete?.available===true;
+    if(!available)reject("FISCAL_PARTNER_DELETE_UNAVAILABLE");
+    const verified=inspectEditableDraft(await provider.emission({operation:"detail",company:id,environment:1,payload:{id:row.remote_id}}),row,id);
+    if(!verified||verified.revision!==row.remote_revision)reject("FISCAL_DRAFT_EDIT_CONFLICT");
+    const claim=result(await scoped(ledger().update({state:"deleting",updated_by:actorId,updated_at:new Date().toISOString(),error_code:null})).eq("id",row.id).eq("state","draft").eq("updated_at",row.updated_at).eq("remote_revision",row.remote_revision).select(fields).maybeSingle());
+    if(!claim)reject("OPERATION_CONFLICT");
+    let confirmed=false;
+    try{
+      const response=await provider.emission({operation:"partner_draft_delete",company:id,environment:1,payload:{id:row.remote_id,revision:row.remote_revision,confirmed:true}});
+      confirmed=response?.id===row.remote_id&&(response.deleted===true||response.state==="deleted");
+    }catch{/* preserve claim, never repeat a possibly executed deletion */}
+    const done=result(await scoped(ledger().update({state:confirmed?"deleted":"delete_uncertain",error_code:confirmed?null:"FISCAL_DELETE_UNCERTAIN",updated_by:actorId,updated_at:new Date().toISOString()})).eq("id",row.id).eq("state","deleting").eq("updated_at",claim.updated_at).select(fields).maybeSingle());
+    if(!done)reject("OPERATION_CONFLICT");
+    return done;
   }
   if(body.action==="avulsa_options"){
     const data=await bootstrap(id,issuer.identity_source,true,1);
