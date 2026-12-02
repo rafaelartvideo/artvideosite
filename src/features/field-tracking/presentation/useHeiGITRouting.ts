@@ -9,7 +9,8 @@ type Status={configured:boolean;enabled:boolean};
 type Result={success:boolean;code?:string};
 const errorMessages:Record<string,string>={key_missing:"Chave HeiGIT não configurada.",approval_required:"Integração aguardando liberação de privacidade.",quota_reached:"Limite de consultas atingido. Utilize a navegação externa.",provider_key_rejected:"Chave HeiGIT recusada.",no_feasible_route:"Não foi possível encontrar uma sequência que respeite todos os horários.",provider_unavailable:"Roteamento temporariamente indisponível."};
 async function call<T>(org:string,action:string,body:Record<string,unknown>={}):Promise<T>{
- const response=await supabase.functions.invoke("logistics-heigit",{body:{...body,organization_id:org,action}});
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ const response=await Promise.race([supabase.functions.invoke("logistics-heigit",{body:{...body,organization_id:org,action}}),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tempo limite de consulta atingido.")),20000);})]).finally(()=>clearTimeout(timer));
  if(response.error){let code="";try{code=(await response.error.context?.json())?.code??"";}catch{}throw new Error(errorMessages[code]??"Serviço de mapas indisponível.");}
  const data=response.data as T&Result;
  if(!data?.success)throw new Error(errorMessages[data?.code??""]??"Serviço de mapas indisponível.");
@@ -44,12 +45,12 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
    // No silent selection of a different house, street or postal code.
    const exact=res.candidates.find(c=>c.exact);
    if(exact)points[address]=exact;
-  }catch{failed=true;}if(active)setState({key:stable,points:{...points},loading:true,failed});}};
-  void Promise.all([worker(),worker()]).then(()=>{if(active)setState({key:stable,points:{...points},loading:false,failed});});
+  }catch{failed=true;}if(active)setState({key:scopedKey,points:{...points},loading:true,failed});}};
+  void Promise.all([worker(),worker()]).then(()=>{if(active)setState({key:scopedKey,points:{...points},loading:false,failed});});
   return()=>{active=false;};
  },[org,user?.id,enabled,stable,scopedKey,qc]);
  const points=state.key===scopedKey&&enabled?state.points:{};
- return {status,enabled,points,point:(address:string)=>points[normalized(address)],loading:enabled&&(stable!==key||state.key!==scopedKey||state.loading),failed:state.key===key&&state.failed};
+ return {status,enabled,points,point:(address:string)=>points[normalized(address)],loading:enabled&&key!=="[]"&&(stable!==key||state.key!==scopedKey||state.loading),failed:state.key===scopedKey&&state.failed};
 }
 export function useHeiGITRoute(org:string,points:(RoutePoint|null|undefined)[],enabled:boolean){
  const {user}=useAuth();
