@@ -60,6 +60,8 @@ export function classifyGeoapifyCandidate(address,p){
  const buildingMatch=Boolean(a.house&&p.result_type==="building"&&same(p.housenumber,a.house)&&confidence>=.8&&Number(p.rank?.confidence_building_level??0)>=.8&&p.rank?.match_type==="full_match");
  // Reject a contradictory postal match unless the same actual building AND neighbourhood were found.
  if(postalMismatch&&!(buildingMatch&&neighbourhoodMatch))return null;
+ if(a.house&&p.result_type==="building"&&p.housenumber&&!same(p.housenumber,a.house))return null;
+ if(a.neighbourhood&&!p.postcode&&!neighbourhoodMatch)return null;
  const exact=buildingMatch&&!postalMismatch;
  return {exact,approximate:!exact,buildingMatch,postalMismatch,matchedPostalCode:String(p.postcode??"").slice(0,12),confidence};
 }
