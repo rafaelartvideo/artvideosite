@@ -2,7 +2,7 @@ export type RuleMode = "required" | "optional" | "hidden";
 export type RuleStage = "create" | "start" | "finish";
 export type RuleItem = { mode: RuleMode; stage: RuleStage; minCount?: number };
 export type CustomField = { key: string; label: string; type: "text"|"number"|"date"|"select"|"checkbox"|"file"; mode: RuleMode; stage: RuleStage; options?: string[] };
-export type RuleSet = { fields: Record<string,RuleItem>; photos: Record<string,RuleItem>; custom_fields: CustomField[] };
+export type RuleSet = { fields: Record<string,RuleItem>; photos: Record<string,RuleItem>; custom_fields: CustomField[]; parts_request_required?: boolean };
 export type Scope = "company"|"service_type"|"equipment_type"|"combination";
 export type RuleRow = { id?: string; organization_id: string; scope: Scope; service_type_id: string|null; equipment_type_id: string|null; rules: Partial<RuleSet> };
 export const fieldLabels: Record<string,string> = { customer_notes:"Descrição do problema",equipment_type_id:"Tipo de equipamento",equipment_brand_id:"Marca",equipment_model_id:"Modelo",serial_number:"Número de série",accessories:"Acessórios",internal_notes:"Observações internas",external_os_number:"OS externa",diagnosis:"Diagnóstico",solution:"Solução" };
@@ -10,7 +10,7 @@ export const photoLabels: Record<string,string> = { label:"Foto da etiqueta",equ
 export const defaultRules: RuleSet = {
  fields: Object.fromEntries(Object.keys(fieldLabels).map(key=>[key,{mode:["customer_notes","diagnosis","solution"].includes(key)?"required":"optional",stage:["diagnosis","solution"].includes(key)?"finish":"create"}])) as RuleSet["fields"],
  photos:{label:{mode:"required",stage:"create",minCount:1},equipment:{mode:"optional",stage:"create",minCount:1}},
- custom_fields:[]
+ custom_fields:[], parts_request_required:true
 };
 export const visible=(item?:RuleItem)=>item?.mode!=="hidden";
 export const requiredAt=(item:RuleItem|undefined,stage:RuleStage)=>Boolean(item?.mode==="required" && ({create:0,start:1,finish:2})[stage]>=({create:0,start:1,finish:2})[item.stage||"create"]);
@@ -25,10 +25,11 @@ export function resolveRules(rows:RuleRow[],serviceId?:string|null,equipmentId?:
   equipmentId?findRuleRow(rows,"equipment_type",null,equipmentId):undefined,
   serviceId&&equipmentId?findRuleRow(rows,"combination",serviceId,equipmentId):undefined
  ];
- const result:RuleSet={fields:{...defaultRules.fields},photos:{...defaultRules.photos},custom_fields:[]};
+ const result:RuleSet={fields:{...defaultRules.fields},photos:{...defaultRules.photos},custom_fields:[],parts_request_required:true};
  for(const row of chain){if(!row)continue;
   result.fields={...result.fields,...row.rules.fields};
   result.photos={...result.photos,...row.rules.photos};
+  if(typeof row.rules.parts_request_required==="boolean")result.parts_request_required=row.rules.parts_request_required;
   if(Array.isArray(row.rules.custom_fields))result.custom_fields=[...row.rules.custom_fields];
  }
  return result;
