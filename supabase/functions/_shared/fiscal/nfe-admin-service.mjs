@@ -771,6 +771,12 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     }
     return {environment,issuerId:id,identity:data.identity,catalog,models:[modelStatus("55",data.goodsDiagnosis),modelStatus("65",data.consumerDiagnosis),modelStatus("NFSE",data.serviceDiagnosis)]};
   }
+  if(body.action==="avulsa_options"){
+    const data=await bootstrap(id,issuer.identity_source,true,1);
+    const series=d=>(Array.isArray(d?.series)?d.series:[]).map(x=>String(x.series)).filter(x=>/^\d{1,3}$/.test(x));
+    const services=data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label}));
+    return {profiles:[...data.profiles,...services],models:{"55":{ready:data.ready,series:data.series},NFSE:{ready:id===2541&&data.serviceDiagnosis?.available===true&&data.serviceDiagnosis?.status==="ready"&&series(data.serviceDiagnosis).length===1,series:series(data.serviceDiagnosis)}}};
+  }
   if(body.action==="fiscal_profile_catalog"){
     const environment=body.environment===1?1:2;
     const data=await bootstrap(id,issuer.identity_source,true,environment);
