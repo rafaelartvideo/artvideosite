@@ -38,3 +38,9 @@ test("route snapshots are organization-scoped and immutable for authenticated us
   assert.match(sql,/j.organization_id=new.organization_id and j.shift_id=new.shift_id/);
   assert.doesNotMatch(sql,/grant (update|delete)/i);
 });
+
+test("planned distance includes independent endpoint, not an implicit round trip",()=>{
+ const result=evaluateRoute({...input([stop("a",.01)]),returnToOrigin:false,destination:{latitude:0,longitude:.03}});
+ assert.ok(Math.abs(result.km-3.33585)<.02);assert.ok(Math.abs(result.returnKm-2.2239)<.02);
+ const noReturn=evaluateRoute({...input([stop("a",.01)]),returnToOrigin:false});assert.ok(Math.abs(noReturn.km-1.11195)<.02);
+});
