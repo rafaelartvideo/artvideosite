@@ -58,6 +58,16 @@ export async function handleNfeEvent({admin,provider,scope,operation,companyId,b
  };
  if(body.action==="nfe_event_status"){
    const d=await detail();
+   if(environment===1&&d.eventsRecognized){
+     const pending=result(await scoped(table().select(fields+",idempotency_key")).in("state",["sending","queued","uncertain","processing","awaiting_confirmation"]).limit(50));
+     for(const row of pending){
+       if(["sending","processing"].includes(row.state)&&Date.now()-Date.parse(row.updated_at)<120000)continue;
+       const patch=classifyEvent(d,row);
+       if(!patch||patch.state==="queued"&&(!["sending","uncertain"].includes(row.state)))continue;
+       const updated=await scoped(table().update({...patch,updated_at:now(),updated_by:actorId})).eq("id",row.id).eq("state",row.state).eq("updated_at",row.updated_at).select("id").maybeSingle();
+       if(updated.error)fail("FISCAL_EVENT_PERSISTENCE_FAILED");
+     }
+   }
    return {documentState:d.documentState,available:d.documentState==="authorized"&&d.eventsRecognized?d.available:[],eventsRecognized:d.eventsRecognized,remoteEvents:d.events.map(({key,...e})=>e),localEvents:await list()};
  }
  if(body.action==="nfe_event_prepare"){

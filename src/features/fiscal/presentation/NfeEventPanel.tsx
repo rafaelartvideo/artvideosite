@@ -15,13 +15,13 @@ export function NfeEventPanel({organizationId,operationId,draftId,documentId,dir
  const actionName=(action:string)=>(documentId||directOperation)?action.replace(/^nfe_/,"document_"):production?action.replace(/^nfe_/,sourceType==="standalone"?"avulsa_":"goods_"):action;
  const context=documentId?{documentId}:directOperation?{operationId}:production?(sourceType==="standalone"?{draftId}:{draftId,sourceType}):{operationId};
  const [kind,setKind]=useState<Kind|"">("");const [eventText,setEventText]=useState("");const [attest,setAttest]=useState(false);const [busy,setBusy]=useState(false);const [blocked,setBlocked]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
- const q=useQuery({queryKey:["fiscal-workspace",organizationId,"nfe-events",production?1:2,operationId],queryFn:()=>fiscalWorkspaceCall<EventStatus>(actionName("nfe_event_status"),organizationId,context),enabled:!!documentId||directOperation,retry:false,staleTime:0});
+ const q=useQuery({queryKey:["fiscal-workspace",organizationId,"nfe-events",production?1:2,operationId],queryFn:()=>fiscalWorkspaceCall<EventStatus>(actionName("nfe_event_status"),organizationId,context),enabled:!!documentId||directOperation,retry:false,staleTime:0,refetchInterval:query=>production&&!busy&&query.state.data?.localEvents.some(e=>["sending","queued","uncertain","processing","awaiting_confirmation"].includes(e.state))?15000:false});
  async function refresh(){setError("");const result=await q.refetch();setBlocked(result.isError);}
  async function run(action:string,extra:Record<string,unknown>,message:string){
   if(busy||blocked||lock.current)return;lock.current=true;setBusy(true);setError("");setNotice("");setBlocked(true);
   try{await fiscalWorkspaceCall(actionName(action),organizationId,{...context,...extra});setNotice(message);setKind("");setEventText("");setAttest(false);}
   catch(e){setError(e instanceof Error?e.message:"Resultado não confirmado. Consulte antes de repetir.");}
-  finally{const r=await q.refetch();setBlocked(r.isError);lock.current=false;setBusy(false);void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId],refetchType:"none"});}
+  finally{const r=await q.refetch();setBlocked(r.isError);lock.current=false;setBusy(false);void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId,"issued-notes"]});void qc.invalidateQueries({queryKey:["fiscal-documents",organizationId]});}
  }
  async function downloadEvent(eventId:string){
    if(lock.current||busy||!hasPermission("fiscal.documents.download"))return;

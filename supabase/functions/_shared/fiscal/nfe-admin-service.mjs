@@ -340,7 +340,8 @@ export function projectNfseIssueDetail(raw,row,company){
  if(!allowed.includes(state))return null;
  if(state==="authorized"&&(!number||!keyValid&&!protocol))return null;
  if(state==="authorized"&&keyValid&&numericOfficial&&numericOfficial.replace(/^0+/,"")!==number.replace(/^0+/,""))return null;
- if(state==="authorized"&&row.access_key&&(!keyValid||row.access_key!==key))return null;
+ if(["authorized","cancelled"].includes(state)&&row.access_key&&(!keyValid||row.access_key!==key))return null;
+ if(state==="cancelled"&&(!row.official_number||!number||number!==row.official_number||!row.access_key&&(!row.protocol||protocol!==row.protocol)))return null;
  const unnumbered=["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(d,k)&&(d[k]==null||d[k]===""||d[k]===0));
  // Verify unchanged commercial values before making the first fiscal request.
  const normalize=v=>Array.isArray(v)?v.map(normalize):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalize(v[k])])):v;
@@ -353,6 +354,14 @@ export function describeNfseIssueDetail(raw,row,company){
  const present=v=>v!=null&&v!==""&&v!==0;
  const type=v=>v===null?"null":Array.isArray(v)?"array":typeof v;
  return {identityMatched:d?.id===row.remote_id,companyMatched:Number(d?.company_id)===company,environmentMatched:Number(d?.environment)===1,modelMatched:String(d?.model).toUpperCase()==="NFSE",seriesMatched:String(d?.series)===String(row.payload?.series),profileMatched:String(d?.profile_id)===String(row.profile_id)&&String(d?.profile_version)===String(row.profile_version),revision:Number.isSafeInteger(d?.revision)?d.revision:null,remoteState:symbolic(d?.state),retryUnsent:d?.can_retry_unsent===true,numberType:type(d?.number),officialIdType:type(d?.official_id),officialIdNumeric:typeof d?.official_id==="number"&&Number.isSafeInteger(d.official_id)||typeof d?.official_id==="string"&&/^\d{1,30}$/.test(d.official_id),protocolType:type(d?.protocol),protocolPresent:present(d?.protocol),accessKeyPresent:present(d?.access_key),availableDocumentsType:type(d?.available_documents)};
+}
+// Recover only a uniquely identified, officially authorized cancellation event.
+export function matchedNfseCancellationSequence(events,row){
+ if(!Array.isArray(events)||!row)return null;
+ const matches=events.filter(e=>e?.kind==="cancel"&&(row.cancel_sequence?Number(e.sequence)===row.cancel_sequence:typeof row.cancel_key==="string"&&!!row.cancel_state&&e.idempotency_key===row.cancel_key));
+ if(matches.length!==1||matches[0].state!=="authorized")return null;
+ const seq=Number(matches[0].sequence);
+ return Number.isSafeInteger(seq)&&seq>0&&seq<10000?seq:null;
 }
 // Only accept reason codes explicitly advertised by the authenticated provider.
 export function nfseCancelOptions(raw){
@@ -544,7 +553,10 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         const doc=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
         if(!d||!["authorized","cancelled"].includes(d.state))reject("FISCAL_EVENT_CONTEXT_UNVERIFIED");
         if(d.state==="cancelled"){
-          const row=previous.state==="cancelled"?await current():await transition(previous,{state:"cancelled",cancel_state:"authorized",error_code:null,remote_revision:d.revision});
+          const sequence=matchedNfseCancellationSequence(doc.events,previous);
+          const patch={state:"cancelled",error_code:null,remote_revision:d.revision,...(sequence?{cancel_state:"authorized",cancel_sequence:sequence}:{})};
+          const changed=previous.state!=="cancelled"||d.revision!==previous.remote_revision||sequence&&(previous.cancel_sequence!==sequence||previous.cancel_state!=="authorized");
+          const row=changed?await transition(previous,patch):await current();
           return {...row,cancelOptions:[]};
         }
         if(previous.state!=="authorized"||d.number!==previous.official_number||d.accessKey!==previous.access_key||d.protocol!==previous.protocol)reject("FISCAL_EVENT_CONTEXT_UNVERIFIED");

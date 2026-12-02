@@ -14,7 +14,7 @@ export function FiscalDocumentEventsDialog({organizationId,documentId,operationI
  const qc=useQueryClient();const {hasPermission}=useAuth();const lock=useRef(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[reason,setReason]=useState(""),[justification,setJustification]=useState(""),[confirmed,setConfirmed]=useState(false);
  const context=useQuery({queryKey:["fiscal-workspace",organizationId,"document-event-context",reference],queryFn:()=>fiscalWorkspaceCall<Context>("document_event_context",organizationId,target),retry:false,staleTime:0});
- const service=useQuery({queryKey:["fiscal-workspace",organizationId,"document-cancel-status",reference],queryFn:()=>fiscalWorkspaceCall<ServiceStatus>("document_cancel_status",organizationId,target),enabled:context.data?.model==="NFSE",retry:false,staleTime:0});
+ const service=useQuery({queryKey:["fiscal-workspace",organizationId,"document-cancel-status",reference],queryFn:()=>fiscalWorkspaceCall<ServiceStatus>("document_cancel_status",organizationId,target),enabled:context.data?.model==="NFSE",retry:false,staleTime:0,refetchInterval:query=>!busy&&query.state.data?.state!=="cancelled"&&["sending","queued","processing","awaiting_confirmation","uncertain"].includes(query.state.data?.cancel_state??"")?15000:false});
  async function action(name:"send"|"process"|"download"){
    if(lock.current||busy||name!=="download"&&!confirmed)return;
    lock.current=true;setBusy(true);setError("");
@@ -27,7 +27,7 @@ export function FiscalDocumentEventsDialog({organizationId,documentId,operationI
        qc.setQueryData(["fiscal-workspace",organizationId,"document-cancel-status",reference],next);
      }
    }catch(e){setError(e instanceof Error?e.message:"Não foi possível confirmar o resultado. Consulte o evento existente.");}
-   finally{if(name!=="download"){await service.refetch();void context.refetch();}setConfirmed(false);lock.current=false;setBusy(false);}
+   finally{if(name!=="download"){await service.refetch();void context.refetch();void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId,"issued-notes"]});void qc.invalidateQueries({queryKey:["fiscal-documents",organizationId]});}setConfirmed(false);lock.current=false;setBusy(false);}
  }
  const st=service.data;const state=st?.cancel_state;const cancelled=st?.state==="cancelled"||context.data?.state==="cancelled";
  const canSend=!busy&&!service.isFetching&&!service.isError&&!state&&!cancelled&&confirmed&&!!st?.cancelOptions?.some(x=>x.code===reason)&&justification.trim().length>=15&&justification.trim().length<=255;

@@ -234,13 +234,13 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const ledger=(nfse)=>scoped(admin.from(nfse?"fiscal_nfse_production_drafts":"fiscal_goods_production_operations").select(fields+(nfse?",cancel_state":",sales_order_id"))).in("state",["authorized","cancelled"]).eq("session_revision",account.session_revision);
    const sourceOf=r=>r.standalone_id?"standalone":r.sales_order_id?"sale":"os";
    const allowed=(r,nfse)=>{const source=sourceOf(r);return nfse?(source==="standalone"?tenantPermission("avulsa_cancel_status",permitted):tenantPermission("nfse_cancel_status",permitted,"os")):(source==="standalone"?tenantPermission("avulsa_event_status",permitted):tenantPermission("goods_event_status",permitted,source));};
-   const valid=r=>!!r.official_number&&!!r.protocol&&uuid.test(r.remote_id||"")&&r.session_revision===account.session_revision;
+   const valid=(r,nfse)=>!!r.official_number&&(!!r.protocol||nfse&&/^\d{50}$/.test(r.access_key||"")&&r.access_key.slice(9,23)===b.cnpj&&r.access_key.slice(23,36)===r.official_number)&&uuid.test(r.remote_id||"")&&r.session_revision===account.session_revision;
    const project=(r,nfse)=>({operationId:r.id,model:nfse?"NFSE":"55",state:r.state,number:r.official_number,cancelState:r.cancel_state??null,sourceType:sourceOf(r),updatedAt:r.updated_at});
    if(action==="document_event_list"){
      const page=body.page??1,limit=body.limit??20;if(!Number.isSafeInteger(page)||page<1||page>100||!Number.isSafeInteger(limit)||limit<1||limit>50)fail("INVALID_FILTER");
      // Each ledger is bounded; request the next page if more authorized rows exist.
      const [g,n]=await Promise.all([false,true].map(nfse=>ledger(nfse).order("updated_at",{ascending:false}).order("id",{ascending:false}).range(0,page*limit)));
-     const all=[...result(g).filter(r=>valid(r)&&allowed(r,false)).map(r=>project(r,false)),...result(n).filter(r=>valid(r)&&allowed(r,true)).map(r=>project(r,true))].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||a.operationId.localeCompare(b.operationId));
+     const all=[...result(g).filter(r=>valid(r,false)&&allowed(r,false)).map(r=>project(r,false)),...result(n).filter(r=>valid(r,true)&&allowed(r,true)).map(r=>project(r,true))].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||a.operationId.localeCompare(b.operationId));
      return {rows:all.slice((page-1)*limit,page*limit),hasMore:all.length>page*limit};
    }
    let candidates=[];
@@ -255,7 +255,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const [g,n]=await Promise.all([false,true].map(nfse=>ledger(nfse).eq("id",body.operationId).limit(2)));
      candidates=[...result(g).map(row=>({row,nfse:false})),...result(n).map(row=>({row,nfse:true}))];
    }
-   if(candidates.length!==1||!valid(candidates[0].row))fail("OPERATION_NOT_AVAILABLE");
+   if(candidates.length!==1||!valid(candidates[0].row,candidates[0].nfse))fail("OPERATION_NOT_AVAILABLE");
    const {row,nfse}=candidates[0],sourceType=sourceOf(row);
    const orderId=row.standalone_id||row.sales_order_id||row.service_order_id;
    if(!uuid.test(orderId||"")||!allowed(row,nfse))fail("FISCAL_ACCESS_DENIED");
