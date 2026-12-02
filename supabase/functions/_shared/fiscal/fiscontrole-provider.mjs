@@ -5,7 +5,7 @@ const EMISSION = BASE + "/emissao-api/v1";
 const TYPES = new Set(["nfe", "nfce", "cte", "nfse", "eventonfe", "eventocte"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CNPJ = /^\d{14}$/;
-const EMISSION_READ = new Set(["bootstrap", "catalog", "list", "detail", "download", "panel_detail", "panel_download", "preparation_options", "nfe_preparation_options", "partner_capabilities","partner_catalog_search","partner_profile_list","partner_series_list","partner_classifications","partner_profile_options"]);
+const EMISSION_READ = new Set(["bootstrap", "catalog", "list", "detail", "download", "panel_detail", "panel_download", "preparation_options", "nfe_preparation_options", "partner_capabilities","partner_catalog_search","partner_profile_list","partner_series_list","partner_classifications","partner_profile_options","partner_grants"]);
 const DRAFT = new Set(["create", "save", "validate", "prepare_nfse", "prepare_nfe", "partner_draft_delete","partner_catalog_save"]);
 const EXTERNAL = new Set(["issue", "process_pending", "event"]);
 
@@ -57,7 +57,7 @@ function validateContext(company, environment) {
 function validObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false, allowNfseProductionIssue = false, allowNfseProductionPreparation = false, allowNfseProductionCancel = false, allowGoodsProductionPreparation = false, allowGoodsProductionDrafts = false, allowGoodsProductionIssue = false, allowGoodsProductionEvents = false, allowProductionDraftSave = false, allowPartnerDraftDelete = false, allowPartnerCatalogWrite = false } = {}) {
+export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false, allowNfseProductionIssue = false, allowNfseProductionPreparation = false, allowNfseProductionCancel = false, allowGoodsProductionPreparation = false, allowGoodsProductionDrafts = false, allowGoodsProductionIssue = false, allowGoodsProductionEvents = false, allowProductionDraftSave = false, allowPartnerDraftDelete = false, allowPartnerCatalogWrite = false, allowPartnerAuthorization = false } = {}) {
   requireThat(typeof token === "string" && token.trim() === token && token.length > 0 && !/\s/.test(token), "Token de sessão inválido");
   requireThat(typeof fetchImpl === "function" && Number.isSafeInteger(timeoutMs) && timeoutMs > 0, "Transporte inválido");
   async function post(url, body, { key, emission = false, mutation = false, diagnosticCommercial } = {}) {
@@ -138,8 +138,9 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
     },
     emission({ operation, company, environment, payload = {}, confirm = false, key, diagnosticCommercial }) {
       validateContext(company, environment);
-      const read = EMISSION_READ.has(operation);
-      const draft = DRAFT.has(operation);
+      const administration=allowPartnerAuthorization===true&&["partner_register","partner_revoke","partner_grants"].includes(operation);
+      const read = EMISSION_READ.has(operation)&&(!["partner_grants"].includes(operation)||administration);
+      const draft = DRAFT.has(operation)||administration&&operation!=="partner_grants";
       const external = EXTERNAL.has(operation);
       requireThat(read || draft || external, "Operação de emissão desconhecida");
       requireThat(validObject(payload), "Payload inválido");
@@ -159,7 +160,8 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
         const save=environment===1&&allowProductionDraftSave===true&&operation==="save"&&UUID.test(payload.id||"")&&Number.isSafeInteger(payload.revision)&&payload.revision>=0&&validObject(payload.commercial)&&Object.keys(payload).length===3;
         const deleting=operation==="partner_draft_delete"&&allowPartnerDraftDelete===true&&environment===1&&UUID.test(payload.id||"")&&Number.isSafeInteger(payload.revision)&&payload.revision>=0&&payload.confirmed===true&&Object.keys(payload).length===3;
         const partnerCatalog=operation==="partner_catalog_save"&&allowPartnerCatalogWrite===true&&confirm===true&&payload.confirmed===true&&payload.kind==="55"&&validObject(payload.data);
-        requireThat(partnerCatalog||environment===2&&allowHomologationWrites===true&&!["partner_draft_delete","partner_catalog_save"].includes(operation)||nfseDraft||nfseIssue||nfsePrep||nfseCancel||goodsPrep||goodsDraft||goodsIssue||goodsEvents||save||deleting, "Escritas fiscais bloqueadas nesta integração");
+        const partnerAuthorization=administration&&confirm===true&&(operation==="partner_register"&&payload.confirmed===true&&payload.label==="Union World"&&payload.valid_days===30&&Array.isArray(payload.scopes)&&payload.scopes.length===7&&payload.scopes.every(v=>["read","documents.read","catalog.read","catalog.write","profile.read","profile.write","draft.write"].includes(v))||operation==="partner_revoke"&&UUID.test(payload.id||"")&&Object.keys(payload).length===1);
+        requireThat(partnerAuthorization||partnerCatalog||environment===2&&allowHomologationWrites===true&&!["partner_draft_delete","partner_catalog_save","partner_register","partner_revoke"].includes(operation)||nfseDraft||nfseIssue||nfsePrep||nfseCancel||goodsPrep||goodsDraft||goodsIssue||goodsEvents||save||deleting, "Escritas fiscais bloqueadas nesta integração");
       }
       if (operation === "prepare_nfse" || operation === "prepare_nfe") requireThat(confirm === true && payload.model === (operation === "prepare_nfe" ? "55" : "NFSE") && Number.isSafeInteger(payload.expected_version) && payload.expected_version >= 0 && validObject(payload.fields), "Confirmação explícita de preparação obrigatória");
       if (external) {

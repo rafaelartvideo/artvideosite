@@ -112,6 +112,8 @@ Deno.serve(async (request: Request) => {
           },
           resolvePartnerToken:async({bindingId,environment,sessionRevision}:{bindingId:string;environment:1|2;sessionRevision:number})=>{
             if(!uuid.test(bindingId)||![1,2].includes(environment)||!Number.isSafeInteger(sessionRevision)||sessionRevision<0)return null;
+            const stored=await admin.rpc("fiscal_partner_read",{p_binding:bindingId,p_environment:environment,p_revision:sessionRevision});
+            if(!stored.error&&typeof stored.data==="string"&&stored.data)return stored.data;
             return Deno.env.get("FISCAL_PARTNER_"+bindingId.replace(/-/g,"").toUpperCase()+"_"+environment+"_"+sessionRevision)||null;
           },
           resolveToken:async()=>{
