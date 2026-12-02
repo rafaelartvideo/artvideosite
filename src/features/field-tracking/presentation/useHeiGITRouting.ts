@@ -31,13 +31,14 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
  const {user}=useAuth();const qc=useQueryClient();const status=useHeiGITStatus(org,allowed);
  const enabled=Boolean(allowed&&status.data?.enabled&&user?.id);
  const key=JSON.stringify(enabled?[...new Set(addresses.map(normalized).filter(isAddress))].sort().slice(0,31):[]);
+ const scopedKey=org+":"+user?.id+":"+key;
  const stable=useDebouncedKey(key,1400);
  const [state,setState]=useState<{key:string;points:Record<string,HeiGITCandidate>;loading:boolean;failed:boolean}>({key:"",points:{},loading:false,failed:false});
  useEffect(()=>{
   if(!enabled||!stable||!user?.id)return;
   const list=JSON.parse(stable) as string[];
   let active=true,next=0,failed=false;const points:Record<string,HeiGITCandidate>={};
-  setState({key:stable,points:{},loading:list.length>0,failed:false});
+  setState({key:scopedKey,points:{},loading:list.length>0,failed:false});
   const worker=async()=>{while(active&&next<list.length){const address=list[next++];try{
    const res=await qc.fetchQuery({queryKey:["heigit-geocode",org,user.id,address],queryFn:()=>call<{candidates:HeiGITCandidate[]}>(org,"geocode",{address}),staleTime:600000,gcTime:900000,retry:false});
    // No silent selection of a different house, street or postal code.
@@ -46,9 +47,9 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
   }catch{failed=true;}if(active)setState({key:stable,points:{...points},loading:true,failed});}};
   void Promise.all([worker(),worker()]).then(()=>{if(active)setState({key:stable,points:{...points},loading:false,failed});});
   return()=>{active=false;};
- },[org,user?.id,enabled,stable,qc]);
- const points=state.key===key&&enabled?state.points:{};
- return {status,enabled,points,point:(address:string)=>points[normalized(address)],loading:enabled&&(stable!==key||state.key!==key||state.loading),failed:state.key===key&&state.failed};
+ },[org,user?.id,enabled,stable,scopedKey,qc]);
+ const points=state.key===scopedKey&&enabled?state.points:{};
+ return {status,enabled,points,point:(address:string)=>points[normalized(address)],loading:enabled&&(stable!==key||state.key!==scopedKey||state.loading),failed:state.key===key&&state.failed};
 }
 export function useHeiGITRoute(org:string,points:(RoutePoint|null|undefined)[],enabled:boolean){
  const {user}=useAuth();
@@ -57,6 +58,7 @@ export function useHeiGITRoute(org:string,points:(RoutePoint|null|undefined)[],e
  const stable=useDebouncedKey(key,900);
  return useQuery({queryKey:["heigit-route",org,user?.id,stable],queryFn:()=>call<HeiGITRoute>(org,"directions",{coordinates:JSON.parse(stable)}),enabled:Boolean(user?.id&&complete&&stable===key),staleTime:600000,gcTime:900000,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
 }
+export async function testHeiGIT(org:string){return call<{connected:boolean}>(org,"test");}
 export async function optimizeHeiGIT(org:string,origin:RoutePoint,stops:{point:RoutePoint;serviceMinutes:number;window_start:string;window_end:string}[],departure:string,back:boolean){
  return call<{order:number[]}>(org,"optimization",{start:coordinate(origin),departure:Math.floor(Date.parse(departure)/1000),return_to_origin:back,jobs:stops.map(s=>({location:coordinate(s.point),service:s.serviceMinutes*60,window:[Math.floor(Date.parse(s.window_start)/1000),Math.floor(Date.parse(s.window_end)/1000)]}))});
 }
