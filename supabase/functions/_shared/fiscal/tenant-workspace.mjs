@@ -252,7 +252,9 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(action==="avulsa_get")return present(row,op);
    if(row.session_revision!==account.session_revision)fail("OPERATION_CONFLICT");
    const nfse=row.model==="NFSE";
-   const ctx={sourceType:"standalone",orderId:row.id,sourceUpdatedAt:row.created_at,commercial:row.commercial,issuePermitted:permitted("fiscal.homologation.issue"),selectedServiceProfile:{id:row.profile_id,version:row.profile_version}};
+   const {city:customerCity,...serviceAddress}=row.commercial.customer.address;
+   const providerCommercial=nfse?{...row.commercial,customer:{...row.commercial.customer,address:{...serviceAddress,complement:""}}}:row.commercial;
+   const ctx={sourceType:"standalone",orderId:row.id,sourceUpdatedAt:row.created_at,commercial:providerCommercial,issuePermitted:permitted("fiscal.homologation.issue"),selectedServiceProfile:{id:row.profile_id,version:row.profile_version}};
    const extra={series:row.series,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,catalogCode:row.commercial.items[0].catalog_code,confirm:body.confirm,requestKey:body.requestKey,kind:body.kind,remoteId:body.remoteId};
    const prefix=nfse?"nfse":"goods";
    if(action==="avulsa_preview")return providerCall(prefix+"_draft_preview",extra,false,null,ctx);
