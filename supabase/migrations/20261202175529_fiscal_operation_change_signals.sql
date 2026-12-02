@@ -1,0 +1,6 @@
+create trigger fiscal_order_drafts_signal_insert after INSERT on public.fiscal_order_drafts referencing new table as inserted for each statement execute function private.signal_fiscal_document_changes();
+create trigger fiscal_order_drafts_signal_update after UPDATE on public.fiscal_order_drafts referencing new table as inserted for each statement execute function private.signal_fiscal_document_changes();
+create trigger fiscal_goods_production_operations_signal_insert after INSERT on public.fiscal_goods_production_operations referencing new table as inserted for each statement execute function private.signal_fiscal_document_changes();
+create trigger fiscal_goods_production_operations_signal_update after UPDATE on public.fiscal_goods_production_operations referencing new table as inserted for each statement execute function private.signal_fiscal_document_changes();
+create trigger fiscal_nfse_production_drafts_signal_insert after INSERT on public.fiscal_nfse_production_drafts referencing new table as inserted for each statement execute function private.signal_fiscal_document_changes();
+create trigger fiscal_nfse_production_drafts_signal_update after UPDATE on public.fiscal_nfse_production_drafts referencing new table as inserted for each statement execute function private.signal_fiscal_document_changes();
