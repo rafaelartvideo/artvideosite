@@ -1,4 +1,6 @@
 import {useState} from "react";
+import {CalendarClock,MoreVertical,Images,AlertTriangle} from "lucide-react";
+import {DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem} from "@/shared/ui/primitives/dropdown-menu";
 import {LogisticsEvidence} from "./LogisticsEvidence";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {AdminButton,AdminDialog} from "@/shared/ui/admin/AdminLayout";
@@ -8,7 +10,8 @@ const field="w-full rounded-lg border border-border bg-background px-3 py-2 text
 const labels:Record<IncidentCategory,string>={absent:"Cliente ausente",address:"Endereço incorreto",vehicle:"Problema no veículo",damage:"Avaria",delay:"Atraso",other:"Outros"};
 const terminal=(job:LogisticsJob)=>["received","delivered","cancelled"].includes(job.status);
 const local=(s:string)=>{const d=new Date(s);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
-export function LogisticsJobTools({org,job,manager=false}:{org:string;job:LogisticsJob;manager?:boolean}){
+export function LogisticsJobTools({org,job,manager=false,cardHeader=false}:{org:string;job:LogisticsJob;manager?:boolean;cardHeader?:boolean}){
+ const [evidenceOpen,setEvidenceOpen]=useState(false);
  const [open,setOpen]=useState<"incident"|"schedule"|null>(null);
  const [category,setCategory]=useState<IncidentCategory>("absent");
  const [description,setDescription]=useState("");
@@ -19,11 +22,11 @@ export function LogisticsJobTools({org,job,manager=false}:{org:string;job:Logist
  const q=useQuery({queryKey:["logistics-incidents",org,job.id],queryFn:()=>listIncidents(org,job.id),enabled:open==="incident",retry:false,refetchOnWindowFocus:false});
  const validSchedule=Boolean(start&&end&&Date.parse(end)>Date.parse(start)&&Date.parse(end)>Date.now()&&(Date.parse(start)!==Date.parse(job.window_start)||Date.parse(end)!==Date.parse(job.window_end)));
  const execute=async(action:()=>Promise<void>,close=false)=>{if(busy)return;setBusy(true);setError("");try{await action();setDescription("");setResolution("");setResolving(null);await Promise.all([qc.invalidateQueries({queryKey:["logistics-incidents",org,job.id]}),qc.invalidateQueries({queryKey:["logistics-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-my-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-route-jobs",org]})]);if(close)setOpen(null);}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
- return <><div className="flex flex-wrap items-center justify-center gap-2">
- <LogisticsEvidence org={org} job={job}/>
- <AdminButton variant="secondary" onClick={()=>{setOpen("incident");setError("");setDescription("");setResolving(null);}}>Ocorrências</AdminButton>
- {manager&&["requested","assigned","arrived","loaded"].includes(job.status)&&<AdminButton variant="secondary" onClick={()=>{setOpen("schedule");setStart(local(job.window_start));setEnd(local(job.window_end));setDescription("");setError("");}}>Reagendar</AdminButton>}
- </div><AdminDialog open={Boolean(open)} onClose={()=>{if(!busy)setOpen(null);}} title={(open==="schedule"?"Reagendar":"Ocorrências")+" · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())} className="max-w-lg">
+ const canSchedule=manager&&["requested","assigned","arrived","loaded"].includes(job.status);
+ const incident=()=>{setOpen("incident");setError("");setDescription("");setResolving(null);};
+ const schedule=()=>{setOpen("schedule");setStart(local(job.window_start));setEnd(local(job.window_end));setDescription("");setError("");};
+ const iconClass="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary";
+ return <>{cardHeader?<><div className="flex shrink-0 items-center gap-0.5">{canSchedule&&<button type="button" className={iconClass} title="Reagendar" aria-label="Reagendar" onClick={schedule}><CalendarClock size={16}/></button>}<DropdownMenu modal={false}><DropdownMenuTrigger asChild><button type="button" className={iconClass} aria-label="Mais ações" title="Mais ações"><MoreVertical size={17}/></button></DropdownMenuTrigger><DropdownMenuContent align="end" className="z-[300] min-w-[160px]"><DropdownMenuItem onSelect={()=>setEvidenceOpen(true)}><Images size={15}/> Evidências</DropdownMenuItem><DropdownMenuItem onSelect={incident}><AlertTriangle size={15}/> Ocorrências</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div><LogisticsEvidence org={org} job={job} controlledOpen={evidenceOpen} onOpenChange={setEvidenceOpen}/></>:<div className="flex flex-wrap items-center justify-center gap-2"><LogisticsEvidence org={org} job={job}/><AdminButton variant="secondary" onClick={incident}>Ocorrências</AdminButton>{canSchedule&&<AdminButton variant="secondary" onClick={schedule}>Reagendar</AdminButton>}</div>}<AdminDialog open={Boolean(open)} onClose={()=>{if(!busy)setOpen(null);}} title={(open==="schedule"?"Reagendar":"Ocorrências")+" · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())} className="max-w-lg">
  <div className="space-y-3">
  {open==="schedule"&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();if(validSchedule&&description.trim())void execute(()=>rescheduleJob(org,job,new Date(start).toISOString(),new Date(end).toISOString(),description.trim()),true);}}>
  <p className="text-xs text-muted-foreground">A etapa atual e o veículo permanecem vinculados. Se a operação estiver em um roteiro salvo, revise a sequência e os horários.</p>
