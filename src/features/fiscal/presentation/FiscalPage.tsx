@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, FilePlus2, Settings, CodeXml, Eye, ExternalLink, ClipboardList } from "lucide-react";
+import { FileText, FilePlus2, Settings, CodeXml, Eye, ExternalLink, ClipboardList, Loader2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, AdminCard, AdminCardHeader, AdminDialog, AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
@@ -23,6 +23,11 @@ import { NfeHomologationPanel } from "./NfeHomologationPanel";
 const models = [
   ["","Todos os modelos"],["nfe","NF-e"],["nfce","NFC-e"],["nfse","NFS-e"],["cte","CT-e"],["eventonfe","Eventos NF-e"],["eventocte","Eventos CT-e"],
 ] as const;
+// Match the CRM search input height and width for selects and individual dates.
+const fiscalSearchControlClass="h-[42px] min-h-[42px] w-full min-w-0 md:h-9 md:min-h-9 md:py-1.5 md:text-xs";
+function FiscalSearchDate({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}){
+  return <FInput label={label} aria-label={label} type="date" value={value} onChange={e=>onChange(e.target.value)} className={fiscalSearchControlClass}/>;
+}
 type Status = { provider:string; cnpj:string; syncEnabled:boolean; productionEnabled:boolean };
 type DocumentRow = { id:string; document_type:string; fiscal_key:string; issued_at_raw:string|null; captured_at:string; issued_date_key:string|null; issuer_name:string|null; document_number:string|null; document_total:number|string|null };
 type DocumentPage = { data:DocumentRow[]; pagination:{page:number;limit:number;hasMore:boolean;totalItems:number} };
@@ -65,14 +70,13 @@ function PendingOrders({organizationId,onSale,canUseOrders,canUseSales}:{organiz
    catch(e){setOpeningError(e instanceof Error?e.message:"Não foi possível abrir a preparação fiscal.");}
    finally{openingLock.current=false;}
  };
- const selectClass="h-[42px] min-h-[42px] md:h-9 md:min-h-9 md:py-1.5 md:text-xs";
- const dateInputClass="h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-primary/5 lg:px-2 xl:text-xs";
  return <section className="min-w-0 space-y-3">
- <AdminSearchPanel title="Buscar emissão pendente" fields={[
+ <AdminSearchPanel title="Buscar emissão pendente" fieldColumns={5} fields={[
  {value:"number",label:"Número da OS / venda",content:<AdminSearchTextField label="Número da OS / venda" placeholder="Número exato" inputMode="numeric" value={search} onChange={v=>{setSearch(v.replace(/\D/g,"").slice(0,12));setPage(1);}}/>},
- {value:"period",label:"Período de conclusão",content:<div className="min-w-0"><div className="mb-1 flex min-w-0 text-[11px] font-bold uppercase tracking-wider text-[#5a6a82]"><span className="min-w-0 flex-1 pr-2">Data inicial</span><span className="min-w-0 flex-1 pl-2">Data final</span></div><div className="flex h-[42px] w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors hover:border-primary/30 focus-within:border-primary focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/20 md:h-9"><input type="date" aria-label="Data inicial" value={dateFrom} onChange={e=>{setDateFrom(e.target.value);setPage(1);}} className={dateInputClass}/><span className="h-6 w-px shrink-0 bg-border" aria-hidden="true"/><input type="date" aria-label="Data final" value={dateTo} onChange={e=>{setDateTo(e.target.value);setPage(1);}} className={dateInputClass}/></div></div>},
- {value:"status",label:"Status",content:<div><AdminFieldLabel label="Status"/><AdminSelect className={selectClass} ariaLabel="Status fiscal" value={status} options={pendingStatusOptions} onValueChange={v=>{setStatus(v);setPage(1);}}/></div>},
- {value:"source",label:"Tipo de operação",content:<div><AdminFieldLabel label="Tipo de operação"/><AdminSelect className={selectClass} ariaLabel="Tipo de operação" value={source} options={[{value:"all",label:"Todos"},...(canUseOrders?[{value:"os",label:"Ordem de serviço"}]:[]),...(canUseSales?[{value:"sale",label:"Venda"}]:[])]} onValueChange={v=>{setSource(v);setPage(1);}}/></div>}
+ {value:"source",label:"Tipo de operação",content:<div><AdminFieldLabel label="Tipo de operação"/><AdminSelect className={fiscalSearchControlClass} ariaLabel="Tipo de operação" value={source} options={[{value:"all",label:"Todos"},...(canUseOrders?[{value:"os",label:"Ordem de serviço"}]:[]),...(canUseSales?[{value:"sale",label:"Venda"}]:[])]} onValueChange={v=>{setSource(v);setPage(1);}}/></div>},
+ {value:"status",label:"Status",content:<div><AdminFieldLabel label="Status"/><AdminSelect className={fiscalSearchControlClass} ariaLabel="Status fiscal" value={status} options={pendingStatusOptions} onValueChange={v=>{setStatus(v);setPage(1);}}/></div>},
+ {value:"dateFrom",label:"Data inicial",content:<FiscalSearchDate label="Data inicial" value={dateFrom} onChange={v=>{setDateFrom(v);setPage(1);}}/>},
+ {value:"dateTo",label:"Data final",content:<FiscalSearchDate label="Data final" value={dateTo} onChange={v=>{setDateTo(v);setPage(1);}}/>}
  ]} headerActions={active?<AdminSearchClearButton onClick={()=>{setSearch("");setDateFrom("");setDateTo("");setSource("all");setStatus("open");setPage(1);}}/>:undefined}/>
  {invalidPeriod?<p role="alert" className="text-sm text-destructive">A data final deve ser igual ou posterior à inicial.</p>:q.isPending?<AdminWorkspaceSkeleton searchFields={0} rows={5} columns={8} variant="table"/>:q.isError?<p role="alert" className="text-sm text-destructive">{q.error.message}</p>:<AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
  {!q.data.rows.length?<p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento encontrado.</p>:<><div className="hidden overflow-x-auto md:block"><TopTableScrollbar/><table className="w-full border-collapse text-left text-xs"><thead><tr className="border-b border-border bg-muted/45 text-muted-foreground">{["Tipo","Número","Tomador","Modelo","Conclusão","Valor previsto","Status","Ações"].map(h=><th key={h} className={"whitespace-nowrap px-4 py-3 text-[10px] font-bold uppercase tracking-wide "+(["Ações","Valor previsto"].includes(h)?"text-right":"")}>{h}</th>)}</tr></thead><tbody className="divide-y divide-border">{q.data.rows.map(o=><tr key={o.sourceType+o.id+o.document.model} role="button" tabIndex={0} aria-label={"Conferir "+o.osNumber+" "+(o.document.model==="55"?"NF-e":o.document.model==="NFSE"?"NFS-e":"")} onClick={()=>openRow(o)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openRow(o);}}} className="cursor-pointer outline-none transition-colors hover:bg-muted/25 focus-visible:bg-primary/10">
@@ -166,7 +170,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
     const control=syncControl.current;
     if(control.running||!control.mounted)return;
     control.running=true;control.stop=false;
-    setBusy(true);setPausing(false);setError("");setNotice("");
+    setBusy(true);setPausing(false);setError("");setNotice("Iniciando sincronização…");
     // Round-robin across models. A single request at a time, no automatic
     // retries on provider failure, and all progress is persisted server-side.
     const pending:string[]=type?[type]:models.filter(([key])=>key!=="").map(([key])=>key);
@@ -241,13 +245,14 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
       {selectedOrder&&<OrderFiscalPreviewDialog organizationId={organizationId} orderId={selectedOrder.id} orderNumber={selectedOrder.os_number} onClose={()=>{setSelectedOrder(null);setIssueOpen(false);void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}}/>}
       {selectedSale&&<PrepareProductionNfe organizationId={organizationId} draft={selectedSale} sourceType="sale" onClose={()=>{setSelectedSale(null);setIssueOpen(false);void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}}/>}
       {activeTab==="documents"&&<div className="space-y-4">
-        <AdminSearchPanel title="Buscar documentos fiscais" fields={[
+        <AdminSearchPanel title="Buscar documentos fiscais" fieldColumns={4} fields={[
           {value:"key",label:"Chave de acesso",content:<AdminSearchTextField label="Chave / identificador" value={keyInput} onChange={setKeyInput} placeholder="Buscar pela chave ou identificador"/>},
-          {value:"model",label:"Tipo",content:<div><AdminFieldLabel label="Modelo fiscal"/><AdminSelect ariaLabel="Modelo fiscal" className="h-[42px] min-h-[42px] md:h-9 md:min-h-9 md:py-1.5 md:text-xs" value={type} disabled={busy} onValueChange={v=>{setType(v);setPage(1);}} options={models.map(([value,label])=>({value,label}))}/></div>},
-          {value:"period",label:"Período de emissão",content:<div className="min-w-0"><div className="mb-1 flex min-w-0 text-[11px] font-bold uppercase tracking-wider text-[#5a6a82]"><span className="min-w-0 flex-1 pr-2">Data inicial</span><span className="min-w-0 flex-1 pl-2">Data final</span></div><div className="flex h-[42px] md:h-9 w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors hover:border-primary/30 focus-within:border-primary focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/20"><input type="date" aria-label="Data inicial" value={dateFrom} onChange={e=>{setDateFrom(e.target.value);setPage(1);}} className="h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-primary/5 lg:px-2 xl:text-xs"/><span className="h-6 w-px shrink-0 bg-border" aria-hidden="true"/><input type="date" aria-label="Data final" value={dateTo} onChange={e=>{setDateTo(e.target.value);setPage(1);}} className="h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-primary/5 lg:px-2 xl:text-xs"/></div></div>}
+          {value:"model",label:"Tipo",content:<div><AdminFieldLabel label="Modelo fiscal"/><AdminSelect ariaLabel="Modelo fiscal" className={fiscalSearchControlClass} value={type} disabled={busy} onValueChange={v=>{setType(v);setPage(1);}} options={models.map(([value,label])=>({value,label}))}/></div>},
+          {value:"dateFrom",label:"Data inicial",content:<FiscalSearchDate label="Data inicial" value={dateFrom} onChange={v=>{setDateFrom(v);setPage(1);}}/>},
+          {value:"dateTo",label:"Data final",content:<FiscalSearchDate label="Data final" value={dateTo} onChange={v=>{setDateTo(v);setPage(1);}}/>}
         ]} headerActions={<><AdminSearchSortMenu<"recent"|"oldest"> value={order} onChange={v=>{setOrder(v);setPage(1);}} options={[{value:"recent",label:"Mais recentes"},{value:"oldest",label:"Mais antigos"}]}/>{hasActiveFilters&&<AdminSearchClearButton onClick={()=>{if(busy)return;setType("");setKeyInput("");setFiscalKey("");setDateFrom("");setDateTo("");setOrder("recent");setPage(1);}}/>}</>}/>
-        <AdminCard square><AdminCardHeader><h2 className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.12em]"><FileText size={16}/> Documentos fiscais</h2>{hasPermission("fiscal.sync.manage")&&status.data.data.syncEnabled&&(busy?<AdminButton size="sm" variant="secondary" disabled={pausing} onClick={()=>{syncControl.current.stop=true;setPausing(true);}}>{pausing?"Pausando…":"Pausar sincronização"}</AdminButton>:<AdminButton size="sm" variant="secondary" onClick={()=>void sync()}>{type?"Sincronizar modelo":"Sincronizar todos"}</AdminButton>)}</AdminCardHeader></AdminCard>
-          {(notice||error)&&<div className="space-y-1">{notice&&<p role="status" className="text-xs">{notice}</p>}{error&&<p role="alert" className="text-xs text-destructive">{error}</p>}</div>}
+        <AdminCard square><AdminCardHeader className="flex-wrap"><div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1"><h2 className="flex shrink-0 items-center gap-2 text-xs font-black uppercase tracking-[0.12em]"><FileText size={16}/> Documentos fiscais</h2>{notice&&<div role="status" aria-live="polite" className="flex min-w-0 items-center gap-2 text-xs font-normal normal-case tracking-normal text-muted-foreground">{busy&&<Loader2 size={14} className="shrink-0 animate-spin" aria-hidden="true"/>}<span className="min-w-0 break-words">{notice}</span></div>}</div>{hasPermission("fiscal.sync.manage")&&status.data.data.syncEnabled&&(busy?<AdminButton size="sm" variant="secondary" disabled={pausing} onClick={()=>{syncControl.current.stop=true;setPausing(true);}}>{pausing?"Pausando…":"Pausar sincronização"}</AdminButton>:<AdminButton size="sm" variant="secondary" onClick={()=>void sync()}>{type?"Sincronizar modelo":"Sincronizar todos"}</AdminButton>)}</AdminCardHeader></AdminCard>
+          {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
         {invalidPeriod&&<p role="alert" className="text-sm text-destructive">A data final deve ser igual ou posterior à inicial.</p>}
         <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
         {invalidPeriod?null:documents.isPending?<AdminWorkspaceSkeleton searchFields={0} rows={5} columns={6} variant="table"/>:documents.isError?<p role="alert" className="p-4 text-sm text-destructive">Não foi possível carregar os documentos.</p>:documents.data?.data.length===0?<p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento encontrado.</p>:<>
