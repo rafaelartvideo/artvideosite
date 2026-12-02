@@ -1,7 +1,7 @@
 import {buildHomologationNfe,buildProductionNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 import {handleNfeEvent} from "./nfe-events.mjs";
-import {readStoredEmission,verifiedFiscalFile,projectCatalogTaxData,catalogCoverage,productionRecoveryCandidates,matchProductionRecovery,canProcessQueuedNote} from "./fiscal-api-contract.mjs";
+import {readStoredEmission,verifiedFiscalFile,projectCatalogTaxData,catalogCoverage,productionRecoveryCandidates,matchProductionRecovery,canProcessQueuedNote,reviseProductionDraft,checkProductionDraftSave} from "./fiscal-api-contract.mjs";
 const uuid=/^[0-9a-f-]{36}$/i;
 const select="id,binding_id,organization_id,account_id,cnpj,external_company_id,session_revision,state,remote_id,remote_revision,protocol,error_code,created_at,updated_at,order_draft_id";
 const reject=code=>{throw new Error(code)};
@@ -387,6 +387,9 @@ async function nfseAuthorizedFile(provider,row,company,kind){
  const file=await readStoredEmission(provider,{company,environment:1,id:row.remote_id,kind});
  return verifiedFiscalFile(file,kind,(row.model==="55"?"nfe-":row.model==="65"?"nfce-":"nfse-")+row.official_number+(kind==="pdf"?".pdf":".xml"));
 }
+async function editFingerprint(fingerprint,row){
+ return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([fingerprint,row.remote_id,row.remote_revision]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
+}
 async function recoverProductionDraft({provider,company,row,body,transition}){
  if(!row||row.remote_id||!["create_uncertain","creating"].includes(row.state)||row.state==="creating"&&Date.now()-Date.parse(row.updated_at)<120000)reject("OPERATION_CONFLICT");
  const raw=await provider.emission({operation:"list",company,environment:1});
@@ -483,7 +486,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   }
   // Production consultation is deliberately separate from homologation writes.
   // Never copy an RPS series or profile version across environments.
-  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link"].includes(body.action)){
+  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_edit_preview","nfse_draft_save"].includes(body.action)){
     if(!nfseContext||!fullUuid.test(linkedDraftId||"")||id!==2541)reject("FISCAL_ACCESS_DENIED");
     const {orderId,sourceUpdatedAt,commercial:input}=nfseContext;
     const table=()=>admin.from("fiscal_nfse_production_drafts");
@@ -496,6 +499,12 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         const linked=result(await scoped(table().update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",row.id).eq("state",row.state).eq("updated_at",row.updated_at).is("remote_id",null).select(fields).maybeSingle());
         if(!linked)reject("OPERATION_CONFLICT");return linked;
       }});
+    }
+    const editCurrent=async()=>{const row=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());if(!row)reject("OPERATION_NOT_AVAILABLE");return row};
+    const editTransition=async(row,patch)=>{const next=result(await scoped(table().update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",row.id).eq("state",row.state).eq("updated_at",row.updated_at).select(fields).maybeSingle());if(!next)reject("OPERATION_CONFLICT");return next};
+    if(body.action==="nfse_draft_check"&&previous&&["editing","edit_uncertain"].includes(previous.state)){
+      if(previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision)reject("OPERATION_CONFLICT");
+      return checkProductionDraftSave({provider,company:id,row:previous,transition:editTransition,current:editCurrent});
     }
     const issueStates=["issuing","queued","processing","awaiting_confirmation","issue_uncertain","authorized","rejected","cancelled"];
     const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(body.action);
@@ -661,7 +670,9 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       if(!done)reject("OPERATION_CONFLICT");
       return {...done,diagnostic:{...diagnostic,...(validationMessage?{validationMessage}:{})}};
     }
-    if(previous)reject("FISCAL_DRAFT_ALREADY_LINKED");
+    const editing=["nfse_draft_edit_preview","nfse_draft_save"].includes(body.action);
+    if(previous&&!editing)reject("FISCAL_DRAFT_ALREADY_LINKED");
+    if(editing&&(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||previous.source_updated_at!==sourceUpdatedAt))reject("OPERATION_CONFLICT");
     const selected=nfseContext.selectedServiceProfile;
     const profiles=data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode&&(!selected||String(p.id)===String(selected.id)&&String(p.version)===String(selected.version)));
     const series=(data.serviceDiagnosis.series??[]).map(s=>String(s.series??"")).filter(s=>/^\d{1,3}$/.test(s));
@@ -674,6 +685,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const commercial={...input,competence:ref.formats.competence==="month"?input.competence.slice(0,7):input.competence,service_location:loc,service_selection:{nbs:p.serviceCodes.nbs,national_code:p.serviceCodes.nationalCode}};
     const payload={model:"NFSE",series:series[0],commercial};
     const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,p.id,p.version,sourceUpdatedAt]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
+    if(editing){const revisionFingerprint=await editFingerprint(fingerprint,previous);return reviseProductionDraft({provider,company:id,row:previous,payload,profileId:p.id,profileVersion:p.version,body,fingerprint:revisionFingerprint,transition:editTransition,current:editCurrent})}
     if(body.action==="nfse_draft_preview")return {payload,profileLabel:p.label,profileVersion:p.version,fingerprint};
     if(body.confirm!==true||body.requestKey!==fingerprint)reject("CONFIRMATION_REQUIRED");
     const insert=await table().insert({...scope,service_order_id:orderId,order_draft_id:linkedDraftId,external_company_id:id,session_revision:a.session_revision,source_updated_at:sourceUpdatedAt,profile_id:String(p.id),profile_version:String(p.version),payload,state:"creating",issue_enabled:nfseContext.issuePermitted===true,created_by:actorId,updated_by:actorId}).select(fields).single();
@@ -763,7 +775,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const data=await bootstrap(id,issuer.identity_source,true,environment);
     return {profiles:[...data.profiles,...data.consumerProfiles,...data.serviceProfiles.filter(p=>validIdentifier(p.id)&&validIdentifier(p.version)).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label||"Perfil de serviço"}))]};
   }
-  if(["goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download","goods_recovery_list","goods_recovery_link"].includes(body.action)){
+  if(["goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download","goods_recovery_list","goods_recovery_link","goods_draft_edit_preview","goods_draft_save"].includes(body.action)){
     const {orderId,sourceUpdatedAt,sourceType="os"}=nfseContext??{};
     const sale=sourceType==="sale";
     if(!["os","sale"].includes(sourceType)||(!sale&&!fullUuid.test(linkedDraftId||""))||(sale&&linkedDraftId!==null)||!fullUuid.test(orderId||"")||typeof sourceUpdatedAt!=="string")reject("INVALID_OPERATION");
@@ -797,7 +809,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       const data=await bootstrap(id,issuer.identity_source,false,1);
       return {operation:null,ready:data.ready,series:data.series};
     }
-    if(body.action==="goods_draft_check"){if(!previous)reject("OPERATION_NOT_AVAILABLE");return sync(previous)}
+    if(body.action==="goods_draft_check"){if(!previous)reject("OPERATION_NOT_AVAILABLE");if(["editing","edit_uncertain"].includes(previous.state))return checkProductionDraftSave({provider,company:id,row:previous,transition,current});return sync(previous)}
     if(body.action==="goods_draft_download"){
       if(previous?.state!=="authorized")reject("DOCUMENT_NOT_AUTHORIZED");
       const d=await readDetail(previous);
@@ -808,13 +820,16 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const data=await bootstrap(id,issuer.identity_source,false,1);
     if(!data.ready)reject("MODEL_NOT_READY");
     const freshProfile=(row)=>data.series.includes(row.payload.series)&&Array.isArray(row.payload.commercial.items)&&row.payload.commercial.items.length>0&&row.payload.commercial.items.every(item=>!!selectNfeProfile(data.profiles,row.profile_id,row.profile_version,item.catalog_code));
-    if(["goods_draft_preview","goods_draft_create"].includes(body.action)){
-      if(previous)reject("FISCAL_DRAFT_ALREADY_LINKED");
+    if(["goods_draft_preview","goods_draft_create","goods_draft_edit_preview","goods_draft_save"].includes(body.action)){
+      const editing=["goods_draft_edit_preview","goods_draft_save"].includes(body.action);
+      if(previous&&!editing)reject("FISCAL_DRAFT_ALREADY_LINKED");
+      if(editing&&!previous)reject("OPERATION_CONFLICT");
       const profile=selectNfeProfile(data.profiles,body.profileId,body.profileVersion,body.catalogCode);
       if(!profile||!data.series.includes(body.series))reject("PROFILE_OR_SERIES_UNVERIFIED");
       const built=Array.isArray(body.commercial?.items)?buildProductionNfe(body.commercial,data.profiles,body.profileId,body.profileVersion,body.series):buildHomologationNfe(body.commercial,profile,body.series);
       const {profileId,profileVersion,...payload}=built;
       const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,profileId,profileVersion,sourceUpdatedAt,orderId]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
+      if(editing){const revisionFingerprint=await editFingerprint(fingerprint,previous);return reviseProductionDraft({provider,company:id,row:previous,payload,profileId,profileVersion,body,fingerprint:revisionFingerprint,transition,current})}
       if(body.action==="goods_draft_preview")return {payload,profileLabel:profile.label,profileVersion,fingerprint};
       if(body.confirm!==true||body.requestKey!==fingerprint)reject("CONFIRMATION_REQUIRED");
       const inserted=await ledger().insert({...scope,external_company_id:id,session_revision:a.session_revision,order_draft_id:linkedDraftId,service_order_id:sale?null:orderId,sales_order_id:sale?orderId:null,source_updated_at:sourceUpdatedAt,model:"55",profile_id:profileId,profile_version:profileVersion,payload,state:"creating",created_by:actorId,updated_by:actorId}).select(goodsFields).single();

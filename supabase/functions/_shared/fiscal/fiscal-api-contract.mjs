@@ -108,3 +108,41 @@ export function canProcessQueuedNote(raw,row,company){
  const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
  return !!d&&d.id===row.remote_id&&Number(d.company_id)===company&&Number(d.environment)===1&&String(d.model).toUpperCase()===row.payload.model&&String(d.series)===String(row.payload.series)&&String(d.profile_id)===String(row.profile_id)&&String(d.profile_version)===String(row.profile_version)&&d.state==="queued"&&Number.isSafeInteger(d.revision)&&d.revision>=(row.remote_revision??0)&&Array.isArray(d.events)&&d.events.every(e=>["authorized","rejected"].includes(e?.state))&&!d.access_key&&!d.protocol&&recoverySnapshot(row.payload.commercial,d.commercial);
 }
+
+// The provider's /save changes only the commercial snapshot of an existing,
+// unnumbered draft. Never rewrite a fiscal identity or a reserved document.
+export function inspectEditableDraft(raw,row,company,payload=row.payload){
+ const doc=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+ if(!doc||doc.id!==row.remote_id||Number(doc.company_id)!==company||Number(doc.environment)!==1||String(doc.model).toUpperCase()!==payload.model||String(doc.series)!==String(payload.series)||doc.state!=="draft"||!Number.isSafeInteger(doc.revision)||doc.revision<row.remote_revision)return null;
+ if(!["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(doc,k)&&(doc[k]==null||doc[k]===""||doc[k]===0)))return null;
+ if(!Array.isArray(doc.events)||doc.events.length)return null;
+ if(doc.profile_id!=null&&String(doc.profile_id)!==String(row.profile_id)||doc.profile_version!=null&&String(doc.profile_version)!==String(row.profile_version))return null;
+ return recoverySnapshot(payload.commercial,doc.commercial)?{revision:doc.revision}:null;
+}
+export function draftSaveAllowed(row,payload,profileId,profileVersion){
+ return !!row&&row.state==="draft"&&!row.issue_requested_at&&!row.official_number&&!row.access_key&&!row.protocol&&UUID.test(row.remote_id||"")&&Number.isSafeInteger(row.remote_revision)&&row.remote_revision>=0&&row.payload.model===payload.model&&String(row.payload.series)===String(payload.series)&&String(row.profile_id)===String(profileId)&&String(row.profile_version)===String(profileVersion)&&recoverySnapshot(row.payload.commercial.items,payload.commercial.items)&&recoverySnapshot(row.payload.commercial.payment,payload.commercial.payment)&&recoverySnapshot(row.payload.commercial.service_selection,payload.commercial.service_selection)&&recoverySnapshot(row.payload.commercial.service_location,payload.commercial.service_location);
+}
+export async function reviseProductionDraft({provider,company,row,payload,profileId,profileVersion,body,fingerprint,transition,current}){
+ const fail=code=>{throw Error(code)};
+ if(!draftSaveAllowed(row,payload,profileId,profileVersion))fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
+ const remote=inspectEditableDraft(await provider.emission({operation:"detail",company,environment:1,payload:{id:row.remote_id}}),row,company);
+ if(!remote||remote.revision!==row.remote_revision)fail("FISCAL_DRAFT_EDIT_CONFLICT");
+ if(body.action.endsWith("_preview"))return {payload,profileVersion,fingerprint,revision:remote.revision};
+ if(body.confirm!==true||body.requestKey!==fingerprint||body.expectedVersion!==remote.revision)fail("CONFIRMATION_REQUIRED");
+ if(recoverySnapshot(row.payload.commercial,payload.commercial))return current();
+ const claim=await transition(row,{state:"editing",pending_save_payload:payload,error_code:null});
+ // A local claim precedes the external write. A timeout never triggers a
+ // second /save; reconciliation only accepts a newer, matching draft.
+ try{await provider.emission({operation:"save",company,environment:1,payload:{id:row.remote_id,revision:remote.revision,commercial:payload.commercial}})}catch{}
+ let detail;
+ try{detail=inspectEditableDraft(await provider.emission({operation:"detail",company,environment:1,payload:{id:row.remote_id}}),row,company,payload)}catch{}
+ if(detail&&detail.revision>remote.revision)return transition(claim,{state:"draft",payload,pending_save_payload:null,remote_revision:detail.revision,error_code:null});
+ return transition(claim,{state:"edit_uncertain",error_code:"FISCAL_DRAFT_EDIT_UNCERTAIN"});
+}
+export async function checkProductionDraftSave({provider,company,row,transition,current}){
+ if(!row?.pending_save_payload||!["editing","edit_uncertain"].includes(row.state)||row.state==="editing"&&Date.now()-Date.parse(row.updated_at)<120000)return current();
+ let detail;try{detail=inspectEditableDraft(await provider.emission({operation:"detail",company,environment:1,payload:{id:row.remote_id}}),row,company,row.pending_save_payload)}catch{}
+ if(detail&&detail.revision>row.remote_revision)return transition(row,{state:"draft",payload:row.pending_save_payload,pending_save_payload:null,remote_revision:detail.revision,error_code:null});
+ if(row.state==="editing")return transition(row,{state:"edit_uncertain",error_code:"FISCAL_DRAFT_EDIT_UNCERTAIN"});
+ return current();
+}
