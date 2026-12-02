@@ -64,7 +64,7 @@ export function AdminProgressiveScrollArea({
     <div className="relative min-h-0 min-w-0 flex-1">
       <div ref={viewport} onScroll={update} role="region" aria-label={label} tabIndex={0}
         className="h-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-1 focus-visible:outline-primary">
-        <div ref={content} className="min-h-full min-w-0">{children(visibleCount)}</div>
+        <div ref={content} className={total===0?"h-full min-w-0":"min-h-full min-w-0"}>{children(visibleCount)}</div>
       </div>
       <div aria-hidden="true" className={"pointer-events-none absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-background via-background/60 to-transparent transition-opacity duration-200 motion-reduce:transition-none " + (edges.above ? "opacity-100" : "opacity-0")}/>
       <div aria-hidden="true" className={"pointer-events-none absolute inset-x-0 bottom-0 h-9 bg-gradient-to-t from-background via-background/60 to-transparent transition-opacity duration-200 motion-reduce:transition-none " + (down && total > 0 ? "opacity-100" : "opacity-0")}/>
