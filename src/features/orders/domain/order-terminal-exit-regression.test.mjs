@@ -5,7 +5,7 @@ import { transformWithEsbuild } from "vite";
 
 const read = (path)=>readFileSync(path,"utf8");
 
-test("Encerramentos especiais exigem documentos, termo assinado, evidência e destino de peças",async()=>{
+test("Encerramentos especiais exigem evidência e destino de peças; descarte exige termo assinado",async()=>{
   const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
   const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
@@ -166,11 +166,11 @@ test("segunda etapa tem dados do cliente, progresso real e anexo automático",as
   assert.doesNotMatch(dialog,/2\. Aguardando retirada sem reparo/);
   assert.match(dialog,/WhatsAppBrandIcon size=\{16\}/);
   assert.match(dialog,/customerCompany\?"CNPJ":"CPF"/);
-  assert.match(dialog,/aria-valuenow=\{attempt\?\.notified_at\?1:0\}/);
+  assert.match(dialog,/Notificação não enviada \(opcional\)/);
   assert.match(dialog,/if\(file\)void upload\(file\)/);
   assert.match(dialog,/uploadGate\.current=true/);
   assert.match(dialog,/<AdminButton variant="quaternary" disabled=\{submitting\|\|uploading\|\|loading\|\|signedRequests\.length>0\} onClick=\{\(\)=>setCancelConfirm\(true\)\}><Ban size=\{16\}\/> Cancelar<\/AdminButton>/);
-  assert.match(dialog,/aria-label="Assinatura do termo"/);
+  assert.match(dialog,/Sem assinatura \(opcional\)/);
   assert.match(dialog,/<CheckCircle2 size=\{16\}\/> Confirmar/);
   assert.ok((await transformWithEsbuild(dialog,"OrderTerminalExitDialog.tsx",{loader:"tsx"})).code.length>100);
 });
@@ -252,4 +252,18 @@ test("reprovação com devolução abre confirmação diretamente com tentativa 
   assert.ok(dialog.includes("useState<UnrepairedReturnAttempt|null>(initialAttempt||null)"));
   assert.ok(dialog.includes("preparing={!initialAttempt&&"));
   assert.ok(dialog.includes("className=\"w-[calc(100vw-1.5rem)] max-w-3xl\""));
+});
+
+test("devolução permite ausência de assinatura e notificação sem relaxar evidência ou descarte",()=>{
+  const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
+  const repo=read("src/features/orders/infrastructure/order-terminal-exit.repository.ts");
+  const sql=read("supabase/migrations/20261202184216_optional_unrepaired_return_signature.sql");
+  assert.ok(dialog.includes("(isReturn||(template&&signatureId))&&evidenceId"));
+  assert.ok(dialog.includes("signatureRequestId:signatureId||null"));
+  assert.ok(repo.includes("signatureRequestId:string|null"));
+  assert.ok(sql.includes("alter column signature_request_id drop not null"));
+  assert.ok(sql.includes("outcome <> 'disposal_confirmed' or signature_request_id is not null"));
+  assert.ok(sql.includes("if v_outcome='disposal_confirmed' or p_signature_request_id is not null then"));
+  assert.ok(sql.includes("c.signature_request_id is null or (r.created_at>=a.started_at and r.signed_at>=a.started_at)"));
+  assert.ok(sql.includes("m.created_at>=a.started_at"));
 });
