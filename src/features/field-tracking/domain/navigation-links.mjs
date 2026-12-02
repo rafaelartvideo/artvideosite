@@ -12,9 +12,9 @@ export function wazeNavigationUrl(target) {
   return "https://www.waze.com/ul?"+new URLSearchParams({[typeof target==="string"?"q":"ll"]:value,navigate:"yes"});
 }
 // At most three intermediate stops for mobile browsers. Every leg is preserved.
-export function googleRouteLinks(origin,stops,returnToOrigin=false) {
+export function googleRouteLinks(origin,stops,returnToOrigin=false,finalDestination) {
   const start=destination(origin);
-  const points=[...stops.map(destination),...(returnToOrigin?[start]:[])];
+  const points=[...stops.map(destination),...(finalDestination?[destination(finalDestination)]:returnToOrigin?[start]:[])];
   const links=[];
   let from=start;
   for(let i=0;i<points.length;i+=4) {
