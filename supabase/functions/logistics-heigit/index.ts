@@ -31,15 +31,16 @@ async function provider(endpoint:Endpoint,key:string,admin:ReturnType<typeof cre
  try{return await response.json();}catch{console.warn(JSON.stringify({event:"heigit_provider_invalid_response",endpoint,status:response.status}));throw new ProviderError("provider_invalid_response",502,response.status);}
 }
 type GeocodeCandidate={latitude:number;longitude:number;label:string;confidence:number;exact:boolean;approximate:boolean;provider?:"geoapify"|"heigit";buildingMatch?:boolean;postalMismatch?:boolean;matchedPostalCode?:string};
-async function geoapify(address:string,key:string,admin:ReturnType<typeof createClient>):Promise<GeocodeCandidate[]>{
+async function geoapify(address:string,key:string,admin:ReturnType<typeof createClient>,variant:"structured"|"without_postcode"="structured"):Promise<GeocodeCandidate[]>{
  // Share the existing atomic, conservative geocoding quota (2400/day, 80/minute).
  const reservation=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:"geocode"});
  if(reservation.error)throw new ProviderError("quota_unavailable",503);
  if(reservation.data!==true)throw new ProviderError("quota_reached",429);
  const params=new URLSearchParams({...geoapifyQuery(address),apiKey:key});
+ if(variant==="without_postcode"){params.delete("postcode");if(params.has("text"))params.set("text",address.replace(/\b\d{5}-?\d{3}\b/g,"").replace(/,\s*$/,"").trim());}
  let response:Response;
- try{response=await fetch("https://api.geoapify.com/v1/geocode/search?"+params,{signal:AbortSignal.timeout(4000),redirect:"error"});}
- catch(e){console.warn(JSON.stringify({event:"geoapify_transport",kind:e instanceof Error?e.name:"unknown"}));throw new ProviderError("provider_unavailable",502);}
+ try{response=await fetch("https://api.geoapify.com/v1/geocode/search?"+params,{signal:AbortSignal.timeout(8000),redirect:"error"});}
+ catch(e){console.warn(JSON.stringify({event:"geoapify_transport",kind:e instanceof Error?e.name:"unknown"}));throw new ProviderError(e instanceof Error&&["TimeoutError","AbortError"].includes(e.name)?"provider_timeout":"provider_transport",503);}
  if(!response.ok){
   console.warn(JSON.stringify({event:"geoapify_provider_error",status:response.status}));
   throw new ProviderError(response.status===429?"geoapify_quota":response.status===401||response.status===403?"geoapify_key_rejected":"provider_unavailable",502,response.status);
@@ -94,16 +95,25 @@ Deno.serve(async req=>{
    const candidates:GeocodeCandidate[]=[];
    let lastError:unknown,successful=false;
    if(geoKey){
-    try{
-     const primary=await geoapify(address,geoKey,admin);
-     successful=true;
-     candidates.push(...primary);
-     // A high-confidence building with a conflicting CEP is a reviewable
-     // suggestion; do not discard it or spend further quota on street centers.
-     if(primary.some(c=>c.exact||c.buildingMatch&&c.postalMismatch))return json({success:true,candidates:primary.slice(0,5)});
-    }catch(e){lastError=e;if(e instanceof ProviderError&&["quota_reached","quota_unavailable"].includes(e.code))throw e;}
+    // Preserve the complete street, house and municipality. Retry once
+    // without the postcode when the first lookup fails or finds no building.
+    const variants:("structured"|"without_postcode")[]=["structured","without_postcode"];
+    for(const variant of variants){
+     if(variant==="without_postcode"&&!/\b\d{5}-?\d{3}\b/.test(address))break;
+     try{
+      const primary=await geoapify(address,geoKey,admin,variant);
+      successful=true;
+      for(const p of primary)if(!candidates.some(c=>c.latitude===p.latitude&&c.longitude===p.longitude&&c.exact===p.exact))candidates.push(p);
+      console.info(JSON.stringify({event:"logistics_geoapify_result",variant,count:primary.length,exact:primary.some(c=>c.exact),postalMismatch:primary.some(c=>c.buildingMatch&&c.postalMismatch)}));
+      if(primary.some(c=>c.exact||c.buildingMatch&&c.postalMismatch))return json({success:true,candidates:primary.slice(0,5)});
+     }catch(e){
+      lastError=e;
+      if(e instanceof ProviderError&&["quota_reached","quota_unavailable"].includes(e.code))throw e;
+      if(e instanceof ProviderError&&["geoapify_quota","geoapify_key_rejected"].includes(e.code))break;
+     }
+    }
    }
-   for(const variant of searchVariants(address).slice(0,geoKey?2:3)){
+   for(const variant of searchVariants(address).slice(0,geoKey?1:3)){
     try{
      const data=await provider("geocode",key,admin,undefined,new URLSearchParams(variant as Record<string,string>),!Object.hasOwn(variant,"text"));
      successful=true;
@@ -119,6 +129,7 @@ Deno.serve(async req=>{
     }catch(e){lastError=e;if(e instanceof ProviderError&&["quota_reached","provider_key_rejected","quota_unavailable"].includes(e.code))break;}
    }
    if(!successful&&lastError)throw lastError;
+   if(!candidates.length&&lastError instanceof ProviderError&&["provider_timeout","provider_transport"].includes(lastError.code))throw lastError;
    candidates.sort((a,b)=>Number(b.exact)-Number(a.exact)||Number(b.buildingMatch??false)-Number(a.buildingMatch??false)||b.confidence-a.confidence);
    return json({success:true,candidates:candidates.slice(0,5)});
   }
