@@ -237,7 +237,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const rows=[];
    const collect=async type=>{
      const found=[];
-     for(let p=1;p<=50;p++){
+     for(let p=1;p<=20;p++){
        const batch=await handleTenantFiscal({admin,acting,account,binding:b,body:{organizationId:org,action:"fiscal_pending_orders",sourceType:type,page:p,search:body.search,dateFrom:body.dateFrom,dateTo:body.dateTo,filters:{includeAuthorized:["authorized","all","cancelled"].includes(status)}},actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials});
        for(const order of batch.rows){
          const documents=order.documents.length?order.documents:[{model:null,net:null,state:"review",needsReview:true}];
@@ -294,10 +294,11 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        const authorized=prior.some(x=>x.state==="authorized"&&x.official_number);
        if(authorized&&!includeAuthorized)continue;
        const gross=cents(sale.subtotal),discount=cents(sale.discount_amount),total=cents(sale.total_amount);
-       const conflict=prior.length>1||prior.some(x=>x.binding_id!==b.id||x.account_id!==b.account_id||!!x.official_number)||returns.some(r=>r.order_id===sale.id);
+       const historical=prior.some(x=>x.binding_id!==b.id||x.account_id!==b.account_id);
+       const conflict=prior.length>1||historical||prior.some(x=>!!x.official_number&&x.state!=="cancelled"&&x.state!=="authorized")||returns.some(r=>r.order_id===sale.id);
        const valid=gross!==null&&discount!==null&&total!==null&&total>0&&gross-discount===total;
        const state=authorized?"authorized":conflict||prior[0]?.state==="authorized"?"review":prior[0]?.state??"pending";
-       const reviewRequired=!valid||(!authorized&&conflict)||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state);
+       const reviewRequired=!valid||historical||(!authorized&&conflict)||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state);
        rows.push({id:sale.id,osNumber:String(sale.order_number),sourceType:"sale",customerName:sale.customer_name_snapshot||null,completedAt:sale.fulfilled_at,updatedAt:sale.updated_at,total,documents:valid?[{model:"55",gross,discount,net:total,state,needsReview:reviewRequired}]:[],reviewRequired});
      }
      return {rows,page,hasMore:start+sales.length<(fetched.count??0),candidates:fetched.count??0};
@@ -322,7 +323,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const [goods,services,local]=await Promise.all([
      admin.from("fiscal_goods_production_operations").select("service_order_id,state,official_number,issue_requested_at,binding_id,account_id").eq("organization_id",org).in("service_order_id",ids),
      admin.from("fiscal_nfse_production_drafts").select("service_order_id,state,official_number,issue_requested_at,binding_id,account_id").eq("organization_id",org).in("service_order_id",ids).neq("state","discarded"),
-     scope(admin.from("fiscal_order_drafts").select("service_order_id,model,state")).in("service_order_id",ids).eq("state","review")
+     scope(admin.from("fiscal_order_drafts").select(draftFields)).in("service_order_id",ids).eq("state","review")
    ]);
    const g=result(goods),n=result(services),l=result(local);
    const rows=[];
@@ -339,7 +340,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        const authorized=existing.some(x=>x.state==="authorized"&&x.official_number);
        const historical=existing.some(x=>x.binding_id!==b.id||x.account_id!==b.account_id);
        const state=authorized?"authorized":historical||existing.length>1||existing[0]?.state==="authorized"||!!existing[0]?.official_number&&existing[0]?.state!=="cancelled"?"review":existing[0]?.state??(l.some(x=>x.service_order_id===o.id&&x.model===d.model)?"local_draft":"pending");
-       return {...d,state,needsReview:historical||existing.length>1||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state)};
+       return {...d,state,localDraft:historical?null:l.find(x=>x.service_order_id===o.id&&x.model===d.model)??null,needsReview:historical||existing.length>1||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state)};
      });
      if(!includeAuthorized&&documents.every(d=>d.state==="authorized"))continue;
      rows.push({id:o.id,osNumber:o.os_number,customerName:customerName(o.customer),completedAt:o.completed_at,total:plan.total,documents,reviewRequired:documents.some(d=>d.needsReview)});
