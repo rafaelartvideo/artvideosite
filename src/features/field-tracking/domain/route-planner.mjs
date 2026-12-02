@@ -40,7 +40,7 @@ export function evaluateRoute(input) {
     scheduleRows.push(row);km+=row.km;time=Date.parse(row.departure);point=stop;
   }
   let returnKm=0;
-  if(input.returnToOrigin) {const back=leg(point,input.origin,time,input.speedKmh);returnKm=back.km;km+=back.km;time=back.arrival;}
+  if(input.destination||input.returnToOrigin) {const back=leg(point,input.destination??input.origin,time,input.speedKmh);returnKm=back.km;km+=back.km;time=back.arrival;}
   return {km,returnKm,finish:new Date(time).toISOString(),durationMinutes:(time-Date.parse(input.departure))/60000,
     lateStops:scheduleRows.filter(s=>s.lateMinutes>0).length,
     lateMinutes:scheduleRows.reduce((sum,s)=>sum+s.lateMinutes,0),schedule:scheduleRows};
