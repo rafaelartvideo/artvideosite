@@ -30,7 +30,7 @@ export function tenantPermission(action,permitted,sourceType="os"){
  if(action==="fiscal_batch_download")return permitted("fiscal.sync.manage")&&permitted("fiscal.documents.download");
  if(manifestationActions.includes(action))return permitted("fiscal.homologation.events")&&permitted("fiscal.settings.manage");
  if(configuration.includes(action))return permitted("fiscal.settings.manage");
- if(action==="fiscal_pending_orders")return sourceType!=="sale"&&permitted("fiscal.drafts.manage")&&["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"].every(permitted);
+ if(action==="fiscal_pending_orders")return permitted("fiscal.drafts.manage")&&sourcePermissions.every(permitted)&&(sourceType!=="sale"||permitted("fiscal.homologation.issue"));
  if(action==="fiscal_order_plan")return permitted("fiscal.drafts.manage")&&["orders.view","orders.details.view","orders.section.financial"].every(permitted);
  if(action==="fiscal_pdv_plan")return permitted("fiscal.drafts.manage")&&permitted("pdv.view");
  if(draftActions.includes(action))return permitted("fiscal.drafts.manage")&&(!["draft_save","draft_prepare_nfe"].includes(action)||["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"].every(permitted))&&(action!=="draft_prepare_nfe"||permitted("fiscal.homologation.issue"));
@@ -230,6 +230,35 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const page=body.page??1;
    if(!Number.isSafeInteger(page)||page<1||page>4000)fail("INVALID_FILTER");
    const size=100,start=(page-1)*size;
+   if(body.sourceType==="sale"){
+     let q=acting.from("sales_orders").select("id,order_number,subtotal,discount_amount,total_amount,fulfilled_at,updated_at",{count:"exact"})
+       .eq("organization_id",org).eq("status","confirmed").eq("payment_status","paid").eq("fulfillment_status","delivered")
+       .is("cancelled_at",null).not("fulfilled_at","is",null).gt("total_amount",0);
+     if(body.search!==undefined){
+       if(typeof body.search!=="string"||!/^\d{1,12}$/.test(body.search))fail("INVALID_FILTER");
+       q=q.eq("order_number",body.search);
+     }
+     const fetched=await q.order("fulfilled_at",{ascending:false}).order("id",{ascending:false}).range(start,start+size-1);
+     const sales=result(fetched);
+     if(!sales.length)return {rows:[],page,hasMore:false,candidates:fetched.count??0};
+     const ids=sales.map(o=>o.id);
+     const [ops,ret]=await Promise.all([
+       admin.from("fiscal_goods_production_operations").select("sales_order_id,state,official_number,binding_id,account_id,issue_requested_at").eq("organization_id",org).in("sales_order_id",ids),
+       admin.from("sales_order_returns").select("order_id").eq("organization_id",org).in("order_id",ids)
+     ]);
+     const operations=result(ops),returns=result(ret),rows=[];
+     for(const sale of sales){
+       const prior=operations.filter(x=>x.sales_order_id===sale.id);
+       if(prior.some(x=>x.state==="authorized"&&x.official_number))continue;
+       const gross=cents(sale.subtotal),discount=cents(sale.discount_amount),total=cents(sale.total_amount);
+       const conflict=prior.length>1||prior.some(x=>x.binding_id!==b.id||x.account_id!==b.account_id||!!x.official_number)||returns.some(r=>r.order_id===sale.id);
+       const valid=gross!==null&&discount!==null&&total!==null&&total>0&&gross-discount===total;
+       const state=conflict?"review":prior[0]?.state??"pending";
+       const reviewRequired=!valid||conflict||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state);
+       rows.push({id:sale.id,osNumber:String(sale.order_number),sourceType:"sale",completedAt:sale.fulfilled_at,updatedAt:sale.updated_at,total,documents:valid?[{model:"55",gross,discount,net:total,state,needsReview:reviewRequired}]:[],reviewRequired});
+     }
+     return {rows,page,hasMore:start+sales.length<(fetched.count??0),candidates:fetched.count??0};
+   }
    let query=acting.from("service_orders")
     .select("id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,service_type:service_types!inner(charge_customer,is_disposal)",{count:"exact"})
     .eq("organization_id",org).not("completed_at","is",null).is("cancelled_at",null).is("return_root_id",null).gt("final_total",0)
