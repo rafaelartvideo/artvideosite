@@ -108,13 +108,37 @@ export function buildProductionGoodsItems(items,links,{subtotal,discount},source
  if(normalized.some((x,i)=>amounts[i].value>=x.line))fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
  return {profileId:first.profile_id,profileVersion:first.profile_version,catalogCode:first.catalog_code,items:normalized.map((x,i)=>({catalog_code:x.link.catalog_code,description:x.description,quantity:String(x.q),unit_price:decimal(x.unit),discount:decimal(amounts[i].value)}))};
 }
-export function buildLinkedOrderNfe({order,items,usedCount,entry,installments,method,link,links,draft,series,municipality,confirm}){
+// A used product is evidence of execution, not a second billable line.
+// Only allow production when used quantities reconcile to the commercial items.
+export function verifyUsedCommercialProducts(items,usedItems){
+ if(!Array.isArray(items)||!Array.isArray(usedItems)||usedItems.length>100)fail("FISCAL_ORDER_OUTSIDE_PILOT");
+ const billed=new Map();
+ for(const i of items.filter(i=>i.item_type==="product")){
+   const q=Number(i.quantity);
+   if(!i.inventory_item_id||!Number.isSafeInteger(q)||q<=0)fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
+   // Fiscal unit conversion is not yet proven for boxes: require review rather than guessing.
+   if(String(i.unit_snapshot??"").toLowerCase()==="cx")fail("FISCAL_ORDER_OUTSIDE_PILOT");
+   billed.set(i.inventory_item_id,(billed.get(i.inventory_item_id)??0)+q);
+ }
+ const used=new Map();
+ for(const i of usedItems){
+   const q=Number(i.quantity);
+   if(!i.inventory_item_id||!Number.isSafeInteger(q)||q<=0)fail("FISCAL_ORDER_OUTSIDE_PILOT");
+   used.set(i.inventory_item_id,(used.get(i.inventory_item_id)??0)+q);
+ }
+ for(const [id,q] of used)if(billed.get(id)!==q)fail("FISCAL_USED_PRODUCTS_REVIEW_REQUIRED");
+}
+export function buildLinkedOrderNfe({order,items,usedCount,usedItems,entry,installments,method,link,links,draft,series,municipality,confirm}){
  if(confirm!==true||typeof series!=="string"||!/^\d{1,3}$/.test(series)||typeof municipality!=="string"||!/^28\d{5}$/.test(municipality))fail("CONFIRMATION_REQUIRED");
  const totals=orderDraftSummary(order,"55");
  if(draft.model!=="55"||draft.state!=="review"||order.updated_at!==draft.source_updated_at||Object.entries(totals).some(([k,v])=>draft.summary?.[k]!==v))fail("FISCAL_DRAFT_SOURCE_CHANGED");
- // The proven provider pilot is deliberately limited. No guesses about mixed
- // service invoices, consumed parts, contributor status, or payment codes.
- if(!Array.isArray(items)||!items.length||usedCount!==0||totals.mixed&&links===undefined)fail("FISCAL_ORDER_OUTSIDE_PILOT");
+ // Homologation keeps the proven pilot; production reconciles recorded custody to the billed products.
+ if(!Array.isArray(items)||!items.length||totals.mixed&&links===undefined)fail("FISCAL_ORDER_OUTSIDE_PILOT");
+ if(links===undefined){if(usedCount!==0)fail("FISCAL_ORDER_OUTSIDE_PILOT");}
+ else {
+   if(!Array.isArray(usedItems)||usedItems.length!==usedCount)fail("FISCAL_ORDER_OUTSIDE_PILOT");
+   verifyUsedCommercialProducts(items,usedItems);
+ }
  const split=totals.mixed?splitMixedOrderItems(order,items,"55"):null;
  const expanded=links!==undefined?buildProductionGoodsItems(split?split.items:items,links,{subtotal:totals.products,discount:split?split.discount:totals.discount},"os"):null;
  const item=items[0];
@@ -302,11 +326,11 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const prior=production?null:result(await scope(admin.from("fiscal_homologation_operations").select("id,state")).eq("order_draft_id",draft.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle());
    if(prior)return prior;
    const [itemsResult,usedResult,entriesResult]=await Promise.all([
-     admin.from("service_order_items").select("id,item_type,inventory_item_id,title_snapshot,quantity,unit_price,additional_cost,subtotal").eq("organization_id",org).eq("service_order_id",order.id).order("id").limit(101),
-     admin.from("service_order_used_items").select("id",{count:"exact",head:true}).eq("organization_id",org).eq("service_order_id",order.id),
+     admin.from("service_order_items").select("id,item_type,inventory_item_id,title_snapshot,unit_snapshot,quantity,unit_price,additional_cost,subtotal").eq("organization_id",org).eq("service_order_id",order.id).order("id").limit(101),
+     admin.from("service_order_used_items").select("inventory_item_id,quantity",{count:"exact"}).eq("organization_id",org).eq("service_order_id",order.id).limit(101),
      admin.from("financial_entries").select("id,entry_type,approval_status,original_amount,cancelled_at,reversed_at,source_details,issue_date").eq("organization_id",org).eq("origin_type","service_order").eq("origin_reference",order.id).eq("entry_type","receivable").is("cancelled_at",null).is("reversed_at",null).limit(2)
    ]);
-   const items=result(itemsResult),entries=result(entriesResult);
+   const items=result(itemsResult),entries=result(entriesResult),usedItems=result(usedResult);
    if(usedResult.error||usedResult.count===null||!Array.isArray(items)||!Array.isArray(entries))fail("FISCAL_WORKSPACE_PERSISTENCE_FAILED");
    if(!items.length||items.length>100||!production&&items.length!==1||entries.length!==1)fail("FISCAL_ORDER_OUTSIDE_PILOT");
    const entry=entries[0],methodId=entry.source_details?.payment_plan?.[0]?.payment_method_id;
@@ -317,7 +341,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      admin.from("financial_payment_methods").select("id,method_type").eq("organization_id",org).eq("id",methodId).maybeSingle(),
      admin.from("financial_installments").select("total_installments,original_amount,due_date").eq("organization_id",org).eq("financial_entry_id",entry.id).limit(2)
    ]);
-   const input=buildLinkedOrderNfe({order,items,usedCount:usedResult.count,entry,installments:result(installmentsResult),method:result(methodResult),...(production?{links:result(linkResult)}:{link:result(linkResult)?.[0]??null}),draft,series:body.series,municipality:body.municipality,confirm:production?true:body.confirm});
+   const input=buildLinkedOrderNfe({order,items,usedCount:usedResult.count,usedItems,entry,installments:result(installmentsResult),method:result(methodResult),...(production?{links:result(linkResult)}:{link:result(linkResult)?.[0]??null}),draft,series:body.series,municipality:body.municipality,confirm:production?true:body.confirm});
    if(production)return providerCall(action,{...input,confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    return providerCall("nfe_prepare",input,false,draft.id);
  }
