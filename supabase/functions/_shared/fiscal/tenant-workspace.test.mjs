@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {tenantPermission,orderDraftSummary,buildLinkedOrderNfe,splitMixedOrderItems,buildNfseServiceItems} from "./tenant-workspace.mjs";
+import {tenantPermission,orderDraftSummary,buildLinkedOrderNfe,splitMixedOrderItems,verifyUsedCommercialProducts,buildNfseServiceItems} from "./tenant-workspace.mjs";
 test("tenant fiscal permission separation; no issuer binding or real configuration writes",()=>{
  const perms=new Set(["fiscal.documents.view","fiscal.settings.manage"]);
  const allow=k=>perms.has(k);
@@ -44,4 +44,13 @@ test("mixed order splits documents and discounts exactly, rejecting unknown or i
  assert.throws(()=>splitMixedOrderItems(order,[{...items[0],subtotal:49},items[1]],"55"),/TOTALS_UNVERIFIED/);
  assert.throws(()=>splitMixedOrderItems(order,[{...items[0],additional_cost:1},items[1]],"NFSE"),/TOTALS_UNVERIFIED/);
  assert.throws(()=>splitMixedOrderItems({...order,discount_amount:"149.99",final_total:"0.01"},items,"55"),/TOTALS_UNVERIFIED/);
+});
+
+
+test("NF-e concilia peças utilizadas sem adicionar outra linha comercial",()=>{
+ const items=[{item_type:"product",inventory_item_id:"p1",quantity:1,unit_snapshot:"un"},{item_type:"product",inventory_item_id:"p1",quantity:2,unit_snapshot:"un"},{item_type:"custom_service",quantity:1}];
+ assert.doesNotThrow(()=>verifyUsedCommercialProducts(items,[{inventory_item_id:"p1",quantity:3}]));
+ assert.throws(()=>verifyUsedCommercialProducts(items,[{inventory_item_id:"p1",quantity:2}]),/USED_PRODUCTS_REVIEW_REQUIRED/);
+ assert.throws(()=>verifyUsedCommercialProducts(items,[{inventory_item_id:"p2",quantity:1}]),/USED_PRODUCTS_REVIEW_REQUIRED/);
+ assert.throws(()=>verifyUsedCommercialProducts([{...items[0],unit_snapshot:"cx"}],[{inventory_item_id:"p1",quantity:1}]),/ORDER_OUTSIDE_PILOT/);
 });
