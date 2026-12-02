@@ -1,4 +1,4 @@
-import {useHeiGITLocations,useHeiGITRoute,optimizeHeiGIT,toLeafletRoad} from "./useHeiGITRouting";
+import {useHeiGITLocations,useHeiGITRoute,optimizeHeiGIT,toLeafletRoad,testHeiGIT} from "./useHeiGITRouting";
 import {LiveVehicleMarker} from "./LiveVehicleMarker";
 import {LogisticsEquipmentDetails,useLogisticsEquipment} from "./LogisticsEquipmentDetails";
 import {useEffect,useMemo,useRef,useState,type ReactNode} from "react";
@@ -82,6 +82,8 @@ function RouteEditor({org,shift,center,trackerPoint,liveTracker,onOpenJobs,onClo
  const road=useHeiGITRoute(org,[resolvedOrigin,...roadStops,...(back?[resolvedOrigin]:[])],located.enabled&&stops.length>0&&stops.every(s=>available.some(j=>j.id===s.id)));
  const roadLine=toLeafletRoad(road.data);
  const [optimizing,setOptimizing]=useState(false);
+ const [testing,setTesting]=useState(false);
+ const testConnection=async()=>{setTesting(true);try{const result=await testHeiGIT(org);notifyAdmin(result.connected?"Conexão HeiGIT validada em rota pública.":"Resposta de rota inválida.",result.connected?"success":"error");}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setTesting(false);}};
  const roadOptimize=async()=>{if(!resolvedOrigin||roadStops.some(p=>!p)||stops.length<2||optimizing||!Number.isFinite(Date.parse(departure)))return;setOptimizing(true);const snapshot=stops.map(s=>s.id).join(",");try{const result=await optimizeHeiGIT(org,resolvedOrigin,stops.map((s,i)=>({...s,point:roadStops[i]!})),departure,back);setStops(old=>old.map(s=>s.id).join(",")===snapshot?result.order.map(i=>old[i]):old);notifyAdmin("Sequência otimizada pelos horários e pelas ruas.","success");}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setOptimizing(false);}};
  const unassigned=(pending.data??[]).filter(j=>j.status==="requested"&&!j.shift_id);
  const choices=[...available,...unassigned].filter(j=>!stops.some(s=>s.id===j.id)&&[stopName(j),j.address,j.pickup_contact??""].join(" ").toLowerCase().includes(search.toLowerCase()));
@@ -153,6 +155,7 @@ function RouteEditor({org,shift,center,trackerPoint,liveTracker,onOpenJobs,onClo
  <button type="button" className="text-xs font-medium text-primary underline" onClick={()=>setAdvanced(!advanced)}>{advanced?"Ocultar opções avançadas":"Opções avançadas"}</button>
  {advanced&&<div className="space-y-2"><label className="block text-xs">Velocidade de simulação (km/h)<input className={field} type="number" min="5" max="100" value={speed} onChange={e=>{setSpeed(e.target.value);reset();}}/></label><AdminButton variant="secondary" disabled={!estimate||stale||busy} onClick={optimize}>Sugerir ordem geográfica</AdminButton><p className="text-xs text-muted-foreground">Usa os pontos localizados, sem considerar trânsito ou vias.</p>{comparison&&<p className="text-xs">{comparison}</p>}</div>}
  {road.data?<div className="grid grid-cols-2 gap-2"><div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Tempo de direção</p><strong>{fmt(road.data.duration_s/60)} min</strong></div><div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Com atendimento nas paradas</p><strong>{fmt(road.data.duration_s/60+stops.reduce((n,s)=>n+s.serviceMinutes,0))} min</strong></div></div>:<p className="text-xs text-muted-foreground">{located.status.data?.enabled?(located.loading||road.isFetching?"Calculando rota pelas ruas…":road.isError?"Roteamento indisponível. Abra no Google Maps.":"A rota viária depende da localização confiável da origem e de todas as paradas."):"Rota viária HeiGIT aguardando ativação. A navegação externa continua disponível."}</p>}
+ {!located.enabled&&<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{located.status.data?.configured?"Chave configurada; ativação de dados pendente.":"Chave não confirmada."}</span><AdminButton size="sm" variant="secondary" disabled={testing} loading={testing} onClick={()=>void testConnection()}>Testar conexão</AdminButton></div>}
  {located.enabled&&<AdminButton variant="secondary" disabled={optimizing||busy||stale||!resolvedOrigin||roadStops.some(p=>!p)||stops.length<2} loading={optimizing} onClick={()=>void roadOptimize()}>Otimizar pelas ruas e horários</AdminButton>}
  {!road.data&&estimate&&<p className="text-xs text-muted-foreground">Duração geográfica simulada: {fmt(estimate.durationMinutes)} min · {estimate.lateStops} atrasos previstos.</p>}
  {blocker&&<p role="status" className="rounded-lg bg-muted/60 p-3 text-sm">{blocker}</p>}
