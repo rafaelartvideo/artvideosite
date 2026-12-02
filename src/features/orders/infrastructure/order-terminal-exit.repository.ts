@@ -37,7 +37,7 @@ export async function completeOrderTerminalExit({
   organizationId:string;
   orderId:string;
   outcome:OrderTerminalOutcome;
-  signatureRequestId:string;
+  signatureRequestId:string|null;
   evidenceMediaId:string;
   reason:string;
   stockDecisions:OrderTerminalStockDecision[];
