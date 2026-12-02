@@ -17,6 +17,7 @@ import {
   Trash2,
   UserRound,
   WalletCards,
+  LoaderCircle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
@@ -1039,10 +1040,10 @@ export function PdvSaleWorkspace({
                   placeholder="Nome, CPF/CNPJ ou telefone"
                   className={cn(INPUT, "pl-9 pr-10")}
                 />
-                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 px-1.5 py-0.5 text-[10px] font-black text-[#7a8aa0]">F3</span>
+                {customersQuery.isFetching?<span role="status" aria-label="Buscando clientes" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span>:<span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 px-1.5 py-0.5 text-[10px] font-black text-[#7a8aa0]">F3</span>}
               </div>
               <div className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-border">
-                {customersQuery.isPending ? <p className="p-3 text-sm text-muted-foreground">Buscando clientes...</p> : (customersQuery.data || []).length === 0 ? <p className="p-3 text-sm text-muted-foreground">Nenhum cliente encontrado.</p> : (customersQuery.data || []).map(customer => <button
+                {customersQuery.isFetching ? null : (customersQuery.data || []).length === 0 ? <p className="p-3 text-sm text-muted-foreground">Nenhum cliente encontrado.</p> : (customersQuery.data || []).map(customer => <button
                   key={customer.id}
                   type="button"
                   onClick={() => {
