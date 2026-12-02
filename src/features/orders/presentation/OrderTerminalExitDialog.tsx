@@ -38,7 +38,7 @@ const TERMINAL_CONFIG = {
     title:"Devolver sem reparo",
     docType:"TERMO_DEVOLUCAO_SEM_REPARO",
     evidence:"evidência de devolução",
-    subTitle:"Recebimento do equipamento pelo cliente, com termo assinado e evidência de devolução",
+    subTitle:"Recebimento do equipamento pelo cliente, com evidência de devolução e assinatura opcional",
   },
 } as const;
 
@@ -238,7 +238,7 @@ export function OrderTerminalExitDialog({
     const value=Number(choice.returnQty);
     return !choice.physical||!Number.isFinite(value)||value<=0||value>item.quantity_outstanding;
   });
-  const canFinish=Boolean(!loading&&!submitting&&!uploading&&!error&&template&&signatureId&&evidenceId
+  const canFinish=Boolean(!loading&&!submitting&&!uploading&&!error&&(isReturn||(template&&signatureId))&&evidenceId
     &&(!isReturn||(attempt&&evidenceOptions.some(a=>a.media_id===evidenceId)))&&reason.trim().length>=8&&acknowledged&&!invalidStock
     &&(outcome!=="disposal_confirmed"||partnerId));
 
@@ -318,7 +318,7 @@ export function OrderTerminalExitDialog({
       });
       const result=await completeOrderTerminalExit({
         organizationId:org,orderId,outcome,reason,
-        signatureRequestId:signatureId,evidenceMediaId:evidenceId,
+        signatureRequestId:signatureId||null,evidenceMediaId:evidenceId,
         disposalPartnerId:outcome==="disposal_confirmed"?partnerId:null,
         stockDecisions:choices,
       });
@@ -340,7 +340,7 @@ export function OrderTerminalExitDialog({
       </PopoverTrigger>
       <PopoverContent align="end" side="bottom" className="z-[170] w-[min(22rem,calc(100vw-2rem))] p-4 text-xs leading-relaxed">
         <p className="mb-2 font-bold text-foreground">{isReturn?"Devolução em duas etapas":"Encerramento sem cobrança"}</p>
-        <p>{isReturn?"A OS ficará aberta até a entrega efetiva do equipamento. Confirme a devolução para fechar a OS e registrar a perda, quando aplicável. Solicite a assinatura do recebimento somente na entrega física.":"A OS será fechada na situação correspondente. O registro ficará em Financeiro → Perdas, sem pagamento nem baixa de caixa."}</p>
+        <p>{isReturn?"A OS ficará aberta até a entrega efetiva do equipamento. Confirme a devolução para fechar a OS e registrar a perda, quando aplicável. A notificação e a assinatura do recebimento são opcionais. Solicite a assinatura, se desejar, somente na entrega física.":"A OS será fechada na situação correspondente. O registro ficará em Financeiro → Perdas, sem pagamento nem baixa de caixa."}</p>
         <p className="mt-2">Só as peças recuperadas e conferidas fisicamente voltarão ao estoque.</p>
       </PopoverContent>
     </Popover>
@@ -353,7 +353,7 @@ export function OrderTerminalExitDialog({
     closable={!submitting&&!uploading&&!signatureBusy}
     disableAnimation={step==="form"}
     transitionKey={step==="form"?(initiating?"start":"confirm"):step}
-    preparing={!initialAttempt&&(loading||(!initiating&&templatesLoading))&&step==="form"}
+    preparing={!initialAttempt&&(loading||(!isReturn&&templatesLoading))&&step==="form"}
     preparingKey={orderId+":"+outcome}
     preparingText={outcome==="disposal_confirmed"?"Preparando descarte...":"Preparando devolução..."}
     footer={step==="form" ? <div className="flex flex-wrap justify-end gap-2">
@@ -401,19 +401,16 @@ export function OrderTerminalExitDialog({
                 <div><p className="text-xs text-muted-foreground">{customerCompany?"CNPJ":"CPF"}</p><p className="text-sm font-semibold tabular-nums">{customerDocument}</p></div>
                 <div><p className="text-xs text-muted-foreground">Telefone</p><p className="text-sm font-semibold tabular-nums">{customerPhone}</p></div>
               </div>
-              {onNotifyCustomer&&<AdminButton variant="secondary" className="shrink-0 border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300" disabled={submitting||loading||uploading||notificationConversationOpen} onClick={notifyCustomer}><WhatsAppBrandIcon size={16}/> {attempt?.notified_at?"Notificar novamente":"Notificar cliente"}</AdminButton>}
+              {onNotifyCustomer&&<AdminButton variant="secondary" className="shrink-0 border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300" disabled={submitting||loading||uploading||notificationConversationOpen} onClick={notifyCustomer}><WhatsAppBrandIcon size={16}/> {attempt?.notified_at?"Notificar novamente":"Notificar cliente (opcional)"}</AdminButton>}
             </div>
             <div className="space-y-1.5" aria-live="polite">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <p className={`flex items-center gap-1.5 text-xs font-semibold ${attempt?.notified_at?"text-emerald-700 dark:text-emerald-300":"text-amber-700 dark:text-amber-300"}`}>
-                  {attempt?.notified_at?<><CheckCircle2 size={14}/> Cliente notificado</>:<><span className="h-2 w-2 rounded-full bg-amber-500 motion-safe:animate-pulse"/> Cliente ainda não notificado</>}
+                <p className={`flex items-center gap-1.5 text-xs font-semibold ${attempt?.notified_at?"text-emerald-700 dark:text-emerald-300":"text-muted-foreground"}`}>
+                  {attempt?.notified_at?<><CheckCircle2 size={14}/> Cliente notificado</>:<>Notificação não enviada (opcional)</>}
                 </p>
                 {attempt?.notified_at&&<span className="text-xs text-muted-foreground">{new Date(attempt.notified_at).toLocaleString("pt-BR")}</span>}
               </div>
-              <div role="progressbar" aria-label="Notificação do cliente" aria-valuemin={0} aria-valuemax={1} aria-valuenow={attempt?.notified_at?1:0} className={`relative h-1.5 overflow-hidden rounded-full ${attempt?.notified_at?"bg-emerald-500/15":"bg-amber-500/15"}`}>
-                <div className={`h-full rounded-full bg-emerald-500 transition-[width] duration-500 motion-reduce:transition-none ${attempt?.notified_at?"w-full":"w-0"}`}/>
-                {!attempt?.notified_at&&<div aria-hidden="true" className="absolute inset-0 bg-amber-500/15 motion-safe:animate-pulse"/>}
-              </div>
+
             </div>
           </div>
           {cancelConfirm&&<div className="space-y-2 rounded-lg border border-border p-3">
@@ -436,7 +433,7 @@ export function OrderTerminalExitDialog({
         {isReturn?<><section className="space-y-2 border-t border-border pt-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1">
-              <h3 className="text-sm font-bold text-foreground">Termo e assinaturas</h3>
+              <h3 className="text-sm font-bold text-foreground">Termo e assinaturas (opcional)</h3>
               <p className="text-xs text-muted-foreground">{template?.name||"Termo de devolução"}</p>
               
             </div>
@@ -444,18 +441,15 @@ export function OrderTerminalExitDialog({
           </div>
           <div className="space-y-1.5" aria-live="polite">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <p className={`flex items-center gap-1.5 text-xs font-semibold ${signedRequests.length>0?"text-emerald-700 dark:text-emerald-300":"text-amber-700 dark:text-amber-300"}`}>
-                {loading||templatesLoading?<><LoaderCircle size={14} className="animate-spin"/> Consultando assinatura</>:signedRequests.length>0?<><CheckCircle2 size={14}/> Assinatura registrada</>:<><span className="h-2 w-2 rounded-full bg-amber-500 motion-safe:animate-pulse"/> {activeTermRequest?"Assinatura pendente":"Aguardando assinatura do termo"}</>}
+              <p className={`flex items-center gap-1.5 text-xs font-semibold ${signedRequests.length>0?"text-emerald-700 dark:text-emerald-300":"text-muted-foreground"}`}>
+                {loading||templatesLoading?<><LoaderCircle size={14} className="animate-spin"/> Consultando assinatura</>:signedRequests.length>0?<><CheckCircle2 size={14}/> Assinatura registrada</>:<>{activeTermRequest?"Assinatura solicitada (opcional)":"Sem assinatura (opcional)"}</>}
               </p>
               {signedRequests[0]?.signed_at&&<span className="text-xs text-muted-foreground">{new Date(signedRequests[0].signed_at).toLocaleString("pt-BR")}</span>}
             </div>
-            <div role="progressbar" aria-label="Assinatura do termo" aria-valuemin={0} aria-valuemax={1} aria-valuenow={loading||templatesLoading?undefined:signedRequests.length>0?1:0} className={`relative h-1.5 overflow-hidden rounded-full ${signedRequests.length>0?"bg-emerald-500/15":"bg-amber-500/15"}`}>
-              <div className={`h-full rounded-full bg-emerald-500 transition-[width] duration-500 motion-reduce:transition-none ${signedRequests.length>0?"w-full":"w-0"}`}/>
-              {signedRequests.length===0&&<div aria-hidden="true" className="absolute inset-0 bg-amber-500/15 motion-safe:animate-pulse"/>}
-            </div>
+
           </div>
           {signedRequests.length>1&&<FSelect label="Termo assinado" value={signatureId} onChange={(e:any)=>setSignatureId(e.target.value)} options={signedRequests.map(r=>({value:r.id,label:`Assinado em ${new Date(r.signed_at||r.created_at).toLocaleString("pt-BR")} · ${r.external_signer_name||"Cliente"}`}))}/>}
-          {!template&&!templatesLoading&&<p className="text-xs text-destructive">Modelo não carregado. Verifique os modelos no módulo Documentos.</p>}
+          {!template&&!templatesLoading&&<p className="text-xs text-muted-foreground">Modelo indisponível. A devolução pode ser confirmada sem assinatura.</p>}
         </section>
         <section className="space-y-2 border-t border-border pt-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -554,7 +548,7 @@ export function OrderTerminalExitDialog({
         <label className="flex items-start gap-2 border-t border-border pt-4 text-xs font-semibold leading-5 text-foreground">
           <input type="checkbox" className="mt-1" checked={acknowledged} disabled={submitting}
             onChange={e=>setAcknowledged(e.target.checked)}/>
-          Confirmo que conferi o equipamento, o termo, a evidência e as peças antes de encerrar a OS.
+          {isReturn?"Confirmo que conferi o equipamento, a evidência e as peças antes de encerrar a OS.":"Confirmo que conferi o equipamento, o termo, a evidência e as peças antes de encerrar a OS."}
         </label>
         </>}
       {error&&<p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
