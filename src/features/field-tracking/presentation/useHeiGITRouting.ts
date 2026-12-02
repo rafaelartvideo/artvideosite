@@ -22,6 +22,24 @@ export function useHeiGITStatus(org:string,allowed=true){
 }
 const coordinate=(p:RoutePoint):[number,number]=>[p.longitude,p.latitude];
 const normalized=(s:string)=>s.trim().replace(/\s+/g," ");
+const words=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const cepOf=(s:string)=>s.match(/\b\d{5}-?\d{3}\b/g)?.at(-1)?.replace(/\D/g,"")??"";
+function addressParts(address:string){
+ const parts=address.split(/\b\d{5}-?\d{3}\b/)[0].split(",").map(s=>s.trim()).filter(Boolean);
+ const state=parts.length>2&&/^[A-Z]{2}$/i.test(parts.at(-1)??"")?parts.pop()!:"";
+ return {street:parts[0]??"",city:state&&parts.length>=2?parts.at(-1)!:"",state,hasHouse:parts.slice(1,-1).some(s=>/^\d+[a-z]?$/i.test(s))||/\bn[º°o.]?\s*\d+/i.test(address)};
+}
+// A street or matching CEP is a preview, never a confirmed house number.
+function approximateCandidate(address:string,candidates:HeiGITCandidate[]){
+ const cep=cepOf(address),{street,city}=addressParts(address);
+ const contains=(label:string,part:string)=>(" "+words(label)+" ").includes(" "+words(part)+" ");
+ return candidates.find(c=>{
+  if(c.exact||!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||c.confidence<.5)return false;
+  const candidateCep=cepOf(c.label);
+  if(cep&&candidateCep&&cep!==candidateCep)return false;
+  return Boolean(cep&&candidateCep===cep||street&&city&&words(street).length>=4&&contains(c.label,street)&&contains(c.label,city));
+ });
+}
 const isAddress=(s:string)=>s.length>=8&&s.length<=250&&!/^(?:https?:|www\.)/i.test(s)&&!/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/.test(s)&&/\p{L}/u.test(s);
 function useDebouncedKey(key:string,delay:number){
  const [stable,setStable]=useState("");
@@ -34,23 +52,34 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
  const key=JSON.stringify(enabled?[...new Set(addresses.map(normalized).filter(isAddress))].sort().slice(0,31):[]);
  const scopedKey=org+":"+user?.id+":"+key;
  const stable=useDebouncedKey(key,1400);
- const [state,setState]=useState<{key:string;points:Record<string,HeiGITCandidate>;loading:boolean;failed:boolean}>({key:"",points:{},loading:false,failed:false});
+ const [state,setState]=useState<{key:string;points:Record<string,HeiGITCandidate>;approximate:Record<string,HeiGITCandidate>;loading:boolean;failed:boolean}>({key:"",points:{},approximate:{},loading:false,failed:false});
  useEffect(()=>{
   if(!enabled||!stable||!user?.id)return;
   const list=JSON.parse(stable) as string[];
-  let active=true,next=0,failed=false;const points:Record<string,HeiGITCandidate>={};
-  setState({key:scopedKey,points:{},loading:list.length>0,failed:false});
+  let active=true,next=0,failed=false;const points:Record<string,HeiGITCandidate>={},approximate:Record<string,HeiGITCandidate>={};
+  setState({key:scopedKey,points:{},approximate:{},loading:list.length>0,failed:false});
   const worker=async()=>{while(active&&next<list.length){const address=list[next++];try{
-   const res=await qc.fetchQuery({queryKey:["heigit-geocode",org,user.id,address],queryFn:()=>call<{candidates:HeiGITCandidate[]}>(org,"geocode",{address}),staleTime:600000,gcTime:900000,retry:false});
-   // No silent selection of a different house, street or postal code.
+   const lookup=(query:string)=>qc.fetchQuery({queryKey:["heigit-geocode",org,user.id,query],queryFn:()=>call<{candidates:HeiGITCandidate[]}>(org,"geocode",{address:query}),staleTime:600000,gcTime:900000,retry:false});
+   const res=await lookup(address);
    const exact=res.candidates.find(c=>c.exact);
    if(exact)points[address]=exact;
-  }catch{failed=true;}if(active)setState({key:scopedKey,points:{...points},loading:true,failed});}};
-  void Promise.all([worker(),worker()]).then(()=>{if(active)setState({key:scopedKey,points:{...points},loading:false,failed});});
+   else{
+    let suggestion=approximateCandidate(address,res.candidates);
+    const {street,city,state,hasHouse}=addressParts(address);
+    // A CEP-filled origin commonly has no house number. Retry a short street/city query once.
+    if(!suggestion&&active&&cepOf(address)&&street&&city&&state&&!hasHouse){
+     const fallback=await lookup([street,city,state].join(", "));
+     suggestion=approximateCandidate(address,fallback.candidates);
+    }
+    if(suggestion)approximate[address]=suggestion;
+   }
+  }catch{failed=true;}if(active)setState({key:scopedKey,points:{...points},approximate:{...approximate},loading:true,failed});}};
+  void Promise.all([worker(),worker()]).then(()=>{if(active)setState({key:scopedKey,points:{...points},approximate:{...approximate},loading:false,failed});});
   return()=>{active=false;};
  },[org,user?.id,enabled,stable,scopedKey,qc]);
  const points=state.key===scopedKey&&enabled?state.points:{};
- return {status,enabled,points,point:(address:string)=>points[normalized(address)],loading:enabled&&key!=="[]"&&(stable!==key||state.key!==scopedKey||state.loading),failed:state.key===scopedKey&&state.failed};
+ const approximate=state.key===scopedKey&&enabled?state.approximate:{};
+ return {status,enabled,points,point:(address:string)=>points[normalized(address)],approximatePoint:(address:string)=>approximate[normalized(address)],loading:enabled&&key!=="[]"&&(stable!==key||state.key!==scopedKey||state.loading),failed:state.key===scopedKey&&state.failed};
 }
 export function useHeiGITRoute(org:string,points:(RoutePoint|null|undefined)[],enabled:boolean){
  const {user}=useAuth();
