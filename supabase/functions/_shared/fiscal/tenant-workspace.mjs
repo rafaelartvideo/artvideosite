@@ -205,13 +205,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const ledger=model=>admin.from(model==="55"?"fiscal_goods_production_operations":"fiscal_nfse_production_drafts");
    const operation=async row=>result(await scoped(ledger(row.model).select(opFields+(row.model==="NFSE"?",issue_enabled":""))).eq("standalone_id",row.id).maybeSingle());
    const present=(row,op)=>({id:row.id,model:row.model,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,operation:op});
-   if(action==="avulsa_options"){
-     const catalog=await providerCall("fiscal_profile_catalog",{environment:1});
-     const goods=await providerCall("goods_production_status",{model:"55",environment:1});
-     const service=await providerCall("nfse_production_status",{environment:1});
-     const listSeries=d=>Array.isArray(d?.series)?d.series.map(x=>String(x.series)).filter(x=>/^\d{1,3}$/.test(x)):[];
-     return {profiles:catalog.profiles,models:{"55":{ready:goods.productionEnabled===true,series:listSeries(goods.serviceDiagnosis)},NFSE:{ready:service.productionEnabled===true,series:listSeries(service.serviceDiagnosis)}}};
-   }
+   if(action==="avulsa_options")return providerCall("avulsa_options");
    if(action==="avulsa_list"){
      const rows=result(await scoped(table().select(fields)).order("created_at",{ascending:false}).limit(100));
      const ids=rows.map(r=>r.id);
@@ -263,7 +257,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const prefix=nfse?"nfse":"goods";
    if(action==="avulsa_preview")return providerCall(prefix+"_draft_preview",extra,false,null,ctx);
    if(action==="avulsa_prepare"){
-     if(body.confirm!==true||typeof body.requestKey!=="string"||!/^\w{64}$/.test(body.requestKey)||op)fail("CONFIRMATION_REQUIRED");
+     if(body.confirm!==true||typeof body.requestKey!=="string"||!/^[a-f0-9]{64}$/.test(body.requestKey)||op)fail("CONFIRMATION_REQUIRED");
      const prepared=await providerCall(prefix+"_draft_create",extra,false,null,ctx);
      // Keep the remote create and validation independently persisted.
      if(prepared.state!=="draft")return prepared;
