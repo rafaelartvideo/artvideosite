@@ -82,7 +82,7 @@ export function useHeiGITRoute(org:string,points:(RoutePoint|null|undefined)[],e
  return useQuery({queryKey:["heigit-route",org,user?.id,stable],queryFn:()=>call<HeiGITRoute>(org,"directions",{coordinates:JSON.parse(stable)}),enabled:Boolean(user?.id&&complete&&stable===key),staleTime:600000,gcTime:900000,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
 }
 export async function testHeiGIT(org:string){return call<{connected:boolean}>(org,"test");}
-export async function optimizeHeiGIT(org:string,origin:RoutePoint,stops:{point:RoutePoint;serviceMinutes:number;window_start:string;window_end:string}[],departure:string,back:boolean){
- return call<{order:number[]}>(org,"optimization",{start:coordinate(origin),departure:Math.floor(Date.parse(departure)/1000),return_to_origin:back,jobs:stops.map(s=>({location:coordinate(s.point),service:s.serviceMinutes*60,window:[Math.floor(Date.parse(s.window_start)/1000),Math.floor(Date.parse(s.window_end)/1000)]}))});
+export async function optimizeHeiGIT(org:string,origin:RoutePoint,stops:{point:RoutePoint;serviceMinutes:number;window_start:string;window_end:string}[],departure:string,back:boolean,finalDestination?:RoutePoint){
+ return call<{order:number[]}>(org,"optimization",{start:coordinate(origin),departure:Math.floor(Date.parse(departure)/1000),return_to_origin:back,end:finalDestination?coordinate(finalDestination):undefined,jobs:stops.map(s=>({location:coordinate(s.point),service:s.serviceMinutes*60,window:[Math.floor(Date.parse(s.window_start)/1000),Math.floor(Date.parse(s.window_end)/1000)]}))});
 }
 export const toLeafletRoad=(route?:HeiGITRoute):[number,number][]=>route?.geometry.map(p=>[p[1],p[0]])??[];
