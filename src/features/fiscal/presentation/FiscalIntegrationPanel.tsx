@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { NfeHomologationPanel } from "./NfeHomologationPanel";
 import { useQuery } from "@tanstack/react-query";
-import { AdminButton } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
 import { supabase } from "@/lib/supabase";
 type Account={id:string;provider:string;label:string;cnpj_limit:number;is_active:boolean;inventory_verified_at:string|null;used:number};
 type Company={name:string;cnpj:string};
@@ -12,7 +12,7 @@ type PreparationModel="55"|"NFSE"|"65";
 type NfseReviewField={name:string;label:string;value:string|number|boolean|null;required:boolean;locked?:boolean;declaration?:boolean};
 type NfseReview={sections:{title:string;fields:NfseReviewField[]}[];expectedVersion:number|null;canPrepare:boolean;state:string|null;declarations?:string[];modelConfirmed?:boolean;schemaRecognized?:boolean;providerVersion?:number|null;providerSaved?:boolean|null;evidencePresent?:boolean|null;reviewReason?:string|null};
 type NfsePreparation={issuerId:number;environment:1|2;serviceDiagnosis:MunicipalDiagnosis|null;consumerDiagnosis:MunicipalDiagnosis|null;serviceProfiles:{id:string|number|null;version:string|number|null;fields?:unknown;label?:string}[];preparation:unknown;commercialSchema?:unknown;review?:NfseReview|null;providerStatus:number|null;providerCode:string|null;productionEnabled:false};
-export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=false,environment,onWriteBusyChange}:{accountId?:string;organizationId:string;fiscalModel:PreparationModel;tenant?:boolean;environment?:1|2;onWriteBusyChange?:(busy:boolean)=>void}){
+export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=false,environment,onWriteBusyChange,writeBusy=false}:{accountId?:string;organizationId:string;fiscalModel:PreparationModel;tenant?:boolean;environment?:1|2;onWriteBusyChange?:(busy:boolean)=>void;writeBusy?:boolean}){
   const service=fiscalModel==="NFSE";
   const [production,setProduction]=useState(true);
   const productionRead=environment===undefined?production:environment===1;
@@ -35,12 +35,12 @@ export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,ten
     numbering_confirmed:service?"Confirmei a série exclusiva e o próximo RPS.":"Confirmei a série e a próxima numeração."
   };
   function startEdit(){
-    if(tenant&&!productionRead||!data?.review?.canPrepare||data.review.expectedVersion===null)return;
+    if(writeBusy||tenant&&!productionRead||!data?.review?.canPrepare||data.review.expectedVersion===null)return;
     setDraft(Object.fromEntries(data.review.sections.flatMap(s=>s.fields).map(f=>[f.name,declarations.includes(f.name)?false:f.value??""])));
     setEditingReview(true);setReviewStep(0);setReviewOpen(true);setSaveNotice("");setSaveBlocked(false);
   }
   async function saveReview(){
-    if(tenant&&!productionRead||loading||saveBlocked||!editingReview||!data?.review?.canPrepare||data.review.expectedVersion===null||!declarations.every(k=>draft[k]===true))return;
+    if(writeBusy||tenant&&!productionRead||loading||saveBlocked||!editingReview||!data?.review?.canPrepare||data.review.expectedVersion===null||!declarations.every(k=>draft[k]===true))return;
     if(!window.confirm("Salvar e validar a configuração de "+(productionRead?"PRODUÇÃO":"homologação")+" no Fiscontrole, sem emitir nota? Confirme somente informações revisadas pelo responsável fiscal."))return;
     setLoading(true);onWriteBusyChange?.(true);setError("");setSaveNotice("");setSaveBlocked(true);
     try{
@@ -65,12 +65,14 @@ export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,ten
     finally{setLoading(false);}
   }
   const model=data?.serviceDiagnosis;
-  return <section className={tenant?"space-y-3":"space-y-3 rounded-lg border border-border p-4"}>
+  const checkButton=<AdminButton size="sm" variant="secondary" disabled={loading||writeBusy} loading={loading} onClick={()=>void check()}>Consultar preparação</AdminButton>;
+  const content=<>
+  {!tenant&&<div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div><h4 className="text-sm font-semibold">{tenant?"Preparação fiscal":title+" · Preparação fiscal"}</h4>{!tenant&&<p className="text-xs text-muted-foreground">{productionRead?"Produção":"Homologação"}. A consulta não emite notas nem altera dados fiscais.</p>}</div>
+      <div><h4 className="text-sm font-semibold">{title} · Preparação fiscal</h4><p className="text-xs text-muted-foreground">{productionRead?"Produção":"Homologação"}. A consulta não emite notas nem altera dados fiscais.</p></div>
       {environment===undefined&&<div className="flex gap-2" role="group" aria-label="Ambiente fiscal">{[true,false].map(v=><AdminButton key={String(v)} size="sm" variant={production===v?undefined:"secondary"} disabled={loading} onClick={()=>{setProduction(v);setData(null);setError("");setReviewOpen(false);setEditingReview(false);setSaveNotice("");setDraft({});}}>{v?"Produção":"Homologação"}</AdminButton>)}</div>}
-      <AdminButton size="sm" variant="secondary" disabled={loading} onClick={()=>void check()}>{loading?"Consultando…":tenant?"Consultar preparação":"Consultar preparação "+title}</AdminButton>
-    </div>
+      {checkButton}
+    </div></div>}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
     {data&&<div className="space-y-2 text-sm">
       <p role="status" className="font-medium">{model?.available===true&&model.status==="ready"?"Preparação disponível no provedor":model?"Preparação pendente":"Disponibilidade não confirmada"}</p>
@@ -84,7 +86,7 @@ export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,ten
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><h5 className="font-medium">Configuração fiscal · {title}</h5><p className="text-xs text-muted-foreground">Dados atuais do Fiscontrole · {productionRead?"Produção":"Homologação"}{data.review.expectedVersion!==null?` · Revisão ${data.review.expectedVersion}`:data.review.providerVersion!=null?` · Versão da preparação ${data.review.providerVersion}`:" · Revisão não informada"}</p></div>
           <div className="flex gap-2"><AdminButton size="sm" variant="secondary" disabled={loading} onClick={()=>{setReviewOpen(v=>!v);setReviewStep(0);}}>{reviewOpen?"Fechar revisão":"Revisar dados fiscais"}</AdminButton>
-          {(productionRead||!tenant)&&data.review.canPrepare&&data.review.expectedVersion!==null&&!editingReview&&<AdminButton size="sm" disabled={loading} onClick={startEdit}>Editar preparação</AdminButton>}</div>
+          {(productionRead||!tenant)&&data.review.canPrepare&&data.review.expectedVersion!==null&&!editingReview&&<AdminButton size="sm" disabled={loading||writeBusy} onClick={startEdit}>Editar preparação</AdminButton>}</div>
         </div>
         {data.review.providerSaved!=null&&<p className="text-xs text-muted-foreground">{data.review.providerSaved?"Preparação registrada no provedor.":"O provedor não confirmou uma preparação salva."}</p>}
         {tenant&&!data.review.canPrepare&&<p className="text-xs text-muted-foreground">A alteração depende da autorização do provedor.</p>}
@@ -104,7 +106,7 @@ export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,ten
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
             <AdminButton size="sm" variant="secondary" disabled={reviewStep===0} onClick={()=>setReviewStep(n=>Math.max(0,n-1))}>Voltar</AdminButton>
-            {reviewStep<data.review.sections.length-1?<AdminButton size="sm" disabled={loading} onClick={()=>setReviewStep(n=>n+1)}>Continuar</AdminButton>:editingReview?<AdminButton size="sm" disabled={loading||saveBlocked||!declarations.every(k=>draft[k]===true)||data.review.sections.some(s=>s.fields.some(f=>f.required&&typeof draft[f.name]==="string"&&!String(draft[f.name]).trim()))} onClick={()=>void saveReview()}>{loading?"Validando…":productionRead?"Salvar configuração":"Salvar e validar em homologação"}</AdminButton>:<a href="https://www.fiscontrole.com.br/app/" target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary hover:underline">Abrir Fiscontrole</a>}
+            {reviewStep<data.review.sections.length-1?<AdminButton size="sm" disabled={loading} onClick={()=>setReviewStep(n=>n+1)}>Continuar</AdminButton>:editingReview?<AdminButton size="sm" disabled={loading||writeBusy||saveBlocked||!declarations.every(k=>draft[k]===true)||data.review.sections.some(s=>s.fields.some(f=>f.required&&typeof draft[f.name]==="string"&&!String(draft[f.name]).trim()))} onClick={()=>void saveReview()}>{loading?"Validando…":productionRead?"Salvar configuração":"Salvar e validar em homologação"}</AdminButton>:<a href="https://www.fiscontrole.com.br/app/" target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary hover:underline">Abrir Fiscontrole</a>}
           </div>
           <p className="text-xs text-muted-foreground">A preparação não emite notas. Série e próxima numeração são preservadas. Confirme apenas dados verificados.</p>
         </div>}
@@ -112,7 +114,8 @@ export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,ten
       <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Diagnóstico da integração</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/30 p-3">{JSON.stringify({profiles:data.serviceProfiles,options:data.preparation,commercialSchema:data.commercialSchema},null,2)}</pre></details>
       <p className="text-xs text-muted-foreground">{service?"Emissão de nota de serviço depende da preparação e habilitação municipal.":fiscalModel==="65"?"Emissão de nota de consumidor depende da preparação, credenciamento e cobertura do autorizador.":"A emissão depende de perfil, série e autorização fiscal válidos no ambiente selecionado."}</p>
     </div>}
-  </section>;
+  </>;
+  return tenant?<Section title="Preparação fiscal" actions={checkButton} contentClassName="space-y-3">{!data&&!error&&!loading&&<p className="text-xs text-muted-foreground">Consulte a disponibilidade de emissão e a configuração fiscal deste modelo.</p>}{content}</Section>:<section className="space-y-3 rounded-lg border border-border p-4">{content}</section>;
 }
 export function FiscalPreparationTabs({accountId,organizationId,tenant=false}:{accountId?:string;organizationId:string;tenant?:boolean}){
   const [model,setModel]=useState<PreparationModel>("55");
