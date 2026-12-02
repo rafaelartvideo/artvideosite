@@ -5,7 +5,7 @@ const EMISSION = BASE + "/emissao-api/v1";
 const TYPES = new Set(["nfe", "nfce", "cte", "nfse", "eventonfe", "eventocte"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CNPJ = /^\d{14}$/;
-const EMISSION_READ = new Set(["bootstrap", "catalog", "list", "detail", "download", "panel_detail", "panel_download", "preparation_options", "nfe_preparation_options", "partner_capabilities","partner_catalog_search","partner_profile_list","partner_series_list","partner_classifications"]);
+const EMISSION_READ = new Set(["bootstrap", "catalog", "list", "detail", "download", "panel_detail", "panel_download", "preparation_options", "nfe_preparation_options", "partner_capabilities","partner_catalog_search","partner_profile_list","partner_series_list","partner_classifications","partner_profile_options"]);
 const DRAFT = new Set(["create", "save", "validate", "prepare_nfse", "prepare_nfe", "partner_draft_delete","partner_catalog_save"]);
 const EXTERNAL = new Set(["issue", "process_pending", "event"]);
 
