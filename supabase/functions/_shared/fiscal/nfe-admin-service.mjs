@@ -371,7 +371,7 @@ export function projectGoodsProductionDetail(raw,row,company){
  if(!d||d.id!==row.remote_id||Number(d.company_id)!==company||Number(d.environment)!==1||String(d.model)!==row.model||String(d.series)!==String(row.payload?.series)||!Number.isSafeInteger(d.revision)||d.revision<(row.remote_revision??0))return null;
  const state=d.state;
  if(!["draft","validated","queued","processing","authorized","rejected","cancelled","failed","validation_rejected"].includes(state))return null;
- const profileMatched=String(d.profile_id)===String(row.profile_id)&&String(d.profile_version)===String(row.profile_version);
+ const profileMatched=String(d.profile_id)===String(row.profile_id)&&String(d.profile_version)===String(row.profile_version)&&(!row.payload.item_profiles||exactSnapshot(row.payload.item_profiles,d.item_profiles));
  const commercialMatched=exactSnapshot(row.payload.commercial,d.commercial);
  const number=d.number==null?null:String(d.number);
  const protocol=typeof d.protocol==="string"&&/^\d{10,30}$/.test(d.protocol)?d.protocol:null;
@@ -826,7 +826,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(previous&&previous.source_updated_at!==sourceUpdatedAt)reject("FISCAL_DRAFT_SOURCE_CHANGED");
     const data=await bootstrap(id,issuer.identity_source,false,1);
     if(!data.ready)reject("MODEL_NOT_READY");
-    const freshProfile=(row)=>data.series.includes(row.payload.series)&&Array.isArray(row.payload.commercial.items)&&row.payload.commercial.items.length>0&&row.payload.commercial.items.every(item=>!!selectNfeProfile(data.profiles,row.profile_id,row.profile_version,item.catalog_code));
+    const freshProfile=(row)=>data.series.includes(row.payload.series)&&Array.isArray(row.payload.commercial.items)&&row.payload.commercial.items.length>0&&row.payload.commercial.items.every(item=>{const ref=row.payload.item_profiles&&Object.hasOwn(row.payload.item_profiles,item.catalog_code)?row.payload.item_profiles[item.catalog_code]:{id:row.profile_id,version:row.profile_version};return !!selectNfeProfile(data.profiles,ref.id,ref.version,item.catalog_code);});
     if(["goods_draft_preview","goods_draft_create","goods_draft_edit_preview","goods_draft_save"].includes(body.action)){
       const editing=["goods_draft_edit_preview","goods_draft_save"].includes(body.action);
       if(previous&&!editing)reject("FISCAL_DRAFT_ALREADY_LINKED");
@@ -842,7 +842,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       const inserted=await ledger().insert({...scope,external_company_id:id,session_revision:a.session_revision,order_draft_id:linkedDraftId,service_order_id:sale||standalone?null:orderId,sales_order_id:sale?orderId:null,standalone_id:standalone?orderId:null,source_updated_at:sourceUpdatedAt,model:"55",profile_id:profileId,profile_version:profileVersion,payload,state:"creating",created_by:actorId,updated_by:actorId}).select(goodsFields).single();
       if(inserted.error?.code==="23505")reject("FISCAL_DRAFT_ALREADY_LINKED");
       const row=result(inserted);
-      try{const raw=await call("create",payload);const d=assertProviderDraft(raw?.document??raw?.note??raw?.data??raw);return transition(row,{state:"draft",remote_id:d.id,remote_revision:d.revision,error_code:null})}
+      try{const {item_profiles,...createPayload}=payload;const raw=await call("create",createPayload);const d=assertProviderDraft(raw?.document??raw?.note??raw?.data??raw);return transition(row,{state:"draft",remote_id:d.id,remote_revision:d.revision,error_code:null})}
       catch{return transition(row,{state:"create_uncertain",error_code:"FISCAL_RESULT_UNCERTAIN"})}
     }
     if(!previous||body.confirm!==true||!fullUuid.test(previous.remote_id||"")||!freshProfile(previous))reject("CONFIRMATION_REQUIRED");
@@ -852,7 +852,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       if(detail?.canIssue)return transition(previous,{state:"validated",remote_revision:detail.revision,error_code:null});
       if(!detail?.canValidate)reject("FISCAL_NFSE_ISSUE_REVIEW_REQUIRED");
       const claim=await transition(previous,{state:"validating",error_code:null});
-      let diagnostic={};try{await call("validate",{id:previous.remote_id,profile_id:previous.profile_id,profile_version:previous.profile_version},{diagnosticCommercial:previous.payload.commercial});}
+      let diagnostic={};try{await call("validate",{id:previous.remote_id,profile_id:previous.profile_id,profile_version:previous.profile_version,...(previous.payload.item_profiles?{item_profiles:previous.payload.item_profiles}:{})},{diagnosticCommercial:previous.payload.commercial});}
       catch(e){diagnostic={providerStatus:e?.status??0,providerCode:e?.providerCode??null,validationMessage:e?.validationMessage??null};}
       let d;try{d=await readDetail(previous)}catch{}
       return {...await transition(claim,d?.canIssue?{state:"validated",remote_revision:d.revision,error_code:null}:{state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"}),diagnostic};
