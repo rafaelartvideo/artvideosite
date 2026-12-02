@@ -13,7 +13,7 @@ import { isOrderSituationLocked } from "../domain/order-situation-lock";
 import { OrderCancelDialog } from "./OrderCancelDialog";
 import { OrderConclusionButton } from "./OrderConclusionButton";
 
-export function OrderDetailsActions({ detail, situations, hasPermission, onClose, onSituationChange, onRequestParts, onResolve, onComplete, onTerminalExit, onEdit, onCancel, cancelling = false, quoteMode = false, quoteExecutionAllowed = true, returnQuoteForwarded = true, quoteFooterHostId }: {
+export function OrderDetailsActions({ detail, situations, hasPermission, onClose, onSituationChange, onRequestParts, onResolve, onComplete, onTerminalExit, onEdit, onCancel, cancelling = false, quoteMode = false, quoteExecutionAllowed = true, partsRequestEnabled = false, returnQuoteForwarded = true, quoteFooterHostId }: {
   detail: any;
   statuses?: any[];
   situations: any[];
@@ -30,6 +30,7 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
   cancelling?: boolean;
   quoteMode?: boolean;
   quoteExecutionAllowed?: boolean;
+  partsRequestEnabled?: boolean;
   returnQuoteForwarded?: boolean;
   quoteFooterHostId?: string;
 }) {
@@ -52,7 +53,7 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
   const awaitingReturn = isAwaitingUnrepairedReturn(detail);
   const canChangeSituation = !awaitingReturn && !quoteMode && !returnAwaitingDiagnosis && hasPermission("orders.situation.change") && !isOrderSituationLocked(detail);
   const canEdit = hasPermission("orders.edit");
-  const canRequestParts = !awaitingReturn && !isDisposal && !quoteMode && !returnAwaitingDiagnosis && quoteExecutionAllowed && hasPermission("orders.request_parts") && detail.is_solved !== true && !cancelled;
+  const canRequestParts = partsRequestEnabled && !awaitingReturn && !isDisposal && !quoteMode && !returnAwaitingDiagnosis && quoteExecutionAllowed && hasPermission("orders.request_parts") && detail.is_solved !== true && !detail.completed_at && !cancelled;
   const canResolve = !awaitingReturn && !isDisposal && !quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis && hasPermission("orders.solve") && !detail.is_solved && !detail.cannot_be_solved && !cancelled;
   const returnReady = !detail.return_root_id || (detail.return_classification && detail.return_classification !== "analysis");
   const canComplete = !awaitingReturn && !quoteMode && hasPermission("orders.complete") && quoteExecutionAllowed && !returnAwaitingDiagnosis && (isDisposal || detail.is_solved) && returnReady && !detail.completed_at && !cancelled;
