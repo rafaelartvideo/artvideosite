@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {AdminButton,AdminDialog} from "@/shared/ui/admin/AdminLayout";
+import {AdminButton,AdminDialog,AdminSectionEmpty} from "@/shared/ui/admin/AdminLayout";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 import {SignaturePad,type SignaturePadHandle} from "@/features/document-signature-public/presentation/SignaturePad";
 import {OrderImageLightbox,type OrderImage} from "@/features/orders/presentation/OrderImages";
@@ -33,7 +33,7 @@ export function LogisticsEvidence({org,job,controlledOpen,onOpenChange}:{org:str
  <SignaturePad ref={pad} disabled={busy||!accepted} onInkChange={setInk}/>
  <AdminButton variant="primary" disabled={busy||!accepted||!ink||!signer.trim()} onClick={()=>{const data=pad.current?.toPngDataUrl();if(data)void save("signature",()=>prepareSignature(data,signer.trim(),statement));}}>Salvar confirmação</AdminButton><p className="text-xs text-muted-foreground">Registro manuscrito operacional; não realiza verificação de identidade nem certificação digital.</p></div>}</>}
  {busy&&<p role="status" className="text-sm">Salvando evidência...</p>}{error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{success&&<p role="status" className="text-sm text-emerald-600">{success}</p>}
- {q.isPending?<p className="text-sm">Carregando evidências...</p>:q.isError?<p role="alert" className="text-sm">Não foi possível consultar as evidências.</p>:!rows.length?<p className="text-xs text-muted-foreground">Nenhuma evidência registrada.</p>:<><div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{rows.map(row=><button key={row.path} type="button" onClick={()=>void view(row)} className="overflow-hidden rounded-lg border border-border text-left">
+ {q.isPending?<p className="text-sm">Carregando evidências...</p>:q.isError?<p role="alert" className="text-sm">Não foi possível consultar as evidências.</p>:!rows.length?<AdminSectionEmpty className="min-h-32">Nenhuma evidência registrada.</AdminSectionEmpty>:<><div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{rows.map(row=><button key={row.path} type="button" onClick={()=>void view(row)} className="overflow-hidden rounded-lg border border-border text-left">
  {thumbs.data?.[row.path]?<img src={thumbs.data[row.path]} alt={row.kind==="signature"?"Assinatura":row.kind==="label"?"Foto da etiqueta":"Foto do aparelho"} loading="lazy" className="h-24 w-full bg-white object-contain"/>:<div className="flex h-24 items-center justify-center bg-muted text-xs">Visualizar</div>}
  <div className="p-2 text-xs"><strong>{row.kind==="signature"?"Assinatura":row.kind==="label"?"Etiqueta":"Foto"}</strong><p className="text-muted-foreground">{new Date(row.created_at).toLocaleString("pt-BR")}</p></div></button>)}</div>{q.data!.length>50&&<p className="text-xs">Exibindo as últimas 50 evidências.</p>}</>}
  </div></AdminDialog>
