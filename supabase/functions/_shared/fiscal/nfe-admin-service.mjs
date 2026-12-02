@@ -488,7 +488,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   // Never copy an RPS series or profile version across environments.
   if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_edit_preview","nfse_draft_save"].includes(body.action)){
     const standalone=nfseContext?.sourceType==="standalone";
-    if(!nfseContext||(!standalone&&!fullUuid.test(linkedDraftId||""))||(standalone&&linkedDraftId!==null)||!fullUuid.test(nfseContext.orderId||"")||id!==2541)reject("FISCAL_ACCESS_DENIED");
+    if(!nfseContext||(!standalone&&!fullUuid.test(linkedDraftId||""))||(standalone&&linkedDraftId!==null)||!fullUuid.test(nfseContext.orderId||""))reject("FISCAL_ACCESS_DENIED");
     const {orderId,sourceUpdatedAt,commercial:input}=nfseContext;
     const table=()=>admin.from("fiscal_nfse_production_drafts");
     const scoped=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",a.id).eq("cnpj",b.cnpj).eq(standalone?"standalone_id":"service_order_id",orderId);
@@ -802,7 +802,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const data=await bootstrap(id,issuer.identity_source,true,1);
     const series=d=>(Array.isArray(d?.series)?d.series:[]).map(x=>String(x.series)).filter(x=>/^\d{1,3}$/.test(x));
     const services=data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label}));
-    return {profiles:[...data.profiles,...services],models:{"55":{ready:data.ready,series:data.series},NFSE:{ready:id===2541&&data.serviceDiagnosis?.available===true&&data.serviceDiagnosis?.status==="ready"&&series(data.serviceDiagnosis).length===1,series:series(data.serviceDiagnosis)}}};
+    return {profiles:[...data.profiles,...services],models:{"55":{ready:data.ready,series:data.series},NFSE:{ready:data.serviceDiagnosis?.available===true&&data.serviceDiagnosis?.status==="ready"&&series(data.serviceDiagnosis).length===1,series:series(data.serviceDiagnosis)}}};
   }
   if(body.action==="fiscal_profile_catalog"){
     const environment=body.environment===1?1:2;
