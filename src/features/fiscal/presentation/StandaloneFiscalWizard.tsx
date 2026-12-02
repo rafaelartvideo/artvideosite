@@ -128,7 +128,7 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
    if(!draft||op?.state!=="draft"||!deleteConfirmed||!Number.isSafeInteger(op.remote_revision)||busy||lock.current)return;
    lock.current=true;setBusy(true);setError("");setPhase("Excluindo rascunho remoto");
    try{const next=await fiscalWorkspaceCall<Operation>("avulsa_delete",organizationId,{draftId:draft.id,expectedVersion:op.remote_revision,confirm:true});setOp(next);setDeleteOpen(false);refresh();}
-   catch(e){setError(e instanceof Error?e.message:"Exclusão não confirmada. Consulte antes de repetir.");try{const current=await fiscalWorkspaceCall<StandaloneDraft>("avulsa_get",organizationId,{draftId:draft.id});setDraft(current);setOp(current.operation);refresh();}catch{/* preserve identity */}}
+   catch(e){setError(e instanceof Error?e.message:"Exclusão não confirmada. Consulte antes de repetir.");try{const current=await fiscalWorkspaceCall<StandaloneDraft>("avulsa_get",organizationId,{draftId:draft.id});setDraft(current);setOp(current.operation);setDeleteOpen(false);refresh();}catch{/* preserve identity */}}
    finally{lock.current=false;setBusy(false);setPhase("");setDeleteConfirmed(false);}
  }
  async function editRemote(save:boolean){
@@ -157,7 +157,7 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  const changeModel=(value:string)=>{setModel(value as Model);setProfileKey("");setSeries("");setItems([blankItem()]);};
  const canIssue=op?.state==="validated"&&(model==="55"||op.issue_enabled===true)&&hasPermission("fiscal.homologation.issue");
  const canValidate=!!op&&["draft","validation_unknown"].includes(op.state);
- const step=draft?fiscalEmissionStep(op?.state,!!preview):0;
+ const step=op&&["deleted","delete_uncertain","deleting"].includes(op.state)?3:draft?fiscalEmissionStep(op?.state,!!preview):0;
  return <FiscalEmissionWizard step={step} title={"Emissão avulsa · "+modelLabel(model)} description="Produção · Sem vínculo com OS ou venda" busy={busy} onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
  <AdminButton variant="secondary" disabled={busy} onClick={onClose}>{draft?"Fechar":"Cancelar"}</AdminButton>
  {!draft&&<AdminButton disabled={busy||!fieldsReady} onClick={()=>void run("create")}>Conferir dados</AdminButton>}
