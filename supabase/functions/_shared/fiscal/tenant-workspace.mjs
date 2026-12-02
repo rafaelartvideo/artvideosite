@@ -1,4 +1,4 @@
-import {normalizeFiscalPayments} from "./nfe-homologation.mjs";
+import {normalizeFiscalPayments,validFiscalMunicipality} from "./nfe-homologation.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 import {downloadFiscalBatch} from "./fiscal-batch-download.mjs";
 import {groupActions,handleTaxGroups} from "./fiscal-tax-groups.mjs";
@@ -162,7 +162,7 @@ export function linkedFiscalPayments({entry,installments,methods,plan,total,docu
  return parts.filter(p=>p.amount>0).map(p=>({type:p.type,amount:decimal(p.amount)}));
 }
 export function buildLinkedOrderNfe({order,items,usedCount,usedItems,entry,installments,method,methods,link,links,draft,series,municipality,confirm}){
- if(confirm!==true||typeof series!=="string"||!/^\d{1,3}$/.test(series)||typeof municipality!=="string"||!/^28\d{5}$/.test(municipality))fail("CONFIRMATION_REQUIRED");
+ if(confirm!==true||typeof series!=="string"||!/^\d{1,3}$/.test(series)||typeof municipality!=="string"||!/^\d{7}$/.test(municipality)||links===undefined&&!/^28\d{5}$/.test(municipality))fail("CONFIRMATION_REQUIRED");
  const totals=orderDraftSummary(order,"55");
  if(draft.model!=="55"||draft.state!=="review"||order.updated_at!==draft.source_updated_at||Object.entries(totals).some(([k,v])=>draft.summary?.[k]!==v))fail("FISCAL_DRAFT_SOURCE_CHANGED");
  // Homologation keeps the proven pilot; production reconciles recorded custody to the billed products.
@@ -185,12 +185,13 @@ export function buildLinkedOrderNfe({order,items,usedCount,usedItems,entry,insta
  const addresses=Array.isArray(customer?.addresses)?customer.addresses:[];
  const defaults=addresses.filter(a=>a.is_default===true);
  const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
- if(customer?.customer_type!=="PF"||String(customer.document??"").replace(/\D/g,"").length!==11||customer.state_registration||!address||String(address.state??"").toUpperCase()!=="SE"||!["street","number","neighborhood","city","zip_code"].every(k=>String(address[k]??"").trim()))fail("FISCAL_CUSTOMER_OUTSIDE_PILOT");
- return {requestKey:draft.id,profileId:expanded?expanded.profileId:link.profile_id,profileVersion:expanded?expanded.profileVersion:link.profile_version,catalogCode:expanded?expanded.catalogCode:link.catalog_code,series,commercial:{...(expanded?{items:expanded.items,payments,...(expanded.itemProfiles?{item_profiles:expanded.itemProfiles}:{})}:{description:item.title_snapshot,unitPrice:decimal(totals.products),discount:decimal(totals.discount)}),customer:{tax_id:String(customer.document).replace(/\D/g,""),name:customer.full_name,address:{street:address.street,number:address.number,district:address.neighborhood,city:address.city,uf:"SE",municipality,postal_code:String(address.zip_code).replace(/\D/g,"")}}}};
+ const uf=String(address?.state??"").toUpperCase(),tax=String(customer?.customer_type==="PJ"?customer.cnpj??"":customer?.document??"").replace(/\D/g,""),name=customer?.customer_type==="PJ"?customer.legal_name:customer?.full_name;
+ if(!["PF","PJ"].includes(customer?.customer_type)||!new RegExp(customer.customer_type==="PJ"?"^\\d{14}$":"^\\d{11}$").test(tax)||!name||customer.state_registration||!address||!validFiscalMunicipality(uf,municipality)||!expanded&&(uf!=="SE"||customer.customer_type!=="PF")||!["street","number","neighborhood","city","zip_code"].every(k=>String(address[k]??"").trim()))fail("FISCAL_CUSTOMER_OUTSIDE_PILOT");
+ return {requestKey:draft.id,profileId:expanded?expanded.profileId:link.profile_id,profileVersion:expanded?expanded.profileVersion:link.profile_version,catalogCode:expanded?expanded.catalogCode:link.catalog_code,series,commercial:{...(expanded?{items:expanded.items,payments,...(expanded.itemProfiles?{item_profiles:expanded.itemProfiles}:{})}:{description:item.title_snapshot,unitPrice:decimal(totals.products),discount:decimal(totals.discount)}),customer:{tax_id:tax,name,address:{street:address.street,number:address.number,district:address.neighborhood,city:address.city,uf,municipality,postal_code:String(address.zip_code).replace(/\D/g,"")}}}};
 }
 export function buildSaleNfe({sale,items,entry,method,methods,settlements,installments,returns,link,links,series,municipality}){
  if(sale?.status!=="confirmed"||sale.cancelled_at||sale.payment_status!=="paid"||sale.fulfillment_status!=="delivered"||!sale.fulfilled_at||!Array.isArray(returns)||returns.length)fail("FISCAL_SALE_REVIEW_REQUIRED");
- if(!/^\d{1,3}$/.test(series||"")||!/^28\d{5}$/.test(municipality||""))fail("INVALID_FIELD");
+ if(!/^\d{1,3}$/.test(series||"")||!/^\d{7}$/.test(municipality||"")||links===undefined&&!/^28\d{5}$/.test(municipality||""))fail("INVALID_FIELD");
  const subtotal=cents(sale.subtotal),discount=cents(sale.discount_amount),total=cents(sale.total_amount);
  if([subtotal,discount,total].some(v=>v===null)||subtotal-discount!==total||total<=0||!Array.isArray(items)||!items.length)fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
  const expanded=links!==undefined?buildProductionGoodsItems(items,links,{subtotal,discount},"sale"):null;
@@ -202,9 +203,9 @@ export function buildSaleNfe({sale,items,entry,method,methods,settlements,instal
  if(!payments){if(!entry||entry.id!==sale.financial_entry_id||entry.origin_type!=="sales_order"||entry.origin_reference!==sale.id||entry.approval_status!=="approved"||entry.entry_type!=="receivable"||entry.cancelled_at||entry.reversed_at||cents(entry.original_amount)!==total||method?.id!==sale.payment_method_id||method.method_type!=="cash"||!Array.isArray(installments)||installments.length!==1||installments[0].total_installments!==1||cents(installments[0].original_amount)!==total||installments[0].due_date!==entry.issue_date)fail("FISCAL_PAYMENT_OUTSIDE_PILOT");}
 
  const customer=sale.customer,addresses=Array.isArray(customer?.addresses)?customer.addresses:[],defaults=addresses.filter(a=>a.is_default===true),address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
- const tax=String(customer?.document??"").replace(/\D/g,"");
- if(customer?.customer_type!=="PF"||tax.length!==11||tax!==String(sale.customer_document_snapshot??"").replace(/\D/g,"")||customer.state_registration||!address||String(address.state??"").toUpperCase()!=="SE"||!["street","number","neighborhood","city","zip_code"].every(k=>String(address[k]??"").trim()))fail("FISCAL_CUSTOMER_OUTSIDE_PILOT");
- return {profileId:expanded?expanded.profileId:link.profile_id,profileVersion:expanded?expanded.profileVersion:link.profile_version,catalogCode:expanded?expanded.catalogCode:link.catalog_code,series,commercial:{...(expanded?{items:expanded.items,...(payments?{payments}:{}),...(expanded.itemProfiles?{item_profiles:expanded.itemProfiles}:{})}:{description:item.product_name_snapshot,unitPrice:decimal(subtotal),discount:decimal(discount)}),customer:{tax_id:tax,name:customer.full_name,address:{street:address.street,number:address.number,district:address.neighborhood,city:address.city,uf:"SE",municipality,postal_code:String(address.zip_code).replace(/\D/g,"")}}}};
+ const uf=String(address?.state??"").toUpperCase(),tax=String(customer?.customer_type==="PJ"?customer.cnpj??"":customer?.document??"").replace(/\D/g,""),name=customer?.customer_type==="PJ"?customer.legal_name:customer?.full_name;
+ if(!["PF","PJ"].includes(customer?.customer_type)||!new RegExp(customer.customer_type==="PJ"?"^\\d{14}$":"^\\d{11}$").test(tax)||tax!==String(sale.customer_document_snapshot??"").replace(/\D/g,"")||!name||customer.state_registration||!address||!validFiscalMunicipality(uf,municipality)||!expanded&&(uf!=="SE"||customer.customer_type!=="PF")||!["street","number","neighborhood","city","zip_code"].every(k=>String(address[k]??"").trim()))fail("FISCAL_CUSTOMER_OUTSIDE_PILOT");
+ return {profileId:expanded?expanded.profileId:link.profile_id,profileVersion:expanded?expanded.profileVersion:link.profile_version,catalogCode:expanded?expanded.catalogCode:link.catalog_code,series,commercial:{...(expanded?{items:expanded.items,...(payments?{payments}:{}),...(expanded.itemProfiles?{item_profiles:expanded.itemProfiles}:{})}:{description:item.product_name_snapshot,unitPrice:decimal(subtotal),discount:decimal(discount)}),customer:{tax_id:tax,name,address:{street:address.street,number:address.number,district:address.neighborhood,city:address.city,uf,municipality,postal_code:String(address.zip_code).replace(/\D/g,"")}}}};
 }
 export async function handleTenantFiscal({admin,acting,account,binding:b,body,actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials}){
  const action=body.action,org=b.organization_id;
@@ -256,8 +257,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("INVALID_FIELD");return v.trim();};
      const digits=(v,re)=>{const val=txt(v,40).replace(/\D/g,"");if(!re.test(val))fail("INVALID_FIELD");return val;};
      const address=input?.customer?.address;
-     const uf=txt(address?.uf,2).toUpperCase();if(uf!=="SE")fail("PILOT_ONLY_INTRASTATE_SE");
-     const customer={name:txt(input?.customer?.name,120),tax_id:digits(input?.customer?.tax_id,/^(?:\d{11}|\d{14})$/),address:{street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),city:txt(address?.city,80),uf,municipality:digits(address?.municipality,/^28\d{5}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)}};
+     const uf=txt(address?.uf,2).toUpperCase();if(!validFiscalMunicipality(uf,String(address?.municipality??"")))fail("INVALID_FIELD");
+     const customer={name:txt(input?.customer?.name,120),tax_id:digits(input?.customer?.tax_id,/^(?:\d{11}|\d{14})$/),address:{street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),city:txt(address?.city,80),uf,municipality:digits(address?.municipality,/^\d{7}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)}};
      if(!Array.isArray(input?.items)||!input.items.length||input.items.length>10)fail("INVALID_FIELD");
      let total=0;
      const items=input.items.map(i=>{
@@ -312,8 +313,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const input=body.commercial?.customer,address=input?.address;
      const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("INVALID_FIELD");return v.trim();};
      const digits=(v,re)=>{const val=txt(v,40).replace(/\D/g,"");if(!re.test(val))fail("INVALID_FIELD");return val;};
-     const uf=txt(address?.uf,2).toUpperCase();if(uf!=="SE")fail("PILOT_ONLY_INTRASTATE_SE");
-     const baseAddress={street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),uf,municipality:digits(address?.municipality,/^28\d{5}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)};
+     const uf=txt(address?.uf,2).toUpperCase();if(!validFiscalMunicipality(uf,String(address?.municipality??"")))fail("INVALID_FIELD");
+     const baseAddress={street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),uf,municipality:digits(address?.municipality,/^\d{7}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)};
      const city=txt(address?.city,80);
      const customer={name:txt(input?.name,120),tax_id:digits(input?.tax_id,/^(?:\d{11}|\d{14})$/),address:nfse?{...baseAddress,complement:""}:{...baseAddress,city}};
      // Only recipient corrections are permitted by the existing safe save
@@ -578,7 +579,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");return v.trim()};
    const taxId=String(customer?.document??"").replace(/\D/g,""),postal=String(address?.zip_code??"").replace(/\D/g,"");
    const uf=String(address?.state??"").toUpperCase();
-   if(!/^(?:\d{11}|\d{14})$/.test(taxId)||!/^\d{8}$/.test(postal)||uf!=="SE"||!/^28\d{5}$/.test(body.municipality||""))fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");
+   if(!/^(?:\d{11}|\d{14})$/.test(taxId)||!/^\d{8}$/.test(postal)||!validFiscalMunicipality(uf,body.municipality))fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");
    const date=typeof body.competence==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(body.competence)?body.competence:null;
    if(!date||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||date>new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"}))fail("INVALID_FIELD");
    const commercial={items:commercialItems,customer:{name:txt(customer.full_name,160),tax_id:taxId,address:{uf,number:txt(address.number,30),street:txt(address.street,160),district:txt(address.neighborhood,100),complement:String(address.complement??"").slice(0,120),postal_code:postal,municipality:body.municipality}},competence:date};
@@ -586,7 +587,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
  }
  if(body.sourceType==="sale"&&(goodsDraftActions.includes(action)||goodsEventActions.includes(action))){
    if(!uuid.test(body.draftId||""))fail("INVALID_ORDER_ID");
-   const sale=result(await acting.from("sales_orders").select("id,organization_id,order_number,status,payment_status,fulfillment_status,fulfilled_at,customer_id,customer_document_snapshot,subtotal,discount_amount,total_amount,payment_method_id,financial_entry_id,updated_at,cancelled_at,customer:customers(customer_type,full_name,document,state_registration,addresses:customer_addresses(street,number,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",body.draftId).maybeSingle());
+   const sale=result(await acting.from("sales_orders").select("id,organization_id,order_number,status,payment_status,fulfillment_status,fulfilled_at,customer_id,customer_document_snapshot,subtotal,discount_amount,total_amount,payment_method_id,financial_entry_id,updated_at,cancelled_at,customer:customers(customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(street,number,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",body.draftId).maybeSingle());
    if(!sale||sale.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    const context={orderId:sale.id,sourceUpdatedAt:sale.updated_at,sourceType:"sale"};
    if(action==="goods_draft_defaults")return fiscalAddressDefaults(sale.customer);
@@ -619,7 +620,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!uuid.test(body.draftId||"")||!production&&body.confirm!==true)fail("CONFIRMATION_REQUIRED");
    const draft=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).eq("id",body.draftId).eq("model","55").eq("state","review").maybeSingle());
    if(!draft)fail("FISCAL_DRAFT_NOT_FOUND");
-   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,document,state_registration,addresses:customer_addresses(street,number,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(street,number,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    if(production){
      const context={orderId:order.id,sourceUpdatedAt:draft.source_updated_at};
