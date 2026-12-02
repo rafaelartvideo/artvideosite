@@ -24,6 +24,7 @@ import {
 } from "../infrastructure/order-resolution-extra.repository";
 import {
   listAvailableResolutionPartRequests,
+  getServiceOrderPartsExecution,
   listServiceOrderSolutionAttempts,
   undoServiceOrderSolution,
   type ServiceOrderSolutionAttempt,
@@ -38,6 +39,7 @@ type SolveDraft = {
   solution: string;
   looseParts: string;
   usedItems: any[];
+  directStock?: boolean;
 };
 
 const emptySolveDraft: SolveDraft = {
@@ -232,7 +234,15 @@ export function useOrderResolution({
         });
       });
 
-    const approvedItems = Array.from(approvedByInventory.values());
+    let execution;
+    try { execution=await getServiceOrderPartsExecution(order.id); }
+    catch(error){showToast({msg:"Não foi possível verificar a regra de estoque: "+formatError(error),type:"error"});return;}
+    if(execution.direct&&execution.products.length&&!execution.canMove){
+      showToast({msg:"A baixa direta requer permissão para movimentar o estoque.",type:"error"});return;
+    }
+    const approvedItems = execution.direct
+      ? execution.products.map(item=>({id:item.inventory_item_id,inventory_item_id:item.inventory_item_id,approved_quantity:Number(item.quantity),prewithdrawn_quantity:0,inventory_item:{id:item.inventory_item_id,name:item.name,unit:"un",quantity:item.active?Number(item.available):0}}))
+      : Array.from(approvedByInventory.values());
     setInventoryItems(
       approvedItems.map((item: any) => item.inventory_item).filter(Boolean),
     );
@@ -278,6 +288,7 @@ export function useOrderResolution({
       diagnosis: currentOrder?.diagnosis || order.diagnosis || approvedQuote?.diagnosis || "",
       solution: currentOrder?.solution || order.solution || approvedQuote?.proposed_solution || "",
       looseParts,
+      directStock: execution.direct,
       usedItems: approvedItems.map((item: any) => ({
         id: item.id,
         inventory_item_id: item.inventory_item_id,
@@ -285,7 +296,7 @@ export function useOrderResolution({
         unit: item.inventory_item?.unit || "un",
         quantity: Number(item.approved_quantity),
         approved_quantity: Number(item.approved_quantity),
-        prewithdrawn_quantity: Number(item.prewithdrawn_quantity || 0),
+        prewithdrawn_quantity: execution.direct ? 0 : Number(item.approved_quantity || 0),
       })),
     });
     setSolveOpen(true);
@@ -480,10 +491,13 @@ export function useOrderResolution({
 
     setUndoSubmitting(true);
     try {
+      const execution=await getServiceOrderPartsExecution(orderId);
+      if(execution.directReturnRequired&&!window.confirm("Confirma que todos os produtos da solução foram devolvidos fisicamente ao estoque? A baixa será estornada sem alterar o orçamento."))return;
       const result = await undoServiceOrderSolution({
         organizationId: targetOrganizationId,
         serviceOrderId: orderId,
         reason: reason.trim(),
+        confirmDirectReturn: execution.directReturnRequired,
       });
 
       // O RPC de reversão já confirmou a transação. Atualizar as leituras
@@ -538,7 +552,7 @@ export function useOrderResolution({
         queryClient.invalidateQueries({ queryKey: queryKeys.orders.partRequests(orderId) }),
       ]);
       showToast({
-        msg: result.parts_return_pending
+        msg: result.direct_stock_returned ? "Solução desfeita e produtos devolvidos ao estoque." : result.parts_return_pending
           ? "Solução desfeita. As peças utilizadas ficaram com devolução pendente e voltarão ao estoque após a confirmação do estoquista."
           : "Solução desfeita com sucesso.",
         type: "success",
