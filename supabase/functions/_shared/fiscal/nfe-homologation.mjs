@@ -130,14 +130,31 @@ export function createNfeHomologationService({repository,provider,companyId}){
   });
 }
 
+export function normalizeFiscalPayments(payments,total){
+ if(!Array.isArray(payments)||payments.length<1||payments.length>10)reject("FISCAL_PAYMENT_REVIEW_REQUIRED");
+ const normalized=payments.map(p=>{
+   if(!["01","03","04","15","17","90"].includes(p?.type))reject("FISCAL_PAYMENT_REVIEW_REQUIRED");
+   const amount=cents(p.amount);if(p.type!=="90"&&amount<=0n)reject("FISCAL_PAYMENT_REVIEW_REQUIRED");
+   return {type:p.type,amount:decimal(amount)};
+ });
+ if(normalized.some(p=>p.type==="90")){
+   if(normalized.length!==1||normalized[0].amount!=="0.00")reject("FISCAL_PAYMENT_REVIEW_REQUIRED");
+ }else if(normalized.reduce((n,p)=>n+cents(p.amount),0n)!==total)reject("FISCAL_PAYMENT_REVIEW_REQUIRED");
+ return normalized;
+}
 export function buildProductionNfe(input,profiles,profileId,profileVersion,series){
  if(!input||!Array.isArray(profiles))reject("INVALID_PROFILE");
  const items=input.items;
  const primary=profiles.find(p=>p.id===profileId&&p.version===profileVersion&&p.model==="55"&&String(p.catalogCode)===String(items?.[0]?.catalog_code));
  if(!primary||!Array.isArray(items)||!items.length||items.length>100)reject("INVALID_PROFILE");
+ const requested=input.item_profiles;
+ if(requested!==undefined&&(!requested||typeof requested!=="object"||Array.isArray(requested)||Object.keys(requested).length>10||Object.keys(requested).some(k=>!items.some(i=>String(i.catalog_code)===k))))reject("INVALID_PROFILE");
+ const itemProfiles=Object.create(null);
  const normalized=items.map(item=>{
    const code=String(identifier(item.catalog_code));
-   if(profiles.filter(p=>p.id===profileId&&p.version===profileVersion&&p.model==="55"&&String(p.catalogCode)===code).length!==1)reject("INVALID_PROFILE");
+   const ref=requested&&Object.hasOwn(requested,code)?requested[code]:{id:profileId,version:profileVersion};
+   if(!ref||profiles.filter(p=>p.id===ref.id&&p.version===ref.version&&p.model==="55"&&String(p.catalogCode)===code).length!==1)reject("INVALID_PROFILE");
+   if(ref.id!==profileId||ref.version!==profileVersion)itemProfiles[code]={id:identifier(ref.id),version:identifier(ref.version)};
    if(typeof item.quantity!=="string"||!/^[1-9]\d{0,4}$/.test(item.quantity)||Number(item.quantity)>10000)reject("INVALID_AMOUNT");
    const unit=cents(item.unit_price),discount=cents(item.discount),gross=unit*BigInt(item.quantity);
    if(unit<=0n||discount>=gross)reject("INVALID_AMOUNT");
@@ -145,5 +162,8 @@ export function buildProductionNfe(input,profiles,profileId,profileVersion,serie
  });
  const gross=normalized.reduce((a,i)=>a+i.gross,0n),discount=normalized.reduce((a,i)=>a+i.discount,0n);
  const base=buildHomologationNfe({customer:input.customer,description:normalized[0].row.description,unitPrice:decimal(gross),discount:decimal(discount)},primary,series);
- return {...base,commercial:{...base.commercial,items:normalized.map(i=>i.row)}};
+ const {payment,...commercial}=base.commercial;
+ if(input.payments!==undefined&&input.payment!==undefined)reject("FISCAL_PAYMENT_REVIEW_REQUIRED");
+ const payments=input.payments===undefined?{payment}:{payments:normalizeFiscalPayments(input.payments,gross-discount)};
+ return {...base,commercial:{...commercial,items:normalized.map(i=>i.row),...payments},...(Object.keys(itemProfiles).length?{item_profiles:itemProfiles}:{})};
 }
