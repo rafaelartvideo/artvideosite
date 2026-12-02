@@ -33,7 +33,7 @@ export function tenantPermission(action,permitted,sourceType="os"){
  if(action==="fiscal_batch_download")return permitted("fiscal.sync.manage")&&permitted("fiscal.documents.download");
  if(manifestationActions.includes(action))return permitted("fiscal.homologation.events")&&permitted("fiscal.settings.manage");
  if(configuration.includes(action))return permitted("fiscal.settings.manage");
- if(action==="fiscal_pending_queue")return tenantPermission("fiscal_pending_orders",permitted,"os")||tenantPermission("fiscal_pending_orders",permitted,"sale");
+ if(action==="fiscal_pending_queue")return tenantPermission("fiscal_pending_orders",permitted,"os")||tenantPermission("fiscal_pending_orders",permitted,"sale")||tenantPermission("avulsa_get",permitted);
  if(action==="fiscal_pending_orders")return permitted("fiscal.drafts.manage")&&sourcePermissions.every(permitted)&&(sourceType!=="sale"||permitted("fiscal.homologation.issue"));
  if(action==="fiscal_order_plan")return permitted("fiscal.drafts.manage")&&["orders.view","orders.details.view","orders.section.financial"].every(permitted);
  if(action==="fiscal_pdv_plan")return permitted("fiscal.drafts.manage")&&permitted("pdv.view");
@@ -348,10 +348,40 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const filters=body.filters??{};
    if(!filters||typeof filters!=="object"||Array.isArray(filters)||Object.keys(filters).some(k=>!["source","status"].includes(k)))fail("INVALID_FILTER");
    const source=filters.source??"all",status=filters.status??"open";
-   if(!["all","os","sale"].includes(source)||!["open","all","pending","draft","validated","processing","review","authorized","cancelled"].includes(status))fail("INVALID_FILTER");
+   if(!["all","os","sale","standalone"].includes(source)||!["open","all","pending","draft","validated","processing","review","authorized","cancelled","deleted"].includes(status))fail("INVALID_FILTER");
    const sources=["os","sale"].filter(t=>(source==="all"||source===t)&&tenantPermission("fiscal_pending_orders",permitted,t));
-   if(!sources.length)fail("FISCAL_ACCESS_DENIED");
+   const includeStandalone=(source==="all"||source==="standalone")&&tenantPermission("avulsa_get",permitted);
+   if(!sources.length&&!includeStandalone)fail("FISCAL_ACCESS_DENIED");
+   const validDate=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+   if((body.dateFrom!==undefined&&!validDate(body.dateFrom))||(body.dateTo!==undefined&&!validDate(body.dateTo))||(body.dateFrom&&body.dateTo&&body.dateFrom>body.dateTo)||body.search!==undefined&&(typeof body.search!=="string"||!/^\d{1,12}$/.test(body.search)))fail("INVALID_FILTER");
    const rows=[];
+   const groupOf=state=>state==="authorized"?"authorized":state==="cancelled"?"cancelled":state==="deleted"||state==="discarded"?"deleted":state==="pending"?"pending":state==="validated"?"validated":["local_draft","draft","prepared"].includes(state)?"draft":["queued","processing","issuing","validating","creating","checking","awaiting_confirmation","editing","deleting"].includes(state)?"processing":"review";
+   const matches=group=>status==="open"?!["authorized","cancelled","deleted"].includes(group):status==="all"||status===group;
+   if(includeStandalone&&!body.search){
+     // No commercial OS/sale number exists for an avulsa. Never match it
+     // against a numeric source filter. Read only the scoped queue projection.
+     const scoped=q=>scope(q).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
+     for(let p=0;p<20;p++){
+       let q=scoped(admin.from("fiscal_standalone_drafts").select("id,model,total_cents,created_at,name:commercial->customer->>name",{count:"exact"}));
+       if(body.dateFrom)q=q.gte("created_at",body.dateFrom+"T00:00:00-03:00");
+       if(body.dateTo){const end=new Date(body.dateTo+"T00:00:00Z");end.setUTCDate(end.getUTCDate()+1);q=q.lt("created_at",end.toISOString().slice(0,10)+"T00:00:00-03:00");}
+       const fetched=await q.order("created_at",{ascending:false}).order("id",{ascending:false}).range(p*100,p*100+99);
+       const drafts=result(fetched);
+       const ids=drafts.map(d=>d.id);
+       if(!ids.length)break;
+       const [g,n]=await Promise.all(["fiscal_goods_production_operations","fiscal_nfse_production_drafts"].map(table=>scoped(admin.from(table).select("standalone_id,state,official_number,updated_at")).in("standalone_id",ids)));
+       const ops=[...result(g),...result(n)];
+       for(const draft of drafts){
+         const op=ops.find(o=>o.standalone_id===draft.id);
+         const state=op?.state==="authorized"&&!op.official_number?"review":op?.state??"local_draft";
+         const group=groupOf(state);
+         if(!matches(group))continue;
+         rows.push({id:draft.id,osNumber:"—",sourceType:"standalone",customerName:draft.name??null,completedAt:draft.created_at,updatedAt:op?.updated_at??draft.created_at,total:Number(draft.total_cents),document:{model:draft.model,net:Number(draft.total_cents),state,needsReview:group==="review"},group,reviewRequired:group==="review"});
+       }
+       if(p*100+drafts.length>=(fetched.count??0))break;
+       if(p===19)fail("FISCAL_QUEUE_FILTER_REQUIRED");
+     }
+   }
    const collect=async type=>{
      const found=[];
      for(let p=1;p<=20;p++){
@@ -360,8 +390,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
          const documents=order.documents.length?order.documents:[{model:null,net:null,state:"review",needsReview:true}];
          for(const document of documents){
            const state=document.state;
-           const group=state==="authorized"?"authorized":state==="cancelled"?"cancelled":state==="pending"?"pending":state==="validated"?"validated":["local_draft","draft","prepared"].includes(state)?"draft":["queued","processing","issuing","validating","creating","checking"].includes(state)?"processing":"review";
-           if(status==="open"?(group==="authorized"||group==="cancelled"):status!=="all"&&status!==group)continue;
+           const group=groupOf(state);
+           if(!matches(group))continue;
            found.push({...order,sourceType:type,document,group,reviewRequired:document.needsReview||group==="review"});
          }
        }
