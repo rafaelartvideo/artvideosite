@@ -59,7 +59,7 @@ function readInvoiceXml(xml:string):ExpenseScan{
   const get=(root:Document|Element|null,key:string)=>root?.getElementsByTagNameNS("*",key)[0]||null;
   const value=(root:Document|Element|null,key:string)=>get(root,key)?.textContent?.trim()||"";
   const info=get(doc,"infNFe");
-  if(doc.querySelector("parsererror")||!info)throw new Error("Selecione um XML de NF-e ou NFC-e válido.");
+  if(doc.querySelector("parsererror")||!info)throw new Error("Selecione um XML válido de nota de produto (NF-e) ou de consumidor (NFC-e).");
   const emit=get(info,"emit"),ide=get(info,"ide"),total=get(info,"ICMSTot");
   const sum=Number(value(total,"vNF"));
   const issue=(value(ide,"dhEmi")||value(ide,"dEmi")).slice(0,10);

@@ -412,7 +412,7 @@ export function InventoryMovementFinancePage({ itemId, onClose, embedded = false
             </div>
             <FCurrencyInput label={"Custo por " + form.input_unit + " *"} value={form.input_unit_cost} error={fieldErrors.input_unit_cost}
               onChange={(event: any) => { clearFieldError("input_unit_cost"); setForm(current => ({ ...current, input_unit_cost: event.target.value })); }} />
-            <FInput label="Nota fiscal / referência" value={form.purchase_reference} placeholder="Número da NF-e ou pedido"
+            <FInput label="Nota fiscal / referência" value={form.purchase_reference} placeholder="Número da nota de produto ou pedido"
               onChange={(event: any) => setForm(current => ({ ...current, purchase_reference: event.target.value }))} />
             <FInput label="NCM (Mercosul)" value={form.ncm} placeholder="8 dígitos, opcional"
               disabled={!canEditNcm} error={fieldErrors.ncm}

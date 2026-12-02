@@ -152,7 +152,7 @@ export function SalesOrderDetailDialog({
             <DropdownMenuItem onSelect={()=>historyRef.current?.scrollIntoView({behavior:"smooth",block:"start"})}>
               <History size={15} className="mr-2"/> Visualizar histórico
             </DropdownMenuItem>
-            {order&&hasModule("fiscal")&&["fiscal.documents.view","fiscal.drafts.manage","fiscal.homologation.issue","sales.view","customers.view","customers.addresses.view"].every(hasPermission)&&<DropdownMenuItem onSelect={()=>setFiscalOpen(true)}><FileText size={15} className="mr-2"/> Emitir / consultar NF-e</DropdownMenuItem>}
+            {order&&hasModule("fiscal")&&["fiscal.documents.view","fiscal.drafts.manage","fiscal.homologation.issue","sales.view","customers.view","customers.addresses.view"].every(hasPermission)&&<DropdownMenuItem onSelect={()=>setFiscalOpen(true)}><FileText size={15} className="mr-2"/> Emitir / consultar nota de produto</DropdownMenuItem>}
             {canOpenFinance&&order?.financial_entry_id&&
               <DropdownMenuItem onSelect={()=>openFinance(order.financial_entry_id!)}>
                 <Wallet size={15} className="mr-2"/> Receber no Financeiro

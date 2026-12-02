@@ -32,7 +32,7 @@ export type FiscalServiceMapping = {
 };
 
 function requireOrganizationId(id: string | null): string {
-  if (!id) throw new Error("Selecione uma empresa antes de acessar NFS-e.");
+  if (!id) throw new Error("Selecione uma empresa antes de acessar notas de serviço.");
   return id;
 }
 
