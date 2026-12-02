@@ -3,9 +3,9 @@ import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {supabase} from "@/lib/supabase";
 import {useAuth} from "@/lib/auth";
 import type {RoutePoint} from "../infrastructure/logistics-routes.repository";
-export type HeiGITCandidate=RoutePoint&{label:string;confidence:number;exact:boolean;approximate?:boolean};
+export type HeiGITCandidate=RoutePoint&{label:string;confidence:number;exact:boolean;approximate?:boolean;provider?:"geoapify"|"heigit";buildingMatch?:boolean;postalMismatch?:boolean;matchedPostalCode?:string};
 export type HeiGITRoute={geometry:[number,number][];distance_m:number;duration_s:number;attribution:string;license:string};
-type Status={configured:boolean;enabled:boolean};
+type Status={configured:boolean;enabled:boolean;geocodingProvider?:"geoapify"|"heigit"};
 type Result={success:boolean;code?:string};
 const errorMessages:Record<string,string>={key_missing:"Chave HeiGIT não configurada.",approval_required:"Integração aguardando liberação de privacidade.",quota_reached:"Limite de consultas atingido. Utilize a navegação externa.",provider_key_rejected:"Chave HeiGIT recusada.",no_feasible_route:"Não foi possível encontrar uma sequência que respeite todos os horários.",provider_unavailable:"Roteamento temporariamente indisponível.",provider_timeout:"O HeiGIT excedeu o tempo limite.",provider_transport:"Falha de comunicação com o HeiGIT.",provider_invalid_request:"O HeiGIT recusou os parâmetros da consulta.",provider_endpoint_not_found:"Endpoint não encontrado no HeiGIT.",provider_invalid_response:"Resposta inválida do HeiGIT.",point_not_routable:"Não foi encontrada uma rua navegável próxima ao ponto.",route_not_found:"Não foi encontrada uma rota entre os pontos.",quota_unavailable:"Não foi possível consultar o controle de cotas.",invalid_route:"O HeiGIT não retornou uma rota válida."};
 async function call<T>(org:string,action:string,body:Record<string,unknown>={}):Promise<T>{
@@ -59,7 +59,7 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
   let active=true,next=0,failed=false;const points:Record<string,HeiGITCandidate>={},approximate:Record<string,HeiGITCandidate>={};
   setState({key:scopedKey,points:{},approximate:{},loading:list.length>0,failed:false});
   const worker=async()=>{while(active&&next<list.length){const address=list[next++];try{
-   const res=await qc.fetchQuery({queryKey:["heigit-geocode-v2",org,user.id,address],queryFn:()=>call<{candidates:HeiGITCandidate[]}>(org,"geocode",{address}),staleTime:600000,gcTime:900000,retry:false});
+   const res=await qc.fetchQuery({queryKey:["logistics-geocode-v3",org,user.id,address],queryFn:()=>call<{candidates:HeiGITCandidate[]}>(org,"geocode",{address}),staleTime:600000,gcTime:900000,retry:false});
    const exact=res.candidates.find(c=>c.exact);
    if(exact)points[address]=exact;
    else{
