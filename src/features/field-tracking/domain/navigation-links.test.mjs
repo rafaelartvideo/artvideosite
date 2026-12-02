@@ -77,3 +77,9 @@ test("Geoapify building quality distinguishes confirmed matches, postal discrepa
  assert.equal(classifyGeoapifyCandidate(address,{...building,postcode:"49000-002",formatted:"Rua Alfa 23, Outro Bairro, Cidade Exemplo"}),null);
  assert.equal(classifyGeoapifyCandidate(address,{...building,result_type:"street",housenumber:undefined}).exact,false);
 });
+
+test("independent destination is the last navigation leg rather than origin",()=>{
+ const links=googleRouteLinks("Casa",["Cliente A","Cliente B"],false,{latitude:-10.9,longitude:-37.1}).map(x=>new URL(x));
+ assert.equal(links[0].searchParams.get("origin"),"Casa");assert.equal(links.at(-1).searchParams.get("destination"),"-10.9,-37.1");assert.equal(links[0].searchParams.get("waypoints"),"Cliente A|Cliente B");
+ assert.equal(new URL(googleRouteLinks("Casa",["Cliente"],false)[0]).searchParams.get("destination"),"Cliente");
+});
