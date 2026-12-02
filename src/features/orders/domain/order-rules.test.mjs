@@ -54,3 +54,14 @@ test("anexos personalizados são validados somente na etapa configurada",()=>{
   ...payload,custom_field_values:{laudo:{media_id:"9fb20e0b-2be4-4d2e-913e-10f00af03623",file_name:"laudo.pdf"}}
  },[],"start"),null);
 });
+
+
+test("solicitação de peças é obrigatória por padrão e pode ser herdada ou sobrescrita",()=>{
+ const company={organization_id:"empresa-a",scope:"company",service_type_id:null,equipment_type_id:null,rules:{parts_request_required:false}};
+ const service={organization_id:"empresa-a",scope:"service_type",service_type_id:"balcao",equipment_type_id:null,rules:{parts_request_required:true}};
+ const combination={organization_id:"empresa-a",scope:"combination",service_type_id:"balcao",equipment_type_id:"tv",rules:{parts_request_required:false}};
+ assert.equal(rules.resolveRules([]).parts_request_required,true);
+ assert.equal(rules.resolveRules([company,service],"domicilio","tv").parts_request_required,false);
+ assert.equal(rules.resolveRules([company,service],"balcao","tv").parts_request_required,true);
+ assert.equal(rules.resolveRules([company,service,combination],"balcao","tv").parts_request_required,false);
+});
