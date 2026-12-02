@@ -140,7 +140,15 @@ function PartnerAuthorizationPanel({accountId,organizationId}:{accountId:string;
   setBusy(true);setError("");setNotice("");
   try{
    const result=await supabase.functions.invoke("fiscal-admin",{body:{action,accountId,organizationId,environment,...(action==="partner_register"?{confirm:true}:{})}});
-   if(result.error||!result.data?.data)throw Error("Operação não confirmada pelo provedor.");
+   if(result.error||!result.data?.data){
+    let details=result.data;
+    try{const context=(result.error as {context?:Response}|null)?.context;if(context instanceof Response)details=await context.clone().json();}catch{/* use bounded generic explanation */}
+    const code=typeof details?.error==="string"&&/^[A-Z_]{1,80}$/.test(details.error)?details.error:null;
+    const status=Number.isInteger(details?.providerStatus)?details.providerStatus:null;
+    const providerCode=typeof details?.providerCode==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(details.providerCode)?details.providerCode:null;
+    const message=code==="EMITTER_BINDING_REQUIRED"?"Vínculo fiscal não confirmado.":code==="FISCAL_PARTNER_RESPONSE_UNRECOGNIZED"?"A consulta retornou um formato de autorizações não reconhecido.":status===401||status===403?"A Fiscontrole não autorizou a consulta de aplicações com a sessão atual.":status===404?"Rota de autorizações não encontrada na Fiscontrole.":status===429?"Limite de consultas atingido na Fiscontrole.":code==="FISCAL_PARTNER_STORAGE_UNAVAILABLE_OR_PENDING"?"Armazenamento indisponível ou autorização anterior pendente.":"Operação não confirmada pelo provedor.";
+    throw Error(message+" "+[code,status?"HTTP "+status:null,providerCode].filter(Boolean).join(" · "));
+   }
    if(action==="partner_grants"){if(!Array.isArray(result.data.data.grants))throw Error("Resposta não reconhecida.");setGrants(result.data.data.grants);}
    else{setGrants(null);setBlocked(true);setNotice("Autorização registrada. A credencial foi armazenada no servidor. Consulte as autorizações para conferir.");}
   }catch(e){setError(e instanceof Error?e.message:"Consulta indisponível.");if(action==="partner_register"){setBlocked(true);setGrants(null);setNotice("Não repita a autorização sem conferir o resultado no Fiscontrole.");}}

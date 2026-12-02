@@ -10,7 +10,8 @@ export function partnerRegistrationResult(raw){
  return {grantId:raw.id,token:raw.application_token};
 }
 export function projectPartnerGrants(raw){
- const entries=Array.isArray(raw)?raw:raw?.grants;
- if(!Array.isArray(entries))fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
- return entries.filter(e=>uuid.test(e?.id??"")).slice(0,100).map(e=>({id:e.id,label:typeof e.label==="string"?e.label.slice(0,120):null,scopes:Array.isArray(e.scopes)?e.scopes.filter(s=>[...partnerManagementScopes,"issue","events.write"].includes(s)):[],active:typeof e.active==="boolean"?e.active:null,expiresAt:typeof e.expires_at==="string"&&Number.isFinite(Date.parse(e.expires_at))?e.expires_at:null,revokedAt:typeof e.revoked_at==="string"&&Number.isFinite(Date.parse(e.revoked_at))?e.revoked_at:null}));
+ const arrays=Array.isArray(raw)?[raw]:[raw?.grants,raw?.applications,raw?.entries,raw?.items,raw?.rows,raw?.data].filter(Array.isArray);
+ if(arrays.length!==1||arrays[0].length>100||arrays[0].some(e=>!uuid.test(e?.id??"")))fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
+ const entries=arrays[0];
+ return entries.map(e=>({id:e.id,label:typeof e.label==="string"?e.label.slice(0,120):null,scopes:Array.isArray(e.scopes)?e.scopes.filter(s=>[...partnerManagementScopes,"issue","events.write"].includes(s)):[],active:typeof e.active==="boolean"?e.active:null,expiresAt:typeof e.expires_at==="string"&&Number.isFinite(Date.parse(e.expires_at))?e.expires_at:null,revokedAt:typeof e.revoked_at==="string"&&Number.isFinite(Date.parse(e.revoked_at))?e.revoked_at:null}));
 }

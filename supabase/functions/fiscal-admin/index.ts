@@ -126,7 +126,14 @@ Deno.serve(async (request:Request)=>{
       if(binding.error||org.error||issuer.error||!b||!i||!account.data.is_active||i.binding_id!==b.id||i.cnpj!==b.cnpj||i.session_revision!==account.data.session_revision||String(org.data?.document??"").replace(/\D/g,"")!==b.cnpj||companies.filter((c:{cnpj:string})=>c.cnpj===b.cnpj).length!==1||!Number.isSafeInteger(company)||company<1)return reply(409,{error:"EMITTER_BINDING_REQUIRED"});
       const partner=createFiscontroleProvider({token,timeoutMs:25000,allowPartnerAuthorization:true});
       if(body.action==="partner_grants"){
-        try{return reply(200,{data:{grants:projectPartnerGrants(await partner.emission({operation:"partner_grants",company,environment}))}});}catch{return reply(409,{error:"FISCAL_PARTNER_GRANTS_UNAVAILABLE"});}
+        try{return reply(200,{data:{grants:projectPartnerGrants(await partner.emission({operation:"partner_grants",company,environment}))}});}
+        catch(error){
+          const remote=error instanceof Error&&error.name==="FiscalProviderError"?error as {status?:number;providerCode?:string|null;phase?:string}:null;
+          const code=error instanceof Error&&error.message==="FISCAL_PARTNER_RESPONSE_UNRECOGNIZED"?"FISCAL_PARTNER_RESPONSE_UNRECOGNIZED":"FISCAL_PARTNER_GRANTS_UNAVAILABLE";
+          const diagnostic={error:code,providerStatus:remote?.status??null,providerCode:remote?.providerCode??null,phase:remote?.phase??null};
+          console.warn(JSON.stringify({event:"fiscal_partner_grants_failure",environment,...diagnostic}));
+          return reply(409,diagnostic);
+        }
       }
       // Do not request a one-time token until the server has reserved a durable storage slot.
       if(body.confirm!==true)return reply(400,{error:"CONFIRMATION_REQUIRED"});
