@@ -2,7 +2,8 @@ import {useEffect,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {supabase} from "@/lib/supabase";
 import {useAuth} from "@/lib/auth";
-import type {RoutePoint} from "../infrastructure/logistics-routes.repository";
+import type {RoutePoint,RoutePlan} from "../infrastructure/logistics-routes.repository";
+import {planDestination} from "../infrastructure/logistics-routes.repository";
 export type HeiGITCandidate=RoutePoint&{label:string;confidence:number;exact:boolean;approximate?:boolean;provider?:"geoapify"|"heigit";buildingMatch?:boolean;postalMismatch?:boolean;matchedPostalCode?:string};
 export type HeiGITRoute={geometry:[number,number][];distance_m:number;duration_s:number;attribution:string;license:string};
 type Status={configured:boolean;enabled:boolean;geocodingProvider?:"geoapify"|"heigit"};
@@ -80,6 +81,13 @@ export function useHeiGITRoute(org:string,points:(RoutePoint|null|undefined)[],e
  const key=JSON.stringify(complete?points.map(p=>coordinate(p!)):[]);
  const stable=useDebouncedKey(key,900);
  return useQuery({queryKey:["heigit-route",org,user?.id,stable],queryFn:()=>call<HeiGITRoute>(org,"directions",{coordinates:JSON.parse(stable)}),enabled:Boolean(user?.id&&complete&&stable===key),staleTime:600000,gcTime:900000,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
+}
+/** Driver/manager overview uses only the server-authorized saved plan, never arbitrary coordinates. */
+export function useSavedJourneyRoad(org:string,shift:string,plan:RoutePlan|undefined,enabled:boolean){
+ const {user}=useAuth();
+ const destination=plan?planDestination(plan):null;
+ const ready=Boolean(enabled&&user?.id&&plan&&plan.origin_lat!=null&&plan.origin_lon!=null&&(plan.stops.length||destination?.mode==="address")&&plan.stops.every(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)));
+ return useQuery({queryKey:["saved-journey-road",org,user?.id,shift,plan?.id,plan?.origin_lat,plan?.origin_lon,plan?.destination],queryFn:()=>call<HeiGITRoute>(org,"journey_directions",{shift_id:shift,plan_id:plan!.id}),enabled:ready,staleTime:600000,gcTime:900000,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
 }
 export async function testHeiGIT(org:string){return call<{connected:boolean}>(org,"test");}
 export async function optimizeHeiGIT(org:string,origin:RoutePoint,stops:{point:RoutePoint;serviceMinutes:number;window_start:string;window_end:string}[],departure:string,back:boolean,finalDestination?:RoutePoint){
