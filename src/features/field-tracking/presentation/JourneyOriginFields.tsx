@@ -36,8 +36,8 @@ export function useJourneyCepPreview(){
 export const validJourneyOriginAddress=(value:string)=>value.trim().length>=5&&value.trim().length<=250&&!/^\d{5}-?\d{3}$/.test(value.trim())&&!/^(?:https?:\/\/|www\.|maps\.app\.goo\.gl\/|goo\.gl\/)/i.test(value.trim())&&(routePointFromAddress(value)!==null||/\p{L}/u.test(value));
 export const departureDate=(value:string)=>value.slice(0,10);
 export const departureTime=(value:string)=>value.slice(11,16);
-export function JourneySchedule({value,onChange,back,onBack}:{value:string;onChange:(v:string)=>void;back:boolean;onBack:(v:boolean)=>void}){
- return <div className="grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"><FInput label="Data prevista" type="date" required value={departureDate(value)} onChange={(e:any)=>onChange(e.target.value+"T"+departureTime(value))}/><FInput label="Horário previsto" type="time" required value={departureTime(value)} onChange={(e:any)=>onChange(departureDate(value)+"T"+e.target.value)}/><div className="col-span-2 flex min-h-[42px] items-center sm:col-span-1"><FToggle label="Retornar à origem" checked={back} onChange={onBack}/></div></div>;
+export function JourneySchedule({value,onChange,back,onBack}:{value:string;onChange:(v:string)=>void;back?:boolean;onBack?:(v:boolean)=>void}){
+ return <div className="grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-2"><FInput label="Data prevista" type="date" required value={departureDate(value)} onChange={(e:any)=>onChange(e.target.value+"T"+departureTime(value))}/><FInput label="Horário previsto" type="time" required value={departureTime(value)} onChange={(e:any)=>onChange(departureDate(value)+"T"+e.target.value)}/>{onBack&&<div className="col-span-2 flex min-h-[42px] items-center"><FToggle label="Retornar à origem" checked={Boolean(back)} onChange={onBack}/></div>}</div>;
 }
 const journeyAddressKeys=["street","number","neighborhood","city","state"] as const;
 type JourneyAddressKey=typeof journeyAddressKeys[number];
