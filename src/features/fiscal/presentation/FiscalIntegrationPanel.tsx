@@ -127,6 +127,32 @@ export function FiscalPreparationTabs({accountId,organizationId,tenant=false}:{a
     <div role="tabpanel" aria-label={model==="55"?"Nota de produto":model==="65"?"Nota de consumidor":"Nota de serviço"}><FiscalPreparationPanel key={model} accountId={accountId} organizationId={organizationId} fiscalModel={model} tenant={tenant}/></div>
   </section>;
 }
+type PartnerGrant={id:string;label:string|null;scopes:string[];active:boolean|null;expiresAt:string|null;revokedAt:string|null};
+function PartnerAuthorizationPanel({accountId,organizationId}:{accountId:string;organizationId:string}){
+ const [environment,setEnvironment]=useState<1|2>(2);
+ const [grants,setGrants]=useState<PartnerGrant[]|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState("");
+ const [notice,setNotice]=useState("");
+ const [blocked,setBlocked]=useState(false);
+ async function run(action:"partner_grants"|"partner_register"){
+  if(busy||action==="partner_register"&&(blocked||!grants||grants.some(g=>g.label==="Union World"&&g.active!==false&&!g.revokedAt&&(!g.expiresAt||Date.parse(g.expiresAt)>Date.now()))))return;
+  setBusy(true);setError("");setNotice("");
+  try{
+   const result=await supabase.functions.invoke("fiscal-admin",{body:{action,accountId,organizationId,environment,...(action==="partner_register"?{confirm:true}:{})}});
+   if(result.error||!result.data?.data)throw Error("Operação não confirmada pelo provedor.");
+   if(action==="partner_grants"){if(!Array.isArray(result.data.data.grants))throw Error("Resposta não reconhecida.");setGrants(result.data.data.grants);}
+   else{setGrants(null);setBlocked(true);setNotice("Autorização registrada. A credencial foi armazenada no servidor. Consulte as autorizações para conferir.");}
+  }catch(e){setError(e instanceof Error?e.message:"Consulta indisponível.");if(action==="partner_register"){setBlocked(true);setGrants(null);setNotice("Não repita a autorização sem conferir o resultado no Fiscontrole.");}}
+  finally{setBusy(false);}
+ }
+ return <div className="space-y-3 rounded-lg border border-border p-3">
+  <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">Aplicação parceira · Union World</h4><p className="text-xs text-muted-foreground">Autorização de gestão fiscal, sem emissão ou eventos.</p></div><select aria-label="Ambiente da aplicação" className="h-9 rounded-md border border-border bg-card px-2 text-sm" value={environment} disabled={busy} onChange={e=>{setEnvironment(e.target.value==="1"?1:2);setGrants(null);setNotice("");setError("");}}><option value={2}>Homologação</option><option value={1}>Produção</option></select></div>
+  <div className="flex flex-wrap gap-2"><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run("partner_grants")}>Consultar autorizações</AdminButton><AdminButton size="sm" disabled={busy||blocked||!grants||grants.some(g=>g.label==="Union World"&&g.active!==false&&!g.revokedAt&&(!g.expiresAt||Date.parse(g.expiresAt)>Date.now()))} onClick={()=>{if(window.confirm("Autorizar Union World para gestão fiscal em "+(environment===1?"PRODUÇÃO":"HOMOLOGAÇÃO")+" por 30 dias? Não concede autorização de emissão ou cancelamento."))void run("partner_register");}}>Autorizar aplicação</AdminButton></div>
+  {grants&&(!grants.length?<p className="text-xs text-muted-foreground">Nenhuma autorização retornada.</p>:<div className="divide-y divide-border">{grants.map(g=><div key={g.id} className="py-2"><p className="text-sm font-medium">{g.label||"Aplicação"}</p><p className="text-xs text-muted-foreground">{g.revokedAt?"Revogada":g.active===false?"Inativa":"Validade: "+(g.expiresAt?new Date(g.expiresAt).toLocaleDateString("pt-BR"):"não informada")}</p><p className="break-words text-xs text-muted-foreground">{g.scopes.join(" · ")}</p></div>)}</div>)}
+  {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-xs text-muted-foreground">{notice}</p>}
+ </div>;
+}
 export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated}:{organizationId:string;targetCompany:{id:string;name:string}|null;onActivated:(id:string)=>void}){
   const [busy,setBusy]=useState<string|null>(null);
   const [editing,setEditing]=useState<string|null>(null);
@@ -248,6 +274,7 @@ export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated
           <p className="text-xs text-muted-foreground">A consulta não cria rascunhos, não habilita produção e não transmite notas.</p>
           <NfeHomologationPanel key={a.id+":"+targetCompany.id+":"+emission.result.emitterId} accountId={a.id} organizationId={targetCompany.id} emitterId={emission.result.emitterId}/>
           <FiscalPreparationTabs key={"fiscal-preparation:"+a.id+":"+targetCompany.id} accountId={a.id} organizationId={targetCompany.id}/>
+          <PartnerAuthorizationPanel key={"partner:"+a.id+":"+targetCompany.id} accountId={a.id} organizationId={targetCompany.id}/>
         </div>}
       </div>}
       <p className="text-xs text-muted-foreground">{a.inventory_verified_at?"Inventário verificado em "+new Date(a.inventory_verified_at).toLocaleString("pt-BR"):"Inventário ainda não verificado"}</p>
