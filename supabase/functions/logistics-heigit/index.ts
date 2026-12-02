@@ -139,10 +139,10 @@ Deno.serve(async req=>{
    return json({success:true,locations:data.locations??[]});
   }
   if(action==="optimization"){
-   const jobs=input.jobs,start=input.start,departure=input.departure,back=input.return_to_origin;
-   if(!brazil(start)||!Number.isSafeInteger(departure)||departure<0||departure>4102444800||typeof back!=="boolean"||!Array.isArray(jobs)||jobs.length<2||jobs.length>30)return fail("invalid_optimization");
+   const jobs=input.jobs,start=input.start,departure=input.departure,back=input.return_to_origin,end=input.end;
+   if(!brazil(start)||(end!=null&&!brazil(end))||!Number.isSafeInteger(departure)||departure<0||departure>4102444800||typeof back!=="boolean"||!Array.isArray(jobs)||jobs.length<2||jobs.length>30)return fail("invalid_optimization");
    if(!jobs.every((j:any)=>brazil(j.location)&&Number.isInteger(j.service)&&j.service>=60&&j.service<=10800&&Array.isArray(j.window)&&j.window.length===2&&j.window.every(Number.isSafeInteger)&&j.window[1]>j.window[0]&&j.window[0]>=departure-86400&&j.window[1]<=departure+604800))return fail("invalid_windows");
-   const vehicle={id:1,profile:"driving-car",start,...(back?{end:start}:{}),time_window:[departure,departure+86400]};
+   const vehicle={id:1,profile:"driving-car",start,...(end?{end}:back?{end:start}:{}),time_window:[departure,departure+86400]};
    const data=await provider("optimization",key,admin,{jobs:jobs.map((j:any,i:number)=>({id:i+1,location:j.location,service:j.service,time_windows:[j.window]})),vehicles:[vehicle]});
    const order=(data?.routes?.[0]?.steps??[]).filter((s:any)=>s.type==="job").map((s:any)=>Number(s.id??s.job)-1);
    if((data?.unassigned??[]).length||order.length!==jobs.length||new Set(order).size!==jobs.length||order.some((i:number)=>!Number.isInteger(i)||i<0||i>=jobs.length))return fail("no_feasible_route",422);
