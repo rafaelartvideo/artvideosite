@@ -7,6 +7,7 @@ import {useAuth} from "@/lib/auth";
 import {searchOrderCustomers,getOrderCustomerById} from "@/features/orders/infrastructure/orders-customer.repository";
 import {fetchAddressByZipCode,formatZipCode} from "@/lib/address";
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
+import {NfeEventPanel} from "./NfeEventPanel";
 import {FiscalEmissionWizard,fiscalEmissionStep} from "./FiscalEmissionWizard";
 
 type Model="55"|"NFSE";
@@ -17,7 +18,7 @@ type Payment={type:string;amount:string};
 const paymentTypes=[{value:"01",label:"Dinheiro"},{value:"03",label:"Cartão de crédito"},{value:"04",label:"Cartão de débito"},{value:"15",label:"Boleto"},{value:"17",label:"PIX"},{value:"90",label:"Sem pagamento"}];
 type Customer={name:string;tax_id:string;address:{street:string;number:string;district:string;city:string;uf:string;municipality:string;postal_code:string}};
 type Commercial={customer:Customer;items:Item[];competence?:string;payments?:Payment[];item_profiles?:Record<string,{id:string|number;version:string|number}>};
-type Operation={id:string;state:string;official_number?:string|null;protocol?:string|null;access_key?:string|null;error_code?:string|null;issue_enabled?:boolean;diagnostic?:{validationMessage?:string}};
+type Operation={id:string;state:string;official_number?:string|null;protocol?:string|null;access_key?:string|null;error_code?:string|null;issue_enabled?:boolean;cancel_state?:string|null;cancelOptions?:{code:string;label:string}[];diagnostic?:{validationMessage?:string}};
 export type StandaloneDraft={id:string;model:Model;commercial:Commercial;profileId:string|number;profileVersion:string|number;series:string;total:number;createdAt:string;operation:Operation|null};
 type Preview={payload:{model:string;series:string;commercial:Commercial};profileLabel:string;profileVersion:string|number;fingerprint:string};
 type Recovery={recognized:boolean;truncated:boolean;candidates:{id:string;state:string;series:string;createdAt:string}[]};
@@ -68,6 +69,7 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  const [profileKey,setProfileKey]=useState("");const [series,setSeries]=useState("");
  const [preview,setPreview]=useState<Preview|null>(null);const [prepareConfirm,setPrepareConfirm]=useState(false);const [issueConfirm,setIssueConfirm]=useState(false);
  const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [phase,setPhase]=useState("");
+ const [cancelOpen,setCancelOpen]=useState(false);const [cancelCode,setCancelCode]=useState("");const [cancelText,setCancelText]=useState("");const [cancelConfirm,setCancelConfirm]=useState(false);
  const [recovery,setRecovery]=useState<Recovery|null>(null);const [candidate,setCandidate]=useState("");const [recoverConfirm,setRecoverConfirm]=useState(false);
  const lock=useRef(false);const requestId=useRef(initial?.id??crypto.randomUUID());const autoPreview=useRef("");
  const options=useQuery({queryKey:["fiscal-workspace",organizationId,"avulsa-options"],queryFn:()=>fiscalWorkspaceCall<Options>("avulsa_options",organizationId),enabled:!draft,retry:false,staleTime:30000});
@@ -119,6 +121,13 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  const pending=!!op&&["queued","issuing","processing","awaiting_confirmation","issue_uncertain"].includes(op.state);
  const poll=useRef(0);
  useEffect(()=>{if(!pending||busy||poll.current>=6)return;const timer=window.setTimeout(()=>{poll.current++;void run("check");},15000);return()=>window.clearTimeout(timer);},[pending,busy,op]);
+ async function cancelService(action:"status"|"send"|"process"){
+   if(!draft||busy||lock.current||!hasPermission("fiscal.homologation.events")||(action!=="status"&&!cancelConfirm))return;
+   lock.current=true;setBusy(true);setError("");setCancelOpen(true);
+   try{setOp(await fiscalWorkspaceCall<Operation>("avulsa_cancel_"+action,organizationId,{draftId:draft.id,...(action==="status"?{}:{confirm:true,attest:true,reasonCode:cancelCode,eventText:cancelText})}));refresh();}
+   catch(e){setError(e instanceof Error?e.message:"Cancelamento não confirmado. Consulte o evento existente.");}
+   finally{lock.current=false;setBusy(false);setCancelConfirm(false);}
+ }
  async function download(kind:"pdf"|"authorized"){
    if(!draft||lock.current||busy)return;lock.current=true;setBusy(true);setError("");
    try{const file=await fiscalWorkspaceCall<{contentBase64:string;mime:string;filename:string}>("avulsa_download",organizationId,{draftId:draft.id,kind});const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(file.contentBase64),c=>c.charCodeAt(0))],{type:file.mime}));const a=document.createElement("a");a.href=url;a.download=file.filename;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -139,6 +148,9 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  {canIssue&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("issue")}>Emitir {modelLabel(model)}</AdminButton>}
  {op?.state==="queued"&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("process")}>Processar envio</AdminButton>}
  {op&&op.state!=="create_uncertain"&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("check")}>Consultar situação</AdminButton>}
+ {draft?.model==="NFSE"&&op?.state==="authorized"&&hasPermission("fiscal.homologation.events")&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void cancelService("status")}>{op.cancel_state?"Consultar cancelamento":"Cancelar NFS-e"}</AdminButton>}
+ {cancelOpen&&op?.state==="authorized"&&op.cancelOptions?.length&&!op.cancel_state?<AdminButton disabled={busy||!cancelConfirm||!cancelCode||cancelText.trim().length<15} onClick={()=>void cancelService("send")}>Solicitar cancelamento</AdminButton>:null}
+ {cancelOpen&&op?.cancel_state==="queued"&&<AdminButton disabled={busy||!cancelConfirm} onClick={()=>void cancelService("process")}>Transmitir cancelamento</AdminButton>}
  {op?.state==="create_uncertain"&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("recovery_list")}>Buscar rascunho</AdminButton>}
  {candidate&&recovery&&<AdminButton disabled={busy||!recoverConfirm} onClick={()=>void run("recovery_link")}>Conferir e vincular</AdminButton>}
  {op?.state==="authorized"&&hasPermission("fiscal.documents.download")&&<><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("pdf")}>Baixar PDF</AdminButton><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("authorized")}>Baixar XML</AdminButton></>}
@@ -177,6 +189,8 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  {draft.commercial.payments&&<Section title="Pagamentos">{draft.commercial.payments.map((p,i)=><p key={i}>{paymentTypes.find(x=>x.value===p.type)?.label||p.type} · {money(cents(p.amount))}</p>)}</Section>}{draft.commercial.item_profiles&&Object.keys(draft.commercial.item_profiles).length>0&&<Section title="Perfis adicionais">{Object.entries(draft.commercial.item_profiles).map(([code,p])=><p key={code}>{code} · {p.id} · v{p.version}</p>)}</Section>}
  {preview&&!op&&<Section title="Conferência"><p>Perfil confirmado: {preview.profileLabel} · versão {preview.profileVersion}</p><label className="mt-2 flex gap-2"><input type="checkbox" checked={prepareConfirm} disabled={busy} onChange={e=>setPrepareConfirm(e.target.checked)}/><span>Conferi os dados e confirmo que a operação ainda não foi faturada. Autorizo preparar e validar, sem transmitir.</span></label></Section>}
  {op&&<Section title="Situação"><p className="font-semibold">{labels[op.state]||op.state}</p>{op.error_code&&<p className="text-destructive">Confira o documento existente antes de repetir a operação.</p>}{op.diagnostic?.validationMessage&&<p className="text-destructive">{op.diagnostic.validationMessage}</p>}{op.official_number&&<p>Número: {op.official_number}</p>}{op.protocol&&<p>Protocolo: {op.protocol}</p>}{op.access_key&&<p className="break-all">Chave: {op.access_key}</p>}{canValidate&&<label className="mt-2 flex gap-2"><input type="checkbox" checked={prepareConfirm} disabled={busy} onChange={e=>setPrepareConfirm(e.target.checked)}/>Autorizo validar o mesmo rascunho, sem transmitir.</label>}{(canIssue||op.state==="queued")&&<label className="mt-2 flex gap-2"><input type="checkbox" checked={issueConfirm} disabled={busy} onChange={e=>setIssueConfirm(e.target.checked)}/>Confirmo que a operação é real, não foi faturada e autorizo a transmissão em produção de {money(draft.total)}.</label>}{pending&&<p className="text-muted-foreground">Aguarde a confirmação do mesmo documento. Não repita a emissão.</p>}</Section>}
+ {draft.model==="55"&&op&&["authorized","cancelled"].includes(op.state)&&hasPermission("fiscal.homologation.events")&&<NfeEventPanel organizationId={organizationId} operationId={op.id} draftId={draft.id} sourceType="standalone"/>}
+ {draft.model==="NFSE"&&cancelOpen&&op&&<Section title="Cancelamento da NFS-e">{op.cancel_state?<><p>Situação do cancelamento: {op.cancel_state}</p>{op.cancel_state==="queued"&&<label className="flex gap-2"><input type="checkbox" checked={cancelConfirm} disabled={busy} onChange={e=>setCancelConfirm(e.target.checked)}/>Confirmo a transmissão do evento existente.</label>}</>:op.cancelOptions?.length?<div className="space-y-2"><AdminSelect ariaLabel="Motivo do cancelamento" value={cancelCode} options={[{value:"",label:"Selecione o motivo"},...op.cancelOptions.map(x=>({value:x.code,label:x.label}))]} onValueChange={v=>{setCancelCode(v);setCancelConfirm(false);}}/><label className="block">Justificativa<textarea maxLength={255} className="mt-1 w-full rounded-md border border-border bg-background p-2" value={cancelText} onChange={e=>{setCancelText(e.target.value);setCancelConfirm(false);}}/></label><label className="flex gap-2"><input type="checkbox" checked={cancelConfirm} disabled={busy} onChange={e=>setCancelConfirm(e.target.checked)}/>Confirmo que a operação não foi realizada e autorizo solicitar o cancelamento.</label></div>:<p>Nenhum motivo de cancelamento confirmado pelo provedor.</p>}</Section>}
  {recovery&&op?.state==="create_uncertain"&&<Section title="Recuperar rascunho"><p className="text-xs text-muted-foreground">Não crie uma nova nota se a criação anterior foi inconclusiva.</p>{recovery.candidates.length?<><AdminSelect ariaLabel="Rascunho encontrado" value={candidate} onValueChange={v=>{setCandidate(v);setRecoverConfirm(false);}} options={[{value:"",label:"Selecione"},...recovery.candidates.map(c=>({value:c.id,label:c.id+" · "+c.series}))]}/><label className="flex gap-2"><input type="checkbox" checked={recoverConfirm} onChange={e=>setRecoverConfirm(e.target.checked)}/>Confirmo vincular somente o rascunho selecionado.</label></>:<p>Nenhum candidato confirmado. Confira no Fiscontrole.</p>}</Section>}
  </>}
  <Section title="Valor total"><p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">{draft?money(draft.total):Number.isFinite(total)?money(total):"—"}</p></Section>
