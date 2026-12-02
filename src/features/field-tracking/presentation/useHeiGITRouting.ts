@@ -3,7 +3,7 @@ import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {supabase} from "@/lib/supabase";
 import {useAuth} from "@/lib/auth";
 import type {RoutePoint} from "../infrastructure/logistics-routes.repository";
-export type HeiGITCandidate=RoutePoint&{label:string;confidence:number;exact:boolean};
+export type HeiGITCandidate=RoutePoint&{label:string;confidence:number;exact:boolean;approximate?:boolean};
 export type HeiGITRoute={geometry:[number,number][];distance_m:number;duration_s:number;attribution:string;license:string};
 type Status={configured:boolean;enabled:boolean};
 type Result={success:boolean;code?:string};
@@ -59,18 +59,11 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
   let active=true,next=0,failed=false;const points:Record<string,HeiGITCandidate>={},approximate:Record<string,HeiGITCandidate>={};
   setState({key:scopedKey,points:{},approximate:{},loading:list.length>0,failed:false});
   const worker=async()=>{while(active&&next<list.length){const address=list[next++];try{
-   const lookup=(query:string)=>qc.fetchQuery({queryKey:["heigit-geocode",org,user.id,query],queryFn:()=>call<{candidates:HeiGITCandidate[]}>(org,"geocode",{address:query}),staleTime:600000,gcTime:900000,retry:false});
-   const res=await lookup(address);
+   const res=await qc.fetchQuery({queryKey:["heigit-geocode-v2",org,user.id,address],queryFn:()=>call<{candidates:HeiGITCandidate[]}>(org,"geocode",{address}),staleTime:600000,gcTime:900000,retry:false});
    const exact=res.candidates.find(c=>c.exact);
    if(exact)points[address]=exact;
    else{
-    let suggestion=approximateCandidate(address,res.candidates);
-    const {street,city,state}=addressParts(address);
-    // Preserve the house number when retrying without a postal code. The result is still a suggestion.
-    if(!suggestion&&active&&cepOf(address)&&street&&city&&state){
-     const fallback=await lookup(address.split(/\b\d{5}-?\d{3}\b/)[0].replace(/[,\s]+$/,""));
-     suggestion=approximateCandidate(address,fallback.candidates);
-    }
+    const suggestion=res.candidates.find(c=>c.approximate===true)??approximateCandidate(address,res.candidates);
     if(suggestion)approximate[address]=suggestion;
    }
   }catch{failed=true;}if(active)setState({key:scopedKey,points:{...points},approximate:{...approximate},loading:true,failed});}};

@@ -58,7 +58,7 @@ export function FleetWorkspace({ organizationId, units, mode="fleet" }: {organiz
   const [routeShift,setRouteShift]=useState<string|null>(null);
   const [mapShift,setMapShift]=useState<string|null>(null);
   const jobs=useQuery({queryKey:["logistics-jobs",organizationId],queryFn:()=>listJobs(organizationId),enabled:mode==="operations",staleTime:30000,gcTime:30*60_000,retry:false,refetchOnWindowFocus:false});
-  const located=useHeiGITLocations(organizationId,(jobs.data??[]).filter(j=>jobIds.includes(j.id)).map(j=>j.address),mode==="operations"&&newShift&&step>=2);
+  const located=useHeiGITLocations(organizationId,(jobs.data??[]).filter(j=>jobIds.includes(j.id)&&!stopPoints[j.id]).map(j=>j.address),mode==="operations"&&newShift&&step>=2);
   const originLocated=useHeiGITLocations(organizationId,originLookup?[originLookup]:[],Boolean(originLookup)&&newShift&&step===2);
   const originPostal=useAutomaticJourneyPoints(originLookup?[originLookup]:[],Boolean(originLookup)&&newShift&&step===2);
   const originSearching=Boolean(originLookup)&&newShift&&step===2&&(originLocated.status.isPending||originLocated.loading||originPostal.loading);
@@ -66,11 +66,12 @@ export function FleetWorkspace({ organizationId, units, mode="fleet" }: {organiz
   const roadOrigin=originPoint??(originLookup===origin?originLocated.point(originLookup):undefined);
   const roadStops=jobIds.map(id=>{const j=(jobs.data??[]).find(j=>j.id===id);return stopPoints[id]??routePointFromAddress(j?.address??"")??located.point(j?.address??"");});
   const previewOrigin=roadOrigin??approximateOrigin;
-  useEffect(()=>{if(!originLookup){handledOriginLookup.current="";return;}if(!newShift||step!==2||originSearching||handledOriginLookup.current===originLookup)return;handledOriginLookup.current=originLookup;if(mapTarget!=="origin"||originPoint)return;if(roadOrigin){setOriginPoint(roadOrigin);setMapTarget(null);}else if(approximateOrigin)setMapTarget(null);},[originLookup,newShift,step,originSearching,mapTarget,originPoint,roadOrigin,approximateOrigin]);
+  useEffect(()=>{if(!originLookup){handledOriginLookup.current="";return;}if(!newShift||step!==2||originSearching||handledOriginLookup.current===originLookup)return;handledOriginLookup.current=originLookup;if(mapTarget!=="origin"||originPoint)return;if(roadOrigin){setOriginPoint(roadOrigin);setMapTarget(null);}},[originLookup,newShift,step,originSearching,mapTarget,originPoint,roadOrigin,approximateOrigin]);
   const previewStops=roadStops.map((p,i)=>{const address=(jobs.data??[]).find(j=>j.id===jobIds[i])?.address??"";return p??located.approximatePoint(address);});
   const pickJourneyPoint=(p:RoutePoint)=>{if(mapTarget==="origin"){setOriginPoint(p);setOriginLookup("");if(!validJourneyOriginAddress(origin))setOrigin(p.latitude.toFixed(6)+", "+p.longitude.toFixed(6));}else if(mapTarget)setStopPoints(old=>({...old,[mapTarget]:p}));setMapTarget(null);cepPreview.clear();};
   const previewApproximate=!roadOrigin||roadStops.some(p=>!p);
-  const road=useHeiGITRoute(organizationId,[previewOrigin,...previewStops,...(returnToOrigin?[previewOrigin]:[])],located.enabled&&newShift&&step===2&&jobIds.length>0&&!located.loading&&!originSearching);
+  const routingOrigin=roadOrigin??originLocated.approximatePoint(originLookup);
+  const road=useHeiGITRoute(organizationId,[routingOrigin,...previewStops,...(returnToOrigin?[routingOrigin]:[])],located.enabled&&newShift&&step===2&&jobIds.length>0&&!located.loading&&!originSearching);
 
   const profileIds=(query.data?.employees??[]).filter(e=>query.data?.drivers.some(d=>d.employee_id===e.id)).flatMap(e=>e.profile_id?[e.profile_id]:[]);
   const avatars=useQuery({queryKey:["fleet-driver-avatars",organizationId,profileIds],queryFn:()=>listDriverAvatars(profileIds),enabled:mode==="fleet"&&profileIds.length>0,staleTime:1800000,retry:false});

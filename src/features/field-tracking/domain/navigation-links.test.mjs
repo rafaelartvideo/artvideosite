@@ -31,3 +31,31 @@ test("pilot UI does not call the paid Google Routes function",()=>{
   assert.doesNotMatch(ui,/calculateGoogleRoute|Calcular pelas ruas/);
   assert.doesNotMatch(repo,/functions\.invoke/);
 });
+
+import {parseAddress, searchVariants, classifyCandidate} from "../../../../supabase/functions/logistics-heigit/geocoding.mjs";
+test("geocoding preserves the house and expands UF even when retrying without CEP",()=>{
+ const address="Rua 28, 232, Parque dos Faróis, Nossa Senhora do Socorro, SE, 49160-442";
+ assert.equal(parseAddress(address).house,"232");
+ const variants=searchVariants(address);
+ assert.equal(variants.length,3);
+ assert.equal(variants[1].address,"Rua 28 232");
+ assert.equal(variants[1].locality,"Nossa Senhora do Socorro");
+ assert.match(variants[2].text,/Rua 28 232/);
+ assert.doesNotMatch(variants[2].text,/49160/);
+});
+test("exact requires house, street and city, but not absent postal metadata",()=>{
+ const address="Rua Laranjeiras, 1190, Getúlio Vargas, Aracaju, SE, 49055-380";
+ const candidate={label:"Rua Laranjeiras 1190, Aracaju, Sergipe",street:"Rua Laranjeiras",housenumber:"1190",locality:"Aracaju",region:"Sergipe",layer:"address",confidence:.95};
+ assert.equal(classifyCandidate(address,candidate).exact,true);
+ assert.equal(classifyCandidate(address,{...candidate,housenumber:"100"}).exact,false);
+ assert.equal(classifyCandidate(address,{...candidate,locality:"Outra cidade",label:"Rua Laranjeiras, Outra cidade, Sergipe"}).approximate,false);
+ assert.equal(classifyCandidate(address,{...candidate,postalcode:"12345000"}).exact,false);
+ assert.equal(classifyCandidate(address,{...candidate,layer:"street"}).approximate,true);
+ assert.equal(classifyCandidate(address,{...candidate,layer:"postalcode"}).approximate,false);
+});
+test("CEP-only origin can be shown but not used for routing",()=>{
+ const ui=readFileSync(new URL("../presentation/RoutesWorkspace.tsx",import.meta.url),"utf8");
+ const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
+ assert.match(ui,/const routeOrigin=resolvedOrigin\?\?originLocated\.approximatePoint/);
+ assert.match(fleet,/const routingOrigin=roadOrigin\?\?originLocated\.approximatePoint/);
+});

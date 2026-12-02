@@ -1,4 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.112.3";
+import {searchVariants,classifyCandidate} from "./geocoding.mjs";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const uuid=(x:unknown)=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
@@ -8,18 +9,17 @@ const coordinate=(p:unknown):p is Coord=>Array.isArray(p)&&p.length===2&&p.every
 const brazil=(p:unknown):p is Coord=>coordinate(p)&&p[0]>=-74&&p[0]<=-28&&p[1]>=-34&&p[1]<=6;
 const coords=(p:unknown,min=1,max=32):p is Coord[]=>Array.isArray(p)&&p.length>=min&&p.length<=max&&p.every(brazil);
 const plain=(s:unknown,max=250)=>typeof s==="string"&&s.trim().length>=5&&s.length<=max&&!/[\r\n<>]/.test(s)&&!/(https?:\/\/|@)/i.test(s);
-const clean=(s:unknown)=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const base="https://api.heigit.org";
 const endpoints={directions:"/openrouteservice/v2/directions/driving-car/geojson",matrix:"/openrouteservice/v2/matrix/driving-car",snap:"/openrouteservice/v2/snap/driving-car",optimization:"/vroom/v0",geocode:"/pelias/v1/search"};
 type Endpoint=keyof typeof endpoints;
 class ProviderError extends Error{constructor(public code:string,public status:number=502,public upstreamStatus?:number,public upstreamCode?:number){super(code);}}
-async function provider(endpoint:Endpoint,key:string,admin:ReturnType<typeof createClient>,body?:unknown,params?:URLSearchParams){
+async function provider(endpoint:Endpoint,key:string,admin:ReturnType<typeof createClient>,body?:unknown,params?:URLSearchParams,structured=false){
  const reservation=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:endpoint});
  if(reservation.error)throw new ProviderError("quota_unavailable",503);
  if(reservation.data!==true)throw new ProviderError("quota_reached",429);
- const url=new URL(base+endpoints[endpoint]);if(params)url.search=params.toString();
+ const url=new URL(base+endpoints[endpoint]+(endpoint==="geocode"&&structured?"/structured":""));if(params)url.search=params.toString();
  let response:Response;
- try{response=await fetch(url,{method:params?"GET":"POST",headers:{"Authorization":key,"Content-Type":"application/json; charset=utf-8","Accept":endpoint==="directions"?"application/geo+json, application/json":"application/json"},body:params?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000),redirect:"error"});}
+ try{response=await fetch(url,{method:params?"GET":"POST",headers:{"Authorization":key,"Content-Type":"application/json; charset=utf-8","Accept":endpoint==="directions"?"application/geo+json, application/json":"application/json"},body:params?undefined:JSON.stringify(body),signal:AbortSignal.timeout(endpoint==="geocode"?5000:15000),redirect:"error"});}
  catch(e){console.warn(JSON.stringify({event:"heigit_provider_transport",endpoint,kind:e instanceof Error?e.name:"unknown"}));throw new ProviderError(e instanceof Error&&["TimeoutError","AbortError"].includes(e.name)?"provider_timeout":"provider_transport",503);}
  if(!response.ok){
   let upstreamCode:number|undefined;
@@ -64,19 +64,27 @@ Deno.serve(async req=>{
   if(!approved)return fail("approval_required",403);
   if(action==="geocode"){
    if(!plain(input.address))return fail("invalid_address");
-   const address=String(input.address).trim(),params=new URLSearchParams({text:address,"boundary.country":"BR",size:"5"});
-   const data=await provider("geocode",key,admin,undefined,params);
-   const house=address.match(/,\s*(\d+[a-zA-Z]?)\s*,/)?.[1]??address.match(/\b(?:n[º°o.]?\s*)(\d+[a-zA-Z]?)\b/i)?.[1];
-   const cep=address.match(/\b\d{5}-?\d{3}\b/g)?.at(-1);
-   const features=(Array.isArray(data?.features)?data.features:[]).slice(0,5).flatMap((f:any)=>{
-    const p=f?.properties??{},c=f?.geometry?.coordinates;
-    if(!brazil(c)||typeof p.label!=="string")return [];
-    const confidence=Number(p.confidence??0);
-    // A missing or mismatched postal/house number is not a verified rooftop.
-    const exact=Boolean(house&&p.layer==="address"&&clean(p.housenumber)===clean(house)&&cep&&clean(p.postalcode)===clean(cep)&&confidence>=.8);
-    return [{latitude:c[1],longitude:c[0],label:p.label.slice(0,250),confidence:Number.isFinite(confidence)?confidence:0,exact}];
-   });
-   return json({success:true,candidates:features});
+   const address=String(input.address).trim();
+   const candidates: {latitude:number;longitude:number;label:string;confidence:number;exact:boolean;approximate:boolean}[]=[];
+   let lastError:unknown,successful=false;
+   for(const variant of searchVariants(address)){
+    try{
+     const data=await provider("geocode",key,admin,undefined,new URLSearchParams(variant as Record<string,string>),!Object.hasOwn(variant,"text"));
+     successful=true;
+     for(const f of (Array.isArray(data?.features)?data.features:[]).slice(0,5)){
+      const p=f?.properties??{},c=f?.geometry?.coordinates;
+      if(!brazil(c)||typeof p.label!=="string")continue;
+      const quality=classifyCandidate(address,p);
+      if(!quality.exact&&!quality.approximate)continue;
+      const candidate={latitude:c[1],longitude:c[0],label:p.label.slice(0,250),confidence:Number(p.confidence),...quality};
+      if(!candidates.some(x=>x.latitude===candidate.latitude&&x.longitude===candidate.longitude&&x.exact===candidate.exact))candidates.push(candidate);
+     }
+     if(candidates.some(c=>c.exact))break;
+    }catch(e){lastError=e;if(e instanceof ProviderError&&["quota_reached","provider_key_rejected","quota_unavailable"].includes(e.code))break;}
+   }
+   if(!successful&&lastError)throw lastError;
+   candidates.sort((a,b)=>Number(b.exact)-Number(a.exact)||b.confidence-a.confidence);
+   return json({success:true,candidates:candidates.slice(0,5)});
   }
   if(action==="directions"){
    if(!coords(input.coordinates,2,32))return fail("invalid_coordinates");
