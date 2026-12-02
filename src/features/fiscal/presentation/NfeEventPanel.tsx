@@ -10,12 +10,12 @@ type EventStatus={documentState:string|null;available:Kind[];eventsRecognized:bo
 const terminal=["authorized","rejected","discarded"];
 const labels:Record<string,string>={prepared:"Preparado localmente",sending:"Enfileirando",queued:"Na fila",uncertain:"Resultado incerto",processing:"Processando",awaiting_confirmation:"Aguardando confirmação",authorized:"Autorizado em homologação",rejected:"Rejeitado",discarded:"Descartado antes do envio"};
 const kindLabel=(k:Kind)=>k==="cancel"?"Cancelamento":"Carta de correção";
-export function NfeEventPanel({organizationId,operationId,draftId,documentId,sourceType="os"}:{organizationId:string;operationId:string;draftId?:string;documentId?:string;sourceType?:"os"|"sale"|"standalone"}){
- const production=!!draftId||!!documentId;const qc=useQueryClient();const {hasPermission}=useAuth();const lock=useRef(false);const environmentLabel=production?"produção":"homologação";
- const actionName=(action:string)=>documentId?action.replace(/^nfe_/,"document_"):production?action.replace(/^nfe_/,sourceType==="standalone"?"avulsa_":"goods_"):action;
- const context=documentId?{documentId}:production?(sourceType==="standalone"?{draftId}:{draftId,sourceType}):{operationId};
+export function NfeEventPanel({organizationId,operationId,draftId,documentId,directOperation=false,sourceType="os"}:{organizationId:string;operationId:string;draftId?:string;documentId?:string;directOperation?:boolean;sourceType?:"os"|"sale"|"standalone"}){
+ const production=!!draftId||!!documentId||directOperation;const qc=useQueryClient();const {hasPermission}=useAuth();const lock=useRef(false);const environmentLabel=production?"produção":"homologação";
+ const actionName=(action:string)=>(documentId||directOperation)?action.replace(/^nfe_/,"document_"):production?action.replace(/^nfe_/,sourceType==="standalone"?"avulsa_":"goods_"):action;
+ const context=documentId?{documentId}:directOperation?{operationId}:production?(sourceType==="standalone"?{draftId}:{draftId,sourceType}):{operationId};
  const [kind,setKind]=useState<Kind|"">("");const [eventText,setEventText]=useState("");const [attest,setAttest]=useState(false);const [busy,setBusy]=useState(false);const [blocked,setBlocked]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
- const q=useQuery({queryKey:["fiscal-workspace",organizationId,"nfe-events",production?1:2,operationId],queryFn:()=>fiscalWorkspaceCall<EventStatus>(actionName("nfe_event_status"),organizationId,context),enabled:!!documentId,retry:false,staleTime:0});
+ const q=useQuery({queryKey:["fiscal-workspace",organizationId,"nfe-events",production?1:2,operationId],queryFn:()=>fiscalWorkspaceCall<EventStatus>(actionName("nfe_event_status"),organizationId,context),enabled:!!documentId||directOperation,retry:false,staleTime:0});
  async function refresh(){setError("");const result=await q.refetch();setBlocked(result.isError);}
  async function run(action:string,extra:Record<string,unknown>,message:string){
   if(busy||blocked||lock.current)return;lock.current=true;setBusy(true);setError("");setNotice("");setBlocked(true);
