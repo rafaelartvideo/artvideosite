@@ -1,3 +1,4 @@
+import {fiscalActionAllowed,fiscalEventPermission} from "./granular-permissions.mjs";
 import {partnerActions,handlePartnerManagement} from "./partner-management.mjs";
 import {normalizeFiscalPayments,validFiscalMunicipality} from "./nfe-homologation.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
@@ -212,6 +213,7 @@ export function buildSaleNfe({sale,items,entry,method,methods,settlements,instal
 }
 export async function handleTenantFiscal({admin,acting,account,binding:b,body,actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials,resolvePartnerToken}){
  const action=body.action,org=b.organization_id;
+ if(!fiscalActionAllowed(action,permitted))fail("FISCAL_ACCESS_DENIED");
  if(![undefined,"os","sale"].includes(body.sourceType)||!tenantPermission(action,permitted,body.sourceType)||body.organizationId!==org)fail("FISCAL_ACCESS_DENIED");
  const scope=q=>q.eq("organization_id",org).eq("binding_id",b.id);
  const draftFields="id,service_order_id,os_number,model,state,summary,source_updated_at,created_at,updated_at";
@@ -222,12 +224,13 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
  const validateCatalogModel=()=>{if(!["55","65","NFSE"].includes(body.model)||body.environment!==undefined&&![1,2].includes(body.environment))fail("INVALID_MODEL")};
  const validateModel=()=>{if(!models.includes(body.model))fail("INVALID_MODEL")};
  async function providerCall(command,extra={},write=false,linkedDraftId=null,nfseContext=null){
+   if(!fiscalActionAllowed(command,permitted))fail("FISCAL_ACCESS_DENIED");
    const token=await resolveToken();
    const provider=createFiscontroleProvider({token,timeoutMs:45000,allowHomologationWrites:write&&allowWrites,allowNfseProductionDrafts:!!nfseContext&&["nfse_draft_create","nfse_draft_validate"].includes(command),allowNfseProductionIssue:!!nfseContext&&["nfse_draft_issue","nfse_draft_process"].includes(command),allowNfseProductionPreparation:command==="nfse_production_prepare"&&permitted("fiscal.settings.manage"),allowNfseProductionCancel:!!nfseContext&&["nfse_cancel_send","nfse_cancel_process"].includes(command),allowGoodsProductionPreparation:command==="goods_production_prepare"&&permitted("fiscal.settings.manage"),allowGoodsProductionDrafts:!!nfseContext&&["goods_draft_create","goods_draft_validate"].includes(command),allowGoodsProductionIssue:!!nfseContext&&["goods_draft_issue","goods_draft_process"].includes(command),allowGoodsProductionEvents:!!nfseContext&&["goods_event_send","goods_event_process"].includes(command),allowProductionDraftSave:!!nfseContext&&["goods_draft_save","nfse_draft_save"].includes(command),allowPartnerDraftDelete:command==="avulsa_delete"&&nfseContext?.sourceType==="standalone"});
    const inventory=await provider.listCompanies();
    if(!Array.isArray(inventory.empresas))fail("FISCAL_PROVIDER_INVENTORY_UNAVAILABLE");
    const companies=inventory.empresas.map(c=>({cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
-   return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext});
+   return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext,eventPermitted:kind=>{const key=fiscalEventPermission(kind);return !!key&&permitted(key);}});
  }
  if(partnerActions.includes(action)){
    if(![1,2].includes(body.environment))fail("INVALID_FIELD");

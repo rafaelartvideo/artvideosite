@@ -171,7 +171,7 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  const changeItem=(index:number,patch:Partial<Item>)=>setItems(prev=>prev.map((item,i)=>i===index?{...item,...patch}:item));
  const changeAddress=(name:keyof Customer["address"],value:string)=>{if(name==="postal_code"){const formatted=formatZipCode(value);setCustomer(c=>({...c,address:{...c.address,postal_code:formatted,municipality:""}}));void lookupCep(formatted);return;}cepRequest.current++;setCepLoading(false);setCustomer(c=>({...c,address:{...c.address,[name]:value,...(name==="city"||name==="uf"?{municipality:""}:{})}}));};
  const changeModel=(value:string)=>{setModel(value as Model);setProfileKey("");setSeries("");setItems([blankItem()]);};
- const canIssue=op?.state==="validated"&&(model==="55"||op.issue_enabled===true)&&hasPermission("fiscal.homologation.issue");
+ const canIssue=op?.state==="validated"&&(model==="55"||op.issue_enabled===true)&&hasPermission("fiscal.homologation.issue")&&hasPermission(model==="55"?"fiscal.issue.product":"fiscal.issue.service");
  const canValidate=!!op&&["draft","validation_unknown"].includes(op.state);
  const step=op&&["deleted","delete_uncertain","deleting"].includes(op.state)?3:draft?fiscalEmissionStep(op?.state,!!preview):0;
  return <><FiscalEmissionWizard step={step} title={"Emissão avulsa · "+modelLabel(model)} description="Produção · Sem vínculo com OS ou venda" busy={busy} onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
@@ -187,7 +187,7 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  {canIssue&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("issue")}>Emitir {modelLabel(model)}</AdminButton>}
  {op?.state==="queued"&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("process")}>Processar envio</AdminButton>}
  {op&&!["create_uncertain","deleting","delete_uncertain","deleted"].includes(op.state)&&!deleteOpen&&!editCustomer&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("check")}>Consultar situação</AdminButton>}
- {draft?.model==="NFSE"&&op?.state==="authorized"&&hasPermission("fiscal.homologation.events")&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void cancelService("status")}>{op.cancel_state?"Consultar cancelamento":"Cancelar nota de serviço"}</AdminButton>}
+ {draft?.model==="NFSE"&&op?.state==="authorized"&&hasPermission("fiscal.homologation.events")&&hasPermission("fiscal.events.cancel")&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void cancelService("status")}>{op.cancel_state?"Consultar cancelamento":"Cancelar nota de serviço"}</AdminButton>}
  {cancelOpen&&op?.state==="authorized"&&op.cancelOptions?.length&&!op.cancel_state?<AdminButton disabled={busy||!cancelConfirm||!cancelCode||cancelText.trim().length<15} onClick={()=>void cancelService("send")}>Solicitar cancelamento</AdminButton>:null}
  {cancelOpen&&op?.cancel_state==="queued"&&<AdminButton disabled={busy||!cancelConfirm} onClick={()=>void cancelService("process")}>Transmitir cancelamento</AdminButton>}
  {op?.state==="create_uncertain"&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("recovery_list")}>Buscar rascunho</AdminButton>}

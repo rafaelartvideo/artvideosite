@@ -133,8 +133,8 @@ export function PrepareLinkedNfse({organizationId,draft,onClose}:{organizationId
   }catch(e){setError(e instanceof Error?e.message:"Resultado inconclusivo. Feche e consulte o rascunho antes de repetir.");if(action!=="nfse_draft_preview")setPreview(null);}
   finally{requestLock.current=false;setBusy(false);setPhase("");setConfirm(false);setIssueConfirm(false);}
  }
- const canIssue=op?.issue_enabled===true&&op.state==="validated"&&hasPermission("fiscal.homologation.issue");
- const canProcess=op?.issue_enabled===true&&op.state==="queued"&&hasPermission("fiscal.homologation.issue");
+ const canIssue=op?.issue_enabled===true&&op.state==="validated"&&hasPermission("fiscal.homologation.issue")&&hasPermission("fiscal.issue.service");
+ const canProcess=op?.issue_enabled===true&&op.state==="queued"&&hasPermission("fiscal.homologation.issue")&&hasPermission("fiscal.issue.service");
  const step=reviewing&&preview?1:fiscalEmissionStep(op?.state,!!preview);
  const previous=()=>{setConfirm(false);setIssueConfirm(false);setError("");if(op){setReviewing(true);}else{setPreview(null);}};
  const pending=!!op&&["issuing","processing","awaiting_confirmation","issue_uncertain","queued"].includes(op.state);
@@ -226,7 +226,7 @@ export function PrepareProductionNfe({organizationId,draft,onClose,sourceType="o
   try{const file=await fiscalWorkspaceCall<{contentBase64:string;mime:string;filename:string}>("goods_draft_download",organizationId,{...context,kind});const blob=new Blob([Uint8Array.from(atob(file.contentBase64),c=>c.charCodeAt(0))],{type:file.mime});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=file.filename;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}
   catch(e){setError(e instanceof Error?e.message:"Arquivo indisponível.");}finally{setBusy(false);}
  }
- const canContinue=!!op&&(["draft","validation_unknown"].includes(op.state)||(["validated","queued"].includes(op.state)&&hasPermission("fiscal.homologation.issue")));
+ const canContinue=!!op&&(["draft","validation_unknown"].includes(op.state)||(["validated","queued"].includes(op.state)&&hasPermission("fiscal.homologation.issue")&&hasPermission("fiscal.issue.product")));
  const buttonAction=op?.state==="validated"?"goods_draft_issue":op?.state==="queued"?"goods_draft_process":"goods_draft_validate";
  const step=reviewing&&preview?1:fiscalEmissionStep(op?.state,!!preview);
  const previous=()=>{setConfirmed(false);setIssueConfirmed(false);setError("");if(op){setReviewing(true);}else{setPreview(null);}};

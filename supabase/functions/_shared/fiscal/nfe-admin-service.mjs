@@ -410,7 +410,7 @@ async function recoverProductionDraft({provider,company,row,body,transition}){
  if(!patch)reject("RECOVERY_DRAFT_NOT_MATCHED");
  return transition(row,patch);
 }
-export async function handleNfeAdmin({admin,provider,account,companies,body,actorId,linkedDraftId=null,nfseContext=null}){
+export async function handleNfeAdmin({admin,provider,account,companies,body,actorId,linkedDraftId=null,nfseContext=null,eventPermitted}){
   if(!uuid.test(body.organizationId||""))reject("INVALID_ORGANIZATION");
   const [org,binding,module]=await Promise.all([
     admin.from("organizations").select("document").eq("id",body.organizationId).eq("status","active").maybeSingle(),
@@ -848,7 +848,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(["goods_recovery_list","goods_recovery_link"].includes(body.action))return recoverProductionDraft({provider,company:id,row:previous,body,transition});
     if(body.action.startsWith("goods_event_")){
       if(!previous)reject("OPERATION_NOT_AVAILABLE");
-      const eventResult=await handleNfeEvent({admin,provider,scope,operation:previous,companyId:id,body:{...body,action:body.action.replace(/^goods_/,"nfe_")},actorId,environment:1});
+      const eventResult=await handleNfeEvent({admin,provider,scope,operation:previous,companyId:id,body:{...body,action:body.action.replace(/^goods_/,"nfe_")},actorId,environment:1,eventPermitted});
       // A cancellation event alone is not enough: reconcile the note using
       // the verified stored official detail before changing its ledger state.
       if(previous.state==="authorized"&&(eventResult?.documentState==="cancelled"||eventResult?.documentState==="canceled"||eventResult?.kind==="cancel"&&eventResult?.state==="authorized"))await sync(previous);
@@ -952,7 +952,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   if(!existing||existing.session_revision!==a.session_revision)reject("OPERATION_NOT_AVAILABLE");
   const data=await bootstrap(id,issuer.identity_source);
   if(["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"].includes(body.action)){
-    return handleNfeEvent({admin,provider,scope,operation:existing,companyId:id,body,actorId});
+    return handleNfeEvent({admin,provider,scope,operation:existing,companyId:id,body,actorId,eventPermitted});
   }
   if(["nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"].includes(body.action)){
     if(existing.state!=="create_uncertain"||existing.remote_id)reject("OPERATION_CONFLICT");

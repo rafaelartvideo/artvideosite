@@ -42,7 +42,7 @@ export function classifyEvent(detail,row){
  if(["queued","pending","prepared"].includes(e.state))return {state:"queued",remote_sequence:e.sequence};
  return null;
 }
-export async function handleNfeEvent({admin,provider,scope,operation,companyId,body,actorId,environment=2}){
+export async function handleNfeEvent({admin,provider,scope,operation,companyId,body,actorId,environment=2,eventPermitted=()=>true}){
  if(![1,2].includes(environment)||operation.model!=="55"||operation.environment!==environment||!(operation.state==="authorized"||environment===1&&operation.state==="cancelled"&&["nfe_event_status","nfe_event_check","nfe_event_download"].includes(body.action))||!operation.protocol||!UUID.test(operation.remote_id||""))fail("DOCUMENT_NOT_AUTHORIZED");
  const fields="id,kind,event_text,state,remote_sequence,official_code,protocol,created_at,updated_at";
  const table=()=>admin.from(environment===1?"fiscal_goods_production_events":"fiscal_homologation_events");
@@ -68,9 +68,10 @@ export async function handleNfeEvent({admin,provider,scope,operation,companyId,b
        if(updated.error)fail("FISCAL_EVENT_PERSISTENCE_FAILED");
      }
    }
-   return {documentState:d.documentState,available:d.documentState==="authorized"&&d.eventsRecognized?d.available:[],eventsRecognized:d.eventsRecognized,remoteEvents:d.events.map(({key,...e})=>e),localEvents:await list()};
+   return {documentState:d.documentState,available:d.documentState==="authorized"&&d.eventsRecognized?d.available.filter(eventPermitted):[],eventsRecognized:d.eventsRecognized,remoteEvents:d.events.map(({key,...e})=>e),localEvents:await list()};
  }
  if(body.action==="nfe_event_prepare"){
+   if(!eventPermitted(body.kind))fail("FISCAL_ACCESS_DENIED");
    const payload=eventPayload(operation.remote_id,body.kind,body.eventText,body.attest,body.confirm);
    const d=await detail();
    if(!d.eventsRecognized||d.documentState!=="authorized"||!d.available.includes(payload.kind))fail("FISCAL_EVENT_NOT_AVAILABLE");
@@ -83,6 +84,7 @@ export async function handleNfeEvent({admin,provider,scope,operation,companyId,b
  if(typeof body.eventId!=="string"||!UUID.test(body.eventId))fail("INVALID_EVENT_ID");
  const row=result(await scoped(table().select("*")).eq("id",body.eventId).maybeSingle());
  if(!row)fail("FISCAL_EVENT_NOT_FOUND");
+ if(["nfe_event_send","nfe_event_process","nfe_event_discard"].includes(body.action)&&!eventPermitted(row.kind))fail("FISCAL_ACCESS_DENIED");
  if(body.action==="nfe_event_download"){
    if(row.state!=="authorized"||!row.remote_sequence||!row.protocol||!row.official_code)fail("FISCAL_EVENT_NOT_AVAILABLE");
    const d=await detail(),matched=classifyEvent(d,row);
