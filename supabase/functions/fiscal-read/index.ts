@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { fiscalDocumentFilters } from "../_shared/fiscal/fiscal-document-filters.mjs";
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
 import { tenantFiscalActions, handleTenantFiscal } from "../_shared/fiscal/tenant-workspace.mjs";
@@ -36,7 +37,7 @@ Deno.serve(async (request: Request) => {
     try { body = JSON.parse(raw); } catch { return reply(400,{error:"INVALID_REQUEST"}); }
     if (!body || typeof body !== "object" || Array.isArray(body) || !uuid.test(body.organizationId || "") ||
       !["status","list","sync","download",...tenantFiscalActions].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
-    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId","fiscalKey","order","kind","model","fiscalModel","targetId","search","profileId","profileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","competence","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
+    if (!Object.keys(body).every(k => ["organizationId","action","type","page","limit","documentId","fiscalKey","order","kind","model","fiscalModel","targetId","search","profileId","profileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","competence","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds","filters"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
     const organizationId: string = body.organizationId;
     const acting = createClient(url, anon, { auth: authOptions, global: {headers:{Authorization:"Bearer "+bearer}} });
     const userResult = await acting.auth.getUser(bearer);
@@ -103,6 +104,7 @@ Deno.serve(async (request: Request) => {
       if(!permitted("fiscal.sync.manage")||!b.sync_enabled)return denied();
       if(Deno.env.get("FISCAL_SYNC_ENABLED")==="false")return unavailable();
       if(!types.has(body.type))return reply(400,{error:"INVALID_FILTER"});
+      let filters;try{filters=fiscalDocumentFilters(body.type,body.filters??{});}catch{return reply(400,{error:"INVALID_FILTER"});}
       const sync=createSupabaseFiscalSync({admin,timeoutMs:body.type==="eventocte"?45000:15000,resolveSecret:async ({accountId,credentialRef}:{accountId:string;credentialRef:string})=>{
         if(/^vault_[0-9a-f-]{36}$/.test(credentialRef)){
           const r=await admin.rpc("fiscal_read_provider_session",{p_account:accountId});
@@ -120,7 +122,7 @@ Deno.serve(async (request: Request) => {
       // single XML to keep the invocation within the request time budget.
       const started=Date.now();
       try {
-        const result=await sync({bindingId,type:body.type,limit:body.type==="eventocte"?1:5});
+        const result=await sync({bindingId,type:body.type,filters,limit:body.type==="eventocte"?1:5});
         return reply(200,{data:result});
       } catch (error) {
         // Only fixed codes and numeric HTTP status; no remote response, CNPJ,

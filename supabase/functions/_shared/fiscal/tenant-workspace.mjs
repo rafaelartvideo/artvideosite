@@ -13,11 +13,12 @@ const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event
 const goodsDraftActions=["goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_edit_preview","goods_draft_save","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_recovery_list","goods_recovery_link"];
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
-export const tenantFiscalActions=["workspace_summary",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions];
+export const tenantFiscalActions=["workspace_summary","fiscal_nfe_period","fiscal_session_status",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
  if(!permitted("fiscal.documents.view"))return false;
- if(action==="workspace_summary")return true;
+ if(action==="workspace_summary"||action==="fiscal_nfe_period")return true;
+ if(action==="fiscal_session_status")return permitted("fiscal.settings.manage");
  if(manifestationActions.includes(action))return permitted("fiscal.homologation.events")&&permitted("fiscal.settings.manage");
  if(configuration.includes(action))return permitted("fiscal.settings.manage");
  if(action==="fiscal_order_plan")return permitted("fiscal.drafts.manage")&&["orders.view","orders.details.view","orders.section.financial"].every(permitted);
@@ -147,6 +148,14 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!Array.isArray(inventory.empresas))fail("FISCAL_PROVIDER_INVENTORY_UNAVAILABLE");
    const companies=inventory.empresas.map(c=>({cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
    return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext});
+ }
+ if(["fiscal_nfe_period","fiscal_session_status"].includes(action)){
+   const token=await resolveToken();
+   const provider=createFiscontroleProvider({token,timeoutMs:15000});
+   const inventory=await provider.listCompanies();
+   if(!Array.isArray(inventory.empresas)||inventory.empresas.filter(c=>String(c.cnpj??"").replace(/\D/g,"")===b.cnpj).length!==1)fail("FISCAL_ACCESS_DENIED");
+   if(action==="fiscal_session_status")return {authenticated:true,companyVerified:true,sessionRevision:account.session_revision};
+   return provider.listNfePeriod({cnpj:b.cnpj,filters:body.filters,page:body.page??1,limit:body.limit??50});
  }
  if(manifestationActions.includes(action)){
    const token=await resolveToken();

@@ -1,4 +1,5 @@
 // Server-only adapter. No browser imports, credentials, or production writes.
+import {fiscalDocumentFilters,nfePeriodQuery,projectNfePeriodPage} from "./fiscal-document-filters.mjs";
 const BASE = "https://www.fiscontrole.com.br/app/api/v1";
 const EMISSION = BASE + "/emissao-api/v1";
 const TYPES = new Set(["nfe", "nfce", "cte", "nfse", "eventonfe", "eventocte"]);
@@ -121,6 +122,10 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
         requireThat(actors[type]?.includes(ator), "Ator inválido para o modelo");
       }
       return post(BASE + "/documentos-api/v2/" + type + "/listar", { ...filters, cnpj, ultimo_id: cursor, limite: limit });
+    },
+    async listNfePeriod({cnpj,filters,page=1,limit=50}){
+      const query=nfePeriodQuery(cnpj,filters,page,limit);
+      return projectNfePeriodPage(await post(BASE+"/listadfe/nfe/paginada",query),query);
     },
     getXml({ type, cnpj, id }) {
       documentType(type, cnpj);
