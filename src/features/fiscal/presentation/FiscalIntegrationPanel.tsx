@@ -117,7 +117,7 @@ function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=fal
 export function FiscalPreparationTabs({accountId,organizationId,tenant=false}:{accountId?:string;organizationId:string;tenant?:boolean}){
   const [model,setModel]=useState<PreparationModel>("55");
   return <section className="space-y-3 rounded-lg border border-border p-3">
-    <div><h4 className="text-sm font-semibold">Configurações fiscais</h4><p className="text-xs text-muted-foreground">Empresa vinculada · NFS-e em produção; NF-e e NFC-e em homologação.</p></div>
+    <div><h4 className="text-sm font-semibold">Configurações fiscais</h4><p className="text-xs text-muted-foreground">Empresa vinculada · Consulte a preparação por modelo e ambiente para verificar a disponibilidade.</p></div>
     <div role="tablist" aria-label="Modelos fiscais" className="grid grid-cols-3 gap-1 rounded-lg bg-muted/40 p-1">
       {([["55","NF-e"],["NFSE","NFS-e"],["65","NFC-e"]] as const).map(([value,label])=><button key={value} type="button" role="tab" aria-selected={model===value} onClick={()=>setModel(value)} className={`rounded-md px-3 py-2 text-sm font-medium ${model===value?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
     </div>
