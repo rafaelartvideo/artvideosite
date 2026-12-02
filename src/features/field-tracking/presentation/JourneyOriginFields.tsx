@@ -32,6 +32,8 @@ export function useJourneyCepPreview(){
  const locate=async(address:string)=>{const id=++request.current;setPreview(null);setSearching(true);const point=await lookupJourneyCepPoint(address);if(request.current===id){setPreview(point);setSearching(false);}};
  return {preview,searching,locate,clear};
 }
+/** A postal code alone is not an origin address. */
+export const validJourneyOriginAddress=(value:string)=>value.trim().length>=5&&value.trim().length<=250&&!/^\d{5}-?\d{3}$/.test(value.trim())&&!/^(?:https?:\/\/|www\.|maps\.app\.goo\.gl\/|goo\.gl\/)/i.test(value.trim())&&(routePointFromAddress(value)!==null||/\p{L}/u.test(value));
 export const departureDate=(value:string)=>value.slice(0,10);
 export const departureTime=(value:string)=>value.slice(11,16);
 export function JourneySchedule({value,onChange,back,onBack}:{value:string;onChange:(v:string)=>void;back:boolean;onBack:(v:boolean)=>void}){
@@ -88,7 +90,7 @@ export function JourneyOriginFields({value,onChange,onMark,point}:{value:string;
  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[120px_minmax(0,1fr)_auto]">
  <div className="col-span-2 sm:col-span-1"><FInput label="CEP" value={zip} onChange={(e:any)=>void lookup(e.target.value)} inputMode="numeric" maxLength={9} placeholder="00000-000" rightAction={loading?<LoaderCircle size={16} className="mr-2 animate-spin text-primary" role="status" aria-label="Consultando CEP"/>:undefined}/></div>
  <FInput label="Endereço de saída" required value={value} maxLength={250} onChange={(e:any)=>editAddress(e.target.value)} placeholder="Rua, número, bairro e cidade"/>
- <AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={loading||(!value.trim()&&zip.length===9)} onClick={onMark}><MapPin size={18}/></AdminIconButton>
+ <AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={loading} onClick={onMark}><MapPin size={18}/></AdminIconButton>
  </div>
  {error&&<p role="alert" className="text-xs text-amber-600">{error}</p>}
  {draft&&draft.missing.length>0&&<div className="grid min-w-0 grid-cols-2 gap-3">
