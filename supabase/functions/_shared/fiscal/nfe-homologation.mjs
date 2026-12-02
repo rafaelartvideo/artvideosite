@@ -6,13 +6,18 @@ function digits(value,pattern){const s=str(value,40).replace(/\D/g,"");if(!patte
 function cents(value){if(typeof value!=="string"||!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/.test(value))reject("INVALID_AMOUNT");const [whole,fraction=""]=value.split(".");return BigInt(whole)*100n+BigInt(fraction.padEnd(2,"0"));}
 function decimal(n){return (n/100n).toString()+"."+(n%100n).toString().padStart(2,"0");}
 function identifier(v){if(typeof v==="number"&&Number.isSafeInteger(v)&&v>0)return v;if(typeof v==="string"&&/^[A-Za-z0-9_.-]{1,80}$/.test(v))return v;reject("INVALID_PROFILE");}
-export function buildHomologationNfe(input,profile,series){
+const ibgeUf={RO:"11",AC:"12",AM:"13",RR:"14",PA:"15",AP:"16",TO:"17",MA:"21",PI:"22",CE:"23",RN:"24",PB:"25",PE:"26",AL:"27",SE:"28",BA:"29",MG:"31",ES:"32",RJ:"33",SP:"35",PR:"41",SC:"42",RS:"43",MS:"50",MT:"51",GO:"52",DF:"53"};
+export function validFiscalMunicipality(uf,municipality){
+ return typeof uf==="string"&&Object.hasOwn(ibgeUf,uf)&&typeof municipality==="string"&&/^\d{7}$/.test(municipality)&&municipality.startsWith(ibgeUf[uf]);
+}
+export function buildHomologationNfe(input,profile,series,{production=false}={}){
   if(!input||!profile||String(profile.model)!=="55")reject("INVALID_PROFILE");
   if(!/^\d{1,3}$/.test(String(series)))reject("INVALID_SERIES");
   const id=identifier(profile.id),version=identifier(profile.version),catalogCode=String(identifier(profile.catalogCode));
   const customer=input.customer,address=customer?.address;
   const state=str(address?.uf,2).toUpperCase();
-  if(state!=="SE")reject("PILOT_ONLY_INTRASTATE_SE");
+  if(!production&&state!=="SE")reject("PILOT_ONLY_INTRASTATE_SE");
+  if(!validFiscalMunicipality(state,address?.municipality))reject("INVALID_FIELD");
   // Initial pilot uses one item, one cash payment, non-contributing consumer.
   // No guessed tax fields: provider applies the selected reviewed profile.
   const amount=cents(input.unitPrice),discount=cents(input.discount??"0");
@@ -20,7 +25,7 @@ export function buildHomologationNfe(input,profile,series){
   const commercial={
     customer:{tax_id:digits(customer?.tax_id,/^(?:\d{11}|\d{14})$/),name:str(customer?.name,120),ie_indicator:9,address:{
       street:str(address?.street,120),number:str(address?.number,30),district:str(address?.district,80),city:str(address?.city,80),uf:state,
-      municipality:digits(address?.municipality,/^28\d{5}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)
+      municipality:digits(address?.municipality,/^\d{7}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)
     }},
     items:[{catalog_code:catalogCode,description:str(input.description,120),quantity:"1",unit_price:decimal(amount),discount:decimal(discount)}],
     payment:{type:"01",amount:decimal(amount-discount)}
@@ -161,7 +166,7 @@ export function buildProductionNfe(input,profiles,profileId,profileVersion,serie
    return {row:{catalog_code:code,description:str(item.description,120),quantity:item.quantity,unit_price:decimal(unit),discount:decimal(discount)},gross,discount};
  });
  const gross=normalized.reduce((a,i)=>a+i.gross,0n),discount=normalized.reduce((a,i)=>a+i.discount,0n);
- const base=buildHomologationNfe({customer:input.customer,description:normalized[0].row.description,unitPrice:decimal(gross),discount:decimal(discount)},primary,series);
+ const base=buildHomologationNfe({customer:input.customer,description:normalized[0].row.description,unitPrice:decimal(gross),discount:decimal(discount)},primary,series,{production:true});
  const {payment,...commercial}=base.commercial;
  if(input.payments!==undefined&&input.payment!==undefined)reject("FISCAL_PAYMENT_REVIEW_REQUIRED");
  const payments=input.payments===undefined?{payment}:{payments:normalizeFiscalPayments(input.payments,gross-discount)};
