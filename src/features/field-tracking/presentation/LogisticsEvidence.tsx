@@ -1,4 +1,4 @@
-import {useRef,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {AdminButton,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {systemErrorMessage} from "@/shared/domain/error-message";
@@ -9,6 +9,7 @@ import type {LogisticsJob} from "../infrastructure/logistics-jobs.repository";
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 export function LogisticsEvidence({org,job,controlledOpen,onOpenChange}:{org:string;job:LogisticsJob;controlledOpen?:boolean;onOpenChange?:(v:boolean)=>void}){
  const [localOpen,setLocalOpen]=useState(false);const open=controlledOpen??localOpen;const setOpen=(v:boolean)=>{if(controlledOpen===undefined)setLocalOpen(v);else onOpenChange?.(v);};const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
+ useEffect(()=>{if(open){setError("");setSuccess("");}},[open]);
  const [signing,setSigning]=useState(false);const [signer,setSigner]=useState("");const [accepted,setAccepted]=useState(false);const [ink,setInk]=useState(false);
  const [preview,setPreview]=useState<OrderImage|null>(null);
  const pad=useRef<SignaturePadHandle>(null);const fileInput=useRef<HTMLInputElement>(null);
