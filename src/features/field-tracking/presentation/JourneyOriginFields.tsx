@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useRef,useState,type ReactNode} from "react";
 import {MapPin,LoaderCircle,X,Maximize2} from "lucide-react";
 import {FInput,FToggle} from "@/shared/ui/admin/AdminFormControls";
 import {AdminButton,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
@@ -34,6 +34,8 @@ export function useJourneyCepPreview(){
 }
 /** A postal code alone is not an origin address. */
 export const validJourneyOriginAddress=(value:string)=>value.trim().length>=5&&value.trim().length<=250&&!/^\d{5}-?\d{3}$/.test(value.trim())&&!/^(?:https?:\/\/|www\.|maps\.app\.goo\.gl\/|goo\.gl\/)/i.test(value.trim())&&(routePointFromAddress(value)!==null||/\p{L}/u.test(value));
+export const hasJourneyCep=(value:string)=>/\b\d{5}-?\d{3}\b/.test(value);
+export const validManualJourneyOrigin=(value:string)=>validJourneyOriginAddress(value)&&hasJourneyCep(value);
 export const departureDate=(value:string)=>value.slice(0,10);
 export const departureTime=(value:string)=>value.slice(11,16);
 export function JourneySchedule({value,onChange,back,onBack}:{value:string;onChange:(v:string)=>void;back?:boolean;onBack?:(v:boolean)=>void}){
@@ -47,13 +49,24 @@ const journeyAddressLimits:Record<JourneyAddressKey,number>={street:100,number:1
 function composeJourneyAddress(draft:JourneyAddressDraft){
  return [...journeyAddressKeys.map(key=>draft.fields[key].trim()),draft.zip].filter(Boolean).join(", ");
 }
-export function JourneyOriginFields({value,onChange,onMark,point}:{value:string;onChange:(v:string)=>void;onMark:()=>void;point?:RoutePoint|null}){
+function savedDraft(value:string):JourneyAddressDraft|null{
+ const zip=formatZipCode(value.match(/\b\d{5}-?\d{3}\b/g)?.at(-1)??"");
+ if(!zip||routePointFromAddress(value))return null;
+ const parts=value.replace(/\b\d{5}-?\d{3}\b/g,"").split(",").map(s=>s.trim()).filter(Boolean);
+ const state=parts.at(-1)??"";if(!/^[A-Z]{2}$/i.test(state)||parts.length<3)return null;
+ const city=parts.at(-2)??"",street=parts[0]??"";
+ const number=/^(?:\d+[A-Za-z0-9/-]*|S\/?N)$/i.test(parts[1]??"")?parts[1]:"";
+ const neighborhood=parts.slice(number?2:1,-2).join(", ");
+ const fields={street,number,neighborhood,city,state:state.toUpperCase()};
+ return {zip,fields,missing:journeyAddressKeys.filter(k=>!fields[k])};
+}
+export function JourneyOriginFields({value,onChange,onMark,point,notice,requireCep=true}:{value:string;onChange:(v:string)=>void;onMark:()=>void;point?:RoutePoint|null;notice?:ReactNode;requireCep?:boolean}){
  const addressCep=formatZipCode(value.match(/\b\d{5}-?\d{3}\b/g)?.at(-1)??"");
- const [zip,setZip]=useState(addressCep),[loading,setLoading]=useState(false),[error,setError]=useState(""),[draft,setDraft]=useState<JourneyAddressDraft|null>(null);
+ const [zip,setZip]=useState(addressCep),[loading,setLoading]=useState(false),[error,setError]=useState(""),[draft,setDraft]=useState<JourneyAddressDraft|null>(()=>savedDraft(value));
  const generation=useRef(0),lastEmitted=useRef(value);
  // External changes (saved journey, tracker or a coordinate) reset the local CEP form.
  // Changes emitted by the missing-field inputs keep their own editing state.
- useEffect(()=>{if(value===lastEmitted.current)return;lastEmitted.current=value;generation.current++;setZip(addressCep);setDraft(null);setLoading(false);setError("");},[value,addressCep]);
+ useEffect(()=>{if(value===lastEmitted.current)return;lastEmitted.current=value;generation.current++;setZip(addressCep);setDraft(savedDraft(value));setLoading(false);setError("");},[value,addressCep]);
  useEffect(()=>()=>{generation.current++;},[]);
  const emit=(next:string)=>{lastEmitted.current=next;onChange(next);};
  const finishLookup=(formatted:string,a:Awaited<ReturnType<typeof fetchAddressByZipCode>>)=>{
@@ -87,17 +100,20 @@ export function JourneyOriginFields({value,onChange,onMark,point}:{value:string;
  const editAddress=(next:string)=>{generation.current++;setLoading(false);setDraft(null);setError("");setZip(formatZipCode(next.match(/\b\d{5}-?\d{3}\b/g)?.at(-1)??""));emit(next);};
  const incomplete=Boolean(draft&&(!draft.fields.street.trim()||!draft.fields.city.trim()||!draft.fields.state.trim()));
  return <div className="space-y-3">
- <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[120px_minmax(0,1fr)_auto]">
- <div className="col-span-2 sm:col-span-1"><FInput label="CEP" value={zip} onChange={(e:any)=>void lookup(e.target.value)} inputMode="numeric" maxLength={9} placeholder="00000-000" rightAction={loading?<LoaderCircle size={16} className="mr-2 animate-spin text-primary" role="status" aria-label="Consultando CEP"/>:undefined}/></div>
- <FInput label="Endereço de saída" required value={value} maxLength={250} onChange={(e:any)=>editAddress(e.target.value)} placeholder="Rua, número, bairro e cidade"/>
- <AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={loading} onClick={onMark}><MapPin size={18}/></AdminIconButton>
+ <div className="relative min-w-0">
+ <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_86px_42px] items-end gap-2 sm:grid-cols-[105px_minmax(0,1fr)_80px_42px]">
+ <div className="col-span-3 sm:col-span-1"><FInput label="CEP" required={requireCep} value={zip} onChange={(e:any)=>void lookup(e.target.value)} inputMode="numeric" maxLength={9} placeholder="00000-000" rightAction={loading?<LoaderCircle size={16} className="mr-2 animate-spin text-primary" role="status" aria-label="Consultando CEP"/>:undefined}/></div>
+ <FInput label="Endereço de saída" required value={draft?draft.fields.street:value} maxLength={250} onChange={(e:any)=>draft?updateField("street",e.target.value):editAddress(e.target.value)} placeholder="Rua / logradouro"/>
+ <FInput label="Número" value={draft?.fields.number??""} maxLength={12} placeholder="S/N" disabled={!draft} onChange={(e:any)=>updateField("number",e.target.value)}/>
+ <AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={loading||(requireCep&&zip.replace(/\D/g,"").length!==8)} onClick={onMark}><MapPin size={18}/></AdminIconButton>
+ </div>
+ {notice&&<div className="absolute right-0 top-full z-30 mt-2 w-[min(100%,380px)] rounded-lg border border-amber-500/40 bg-card p-3 text-xs shadow-xl before:absolute before:-top-1.5 before:right-4 before:size-3 before:rotate-45 before:border-l before:border-t before:border-amber-500/40 before:bg-card" role="status">{notice}</div>}
  </div>
  {error&&<p role="alert" className="text-xs text-amber-600">{error}</p>}
- {draft&&draft.missing.length>0&&<div className="grid min-w-0 grid-cols-2 gap-3">
- {draft.missing.some(key=>key!=="number")&&<p className="col-span-2 text-xs text-muted-foreground">Complete os dados que o CEP não informou.</p>}
- {draft.missing.map(key=><div key={key} className={key==="street"?"col-span-2": "min-w-0"}><FInput label={journeyAddressLabels[key]} required={key==="street"||key==="city"||key==="state"} value={draft.fields[key]} maxLength={journeyAddressLimits[key]} placeholder={key==="number"?"Número ou S/N":undefined} onChange={(e:any)=>updateField(key,e.target.value)}/></div>)}
- {incomplete&&<p className="col-span-2 text-xs text-muted-foreground">Informe a rua, cidade e UF ou ajuste a origem no mapa.</p>}
- </div>}
+ {draft&&<><p className="text-xs text-muted-foreground">{[draft.fields.neighborhood,draft.fields.city,draft.fields.state].filter(Boolean).join(" · ")}</p>{draft.missing.some(key=>key!=="number"&&key!=="street")&&<div className="grid min-w-0 grid-cols-2 gap-3">
+ {draft.missing.filter(key=>key!=="number"&&key!=="street").map(key=><div key={key} className="min-w-0"><FInput label={journeyAddressLabels[key]} required={key==="city"||key==="state"} value={draft.fields[key]} maxLength={journeyAddressLimits[key]} onChange={(e:any)=>updateField(key,e.target.value)}/></div>)}
+ </div>}{incomplete&&<p className="text-xs text-muted-foreground">Complete a rua, cidade e UF.</p>}</>}
+
  </div>;
 }
 export const routePointFromAddress=(address:string):RoutePoint|null=>{let raw=address.trim();try{const u=new URL(raw);if(!["www.google.com","google.com","maps.google.com","www.google.com.br","maps.google.com.br"].includes(u.hostname))return null;const pin=u.href.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);raw=pin?pin[1]+","+pin[2]:u.searchParams.get("query")??u.searchParams.get("q")??"";}catch{}const pair=raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);if(!pair)return null;const latitude=Number(pair[1]),longitude=Number(pair[2]);return Math.abs(latitude)<=90&&Math.abs(longitude)<=180?{latitude,longitude}:null;};
