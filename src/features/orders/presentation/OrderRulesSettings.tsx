@@ -198,6 +198,17 @@ export const OrderRulesSettings = forwardRef<OrderRulesSettingsHandle, {
 
     {configured && !loading && !rulesQuery.error && !catalog.error && <>
       <section className="space-y-3">
+        <h4 className="border-b border-border pb-2 text-sm font-semibold text-foreground">Estoque e solicitação de peças</h4>
+        <div className="grid gap-3 sm:grid-cols-2 sm:items-center">
+          <div><p className="text-sm font-semibold text-foreground">Exigir solicitação de peças</p><p className="mt-1 text-xs text-muted-foreground">Ativado: exige aprovação, entrega e recebimento. Desativado: os produtos comerciais da OS são baixados ao salvar a solução, com saldo suficiente e permissão de movimentação de estoque. Pedidos existentes continuam pelo fluxo de custódia.</p></div>
+          <AdminSelect ariaLabel="Exigir solicitação de peças" disabled={!canModify}
+            value={typeof currentDraft.parts_request_required==="boolean"?String(currentDraft.parts_request_required):"inherit"}
+            options={[{value:"inherit",label:scope==="company"?"Padrão (ativado)":"Herdar regra geral"},{value:"true",label:"Ativado"},{value:"false",label:"Desativado — baixa direta"}]}
+            onValueChange={value=>{const next={...currentDraft};if(value==="inherit")delete next.parts_request_required;else next.parts_request_required=value==="true";editCurrent(next);}}/>
+        </div>
+        <p className="text-xs text-muted-foreground">Regra efetiva: {preview.parts_request_required===false?"Baixa direta":"Solicitação obrigatória"}. Desfazer uma baixa direta exige confirmar a devolução física ao estoque.</p>
+      </section>
+      <section className="space-y-3">
         <h4 className="border-b border-border pb-2 text-sm font-semibold text-foreground">Campos da OS</h4>
         <div className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
           {Object.entries(fieldLabels).map(([key, title]) => <div key={key} className="min-w-0 space-y-3 border-b border-border pb-4">
