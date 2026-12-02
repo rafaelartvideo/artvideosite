@@ -15,7 +15,7 @@ export function fiscalAddressDefaults(customer){
  return {city:address?.city??null,uf:address?.state??null};
 }
 const configuration=[...groupActions,"fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
-const draftActions=["fiscal_pending_orders","fiscal_order_plan","fiscal_pdv_plan","draft_list","draft_save","draft_discard","draft_prepare_nfe"];
+const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order_plan","fiscal_pdv_plan","draft_list","draft_save","draft_discard","draft_prepare_nfe"];
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
 const goodsDraftActions=["goods_draft_defaults","goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_edit_preview","goods_draft_save","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_recovery_list","goods_recovery_link"];
@@ -30,6 +30,7 @@ export function tenantPermission(action,permitted,sourceType="os"){
  if(action==="fiscal_batch_download")return permitted("fiscal.sync.manage")&&permitted("fiscal.documents.download");
  if(manifestationActions.includes(action))return permitted("fiscal.homologation.events")&&permitted("fiscal.settings.manage");
  if(configuration.includes(action))return permitted("fiscal.settings.manage");
+ if(action==="fiscal_pending_queue")return tenantPermission("fiscal_pending_orders",permitted,"os")||tenantPermission("fiscal_pending_orders",permitted,"sale");
  if(action==="fiscal_pending_orders")return permitted("fiscal.drafts.manage")&&sourcePermissions.every(permitted)&&(sourceType!=="sale"||permitted("fiscal.homologation.issue"));
  if(action==="fiscal_order_plan")return permitted("fiscal.drafts.manage")&&["orders.view","orders.details.view","orders.section.financial"].every(permitted);
  if(action==="fiscal_pdv_plan")return permitted("fiscal.drafts.manage")&&permitted("pdv.view");
@@ -224,20 +225,61 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if([docs,tests,drafts,links].some(r=>r.error))fail("FISCAL_WORKSPACE_PERSISTENCE_FAILED");
    return {captured:docs.count??0,authorizedTests:tests.count??0,drafts:permitted("fiscal.drafts.manage")?drafts.count??0:null,links:permitted("fiscal.settings.manage")?links.count??0:null};
  }
+ if(action==="fiscal_pending_queue"){
+   const page=body.page??1,limit=body.limit??25;
+   if(!Number.isSafeInteger(page)||page<1||page>4000||!Number.isSafeInteger(limit)||limit<1||limit>100)fail("INVALID_FILTER");
+   const filters=body.filters??{};
+   if(!filters||typeof filters!=="object"||Array.isArray(filters)||Object.keys(filters).some(k=>!["source","status"].includes(k)))fail("INVALID_FILTER");
+   const source=filters.source??"all",status=filters.status??"open";
+   if(!["all","os","sale"].includes(source)||!["open","all","pending","draft","validated","processing","review","authorized","cancelled"].includes(status))fail("INVALID_FILTER");
+   const sources=["os","sale"].filter(t=>(source==="all"||source===t)&&tenantPermission("fiscal_pending_orders",permitted,t));
+   if(!sources.length)fail("FISCAL_ACCESS_DENIED");
+   const rows=[];
+   const collect=async type=>{
+     const found=[];
+     for(let p=1;p<=50;p++){
+       const batch=await handleTenantFiscal({admin,acting,account,binding:b,body:{organizationId:org,action:"fiscal_pending_orders",sourceType:type,page:p,search:body.search,dateFrom:body.dateFrom,dateTo:body.dateTo,filters:{includeAuthorized:["authorized","all","cancelled"].includes(status)}},actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials});
+       for(const order of batch.rows){
+         const documents=order.documents.length?order.documents:[{model:null,net:null,state:"review",needsReview:true}];
+         for(const document of documents){
+           const state=document.state;
+           const group=state==="authorized"?"authorized":state==="cancelled"?"cancelled":state==="pending"?"pending":state==="validated"?"validated":["local_draft","draft","prepared"].includes(state)?"draft":["queued","processing","issuing","validating","creating","checking"].includes(state)?"processing":"review";
+           if(status==="open"?(group==="authorized"||group==="cancelled"):status!=="all"&&status!==group)continue;
+           found.push({...order,sourceType:type,document,group,reviewRequired:document.needsReview||group==="review"});
+         }
+       }
+       if(!batch.hasMore)return found;
+     }
+     fail("FISCAL_QUEUE_FILTER_REQUIRED");
+   };
+   for(const batch of await Promise.all(sources.map(collect)))rows.push(...batch);
+   rows.sort((a,b)=>String(b.completedAt).localeCompare(String(a.completedAt))||a.sourceType.localeCompare(b.sourceType)||a.id.localeCompare(b.id)||String(a.document.model).localeCompare(String(b.document.model)));
+   return {rows:rows.slice((page-1)*limit,page*limit),total:rows.length,page,limit};
+ }
  if(action==="fiscal_pending_orders"){
    // A read-only queue derived from the current commercial source, never an
    // automatic draft or transmission. The acting client preserves order RLS.
    const page=body.page??1;
    if(!Number.isSafeInteger(page)||page<1||page>4000)fail("INVALID_FILTER");
    const size=100,start=(page-1)*size;
+   const includeAuthorized=body.filters?.includeAuthorized===true;
+   const validDate=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+   if((body.dateFrom!==undefined&&!validDate(body.dateFrom))||(body.dateTo!==undefined&&!validDate(body.dateTo))||(body.dateFrom&&body.dateTo&&body.dateFrom>body.dateTo))fail("INVALID_FILTER");
+   const dateRange=(q,column)=>{
+     if(body.dateFrom)q=q.gte(column,body.dateFrom+"T00:00:00-03:00");
+     if(body.dateTo){const end=new Date(body.dateTo+"T00:00:00Z");end.setUTCDate(end.getUTCDate()+1);q=q.lt(column,end.toISOString().slice(0,10)+"T00:00:00-03:00");}
+     return q;
+   };
+   const customerName=c=>c?.legal_name||c?.full_name||null;
    if(body.sourceType==="sale"){
-     let q=acting.from("sales_orders").select("id,order_number,subtotal,discount_amount,total_amount,fulfilled_at,updated_at",{count:"exact"})
+     let q=acting.from("sales_orders").select("id,order_number,subtotal,discount_amount,total_amount,fulfilled_at,updated_at,customer_name_snapshot",{count:"exact"})
        .eq("organization_id",org).eq("status","confirmed").eq("payment_status","paid").eq("fulfillment_status","delivered")
        .is("cancelled_at",null).not("fulfilled_at","is",null).gt("total_amount",0);
      if(body.search!==undefined){
        if(typeof body.search!=="string"||!/^\d{1,12}$/.test(body.search))fail("INVALID_FILTER");
        q=q.eq("order_number",body.search);
      }
+     q=dateRange(q,"fulfilled_at");
      const fetched=await q.order("fulfilled_at",{ascending:false}).order("id",{ascending:false}).range(start,start+size-1);
      const sales=result(fetched);
      if(!sales.length)return {rows:[],page,hasMore:false,candidates:fetched.count??0};
@@ -249,18 +291,19 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const operations=result(ops),returns=result(ret),rows=[];
      for(const sale of sales){
        const prior=operations.filter(x=>x.sales_order_id===sale.id);
-       if(prior.some(x=>x.state==="authorized"&&x.official_number))continue;
+       const authorized=prior.some(x=>x.state==="authorized"&&x.official_number);
+       if(authorized&&!includeAuthorized)continue;
        const gross=cents(sale.subtotal),discount=cents(sale.discount_amount),total=cents(sale.total_amount);
        const conflict=prior.length>1||prior.some(x=>x.binding_id!==b.id||x.account_id!==b.account_id||!!x.official_number)||returns.some(r=>r.order_id===sale.id);
        const valid=gross!==null&&discount!==null&&total!==null&&total>0&&gross-discount===total;
-       const state=conflict?"review":prior[0]?.state??"pending";
-       const reviewRequired=!valid||conflict||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state);
-       rows.push({id:sale.id,osNumber:String(sale.order_number),sourceType:"sale",completedAt:sale.fulfilled_at,updatedAt:sale.updated_at,total,documents:valid?[{model:"55",gross,discount,net:total,state,needsReview:reviewRequired}]:[],reviewRequired});
+       const state=authorized?"authorized":conflict||prior[0]?.state==="authorized"?"review":prior[0]?.state??"pending";
+       const reviewRequired=!valid||(!authorized&&conflict)||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state);
+       rows.push({id:sale.id,osNumber:String(sale.order_number),sourceType:"sale",customerName:sale.customer_name_snapshot||null,completedAt:sale.fulfilled_at,updatedAt:sale.updated_at,total,documents:valid?[{model:"55",gross,discount,net:total,state,needsReview:reviewRequired}]:[],reviewRequired});
      }
      return {rows,page,hasMore:start+sales.length<(fetched.count??0),candidates:fetched.count??0};
    }
    let query=acting.from("service_orders")
-    .select("id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,service_type:service_types!inner(charge_customer,is_disposal)",{count:"exact"})
+    .select("id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,customer:customers(full_name,legal_name),service_type:service_types!inner(charge_customer,is_disposal)",{count:"exact"})
     .eq("organization_id",org).not("completed_at","is",null).is("cancelled_at",null).is("return_root_id",null).gt("final_total",0)
     .eq("service_type.charge_customer",true).eq("service_type.is_disposal",false)
     .or("closure_outcome.is.null,closure_outcome.not.in.(returned_unrepaired,rejected_quote_return)");
@@ -268,6 +311,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      if(typeof body.search!=="string"||!/^\d{1,12}$/.test(body.search))fail("INVALID_FILTER");
      query=query.eq("os_number",body.search);
    }
+   query=dateRange(query,"completed_at");
    const fetched=await query.order("completed_at",{ascending:false}).order("id",{ascending:false}).range(start,start+size-1);
    const orders=result(fetched);
    if(!Array.isArray(orders))fail("FISCAL_WORKSPACE_PERSISTENCE_FAILED");
@@ -286,7 +330,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      let plan;
      try{plan=planOrderDocuments(o);}catch(error){
        if(error.message==="FISCAL_ORDER_REVIEW_REQUIRED")continue;
-       rows.push({id:o.id,osNumber:o.os_number,completedAt:o.completed_at,total:null,documents:[],reviewRequired:true});continue;
+       rows.push({id:o.id,osNumber:o.os_number,customerName:customerName(o.customer),completedAt:o.completed_at,total:null,documents:[],reviewRequired:true});continue;
      }
      const documents=plan.documents.map(d=>{
        const existing=(d.model==="55"?g:n).filter(x=>x.service_order_id===o.id);
@@ -294,11 +338,11 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        // needs reconciliation; the UI cannot authorize another note on that basis.
        const authorized=existing.some(x=>x.state==="authorized"&&x.official_number);
        const historical=existing.some(x=>x.binding_id!==b.id||x.account_id!==b.account_id);
-       const state=authorized?"authorized":historical||existing.length>1?"review":existing[0]?.state??(l.some(x=>x.service_order_id===o.id&&x.model===d.model)?"local_draft":"pending");
+       const state=authorized?"authorized":historical||existing.length>1||existing[0]?.state==="authorized"||!!existing[0]?.official_number&&existing[0]?.state!=="cancelled"?"review":existing[0]?.state??(l.some(x=>x.service_order_id===o.id&&x.model===d.model)?"local_draft":"pending");
        return {...d,state,needsReview:historical||existing.length>1||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state)};
      });
-     if(documents.every(d=>d.state==="authorized"))continue;
-     rows.push({id:o.id,osNumber:o.os_number,completedAt:o.completed_at,total:plan.total,documents,reviewRequired:documents.some(d=>d.needsReview)});
+     if(!includeAuthorized&&documents.every(d=>d.state==="authorized"))continue;
+     rows.push({id:o.id,osNumber:o.os_number,customerName:customerName(o.customer),completedAt:o.completed_at,total:plan.total,documents,reviewRequired:documents.some(d=>d.needsReview)});
    }
    return {rows,page,hasMore:start+orders.length<(fetched.count??0),candidates:fetched.count??0};
  }
