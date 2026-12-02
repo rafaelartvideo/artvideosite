@@ -11,6 +11,20 @@ export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[
   if(error) throw error;
   return (data??[]) as LogisticsJob[];
 }
+export const LOGISTICS_HISTORY_PAGE_SIZE=12;
+export type LogisticsHistoryFilter="all"|"completed"|"cancelled"|"unlinked";
+export async function listJobHistory(org:string,page:number,filter:LogisticsHistoryFilter="all",kind:"all"|JobKind="all") {
+  let query=supabase.from("logistics_jobs").select(fields,{count:"exact"}).eq("organization_id",org);
+  if(filter==="completed")query=query.in("status",["received","delivered"]);
+  else if(filter==="cancelled")query=query.eq("status","cancelled");
+  else if(filter==="unlinked")query=query.eq("status","received").is("order_id",null);
+  else query=query.in("status",["received","delivered","cancelled"]);
+  if(kind!=="all")query=query.eq("kind",kind);
+  const start=Math.max(0,page)*LOGISTICS_HISTORY_PAGE_SIZE;
+  const {data,error,count}=await query.order("finished_at",{ascending:false,nullsFirst:false}).order("created_at",{ascending:false}).order("id",{ascending:false}).range(start,start+LOGISTICS_HISTORY_PAGE_SIZE-1);
+  if(error)throw error;
+  return {rows:(data??[]) as LogisticsJob[],total:count??0};
+}
 export async function requestJob(org:string,orderId:string,input:{kind:JobKind;address:string;window_start:string;window_end:string}) {
   const {error}=await supabase.from("logistics_jobs").insert({...input,organization_id:org,order_id:orderId});
   if(error) throw error;
