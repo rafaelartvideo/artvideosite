@@ -60,6 +60,7 @@ import { sendOrderDocumentEmail } from "@/features/documents/infrastructure/orde
 import { getCompanyPrintContext } from "@/features/settings/infrastructure/company-settings.repository";
 import { useOrderPrintTemplates } from "../application/useOrderPrintTemplates";
 import { useOrderSituationVisits } from "../application/useOrderSituationVisits";
+import { useEffectiveOrderRules } from "../application/useOrganizationOrderRules";
 import type { useOrderDetails } from "../application/useOrderDetails";
 import type { useOrderImages } from "../application/useOrderImages";
 import type { useOrderHistory } from "../application/useOrderHistory";
@@ -306,18 +307,25 @@ export function OrderDetailsPage(props: Props) {
     !(quoteState.status === "approved" && (detail?.is_solved || detail?.completed_at));
 
 
+  const partsRule = useEffectiveOrderRules(detail?.organization_id, detail?.service_type_id, detail?.equipment_type_id);
+  const partsRuleReady = partsRule.isSuccess;
+  // Consult the current scoped rules, just as the server does for stock execution.
+  // Fail closed while loading; historical requests remain accessible for custody.
+  const partsRequestEnabled = partsRuleReady && partsRule.rules.parts_request_required !== false;
+  const hasExistingPartRequests = partRequests.detailPartRequests.some(request => request.service_order_id === detail?.id);
+  const canShowPartRequests = partsRequestEnabled || hasExistingPartRequests;
   const effectiveRouteSubpage = routeSubpage;
   const canOpenDocumentsPage = hasPermission("orders.section.images") || hasPermission("documents.signatures.view");
   const historyPageOpen = Boolean(detail) && effectiveRouteSubpage === "history" && hasPermission("orders.section.history");
   const documentsPageOpen = Boolean(detail) && effectiveRouteSubpage === "documents" && canOpenDocumentsPage;
-  const partRequestsPageOpen = Boolean(detail) && effectiveRouteSubpage === "part-requests" && hasPermission("orders.section.parts") && quoteExecutionAllowed;
+  const partRequestsPageOpen = Boolean(detail) && effectiveRouteSubpage === "part-requests" && hasPermission("orders.section.parts") && quoteExecutionAllowed && canShowPartRequests;
   const slaRecordsPageOpen = Boolean(detail) && effectiveRouteSubpage === "sla-records" && hasPermission("orders.section.sla_cards");
   const checklistsPageOpen = Boolean(detail) && effectiveRouteSubpage === "checklists" && hasPermission("orders.section.checklists");
   const routedSubpageOpen = historyPageOpen || documentsPageOpen || partRequestsPageOpen || slaRecordsPageOpen || checklistsPageOpen;
   const routedSubpageDenied = Boolean(detail && (
     (effectiveRouteSubpage === "history" && !hasPermission("orders.section.history"))
     || (effectiveRouteSubpage === "documents" && !canOpenDocumentsPage)
-    || (effectiveRouteSubpage === "part-requests" && (!hasPermission("orders.section.parts") || !quoteExecutionAllowed))
+    || (effectiveRouteSubpage === "part-requests" && (!hasPermission("orders.section.parts") || !quoteExecutionAllowed || (partsRuleReady && !canShowPartRequests)))
     || (effectiveRouteSubpage === "sla-records" && !hasPermission("orders.section.sla_cards"))
     || (effectiveRouteSubpage === "checklists" && !hasPermission("orders.section.checklists"))
   ));
@@ -831,7 +839,7 @@ export function OrderDetailsPage(props: Props) {
             })}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.length === 0 && <DropdownMenuItem disabled>Nenhum outro modelo disponível.</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu></div>}
               {!monitorView && !isDisposal && !returnDiagnosisActive && <OrderFiscalPreviewButton key={detail.organization_id+":"+detail.id} organizationId={detail.organization_id} orderId={detail.id} orderNumber={detail.os_number} />}
               {!monitorView && !isDisposal && <OrderLogisticsSection order={detail} />}
-              {!isDisposal && !returnDiagnosisActive && hasPermission("orders.section.parts") && quoteExecutionAllowed && <div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={() => onOpenSubpage("part-requests")} className="admin-action-blue-outline inline-flex w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-2 text-[10px] sm:px-3 sm:text-xs font-bold transition-colors"><PackagePlus size={14} /> Solicitações de peças{pendingPartRequests > 0 && <span title="Solicitações em aberto" className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-amber-950">{pendingPartRequests}</span>}{completedPartRequests > 0 && <span title="Solicitações concluídas" className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-white">{completedPartRequests}</span>}</button></div>}
+              {!isDisposal && !returnDiagnosisActive && canShowPartRequests && hasPermission("orders.section.parts") && quoteExecutionAllowed && <div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={() => onOpenSubpage("part-requests")} className="admin-action-blue-outline inline-flex w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-2 text-[10px] sm:px-3 sm:text-xs font-bold transition-colors"><PackagePlus size={14} /> Solicitações de peças{pendingPartRequests > 0 && <span title="Solicitações em aberto" className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-amber-950">{pendingPartRequests}</span>}{completedPartRequests > 0 && <span title="Solicitações concluídas" className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-white">{completedPartRequests}</span>}</button></div>}
             </div>
             <div className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2 max-md:[&>div>button]:h-full max-md:[&>div>button]:min-h-11 max-md:[&>div>button]:flex-wrap max-md:[&>div>button]:whitespace-normal max-md:[&>div>button]:px-2 max-md:[&>div>button]:text-center sm:grid-cols-3 md:flex md:w-auto md:flex-wrap">
               {!isDisposal && hasPermission("orders.section.checklists") && <div className="col-span-2 min-w-0 sm:col-span-1 [&_button]:w-full md:[&_button]:w-auto"><OrderChecklistToolbarButton orderId={detail.id} onClick={() => onOpenSubpage("checklists")} /></div>}
@@ -955,6 +963,7 @@ export function OrderDetailsPage(props: Props) {
         onStatusChange={statusId => updateOrderStatus(detail, statusId)}
         onSituationChange={situationId => { void updateOrderSituation(detail, situationId); }}
         onRequestParts={openPartRequestModal}
+        partsRequestEnabled={partsRequestEnabled}
         onResolve={() => openSolveOrder(detail)}
         onComplete={isDisposal ? () => setTerminalOutcome("disposal_confirmed") : openCompletion}
         onTerminalExit={outcome => {
