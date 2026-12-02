@@ -1,0 +1,41 @@
+import {useRef,useState} from "react";
+import {useQuery,useQueryClient} from "@tanstack/react-query";
+import {LoaderCircle} from "lucide-react";
+import {AdminDialog,AdminButton,Section} from "@/shared/ui/admin/AdminLayout";
+import {AdminFieldLabel,AdminSelect,INPUT} from "@/shared/ui/admin/AdminFormControls";
+import {useAuth} from "@/lib/auth";
+import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
+import {NfeEventPanel} from "./NfeEventPanel";
+type Context={operationId:string;model:"55"|"NFSE";state:string;number:string;cancelState:string|null};
+type ServiceStatus={state:string;cancel_state?:string|null;cancelOptions?:{code:string;label:string}[]};
+const states:Record<string,string>={sending:"Registrando solicitação",queued:"Aguardando transmissão",processing:"Processando",awaiting_confirmation:"Aguardando confirmação",uncertain:"Resultado inconclusivo",rejected:"Rejeitado",authorized:"Cancelamento autorizado"};
+export function FiscalDocumentEventsDialog({organizationId,documentId,onClose}:{organizationId:string;documentId:string;onClose:()=>void}){
+ const qc=useQueryClient();const {hasPermission}=useAuth();const lock=useRef(false);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(""),[reason,setReason]=useState(""),[justification,setJustification]=useState(""),[confirmed,setConfirmed]=useState(false);
+ const context=useQuery({queryKey:["fiscal-workspace",organizationId,"document-event-context",documentId],queryFn:()=>fiscalWorkspaceCall<Context>("document_event_context",organizationId,{documentId}),retry:false,staleTime:0});
+ const service=useQuery({queryKey:["fiscal-workspace",organizationId,"document-cancel-status",documentId],queryFn:()=>fiscalWorkspaceCall<ServiceStatus>("document_cancel_status",organizationId,{documentId}),enabled:context.data?.model==="NFSE",retry:false,staleTime:0});
+ async function action(name:"send"|"process"|"download"){
+   if(lock.current||busy||name!=="download"&&!confirmed)return;
+   lock.current=true;setBusy(true);setError("");
+   try{
+     if(name==="download"){
+       const file=await fiscalWorkspaceCall<{contentBase64:string;filename:string}>("document_cancel_download",organizationId,{documentId});
+       const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(file.contentBase64),c=>c.charCodeAt(0))],{type:"application/xml"}));const a=document.createElement("a");a.href=url;a.download=file.filename;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+     }else{
+       const next=await fiscalWorkspaceCall<ServiceStatus>("document_cancel_"+name,organizationId,{documentId,confirm:true,attest:true,reasonCode:reason,eventText:justification.trim()});
+       qc.setQueryData(["fiscal-workspace",organizationId,"document-cancel-status",documentId],next);
+     }
+   }catch(e){setError(e instanceof Error?e.message:"Não foi possível confirmar o resultado. Consulte o evento existente.");}
+   finally{if(name!=="download"){await service.refetch();void context.refetch();}setConfirmed(false);lock.current=false;setBusy(false);}
+ }
+ const st=service.data;const state=st?.cancel_state;const cancelled=st?.state==="cancelled"||context.data?.state==="cancelled";
+ const canSend=!busy&&!service.isFetching&&!service.isError&&!state&&!cancelled&&confirmed&&!!st?.cancelOptions?.some(x=>x.code===reason)&&justification.trim().length>=15&&justification.trim().length<=255;
+ return <AdminDialog open title="Eventos fiscais" description={context.data?(context.data.model==="55"?"NF-e":"NFS-e")+" · Nº "+context.data.number:"Consulta de documento emitido"} className="max-w-2xl" minimizable={false} onClose={busy?()=>{}:onClose} closable={!busy} footer={<div className="flex flex-wrap justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={onClose}>Fechar</AdminButton>{context.data?.model==="NFSE"&&state==="queued"&&!cancelled&&<AdminButton disabled={busy||service.isFetching||service.isError||!confirmed} onClick={()=>void action("process")}>Transmitir cancelamento</AdminButton>}{context.data?.model==="NFSE"&&!state&&!cancelled&&!!st?.cancelOptions?.length&&<AdminButton disabled={!canSend} onClick={()=>void action("send")}>Solicitar cancelamento</AdminButton>}</div>}>
+ {context.isPending?<div className="flex min-h-40 items-center justify-center" role="status" aria-label="Consultando vínculo fiscal"><LoaderCircle size={22} className="animate-spin text-primary"/></div>:context.isError?<p className="py-6 text-center text-sm text-muted-foreground">Não foi possível confirmar o vínculo com uma emissão autorizada deste CRM ou a permissão para eventos. Notas somente recebidas ou importadas não podem ser canceladas por esta ação.</p>:context.data.model==="55"?<NfeEventPanel organizationId={organizationId} operationId={context.data.operationId} documentId={documentId}/>:<div className="space-y-3 text-sm">
+ <Section title="Cancelamento da NFS-e">
+ {service.isPending?<div className="flex justify-center py-8" role="status" aria-label="Consultando cancelamento"><LoaderCircle size={20} className="animate-spin text-primary"/></div>:service.isError?<p role="alert" className="text-destructive">{service.error.message}</p>:cancelled?<p className="font-medium text-emerald-700 dark:text-emerald-400">Cancelada pelo autorizador.</p>:state?<><p className="font-medium">{states[state]??state}</p>{state==="queued"&&<label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy}/>Confirmo a transmissão definitiva do evento de cancelamento já registrado.</label>}</>:st?.cancelOptions?.length?<div className="space-y-3"><AdminFieldLabel label="Motivo" required/><AdminSelect ariaLabel="Motivo de cancelamento" value={reason} loading={service.isFetching} disabled={busy} options={[{value:"",label:"Selecione"},...st.cancelOptions.map(x=>({value:x.code,label:x.label}))]} onValueChange={v=>{setReason(v);setConfirmed(false);}}/><AdminFieldLabel label="Justificativa" required/><textarea className={INPUT+" min-h-24"} maxLength={255} value={justification} disabled={busy} onChange={e=>{setJustification(e.target.value.replace(/\\r?\\n/g," "));setConfirmed(false);}}/><p className="text-xs text-muted-foreground">{justification.trim().length}/255 caracteres · mínimo 15</p><label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo que a operação não foi realizada e autorizo solicitar o cancelamento fiscal.</label></div>:<p className="text-muted-foreground">Nenhum motivo de cancelamento disponível confirmado pelo provedor.</p>}
+ <div className="mt-3 flex flex-wrap gap-2"><AdminButton variant="secondary" size="sm" disabled={busy||service.isFetching} loading={service.isFetching} onClick={()=>{setConfirmed(false);void service.refetch();}}>Consultar situação</AdminButton>{cancelled&&state==="authorized"&&hasPermission("fiscal.documents.download")&&<AdminButton variant="secondary" size="sm" disabled={busy} onClick={()=>void action("download")}>Baixar XML do cancelamento</AdminButton>}</div>
+ </Section>{error&&<p role="alert" className="text-destructive">{error}</p>}<p className="text-xs text-muted-foreground">O cancelamento fiscal não altera automaticamente a OS, a venda, o estoque ou o financeiro. Somente a confirmação oficial encerra a nota.</p>
+ </div>}
+ </AdminDialog>;
+}
