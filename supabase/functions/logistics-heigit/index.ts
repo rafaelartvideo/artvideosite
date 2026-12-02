@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.112.3";
-import {searchVariants,classifyCandidate} from "./geocoding.mjs";
+import {searchVariants,classifyCandidate,geoapifyQuery,classifyGeoapifyCandidate} from "./geocoding.mjs";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const uuid=(x:unknown)=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
@@ -30,6 +30,30 @@ async function provider(endpoint:Endpoint,key:string,admin:ReturnType<typeof cre
  }
  try{return await response.json();}catch{console.warn(JSON.stringify({event:"heigit_provider_invalid_response",endpoint,status:response.status}));throw new ProviderError("provider_invalid_response",502,response.status);}
 }
+type GeocodeCandidate={latitude:number;longitude:number;label:string;confidence:number;exact:boolean;approximate:boolean;provider?:"geoapify"|"heigit";buildingMatch?:boolean;postalMismatch?:boolean;matchedPostalCode?:string};
+async function geoapify(address:string,key:string,admin:ReturnType<typeof createClient>):Promise<GeocodeCandidate[]>{
+ // Share the existing atomic, conservative geocoding quota (2400/day, 80/minute).
+ const reservation=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:"geocode"});
+ if(reservation.error)throw new ProviderError("quota_unavailable",503);
+ if(reservation.data!==true)throw new ProviderError("quota_reached",429);
+ const params=new URLSearchParams({...geoapifyQuery(address),apiKey:key});
+ let response:Response;
+ try{response=await fetch("https://api.geoapify.com/v1/geocode/search?"+params,{signal:AbortSignal.timeout(4000),redirect:"error"});}
+ catch(e){console.warn(JSON.stringify({event:"geoapify_transport",kind:e instanceof Error?e.name:"unknown"}));throw new ProviderError("provider_unavailable",502);}
+ if(!response.ok){
+  console.warn(JSON.stringify({event:"geoapify_provider_error",status:response.status}));
+  throw new ProviderError(response.status===429?"geoapify_quota":response.status===401||response.status===403?"geoapify_key_rejected":"provider_unavailable",502,response.status);
+ }
+ const data=await response.json();
+ const candidates:GeocodeCandidate[]=[];
+ for(const p of (Array.isArray(data?.results)?data.results:[]).slice(0,5)){
+  if(!brazil([p.lon,p.lat]))continue;
+  const quality=classifyGeoapifyCandidate(address,p);
+  if(!quality)continue;
+  candidates.push({latitude:p.lat,longitude:p.lon,label:String(p.formatted??"").slice(0,250),provider:"geoapify",...quality});
+ }
+ return candidates.sort((a,b)=>Number(b.exact)-Number(a.exact)||Number(b.buildingMatch??false)-Number(a.buildingMatch??false)||b.confidence-a.confidence);
+}
 const fail=(code:string,status=400)=>json({success:false,code},status);
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
@@ -53,7 +77,8 @@ Deno.serve(async req=>{
   // Explicit operational approval after checking provider terms/LGPD. Never send
   // actual customer addresses or live GPS merely because a key exists.
   const approved=Deno.env.get("ORS_LOGISTICS_ENABLED")==="true";
-  if(action==="status")return json({success:true,configured:Boolean(key),enabled:Boolean(key&&approved)});
+  const geoKey=Deno.env.get("GEOAPIFY_API_KEY")?.trim()??"";
+  if(action==="status")return json({success:true,configured:Boolean(key),enabled:Boolean(key&&approved),geocodingProvider:geoKey?"geoapify":"heigit"});
   if(!key)return fail("key_missing",503);
   if(action==="test"){
    // Two fixed public landmarks, never real customer data.
@@ -65,9 +90,19 @@ Deno.serve(async req=>{
   if(action==="geocode"){
    if(!plain(input.address))return fail("invalid_address");
    const address=String(input.address).trim();
-   const candidates: {latitude:number;longitude:number;label:string;confidence:number;exact:boolean;approximate:boolean}[]=[];
+   const candidates:GeocodeCandidate[]=[];
    let lastError:unknown,successful=false;
-   for(const variant of searchVariants(address)){
+   if(geoKey){
+    try{
+     const primary=await geoapify(address,geoKey,admin);
+     successful=true;
+     candidates.push(...primary);
+     // A high-confidence building with a conflicting CEP is a reviewable
+     // suggestion; do not discard it or spend further quota on street centers.
+     if(primary.some(c=>c.exact||c.buildingMatch&&c.postalMismatch))return json({success:true,candidates:primary.slice(0,5)});
+    }catch(e){lastError=e;if(e instanceof ProviderError&&["quota_reached","quota_unavailable"].includes(e.code))throw e;}
+   }
+   for(const variant of searchVariants(address).slice(0,geoKey?2:3)){
     try{
      const data=await provider("geocode",key,admin,undefined,new URLSearchParams(variant as Record<string,string>),!Object.hasOwn(variant,"text"));
      successful=true;
@@ -76,14 +111,14 @@ Deno.serve(async req=>{
       if(!brazil(c)||typeof p.label!=="string")continue;
       const quality=classifyCandidate(address,p);
       if(!quality.exact&&!quality.approximate)continue;
-      const candidate={latitude:c[1],longitude:c[0],label:p.label.slice(0,250),confidence:Number(p.confidence),...quality};
+      const candidate={latitude:c[1],longitude:c[0],label:p.label.slice(0,250),confidence:Number(p.confidence),provider:"heigit" as const,...quality};
       if(!candidates.some(x=>x.latitude===candidate.latitude&&x.longitude===candidate.longitude&&x.exact===candidate.exact))candidates.push(candidate);
      }
      if(candidates.some(c=>c.exact))break;
     }catch(e){lastError=e;if(e instanceof ProviderError&&["quota_reached","provider_key_rejected","quota_unavailable"].includes(e.code))break;}
    }
    if(!successful&&lastError)throw lastError;
-   candidates.sort((a,b)=>Number(b.exact)-Number(a.exact)||b.confidence-a.confidence);
+   candidates.sort((a,b)=>Number(b.exact)-Number(a.exact)||Number(b.buildingMatch??false)-Number(a.buildingMatch??false)||b.confidence-a.confidence);
    return json({success:true,candidates:candidates.slice(0,5)});
   }
   if(action==="directions"){
