@@ -110,6 +110,10 @@ Deno.serve(async (request: Request) => {
             if(Deno.env.get("FISCAL_MANIFESTATION_ENABLED")!=="true"||!uuid.test(b.account_id))return null;
             return serviceCredentials(Deno.env.get("FISCAL_MANIFESTATION_SERVICE_"+b.account_id.replace(/-/g,"").toUpperCase()));
           },
+          resolvePartnerToken:async({bindingId,environment,sessionRevision}:{bindingId:string;environment:1|2;sessionRevision:number})=>{
+            if(!uuid.test(bindingId)||![1,2].includes(environment)||!Number.isSafeInteger(sessionRevision)||sessionRevision<0)return null;
+            return Deno.env.get("FISCAL_PARTNER_"+bindingId.replace(/-/g,"").toUpperCase()+"_"+environment+"_"+sessionRevision)||null;
+          },
           resolveToken:async()=>{
             const ref=account.data.credential_ref;
             if(typeof ref==="string"&&/^vault_[0-9a-f-]{36}$/.test(ref)){

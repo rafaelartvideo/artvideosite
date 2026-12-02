@@ -5,8 +5,8 @@ const EMISSION = BASE + "/emissao-api/v1";
 const TYPES = new Set(["nfe", "nfce", "cte", "nfse", "eventonfe", "eventocte"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CNPJ = /^\d{14}$/;
-const EMISSION_READ = new Set(["bootstrap", "catalog", "list", "detail", "download", "panel_detail", "panel_download", "preparation_options", "nfe_preparation_options", "partner_capabilities"]);
-const DRAFT = new Set(["create", "save", "validate", "prepare_nfse", "prepare_nfe", "partner_draft_delete"]);
+const EMISSION_READ = new Set(["bootstrap", "catalog", "list", "detail", "download", "panel_detail", "panel_download", "preparation_options", "nfe_preparation_options", "partner_capabilities","partner_catalog_search","partner_profile_list","partner_series_list","partner_classifications"]);
+const DRAFT = new Set(["create", "save", "validate", "prepare_nfse", "prepare_nfe", "partner_draft_delete","partner_catalog_save"]);
 const EXTERNAL = new Set(["issue", "process_pending", "event"]);
 
 export class FiscalProviderError extends Error {
@@ -57,7 +57,7 @@ function validateContext(company, environment) {
 function validObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false, allowNfseProductionIssue = false, allowNfseProductionPreparation = false, allowNfseProductionCancel = false, allowGoodsProductionPreparation = false, allowGoodsProductionDrafts = false, allowGoodsProductionIssue = false, allowGoodsProductionEvents = false, allowProductionDraftSave = false, allowPartnerDraftDelete = false } = {}) {
+export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false, allowNfseProductionIssue = false, allowNfseProductionPreparation = false, allowNfseProductionCancel = false, allowGoodsProductionPreparation = false, allowGoodsProductionDrafts = false, allowGoodsProductionIssue = false, allowGoodsProductionEvents = false, allowProductionDraftSave = false, allowPartnerDraftDelete = false, allowPartnerCatalogWrite = false } = {}) {
   requireThat(typeof token === "string" && token.trim() === token && token.length > 0 && !/\s/.test(token), "Token de sessão inválido");
   requireThat(typeof fetchImpl === "function" && Number.isSafeInteger(timeoutMs) && timeoutMs > 0, "Transporte inválido");
   async function post(url, body, { key, emission = false, mutation = false, diagnosticCommercial } = {}) {
@@ -158,7 +158,8 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
         const goodsEvents=environment===1&&allowGoodsProductionEvents===true&&((operation==="event"&&["cancel","correct"].includes(payload.kind)&&UUID.test(payload.id||""))||(operation==="process_pending"&&Object.keys(payload).length===1&&UUID.test(payload.id||"")));
         const save=environment===1&&allowProductionDraftSave===true&&operation==="save"&&UUID.test(payload.id||"")&&Number.isSafeInteger(payload.revision)&&payload.revision>=0&&validObject(payload.commercial)&&Object.keys(payload).length===3;
         const deleting=operation==="partner_draft_delete"&&allowPartnerDraftDelete===true&&environment===1&&UUID.test(payload.id||"")&&Number.isSafeInteger(payload.revision)&&payload.revision>=0&&payload.confirmed===true&&Object.keys(payload).length===3;
-        requireThat(environment===2&&allowHomologationWrites===true&&operation!=="partner_draft_delete"||nfseDraft||nfseIssue||nfsePrep||nfseCancel||goodsPrep||goodsDraft||goodsIssue||goodsEvents||save||deleting, "Escritas fiscais bloqueadas nesta integração");
+        const partnerCatalog=operation==="partner_catalog_save"&&allowPartnerCatalogWrite===true&&confirm===true&&payload.confirmed===true&&payload.kind==="55"&&validObject(payload.data);
+        requireThat(partnerCatalog||environment===2&&allowHomologationWrites===true&&!["partner_draft_delete","partner_catalog_save"].includes(operation)||nfseDraft||nfseIssue||nfsePrep||nfseCancel||goodsPrep||goodsDraft||goodsIssue||goodsEvents||save||deleting, "Escritas fiscais bloqueadas nesta integração");
       }
       if (operation === "prepare_nfse" || operation === "prepare_nfe") requireThat(confirm === true && payload.model === (operation === "prepare_nfe" ? "55" : "NFSE") && Number.isSafeInteger(payload.expected_version) && payload.expected_version >= 0 && validObject(payload.fields), "Confirmação explícita de preparação obrigatória");
       if (external) {
