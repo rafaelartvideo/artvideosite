@@ -60,7 +60,8 @@ export function PrepareLinkedNfse({organizationId,draft,onClose}:{organizationId
  const [municipalityOverride,setMunicipality]=useState<string|null>(null);const [competenceOverride,setCompetence]=useState<string|null>(null);const [preview,setPreview]=useState<NfsePreview|null>(null);const [op,setOp]=useState<NfseOperation|null>(draft.nfseOperation??null);const [confirm,setConfirm]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState("");
  const {hasPermission}=useAuth();const [issueConfirm,setIssueConfirm]=useState(false);const pollCount=useRef(0);const autoPreviewKey=useRef("");
  const [cancelOpen,setCancelOpen]=useState(false);const [cancelText,setCancelText]=useState("");const [cancelCode,setCancelCode]=useState("");const [cancelAttest,setCancelAttest]=useState(false);
- const defaults=useQuery({queryKey:[...prefix(organizationId),"nfse-defaults",draft.id],enabled:!op,queryFn:()=>fiscalWorkspaceCall<{city:string|null;uf:string|null;competence:string|null}>("nfse_draft_defaults",organizationId,{draftId:draft.id}),retry:false,staleTime:0});
+ const [serviceProfileKey,setServiceProfileKey]=useState("");
+ const defaults=useQuery({queryKey:[...prefix(organizationId),"nfse-defaults",draft.id],enabled:!op,queryFn:()=>fiscalWorkspaceCall<{city:string|null;uf:string|null;competence:string|null;requiresExplicitProfile?:boolean;availableProfiles?:{id:string;version:string|number;label:string}[]}>("nfse_draft_defaults",organizationId,{draftId:draft.id}),retry:false,staleTime:0});
  const uf=defaults.data?.uf?.trim().toUpperCase()||"";
  const normalizeCity=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
  const cities=useQuery({queryKey:["ibge","fiscal-cities",uf],enabled:!op&&uf==="SE"&&!!defaults.data?.city,queryFn:async()=>{
@@ -74,31 +75,35 @@ export function PrepareLinkedNfse({organizationId,draft,onClose}:{organizationId
  const municipality=municipalityOverride??(matchingCities.length===1?String(matchingCities[0].id):"");
  const competence=competenceOverride??defaults.data?.competence??"";
  const defaultsLoading=!op&&(defaults.isLoading||cities.isLoading);
+ const serviceProfiles=defaults.data?.availableProfiles??[];
+ const selectedServiceProfile=serviceProfiles.find(p=>`${p.id}:${p.version}`===serviceProfileKey);
+ const profileReady=!defaults.isError&&(!defaults.data?.requiresExplicitProfile||!!selectedServiceProfile);
+ const serviceProfileArgs=selectedServiceProfile?{serviceProfileId:selectedServiceProfile.id,serviceProfileVersion:String(selectedServiceProfile.version)}:{};
  const canValidate=op?.state==="draft"||(op?.state==="validation_unknown"&&(op.diagnostic?.retryAllowed===true||op.diagnostic?.detail?.retryAllowed===true));
  async function run(action:"nfse_draft_preview"|"nfse_draft_create"|"nfse_draft_validate"|"nfse_draft_check"|"nfse_draft_issue"|"nfse_draft_process"){
   if(busy)return;
   setBusy(true);setError("");
   try{
-   const args={draftId:draft.id,municipality,competence,confirm:["nfse_draft_issue","nfse_draft_process"].includes(action)?issueConfirm:confirm,requestKey:preview?.fingerprint};
+   const args={draftId:draft.id,municipality,competence,...serviceProfileArgs,confirm:["nfse_draft_issue","nfse_draft_process"].includes(action)?issueConfirm:confirm,requestKey:preview?.fingerprint};
    if(action==="nfse_draft_preview"){setPreview(await fiscalWorkspaceCall<NfsePreview>(action,organizationId,args));setConfirm(false);}
    else{setOp(await fiscalWorkspaceCall<NfseOperation>(action,organizationId,args));setConfirm(false);setIssueConfirm(false);}
   }catch(e){setError(e instanceof Error?e.message:"Resultado inconclusivo. Feche e consulte o rascunho antes de repetir.");if(action!=="nfse_draft_preview")setPreview(null);}
   finally{setBusy(false);}
  }
  useEffect(()=>{
-  if(op||preview||busy||defaultsLoading||!/^28\d{5}$/.test(municipality)||!competence)return;
-  const key=municipality+"|"+competence;
+  if(op||preview||busy||defaultsLoading||!profileReady||!/^28\d{5}$/.test(municipality)||!competence)return;
+  const key=municipality+"|"+competence+"|"+serviceProfileKey;
   if(autoPreviewKey.current===key)return;
   const timer=window.setTimeout(()=>{autoPreviewKey.current=key;void run("nfse_draft_preview");},250);
   return ()=>window.clearTimeout(timer);
- },[op,preview,busy,defaultsLoading,municipality,competence]);
+ },[op,preview,busy,defaultsLoading,municipality,competence,profileReady,serviceProfileKey]);
  const canFastIssue=!draft.summary.mixed&&hasPermission("fiscal.homologation.issue")&&!!preview&&!op&&preview.payload.commercial.items.length===1&&preview.payload.commercial.items[0].quantity==="1";
  const canIssue=op?.issue_enabled===true&&op.state==="validated"&&hasPermission("fiscal.homologation.issue");
  const canProcess=op?.issue_enabled===true&&op.state==="queued"&&hasPermission("fiscal.homologation.issue");
  async function fastIssue(){
    if(busy||!preview||!confirm||!canFastIssue)return;setBusy(true);setError("");
    try{
-    const args={draftId:draft.id,municipality,competence,confirm:true,requestKey:preview.fingerprint};
+    const args={draftId:draft.id,municipality,competence,...serviceProfileArgs,confirm:true,requestKey:preview.fingerprint};
     let next=await fiscalWorkspaceCall<NfseOperation>("nfse_draft_create",organizationId,args);setOp(next);setPreview(null);
     if(next.state==="draft"){next=await fiscalWorkspaceCall<NfseOperation>("nfse_draft_validate",organizationId,{draftId:draft.id,confirm:true});setOp(next);}
     if(next.state==="validated"&&next.issue_enabled){next=await fiscalWorkspaceCall<NfseOperation>("nfse_draft_issue",organizationId,{draftId:draft.id,confirm:true});setOp(next);}
@@ -119,7 +124,7 @@ export function PrepareLinkedNfse({organizationId,draft,onClose}:{organizationId
    const bytes=Uint8Array.from(atob(f.contentBase64),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:f.mime}));const a=document.createElement("a");a.href=url;a.download=f.filename;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}
    catch(e){setError(e instanceof Error?e.message:"Arquivo ainda indisponível.");}finally{setBusy(false);}
  }
- return <AdminDialog open title="NFS-e em produção" description={"OS "+draft.os_number+" · Emissão fiscal"} onClose={busy?()=>{}:onClose} closable={!busy} minimizable={false} className="max-w-xl" footer={<div className="flex w-full justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={onClose}>{op?"Fechar":"Cancelar"}</AdminButton>{!op&&!preview&&<AdminButton disabled={busy||defaultsLoading||!/^28\d{5}$/.test(municipality)||!competence} onClick={()=>void run("nfse_draft_preview")}>Conferir rascunho</AdminButton>}{!op&&preview&&<AdminButton disabled={busy||!confirm} onClick={()=>void (canFastIssue?fastIssue():run("nfse_draft_create"))}>{canFastIssue?"Emitir NFS-e":"Salvar rascunho"}</AdminButton>}{canValidate&&<AdminButton disabled={busy||!confirm} onClick={()=>void run("nfse_draft_validate")}>{op?.state==="draft"?"Validar NFS-e":"Tentar validar novamente"}</AdminButton>}{(canIssue||canProcess)&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run(canIssue?"nfse_draft_issue":"nfse_draft_process")}>{canIssue?"Emitir NFS-e":"Processar transmissão"}</AdminButton>}{op&&["validation_unknown","validation_rejected","validated","draft","issuing","queued","processing","awaiting_confirmation","issue_uncertain","authorized","rejected","cancelled"].includes(op.state)&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("nfse_draft_check")}>Consultar situação</AdminButton>}</div>}>
+ return <AdminDialog open title="NFS-e em produção" description={"OS "+draft.os_number+" · Emissão fiscal"} onClose={busy?()=>{}:onClose} closable={!busy} minimizable={false} className="max-w-xl" footer={<div className="flex w-full justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={onClose}>{op?"Fechar":"Cancelar"}</AdminButton>{!op&&!preview&&<AdminButton disabled={busy||defaultsLoading||!profileReady||!/^28\d{5}$/.test(municipality)||!competence} onClick={()=>void run("nfse_draft_preview")}>Conferir rascunho</AdminButton>}{!op&&preview&&<AdminButton disabled={busy||!confirm} onClick={()=>void (canFastIssue?fastIssue():run("nfse_draft_create"))}>{canFastIssue?"Emitir NFS-e":"Salvar rascunho"}</AdminButton>}{canValidate&&<AdminButton disabled={busy||!confirm} onClick={()=>void run("nfse_draft_validate")}>{op?.state==="draft"?"Validar NFS-e":"Tentar validar novamente"}</AdminButton>}{(canIssue||canProcess)&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run(canIssue?"nfse_draft_issue":"nfse_draft_process")}>{canIssue?"Emitir NFS-e":"Processar transmissão"}</AdminButton>}{op&&["validation_unknown","validation_rejected","validated","draft","issuing","queued","processing","awaiting_confirmation","issue_uncertain","authorized","rejected","cancelled"].includes(op.state)&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("nfse_draft_check")}>Consultar situação</AdminButton>}</div>}>
  <div className="space-y-4 text-sm">
  <Section title="Resumo financeiro">
    <div className="grid grid-cols-3 gap-3 tabular-nums">
@@ -129,6 +134,8 @@ export function PrepareLinkedNfse({organizationId,draft,onClose}:{organizationId
    </div>
  </Section>
  {!op&&<Section title="Dados da prestação">
+   {defaults.isError&&<p role="alert" className="text-destructive">{defaults.error.message}</p>}
+   {defaults.data?.requiresExplicitProfile&&<label className="block">Perfil fiscal do serviço avulso <span className="text-destructive">*</span><select className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3" value={serviceProfileKey} disabled={busy} onChange={e=>{setServiceProfileKey(e.target.value);setPreview(null);setConfirm(false);setError("");}}><option value="">Selecione o perfil aplicável</option>{serviceProfiles.map(p=><option key={`${p.id}:${p.version}`} value={`${p.id}:${p.version}`}>{p.label} · versão {p.version}</option>)}</select><p className="mt-1 text-xs text-muted-foreground">Escolha a classificação fiscal correta para todos os serviços desta NFS-e. Não é necessário cadastrar o serviço avulso.</p></label>}
    <div className="grid gap-3 sm:grid-cols-2">
      <FInput id="nfse-municipality" label="Município IBGE do tomador" required inputMode="numeric" maxLength={7} value={municipality} disabled={busy} onChange={(e:{target:{value:string}})=>{setMunicipality(e.target.value.replace(/\D/g,"").slice(0,7));setPreview(null);setConfirm(false);setError("");}} placeholder="Código de 7 dígitos" hint={defaultsLoading?"Buscando município cadastrado…":defaults.data?.city?[defaults.data.city,uf].filter(Boolean).join(" · "):"Confira o código IBGE do endereço."}/>
      <FInput id="nfse-competence" label="Competência do serviço" required type="date" value={competence} disabled={busy} onChange={(e:{target:{value:string}})=>{setCompetence(e.target.value);setPreview(null);setConfirm(false);setError("");}} hint="Data sugerida pela conclusão da OS."/>
