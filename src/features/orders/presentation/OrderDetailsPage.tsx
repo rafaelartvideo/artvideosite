@@ -266,6 +266,15 @@ export function OrderDetailsPage(props: Props) {
       type.id === detail?.service_type_id && type.quote_workflow_enabled === true && type.generates_warranty === true))
   );
   const isDisposal = Boolean((detail?.service_type as any)?.is_disposal === true || workspace.serviceTypes.some((type: any) => type.id === detail?.service_type_id && type.is_disposal === true));
+  // A fiscal toolbar action is only useful for a concluded, chargeable OS.
+  // Use the same commercial eligibility as the fiscal pending queue.
+  const fiscalServiceType = (detail?.service_type as {charge_customer?:boolean;is_disposal?:boolean}|null|undefined)
+    ?? workspace.serviceTypes.find(type => type.id === detail?.service_type_id);
+  const canOpenFiscal = Boolean(!monitorView && detail?.completed_at && !detail.cancelled_at
+    && !detail.return_root_id && !returnDiagnosisActive && !isDisposal
+    && fiscalServiceType?.charge_customer === true
+    && !["rejected_quote_return","returned_unrepaired","disposal_confirmed"].includes(String(detail.closure_outcome || ""))
+    && Number.isFinite(Number(detail.final_total)) && Number(detail.final_total) > 0);
   const returnRequiresQuote = Boolean(detail?.return_root_id &&
     ["unrelated", "not_covered"].includes(String(detail?.return_classification || "")));
   const quoteWorkflowEnabled = Boolean(!monitorView && detail?.service_type_id &&
@@ -837,7 +846,7 @@ export function OrderDetailsPage(props: Props) {
                 {(printingThis || downloadingThis) && <span className="sr-only" aria-live="polite">{printingThis ? "Preparando impressão" : "Preparando download"}</span>}
               </div>;
             })}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.length === 0 && <DropdownMenuItem disabled>Nenhum outro modelo disponível.</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu></div>}
-              {!monitorView && !isDisposal && !returnDiagnosisActive && <OrderFiscalPreviewButton key={detail.organization_id+":"+detail.id} organizationId={detail.organization_id} orderId={detail.id} orderNumber={detail.os_number} />}
+              {canOpenFiscal && <OrderFiscalPreviewButton key={detail.organization_id+":"+detail.id} organizationId={detail.organization_id} orderId={detail.id} orderNumber={detail.os_number} />}
               {!monitorView && !isDisposal && <OrderLogisticsSection order={detail} />}
               {!isDisposal && !returnDiagnosisActive && canShowPartRequests && hasPermission("orders.section.parts") && quoteExecutionAllowed && <div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={() => onOpenSubpage("part-requests")} className="admin-action-blue-outline inline-flex w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-2 text-[10px] sm:px-3 sm:text-xs font-bold transition-colors"><PackagePlus size={14} /> Solicitações de peças{pendingPartRequests > 0 && <span title="Solicitações em aberto" className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-amber-950">{pendingPartRequests}</span>}{completedPartRequests > 0 && <span title="Solicitações concluídas" className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-white">{completedPartRequests}</span>}</button></div>}
             </div>
