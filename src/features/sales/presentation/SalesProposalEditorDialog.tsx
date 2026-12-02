@@ -1,7 +1,7 @@
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CalendarDays, FileText, Plus, Search, Trash2, UserRound } from "lucide-react";
+import { CalendarDays, FileText, Plus, Search, Trash2, UserRound, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -168,10 +168,10 @@ export function SalesProposalEditorDialog({
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
             <input value={search} onChange={event=>setSearch(event.target.value)}
               placeholder="Pesquisar nome, CPF ou WhatsApp"
-              className={INPUT+" h-[42px] pl-9 md:h-9 md:py-1.5 md:text-xs"}/>
+              className={INPUT+" h-[42px] pl-9 pr-10 md:h-9 md:py-1.5 md:text-xs"}/>{customerQuery.isFetching&&<span role="status" aria-label="Buscando clientes" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span>}
           </div>
           <div className="max-h-36 overflow-y-auto rounded-lg border border-border">
-            {customerQuery.isPending?<LoadingState text="Buscando clientes..."/>:customerQuery.isError
+            {customerQuery.isFetching?null:customerQuery.isError
               ?<p className="p-3 text-xs text-destructive">Não foi possível consultar os clientes.</p>
               :(customerQuery.data||[]).map(entry=><button type="button" key={entry.id}
                 onClick={()=>setCustomer({id:entry.id,name:entry.name,document:entry.document})}
