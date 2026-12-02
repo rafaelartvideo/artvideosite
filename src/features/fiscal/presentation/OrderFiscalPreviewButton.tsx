@@ -55,7 +55,7 @@ function PreviewSkeleton(){
   </div>;
 }
 
-function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onClose}:{organizationId:string;orderId:string;orderNumber:string|number;onClose:()=>void}){
+export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onClose}:{organizationId:string;orderId:string;orderNumber:string|number;onClose:()=>void}){
   const q=useQuery(previewQuery(organizationId,orderId));
   const {hasPermission}=useAuth();
   const queryClient=useQueryClient();
