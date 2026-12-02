@@ -316,7 +316,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const plan=planOrderDocuments(order);
    const [goods,services]=await Promise.all([
     scope(admin.from("fiscal_goods_production_operations").select("state,official_number")).eq("service_order_id",order.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle(),
-    scope(admin.from("fiscal_nfse_production_drafts").select("state,official_number")).eq("service_order_id",order.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle()
+    scope(admin.from("fiscal_nfse_production_drafts").select("state,official_number")).eq("service_order_id",order.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).neq("state","discarded").maybeSingle()
    ]);
    const existing={"55":result(goods),NFSE:result(services)};
    return {...plan,sourceId:order.id,sourceUpdatedAt:order.updated_at,documents:plan.documents.map(d=>({...d,existing:existing[d.model]}))};
@@ -363,8 +363,9 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(body.confirm!==true||!uuid.test(body.draftId||""))fail("CONFIRMATION_REQUIRED");
    const linked=result(await scope(admin.from("fiscal_homologation_operations").select("id")).eq("order_draft_id",body.draftId).maybeSingle());
    if(linked)fail("FISCAL_DRAFT_ALREADY_LINKED");
-   const nfseLinked=result(await scope(admin.from("fiscal_nfse_production_drafts").select("id")).eq("order_draft_id",body.draftId).maybeSingle());
-   if(nfseLinked)fail("FISCAL_DRAFT_ALREADY_LINKED");
+   const nfseLinked=result(await scope(admin.from("fiscal_nfse_production_drafts").select("id,state,issue_requested_at,official_number,access_key,protocol,cancel_state")).eq("order_draft_id",body.draftId).maybeSingle());
+   if(nfseLinked&&(!["draft","validated","validation_rejected"].includes(nfseLinked.state)||nfseLinked.issue_requested_at||nfseLinked.official_number||nfseLinked.access_key||nfseLinked.protocol||nfseLinked.cancel_state))fail("FISCAL_DRAFT_ALREADY_LINKED");
+   // The database archives the linked unsent operation atomically with the draft.
    const goodsLinked=result(await scope(admin.from("fiscal_goods_production_operations").select("id")).eq("order_draft_id",body.draftId).maybeSingle());
    if(goodsLinked)fail("FISCAL_DRAFT_ALREADY_LINKED");
    const row=result(await scope(admin.from("fiscal_order_drafts").update({state:"discarded",updated_at:now(),updated_by:actorId})).eq("id",body.draftId).eq("state","review").select(draftFields).maybeSingle());
