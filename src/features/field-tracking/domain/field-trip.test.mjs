@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { distanceKm, summarizeFieldTrip, currentSpeedKmh } from "./field-trip.mjs";
+import { distanceKm, summarizeFieldTrip, currentSpeedKmh, summarizeStationaryPeriods } from "./field-trip.mjs";
 
 const start = Date.parse("2026-11-25T10:00:00Z");
 const point = (seconds, longitude, extra = {}) => ({
@@ -47,4 +47,13 @@ test("speed needs a fresh actual GPS fix and active sharing", () => {
   assert.equal(currentSpeedKmh({ ...unit, last_recorded_at: null }, start), null);
   assert.equal(currentSpeedKmh({ ...unit, is_sharing: false }, start), null);
   assert.equal(currentSpeedKmh({ ...unit, speed_mps: 0 }, start), 0);
+});
+
+test("stationary periods require continuous nearby GPS samples and preserve separate stops",()=>{
+ const data=[point(0,0),point(60,.00002),point(120,0),point(180,.01),point(240,.01001),point(300,.01),point(600,.01)];
+ const s=summarizeStationaryPeriods(data);
+ assert.equal(s.stops.length,2);assert.equal(s.totalSeconds,240);assert.equal(s.stops[0].durationSeconds,120);
+ assert.equal(summarizeStationaryPeriods([point(0,0),point(600,0)]).totalSeconds,0);
+ assert.equal(summarizeStationaryPeriods([point(0,0),point(60,0,{accuracy_m:150}),point(120,0),point(180,0)]).totalSeconds,0);
+ assert.equal(summarizeStationaryPeriods([point(0,0),point(60,.001),point(120,.002)]).totalSeconds,0);
 });
