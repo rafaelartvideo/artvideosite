@@ -11,7 +11,7 @@ type Result={success:boolean;code?:string};
 const errorMessages:Record<string,string>={key_missing:"Chave HeiGIT não configurada.",approval_required:"Integração aguardando liberação de privacidade.",quota_reached:"Limite de consultas atingido. Utilize a navegação externa.",provider_key_rejected:"Chave HeiGIT recusada.",no_feasible_route:"Não foi possível encontrar uma sequência que respeite todos os horários.",provider_unavailable:"Roteamento temporariamente indisponível.",provider_timeout:"O HeiGIT excedeu o tempo limite.",provider_transport:"Falha de comunicação com o HeiGIT.",provider_invalid_request:"O HeiGIT recusou os parâmetros da consulta.",provider_endpoint_not_found:"Endpoint não encontrado no HeiGIT.",provider_invalid_response:"Resposta inválida do HeiGIT.",point_not_routable:"Não foi encontrada uma rua navegável próxima ao ponto.",route_not_found:"Não foi encontrada uma rota entre os pontos.",quota_unavailable:"Não foi possível consultar o controle de cotas.",invalid_route:"O HeiGIT não retornou uma rota válida."};
 async function call<T>(org:string,action:string,body:Record<string,unknown>={}):Promise<T>{
  let timer:ReturnType<typeof setTimeout>|undefined;
- const response=await Promise.race([supabase.functions.invoke("logistics-heigit",{body:{...body,organization_id:org,action}}),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tempo limite de consulta atingido.")),20000);})]).finally(()=>clearTimeout(timer));
+ const response=await Promise.race([supabase.functions.invoke("logistics-heigit",{body:{...body,organization_id:org,action}}),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tempo limite de consulta atingido.")),action==="geocode"?35000:20000);})]).finally(()=>clearTimeout(timer));
  if(response.error){let detail:any;try{detail=await response.error.context?.json();}catch{}const suffix=[Number.isInteger(detail?.upstream_status)?"HTTP "+detail.upstream_status:"",Number.isInteger(detail?.upstream_code)?"ORS "+detail.upstream_code:""].filter(Boolean).join(" · ");throw new Error((errorMessages[detail?.code??""]??"Serviço de mapas indisponível.")+(suffix?" ("+suffix+")":""));}
  const data=response.data as T&Result;
  if(!data?.success)throw new Error(errorMessages[data?.code??""]??"Serviço de mapas indisponível.");
@@ -53,6 +53,8 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
  const key=JSON.stringify(enabled?[...new Set(addresses.map(normalized).filter(isAddress))].sort().slice(0,31):[]);
  const scopedKey=org+":"+user?.id+":"+key;
  const stable=useDebouncedKey(key,1400);
+ const [attempt,setAttempt]=useState(0);
+ const retry=()=>{if(!enabled||!user?.id)return;for(const address of JSON.parse(key) as string[])void qc.invalidateQueries({queryKey:["logistics-geocode-v4",org,user.id,address],exact:true,refetchType:"none"});setAttempt(a=>a+1);};
  const [state,setState]=useState<{key:string;points:Record<string,HeiGITCandidate>;approximate:Record<string,HeiGITCandidate>;loading:boolean;failed:boolean}>({key:"",points:{},approximate:{},loading:false,failed:false});
  useEffect(()=>{
   if(!enabled||!stable||!user?.id)return;
@@ -60,7 +62,7 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
   let active=true,next=0,failed=false;const points:Record<string,HeiGITCandidate>={},approximate:Record<string,HeiGITCandidate>={};
   setState({key:scopedKey,points:{},approximate:{},loading:list.length>0,failed:false});
   const worker=async()=>{while(active&&next<list.length){const address=list[next++];try{
-   const res=await qc.fetchQuery({queryKey:["logistics-geocode-v3",org,user.id,address],queryFn:()=>call<{candidates:HeiGITCandidate[]}>(org,"geocode",{address}),staleTime:600000,gcTime:900000,retry:false});
+   const res=await qc.fetchQuery({queryKey:["logistics-geocode-v4",org,user.id,address],queryFn:()=>call<{candidates:HeiGITCandidate[]}>(org,"geocode",{address}),staleTime:q=>q.state.data?.candidates.length?600000:0,gcTime:900000,retry:false});
    const exact=res.candidates.find(c=>c.exact);
    if(exact)points[address]=exact;
    else{
@@ -70,10 +72,10 @@ export function useHeiGITLocations(org:string,addresses:string[],allowed=true){
   }catch{failed=true;}if(active)setState({key:scopedKey,points:{...points},approximate:{...approximate},loading:true,failed});}};
   void Promise.all([worker(),worker()]).then(()=>{if(active)setState({key:scopedKey,points:{...points},approximate:{...approximate},loading:false,failed});});
   return()=>{active=false;};
- },[org,user?.id,enabled,stable,scopedKey,qc]);
+ },[org,user?.id,enabled,stable,scopedKey,qc,attempt]);
  const points=state.key===scopedKey&&enabled?state.points:{};
  const approximate=state.key===scopedKey&&enabled?state.approximate:{};
- return {status,enabled,points,point:(address:string)=>points[normalized(address)],approximatePoint:(address:string)=>approximate[normalized(address)],loading:enabled&&key!=="[]"&&(stable!==key||state.key!==scopedKey||state.loading),failed:state.key===scopedKey&&state.failed};
+ return {status,enabled,retry,points,point:(address:string)=>points[normalized(address)],approximatePoint:(address:string)=>approximate[normalized(address)],loading:enabled&&key!=="[]"&&(stable!==key||state.key!==scopedKey||state.loading),failed:state.key===scopedKey&&state.failed};
 }
 export function useHeiGITRoute(org:string,points:(RoutePoint|null|undefined)[],enabled:boolean){
  const {user}=useAuth();
