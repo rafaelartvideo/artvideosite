@@ -127,6 +127,7 @@ export function FiscalPreparationTabs({accountId,organizationId,tenant=false}:{a
     <div role="tabpanel" aria-label={model==="55"?"Nota de produto":model==="65"?"Nota de consumidor":"Nota de serviço"}><FiscalPreparationPanel key={model} accountId={accountId} organizationId={organizationId} fiscalModel={model} tenant={tenant}/></div>
   </section>;
 }
+type PartnerProbe={operation:string;ok:boolean;status:number|null;code:string|null;phase:string|null;elapsedMs:number};
 type PartnerGrant={id:string;label:string|null;scopes:string[];active:boolean|null;expiresAt:string|null;revokedAt:string|null};
 function PartnerAuthorizationPanel({accountId,organizationId}:{accountId:string;organizationId:string}){
  const [environment,setEnvironment]=useState<1|2>(2);
@@ -135,9 +136,10 @@ function PartnerAuthorizationPanel({accountId,organizationId}:{accountId:string;
  const [error,setError]=useState("");
  const [notice,setNotice]=useState("");
  const [blocked,setBlocked]=useState(false);
- async function run(action:"partner_grants"|"partner_register"){
+ const [probe,setProbe]=useState<PartnerProbe[]|null>(null);
+ async function run(action:"partner_grants"|"partner_register"|"partner_diagnostics"){
   if(busy||action==="partner_register"&&(blocked||!grants||grants.some(g=>g.label==="Union World"&&g.active!==false&&!g.revokedAt&&(!g.expiresAt||Date.parse(g.expiresAt)>Date.now()))))return;
-  setBusy(true);setError("");setNotice("");
+  setBusy(true);setError("");setNotice("");if(action==="partner_diagnostics")setProbe(null);
   try{
    const result=await supabase.functions.invoke("fiscal-admin",{body:{action,accountId,organizationId,environment,...(action==="partner_register"?{confirm:true}:{})}});
    if(result.error||!result.data?.data){
@@ -149,14 +151,16 @@ function PartnerAuthorizationPanel({accountId,organizationId}:{accountId:string;
     const message=code==="EMITTER_BINDING_REQUIRED"?"Vínculo fiscal não confirmado.":code==="FISCAL_PARTNER_RESPONSE_UNRECOGNIZED"?"A consulta retornou um formato de autorizações não reconhecido.":status===401||status===403?"A Fiscontrole não autorizou a consulta de aplicações com a sessão atual.":status===404?"Rota de autorizações não encontrada na Fiscontrole.":status===429?"Limite de consultas atingido na Fiscontrole.":code==="FISCAL_PARTNER_STORAGE_UNAVAILABLE_OR_PENDING"?"Armazenamento indisponível ou autorização anterior pendente.":"Operação não confirmada pelo provedor.";
     throw Error(message+" "+[code,status?"HTTP "+status:null,providerCode].filter(Boolean).join(" · "));
    }
-   if(action==="partner_grants"){if(!Array.isArray(result.data.data.grants))throw Error("Resposta não reconhecida.");setGrants(result.data.data.grants);}
+   if(action==="partner_diagnostics"){if(!Array.isArray(result.data.data.results)||result.data.data.environment!==environment)throw Error("Diagnóstico não reconhecido.");setProbe(result.data.data.results);}
+   else if(action==="partner_grants"){if(!Array.isArray(result.data.data.grants))throw Error("Resposta não reconhecida.");setGrants(result.data.data.grants);}
    else{setGrants(null);setBlocked(true);setNotice("Autorização registrada. A credencial foi armazenada no servidor. Consulte as autorizações para conferir.");}
   }catch(e){setError(e instanceof Error?e.message:"Consulta indisponível.");if(action==="partner_register"){setBlocked(true);setGrants(null);setNotice("Não repita a autorização sem conferir o resultado no Fiscontrole.");}}
   finally{setBusy(false);}
  }
  return <div className="space-y-3 rounded-lg border border-border p-3">
-  <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">Aplicação parceira · Union World</h4><p className="text-xs text-muted-foreground">Autorização de gestão fiscal, sem emissão ou eventos.</p></div><select aria-label="Ambiente da aplicação" className="h-9 rounded-md border border-border bg-card px-2 text-sm" value={environment} disabled={busy} onChange={e=>{setEnvironment(e.target.value==="1"?1:2);setGrants(null);setNotice("");setError("");}}><option value={2}>Homologação</option><option value={1}>Produção</option></select></div>
-  <div className="flex flex-wrap gap-2"><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run("partner_grants")}>Consultar autorizações</AdminButton><AdminButton size="sm" disabled={busy||blocked||!grants||grants.some(g=>g.label==="Union World"&&g.active!==false&&!g.revokedAt&&(!g.expiresAt||Date.parse(g.expiresAt)>Date.now()))} onClick={()=>{if(window.confirm("Autorizar Union World para gestão fiscal em "+(environment===1?"PRODUÇÃO":"HOMOLOGAÇÃO")+" por 30 dias? Não concede autorização de emissão ou cancelamento."))void run("partner_register");}}>Autorizar aplicação</AdminButton></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">Aplicação parceira · Union World</h4><p className="text-xs text-muted-foreground">Autorização de gestão fiscal, sem emissão ou eventos.</p></div><select aria-label="Ambiente da aplicação" className="h-9 rounded-md border border-border bg-card px-2 text-sm" value={environment} disabled={busy} onChange={e=>{setEnvironment(e.target.value==="1"?1:2);setGrants(null);setProbe(null);setNotice("");setError("");}}><option value={2}>Homologação</option><option value={1}>Produção</option></select></div>
+  <div className="flex flex-wrap gap-2"><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run("partner_grants")}>Consultar autorizações</AdminButton><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>void run("partner_diagnostics")}>{busy?"Consultando…":"Testar rotas da API"}</AdminButton><AdminButton size="sm" disabled={busy||blocked||!grants||grants.some(g=>g.label==="Union World"&&g.active!==false&&!g.revokedAt&&(!g.expiresAt||Date.parse(g.expiresAt)>Date.now()))} onClick={()=>{if(window.confirm("Autorizar Union World para gestão fiscal em "+(environment===1?"PRODUÇÃO":"HOMOLOGAÇÃO")+" por 30 dias? Não concede autorização de emissão ou cancelamento."))void run("partner_register");}}>Autorizar aplicação</AdminButton></div>
+  {probe&&<div className="overflow-x-auto rounded-lg border border-border"><table className="w-full text-left text-xs"><thead className="border-b border-border text-muted-foreground"><tr><th className="p-2">Operação</th><th className="p-2">Resultado</th><th className="p-2">Código</th><th className="p-2">Tempo</th></tr></thead><tbody className="divide-y divide-border">{probe.map(p=><tr key={p.operation}><td className="p-2 font-mono">{p.operation}</td><td className="p-2">{p.ok?"OK":p.code==="not_tested"?"Não testada":p.status?"HTTP "+p.status:"Falha"}</td><td className="p-2">{p.code==="not_tested"?"—":p.code??"—"}</td><td className="p-2">{p.elapsedMs} ms</td></tr>)}</tbody></table></div>}
   {grants&&(!grants.length?<p className="text-xs text-muted-foreground">Nenhuma autorização retornada.</p>:<div className="divide-y divide-border">{grants.map(g=><div key={g.id} className="py-2"><p className="text-sm font-medium">{g.label||"Aplicação"}</p><p className="text-xs text-muted-foreground">{g.revokedAt?"Revogada":g.active===false?"Inativa":"Validade: "+(g.expiresAt?new Date(g.expiresAt).toLocaleDateString("pt-BR"):"não informada")}</p><p className="break-words text-xs text-muted-foreground">{g.scopes.join(" · ")}</p></div>)}</div>)}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-xs text-muted-foreground">{notice}</p>}
  </div>;

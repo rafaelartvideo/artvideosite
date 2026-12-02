@@ -1,4 +1,4 @@
-import {partnerRegistrationPayload,partnerRegistrationResult,projectPartnerGrants} from "../_shared/fiscal/partner-authorization.mjs";
+import {partnerRegistrationPayload,partnerRegistrationResult,projectPartnerGrants,diagnosePartnerRoutes} from "../_shared/fiscal/partner-authorization.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
 import { summarizeEmissionBootstrap } from "../_shared/fiscal/emission-diagnostics.mjs";
@@ -38,7 +38,7 @@ Deno.serve(async (request:Request)=>{
     if(new TextEncoder().encode(raw).byteLength>16384)return reply(413,{error:"REQUEST_TOO_LARGE"});
     let body;
     try{body=JSON.parse(raw);}catch{return reply(400,{error:"INVALID_REQUEST"});}
-    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","disconnect","bind_read","emission_diagnosis","nfse_preparation","nfse_production_status","nfse_prepare","goods_preparation","goods_prepare","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry","partner_grants","partner_register"].includes(body.action)||
+    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","disconnect","bind_read","emission_diagnosis","nfse_preparation","nfse_production_status","nfse_prepare","goods_preparation","goods_prepare","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry","partner_grants","partner_register","partner_diagnostics"].includes(body.action)||
       !Object.keys(body).every(k=>["action","accountId","label","cnpjLimit","email","password","organizationId","confirm","emitterId","confirmedCnpj","requestKey","profileId","profileVersion","catalogCode","series","commercial","operationId","kind","remoteId","fields","expectedVersion","fiscalModel","environment"].includes(k)))return reply(400,{error:"INVALID_REQUEST"});
     if(body.action==="status"){
       const accounts=await admin.from("fiscal_provider_accounts").select("id,provider,label,cnpj_limit,is_active,inventory_verified_at").order("label").limit(100);
@@ -118,13 +118,18 @@ Deno.serve(async (request:Request)=>{
     if(!Array.isArray(response.empresas))return reply(502,{error:"INVALID_PROVIDER_RESPONSE"});
     const companies=response.empresas.map((c:Record<string,unknown>)=>({name:typeof c.nome==="string"?c.nome.slice(0,200):"",cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
     if(companies.some((c:{cnpj:string})=>!/^\d{14}$/.test(c.cnpj)))return reply(502,{error:"INVALID_PROVIDER_RESPONSE"});
-    if(["partner_grants","partner_register"].includes(body.action)){
+    if(["partner_grants","partner_register","partner_diagnostics"].includes(body.action)){
       const environment=body.environment;
       if(![1,2].includes(environment)||typeof body.organizationId!=="string"||!/^[0-9a-f-]{36}$/i.test(body.organizationId))return reply(400,{error:"INVALID_CONFIGURATION"});
       const [binding,org,issuer]=await Promise.all([admin.from("fiscal_organization_bindings").select("id,cnpj").eq("organization_id",body.organizationId).eq("account_id",account.data.id).eq("is_enabled",true).maybeSingle(),admin.from("organizations").select("document").eq("id",body.organizationId).eq("status","active").maybeSingle(),admin.from("fiscal_homologation_issuers").select("binding_id,cnpj,external_company_id,session_revision").eq("organization_id",body.organizationId).eq("account_id",account.data.id).maybeSingle()]);
       const b=binding.data,i=issuer.data,company=Number(i?.external_company_id);
       if(binding.error||org.error||issuer.error||!b||!i||!account.data.is_active||i.binding_id!==b.id||i.cnpj!==b.cnpj||i.session_revision!==account.data.session_revision||String(org.data?.document??"").replace(/\D/g,"")!==b.cnpj||companies.filter((c:{cnpj:string})=>c.cnpj===b.cnpj).length!==1||!Number.isSafeInteger(company)||company<1)return reply(409,{error:"EMITTER_BINDING_REQUIRED"});
       const partner=createFiscontroleProvider({token,timeoutMs:25000,allowPartnerAuthorization:true});
+      if(body.action==="partner_diagnostics"){
+        const probe=await diagnosePartnerRoutes(createFiscontroleProvider({token,timeoutMs:7000,allowPartnerAuthorization:true}),company,environment);
+        console.info(JSON.stringify({event:"fiscal_partner_route_diagnostics",...probe}));
+        return reply(200,{data:probe});
+      }
       if(body.action==="partner_grants"){
         try{return reply(200,{data:{grants:projectPartnerGrants(await partner.emission({operation:"partner_grants",company,environment}))}});}
         catch(error){

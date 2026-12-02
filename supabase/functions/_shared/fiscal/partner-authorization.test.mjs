@@ -3,3 +3,10 @@ test("registration requires confirmation and never grants issuance",()=>{assert.
 test("grant list never exposes credential",()=>{const id="12345678-1234-1234-1234-123456789abc";assert.equal(partnerRegistrationResult({id,application_token:"fake-token"}).grantId,id);assert.throws(()=>partnerRegistrationResult({id}),/UNCERTAIN/);assert.ok(!JSON.stringify(projectPartnerGrants({grants:[{id,label:"Union World",application_token:"fake-token"}]})).includes("fake-token"));});
 
 test("grant list accepts explicit list envelopes but rejects ambiguous and malformed rows",()=>{const id="12345678-1234-1234-1234-123456789abc";assert.equal(projectPartnerGrants({applications:[{id}]}).length,1);assert.deepEqual(projectPartnerGrants({entries:[]}),[]);assert.throws(()=>projectPartnerGrants({grants:[],applications:[]}),/UNRECOGNIZED/);assert.throws(()=>projectPartnerGrants({grants:[{id:"unknown"}]}),/UNRECOGNIZED/);});
+
+test("route diagnostics are sequential read-only and do not expose payloads",async()=>{
+ const {diagnosePartnerRoutes}=await import("./partner-authorization.mjs");const calls=[];
+ const r=await diagnosePartnerRoutes({emission:async x=>{calls.push(x);if(x.operation==="partner_grants"){const e=new Error("private payload");e.name="FiscalProviderError";e.status=404;e.providerCode="route";e.phase="http";throw e;}return {application_token:"SECRET"};}},2541,2);
+ assert.deepEqual(calls.map(x=>x.operation),["bootstrap","partner_grants","partner_capabilities","partner_profile_list","partner_classifications"]);assert.ok(calls.every(x=>x.environment===2&&x.company===2541));assert.equal(r.results[1].status,404);assert.equal(r.results[1].code,"route");assert.ok(!JSON.stringify(r).includes("SECRET"));assert.ok(!JSON.stringify(r).includes("private payload"));
+});
+test("route diagnostics stop on rate limit",async()=>{const {diagnosePartnerRoutes}=await import("./partner-authorization.mjs");let calls=0;const r=await diagnosePartnerRoutes({emission:async()=>{calls++;const e=new Error("rate");e.name="FiscalProviderError";e.status=429;throw e;}},2541,1);assert.equal(calls,1);assert.equal(r.results[4].code,"not_tested");});
