@@ -51,7 +51,7 @@ function PreviewSkeleton(){
     <span className="sr-only">Consultando os dados da OS</span>
     <div aria-hidden="true" className="space-y-4 motion-safe:animate-pulse">
       <Section title="Cliente"><div className="grid gap-4 sm:grid-cols-2">{[0,1,2].map(i=><div key={i} className={i===2?"sm:col-span-2":""}><div className="mb-2 h-3 w-24 rounded bg-muted"/><div className="h-4 w-3/4 rounded bg-muted"/></div>)}</div></Section>
-      {["Serviços · NFS-e","Produtos · NF-e / NFC-e","Resumo financeiro","Conferência antes da emissão"].map(title=><Section key={title} title={title}><div className="h-4 w-2/3 rounded bg-muted"/></Section>)}
+      {["Nota de serviço","Nota de produto / Nota de consumidor","Resumo financeiro","Conferência antes da emissão"].map(title=><Section key={title} title={title}><div className="h-4 w-2/3 rounded bg-muted"/></Section>)}
     </div>
   </div>;
 }
@@ -77,7 +77,7 @@ export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onC
   if(nfseDraft)return <PrepareLinkedNfse organizationId={organizationId} draft={nfseDraft} onClose={()=>{void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});onClose();}}/>;
   const canPrepare=!!p?.completedAt&&hasPermission("fiscal.drafts.manage");
   const models:("55"|"NFSE")[]=[...(p&&(p.service??0)>0&&(!preferredModel||preferredModel==="NFSE")?["NFSE" as const]:[]),...(p&&(p.products??0)>0&&(!preferredModel||preferredModel==="55")?["55" as const]:[])];
-  return <FiscalEmissionWizard step={0} busy={saving} onClose={onClose} title="Emissão fiscal" description={"OS "+orderNumber+" · Documentos fiscais"} footer={<div className="flex w-full flex-wrap items-center justify-end gap-2"><BtnSecondary disabled={saving} onClick={onClose}>Fechar</BtnSecondary>{q.isError&&<AdminButton variant="secondary" disabled={q.isFetching} onClick={()=>void q.refetch()}>Tentar novamente</AdminButton>}{canPrepare&&models.map(model=><AdminButton key={model} disabled={saving||q.isFetching} onClick={()=>void saveDraft(model)}>{saving?"Preparando…":model==="NFSE"?"Preparar / consultar NFS-e":"Preparar / consultar NF-e"}</AdminButton>)}</div>}>
+  return <FiscalEmissionWizard step={0} busy={saving} onClose={onClose} title="Emissão fiscal" description={"OS "+orderNumber+" · Documentos fiscais"} footer={<div className="flex w-full flex-wrap items-center justify-end gap-2"><BtnSecondary disabled={saving} onClick={onClose}>Fechar</BtnSecondary>{q.isError&&<AdminButton variant="secondary" disabled={q.isFetching} onClick={()=>void q.refetch()}>Tentar novamente</AdminButton>}{canPrepare&&models.map(model=><AdminButton key={model} disabled={saving||q.isFetching} onClick={()=>void saveDraft(model)}>{saving?"Preparando…":model==="NFSE"?"Preparar / consultar nota de serviço":"Preparar / consultar nota de produto"}</AdminButton>)}</div>}>
     {q.isPending?<PreviewSkeleton/>:q.isError?<div className="space-y-3"><p role="alert" className="text-sm text-destructive">Não foi possível consultar a OS e seus itens. Confira as permissões e tente novamente.</p></div>:p&&<div className="space-y-4 text-sm">
       
       <Section title="Cliente">
@@ -88,7 +88,7 @@ export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onC
           <div className="sm:col-span-2"><dt className="text-xs font-medium text-muted-foreground">Endereço cadastrado</dt><dd className="mt-1 break-words font-medium">{address?[address.street,address.number,address.complement,address.neighborhood,address.city,address.state,address.zip_code].filter(Boolean).join(", ")||"Não definido":"Não definido"}</dd></div>
         </dl>
       </Section>
-      {([["service","Serviços · NFS-e",p.service],["product","Produtos · NF-e / NFC-e",p.products]] as const).map(([kind,title,total])=><Section key={kind} title={title} actions={<span className="text-sm font-semibold tabular-nums">{brl(total)}</span>} flush>
+      {([["service","Nota de serviço",p.service],["product","Nota de produto / Nota de consumidor",p.products]] as const).map(([kind,title,total])=><Section key={kind} title={title} actions={<span className="text-sm font-semibold tabular-nums">{brl(total)}</span>} flush>
         {p.grouped[kind].length?<div className="divide-y divide-border">{p.grouped[kind].map((item:{id:string;title:string;quantity:number;unit:string;amount:number|null;catalogId:string|null})=><div key={item.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"><div className="min-w-0"><p className="break-words font-medium">{item.title}</p><p className="text-xs text-muted-foreground">{item.quantity} {item.unit}{item.catalogId?" · Vinculado ao cadastro":" · Item avulso"}</p></div><span className="shrink-0 tabular-nums">{brl(item.amount)}</span></div>)}</div>:<div data-admin-section-empty="true" className="px-4 py-5 text-center text-xs text-muted-foreground">Nenhum item comercial listado.</div>}
         {kind==="product"&&p.consumedCount>0&&<p className="border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-5">{p.consumedCount} registro(s) de peças na resolução. Não somados novamente ao total comercial.</p>}
       </Section>)}

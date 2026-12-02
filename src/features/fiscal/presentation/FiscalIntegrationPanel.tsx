@@ -16,7 +16,7 @@ function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=fal
   const service=fiscalModel==="NFSE";
   const [production,setProduction]=useState(true);
   const productionRead=production;
-  const title=service?"NFS-e":fiscalModel==="55"?"NF-e":"NFC-e";
+  const title=service?"Nota de serviço (NFS-e)":fiscalModel==="55"?"Nota de produto (NF-e)":"Nota de consumidor (NFC-e)";
   const [loading,setLoading]=useState(false);
   const [data,setData]=useState<NfsePreparation|null>(null);
   const [reviewOpen,setReviewOpen]=useState(false);
@@ -79,7 +79,7 @@ function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=fal
       {data.providerStatus!==null&&<p className="text-xs text-muted-foreground">Consulta das opções de preparação não confirmada · HTTP {data.providerStatus||"indisponível"}{data.providerCode?" · "+data.providerCode:""}</p>}
       {saveNotice&&<p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">{saveNotice}</p>}
       {data.serviceProfiles.some(p=>p.label)&&<div className="space-y-1"><p className="font-medium">Perfis fiscais existentes</p>{data.serviceProfiles.map((p,i)=><div key={String(p.id)+":"+i} className="rounded-md border border-border px-3 py-2"><span>{p.label||"Perfil fiscal"}</span><span className="ml-2 text-xs text-muted-foreground">Revisão {p.version??"—"}</span></div>)}</div>}
-      {fiscalModel==="65"&&!data.review&&<p className="rounded-md border border-border p-3 text-sm text-muted-foreground">O Fiscontrole não retornou uma configuração identificada como modelo 65. Apenas o diagnóstico de NFC-e acima está confirmado; os dados de NF-e não serão reutilizados.</p>}
+      {fiscalModel==="65"&&!data.review&&<p className="rounded-md border border-border p-3 text-sm text-muted-foreground">O Fiscontrole não retornou uma configuração identificada como modelo 65. Apenas o diagnóstico de nota de consumidor acima está confirmado; os dados de nota de produto não serão reutilizados.</p>}
       {data.review&&<div className="space-y-3 rounded-lg border border-border p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><h5 className="font-medium">Configuração fiscal · {title}</h5><p className="text-xs text-muted-foreground">Dados atuais do Fiscontrole · {productionRead?"Produção":"Homologação"}{data.review.expectedVersion!==null?` · Revisão ${data.review.expectedVersion}`:data.review.providerVersion!=null?` · Versão da preparação ${data.review.providerVersion}`:" · Revisão não informada"}</p></div>
@@ -89,7 +89,7 @@ function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=fal
         {data.review.providerSaved!=null&&<p className="text-xs text-muted-foreground">{data.review.providerSaved?"Preparação registrada no provedor.":"O provedor não confirmou uma preparação salva."}</p>}
         {tenant&&<p className="text-xs text-muted-foreground">Consulta das configurações no provedor. A alteração direta ainda depende de validação do contrato de gravação.</p>}
         {productionRead&&<p className="text-xs text-muted-foreground">Configuração de produção. A edição exige autorização fiscal e confirmação do responsável; a numeração permanece protegida.</p>}
-        {!productionRead&&!data.review.canPrepare&&<p className="text-xs text-muted-foreground">{fiscalModel==="65"?"Configuração de NFC-e em consulta; gravação ainda não validada.":data.review.reviewReason==="expanded_contract"?"Consulta ampliada disponível. Gravação protegida até confirmação do contrato de preparação ampliada (NF-e).":"A edição depende de um contrato de preparação reconhecido e de autorização fiscal no provedor."}</p>}
+        {!productionRead&&!data.review.canPrepare&&<p className="text-xs text-muted-foreground">{fiscalModel==="65"?"Configuração de nota de consumidor em consulta; gravação ainda não validada.":data.review.reviewReason==="expanded_contract"?"Consulta ampliada disponível. Gravação protegida até confirmação do contrato de preparação ampliada (nota de produto).":"A edição depende de um contrato de preparação reconhecido e de autorização fiscal no provedor."}</p>}
         {reviewOpen&&<div className="space-y-3">
           {data.review.evidencePresent!=null&&<p className="text-xs text-muted-foreground">Evidência fiscal: {data.review.evidencePresent?"Informada no provedor":"Não informada"}</p>}
           <div className="flex flex-wrap gap-1.5" aria-label="Etapas da revisão fiscal">{data.review.sections.map((section,index)=><button key={section.title} type="button" aria-current={reviewStep===index?"step":undefined} onClick={()=>setReviewStep(index)} className={`rounded-md border px-2.5 py-1.5 text-xs font-medium ${reviewStep===index?"border-primary text-primary":"border-border text-muted-foreground"}`}>{index+1}. {section.title}</button>)}</div>
@@ -110,7 +110,7 @@ function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=fal
         </div>}
       </div>}
       <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Diagnóstico da integração</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/30 p-3">{JSON.stringify({profiles:data.serviceProfiles,options:data.preparation,commercialSchema:data.commercialSchema},null,2)}</pre></details>
-      <p className="text-xs text-muted-foreground">{service?"Emissão de NFS-e depende da preparação e habilitação municipal.":fiscalModel==="65"?"Emissão de NFC-e depende da preparação, credenciamento e cobertura do autorizador.":"A emissão depende de perfil, série e autorização fiscal válidos no ambiente selecionado."}</p>
+      <p className="text-xs text-muted-foreground">{service?"Emissão de nota de serviço depende da preparação e habilitação municipal.":fiscalModel==="65"?"Emissão de nota de consumidor depende da preparação, credenciamento e cobertura do autorizador.":"A emissão depende de perfil, série e autorização fiscal válidos no ambiente selecionado."}</p>
     </div>}
   </section>;
 }
@@ -119,9 +119,9 @@ export function FiscalPreparationTabs({accountId,organizationId,tenant=false}:{a
   return <section className="space-y-3 rounded-lg border border-border p-3">
     <div><h4 className="text-sm font-semibold">Configurações fiscais</h4><p className="text-xs text-muted-foreground">Empresa vinculada · Consulte a preparação por modelo e ambiente para verificar a disponibilidade.</p></div>
     <div role="tablist" aria-label="Modelos fiscais" className="grid grid-cols-3 gap-1 rounded-lg bg-muted/40 p-1">
-      {([["55","NF-e"],["NFSE","NFS-e"],["65","NFC-e"]] as const).map(([value,label])=><button key={value} type="button" role="tab" aria-selected={model===value} onClick={()=>setModel(value)} className={`rounded-md px-3 py-2 text-sm font-medium ${model===value?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
+      {([["55","Nota de produto"],["NFSE","Nota de serviço"],["65","Nota de consumidor"]] as const).map(([value,label])=><button key={value} type="button" role="tab" aria-selected={model===value} onClick={()=>setModel(value)} className={`rounded-md px-3 py-2 text-sm font-medium ${model===value?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
     </div>
-    <div role="tabpanel" aria-label={model==="55"?"NF-e":model==="65"?"NFC-e":"NFS-e"}><FiscalPreparationPanel key={model} accountId={accountId} organizationId={organizationId} fiscalModel={model} tenant={tenant}/></div>
+    <div role="tabpanel" aria-label={model==="55"?"Nota de produto":model==="65"?"Nota de consumidor":"Nota de serviço"}><FiscalPreparationPanel key={model} accountId={accountId} organizationId={organizationId} fiscalModel={model} tenant={tenant}/></div>
   </section>;
 }
 export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated}:{organizationId:string;targetCompany:{id:string;name:string}|null;onActivated:(id:string)=>void}){

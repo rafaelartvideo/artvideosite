@@ -28,5 +28,5 @@ test("preparação não transmite e emissão exige autorização independente",(
  const os=read("OrderFiscalPreviewButton.tsx");
  assert.ok(!os.includes('<Section title="Emissão fiscal">'));
  assert.ok(os.includes("footer={<div"));
- assert.ok(os.includes("Preparar / consultar NFS-e"));
+ assert.ok(os.includes("Preparar / consultar nota de serviço"));
 });
