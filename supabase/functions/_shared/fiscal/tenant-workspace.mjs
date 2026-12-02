@@ -23,7 +23,7 @@ const goodsDraftActions=["goods_draft_defaults","goods_draft_status","goods_draf
 const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link","avulsa_event_status","avulsa_event_prepare","avulsa_event_send","avulsa_event_process","avulsa_event_check","avulsa_event_discard","avulsa_event_download","avulsa_cancel_status","avulsa_cancel_send","avulsa_cancel_process","avulsa_cancel_download","avulsa_edit_preview","avulsa_edit_save","avulsa_delete"];
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
-const documentEventActions=["document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
+const documentEventActions=["document_event_list","document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
 export const tenantFiscalActions=[...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
@@ -229,24 +229,38 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext});
  }
  if(documentEventActions.includes(action)){
-   if(!uuid.test(body.documentId||""))fail("INVALID_DOCUMENT");
    const scoped=q=>scope(q).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
-   const doc=result(await scoped(admin.from("fiscal_captured_documents").select("document_type,fiscal_key")).eq("id",body.documentId).maybeSingle());
-   if(!doc||!["nfe","nfse"].includes(doc.document_type)||typeof doc.fiscal_key!=="string"||!doc.fiscal_key)fail("OPERATION_NOT_AVAILABLE");
-   const nfse=doc.document_type==="nfse";
-   const table=nfse?"fiscal_nfse_production_drafts":"fiscal_goods_production_operations";
-   const fields="id,service_order_id,standalone_id,order_draft_id,source_updated_at,session_revision,state,official_number,access_key,protocol,remote_id"+(nfse?",cancel_state":",sales_order_id");
-   const rows=result(await scoped(admin.from(table).select(fields)).eq("access_key",doc.fiscal_key).in("state",["authorized","cancelled"]).limit(2));
-   if(rows.length!==1||!rows[0].official_number||!rows[0].protocol||!uuid.test(rows[0].remote_id||"")||rows[0].session_revision!==account.session_revision)fail("OPERATION_NOT_AVAILABLE");
-   const row=rows[0],sourceType=row.standalone_id?"standalone":row.sales_order_id?"sale":"os";
+   const fields="id,service_order_id,standalone_id,order_draft_id,source_updated_at,session_revision,state,official_number,access_key,protocol,remote_id,updated_at";
+   const ledger=(nfse)=>scoped(admin.from(nfse?"fiscal_nfse_production_drafts":"fiscal_goods_production_operations").select(fields+(nfse?",cancel_state":",sales_order_id"))).in("state",["authorized","cancelled"]).eq("session_revision",account.session_revision);
+   const sourceOf=r=>r.standalone_id?"standalone":r.sales_order_id?"sale":"os";
+   const allowed=(r,nfse)=>{const source=sourceOf(r);return nfse?(source==="standalone"?tenantPermission("avulsa_cancel_status",permitted):tenantPermission("nfse_cancel_status",permitted,"os")):(source==="standalone"?tenantPermission("avulsa_event_status",permitted):tenantPermission("goods_event_status",permitted,source));};
+   const valid=r=>!!r.official_number&&!!r.protocol&&uuid.test(r.remote_id||"")&&r.session_revision===account.session_revision;
+   const project=(r,nfse)=>({operationId:r.id,model:nfse?"NFSE":"55",state:r.state,number:r.official_number,cancelState:r.cancel_state??null,sourceType:sourceOf(r),updatedAt:r.updated_at});
+   if(action==="document_event_list"){
+     const page=body.page??1,limit=body.limit??20;if(!Number.isSafeInteger(page)||page<1||page>100||!Number.isSafeInteger(limit)||limit<1||limit>50)fail("INVALID_FILTER");
+     // Each ledger is bounded; request the next page if more authorized rows exist.
+     const [g,n]=await Promise.all([false,true].map(nfse=>ledger(nfse).order("updated_at",{ascending:false}).order("id",{ascending:false}).range(0,page*limit)));
+     const all=[...result(g).filter(r=>valid(r)&&allowed(r,false)).map(r=>project(r,false)),...result(n).filter(r=>valid(r)&&allowed(r,true)).map(r=>project(r,true))].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||a.operationId.localeCompare(b.operationId));
+     return {rows:all.slice((page-1)*limit,page*limit),hasMore:all.length>page*limit};
+   }
+   let candidates=[];
+   if(body.documentId!==undefined){
+     if(!uuid.test(body.documentId)||body.operationId!==undefined)fail("INVALID_DOCUMENT");
+     const doc=result(await scoped(admin.from("fiscal_captured_documents").select("document_type,fiscal_key")).eq("id",body.documentId).maybeSingle());
+     if(!doc||!["nfe","nfse"].includes(doc.document_type)||typeof doc.fiscal_key!=="string"||!doc.fiscal_key)fail("OPERATION_NOT_AVAILABLE");
+     const nfse=doc.document_type==="nfse";
+     candidates=result(await ledger(nfse).eq("access_key",doc.fiscal_key).limit(2)).map(row=>({row,nfse}));
+   }else{
+     if(!uuid.test(body.operationId||""))fail("INVALID_OPERATION_ID");
+     const [g,n]=await Promise.all([false,true].map(nfse=>ledger(nfse).eq("id",body.operationId).limit(2)));
+     candidates=[...result(g).map(row=>({row,nfse:false})),...result(n).map(row=>({row,nfse:true}))];
+   }
+   if(candidates.length!==1||!valid(candidates[0].row))fail("OPERATION_NOT_AVAILABLE");
+   const {row,nfse}=candidates[0],sourceType=sourceOf(row);
    const orderId=row.standalone_id||row.sales_order_id||row.service_order_id;
-   if(!uuid.test(orderId||""))fail("OPERATION_NOT_AVAILABLE");
-   const authorized=nfse?(sourceType==="standalone"?tenantPermission("avulsa_cancel_status",permitted):tenantPermission("nfse_cancel_status",permitted,"os")):(sourceType==="standalone"?tenantPermission("avulsa_event_status",permitted):tenantPermission("goods_event_status",permitted,sourceType));
-   if(!authorized)fail("FISCAL_ACCESS_DENIED");
-   if(action==="document_event_context")return {operationId:row.id,model:nfse?"NFSE":"55",state:row.state,number:row.official_number,cancelState:row.cancel_state??null};
+   if(!uuid.test(orderId||"")||!allowed(row,nfse))fail("FISCAL_ACCESS_DENIED");
+   if(action==="document_event_context")return project(row,nfse);
    if(nfse!==action.startsWith("document_cancel_"))fail("INVALID_OPERATION");
-   // The capture identifies a persisted, authorized production ledger. Never
-   // accept a caller-supplied remote UUID or derive one from the captured key.
    const command=action.replace(/^document_/,nfse?"nfse_":"goods_");
    return providerCall(command,{confirm:body.confirm,kind:body.kind,eventId:body.eventId,eventText:body.eventText,attest:body.attest,reasonCode:body.reasonCode},false,sourceType==="os"?row.order_draft_id:null,{sourceType,orderId,sourceUpdatedAt:row.source_updated_at});
  }
