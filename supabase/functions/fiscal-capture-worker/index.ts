@@ -1,7 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
 import { refreshCapturedMetadata } from "../_shared/fiscal/captured-metadata.ts";
-const types=new Set(["nfe","nfce","nfse","cte","eventonfe","eventocte"]);
+import { syncPendingStatus } from "../_shared/fiscal/pending-status-sync.mjs";
+const types=new Set(["nfe","nfce","nfse","cte","eventonfe","eventocte","pending"]);
 const uuid=/^[0-9a-f-]{36}$/i;
 const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 Deno.serve(async request=>{
@@ -24,7 +25,7 @@ Deno.serve(async request=>{
   if(claim.data!==true)return reply(200,{deferred:true});
   bindingIdForLease=bindingId;
   const started=Date.now();
-  const sync=createSupabaseFiscalSync({admin,timeoutMs:12000,resolveSecret:async({accountId,credentialRef}:{accountId:string;credentialRef:string})=>{
+  const resolveSecret=async({accountId,credentialRef}:{accountId:string;credentialRef:string})=>{
    if(/^vault_[0-9a-f-]{36}$/.test(credentialRef)){
     const r=await admin.rpc("fiscal_read_provider_session",{p_account:accountId});
     if(!r.error&&typeof r.data==="string")return r.data;
@@ -32,22 +33,27 @@ Deno.serve(async request=>{
     const token=Deno.env.get(credentialRef);if(token)return token;
    }
    throw Error("FISCAL_SECRET_UNAVAILABLE");
-  }});
+  };
+  const sync=createSupabaseFiscalSync({admin,timeoutMs:12000,resolveSecret});
   // Reuse the existing verified binding, cursor, immutable XML and atomic commit.
   let captureFailed=false,processed=0,hasMore=false;
-  try{const result=await sync({bindingId,type,limit:2});processed=result.processed;hasMore=result.hasMore;}
+  try{if(type!=="pending"){const result=await sync({bindingId,type,limit:type==="eventocte"?1:2});processed=result.processed;hasMore=result.hasMore;}}
   catch{captureFailed=true;}
   // Backfill original XMLs without calling the external provider again.
-  const binding=await admin.from("fiscal_organization_bindings").select("id,organization_id,account_id,cnpj").eq("id",bindingId).eq("is_enabled",true).eq("sync_enabled",true).maybeSingle();
+  const binding=await admin.from("fiscal_organization_bindings").select("id,organization_id,account_id,cnpj,sync_enabled").eq("id",bindingId).eq("is_enabled",true).eq("sync_enabled",true).maybeSingle();
   if(binding.error||!binding.data)return reply(503,{error:"FISCAL_SCOPE_UNAVAILABLE"});
   const b=binding.data;
   const [org,module,account,inventory]=await Promise.all([
    admin.from("organizations").select("document").eq("id",b.organization_id).eq("status","active").maybeSingle(),
    admin.from("organization_modules").select("module_key").eq("organization_id",b.organization_id).eq("module_key","fiscal").eq("is_enabled",true).maybeSingle(),
-   admin.from("fiscal_provider_accounts").select("id,inventory_verified_at").eq("id",b.account_id).eq("is_active",true).eq("provider","fiscontrole").maybeSingle(),
+   admin.from("fiscal_provider_accounts").select("id,inventory_verified_at,session_revision,credential_ref").eq("id",b.account_id).eq("is_active",true).eq("provider","fiscontrole").maybeSingle(),
    admin.from("fiscal_account_cnpjs").select("verified_at").eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle()
   ]);
   if([org,module,account,inventory].some(r=>r.error)||org.data?.document?.replace(/\D/g,"")!==b.cnpj||!module.data||!account.data?.inventory_verified_at||!inventory.data?.verified_at)return reply(403,{error:"ACCESS_DENIED"});
+  if(type==="pending"){
+   const outcome=await syncPendingStatus({admin,binding:b,account:account.data,actorId:null,resolveToken:()=>resolveSecret({accountId:b.account_id,credentialRef:account.data.credential_ref})});
+   return reply(outcome.unavailable?503:200,outcome);
+  }
   const rows=await admin.from("fiscal_captured_documents").select("id,organization_id,binding_id,account_id,document_type,fiscal_key,storage_key,sha256").eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("document_type",type).is("direction_checked_at",null).order("captured_at").limit(30);
   if(rows.error)return reply(503,{error:"FISCAL_PERSISTENCE_UNAVAILABLE"});
   let classified=0;
