@@ -242,7 +242,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
     });
   };
   const sessionRef = useRef<SipSession | null>(null);
-  const finishSessionRef = useRef<((failed:boolean,event?:{cause?:unknown;message?:{status_code?:number}})=>void)|null>(null);
+  const finishSessionRef = useRef<((failed:boolean,event?:{cause?:unknown;message?:{status_code?:number;getHeader?:(name:string)=>unknown}})=>void)|null>(null);
   const sessionWatchRef = useRef<ReturnType<typeof setInterval>|null>(null);
   const answerPendingRef = useRef<SipSession|null>(null);
   const [answerPending,setAnswerPending]=useState(false);
@@ -568,7 +568,7 @@ setTestFlowError('');
           setCallState("active");
           setNotice("Chamada em andamento.");
         });
-        const finish = (failed: boolean, event?: {cause?:unknown;message?:{status_code?:number}}) => {
+        const finish = (failed: boolean, event?: {cause?:unknown;message?:{status_code?:number;getHeader?:(name:string)=>unknown}}) => {
           if (!isCurrent() || sessionRef.current !== session) return;
           clearSessionWatch();finishSessionRef.current=null;answerPendingRef.current=null;setAnswerPending(false);
           controlAbortRef.current?.abort();
@@ -587,7 +587,7 @@ setTestFlowError('');
           if (locallyRejected) locallyRejectedRef.current = null;
           // A completed SIP session releases the operator immediately. A new INVITE is handled independently.
           setRemoteParty("");
-          const result=callEndMessage(failed,wasConfirmed||wasAccepted,locallyRejected,event?.cause,event?.message?.status_code);
+          const result=callEndMessage(failed,wasConfirmed||wasAccepted,locallyRejected,event?.cause,event?.message?.status_code,{incoming:session.direction==="incoming",reasonHeader:event?.message?.getHeader?.("Reason")});
           setNotice(result);
           setCallResult(result);
           setCompletedCall(previous => ({
