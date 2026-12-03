@@ -477,6 +477,9 @@ setTestFlowError('');
         password: secret,
         display_name: "Union World",
         register: true,
+        // The Asterisk queue owns the deadline (up to 300 seconds).
+        // Do not reject a still-ringing offer at JsSIP's default 60s.
+        no_answer_timeout: 310,
         session_timers: false,
       });
       uaOrganizationRef.current = activeOrganizationId;
@@ -488,7 +491,7 @@ setTestFlowError('');
       ua.on('connected', () => {
         if (!isCurrent()) return;
         transportConnected = true;
-        if (!sessionRef.current?.isEstablished()) setNotice('Conexão segura aberta. Aguardando o registro SIP...');
+        if (!sessionRef.current) setNotice('Conexão segura aberta. Aguardando o registro SIP...');
       });
       ua.on("registered", () => {
         if (!isCurrent()) return;
@@ -507,14 +510,13 @@ setTestFlowError('');
       });
       ua.on("disconnected", () => {
         if (!isCurrent()) return;
-        const interrupted=sessionRef.current;
-        // A lost signaling connection cannot deliver CANCEL for an unanswered call.
-        if(interrupted&&!interrupted.isEstablished()) {
-          try{interrupted.terminate();}catch{/* transport already unavailable */}
-          if(sessionRef.current===interrupted)finishSessionRef.current?.(true,{cause:"Connection Error"});
+        // Registration/transport is not the call lifecycle. Let JsSIP deliver
+        // a terminal session event (or the session watchdog observe isEnded()).
+        // Never manufacture a hangup or stop ringback from a transport event.
+        if (!sessionRef.current) {
+          setRemoteParty("");
+          ringbackRef.current?.dispose();
         }
-        if (!sessionRef.current) setRemoteParty("");
-        ringbackRef.current?.dispose();
         setRegistration("connecting");
         setNotice("Reconectando ao PABX automaticamente...");
       });
@@ -598,7 +600,7 @@ setTestFlowError('');
         session.on("failed", (event) => finish(true,event));
         // Listen before attaching media. Reconcile the actual SDK state if a
         // terminal event was missed, including browser visibility changes.
-        const reconcile=()=>{if(!isCurrent()||sessionRef.current!==session){clearSessionWatch();return;}if(session.isEnded())finish(false);};
+        const reconcile=()=>{if(!isCurrent()||sessionRef.current!==session)return;if(session.isEnded())finish(false);};
         sessionWatchRef.current=setInterval(reconcile,500);
         attachMedia(session, generation);
         reconcile();
@@ -909,6 +911,7 @@ setTestFlowError('');
     if (outputPendingRef.current) { setNotice('Aguarde a confirmação da saída de áudio antes de atender.'); return; }
     const session=sessionRef.current;
     if (callState !== "incoming" || !session || answerPendingRef.current===session) return;
+    if (!uaRef.current?.isConnected?.()) { setNotice("Reconectando ao PABX. Aguarde para atender."); return; }
     if(session.isEnded()||!session.isInProgress()){
       if(session.isEnded())finishSessionRef.current?.(false);
       return;
@@ -1111,7 +1114,7 @@ setTestFlowError('');
             
           </>}
           {callState === "incoming" && <div className="grid grid-cols-2 gap-2" role="group" aria-label="Responder chamada recebida">
-            <AdminButton variant="success" className="!w-full" onClick={answer} disabled={outputPending||answerPending} loading={answerPending} loadingText="Atendendo...">
+            <AdminButton variant="success" className="!w-full" onClick={answer} disabled={outputPending||answerPending||registration!=="registered"} loading={answerPending} loadingText="Atendendo...">
               <PhoneIncoming size={17}/> Atender
             </AdminButton>
             <AdminButton variant="danger" className="!w-full" onClick={hangup}>
