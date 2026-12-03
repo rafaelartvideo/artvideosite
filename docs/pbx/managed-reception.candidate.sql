@@ -169,7 +169,7 @@ create policy pbx_voice_preview_anon_delete on storage.objects as restrictive fo
 
 -- Native URA v2 shares the established routing and schedule validation.
 create or replace function private.pbx_validate_flow_config(p_org uuid,p_config jsonb,p_ready boolean)
-returns void language plpgsql security definer set search_path='' as $
+returns void language plpgsql security definer set search_path='' as $$
 declare keys text[]=array['version','mode','prompt_id','closed_prompt_id','options','fallback','closed_target',
  'timezone','schedule_enabled','windows','holidays','timeout_seconds','repeats']; item jsonb; d jsonb;
  prompt uuid; seen text[]='{}'; txt text; holiday date; native boolean; phrase_count integer;
@@ -183,8 +183,8 @@ begin
   or jsonb_typeof(p_config->'timezone')<>'string'
   or not exists(select 1 from pg_catalog.pg_timezone_names where name=p_config->>'timezone')
   or jsonb_typeof(p_config->'timeout_seconds')<>'number'
-  or (p_config->>'timeout_seconds') !~ '^(5|[6-9]|[12][0-9]|30)
-  or jsonb_typeof(p_config->'repeats')<>'number' or (p_config->>'repeats') !~ '^[0-3]
+  or (p_config->>'timeout_seconds') !~ '^(5|[6-9]|[12][0-9]|30)$'
+  or jsonb_typeof(p_config->'repeats')<>'number' or (p_config->>'repeats') !~ '^[0-3]$'
   or jsonb_typeof(p_config->'options')<>'array' or jsonb_typeof(p_config->'windows')<>'array'
   or jsonb_typeof(p_config->'holidays')<>'array' then
   raise exception 'Configuracao de fluxo invalida.' using errcode='23514';
@@ -231,7 +231,7 @@ begin
  for item in select value from jsonb_array_elements(p_config->'options') loop
   if jsonb_typeof(item)<>'object' or not(item ?& array['digit','target'])
    or (item-array['digit','target'])<>'{}'::jsonb or jsonb_typeof(item->'digit')<>'string'
-   or (item->>'digit') !~ '^[0-9] or item->>'digit'=any(seen)
+   or (item->>'digit') !~ '^[0-9]$' or item->>'digit'=any(seen)
    or not private.pbx_flow_target_valid(p_org,item->'target',p_ready) then
    raise exception 'Opcao de menu invalida.' using errcode='23514';
   end if;
@@ -243,15 +243,15 @@ begin
   if jsonb_typeof(item)<>'object' or not(item ?& array['days','start','end'])
    or (item-array['days','start','end'])<>'{}'::jsonb or jsonb_typeof(item->'days')<>'array'
    or jsonb_typeof(item->'start')<>'string' or jsonb_typeof(item->'end')<>'string'
-   or (item->>'start') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]
-   or (item->>'end') !~ '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)
+   or (item->>'start') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+   or (item->>'end') !~ '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$'
    or item->>'start'=item->>'end' then
    raise exception 'Janela de horario invalida.' using errcode='23514';
   end if;
   if jsonb_array_length(item->'days') not between 1 and 7 then raise exception 'Dias invalidos.' using errcode='23514'; end if;
   seen='{}';
   for d in select value from jsonb_array_elements(item->'days') loop
-   if jsonb_typeof(d)<>'number' or d::text !~ '^[1-7] or d::text=any(seen) then
+   if jsonb_typeof(d)<>'number' or d::text !~ '^[1-7]$' or d::text=any(seen) then
     raise exception 'Dias invalidos.' using errcode='23514'; end if;
    seen=array_append(seen,d::text);
   end loop;
@@ -259,17 +259,17 @@ begin
  seen='{}';
  for item in select value from jsonb_array_elements(p_config->'holidays') loop
   txt=item#>>'{}';
-  if jsonb_typeof(item)<>'string' or txt !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} or txt=any(seen) then
+  if jsonb_typeof(item)<>'string' or txt !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' or txt=any(seen) then
    raise exception 'Feriado invalido.' using errcode='23514'; end if;
   begin holiday=txt::date; exception when others then raise exception 'Feriado invalido.' using errcode='23514'; end;
   if to_char(holiday,'YYYY-MM-DD')<>txt then raise exception 'Feriado invalido.' using errcode='23514'; end if;
   seen=array_append(seen,txt);
  end loop;
 end;
-$;
+$$;
 
 create or replace function private.pbx_save_call_flow(p_organization_id uuid,p_flow_id uuid,p_name text,p_test_extension integer,p_enabled boolean,p_config jsonb)
-returns uuid language plpgsql security definer set search_path='' as $
+returns uuid language plpgsql security definer set search_path='' as $$
 declare result uuid;
 begin
  if not private.pbx_has_permission(p_organization_id,'pbx.manage') then raise exception 'Sem permissao PABX.' using errcode='42501'; end if;
@@ -295,5 +295,5 @@ begin
  end if;
  return result;
 end;
-$;
+$$;
 commit;
