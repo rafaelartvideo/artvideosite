@@ -13,11 +13,18 @@ Deno.serve(async request=>{
  const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
  const verified=await admin.rpc("verify_fiscal_capture_worker_token",{p_token:key});
  if(verified.error||verified.data!==true)return reply(403,{error:"ACCESS_DENIED"});
+ let bindingIdForLease:string|null=null,leaseToken:string|null=null;
  try{
   const raw=await request.text();if(raw.length>1024)return reply(400,{error:"INVALID_REQUEST"});
   const {bindingId,type}=JSON.parse(raw);
   if(typeof bindingId!=="string"||!uuid.test(bindingId)||!types.has(type))return reply(400,{error:"INVALID_REQUEST"});
-  const sync=createSupabaseFiscalSync({admin,timeoutMs:15000,resolveSecret:async({accountId,credentialRef}:{accountId:string;credentialRef:string})=>{
+  leaseToken=crypto.randomUUID();
+  const claim=await admin.rpc("fiscal_capture_claim",{p_binding:bindingId,p_token:leaseToken});
+  if(claim.error)return reply(503,{error:"FISCAL_LEASE_UNAVAILABLE"});
+  if(claim.data!==true)return reply(200,{deferred:true});
+  bindingIdForLease=bindingId;
+  const started=Date.now();
+  const sync=createSupabaseFiscalSync({admin,timeoutMs:12000,resolveSecret:async({accountId,credentialRef}:{accountId:string;credentialRef:string})=>{
    if(/^vault_[0-9a-f-]{36}$/.test(credentialRef)){
     const r=await admin.rpc("fiscal_read_provider_session",{p_account:accountId});
     if(!r.error&&typeof r.data==="string")return r.data;
@@ -28,7 +35,7 @@ Deno.serve(async request=>{
   }});
   // Reuse the existing verified binding, cursor, immutable XML and atomic commit.
   let captureFailed=false,processed=0,hasMore=false;
-  try{const result=await sync({bindingId,type,limit:1});processed=result.processed;hasMore=result.hasMore;}
+  try{const result=await sync({bindingId,type,limit:2});processed=result.processed;hasMore=result.hasMore;}
   catch{captureFailed=true;}
   // Backfill original XMLs without calling the external provider again.
   const binding=await admin.from("fiscal_organization_bindings").select("id,organization_id,account_id,cnpj").eq("id",bindingId).eq("is_enabled",true).eq("sync_enabled",true).maybeSingle();
@@ -41,13 +48,16 @@ Deno.serve(async request=>{
    admin.from("fiscal_account_cnpjs").select("verified_at").eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle()
   ]);
   if([org,module,account,inventory].some(r=>r.error)||org.data?.document?.replace(/\D/g,"")!==b.cnpj||!module.data||!account.data?.inventory_verified_at||!inventory.data?.verified_at)return reply(403,{error:"ACCESS_DENIED"});
-  const rows=await admin.from("fiscal_captured_documents").select("id,organization_id,binding_id,account_id,document_type,fiscal_key,storage_key,sha256").eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("document_type",type).is("direction_checked_at",null).order("captured_at").limit(15);
+  const rows=await admin.from("fiscal_captured_documents").select("id,organization_id,binding_id,account_id,document_type,fiscal_key,storage_key,sha256").eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("document_type",type).is("direction_checked_at",null).order("captured_at").limit(30);
   if(rows.error)return reply(503,{error:"FISCAL_PERSISTENCE_UNAVAILABLE"});
   let classified=0;
-  for(let i=0;i<rows.data.length;i+=3){
+  for(let i=0;i<rows.data.length&&Date.now()-started<45000;i+=3){
    const results=await Promise.allSettled(rows.data.slice(i,i+3).map(row=>refreshCapturedMetadata(admin,row,b.cnpj)));
    classified+=results.filter(r=>r.status==="fulfilled"&&r.value).length;
   }
+  const reported=await admin.rpc("fiscal_capture_report",{p_binding:bindingId,p_type:type,p_token:leaseToken,p_processed:processed,p_classified:classified,p_more:hasMore,p_failed:captureFailed,p_backlog:rows.data.length===30||classified<rows.data.length});
+  if(reported.error)return reply(503,{error:"FISCAL_REPORT_UNAVAILABLE"});
   return reply(captureFailed?503:200,{processed,hasMore,classified,captureFailed});
  }catch{return reply(503,{error:"FISCAL_WORKER_UNAVAILABLE"});}
+ finally{if(bindingIdForLease&&leaseToken)await admin.rpc("fiscal_capture_release",{p_binding:bindingIdForLease,p_token:leaseToken});}
 });
