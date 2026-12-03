@@ -41,3 +41,16 @@ test("configuração fiscal compartilha ambiente e modelo em todas as seções",
  assert.match(settings,/disabled=\{writeBusy\}/);
  for(const name of ["FiscalTenantSettings.tsx","FiscalIntegrationPanel.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
 });
+
+test("manifestação de recebidas usa conferência explícita, histórico e lote limitado",async()=>{
+ const page=read("FiscalPage.tsx"),dialog=read("FiscalManifestationDialog.tsx");
+ assert.ok(page.includes('activeTab==="received"&&canManifest'));
+ assert.ok(page.includes("Manifestar selecionadas"));
+ assert.ok(page.includes("ManifestationBadge"));
+ assert.ok(dialog.includes('"manifestation_preview"'));
+ assert.ok(dialog.includes('"manifestation_send"'));
+ assert.ok(dialog.includes("confirm:true,attest:true"));
+ assert.ok(dialog.includes("targets.length<=10"));
+ assert.ok(dialog.includes('submitted_unverified:"Enviada, aguardando confirmação"'));
+ assert.ok((await transformWithEsbuild(dialog,"FiscalManifestationDialog.tsx",{loader:"tsx"})).code.length>0);
+});
