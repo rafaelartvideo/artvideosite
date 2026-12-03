@@ -1,3 +1,4 @@
+import {remoteDraftActions,handleRemoteDraft} from "./remote-draft-actions.mjs";
 import {syncPendingStatus} from "./pending-status-sync.mjs";
 import {withAdditionalInformation,normalizeAdditionalInformation} from "./additional-information.mjs";
 import {fiscalActionAllowed,fiscalEventPermission} from "./granular-permissions.mjs";
@@ -28,7 +29,7 @@ const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 const documentEventActions=["document_event_list","document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
-export const tenantFiscalActions=["fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
+export const tenantFiscalActions=[...remoteDraftActions,"fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
  if(!permitted("fiscal.documents.view"))return false;
@@ -37,6 +38,7 @@ export function tenantPermission(action,permitted,sourceType="os"){
  if(action==="additional_info_default_get")return permitted("fiscal.settings.manage")||permitted("fiscal.drafts.manage");
  if(action==="workspace_summary"||action==="fiscal_nfe_period")return true;
  if(action==="fiscal_session_status")return permitted("fiscal.settings.manage");
+ if(remoteDraftActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted(action==="remote_draft_delete"?"fiscal.drafts.discard":"fiscal.drafts.edit");
  if(action==="fiscal_pending_status_sync")return permitted("fiscal.sync.manage");
  if(action==="fiscal_batch_download")return permitted("fiscal.sync.manage")&&permitted("fiscal.documents.download");
  if(manifestationActions.includes(action))return permitted("fiscal.homologation.events")&&permitted("fiscal.settings.manage");
@@ -236,6 +238,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const companies=inventory.empresas.map(c=>({cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
    return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext,eventPermitted:kind=>{const key=fiscalEventPermission(kind);return !!key&&permitted(key);}});
  }
+ if(remoteDraftActions.includes(action))return handleRemoteDraft({admin,acting,account,binding:b,body,actorId,permitted,tenantPermission,resolvePartnerToken});
  if(action==="fiscal_pending_status_sync")return syncPendingStatus({admin,binding:b,account,actorId,resolveToken});
  if(["additional_info_default_get","additional_info_default_save"].includes(action)){
    if(![1,2].includes(body.environment)||!["55","65","NFSE"].includes(body.model))fail("INVALID_FIELD");
@@ -484,14 +487,14 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        const drafts=result(fetched);
        const ids=drafts.map(d=>d.id);
        if(!ids.length)break;
-       const [g,n]=await Promise.all(["fiscal_goods_production_operations","fiscal_nfse_production_drafts"].map(table=>scoped(admin.from(table).select("standalone_id,state,official_number,updated_at")).in("standalone_id",ids)));
+       const [g,n]=await Promise.all(["fiscal_goods_production_operations","fiscal_nfse_production_drafts"].map(table=>scoped(admin.from(table).select("id,standalone_id,state,official_number,updated_at,session_revision,remote_revision,issue_requested_at")).in("standalone_id",ids)));
        const ops=[...result(g),...result(n)];
        for(const draft of drafts){
          const op=ops.find(o=>o.standalone_id===draft.id);
          const state=draft.discarded_at?"discarded":op?.state==="authorized"&&!op.official_number?"review":op?.state??"local_draft";
          const group=groupOf(state);
          if(!matches(group))continue;
-         rows.push({id:draft.id,osNumber:"—",sourceType:"standalone",customerName:draft.name??null,completedAt:draft.created_at,updatedAt:op?.updated_at??draft.local_updated_at??draft.created_at,total:Number(draft.total_cents),document:{model:draft.model,net:Number(draft.total_cents),state,needsReview:group==="review"},group,reviewRequired:group==="review"});
+         rows.push({id:draft.id,osNumber:"—",sourceType:"standalone",customerName:draft.name??null,completedAt:draft.created_at,updatedAt:op?.updated_at??draft.local_updated_at??draft.created_at,total:Number(draft.total_cents),document:{model:draft.model,net:Number(draft.total_cents),state,needsReview:group==="review",operationId:op?.session_revision===account.session_revision?op.id:null,remoteRevision:op?.remote_revision??null,canChangeRemote:op?.session_revision===account.session_revision&&op.state==="draft"&&!op.issue_requested_at},group,reviewRequired:group==="review"});
        }
        if(p*100+drafts.length>=(fetched.count??0))break;
        if(p===19)fail("FISCAL_QUEUE_FILTER_REQUIRED");
@@ -547,7 +550,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      if(!sales.length)return {rows:[],page,hasMore:false,candidates:fetched.count??0};
      const ids=sales.map(o=>o.id);
      const [ops,ret]=await Promise.all([
-       admin.from("fiscal_goods_production_operations").select("sales_order_id,state,official_number,binding_id,account_id,issue_requested_at").eq("organization_id",org).in("sales_order_id",ids),
+       admin.from("fiscal_goods_production_operations").select("id,sales_order_id,state,official_number,binding_id,account_id,issue_requested_at,session_revision,remote_revision").eq("organization_id",org).in("sales_order_id",ids),
        admin.from("sales_order_returns").select("order_id").eq("organization_id",org).in("order_id",ids)
      ]);
      const operations=result(ops),returns=result(ret),rows=[];
@@ -561,7 +564,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        const valid=gross!==null&&discount!==null&&total!==null&&total>0&&gross-discount===total;
        const state=authorized?"authorized":conflict||prior[0]?.state==="authorized"?"review":prior[0]?.state??"pending";
        const reviewRequired=!valid||historical||(!authorized&&conflict)||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state);
-       rows.push({id:sale.id,osNumber:String(sale.order_number),sourceType:"sale",customerName:sale.customer_name_snapshot||null,completedAt:sale.fulfilled_at,updatedAt:sale.updated_at,total,documents:valid?[{model:"55",gross,discount,net:total,state,needsReview:reviewRequired}]:[],reviewRequired});
+       rows.push({id:sale.id,osNumber:String(sale.order_number),sourceType:"sale",customerName:sale.customer_name_snapshot||null,completedAt:sale.fulfilled_at,updatedAt:sale.updated_at,total,documents:valid?[{model:"55",gross,discount,net:total,state,needsReview:reviewRequired,operationId:!historical&&prior.length===1&&prior[0].session_revision===account.session_revision?prior[0].id:null,remoteRevision:prior[0]?.remote_revision??null,canChangeRemote:!reviewRequired&&prior.length===1&&prior[0].session_revision===account.session_revision&&prior[0].state==="draft"&&!prior[0].issue_requested_at}]:[],reviewRequired});
      }
      return {rows,page,hasMore:start+sales.length<(fetched.count??0),candidates:fetched.count??0};
    }
@@ -583,9 +586,9 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    // Look up production history across bindings in this organization: a prior
    // authorization must not become a fresh emission after changing accounts.
    const [goods,services,local]=await Promise.all([
-     admin.from("fiscal_goods_production_operations").select("service_order_id,state,official_number,issue_requested_at,binding_id,account_id").eq("organization_id",org).in("service_order_id",ids),
-     admin.from("fiscal_nfse_production_drafts").select("service_order_id,state,official_number,issue_requested_at,binding_id,account_id").eq("organization_id",org).in("service_order_id",ids).neq("state","discarded"),
-     scope(admin.from("fiscal_order_drafts").select(draftFields)).in("service_order_id",ids).eq("state","review")
+     admin.from("fiscal_goods_production_operations").select("id,service_order_id,state,official_number,issue_requested_at,binding_id,account_id,session_revision,remote_revision").eq("organization_id",org).in("service_order_id",ids),
+     admin.from("fiscal_nfse_production_drafts").select("id,service_order_id,state,official_number,issue_requested_at,binding_id,account_id,session_revision,remote_revision").eq("organization_id",org).in("service_order_id",ids).neq("state","discarded"),
+     scope(admin.from("fiscal_order_drafts").select(draftFields)).in("service_order_id",ids).order("updated_at",{ascending:false})
    ]);
    const g=result(goods),n=result(services),l=result(local);
    const rows=[];
@@ -601,8 +604,9 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        // needs reconciliation; the UI cannot authorize another note on that basis.
        const authorized=existing.some(x=>x.state==="authorized"&&x.official_number);
        const historical=existing.some(x=>x.binding_id!==b.id||x.account_id!==b.account_id);
-       const state=authorized?"authorized":historical||existing.length>1||existing[0]?.state==="authorized"||!!existing[0]?.official_number&&existing[0]?.state!=="cancelled"?"review":existing[0]?.state??(l.some(x=>x.service_order_id===o.id&&x.model===d.model)?"local_draft":"pending");
-       return {...d,state,localDraft:historical?null:l.find(x=>x.service_order_id===o.id&&x.model===d.model)??null,needsReview:historical||existing.length>1||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state)};
+       const local=l.find(x=>x.service_order_id===o.id&&x.model===d.model&&x.state==="review")??l.find(x=>x.service_order_id===o.id&&x.model===d.model);
+       const state=authorized?"authorized":historical||existing.length>1||existing[0]?.state==="authorized"||!!existing[0]?.official_number&&existing[0]?.state!=="cancelled"?"review":existing[0]?.state??(local?.state==="discarded"?"discarded":local?"local_draft":"pending");
+       return {...d,state,localDraft:historical||local?.state!=="review"?null:local,operationId:!historical&&existing.length===1&&existing[0].session_revision===account.session_revision?existing[0].id:null,remoteRevision:existing[0]?.remote_revision??null,canChangeRemote:!historical&&existing.length===1&&existing[0].session_revision===account.session_revision&&existing[0].state==="draft"&&!existing[0].issue_requested_at,needsReview:historical||existing.length>1||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state)};
      });
      if(!includeAuthorized&&documents.every(d=>d.state==="authorized"))continue;
      rows.push({id:o.id,osNumber:o.os_number,customerName:customerName(o.customer),completedAt:o.completed_at,total:plan.total,documents,reviewRequired:documents.some(d=>d.needsReview)});
@@ -793,11 +797,13 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    return result(inserted);
  }
  if(action==="draft_discard"){
-   if(body.confirm!==true||!uuid.test(body.draftId||""))fail("CONFIRMATION_REQUIRED");
+   if(body.confirm!==true||!uuid.test(body.draftId||"")||!["orders.view","orders.details.view","orders.section.financial"].every(permitted))fail("CONFIRMATION_REQUIRED");
+   const draft=result(await scope(admin.from("fiscal_order_drafts").select("service_order_id")).eq("id",body.draftId).eq("state","review").maybeSingle());
+   if(!draft||!result(await acting.from("service_orders").select("id").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle()))fail("FISCAL_ACCESS_DENIED");
    const linked=result(await scope(admin.from("fiscal_homologation_operations").select("id")).eq("order_draft_id",body.draftId).maybeSingle());
    if(linked)fail("FISCAL_DRAFT_ALREADY_LINKED");
    const nfseLinked=result(await scope(admin.from("fiscal_nfse_production_drafts").select("id,state,issue_requested_at,official_number,access_key,protocol,cancel_state")).eq("order_draft_id",body.draftId).maybeSingle());
-   if(nfseLinked&&(!["draft","validated","validation_rejected"].includes(nfseLinked.state)||nfseLinked.issue_requested_at||nfseLinked.official_number||nfseLinked.access_key||nfseLinked.protocol||nfseLinked.cancel_state))fail("FISCAL_DRAFT_ALREADY_LINKED");
+   if(nfseLinked)fail("FISCAL_DRAFT_ALREADY_LINKED");
    // The database archives the linked unsent operation atomically with the draft.
    const goodsLinked=result(await scope(admin.from("fiscal_goods_production_operations").select("id")).eq("order_draft_id",body.draftId).maybeSingle());
    if(goodsLinked)fail("FISCAL_DRAFT_ALREADY_LINKED");
