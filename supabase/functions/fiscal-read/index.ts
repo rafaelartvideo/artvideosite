@@ -136,12 +136,16 @@ Deno.serve(async (request: Request) => {
         }
         throw new Error("FISCAL_SECRET_UNAVAILABLE");
       }});
-      // Manual, bounded import only; no automatic scheduler or emissions.
+      // Manual import shares the same lease as the automatic worker.
       // CT-e events may have a slower provider query. Bound the page to a
       // single XML to keep the invocation within the request time budget.
+      const leaseToken=crypto.randomUUID();
+      const claimed=await admin.rpc("fiscal_capture_claim",{p_binding:bindingId,p_token:leaseToken});
+      if(claimed.error)return unavailable();
+      if(claimed.data!==true)return reply(200,{data:{processed:0,hasMore:false,deferred:true}});
       const started=Date.now();
       try {
-        const result=await sync({bindingId,type:body.type,filters,limit:body.type==="eventocte"?1:5});
+        const result=await sync({bindingId,type:body.type,filters,limit:body.type==="eventocte"?1:2});
         return reply(200,{data:result});
       } catch (error) {
         // Only fixed codes and numeric HTTP status; no remote response, CNPJ,
@@ -154,7 +158,7 @@ Deno.serve(async (request: Request) => {
           error instanceof Error && allowedCodes.has(error.message)?error.message:"FISCAL_SYNC_FAILED";
         console.warn(JSON.stringify({event:"fiscal_sync_failure",type:body.type,code,remoteStatus,elapsedMs:Date.now()-started}));
         return reply(remoteStatus===401||remoteStatus===403?424:remoteStatus===429?429:503,{error:code,...(remoteStatus?{providerStatus:remoteStatus}:{})});
-      }
+      } finally {await admin.rpc("fiscal_capture_release",{p_binding:bindingId,p_token:leaseToken});}
     }
     if(body.action==="download"){
       if(!permitted("fiscal.documents.download"))return denied();
