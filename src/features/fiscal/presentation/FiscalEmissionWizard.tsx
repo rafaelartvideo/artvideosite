@@ -3,7 +3,7 @@ import {Check} from "lucide-react";
 import {AdminDialog} from "@/shared/ui/admin/AdminLayout";
 
 const steps=["Dados fiscais","Conferência","Emissão","Resultado"] as const;
-export function FiscalEmissionWizard({step,title,description,onClose,busy=false,footer,children}:{step:0|1|2|3;title:string;description:string;onClose:()=>void;busy?:boolean;footer:ReactNode;children:ReactNode}){
+export function FiscalEmissionWizard({step,title,description,onClose,busy=false,phase,footer,children}:{step:0|1|2|3;title:string;description:string;onClose:()=>void;busy?:boolean;phase?:string;footer:ReactNode;children:ReactNode}){
  return <AdminDialog open title={title} description={description} onClose={busy?()=>{}:onClose} closable={!busy} minimizable={false} disableAnimation className="h-[min(760px,calc(100dvh-1.5rem))] w-[calc(100vw-1.5rem)] max-w-3xl" bodyClassName="!p-0 !overflow-hidden" footer={footer}>
    <div className="flex h-full min-h-0 flex-col">
      <ol aria-label="Etapas da emissão fiscal" className="grid shrink-0 grid-cols-4 border-b border-border bg-card px-3 py-4 sm:px-5">
@@ -13,7 +13,7 @@ export function FiscalEmissionWizard({step,title,description,onClose,busy=false,
          <span>{label}</span>
        </li>)}
      </ol>
-     <div key={step} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+     <div className="relative min-h-0 flex-1"><div key={step} className="h-full overflow-y-auto px-4 py-4 sm:px-5">{children}</div>{busy&&phase&&<div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/85 backdrop-blur-[1px]" role="status"><span className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden="true"/><span className="text-sm font-medium text-muted-foreground">{phase}</span></div>}</div>
    </div>
  </AdminDialog>;
 }
