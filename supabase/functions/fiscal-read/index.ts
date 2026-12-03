@@ -1,4 +1,4 @@
-import { SaxesParser } from "npm:saxes@6.0.0";
+import { refreshCapturedMetadata } from "../_shared/fiscal/captured-metadata.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { fiscalDocumentFilters } from "../_shared/fiscal/fiscal-document-filters.mjs";
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
@@ -27,25 +27,6 @@ const authOptions = { persistSession: false, autoRefreshToken: false };
 
 // Extract only display metadata from verified captured originals, never expose XML or storage paths.
 // Saxes does not resolve external entities; reject DTDs altogether.
-function capturedMetadata(xml:string,model:string){
-  const empty={issuer_name:null as string|null,document_number:null as string|null,document_total:null as string|null};
-  if(!["nfe","nfce","cte","nfse"].includes(model)||/<!DOCTYPE|<!ENTITY/i.test(xml))return empty;
-  const values=new Map<string,string>(),stack:{name:string;text:string}[]=[];
-  const parser=new SaxesParser({xmlns:true});
-  let invalid=false;
-  parser.on("error",()=>{invalid=true;});
-  parser.on("opentag",tag=>{if(stack.length>=80)throw Error("XML_DEPTH");stack.push({name:tag.local,text:""});});
-  const append=(value:string)=>{if(stack.length){const node=stack[stack.length-1];if(node.text.length<512)node.text=(node.text+value).slice(0,512);}};
-  parser.on("text",append);parser.on("cdata",append);
-  parser.on("closetag",()=>{const path=stack.map(n=>n.name).join("/"),node=stack.pop();if(node&&node.text.trim()&&values.size<12000&&!values.has(path))values.set(path,node.text.trim());});
-  try{parser.write(xml).close();}catch{return empty;}
-  if(invalid)return empty;
-  const pick=(...paths:string[])=>{for(const suffix of paths){const matches=[...values].filter(([p])=>p===suffix||p.endsWith("/"+suffix));if(matches.length===1)return matches[0][1];}return null;};
-  const name=model==="nfe"||model==="nfce"?pick("NFe/infNFe/emit/xNome"):model==="cte"?pick("CTe/infCte/emit/xNome"):pick("NFSe/infNFSe/emit/xNome","Nfse/InfNfse/PrestadorServico/RazaoSocial","InfNfse/PrestadorServico/RazaoSocial");
-  const number=model==="nfe"||model==="nfce"?pick("NFe/infNFe/ide/nNF"):model==="cte"?pick("CTe/infCte/ide/nCT"):pick("NFSe/infNFSe/nNFSe","Nfse/InfNfse/Numero","InfNfse/Numero");
-  const amount=model==="nfe"||model==="nfce"?pick("NFe/infNFe/total/ICMSTot/vNF"):model==="cte"?pick("CTe/infCte/vPrest/vTPrest"):pick("NFSe/infNFSe/valores/vLiq","InfNfse/ValoresNfse/ValorLiquidoNfse","InfNfse/Servico/Valores/ValorServicos");
-  return {issuer_name:name?.slice(0,240)||null,document_number:number?.slice(0,50)||null,document_total:amount&&/^\d{1,15}(?:\.\d{1,2})?$/.test(amount)?amount:null};
-}
 function validDate(value:unknown):value is string{
   if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
   const time=Date.parse(value+"T00:00:00Z");
@@ -67,7 +48,7 @@ Deno.serve(async (request: Request) => {
     if (!body || typeof body !== "object" || Array.isArray(body) || !uuid.test(body.organizationId || "") ||
       !["status","list","sync","download",...tenantFiscalActions].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
     const partnerFields:Record<string,string[]>={partner_catalog_search:["query","archived"],partner_classifications:["query","offset"],partner_product_create:["product"],partner_product_update:["product","id","expectedUpdatedAt"],partner_product_archive:["id","expectedUpdatedAt"],partner_catalog_archive:["id","expectedUpdatedAt"]};
-    if (!Object.keys(body).every(k => (partnerFields[body.action]??[]).includes(k)||["organizationId","action","type","page","limit","documentId","fiscalKey","order","dateFrom","dateTo","kind","model","fiscalModel","targetId","search","profileId","profileVersion","serviceProfileId","serviceProfileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","competence","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds","filters","cursor","groupId","name","mappings","additionalInformation"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
+    if (!Object.keys(body).every(k => (partnerFields[body.action]??[]).includes(k)||["organizationId","action","type","page","limit","documentId","fiscalKey","order","dateFrom","dateTo","kind","model","fiscalModel","targetId","search","profileId","profileVersion","serviceProfileId","serviceProfileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","competence","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds","filters","cursor","groupId","name","mappings","additionalInformation","direction"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
     const organizationId: string = body.organizationId;
     const acting = createClient(url, anon, { auth: authOptions, global: {headers:{Authorization:"Bearer "+bearer}} });
     const userResult = await acting.auth.getUser(bearer);
@@ -217,9 +198,13 @@ Deno.serve(async (request: Request) => {
     if(body.fiscalKey!==undefined&&(typeof body.fiscalKey!=="string"||!(/^[A-Za-z0-9-]{1,100}$/.test(body.fiscalKey))))return reply(400,{error:"INVALID_FILTER"});
     if(body.order!==undefined&&!["recent","oldest"].includes(body.order))return reply(400,{error:"INVALID_FILTER"});
     if((body.dateFrom!==undefined&&!validDate(body.dateFrom))||(body.dateTo!==undefined&&!validDate(body.dateTo))||(body.dateFrom&&body.dateTo&&body.dateFrom>body.dateTo))return reply(400,{error:"INVALID_FILTER"});
+    if(body.direction!==undefined&&!["issued","received","other"].includes(body.direction))return reply(400,{error:"INVALID_FILTER"});
     let query = admin.from("fiscal_captured_documents")
-      .select("id,document_type,fiscal_key,issued_at_raw,issued_date_key,captured_at,issuer_name,document_number,document_total,metadata_checked_at,storage_key,sha256",{count:"exact"})
+      .select("id,document_type,fiscal_key,issued_at_raw,issued_date_key,captured_at,issuer_name,document_number,document_total,recipient_name,fiscal_direction,direction_checked_at,metadata_checked_at,storage_key,sha256,organization_id,binding_id,account_id",{count:"exact"})
       .eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
+    if(body.direction==="issued")query=query.in("fiscal_direction",["issued","both"]);
+    if(body.direction==="received")query=query.in("fiscal_direction",["received","both"]);
+    if(body.direction==="other")query=query.in("fiscal_direction",["other","unknown"]);
     if (body.type!==undefined) query=query.eq("document_type",body.type);
     if(body.fiscalKey!==undefined)query=query.ilike("fiscal_key","%"+body.fiscalKey+"%");
     if(body.dateFrom)query=query.gte("issued_date_key",body.dateFrom);
@@ -229,22 +214,12 @@ Deno.serve(async (request: Request) => {
     const result=await query.order("issued_date_key",{ascending,nullsFirst:false}).order("captured_at",{ascending}).order("id",{ascending}).range(start,start+limit);
     if (result.error || !Array.isArray(result.data)) return unavailable();
     const rows=result.data.slice(0,limit);
-    // Lazy cache metadata for a bounded number of older captures on each list request.
-    const pending=rows.filter(row=>!row.metadata_checked_at&&["nfe","nfce","cte","nfse"].includes(row.document_type)).slice(0,20);
+    // Backfill is primarily server-side; keep bounded lazy recovery for old documents.
+    const pending=rows.filter(row=>!row.direction_checked_at).slice(0,10);
     for(let offset=0;offset<pending.length;offset+=5)await Promise.all(pending.slice(offset,offset+5).map(async row=>{
-      try{
-        const original=await admin.storage.from("fiscal-originals").download(row.storage_key);
-        if(original.error||!original.data||original.data.size>10*1024*1024)return;
-        const xml=await original.data.text();
-        const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(xml))),b=>b.toString(16).padStart(2,"0")).join("");
-        if(hash!==row.sha256)return;
-        const metadata=capturedMetadata(xml,row.document_type);
-        const checked=new Date().toISOString();
-        const saved=await admin.from("fiscal_captured_documents").update({...metadata,metadata_checked_at:checked}).eq("id",row.id).eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("sha256",row.sha256).is("metadata_checked_at",null);
-        if(!saved.error)Object.assign(row,metadata,{metadata_checked_at:checked});
-      }catch{/* Original stays immutable; retry metadata on a later query. */}
+      try{await refreshCapturedMetadata(admin,row,b.cnpj);}catch{/* Retry on the next worker run. */}
     }));
-    return reply(200,{data:rows.map(({storage_key,sha256,metadata_checked_at,...row})=>row),pagination:{page,limit,hasMore:result.data.length>limit,totalItems:result.count??0}});
+    return reply(200,{data:rows.map(({storage_key,sha256,metadata_checked_at,direction_checked_at,organization_id,binding_id,account_id,...row})=>row),pagination:{page,limit,hasMore:result.data.length>limit,totalItems:result.count??0}});
   } catch {
     // Never expose credentials, SQL errors or remote fiscal data to clients.
     return unavailable();
