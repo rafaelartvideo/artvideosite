@@ -37,6 +37,6 @@ export async function syncPendingStatus({admin,binding:b,account,actorId,resolve
  }
  const patch=verifiedStatusPatch(raw,row,company,isService);
  if(!patch)return {checked:1,updated:0,deferred:false};
- const done=unwrap(await scope(admin.from(table).update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",row.id).eq("state",row.state).eq("updated_at",row.updated_at).eq("status_checked_at",now.toISOString()).select("id").maybeSingle());
+ const done=unwrap(await scope(admin.from(table).update({...patch,updated_at:new Date().toISOString(),...(actorId?{updated_by:actorId}:{})})).eq("id",row.id).eq("state",row.state).eq("updated_at",row.updated_at).eq("status_checked_at",now.toISOString()).select("id").maybeSingle());
  return {checked:1,updated:done?1:0,deferred:false};
 }
