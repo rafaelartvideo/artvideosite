@@ -179,6 +179,23 @@ class AgentSafetyTests(unittest.TestCase):
                 self.assertNotIn("union-fvx",config+routes)
                 self.assertNotIn("_X.",config+routes)
                 self.assertNotIn("union-entrada",config+routes)
+                reception={"welcome":"union/welcome","periodic":"union/wait","timeout":"union/timeout","interval":30}
+                with patch.object(agent,"queue_reception",return_value=reception):
+                    music_conf,music_routes,_,_=agent.render_queue_configs([active])
+                    self.assertIn(b"periodic-announce=union/wait\n",music_conf)
+                    self.assertIn(b"periodic-announce-frequency=30\n",music_conf)
+                    self.assertIn(b"ringinuse=no\n",music_conf)
+                    self.assertIn(b"joinempty=yes\n",music_conf)
+                    self.assertIn(b"leavewhenempty=no\n",music_conf)
+                    self.assertIn(b"Answer()\n same => n,Playback(union/welcome)",music_routes)
+                    self.assertIn(("Queue("+names[0]+",,,,120)").encode(),music_routes)
+                    self.assertIn(b'"${QUEUESTATUS}"="TIMEOUT"',music_routes)
+                    self.assertIn(b"Playback(union/timeout)",music_routes)
+                with patch.object(agent,"queue_reception",return_value={}):
+                    _,music_only,_,_=agent.render_queue_configs([active])
+                    self.assertIn(b"Answer()",music_only)
+                    self.assertIn(("Queue("+names[0]+",,,,120)").encode(),music_only)
+                    self.assertNotIn(b"Playback(",music_only)
                 off={**active,"enabled":False}
                 conf2,dial2,names2,numbers2=agent.render_queue_configs([off])
                 self.assertEqual(names2,[])
