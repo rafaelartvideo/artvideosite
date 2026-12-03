@@ -15,3 +15,5 @@ test("product listing exposes editable data only with a recognized revision",asy
  const r=await handlePartnerManagement({action:"partner_catalog_search",body:{kind:"55",query:""},company:2541,environment:2,provider});
  assert.deepEqual(r.entries[0].product,product);assert.equal(r.entries[1].product,undefined);
 });
+
+test("updated classification kinds use documented payload and reject invalid offsets",()=>{for(const kind of ["NCM","CEST","IPI","IBSCBS"])assert.deepEqual(partnerPayload("partner_classifications",{kind,query:"8528",offset:0}),{kind,query:"8528",offset:0});assert.throws(()=>partnerPayload("partner_classifications",{kind:"CEST",query:"",offset:-1}),/INVALID_FIELD/);assert.throws(()=>partnerPayload("partner_classifications",{kind:"unknown",query:"",offset:0}),/INVALID_FIELD/);});

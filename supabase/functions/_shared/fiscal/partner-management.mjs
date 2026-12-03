@@ -8,7 +8,7 @@ export function partnerCapability(raw,op){const a=raw?.operations;return Array.i
 export function partnerPayload(action,b){
  if(["partner_status","partner_profile_list","partner_series_list"].includes(action))return {};
  if(action==="partner_catalog_search"||action==="partner_classifications"){
-  const kinds=action==="partner_catalog_search"?["55","NFSE","customer"]:["NCM","CFOP","NBS","SERVICE","ICMS","CSOSN","PIS","COFINS"];
+  const kinds=action==="partner_catalog_search"?["55","NFSE","customer"]:["NCM","CEST","CFOP","NBS","SERVICE","ICMS","CSOSN","PIS","COFINS","IPI","IBSCBS"];
   if(!kinds.includes(b.kind)||typeof b.query!=="string"||b.query.length>80||/[\p{Cc}\p{Cf}]/u.test(b.query))fail("INVALID_FIELD");
   if(action==="partner_catalog_search"){if(b.archived!==undefined&&typeof b.archived!=="boolean")fail("INVALID_FIELD");return {kind:b.kind,query:b.query.trim(),archived:b.archived===true};}
   if(!Number.isSafeInteger(b.offset)||b.offset<0)fail("INVALID_FIELD");return {kind:b.kind,query:b.query.trim(),offset:b.offset};
