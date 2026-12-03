@@ -304,7 +304,16 @@ Deno.serve(async request => {
     };
     const phone = String(remote.phone || "").trim();
     if (loggedIn && /^[0-9]{10,15}$/.test(phone)) patch.phone = phone;
-    if (loggedIn && (previous !== "connected" || (/^[0-9]{10,15}$/.test(phone) && phone!==channel.phone))) patch.last_connected_at = new Date().toISOString();
+    // The webhook uses last_connected_at as the account-pairing boundary.
+    // A transport reconnect must not move that boundary or pending messages
+    // from the same account will be permanently discarded as old-account data.
+    const verifiedPhone = /^[0-9]{10,15}$/.test(phone);
+    const samePairing = verifiedPhone && phone === channel.phone &&
+      channel.webhook_ready === true && Boolean(channel.last_connected_at);
+    if (loggedIn && verifiedPhone && !samePairing &&
+      (previous !== "connected" || phone !== channel.phone || !channel.last_connected_at)) {
+      patch.last_connected_at = new Date().toISOString();
+    }
     // A full logout invalidates the paired session. On the next pairing,
     // configure the authenticated webhook again. Simple disconnect keeps it.
     if (action === "logout") patch.webhook_ready = false;
