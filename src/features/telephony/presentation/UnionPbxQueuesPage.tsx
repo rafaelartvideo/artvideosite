@@ -277,11 +277,11 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
           <AdminSelect value={form.strategy} onValueChange={strategy=>setForm(f=>({...f,strategy:strategy as PbxQueue['strategy']}))}
             ariaLabel="Distribuição da fila" options={Object.entries(strategyLabels).map(([value,label])=>({value,label}))} />
         </label>
-        <label className="space-y-1 text-xs font-semibold text-foreground">Toque por tentativa (10–40 s)
+        {form.strategy!=="ringall" && <label className="space-y-1 text-xs font-semibold text-foreground">Toque por tentativa (10–40 s)
           <FInput type="number" min={10} max={40} value={form.ringSeconds}
             onChange={e=>setForm(f=>({...f,ringSeconds:e.target.value}))}
             />
-        </label>
+        </label>}
         <label className="space-y-1 text-xs font-semibold text-foreground">Espera máxima (30–300 s)
           <FInput type="number" min={30} max={300} value={form.maxWaitSeconds}
             onChange={e=>setForm(f=>({...f,maxWaitSeconds:e.target.value}))}
@@ -296,7 +296,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
       <div className="space-y-2 border-t border-border pt-4">
         <h3 className="text-sm font-semibold text-foreground">Ramais participantes</h3>
         <p className="text-xs text-muted-foreground">
-          Selecione os ramais na ordem desejada. Para a estratégia sequencial, o primeiro selecionado toca primeiro.
+          {form.strategy==="ringall" ? "Os ramais disponíveis tocam simultaneamente até alguém atender, o cliente desligar ou a espera máxima terminar." : "Selecione os ramais na ordem desejada. Para a estratégia sequencial, o primeiro selecionado toca primeiro."}
         </p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {eligibleExtensions.map(extension=><label key={extension.id}
