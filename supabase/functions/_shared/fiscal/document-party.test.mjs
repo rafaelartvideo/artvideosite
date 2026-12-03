@@ -21,3 +21,14 @@ test("conflicting key and issuer fails closed, and events stay separate",()=>{
  assert.equal(classifyDocument({model:"nfe",company,issuer:third,key:key(company),recipient:company}),"unknown");
  assert.equal(classifyDocument({model:"eventonfe",company,key:key(company)}),"other");
 });
+
+import {readFileSync} from "node:fs";
+test("tabs send the direction to the server before pagination",()=>{
+ const page=readFileSync("src/features/fiscal/presentation/FiscalPage.tsx","utf8");
+ const api=readFileSync("supabase/functions/fiscal-read/index.ts","utf8");
+ assert.ok(page.includes('label:"Notas emitidas"'));
+ assert.ok(page.includes('label:"Notas recebidas"'));
+ assert.ok(page.includes('direction:activeTab'));
+ assert.ok(api.indexOf('query.in("fiscal_direction",["issued","both"])')<api.indexOf(".range(start,start+limit)"));
+ assert.ok(api.indexOf('query.in("fiscal_direction",["received","both"])')<api.indexOf(".range(start,start+limit)"));
+});
