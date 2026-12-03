@@ -232,7 +232,8 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
         current=pending.shift()!;
         const label=models.find(([key])=>key===current)?.[1]||current;
         setNotice(summary()+" Sincronizando "+label+"…");
-        const result=await invoke<{data:{processed:number;hasMore:boolean}}>({action:"sync",organizationId,type:current});
+        const result=await invoke<{data:{processed:number;hasMore:boolean;deferred?:boolean}}>({action:"sync",organizationId,type:current});
+        if(result.data?.deferred){pending.push(current);setNotice("Sincronização automática em andamento. A importação continuará pelo servidor.");break;}
         if(!Number.isSafeInteger(result.data?.processed)||result.data.processed<0||typeof result.data.hasMore!=="boolean"||(result.data.hasMore&&result.data.processed===0))throw new Error("INVALID_SYNC_RESULT");
         total+=result.data.processed;batches++;
         if(result.data.hasMore)pending.push(current);else completed++;
