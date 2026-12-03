@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AdminSelect, FToggle, FInput, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
 import { AdminButton } from '@/shared/ui/admin/AdminLayout';
 import { supabase } from '@/lib/supabase';
+import { PbxStandardVoicePreview } from './PbxStandardVoicePreview';
 
 type Grant={prompt_id:string};
 type Prompt={id:string;label:string;status:string};
@@ -55,6 +56,7 @@ export function UnionPbxReceptionSettings({organizationId,queueId,onSaved,onClos
    <FToggle label="Atender automaticamente e reproduzir música" checked={data.enabled} disabled={saving} onChange={enabled=>setData(v=>({...v,enabled}))}/>
    {data.enabled&&<div className="grid gap-3 sm:grid-cols-2">
     <div><AdminFieldLabel label="Voz padrão"/><AdminSelect ariaLabel="Voz padrão" value={data.voice} options={[{value:'feminino',label:'Feminina'},{value:'masculino',label:'Masculina'}]} disabled={saving} onValueChange={v=>setData(d=>({...d,voice:v as Setting['voice']}))}/></div>
+    <div className="sm:col-span-2"><PbxStandardVoicePreview key={organizationId}/></div>
     <div><AdminFieldLabel label="Boas-vindas"/><AdminSelect ariaLabel="Boas-vindas" value={data.welcome_id||''} options={options} disabled={saving} onValueChange={v=>setData(d=>({...d,welcome_id:v||null}))}/>
     <p className="text-xs text-muted-foreground">Saudação personalizada: solicite à Union World.</p></div>
     <FInput label="Intervalo entre avisos (s)" type="number" min={15} max={120} value={data.interval_seconds} disabled={saving} onChange={e=>setData(d=>({...d,interval_seconds:Number(e.target.value)}))}/>

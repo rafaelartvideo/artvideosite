@@ -133,4 +133,37 @@ begin
   execute format('grant execute on function %s to authenticated',f.signature);
  end loop;
 end $$;
+
+-- Fixed voice samples, not a general catalog. Private, immutable, two paths.
+create function private.pbx_voice_preview_access(p_name text,p_write boolean)
+returns boolean language sql stable security definer set search_path='' as $$
+ select auth.uid() is not null and p_name in ('boas_vindas_feminino.wav','boas_vindas_masculino.wav')
+ and exists(select 1 from public.organization_members m
+ where m.user_id=auth.uid() and m.status='active'
+ and (case when p_write then private.is_platform_organization(m.organization_id)
+   and private.pbx_has_permission(m.organization_id,'pbx.manage')
+   else private.pbx_has_permission(m.organization_id,'pbx.view') end));
+$$;
+revoke all on function private.pbx_voice_preview_access(text,boolean) from public,anon,authenticated;
+grant execute on function private.pbx_voice_preview_access(text,boolean) to authenticated;
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+ values('pbx-voice-previews','pbx-voice-previews',false,1000000,array['audio/wav'])
+ on conflict(id) do update set public=false,file_size_limit=1000000,allowed_mime_types=array['audio/wav'];
+create policy pbx_voice_preview_read on storage.objects for select to authenticated
+ using(bucket_id='pbx-voice-previews' and private.pbx_voice_preview_access(name,false));
+create policy pbx_voice_preview_read_guard on storage.objects as restrictive for select to authenticated
+ using(bucket_id<>'pbx-voice-previews' or private.pbx_voice_preview_access(name,false));
+create policy pbx_voice_preview_insert on storage.objects for insert to authenticated
+ with check(bucket_id='pbx-voice-previews' and private.pbx_voice_preview_access(name,true));
+create policy pbx_voice_preview_insert_guard on storage.objects as restrictive for insert to authenticated
+ with check(bucket_id<>'pbx-voice-previews' or private.pbx_voice_preview_access(name,true));
+create policy pbx_voice_preview_no_update on storage.objects as restrictive for update to authenticated
+ using(bucket_id<>'pbx-voice-previews') with check(bucket_id<>'pbx-voice-previews');
+create policy pbx_voice_preview_no_delete on storage.objects as restrictive for delete to authenticated
+ using(bucket_id<>'pbx-voice-previews');
+-- Protect even against unrelated anon policies.
+create policy pbx_voice_preview_anon_read on storage.objects as restrictive for select to anon using(bucket_id<>'pbx-voice-previews');
+create policy pbx_voice_preview_anon_insert on storage.objects as restrictive for insert to anon with check(bucket_id<>'pbx-voice-previews');
+create policy pbx_voice_preview_anon_update on storage.objects as restrictive for update to anon using(bucket_id<>'pbx-voice-previews') with check(bucket_id<>'pbx-voice-previews');
+create policy pbx_voice_preview_anon_delete on storage.objects as restrictive for delete to anon using(bucket_id<>'pbx-voice-previews');
 commit;
