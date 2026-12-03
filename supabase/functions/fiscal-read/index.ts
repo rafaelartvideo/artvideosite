@@ -215,7 +215,7 @@ Deno.serve(async (request: Request) => {
     if (result.error || !Array.isArray(result.data)) return unavailable();
     const rows=result.data.slice(0,limit);
     // Backfill is primarily server-side; keep bounded lazy recovery for old documents.
-    const pending=rows.filter(row=>!row.direction_checked_at).slice(0,10);
+    const pending=body.direction===undefined?rows.filter(row=>!row.direction_checked_at).slice(0,10):[];
     for(let offset=0;offset<pending.length;offset+=5)await Promise.all(pending.slice(offset,offset+5).map(async row=>{
       try{await refreshCapturedMetadata(admin,row,b.cnpj);}catch{/* Retry on the next worker run. */}
     }));
