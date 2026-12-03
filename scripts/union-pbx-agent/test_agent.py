@@ -163,6 +163,13 @@ class AgentSafetyTests(unittest.TestCase):
                 self.assertEqual(numbers,{850})
                 self.assertEqual(names,[agent.queue_identity(active["id"])])
                 self.assertIn("strategy=ringall",config)
+                self.assertIn("timeout=120\n",config)
+                self.assertIn("timeoutpriority=app\n",config)
+                self.assertIn("retry=1\n",config)
+                for strategy in ("linear","rrmemory"):
+                    rotated,_,_,_=agent.render_queue_configs([{**active,"strategy":strategy}])
+                    self.assertIn(b"timeout=20\n",rotated)
+                    self.assertIn(b"timeoutpriority=app\n",rotated)
                 self.assertIn("ringinuse=no",config)
                 self.assertIn("member => PJSIP/union-301,0,Ramal 301",config)
                 self.assertIn("member => PJSIP/uw-"+"a"*32+",0,Ramal 302",config)
