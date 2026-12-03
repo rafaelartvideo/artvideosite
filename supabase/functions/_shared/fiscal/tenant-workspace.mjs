@@ -1,4 +1,4 @@
-import {withAdditionalInformation} from "./additional-information.mjs";
+import {withAdditionalInformation,normalizeAdditionalInformation} from "./additional-information.mjs";
 import {fiscalActionAllowed,fiscalEventPermission} from "./granular-permissions.mjs";
 import {partnerActions,handlePartnerManagement} from "./partner-management.mjs";
 import {normalizeFiscalPayments,validFiscalMunicipality} from "./nfe-homologation.mjs";
@@ -18,7 +18,7 @@ export function fiscalAddressDefaults(customer){
  const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
  return {city:address?.city??null,uf:address?.state??null};
 }
-const configuration=[...partnerActions,...groupActions,"fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
+const configuration=["additional_info_default_save",...partnerActions,...groupActions,"fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
 const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order_plan","fiscal_pdv_plan","draft_list","draft_save","draft_discard","draft_prepare_nfe"];
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
@@ -27,12 +27,13 @@ const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 const documentEventActions=["document_event_list","document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
-export const tenantFiscalActions=[...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
+export const tenantFiscalActions=["additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
  if(!permitted("fiscal.documents.view"))return false;
  if(documentEventActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&permitted("fiscal.homologation.events")&&(!action.endsWith("_download")||permitted("fiscal.documents.download"));
  if(standaloneActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(!["avulsa_download","avulsa_event_download","avulsa_cancel_download"].includes(action)||permitted("fiscal.documents.download"))&&(!/^avulsa_(event|cancel)_/.test(action)||permitted("fiscal.homologation.events"));
+ if(action==="additional_info_default_get")return permitted("fiscal.settings.manage")||permitted("fiscal.drafts.manage");
  if(action==="workspace_summary"||action==="fiscal_nfe_period")return true;
  if(action==="fiscal_session_status")return permitted("fiscal.settings.manage");
  if(action==="fiscal_batch_download")return permitted("fiscal.sync.manage")&&permitted("fiscal.documents.download");
@@ -232,6 +233,24 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!Array.isArray(inventory.empresas))fail("FISCAL_PROVIDER_INVENTORY_UNAVAILABLE");
    const companies=inventory.empresas.map(c=>({cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
    return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext,eventPermitted:kind=>{const key=fiscalEventPermission(kind);return !!key&&permitted(key);}});
+ }
+ if(["additional_info_default_get","additional_info_default_save"].includes(action)){
+   if(![1,2].includes(body.environment)||!["55","65","NFSE"].includes(body.model))fail("INVALID_FIELD");
+   const profile=body.profileId===undefined||body.profileId===null||body.profileId===""?"":String(body.profileId);
+   if(profile&&!/^[A-Za-z0-9_.-]{1,80}$/.test(profile))fail("INVALID_FIELD");
+   const table=()=>admin.from("fiscal_additional_information_defaults");
+   const scoped=q=>scope(q).eq("environment",body.environment).eq("model",body.model);
+   if(action==="additional_info_default_save"){
+     if(body.confirm!==true||typeof body.additionalInformation!=="string")fail("CONFIRMATION_REQUIRED");
+     const content=normalizeAdditionalInformation(body.additionalInformation,body.model);
+     // Empty means remove the override; subsequent lookups fall back to the company text.
+     if(!content)result(await scoped(table().delete()).eq("profile_key",profile));
+     else result(await table().upsert({organization_id:org,binding_id:b.id,environment:body.environment,model:body.model,profile_key:profile,content,updated_at:now(),updated_by:actorId},{onConflict:"binding_id,environment,model,profile_key"}));
+     return {saved:true};
+   }
+   const rows=result(await scoped(table().select("profile_key,content,updated_at")).in("profile_key",profile?["",profile]:[""]).limit(2));
+   const exact=rows.find(r=>r.profile_key===profile),fallback=rows.find(r=>r.profile_key==="");
+   return {text:exact?.content??fallback?.content??"",exactText:exact?.content??"",source:exact?(profile?"profile":"company"):fallback?"company":null};
  }
  if(partnerActions.includes(action)){
    if(![1,2].includes(body.environment))fail("INVALID_FIELD");

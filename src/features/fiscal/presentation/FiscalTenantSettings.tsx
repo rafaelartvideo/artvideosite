@@ -6,6 +6,7 @@ import {AdminFieldLabel,AdminSelect,FInput} from "@/shared/ui/admin/AdminFormCon
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
 import {FiscalPreparationPanel} from "./FiscalIntegrationPanel";
 import {FiscalPartnerPanel} from "./FiscalPartnerPanel";
+import {FiscalAdditionalDefaultsPanel} from "./FiscalAdditionalDefaultsPanel";
 type Profile={id:string|number;version:string|number;model:"55"|"65"|"NFSE";catalogCode:string|null;label?:string;description?:string};
 type Target={id:string;name:string};
 type CatalogLink={id:string;target_id:string;targetName:string;profile_label:string;profile_id:string|number;profile_version:string|number;catalog_code:string|null;sessionCurrent:boolean};
@@ -23,6 +24,7 @@ export function FiscalTenantSettings({organizationId,onClose}:{organizationId:st
  <div key={organizationId+":"+model+":"+environment} className="space-y-4" role="tabpanel" aria-label={modelTabs.find(t=>t[0]===model)?.[1]}>
  <FiscalPreparationPanel tenant organizationId={organizationId} fiscalModel={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <FiscalPartnerPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
+ <FiscalAdditionalDefaultsPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <Section title="Vinculação de perfis" contentClassName="space-y-3"><CatalogLinks organizationId={organizationId} model={model} environment={environment} onWriteBusyChange={setWriteBusy} writeBusy={writeBusy}/></Section>
  </div></div></AdminDialog>;
 }
