@@ -217,7 +217,7 @@ export function buildSaleNfe({sale,items,entry,method,methods,settlements,instal
  if(!["PF","PJ"].includes(customer?.customer_type)||!new RegExp(customer.customer_type==="PJ"?"^\\d{14}$":"^\\d{11}$").test(tax)||tax!==String(sale.customer_document_snapshot??"").replace(/\D/g,"")||!name||customer.state_registration||!address||!validFiscalMunicipality(uf,municipality)||!expanded&&(uf!=="SE"||customer.customer_type!=="PF")||!["street","number","neighborhood","city","zip_code"].every(k=>String(address[k]??"").trim()))fail("FISCAL_CUSTOMER_OUTSIDE_PILOT");
  return {profileId:expanded?expanded.profileId:link.profile_id,profileVersion:expanded?expanded.profileVersion:link.profile_version,catalogCode:expanded?expanded.catalogCode:link.catalog_code,series,commercial:{...(expanded?{items:expanded.items,...(payments?{payments}:{}),...(expanded.itemProfiles?{item_profiles:expanded.itemProfiles}:{})}:{description:item.product_name_snapshot,unitPrice:decimal(subtotal),discount:decimal(discount)}),customer:{tax_id:tax,name,address:{street:address.street,number:address.number,district:address.neighborhood,city:address.city,uf,municipality,postal_code:String(address.zip_code).replace(/\D/g,"")}}}};
 }
-export async function handleTenantFiscal({admin,acting,account,binding:b,body,actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials,resolvePartnerToken}){
+export async function handleTenantFiscal({admin,acting,account,binding:b,body,actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials,resolveManifestationEvidence,resolvePartnerToken}){
  const action=body.action,org=b.organization_id;
  if(!fiscalActionAllowed(action,permitted))fail("FISCAL_ACCESS_DENIED");
  if(![undefined,"os","sale"].includes(body.sourceType)||!tenantPermission(action,permitted,body.sourceType)||body.organizationId!==org)fail("FISCAL_ACCESS_DENIED");
@@ -443,11 +443,12 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    return provider.listNfePeriod({cnpj:b.cnpj,filters:body.filters,page:body.page??1,limit:body.limit??50});
  }
  if(manifestationActions.includes(action)){
+   if(action==="manifestation_status")return handleManifestation({admin,binding:b,account,body,actorId,resolveManifestationCredentials,resolveManifestationEvidence});
    const token=await resolveToken();
    const provider=createFiscontroleProvider({token,timeoutMs:15000});
    const inventory=await provider.listCompanies();
    if(!Array.isArray(inventory.empresas)||inventory.empresas.filter(c=>String(c.cnpj??"").replace(/\D/g,"")===b.cnpj).length!==1)fail("FISCAL_ACCESS_DENIED");
-   return handleManifestation({admin,provider,binding:b,account,body,actorId,resolveManifestationCredentials});
+   return handleManifestation({admin,provider,binding:b,account,body,actorId,resolveManifestationCredentials,resolveManifestationEvidence});
  }
  if(action==="workspace_summary"){
    const captured=admin.from("fiscal_captured_documents").select("id",{count:"exact",head:true}).eq("organization_id",org).eq("binding_id",b.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
