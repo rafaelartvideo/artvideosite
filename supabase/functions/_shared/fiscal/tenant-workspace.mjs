@@ -1,3 +1,4 @@
+import {withAdditionalInformation} from "./additional-information.mjs";
 import {fiscalActionAllowed,fiscalEventPermission} from "./granular-permissions.mjs";
 import {partnerActions,handlePartnerManagement} from "./partner-management.mjs";
 import {normalizeFiscalPayments,validFiscalMunicipality} from "./nfe-homologation.mjs";
@@ -289,7 +290,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      // remote commercial snapshot, not an unconfirmed pending_save_payload.
      const address=payload?.commercial?.customer?.address;
      const customer=payload?.commercial?.customer?{...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:{...row.commercial.customer.address,...address}}:row.commercial.customer;
-     return {id:row.id,model:row.model,commercial:{...row.commercial,customer},profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,operation:op?operation:null};
+     return {id:row.id,model:row.model,commercial:withAdditionalInformation({...row.commercial,customer},payload?.commercial?payload.commercial.additional_information:row.commercial.additional_information,row.model),profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,operation:op?operation:null};
    };
    if(action==="avulsa_options")return providerCall("avulsa_options");
    if(action==="avulsa_list"){
@@ -318,7 +319,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        return {description:txt(i.description,body.model==="55"?120:500),quantity:q,unit_price:decimal(unit),discount:decimal(discount),...(body.model==="55"?{catalog_code:txt(i.catalog_code,80)}:{})};
      });
      if(!Number.isSafeInteger(total)||total<=0||total>99999999999)fail("INVALID_AMOUNT");
-     let commercial={customer,items};
+     let commercial=withAdditionalInformation({customer,items},input.additional_information,body.model);
      if(body.model==="55"){
        if(input.payment!==undefined)fail("FISCAL_PAYMENT_REVIEW_REQUIRED");
        if(input.payments!==undefined)commercial.payments=normalizeFiscalPayments(input.payments,BigInt(total));
@@ -369,8 +370,10 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const customer={name:txt(input?.name,120),tax_id:digits(input?.tax_id,/^(?:\d{11}|\d{14})$/),address:nfse?{...baseAddress,complement:""}:{...baseAddress,city}};
      // Only recipient corrections are permitted by the existing safe save
      // contract. Monetary items, payments, profile, series stay identical.
-     const nextCommercial={...row.commercial,customer};
-     const editedContext={...ctx,commercial:{...providerCommercial,customer}};
+     const currentInformation=op?.payload?.commercial?.additional_information??(op?.payload?.commercial?undefined:row.commercial.additional_information);
+     const info=Object.hasOwn(body.commercial??{},"additional_information")?body.commercial.additional_information:currentInformation;
+     const nextCommercial=withAdditionalInformation({...row.commercial,customer},info,row.model);
+     const editedContext={...ctx,commercial:withAdditionalInformation({...providerCommercial,customer},info,row.model)};
      const command=action==="avulsa_edit_preview"?prefix+"_draft_edit_preview":prefix+"_draft_save";
      return providerCall(command,{...extra,commercial:nextCommercial,expectedVersion:body.expectedVersion},false,null,editedContext);
    }
@@ -633,7 +636,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const date=typeof body.competence==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(body.competence)?body.competence:null;
    if(!date||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||date>new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"}))fail("INVALID_FIELD");
    const commercial={items:commercialItems,customer:{name:txt(customer.customer_type==="PJ"?customer.legal_name:customer.full_name,160),tax_id:taxId,address:{uf,number:txt(address.number,30),street:txt(address.street,160),district:txt(address.neighborhood,100),complement:String(address.complement??"").slice(0,120),postal_code:postal,municipality:body.municipality}},competence:date};
-   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial,issuePermitted:serviceIssuePermission,selectedServiceProfile});
+   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial:withAdditionalInformation(commercial,body.additionalInformation,"NFSE"),issuePermitted:serviceIssuePermission,selectedServiceProfile});
  }
  if(body.sourceType==="sale"&&(goodsDraftActions.includes(action)||goodsEventActions.includes(action))){
    if(!uuid.test(body.draftId||""))fail("INVALID_ORDER_ID");
@@ -662,7 +665,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const paid=result(settlements);if(!Array.isArray(paid)||!paid.length||paid.length>100||paid.some(p=>!uuid.test(p.payment_method_id||"")))fail("FISCAL_PAYMENT_REVIEW_REQUIRED");
    const paymentMethods=result(await admin.from("financial_payment_methods").select("id,method_type").eq("organization_id",org).in("id",[...new Set(paid.map(p=>p.payment_method_id))]));
    const input=buildSaleNfe({sale,items:list,entry:result(entry),method:result(method),methods:paymentMethods,settlements:paid,installments:result(installments),returns:ret,links,series:body.series,municipality:body.municipality});
-   return providerCall(action,{...input,confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,null,context);
+   return providerCall(action,{...input,commercial:withAdditionalInformation(input.commercial,body.additionalInformation,"55"),confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,null,context);
  }
  if(action==="draft_prepare_nfe"||goodsDraftActions.includes(action)||goodsEventActions.includes(action)){
    const production=goodsDraftActions.includes(action)||goodsEventActions.includes(action);
@@ -702,7 +705,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      admin.from("financial_installments").select("total_installments,original_amount,due_date").eq("organization_id",org).eq("financial_entry_id",entry.id).limit(production?101:2)
    ]);
    const input=buildLinkedOrderNfe({order,items,usedCount:usedResult.count,usedItems,entry,installments:result(installmentsResult),method:result(methodResult).find(m=>m.id===methodId),methods:result(methodResult),...(production?{links:result(linkResult)}:{link:result(linkResult)?.[0]??null}),draft,series:body.series,municipality:body.municipality,confirm:production?true:body.confirm});
-   if(production)return providerCall(action,{...input,confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
+   if(production)return providerCall(action,{...input,commercial:withAdditionalInformation(input.commercial,body.additionalInformation,"55"),confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    return providerCall("nfe_prepare",input,false,draft.id);
  }
  if(action==="fiscal_order_plan"){

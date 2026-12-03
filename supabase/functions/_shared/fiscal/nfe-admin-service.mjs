@@ -1,3 +1,4 @@
+import {withAdditionalInformation} from "./additional-information.mjs";
 import {buildHomologationNfe,buildProductionNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 import {handleNfeEvent} from "./nfe-events.mjs";
@@ -695,7 +696,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(ref.status!=="reference_found"||ref.formats?.serviceLocation!=="ibge"||ref.formats?.customerMunicipality!=="ibge"||!["date","month"].includes(ref.formats?.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
     const loc=String(opts.company?.municipality??"");
     if(!/^\d{7}$/.test(loc)||!/^\d{4}-\d{2}-\d{2}$/.test(input.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
-    const commercial={...input,competence:ref.formats.competence==="month"?input.competence.slice(0,7):input.competence,service_location:loc,service_selection:{nbs:p.serviceCodes.nbs,national_code:p.serviceCodes.nationalCode}};
+    const commercial=withAdditionalInformation({...input,competence:ref.formats.competence==="month"?input.competence.slice(0,7):input.competence,service_location:loc,service_selection:{nbs:p.serviceCodes.nbs,national_code:p.serviceCodes.nationalCode}},input.additional_information,"NFSE",{aracaju:loc==="2800308",items:input.items});
     const payload={model:"NFSE",series:series[0],commercial};
     const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,p.id,p.version,sourceUpdatedAt]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
     if(editing){const revisionFingerprint=await editFingerprint(fingerprint,previous);return reviseProductionDraft({provider,company:id,row:previous,payload,profileId:p.id,profileVersion:p.version,body,fingerprint:revisionFingerprint,transition:editTransition,current:editCurrent})}

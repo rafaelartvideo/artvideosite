@@ -1,0 +1,5 @@
+import {AdminFieldLabel} from "@/shared/ui/admin/AdminFormControls";
+export function FiscalAdditionalInformation({model,value,onChange,disabled=false}:{model:"55"|"65"|"NFSE";value:string;onChange:(v:string)=>void;disabled?:boolean}){
+ const limit=model==="NFSE"?2000:5000;
+ return <div className="space-y-1"><AdminFieldLabel label="Informações complementares (opcional)"/><textarea aria-label="Informações complementares" className="min-h-24 w-full resize-y rounded-lg border border-border bg-background p-3 text-sm outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50" value={value} maxLength={limit} disabled={disabled} placeholder="Ex.: pedido, contrato ou informação adicional da operação" onChange={e=>onChange(e.target.value)}/><div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>Texto simples, sem HTML ou emojis.{model==="NFSE"?" Em Aracaju, a descrição do serviço e o texto complementar juntos não podem exceder 2.000 caracteres.":""}</span><span className="tabular-nums">{value.length}/{limit}</span></div></div>;
+}

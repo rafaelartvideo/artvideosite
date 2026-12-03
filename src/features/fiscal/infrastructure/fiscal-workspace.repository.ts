@@ -1,6 +1,8 @@
 import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
+ FISCAL_ADDITIONAL_INFORMATION_INVALID:"Informe apenas texto simples, sem HTML, emojis ou caracteres de controle.",
+ FISCAL_ADDITIONAL_INFORMATION_LIMIT:"Informações complementares excedem o limite fiscal. Em Aracaju, confira também a descrição do serviço e o separador.",
  FISCAL_PARTNER_DELETE_UNAVAILABLE:"O Fiscontrole não confirmou acesso à exclusão remota com a credencial atual. Nenhuma exclusão foi solicitada.",
  FISCAL_DELETE_UNCERTAIN:"Exclusão inconclusiva. Não repita nem transmita este rascunho; concilie no Fiscontrole.",
  FISCAL_DRAFT_EDIT_CONFLICT:"A revisão remota mudou ou não pôde ser confirmada. Consulte o rascunho antes de alterar.",

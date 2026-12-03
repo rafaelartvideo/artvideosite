@@ -1,3 +1,4 @@
+import {withAdditionalInformation} from "./additional-information.mjs";
 // Homologation only. Pure contract builder; never accept an arbitrary provider payload.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const reject=code=>{throw new Error(code)};
@@ -30,7 +31,7 @@ export function buildHomologationNfe(input,profile,series,{production=false}={})
     items:[{catalog_code:catalogCode,description:str(input.description,120),quantity:"1",unit_price:decimal(amount),discount:decimal(discount)}],
     payment:{type:"01",amount:decimal(amount-discount)}
   };
-  return {model:"55",series:String(series),commercial,profileId:id,profileVersion:version};
+  return {model:"55",series:String(series),commercial:withAdditionalInformation(commercial,input.additional_information,"55"),profileId:id,profileVersion:version};
 }
 export function assertProviderDraft(data){
   if(typeof data?.id!=="string"||!uuid.test(data.id)||!Number.isSafeInteger(data.revision)||data.revision<0)reject("DRAFT_RESPONSE_UNRECOGNIZED");
@@ -170,5 +171,5 @@ export function buildProductionNfe(input,profiles,profileId,profileVersion,serie
  const {payment,...commercial}=base.commercial;
  if(input.payments!==undefined&&input.payment!==undefined)reject("FISCAL_PAYMENT_REVIEW_REQUIRED");
  const payments=input.payments===undefined?{payment}:{payments:normalizeFiscalPayments(input.payments,gross-discount)};
- return {...base,commercial:{...commercial,items:normalized.map(i=>i.row),...payments},...(Object.keys(itemProfiles).length?{item_profiles:itemProfiles}:{})};
+ return {...base,commercial:withAdditionalInformation({...commercial,items:normalized.map(i=>i.row),...payments},input.additional_information,"55"),...(Object.keys(itemProfiles).length?{item_profiles:itemProfiles}:{})};
 }
