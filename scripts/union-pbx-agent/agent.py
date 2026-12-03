@@ -659,6 +659,36 @@ def queue_states(overrides=None):
     return data
 
 
+def queue_reception(state):
+    """Local, opt-in queue reception; never inherit another tenant's audio."""
+    path=CONFIG_DIR / 'queue-reception.json'
+    if not path.exists():
+        return None
+    if path.is_symlink() or not path.is_file() or path.stat().st_uid != 0 or path.stat().st_mode & 0o022:
+        raise AgentError('Configuracao local de recepcao insegura.')
+    document=json.loads(path.read_text())
+    if not isinstance(document,dict):
+        raise AgentError('Configuracao local de recepcao invalida.')
+    config=document.get(state['id'])
+    if config is None:
+        return None
+    if not isinstance(config,dict) or set(config)-{'welcome','periodic','timeout','interval'}:
+        raise AgentError('Configuracao de recepcao invalida.')
+    prefix='union/'+uuid.UUID(state['organization_id']).hex+'/'
+    for key in ('welcome','periodic','timeout'):
+        value=config.get(key)
+        if value is not None:
+            if not isinstance(value,str) or not re.fullmatch(re.escape(prefix)+r'[a-f0-9]{32}-[a-f0-9]{64}',value):
+                raise AgentError('Aviso de recepcao fora desta empresa.')
+            audio=Path('/var/lib/asterisk/sounds')/(value+'.wav')
+            if not audio.is_file() or audio.is_symlink():
+                raise AgentError('Aviso de recepcao nao instalado.')
+    interval=config.get('interval',30)
+    if type(interval) is not int or not 15<=interval<=120:
+        raise AgentError('Intervalo de aviso invalido.')
+    return {**config,'interval':interval}
+
+
 def render_queue_configs(overrides=None, recording_override=None):
     states=queue_states(overrides)
     queue_lines=["; Filas internas gerenciadas pela Union. Nao modificar manualmente.\n"]
@@ -677,6 +707,7 @@ def render_queue_configs(overrides=None, recording_override=None):
         used_numbers.add(test_number)
         name=queue_identity(queue_id)
         active_names.append(name)
+        reception=queue_reception(state)
         queue_lines.extend([
             "\n["+name+"]\n",
             "strategy="+state["strategy"]+"\n",
@@ -693,15 +724,24 @@ def render_queue_configs(overrides=None, recording_override=None):
             "autopause=no\n",
             "musicclass=default\n",
         ])
+        if reception is not None and reception.get("periodic"):
+            queue_lines.extend(["periodic-announce="+reception["periodic"]+"\n",
+                                "periodic-announce-frequency="+str(reception["interval"])+"\n"])
         for member in sorted(state["members"], key=lambda m:m["position"]):
             queue_lines.append("member => PJSIP/"+member["endpoint_name"]+
                                ",0,Ramal "+str(member["number"])+"\n")
-        dial_lines.extend([
-            "exten => "+str(test_number)+",1,NoOp(Aguardando atendimento)\n",
-            " same => n,Queue("+name+",r,,,"
-               +str(state["max_wait_seconds"])+")\n",
-            " same => n,Hangup()\n",
-        ])
+        dial_lines.append("exten => "+str(test_number)+",1,NoOp(Aguardando atendimento)\n")
+        if reception is not None:
+            dial_lines.append(" same => n,Answer()\n")
+            if reception.get("welcome"):
+                dial_lines.append(" same => n,Playback("+reception["welcome"]+")\n")
+        dial_lines.append(" same => n,Queue("+name+("," if reception is not None else ",r")+",,,"+
+                          str(state["max_wait_seconds"])+")\n")
+        if reception is not None and reception.get("timeout"):
+            dial_lines.extend([' same => n,GotoIf($["${QUEUESTATUS}"="TIMEOUT"]?queue_timeout)\n',
+                               " same => n,Hangup()\n",
+                               " same => n(queue_timeout),Playback("+reception["timeout"]+")\n"])
+        dial_lines.append(" same => n,Hangup()\n")
     routes="".join(dial_lines).encode()
     modes=call_mode_support()
     if modes is not None:routes=modes.decorate(runtime_api(),routes)
