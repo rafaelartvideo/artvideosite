@@ -4,7 +4,8 @@ import { fiscalDocumentFilters } from "../_shared/fiscal/fiscal-document-filters
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
 import { tenantFiscalActions, handleTenantFiscal } from "../_shared/fiscal/tenant-workspace.mjs";
-import { serviceCredentials } from "../_shared/fiscal/recipient-manifestation.mjs";
+import { serviceCredentials, validNfeKey, mergeManifestationHistory } from "../_shared/fiscal/recipient-manifestation.mjs";
+import { readManifestationEvidence } from "../_shared/fiscal/manifestation-evidence.ts";
 
 const url = Deno.env.get("SUPABASE_URL") || "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
@@ -84,14 +85,16 @@ Deno.serve(async (request: Request) => {
     if (!account.data?.inventory_verified_at || !inventory.data?.verified_at) return denied();
     if (body.action==="status") return reply(200,{data:{provider:account.data.provider,cnpj:b.cnpj,syncEnabled:b.sync_enabled,productionEnabled:false}});
     const permitted = (key:string) => permissions.data.some((p:{permission_key:string})=>p.permission_key===key);
+    const resolveManifestationCredentials=async()=>{
+      if(Deno.env.get("FISCAL_MANIFESTATION_ENABLED")!=="true"||!uuid.test(b.account_id))return null;
+      return serviceCredentials(Deno.env.get("FISCAL_MANIFESTATION_SERVICE_"+b.account_id.replace(/-/g,"").toUpperCase()));
+    };
+    const resolveManifestationEvidence=(keys:string[])=>readManifestationEvidence(admin,b,keys);
     if(tenantFiscalActions.includes(body.action)){
       try{
         const value=await handleTenantFiscal({admin,acting,account:account.data,binding:b,body,actorId:user.id,permitted,
           allowWrites:Deno.env.get("FISCAL_NFE_HOMOLOGATION_ENABLED")==="true",
-          resolveManifestationCredentials:async()=>{
-            if(Deno.env.get("FISCAL_MANIFESTATION_ENABLED")!=="true"||!uuid.test(b.account_id))return null;
-            return serviceCredentials(Deno.env.get("FISCAL_MANIFESTATION_SERVICE_"+b.account_id.replace(/-/g,"").toUpperCase()));
-          },
+          resolveManifestationCredentials,resolveManifestationEvidence,
           resolvePartnerToken:async({bindingId,environment,sessionRevision}:{bindingId:string;environment:1|2;sessionRevision:number})=>{
             if(!uuid.test(bindingId)||![1,2].includes(environment)||!Number.isSafeInteger(sessionRevision)||sessionRevision<0)return null;
             const stored=await admin.rpc("fiscal_partner_read",{p_binding:bindingId,p_environment:environment,p_revision:sessionRevision});
@@ -223,7 +226,21 @@ Deno.serve(async (request: Request) => {
     for(let offset=0;offset<pending.length;offset+=5)await Promise.all(pending.slice(offset,offset+5).map(async row=>{
       try{await refreshCapturedMetadata(admin,row,b.cnpj);}catch{/* Retry on the next worker run. */}
     }));
-    return reply(200,{data:rows.map(({storage_key,sha256,metadata_checked_at,direction_checked_at,organization_id,binding_id,account_id,...row})=>row),pagination:{page,limit,hasMore:result.data.length>limit,totalItems:result.count??0}});
+    const manifestationAllowed=body.direction==="received"&&permitted("fiscal.homologation.events")&&permitted("fiscal.settings.manage");
+    let manifestationConfigured=false,manifestationAvailable=false;
+    const histories:Record<string,any[]>={};
+    if(manifestationAllowed){
+      manifestationConfigured=!!await resolveManifestationCredentials();
+      const keys=[...new Set<string>(rows.filter(row=>row.document_type==="nfe"&&validNfeKey(row.fiscal_key)).map(row=>row.fiscal_key))];
+      try{
+        const evidence=keys.length?await resolveManifestationEvidence(keys):{};
+        const local=keys.length?await admin.from("fiscal_recipient_manifestations").select("id,fiscal_key,manifestation,state,provider_http,created_at,updated_at").eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj).in("fiscal_key",keys):{data:[],error:null};
+        if(local.error)throw Error("FISCAL_MANIFESTATION_EVIDENCE_UNAVAILABLE");
+        for(const key of keys)histories[key]=mergeManifestationHistory((local.data??[]).filter((x:any)=>x.fiscal_key===key).map(({fiscal_key,...x}:any)=>x),evidence[key]??[]);
+        manifestationAvailable=true;
+      }catch{/* The fiscal list remains available; manifestation is fail-closed. */}
+    }
+    return reply(200,{data:rows.map(({storage_key,sha256,metadata_checked_at,direction_checked_at,organization_id,binding_id,account_id,...row})=>({...row,...(manifestationAllowed&&row.document_type==="nfe"?{manifestationHistory:histories[row.fiscal_key]??null}:{})})),manifestationConfigured,manifestationAvailable,pagination:{page,limit,hasMore:result.data.length>limit,totalItems:result.count??0}});
   } catch {
     // Never expose credentials, SQL errors or remote fiscal data to clients.
     return unavailable();
