@@ -84,3 +84,6 @@ verify_jwt = false
 verify_jwt = true
 [functions.fiscal-admin]
 verify_jwt = true
+
+[functions.fiscal-capture-worker]
+verify_jwt = false # Internal cron token verified via service-only RPC.
