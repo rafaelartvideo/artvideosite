@@ -15,7 +15,7 @@ declare r public.fiscal_standalone_drafts%rowtype;
 begin
  if new.standalone_id is null then return new; end if;
  select * into r from public.fiscal_standalone_drafts where id=new.standalone_id for update;
- if not found or r.discarded_at is not null or r.local_updated_at is distinct from new.source_updated_at or r.organization_id<>new.organization_id or r.binding_id<>new.binding_id or r.account_id<>new.account_id or r.cnpj<>new.cnpj or r.session_revision<>new.session_revision or r.model<>case when tg_table_name='fiscal_nfse_production_drafts' then 'NFSE' else '55' end then raise exception 'OPERATION_CONFLICT'; end if;
+ if not found or r.discarded_at is not null or r.local_updated_at is distinct from new.source_updated_at or r.organization_id<>new.organization_id or r.binding_id<>new.binding_id or r.account_id<>new.account_id or r.cnpj<>new.cnpj or r.session_revision<>new.session_revision or r.model<>(case when tg_table_name='fiscal_nfse_production_drafts' then 'NFSE' else '55' end) then raise exception 'OPERATION_CONFLICT'; end if;
  if exists(select 1 from public.fiscal_goods_production_operations where standalone_id=r.id) or exists(select 1 from public.fiscal_nfse_production_drafts where standalone_id=r.id) then raise exception 'OPERATION_CONFLICT'; end if;
  return new;
 end $$;
