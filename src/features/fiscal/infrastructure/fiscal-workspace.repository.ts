@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
+ FISCAL_UNSENT_RETRY_UNAVAILABLE:"A Fiscontrole não comprovou que a tentativa anterior ficou sem transmissão ou a identidade fiscal mudou. Consulte a situação do documento original; não crie outra nota.",
  FISCAL_PARTNER_PROFILE_SCHEMA_UNVERIFIED:"O formato da configuração não permite edição segura. Consulte o responsável fiscal no Fiscontrole.",
  FISCAL_PARTNER_PROFILE_REVISION_CHANGED:"A revisão fiscal mudou. Consulte novamente os campos antes de salvar.",
  FISCAL_PARTNER_PROFILE_SAVE_UNCERTAIN:"Gravação do perfil não confirmada. Consulte novamente a preparação e a versão; não repita a alteração sem conferir.",

@@ -24,7 +24,7 @@ type Payment={type:string;amount:string};
 const paymentTypes=[{value:"01",label:"Dinheiro"},{value:"03",label:"Cartão de crédito"},{value:"04",label:"Cartão de débito"},{value:"15",label:"Boleto"},{value:"17",label:"PIX"},{value:"90",label:"Sem pagamento"}];
 type Customer={name:string;tax_id:string;address:{street:string;number:string;district:string;city:string;uf:string;municipality:string;postal_code:string}};
 type Commercial={additional_information?:string;customer:Customer;items:Item[];competence?:string;payments?:Payment[];item_profiles?:Record<string,{id:string|number;version:string|number}>};
-type Operation={id:string;state:string;remote_revision?:number;official_number?:string|null;protocol?:string|null;access_key?:string|null;error_code?:string|null;issue_enabled?:boolean;cancel_state?:string|null;cancelOptions?:{code:string;label:string}[];diagnostic?:{validationMessage?:string}};
+type Operation={id:string;state:string;remote_revision?:number;official_number?:string|null;protocol?:string|null;access_key?:string|null;error_code?:string|null;issue_enabled?:boolean;cancel_state?:string|null;cancelOptions?:{code:string;label:string}[];diagnostic?:{validationMessage?:string;retryUnsent?:boolean}};
 export type StandaloneDraft={id:string;model:Model;commercial:Commercial;profileId:string|number;profileVersion:string|number;series:string;total:number;createdAt:string;localRevision?:number;discardedAt?:string|null;operation:Operation|null};
 type EditPreview={fingerprint:string;revision:number};
 type Preview={payload:{model:string;series:string;commercial:Commercial};profileLabel:string;profileVersion:string|number;fingerprint:string};
@@ -135,7 +135,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
        if(!saved.operation&&!op){setPhase("Conferindo dados fiscais");setPreview(await fiscalWorkspaceCall<Preview>("avulsa_preview",organizationId,args));}
      }else if(action==="recovery_list"){setRecovery(await fiscalWorkspaceCall<Recovery>("avulsa_recovery_list",organizationId,args));setCandidate("");setRecoverConfirm(false);}
      else {
-       const next=await fiscalWorkspaceCall<Operation>("avulsa_"+action,organizationId,{...args,...(action==="prepare"?{requestKey:preview?.fingerprint,confirm:true}:["validate","issue","process","reconcile"].includes(action)?{confirm:true}:action==="recovery_link"?{remoteId:candidate,confirm:recoverConfirm}:{})});
+       const next=await fiscalWorkspaceCall<Operation>("avulsa_"+action,organizationId,{...args,...(action==="prepare"?{requestKey:preview?.fingerprint,confirm:true}:["validate","issue","process","reconcile","retry_unsent"].includes(action)?{confirm:true}:action==="recovery_link"?{remoteId:candidate,confirm:recoverConfirm}:{})});
        setOp(next);setPreview(null);refresh();
      }
    }catch(e){
@@ -201,6 +201,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  {!editCustomer&&!deleteOpen&&canValidate&&<AdminButton disabled={busy||!prepareConfirm} onClick={()=>void run("validate")}>Validar nota</AdminButton>}
  {canIssue&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("issue")}>Emitir {modelLabel(model)}</AdminButton>}
  {op?.state==="queued"&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("process")}>Processar envio</AdminButton>}
+ {model==="NFSE"&&op?.diagnostic?.retryUnsent===true&&["issue_uncertain","awaiting_confirmation"].includes(op.state)&&hasPermission("fiscal.recovery.manage")&&hasPermission("fiscal.issue.service")&&!editCustomer&&!deleteOpen&&<AdminButton variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("O provedor confirmou que a tentativa anterior não foi transmitida. Autoriza retomar a emissão do MESMO documento em produção, sem gerar outra nota?"))void run("retry_unsent");}}>Retomar emissão</AdminButton>}
  {model==="NFSE"&&op&&["issue_uncertain","awaiting_confirmation"].includes(op.state)&&hasPermission("fiscal.recovery.manage")&&hasPermission("fiscal.issue.service")&&!deleteOpen&&!editCustomer&&<AdminButton variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Consultar o RPS original na prefeitura? Esta ação não cria nem reenvia uma nota."))void run("reconcile");}}>Reconciliar RPS</AdminButton>}
  {op&&!["create_uncertain","deleting","delete_uncertain","deleted"].includes(op.state)&&!deleteOpen&&!editCustomer&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("check")}>Consultar situação</AdminButton>}
  {draft?.model==="NFSE"&&op?.state==="authorized"&&hasPermission("fiscal.homologation.events")&&hasPermission("fiscal.events.cancel")&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void cancelService("status")}>{op.cancel_state?"Consultar cancelamento":"Cancelar nota de serviço"}</AdminButton>}

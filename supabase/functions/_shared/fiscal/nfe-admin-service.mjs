@@ -1,3 +1,4 @@
+import {unsentRetryEvidence} from "./safe-unsent-retry.mjs";
 import {canReconcileAracaju} from "./nfse-reconciliation.mjs";
 import {withAdditionalInformation} from "./additional-information.mjs";
 import {buildHomologationNfe,buildProductionNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
@@ -497,7 +498,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   }
   // Production consultation is deliberately separate from homologation writes.
   // Never copy an RPS series or profile version across environments.
-  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_reconcile"].includes(body.action)){
+  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_reconcile","nfse_draft_retry_unsent"].includes(body.action)){
     const standalone=nfseContext?.sourceType==="standalone";
     if(!nfseContext||(!standalone&&!fullUuid.test(linkedDraftId||""))||(standalone&&linkedDraftId!==null)||!fullUuid.test(nfseContext.orderId||""))reject("FISCAL_ACCESS_DENIED");
     const {orderId,sourceUpdatedAt,commercial:input}=nfseContext;
@@ -519,7 +520,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       return checkProductionDraftSave({provider,company:id,row:previous,transition:editTransition,current:editCurrent});
     }
     const issueStates=["issuing","queued","processing","awaiting_confirmation","issue_uncertain","authorized","rejected","cancelled"];
-    const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_reconcile","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(body.action);
+    const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_retry_unsent","nfse_draft_reconcile","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(body.action);
     if(issueAction||body.action==="nfse_draft_check"&&previous&&issueStates.includes(previous.state)){
       if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||!fullUuid.test(previous.remote_id||""))reject("OPERATION_CONFLICT");
       const current=async()=>{const row=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());if(!row)reject("OPERATION_NOT_AVAILABLE");return row;};
@@ -600,10 +601,20 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         try{await provider.emission({operation:"reconcile",company:id,environment:1,payload:{id:previous.remote_id},confirm:true});}catch{return {...await current(),diagnostic:{reconciliationUncertain:true}};}
         return sync(claim);
       }
+      if(body.action==="nfse_draft_retry_unsent"){
+        if(previous.issue_enabled!==true||body.confirm!==true||previous.source_updated_at!==sourceUpdatedAt)reject("CONFIRMATION_REQUIRED");
+        const proof=unsentRetryEvidence(await provider.emission({operation:"panel_detail",company:id,environment:1,payload:{id:previous.remote_id}}),previous,id);
+        if(!proof)reject("FISCAL_UNSENT_RETRY_UNAVAILABLE");
+        const claim=await transition(previous,{state:"issuing",error_code:null});
+        try{await provider.emission({operation:"issue",company:id,environment:1,payload:{id:previous.remote_id},confirm:true,key:previous.issue_key});}catch{return sync(await transition(claim,{state:"issue_uncertain",error_code:"FISCAL_RESULT_UNCERTAIN"}));}
+        return transition(claim,{state:"queued",error_code:null});
+      }
       if(body.action==="nfse_draft_check"){
         // Avoid racing an active write; a stranded claim may be reconciled after two minutes.
         if(["issuing","processing"].includes(previous.state)&&Date.now()-Date.parse(previous.updated_at)<120000)return current();
-        return sync(previous);
+        const checked=await sync(previous);
+        if(!["issue_uncertain","awaiting_confirmation"].includes(checked.state))return checked;
+        try{const proof=unsentRetryEvidence(await provider.emission({operation:"panel_detail",company:id,environment:1,payload:{id:previous.remote_id}}),previous,id);return {...checked,diagnostic:{...checked.diagnostic,retryUnsent:!!proof}};}catch{return {...checked,diagnostic:{...checked.diagnostic,retryUnsent:false}};}
       }
       if(body.action==="nfse_draft_download"){
         if(previous.state!=="authorized")reject("DOCUMENT_NOT_AUTHORIZED");
