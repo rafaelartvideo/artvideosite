@@ -66,9 +66,7 @@ function PendingOrders({organizationId,onSale,canUseOrders,canUseSales,canStanda
  const [remoteEdit,setRemoteEdit]=useState<string|null>(null);const [eventTarget,setEventTarget]=useState<string|null>(null);const [discardTarget,setDiscardTarget]=useState<PendingRow|null>(null);const [discardBusy,setDiscardBusy]=useState(false);const [discardError,setDiscardError]=useState("");const discardLock=useRef(false);
  const invalidPeriod=!!dateFrom&&!!dateTo&&dateFrom>dateTo;
  const active=!!(search||dateFrom||dateTo||source!=="all"||status!=="open");
- const q=useQuery({queryKey:["fiscal-workspace",organizationId,"pending-orders","unified",page,pageSize,search,source,status,dateFrom,dateTo],queryFn:()=>fiscalWorkspaceCall<PendingPage>("fiscal_pending_queue",organizationId,{page,limit:pageSize,filters:{source,status},...(search?{search}:{}),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})}),enabled:!invalidPeriod,retry:false,staleTime:15000,refetchInterval:60000,refetchOnWindowFocus:true});
- const pendingSync=useQuery({queryKey:["fiscal-pending-status-sync",organizationId],queryFn:()=>fiscalWorkspaceCall<{checked:number;updated:number;deferred:boolean;unavailable?:boolean}>("fiscal_pending_status_sync",organizationId),enabled:hasPermission("fiscal.sync.manage")&&!standalone&&!openingStandalone&&!openingRow&&!localDraft&&!saleDetails&&!review&&!remoteEdit&&!eventTarget&&!discardTarget&&q.isSuccess,retry:false,staleTime:120000,refetchInterval:120000,refetchIntervalInBackground:false,refetchOnWindowFocus:false});
- useEffect(()=>{if(pendingSync.data?.updated){void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});void qc.invalidateQueries({queryKey:["fiscal-documents",organizationId]});}},[pendingSync.dataUpdatedAt,qc,organizationId,pendingSync.data?.updated]);
+ const q=useQuery({queryKey:["fiscal-workspace",organizationId,"pending-orders","unified",page,pageSize,search,source,status,dateFrom,dateTo],queryFn:()=>fiscalWorkspaceCall<PendingPage>("fiscal_pending_queue",organizationId,{page,limit:pageSize,filters:{source,status},...(search?{search}:{}),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})}),enabled:!invalidPeriod,retry:false,staleTime:15000,refetchOnWindowFocus:true});
  useEffect(()=>{if(q.data&&page>Math.max(1,Math.ceil(q.data.total/pageSize)))setPage(Math.max(1,Math.ceil(q.data.total/pageSize)));},[q.data,page,pageSize]);
  const brl=(n:number|null)=>n==null?"—":(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
  const close=()=>{setLocalDraft(null);void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});};
@@ -222,7 +220,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
     // Round-robin across models. A single request at a time, no automatic
     // retries on provider failure, and all progress is persisted server-side.
     const pending:string[]=type?[type]:models.filter(([key])=>key!=="").map(([key])=>key);
-    let total=0, batches=0, completed=0;
+    let total=0, batches=0, completed=0, deferred=false;
     const modelCount=pending.length;
     const started=Date.now();
     let current="";
@@ -233,14 +231,14 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
         const label=models.find(([key])=>key===current)?.[1]||current;
         setNotice(summary()+" Sincronizando "+label+"…");
         const result=await invoke<{data:{processed:number;hasMore:boolean;deferred?:boolean}}>({action:"sync",organizationId,type:current});
-        if(result.data?.deferred){pending.push(current);setNotice("Sincronização automática em andamento. A importação continuará pelo servidor.");break;}
+        if(result.data?.deferred){deferred=true;pending.push(current);setNotice("Sincronização automática em andamento. A importação continuará pelo servidor.");break;}
         if(!Number.isSafeInteger(result.data?.processed)||result.data.processed<0||typeof result.data.hasMore!=="boolean"||(result.data.hasMore&&result.data.processed===0))throw new Error("INVALID_SYNC_RESULT");
         total+=result.data.processed;batches++;
         if(result.data.hasMore)pending.push(current);else completed++;
         if(control.mounted)setNotice(summary());
         if(pending.length&&!control.stop&&control.mounted&&batches<60)await new Promise<void>(resolve=>setTimeout(resolve,1500));
       }
-      if(control.mounted)setNotice(summary()+(pending.length?" Sincronização pausada. Continue de onde parou quando desejar.":" Consulta concluída para os modelos selecionados."));
+      if(control.mounted&&!deferred)setNotice(summary()+(pending.length?" Sincronização pausada. Continue de onde parou quando desejar.":" Consulta concluída para os modelos selecionados."));
     }catch{
       if(control.mounted){
         const label=models.find(([key])=>key===current)?.[1]||current;
