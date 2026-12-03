@@ -81,8 +81,10 @@ test('save/list/retry sempre usam a empresa e parâmetros reais da migração', 
 test('página completa oferece rascunho, revisão de falhas, retry/cleanup e parser TSX válido', async () => {
   const path='src/features/telephony/presentation/UnionPbxFlowsPage.tsx'; const source=readFileSync(path,'utf8');
   assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
-  for (const text of ['preparePbxPrompt','reservePrompt','uploadPrompt','finishPrompt','deletePrompt','validateCallFlow','saveFlow','retryFlow','Não altera a entrada da operadora','Concluir envio','Tentar envio novamente','Feriados','Fora do horário','Salvar fluxo']) assert.ok(source.includes(text),text);
+  for (const text of ['preparePbxPrompt','reservePrompt','uploadPrompt','finishPrompt','deletePrompt','validateCallFlow','saveFlow','retryFlow','Concluir envio','Tentar envio novamente','Feriados','Fora do horário','Salvar fluxo']) assert.ok(source.includes(text),text);
   assert.match(source,/\.eq\('organization_id', activeOrganizationId\)/);
+  // The explanatory copy was removed from the UI; verify isolation by behavior, not obsolete wording.
+  assert.doesNotMatch(source,/pbx_inbound_route_plans|pbx_save_inbound_route/);
   assert.match(source,/scope\.abort\(\)/); assert.match(source,/hasPermission\('pbx.manage'\)/);
 });
 
