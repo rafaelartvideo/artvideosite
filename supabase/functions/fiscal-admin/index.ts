@@ -1,4 +1,4 @@
-import {partnerRegistrationPayload,partnerRegistrationResult,projectPartnerGrants,diagnosePartnerRoutes} from "../_shared/fiscal/partner-authorization.mjs";
+import {partnerRegistrationPayload,partnerRegistrationResult,projectPartnerGrants,diagnosePartnerRoutes,partnerTerminalReason} from "../_shared/fiscal/partner-authorization.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
 import { summarizeEmissionBootstrap } from "../_shared/fiscal/emission-diagnostics.mjs";
@@ -38,8 +38,8 @@ Deno.serve(async (request:Request)=>{
     if(new TextEncoder().encode(raw).byteLength>16384)return reply(413,{error:"REQUEST_TOO_LARGE"});
     let body;
     try{body=JSON.parse(raw);}catch{return reply(400,{error:"INVALID_REQUEST"});}
-    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","disconnect","bind_read","emission_diagnosis","nfse_preparation","nfse_production_status","nfse_prepare","goods_preparation","goods_prepare","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry","partner_grants","partner_register","partner_diagnostics"].includes(body.action)||
-      !Object.keys(body).every(k=>["action","accountId","label","cnpjLimit","email","password","organizationId","confirm","emitterId","confirmedCnpj","requestKey","profileId","profileVersion","catalogCode","series","commercial","operationId","kind","remoteId","fields","expectedVersion","fiscalModel","environment"].includes(k)))return reply(400,{error:"INVALID_REQUEST"});
+    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","disconnect","bind_read","emission_diagnosis","nfse_preparation","nfse_production_status","nfse_prepare","goods_preparation","goods_prepare","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry","partner_grants","partner_register","partner_revoke","partner_diagnostics"].includes(body.action)||
+      !Object.keys(body).every(k=>["action","accountId","label","cnpjLimit","email","password","organizationId","confirm","emitterId","confirmedCnpj","requestKey","profileId","profileVersion","catalogCode","series","commercial","operationId","kind","remoteId","fields","expectedVersion","fiscalModel","environment","grantId"].includes(k)))return reply(400,{error:"INVALID_REQUEST"});
     if(body.action==="status"){
       const accounts=await admin.from("fiscal_provider_accounts").select("id,provider,label,cnpj_limit,is_active,inventory_verified_at").order("label").limit(100);
       if(accounts.error)return reply(503,{error:"FISCAL_ADMIN_UNAVAILABLE"});
@@ -118,7 +118,7 @@ Deno.serve(async (request:Request)=>{
     if(!Array.isArray(response.empresas))return reply(502,{error:"INVALID_PROVIDER_RESPONSE"});
     const companies=response.empresas.map((c:Record<string,unknown>)=>({name:typeof c.nome==="string"?c.nome.slice(0,200):"",cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
     if(companies.some((c:{cnpj:string})=>!/^\d{14}$/.test(c.cnpj)))return reply(502,{error:"INVALID_PROVIDER_RESPONSE"});
-    if(["partner_grants","partner_register","partner_diagnostics"].includes(body.action)){
+    if(["partner_grants","partner_register","partner_revoke","partner_diagnostics"].includes(body.action)){
       const environment=body.environment;
       if(![1,2].includes(environment)||typeof body.organizationId!=="string"||!/^[0-9a-f-]{36}$/i.test(body.organizationId))return reply(400,{error:"INVALID_CONFIGURATION"});
       const [binding,org,issuer]=await Promise.all([admin.from("fiscal_organization_bindings").select("id,cnpj").eq("organization_id",body.organizationId).eq("account_id",account.data.id).eq("is_enabled",true).maybeSingle(),admin.from("organizations").select("document").eq("id",body.organizationId).eq("status","active").maybeSingle(),admin.from("fiscal_homologation_issuers").select("binding_id,cnpj,external_company_id,session_revision").eq("organization_id",body.organizationId).eq("account_id",account.data.id).maybeSingle()]);
@@ -130,8 +130,14 @@ Deno.serve(async (request:Request)=>{
         console.info(JSON.stringify({event:"fiscal_partner_route_diagnostics",...probe}));
         return reply(200,{data:probe});
       }
+      const slotScope={p_binding:b.id,p_environment:environment,p_revision:account.data.session_revision};
+      const listGrants=async()=>projectPartnerGrants(await partner.emission({operation:"partner_grants",company,environment}));
       if(body.action==="partner_grants"){
-        try{return reply(200,{data:{grants:projectPartnerGrants(await partner.emission({operation:"partner_grants",company,environment}))}});}
+        try{
+          const grants=await listGrants();const local=await admin.rpc("fiscal_partner_current_grant",slotScope);
+          if(local.error)return reply(503,{error:"FISCAL_PARTNER_STORAGE_UNAVAILABLE_OR_PENDING"});
+          return reply(200,{data:{grants:grants.map(g=>({...g,managed:g.id===local.data,terminalReason:partnerTerminalReason(g)}))}});
+        }
         catch(error){
           const remote=error instanceof Error&&error.name==="FiscalProviderError"?error as {status?:number;providerCode?:string|null;phase?:string}:null;
           const code=error instanceof Error&&error.message==="FISCAL_PARTNER_RESPONSE_UNRECOGNIZED"?"FISCAL_PARTNER_RESPONSE_UNRECOGNIZED":"FISCAL_PARTNER_GRANTS_UNAVAILABLE";
@@ -142,7 +148,27 @@ Deno.serve(async (request:Request)=>{
       }
       // Do not request a one-time token until the server has reserved a durable storage slot.
       if(body.confirm!==true)return reply(400,{error:"CONFIRMATION_REQUIRED"});
-      const slot=await admin.rpc("fiscal_partner_reserve",{p_binding:b.id,p_environment:environment,p_revision:account.data.session_revision,p_actor:auth.data.user.id});
+      const local=await admin.rpc("fiscal_partner_current_grant",slotScope);
+      if(local.error)return reply(503,{error:"FISCAL_PARTNER_STORAGE_UNAVAILABLE_OR_PENDING"});
+      let grants;try{grants=await listGrants();}catch{return reply(409,{error:"FISCAL_PARTNER_GRANTS_UNAVAILABLE"});}
+      const current=grants.find(g=>g.id===local.data);
+      const retire=async(grantId:string,reason:string)=>{const r=await admin.rpc("fiscal_partner_retire",{...slotScope,p_grant:grantId,p_actor:auth.data.user.id,p_reason:reason});return !r.error&&r.data===true;};
+      if(body.action==="partner_revoke"){
+        if(typeof local.data!=="string"||body.grantId!==local.data||!current||current.label!=="Union World")return reply(409,{error:"FISCAL_PARTNER_GRANT_NOT_MANAGED"});
+        let terminal=partnerTerminalReason(current);
+        if(!terminal){
+          try{await partner.emission({operation:"partner_revoke",company,environment,payload:{id:local.data},confirm:true});}catch{/* Read back the exact grant; never assume success. */}
+          try{const checked=(await listGrants()).find(g=>g.id===local.data);terminal=partnerTerminalReason(checked);}catch{/* Unknown result. */}
+        }
+        if(!terminal||!await retire(local.data,terminal))return reply(409,{error:"FISCAL_PARTNER_REVOCATION_UNCERTAIN"});
+        return reply(200,{data:{revoked:true,environment}});
+      }
+      if(grants.some(g=>g.label==="Union World"&&!partnerTerminalReason(g)))return reply(409,{error:"FISCAL_PARTNER_ACTIVE_GRANT"});
+      if(local.data){
+        const reason=partnerTerminalReason(current);
+        if(!reason||!await retire(local.data,reason))return reply(409,{error:"FISCAL_PARTNER_STORAGE_UNAVAILABLE_OR_PENDING"});
+      }
+      const slot=await admin.rpc("fiscal_partner_reserve",{...slotScope,p_actor:auth.data.user.id});
       if(slot.error||typeof slot.data!=="string")return reply(409,{error:"FISCAL_PARTNER_STORAGE_UNAVAILABLE_OR_PENDING"});
       try{
         const grant=partnerRegistrationResult(await partner.emission({operation:"partner_register",company,environment,payload:partnerRegistrationPayload(true),confirm:true}));

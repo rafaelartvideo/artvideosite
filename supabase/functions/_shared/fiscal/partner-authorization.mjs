@@ -37,3 +37,12 @@ export async function diagnosePartnerRoutes(provider,company,environment){
  }
  return {environment,results};
 }
+
+// Unknown status or an absent grant never permits a replacement.
+export function partnerTerminalReason(grant,now=Date.now()){
+ if(!grant)return null;
+ if(grant.revokedAt)return "revoked";
+ if(grant.expiresAt&&Number.isFinite(Date.parse(grant.expiresAt))&&Date.parse(grant.expiresAt)<=now)return "expired";
+ if(grant.active===false)return "inactive";
+ return null;
+}
