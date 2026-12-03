@@ -1,8 +1,8 @@
 import {useRef,useState} from "react";
 import {Eye,CheckCircle2,HelpCircle,XCircle,History,MoreVertical} from "lucide-react";
-import {AdminDialog,AdminButton,AdminIconButton,Section} from "@/shared/ui/admin/AdminLayout";
+import {AdminDialog,AdminButton,Section} from "@/shared/ui/admin/AdminLayout";
 import {AdminSelect,AdminFieldLabel,INPUT} from "@/shared/ui/admin/AdminFormControls";
-import {DropdownMenu,DropdownMenuContent,DropdownMenuItem,DropdownMenuSeparator,DropdownMenuTrigger} from "@/shared/ui/primitives/dropdown-menu";
+import {DropdownMenu,DropdownMenuContent,DropdownMenuItem,DropdownMenuLabel,DropdownMenuSeparator,DropdownMenuTrigger} from "@/shared/ui/primitives/dropdown-menu";
 import {STATUS_TONE_CLASSES,type StatusTone} from "@/shared/domain/status-tone";
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
 
@@ -29,7 +29,7 @@ export function ManifestationBadge({history}:{history:ManifestationRecord[]|null
  return <span className={"inline-flex w-fit max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold "+STATUS_TONE_CLASSES[tone].badge}>{label}</span>;
 }
 export function ManifestationMenu({target,configured,onOpen}:{target:ManifestationTarget;configured:boolean;onOpen:(kind:ManifestationKind|null)=>void}){
- return <DropdownMenu><DropdownMenuTrigger asChild><AdminIconButton ariaLabel="Manifestação do destinatário" title="Manifestação do destinatário"><MoreVertical size={16}/></AdminIconButton></DropdownMenuTrigger><DropdownMenuContent align="end">
+ return <DropdownMenu modal={false}><DropdownMenuTrigger asChild><button type="button" aria-label="Manifestação do destinatário" title="Manifestação do destinatário" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><MoreVertical size={16}/></button></DropdownMenuTrigger><DropdownMenuContent align="end" sideOffset={6} collisionPadding={12} className="z-[300] min-w-[240px]">{!configured&&<DropdownMenuLabel className="max-w-[240px] whitespace-normal text-xs text-muted-foreground">Envio indisponível: credencial de serviço não habilitada.</DropdownMenuLabel>}
  {manifestationOptions.map(opt=><DropdownMenuItem key={opt.value} disabled={!configured||!canManifestKind(target.history,opt.value)} onSelect={()=>onOpen(opt.value)}><opt.icon size={15}/>{opt.label}</DropdownMenuItem>)}
  <DropdownMenuSeparator/><DropdownMenuItem onSelect={()=>onOpen(null)}><History size={15}/>Histórico de manifestações</DropdownMenuItem></DropdownMenuContent></DropdownMenu>;
 }

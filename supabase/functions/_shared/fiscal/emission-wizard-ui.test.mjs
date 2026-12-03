@@ -69,3 +69,16 @@ test("emissão principal abre avulsa diretamente e homologação fica nas config
  assert.ok(panel.includes("onWriteBusyChange?.(false)"));
  for(const name of ["FiscalPage.tsx","FiscalTenantSettings.tsx","NfeHomologationPanel.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
 });
+
+test("menu de manifestação usa gatilho nativo, camada elevada e não bloqueia rolagem; seleção só aparece quando utilizável",async()=>{
+ const page=read("FiscalPage.tsx"),dialog=read("FiscalManifestationDialog.tsx");
+ assert.ok(dialog.includes('<DropdownMenu modal={false}><DropdownMenuTrigger asChild><button'));
+ assert.ok(dialog.includes('className="z-[300] min-w-[240px]"'));
+ assert.ok(dialog.includes('Histórico de manifestações'));
+ assert.ok(dialog.includes('disabled={!configured||!canManifestKind(target.history,opt.value)}'));
+ assert.ok(page.includes('const showManifestationSelection=showManifestation&&manifestationConfigured&&documents.data?.manifestationAvailable===true&&availableManifestations.length>0'));
+ assert.ok(page.includes('selectedCheck=(doc:DocumentRow)=>showManifestationSelection&&selectable(doc)?'));
+ assert.ok(page.includes('{showManifestationSelection&&<th className="px-4 py-3"><input type="checkbox"'));
+ assert.ok(page.includes('{showManifestationSelection&&<td className="px-4 py-3">{selectedCheck(doc)}</td>}'));
+ for(const name of ["FiscalPage.tsx","FiscalManifestationDialog.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
+});
