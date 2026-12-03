@@ -54,3 +54,18 @@ test("manifestação de recebidas usa conferência explícita, histórico e lote
  assert.ok(dialog.includes('submitted_unverified:"Enviada, aguardando confirmação"'));
  assert.ok((await transformWithEsbuild(dialog,"FiscalManifestationDialog.tsx",{loader:"tsx"})).code.length>0);
 });
+
+test("emissão principal abre avulsa diretamente e homologação fica nas configurações",async()=>{
+ const page=read("FiscalPage.tsx"),settings=read("FiscalTenantSettings.tsx"),panel=read("NfeHomologationPanel.tsx");
+ assert.ok(page.includes('actions={status.isSuccess&&canStandalone&&<AdminButton onClick={()=>setStandaloneOpen(true)}'));
+ assert.ok(page.includes("{standaloneOpen&&canStandalone&&<StandaloneFiscalWizard"));
+ assert.ok(!page.includes("Origem da emissão"));
+ assert.ok(!page.includes("<NfeHomologationPanel"));
+ assert.ok(page.includes("<PendingOrders organizationId={organizationId}"));
+ assert.ok(page.includes("<PrepareProductionNfe organizationId={organizationId} draft={selectedSale}"));
+ assert.ok(settings.includes('environment===2&&model==="55"&&hasPermission("fiscal.homologation.issue")'));
+ assert.ok(settings.includes("<NfeHomologationPanel tenant organizationId={organizationId}"));
+ assert.ok(panel.includes("onWriteBusyChange?.(true)"));
+ assert.ok(panel.includes("onWriteBusyChange?.(false)"));
+ for(const name of ["FiscalPage.tsx","FiscalTenantSettings.tsx","NfeHomologationPanel.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
+});

@@ -1,4 +1,6 @@
 import {useState} from "react";
+import {useAuth} from "@/lib/auth";
+import {NfeHomologationPanel} from "./NfeHomologationPanel";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {Search,ExternalLink,RefreshCw,LoaderCircle,Trash2} from "lucide-react";
 import {AdminButton,AdminDialog,AdminIconButton,Section} from "@/shared/ui/admin/AdminLayout";
@@ -14,6 +16,7 @@ type Model="55"|"65"|"NFSE";
 type Environment=1|2;
 const modelTabs=[["55","Nota de produto"],["NFSE","Nota de serviço"],["65","Nota de consumidor"]] as const;
 export function FiscalTenantSettings({organizationId,onClose}:{organizationId:string;onClose:()=>void}){
+ const {hasPermission}=useAuth();
  const [model,setModel]=useState<Model>("55");
  const [environment,setEnvironment]=useState<Environment>(1);
  const [writeBusy,setWriteBusy]=useState(false);
@@ -26,6 +29,7 @@ export function FiscalTenantSettings({organizationId,onClose}:{organizationId:st
  <FiscalPartnerPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <FiscalAdditionalDefaultsPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <Section title="Vinculação de perfis" contentClassName="space-y-3"><CatalogLinks organizationId={organizationId} model={model} environment={environment} onWriteBusyChange={setWriteBusy} writeBusy={writeBusy}/></Section>
+ {environment===2&&model==="55"&&hasPermission("fiscal.homologation.issue")&&<Section title="Testes de NF-e em homologação" contentClassName="space-y-3"><p className="text-xs text-muted-foreground">Ambiente exclusivo para testes, sem validade fiscal em produção.</p><NfeHomologationPanel tenant organizationId={organizationId} canDownload={hasPermission("fiscal.documents.download")} canManageEvents={hasPermission("fiscal.homologation.events")} onWriteBusyChange={setWriteBusy}/></Section>}
  </div></div></AdminDialog>;
 }
 function CatalogLinks({organizationId,model,environment,onWriteBusyChange,writeBusy}:{organizationId:string;model:Model;environment:Environment;onWriteBusyChange:(busy:boolean)=>void;writeBusy:boolean}){
