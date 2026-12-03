@@ -40,24 +40,37 @@ export async function verifyRecipient(provider,document,cnpj){
  if(response?.escopo!=="xmls_armazenados"||!Array.isArray(response?.data)||response.data.length!==1||response.paginacao?.quantidade!==1||response.paginacao?.ultimo_id!==id||response.data[0].id!==id||response.data[0].tipo!=="nfe"||response.data[0].chave!==document.fiscal_key)fail("FISCAL_MANIFESTATION_RECIPIENT_UNVERIFIED");
  return true;
 }
-export async function handleManifestation({admin,provider,binding,account,body,actorId,resolveManifestationCredentials}){
+export function mergeManifestationHistory(local=[],evidence=[]){
+ const confirmed=new Map(evidence.filter(r=>r.state==="authorized").map(r=>[r.manifestation,r]));
+ const merged=local.map(r=>confirmed.has(r.manifestation)?{...r,state:"authorized",protocol:confirmed.get(r.manifestation).protocol,source:"sefaz",updated_at:confirmed.get(r.manifestation).updated_at}:r);
+ for(const event of evidence){
+  if(event.state==="authorized"&&merged.some(r=>r.manifestation===event.manifestation&&r.state==="authorized"))continue;
+  if(event.state!=="authorized"&&confirmed.has(event.manifestation))continue;
+  merged.push(event);
+ }
+ return merged.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+}
+export function canSendManifestation(history,kind){
+ return codes.has(kind)&&!history.some(r=>r.manifestation===kind||r.manifestation!==210210||r.state!=="authorized");
+}
+export async function handleManifestation({admin,provider,binding,account,body,actorId,resolveManifestationCredentials,resolveManifestationEvidence}){
  const b=binding,scope=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
  const result=r=>{if(r.error)fail("FISCAL_WORKSPACE_PERSISTENCE_FAILED");return r.data};
  if(typeof body.documentId!=="string"||!(/^[0-9a-f-]{36}$/i.test(body.documentId)))fail("INVALID_DOCUMENT");
- const document=result(await scope(admin.from("fiscal_captured_documents").select("id,document_type,provider_id,fiscal_key")).eq("id",body.documentId).maybeSingle());
- if(!document||document.document_type!=="nfe"||!validNfeKey(document.fiscal_key))fail("FISCAL_ACCESS_DENIED");
+ const document=result(await scope(admin.from("fiscal_captured_documents").select("id,document_type,provider_id,fiscal_key,fiscal_direction")).eq("id",body.documentId).maybeSingle());
+ if(!document||document.document_type!=="nfe"||!["received","both"].includes(document.fiscal_direction)||!validNfeKey(document.fiscal_key))fail("FISCAL_ACCESS_DENIED");
  const fields="id,manifestation,state,provider_http,created_at,updated_at";
  const table=()=>admin.from("fiscal_recipient_manifestations");
- const history=async()=>result(await scope(table().select(fields)).eq("fiscal_key",document.fiscal_key).order("created_at",{ascending:false}));
+ const history=async()=>{const local=result(await scope(table().select(fields)).eq("fiscal_key",document.fiscal_key).order("created_at",{ascending:false}));const evidence=typeof resolveManifestationEvidence==="function"?await resolveManifestationEvidence([document.fiscal_key]):{};return mergeManifestationHistory(local,evidence[document.fiscal_key]??[]);};
  const credentials=typeof resolveManifestationCredentials==="function"?await resolveManifestationCredentials():null;
  if(body.action==="manifestation_status")return {configured:!!credentials,history:await history()};
  const payload=buildManifestation({cnpj:b.cnpj,key:document.fiscal_key,manifestation:body.reasonCode,justification:body.eventText??""});
  await verifyRecipient(provider,document,b.cnpj);
- if(body.action==="manifestation_preview")return {configured:!!credentials,recipientVerified:true,manifestation:payload.manifestacao,fiscalKey:document.fiscal_key,history:await history()};
+ if(body.action==="manifestation_preview"){const rows=await history();return {configured:!!credentials,recipientVerified:true,manifestation:payload.manifestacao,fiscalKey:document.fiscal_key,history:rows,canSend:canSendManifestation(rows,payload.manifestacao)};}
  if(body.confirm!==true||body.attest!==true)fail("CONFIRMATION_REQUIRED");
  if(!credentials)fail("FISCAL_MANIFESTATION_SECRET_REQUIRED");
  const rows=await history();
- if(rows.some(r=>r.manifestation===payload.manifestacao||r.manifestation!==210210||["sending","uncertain","submitted_unverified"].includes(r.state)))fail("FISCAL_MANIFESTATION_REVIEW_REQUIRED");
+ if(!canSendManifestation(rows,payload.manifestacao))fail("FISCAL_MANIFESTATION_REVIEW_REQUIRED");
  // Unique key and final-event constraint protect against races. Never retry
  // a potentially transmitted request automatically.
  const inserted=await table().insert({binding_id:b.id,organization_id:b.organization_id,account_id:b.account_id,cnpj:b.cnpj,document_id:document.id,fiscal_key:document.fiscal_key,manifestation:payload.manifestacao,justification:payload.justificativa,state:"sending",session_revision:account.session_revision,created_by:actorId}).select(fields).single();
