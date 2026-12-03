@@ -672,10 +672,10 @@ def queue_reception(state):
     config=document.get(state['id'])
     if config is None:
         return None
-    if not isinstance(config,dict) or set(config)-{'welcome','periodic','timeout','interval'}:
+    if not isinstance(config,dict) or set(config)-{'welcome','wait','periodic','timeout','interval'}:
         raise AgentError('Configuracao de recepcao invalida.')
     prefix='union/'+uuid.UUID(state['organization_id']).hex+'/'
-    for key in ('welcome','periodic','timeout'):
+    for key in ('welcome','wait','periodic','timeout'):
         value=config.get(key)
         if value is not None:
             if not isinstance(value,str) or not re.fullmatch(re.escape(prefix)+r'[a-f0-9]{32}-[a-f0-9]{64}',value):
@@ -734,7 +734,12 @@ def render_queue_configs(overrides=None, recording_override=None):
         if reception is not None:
             dial_lines.append(" same => n,Answer()\n")
             if reception.get("welcome"):
+                if reception.get("wait"):
+                    dial_lines.append(' same => n,GotoIf($["${UW_FLOW_GREETED}"="1"]?queue_wait)\n')
                 dial_lines.append(" same => n,Playback("+reception["welcome"]+")\n")
+            if reception.get("wait"):
+                dial_lines.append(" same => n(queue_wait),Playback("+reception["wait"]+")\n")
+                dial_lines.append(" same => n,Set(UW_FLOW_GREETED=0)\n")
         dial_lines.append(" same => n,Queue("+name+("," if reception is not None else ",r")+",,,"+
                           str(state["max_wait_seconds"])+")\n")
         if reception is not None and reception.get("timeout"):
@@ -1021,6 +1026,51 @@ def install_queues():
             print("CRITICO: confirme o rollback do modulo de filas.",file=sys.stderr)
         raise
     print("Motor de filas habilitado para testes internos. Linha FVX e ramais preservados.")
+
+
+def apply_managed_queue_job(job,org_id):
+    # No new preference means the pre-existing local queue-reception.json
+    # stays untouched. Strip transport-only signed URLs before saving state.
+    if 'reception' not in job:
+        return apply_queue_job(job,org_id)
+    queue_id=validate_queue_job(job,org_id)
+    clean={k:v for k,v in job.items() if k!='reception'}
+    config=job['reception']
+    if not isinstance(config,dict) or set(config)!={'enabled','voice','welcome','interval'} or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
+        raise AgentError('Recepcao gerenciada invalida.')
+    if not config['enabled'] and config['welcome'] is not None:
+        raise AgentError('Recepcao desabilitada nao aceita avisos.')
+    assert_no_calls()
+    local={'interval':config['interval']}
+    if config['enabled']:
+        meta=config['welcome']
+        if meta is not None:
+            if not isinstance(meta,dict) or meta.get('organization_id')!=org_id or meta.get('storage_path')!=org_id+'/'+str(meta.get('id'))+'.wav':
+                raise AgentError('Aviso de outra empresa.')
+        from standard_reception import standard_assets
+        group=grp.getgrnam('asterisk').gr_gid
+        local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None))
+        if meta is not None:
+            from flow_runtime import prepare_asset,SOUNDS_ROOT
+            from call_flows import prompt_stem
+            local['welcome']=prompt_stem(meta['id'],org_id,{meta['id']:meta})
+            prepare_asset(SOUNDS_ROOT,meta,meta.get('url'),group)
+    path=CONFIG_DIR/'queue-reception.json'
+    if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_uid!=0 or path.stat().st_mode&0o022)):
+        raise AgentError('Configuracao local de recepcao insegura.')
+    previous=path.read_bytes() if path.exists() else None
+    document=json.loads(previous) if previous is not None else {}
+    if not isinstance(document,dict):raise AgentError('Configuracao de recepcao invalida.')
+    if config['enabled']:document[queue_id]=local
+    else:document.pop(queue_id,None)
+    assert_no_calls()
+    try:
+        write_atomic(path,json_bytes(document),0o600)
+        apply_queue_job(clean,org_id)
+    except BaseException:
+        if previous is None:path.unlink(missing_ok=True)
+        else:write_atomic(path,previous,0o600)
+        raise
 
 
 def apply_queue_job(job,org_id):
@@ -1491,6 +1541,12 @@ def cycle(dry_run=False):
         except Exception:
             modes=None
     universal=universal_capabilities(capabilities,config)
+    if capabilities["protocol_version"] in (2,3) and "flows-v1" in capabilities["features"] and len(capabilities["features"])<10:
+        try:
+            from standard_reception import pack_ready
+            if pack_ready():capabilities["features"].append("queue-reception-v1")
+        except (ImportError,OSError):
+            pass  # Incomplete installation must not interrupt existing calls or login.
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
     if "universal_report" in capabilities:_mark_report_sent("universal",universal_report_state(capabilities["universal_report"]))
     for kind, field in (('recording', 'recording_report'), ('call_modes', 'call_modes_report')):
@@ -1538,7 +1594,8 @@ def cycle(dry_run=False):
                   str(queue["test_extension"])+" com "+str(len(queue["members"]))+" ramais.")
                 continue
             with operation_lock():
-                apply_queue_job(queue,config["organization_id"])
+                if "reception" in queue and "queue-reception-v1" not in capabilities["features"]:raise AgentError("Recepcao indisponivel.")
+                apply_managed_queue_job(queue,config["organization_id"])
             status,error="applied",None
         except Busy as exc:
             print(str(exc))

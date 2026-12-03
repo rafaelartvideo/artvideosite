@@ -10,6 +10,7 @@ class FlowError(ValueError):pass
 
 CONFIG_KEYS={'version','mode','prompt_id','closed_prompt_id','options','fallback','closed_target',
              'timezone','schedule_enabled','windows','holidays','timeout_seconds','repeats'}
+NATIVE_KEYS=CONFIG_KEYS|{'voice','phrases','welcome_id'}
 DAYS=('mon','tue','wed','thu','fri','sat','sun')
 
 
@@ -105,7 +106,7 @@ def schedule_ranges(config):
     return result
 
 
-def validate_flow(job,organization_id,extensions,queues,prompts,legacy=False):
+def validate_flow(job,organization_id,extensions,queues,prompts,legacy=False,native_assets=None):
     identity(organization_id)
     if not isinstance(job,dict) or set(job)!={'id','organization_id','name','test_extension','enabled','updated_at','config'}:
         raise FlowError('Trabalho de fluxo invalido.')
@@ -127,7 +128,8 @@ def validate_flow(job,organization_id,extensions,queues,prompts,legacy=False):
     except ValueError:raise FlowError('Versao do fluxo invalida.') from None
     if not job['enabled']:return flow_id
     config=job['config']
-    if not isinstance(config,dict) or set(config)!=CONFIG_KEYS or type(config.get('version')) is not int or config['version']!=1 or config['mode'] not in ('menu','direct'):
+    native=isinstance(config,dict) and type(config.get('version')) is int and config['version']==2
+    if not isinstance(config,dict) or set(config)!=(NATIVE_KEYS if native else CONFIG_KEYS) or type(config.get('version')) is not int or config['version'] not in (1,2) or config['mode'] not in ('menu','direct'):
         raise FlowError('Versao da configuracao de fluxo nao suportada.')
     integer(config['timeout_seconds'],5,30);integer(config['repeats'],0,3)
     schedule_ranges(config)
@@ -137,21 +139,35 @@ def validate_flow(job,organization_id,extensions,queues,prompts,legacy=False):
     if not isinstance(options,list) or len(options)>10:raise FlowError('Opcoes da URA invalidas.')
     if config['mode']=='menu':
         if not options:raise FlowError('Informe ao menos uma opcao para a URA.')
-        prompt_stem(config['prompt_id'],organization_id,prompts)
+        if not native:prompt_stem(config['prompt_id'],organization_id,prompts)
     elif options or config['prompt_id'] is not None:raise FlowError('Fluxo direto nao utiliza menu.')
     if config['closed_prompt_id'] is not None:prompt_stem(config['closed_prompt_id'],organization_id,prompts)
+    if native:
+        required=set()
+        if config['schedule_enabled']:required|={'closed','holiday'}
+        if config['mode']=='menu':required|={'welcome','menu','invalid','no_input','transfer'}
+        if config['voice'] not in ('feminino','masculino') or config['prompt_id'] is not None or config['closed_prompt_id'] is not None or not isinstance(native_assets,dict) or set(native_assets)!=required:
+            raise FlowError('Recursos nativos do fluxo invalidos.')
+        if config['welcome_id'] is not None and native_assets.get('welcome')!=config['welcome_id']:raise FlowError('Saudacao divergente.')
+        phrases=config['phrases']
+        allowed={'menu_assistencia','menu_atendente','menu_comercial','menu_financeiro','menu_garantia','menu_orcamento','menu_ordem_servico','menu_recepcao','menu_suporte','menu_vendas'}
+        if not isinstance(phrases,dict) or len(phrases)!=len(options) or any(not isinstance(v,str) or v not in allowed for v in phrases.values()):raise FlowError('Frases nativas invalidas.')
+        for asset in native_assets.values():prompt_stem(asset,organization_id,prompts)
     digits=set()
     for option in options:
         if not isinstance(option,dict) or set(option)!={'digit','target'} or not isinstance(option['digit'],str) or not re.fullmatch(r'[0-9]',option['digit']) or option['digit'] in digits:
             raise FlowError('Tecla invalida ou duplicada na URA.')
+        if native and option['digit'] not in config['phrases']:raise FlowError('Frase da tecla ausente.')
         digits.add(option['digit']);target_number(option['target'],organization_id,extensions,queues,legacy)
     return flow_id
 
 
-def compile_flow(job,organization_id,extensions,queues,prompts,legacy=False):
-    flow_id=validate_flow(job,organization_id,extensions,queues,prompts,legacy)
+def compile_flow(job,organization_id,extensions,queues,prompts,legacy=False,native_assets=None):
+    flow_id=validate_flow(job,organization_id,extensions,queues,prompts,legacy,native_assets)
     if not job['enabled']:return b''
     config=job['config'];context=flow_context(organization_id,flow_id)
+    native=config['version']==2
+    def audio(role):return prompt_stem(native_assets[role],organization_id,prompts)
     internal='union-internal' if legacy else 'uwi-'+uuid.UUID(organization_id).hex
     def destination(target):
         number=target_number(target,organization_id,extensions,queues,legacy)
@@ -160,27 +176,55 @@ def compile_flow(job,organization_id,extensions,queues,prompts,legacy=False):
            'exten => s,1,NoOp(Union call flow)',' same => n,Set(UW_FLOW_TRIES=0)']
     if config['schedule_enabled']:
         for holiday in sorted(config['holidays']):
-            lines.append(' same => n,GotoIf($["${STRFTIME(${EPOCH},'+config['timezone']+',%Y-%m-%d)}"="'+holiday+'"]?closed)')
+            lines.append(' same => n,GotoIf($["${STRFTIME(${EPOCH},'+config['timezone']+',%Y-%m-%d)}"="'+holiday+'"]?'+('holiday' if native else 'closed')+')')
         for start,end,day in schedule_ranges(config):
             lines.append(' same => n,GotoIfTime('+clock(start)+'-'+clock(end)+','+day+',*,*,'+config['timezone']+'?open)')
         lines.append(' same => n,Goto(closed)')
-    if config['mode']=='menu':
-        lines.extend([' same => n(open),Answer()',' same => n,Set(TIMEOUT(digit)=2)',
-                      ' same => n(menu),Set(UW_FLOW_TRIES=$[${UW_FLOW_TRIES}+1])',
-                      ' same => n,BackGround('+prompt_stem(config['prompt_id'],organization_id,prompts)+')',
-                      ' same => n,WaitExten('+str(config['timeout_seconds'])+')',' same => n,Goto(retry)',
-                      ' same => n(retry),GotoIf($[${UW_FLOW_TRIES}<'+str(config['repeats']+1)+']?menu)',
-                      ' same => n,'+destination(config['fallback'])])
-    else:lines.append(' same => n(open),'+destination(config['fallback']))
-    # Finish the s priorities before defining any other extension. Asterisk's
-    # relative n priorities must never depend on the most recently parsed digit.
-    if config['closed_prompt_id'] is not None:
-        lines.extend(['exten => s,n(closed),Answer()',
-                      ' same => n,Playback('+prompt_stem(config['closed_prompt_id'],organization_id,prompts)+')',
-                      ' same => n,'+destination(config['closed_target'])])
-    else:lines.append('exten => s,n(closed),'+destination(config['closed_target']))
-    if config['mode']=='menu':
-        for option in sorted(config['options'],key=lambda item:item['digit']):
-            lines.append('exten => '+option['digit']+',1,'+destination(option['target']))
-        lines.extend(['exten => i,1,Goto(s,retry)','exten => t,1,Goto(s,retry)'])
+    if native:
+        if config['mode']=='menu':
+            lines.extend([' same => n(open),Answer()',' same => n,Playback('+audio('welcome')+')',
+                          ' same => n,Set(UW_FLOW_GREETED=1)',' same => n,Set(TIMEOUT(digit)=2)',
+                          ' same => n(menu),Set(UW_FLOW_TRIES=$[${UW_FLOW_TRIES}+1])',
+                          ' same => n,BackGround('+audio('menu')+')',
+                          ' same => n,WaitExten('+str(config['timeout_seconds'])+')',
+                          ' same => n,Goto(no_input)',
+                          ' same => n(no_input),Playback('+audio('no_input')+')',
+                          ' same => n,Goto(retry)',
+                          ' same => n(invalid),Playback('+audio('invalid')+')',
+                          ' same => n(retry),GotoIf($[${UW_FLOW_TRIES}<'+str(config['repeats']+1)+']?menu)',
+                          ' same => n,'+destination(config['fallback'])])
+        else:lines.append(' same => n(open),'+destination(config['fallback']))
+        if config['schedule_enabled']:
+            lines.extend(['exten => s,n(closed),Answer()',' same => n,Playback('+audio('closed')+')',
+                          ' same => n,'+destination(config['closed_target']),
+                          'exten => s,n(holiday),Answer()',' same => n,Playback('+audio('holiday')+')',
+                          ' same => n,'+destination(config['closed_target'])])
+        else:lines.append('exten => s,n(closed),'+destination(config['closed_target']))
+        if config['mode']=='menu':
+            for option in sorted(config['options'],key=lambda item:item['digit']):
+                digit=option['digit']
+                if option['target']['kind']=='hangup':lines.append('exten => '+digit+',1,Hangup()')
+                else:lines.extend(['exten => '+digit+',1,Playback('+audio('transfer')+')',
+                                  ' same => n,'+destination(option['target'])])
+            lines.extend(['exten => i,1,Goto(s,invalid)','exten => t,1,Goto(s,no_input)'])
+    else:
+        if config['mode']=='menu':
+            lines.extend([' same => n(open),Answer()',' same => n,Set(TIMEOUT(digit)=2)',
+                          ' same => n(menu),Set(UW_FLOW_TRIES=$[${UW_FLOW_TRIES}+1])',
+                          ' same => n,BackGround('+prompt_stem(config['prompt_id'],organization_id,prompts)+')',
+                          ' same => n,WaitExten('+str(config['timeout_seconds'])+')',' same => n,Goto(retry)',
+                          ' same => n(retry),GotoIf($[${UW_FLOW_TRIES}<'+str(config['repeats']+1)+']?menu)',
+                          ' same => n,'+destination(config['fallback'])])
+        else:lines.append(' same => n(open),'+destination(config['fallback']))
+        # Finish the s priorities before defining any other extension. Asterisk's
+        # relative n priorities must never depend on the most recently parsed digit.
+        if config['closed_prompt_id'] is not None:
+            lines.extend(['exten => s,n(closed),Answer()',
+                          ' same => n,Playback('+prompt_stem(config['closed_prompt_id'],organization_id,prompts)+')',
+                          ' same => n,'+destination(config['closed_target'])])
+        else:lines.append('exten => s,n(closed),'+destination(config['closed_target']))
+        if config['mode']=='menu':
+            for option in sorted(config['options'],key=lambda item:item['digit']):
+                lines.append('exten => '+option['digit']+',1,'+destination(option['target']))
+            lines.extend(['exten => i,1,Goto(s,retry)','exten => t,1,Goto(s,retry)'])
     return ('\n'.join(lines)+'\n').encode()

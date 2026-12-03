@@ -17,11 +17,15 @@ class CallFlowInstallerTests(unittest.TestCase):
         text = (ROOT / 'activate-call-flows.sh').read_text()
         pins = dict(re.findall(r"^    '([a-z_]+\.py)': '([A-Za-z0-9_]+)',", text, re.M))
         self.assertEqual(set(pins), {'agent.py', 'flow_runtime.py', 'call_flows.py'})
-        for name, pin in pins.items():
-            self.assertRegex(pin, r'^[a-f0-9]{64}$', name + ': finalize release pin')
-            canonical = (ROOT / name).read_bytes().replace(b'\r\n', b'\n')
-            self.assertEqual(pin, 'd119546868b5581f24c31d2fe365f01e5547aa7b2cd1cd2fe525b504f41aa884') if name == 'agent.py' else self.assertEqual(pin, hashlib.sha256(canonical).hexdigest(), name)
-        self.assertNotEqual(pins['agent.py'],hashlib.sha256((ROOT/'agent.py').read_bytes().replace(b'\r\n',b'\n')).hexdigest())
+        # The archived installer must continue to pin the original bundle, not
+        # follow the current runtime when new versions of its helpers ship.
+        self.assertEqual(pins,{
+            'agent.py':'d119546868b5581f24c31d2fe365f01e5547aa7b2cd1cd2fe525b504f41aa884',
+            'flow_runtime.py':'c713b0a9c4b55710eb3ae366b3c233d9e762d354018a9a15a9a160771171b38a',
+            'call_flows.py':'28ca3b3231df38b4675c14f5970f072e07a7d5e66cc493bc68b30d9485c1604c',
+        })
+        for name,pin in pins.items():
+            self.assertNotEqual(pin,hashlib.sha256((ROOT/name).read_bytes().replace(b'\r\n',b'\n')).hexdigest())
         self.assertIn("PREVIOUS_SHA = '643e10620fc77a65103e4956b6fba47422f4fed1c8df5c52113f397975a60acd'", text)
 
     def test_installer_requires_explicit_gate_and_pins_all_three_sources(self):

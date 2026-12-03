@@ -84,18 +84,54 @@ async function recordingTransfer(admin:ReturnType<typeof createClient>,agent:{id
   return reject();
 }
 
-async function loadFlowJobs(admin:ReturnType<typeof createClient>,organizationId:string){
+// Called only for pending queue jobs after signed agent admission. No URLs
+// or prompt IDs accepted from the agent. Old agents must not acknowledge a
+// managed preference that they cannot apply.
+async function attachQueueReception(admin:ReturnType<typeof createClient>,org:string,jobs:Record<string,unknown>[],supported:boolean){
+ if(!jobs.length)return jobs;
+ const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,voice,welcome_id,interval_seconds').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
+ if(error)throw Error('Queue reception lookup failed');
+ const result:Record<string,unknown>[]=[];
+ for(const job of jobs){
+  const row=(data||[]).find(r=>r.queue_id===job.id);
+  if(!row){result.push(job);continue;}
+  if(!supported)continue;
+  try{
+  if(!['feminino','masculino'].includes(row.voice))throw Error('Invalid reception voice');
+  const reception:Record<string,unknown>={enabled:row.enabled,voice:row.voice,interval:row.interval_seconds,welcome:null};
+  if(row.enabled&&row.welcome_id){
+    const id=row.welcome_id;
+    const {data:grant,error:ge}=await admin.from('pbx_reception_audio').select('prompt_id').eq('organization_id',org).eq('prompt_id',id).maybeSingle();
+    if(ge||!grant)throw Error('Reception grant unavailable');
+    const {data:p,error:pe}=await admin.from('pbx_audio_prompts').select('id,organization_id,storage_path,sha256,duration_seconds,size_bytes').eq('organization_id',org).eq('id',id).eq('status','uploaded').maybeSingle();
+    if(pe||!p||!uuid.test(p.id)||p.storage_path!==org+'/'+p.id+'.wav')throw Error('Reception asset unavailable');
+    const signed=await admin.storage.from('pbx-audio-prompts').createSignedUrl(p.storage_path,120);
+    if(signed.error||!signed.data?.signedUrl)throw Error('Reception asset unavailable');
+    reception.welcome={...p,url:signed.data.signedUrl};
+  }
+  result.push({...job,reception});
+  }catch{console.error('PBX reception asset unavailable; queue remains pending');}
+ }
+ return result;
+}
+
+async function loadFlowJobs(admin:ReturnType<typeof createClient>,organizationId:string,nativeSupported=false){
   const {data:flows,error}=await admin.from('pbx_call_flows')
     .select('id,organization_id,name,test_extension,enabled,updated_at,config')
     .eq('organization_id',organizationId).eq('provisioning_status','pending').order('updated_at').limit(2);
   if(error) throw Error('Flow lookup failed');
   const result=[];
   for(const flow of flows||[]){
+    if(flow.config.version===2&&!nativeSupported)continue;
     if(!flow.enabled){result.push({flow,extensions:[],queues:[],prompts:[]});continue;}
     const targets=[flow.config.fallback,flow.config.closed_target,...flow.config.options.map((option:{target:unknown})=>option.target)];
     const extensionIds=[...new Set(targets.filter(target=>target.kind==='extension').map(target=>target.id))];
     const queueIds=[...new Set(targets.filter(target=>target.kind==='queue').map(target=>target.id))];
-    const promptIds=[...new Set([flow.config.prompt_id,flow.config.closed_prompt_id].filter(Boolean))];
+    if(flow.config.version===2&&flow.config.welcome_id){
+      const {data:grant,error:grantError}=await admin.from('pbx_reception_audio').select('prompt_id').eq('organization_id',organizationId).eq('prompt_id',flow.config.welcome_id).maybeSingle();
+      if(grantError||!grant)continue;
+    }
+    const promptIds=[...new Set([flow.config.prompt_id,flow.config.closed_prompt_id,flow.config.version===2?flow.config.welcome_id:null].filter(Boolean))];
     const [extensions,queues,prompts]=await Promise.all([
       extensionIds.length?admin.from('pbx_extensions').select('id,organization_id,number,endpoint_name,desired_enabled,provisioning_status')
         .eq('organization_id',organizationId).in('id',extensionIds):Promise.resolve({data:[],error:null}),
@@ -305,11 +341,14 @@ Deno.serve(async request=>{
           if(!available.error&&Array.isArray(available.data)&&available.data.length<=10)availabilityJobs=available.data;
         }
       }
+      // Do not acknowledge a potentially managed queue if its configuration could not be read.
+      try{queueJobs=await attachQueueReception(admin,agent.organization_id,queueJobs,Array.isArray(body.features)&&body.features.length<=10&&body.features.includes("queue-reception-v1"));}
+      catch{queueJobs=[];console.error("PBX queue reception unavailable");}
       let flowJobs:unknown[]=[];
       if(Array.isArray(body.features)&&body.features.length<=10&&body.features.includes('flows-v1')){
         // A legacy agent never receives commands for uninstalled media support.
         // Failure here must not block phone login, queue control or call history.
-        try{flowJobs=await loadFlowJobs(admin,agent.organization_id);}
+        try{flowJobs=await loadFlowJobs(admin,agent.organization_id,body.features.includes('queue-reception-v1'));}
         catch{console.error('PBX flow resources unavailable');}
       }
       let sipTrunks:unknown[]|undefined;

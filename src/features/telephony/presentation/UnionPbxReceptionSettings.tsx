@@ -1,0 +1,88 @@
+import { useEffect, useState } from 'react';
+import { AdminSelect, FToggle, FInput, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
+import { AdminButton } from '@/shared/ui/admin/AdminLayout';
+import { supabase } from '@/lib/supabase';
+import { PbxStandardVoicePreview } from './PbxStandardVoicePreview';
+
+type Grant={prompt_id:string};
+type Prompt={id:string;label:string;status:string};
+type Setting={enabled:boolean;voice:'feminino'|'masculino';welcome_id:string|null;interval_seconds:number};
+const initial:Setting={enabled:true,voice:'feminino',welcome_id:null,interval_seconds:30};
+
+export function UnionPbxReceptionSettings({organizationId,queueId,onSaved,onClose}:{organizationId:string;queueId:string;onSaved:()=>void;onClose:()=>void}){
+ const [data,setData]=useState<Setting>(initial);
+ const [configured,setConfigured]=useState(false);
+ const [assets,setAssets]=useState<(Grant&Prompt)[]>([]);
+ const [loading,setLoading]=useState(true);
+ const [saving,setSaving]=useState(false);
+ const [error,setError]=useState('');
+ const [loadFailed,setLoadFailed]=useState(false);
+ useEffect(()=>{
+  const scope=new AbortController();
+  setLoading(true);setError('');setLoadFailed(false);setAssets([]);setData(initial);setConfigured(false);
+  void (async()=>{
+   try{
+    const [g,p,s]=await Promise.all([
+     supabase.from('pbx_reception_audio').select('prompt_id').eq('organization_id',organizationId).abortSignal(scope.signal),
+     supabase.from('pbx_audio_prompts').select('id,label,status').eq('organization_id',organizationId).eq('status','uploaded').abortSignal(scope.signal),
+     supabase.from('pbx_queue_reception').select('enabled,voice,welcome_id,interval_seconds').eq('organization_id',organizationId).eq('queue_id',queueId).maybeSingle().abortSignal(scope.signal),
+    ]);
+    if(scope.signal.aborted)return;
+    if(g.error||p.error||s.error)throw Error('Recepção pelo CRM ainda não está disponível.');
+    const byId=new Map((p.data||[]).map(row=>[row.id,row]));
+    setAssets(((g.data||[]) as Grant[]).flatMap(row=>{const item=byId.get(row.prompt_id);return item?[{...row,...item}]:[];}));
+    if(s.data){setData(s.data as Setting);setConfigured(true);}
+   }catch(e){if(!scope.signal.aborted){setLoadFailed(true);setError(e instanceof Error?e.message:'Falha ao carregar recepção.');}}
+   finally{if(!scope.signal.aborted)setLoading(false);}
+  })();
+  return()=>scope.abort();
+ },[organizationId,queueId]);
+ const options=[{value:'',label:'Saudação padrão'},...assets.map(a=>({value:a.id,label:a.label+' · Personalizado Union'}))];
+ const save=async()=>{
+  if(loading||saving||loadFailed)return;
+  if(!configured&&!window.confirm('Esta configuração substituirá a recepção local desta fila. Aplique em uma janela de teste. Continuar?'))return;
+  setSaving(true);setError('');
+  try{
+   const {error:err}=await supabase.rpc('pbx_save_queue_reception',{p_org:organizationId,p_queue:queueId,p_enabled:data.enabled,p_voice:data.voice,p_welcome:data.enabled?data.welcome_id:null,p_interval:data.interval_seconds});
+   if(err)throw Error(err.message);
+   onSaved();
+  }catch(e){setError(e instanceof Error?e.message:'Não foi possível salvar.');}
+  finally{setSaving(false);}
+ };
+ return <section className="space-y-3 border-t border-border pt-4">
+  <h3 className="text-sm font-semibold">Recepção e música de espera</h3>
+  {loading?<p className="text-sm text-muted-foreground">Carregando...</p>:loadFailed?<p role="alert" className="text-sm text-destructive">{error}</p>:<>
+   {!configured&&<p className="text-xs text-muted-foreground">Nenhuma configuração centralizada. A recepção local existente será preservada até salvar aqui.</p>}
+   <FToggle label="Atender automaticamente e reproduzir música" checked={data.enabled} disabled={saving} onChange={enabled=>setData(v=>({...v,enabled}))}/>
+   {data.enabled&&<div className="grid gap-3 sm:grid-cols-2">
+    <div><AdminFieldLabel label="Voz padrão"/><AdminSelect ariaLabel="Voz padrão" value={data.voice} options={[{value:'feminino',label:'Feminina'},{value:'masculino',label:'Masculina'}]} disabled={saving} onValueChange={v=>setData(d=>({...d,voice:v as Setting['voice']}))}/></div>
+    <div className="sm:col-span-2"><PbxStandardVoicePreview key={organizationId}/></div>
+    <div><AdminFieldLabel label="Boas-vindas"/><AdminSelect ariaLabel="Boas-vindas" value={data.welcome_id||''} options={options} disabled={saving} onValueChange={v=>setData(d=>({...d,welcome_id:v||null}))}/>
+    <p className="text-xs text-muted-foreground">Saudação personalizada: solicite à Union World.</p></div>
+    <FInput label="Intervalo entre avisos (s)" type="number" min={15} max={120} value={data.interval_seconds} disabled={saving} onChange={e=>setData(d=>({...d,interval_seconds:Number(e.target.value)}))}/>
+   </div>}
+   {data.enabled&&<p className="text-xs text-muted-foreground">Avisos de espera e encerramento acompanham a voz escolhida. Música padrão da central. O tempo máximo é definido na fila.</p>}
+  </>}
+  {!loadFailed&&error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+  <div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={saving} onClick={onClose}>Fechar</AdminButton><AdminButton disabled={loading||saving||loadFailed||!Number.isInteger(data.interval_seconds)||data.interval_seconds<15||data.interval_seconds>120} loading={saving} onClick={()=>void save()}>Salvar recepção</AdminButton></div>
+ </section>;
+}
+
+export function UnionPbxReceptionAudioPublisher({organizationId,promptId,allowed,published,onPublished}:{organizationId:string;promptId:string;allowed:boolean;published:boolean;onPublished:()=>void}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ if(published)return <span className="text-xs text-muted-foreground">Liberado pela Union World</span>;
+ if(!allowed)return null;
+ const publish=async()=>{
+  if(busy||!window.confirm('Liberar este áudio de recepção para a empresa selecionada?'))return;
+  setBusy(true);setError('');
+  try{
+   const {error:e}=await supabase.rpc('pbx_publish_reception_audio',{p_org:organizationId,p_prompt:promptId});
+   if(e)throw Error(e.message);
+   onPublished();
+  }catch(e){setError(e instanceof Error?e.message:'Não foi possível liberar.');}
+  finally{setBusy(false);}
+ };
+ return <div className="space-y-2 w-full"><div className="flex flex-wrap items-center gap-2">
+  <AdminButton variant="secondary" size="sm" disabled={busy} onClick={()=>void publish()}>Liberar boas-vindas personalizadas</AdminButton>
+ </div>{error&&<p role="alert" className="text-xs text-destructive">{error}</p>}</div>;
+}
