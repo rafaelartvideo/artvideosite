@@ -734,9 +734,12 @@ def render_queue_configs(overrides=None, recording_override=None):
         if reception is not None:
             dial_lines.append(" same => n,Answer()\n")
             if reception.get("welcome"):
+                if reception.get("wait"):
+                    dial_lines.append(' same => n,GotoIf($["${UW_FLOW_GREETED}"="1"]?queue_wait)\n')
                 dial_lines.append(" same => n,Playback("+reception["welcome"]+")\n")
             if reception.get("wait"):
-                dial_lines.append(" same => n,Playback("+reception["wait"]+")\n")
+                dial_lines.append(" same => n(queue_wait),Playback("+reception["wait"]+")\n")
+                dial_lines.append(" same => n,Set(UW_FLOW_GREETED=0)\n")
         dial_lines.append(" same => n,Queue("+name+("," if reception is not None else ",r")+",,,"+
                           str(state["max_wait_seconds"])+")\n")
         if reception is not None and reception.get("timeout"):
