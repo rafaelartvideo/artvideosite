@@ -42,4 +42,21 @@ class StandardReceptionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             standard.standard_assets(org,'../../other',0)
 
+    def test_native_menu_uses_only_fixed_fragments_and_actual_digit_order(self):
+        org=str(uuid.uuid4());out=io.BytesIO()
+        keys=['menu_inicio','menu_atendente','menu_vendas','digite_1','digite_2','boas_vindas','fora_horario','feriado','opcao_invalida','sem_opcao','transferencia']
+        with zipfile.ZipFile(out,'w') as z:
+            for key in keys:z.writestr('catalogo/'+key+'_feminino.wav',wav(b'\0\0'*8000))
+        config={'voice':'feminino','mode':'menu','options':[{'digit':'2'},{'digit':'1'}],
+                'phrases':{'1':'menu_atendente','2':'menu_vendas'},'schedule_enabled':True,'welcome_id':None}
+        def store(org_id,raw,group):
+            digest=hashlib.sha256(raw).hexdigest()
+            return 'union/'+uuid.UUID(org_id).hex+'/'+uuid.uuid5(uuid.UUID(org_id),digest).hex+'-'+digest
+        with patch.object(standard,'verified_pack',return_value=out.getvalue()),patch.object(standard,'store',side_effect=store):
+            roles,assets=standard.native_flow_assets(org,config,0)
+            self.assertEqual(set(roles),{'welcome','menu','closed','holiday','invalid','no_input','transfer'})
+            self.assertTrue(all(a['organization_id']==org for a in assets))
+            self.assertGreater(next(a['duration_seconds'] for a in assets if a['id']==roles['menu']),5)
+            with self.assertRaises(ValueError):standard.native_flow_assets(org,{**config,'phrases':{'1':'../../x','2':'menu_vendas'}},0)
+
 if __name__=='__main__':unittest.main()

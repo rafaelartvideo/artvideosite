@@ -149,11 +149,15 @@ def validate_flow(job,organization_id,extensions,queues,prompts,legacy=False,nat
         if config['voice'] not in ('feminino','masculino') or config['prompt_id'] is not None or config['closed_prompt_id'] is not None or not isinstance(native_assets,dict) or set(native_assets)!=required:
             raise FlowError('Recursos nativos do fluxo invalidos.')
         if config['welcome_id'] is not None and native_assets.get('welcome')!=config['welcome_id']:raise FlowError('Saudacao divergente.')
+        phrases=config['phrases']
+        allowed={'menu_assistencia','menu_atendente','menu_comercial','menu_financeiro','menu_garantia','menu_orcamento','menu_ordem_servico','menu_recepcao','menu_suporte','menu_vendas'}
+        if not isinstance(phrases,dict) or len(phrases)!=len(options) or any(not isinstance(v,str) or v not in allowed for v in phrases.values()):raise FlowError('Frases nativas invalidas.')
         for asset in native_assets.values():prompt_stem(asset,organization_id,prompts)
     digits=set()
     for option in options:
         if not isinstance(option,dict) or set(option)!={'digit','target'} or not isinstance(option['digit'],str) or not re.fullmatch(r'[0-9]',option['digit']) or option['digit'] in digits:
             raise FlowError('Tecla invalida ou duplicada na URA.')
+        if native and option['digit'] not in config['phrases']:raise FlowError('Frase da tecla ausente.')
         digits.add(option['digit']);target_number(option['target'],organization_id,extensions,queues,legacy)
     return flow_id
 

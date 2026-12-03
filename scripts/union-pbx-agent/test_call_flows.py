@@ -89,5 +89,28 @@ class CallFlowTests(unittest.TestCase):
         job['test_extension']=910;job['config']['options'].append(copy.deepcopy(job['config']['options'][0]))
         with self.assertRaises(flows.FlowError):flows.compile_flow(job,org,ext,queues,prompts)
 
+    def test_native_menu_has_distinct_holiday_invalid_input_and_transfer_prompts(self):
+        job,org,ext,queues,prompts=self.fixture()
+        c=job['config']
+        c.update(version=2,voice='masculino',phrases={'1':'menu_atendente','2':'menu_vendas'},welcome_id=None,prompt_id=None,
+                 schedule_enabled=True,windows=[{'days':[1],'start':'08:00','end':'18:00'}],holidays=['2026-12-25'])
+        roles={}
+        for i,role in enumerate(('welcome','menu','closed','holiday','invalid','no_input','transfer')):
+            pid=str(uuid.uuid4());roles[role]=pid
+            prompts[pid]={'id':pid,'organization_id':org,'sha256':str(i)*64,'duration_seconds':2}
+        def stem(role):return flows.prompt_stem(roles[role],org,prompts)
+        text=flows.compile_flow(job,org,ext,queues,prompts,native_assets=roles).decode()
+        self.assertIn('?holiday)',text)
+        self.assertIn('n(holiday),Answer()',text)
+        self.assertIn('Playback('+stem('holiday')+')',text)
+        self.assertIn('Playback('+stem('closed')+')',text)
+        self.assertIn('BackGround('+stem('menu')+')',text)
+        self.assertIn('exten => 1,1,Playback('+stem('transfer')+')',text)
+        self.assertIn('exten => i,1,Goto(s,invalid)',text)
+        self.assertIn('exten => t,1,Goto(s,no_input)',text)
+        self.assertIn('Set(UW_FLOW_GREETED=1)',text)
+        with self.assertRaises(flows.FlowError):flows.compile_flow(job,org,ext,queues,prompts,native_assets={})
+        c['welcome_id']=str(uuid.uuid4())
+        with self.assertRaises(flows.FlowError):flows.compile_flow(job,org,ext,queues,prompts,native_assets=roles)
 
 if __name__=='__main__':unittest.main()

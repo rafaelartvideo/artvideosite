@@ -98,3 +98,23 @@ test('fluxos têm navegação protegida e só destinos aplicados entram no telef
   assert.match(phone,/onManageFlows/);
   assert.doesNotMatch(phone,/A discagem externa por este telefone ainda não foi habilitada/);
 });
+
+test('native menu persists voice, per-key phrases and only Union-approved greeting', async()=>{
+ const {nativeCallFlow,newCallFlow,validateCallFlow}=await load();
+ const f=nativeCallFlow(newCallFlow());f.name='URA nativa';f.config.mode='menu';
+ f.config.voice='masculino';f.config.options=[{digit:'1',target:{kind:'extension',id:targetId}}];f.config.phrases={'1':'menu_atendente'};
+ const scope={extensionIds:[targetId],queueIds:[],promptIds:[id]};
+ assert.doesNotThrow(()=>validateCallFlow(f,scope));
+ assert.equal(nativeCallFlow(f).config.phrases['1'],'menu_atendente');
+ f.config.welcome_id=id;assert.doesNotThrow(()=>validateCallFlow(f,scope));
+ for(const change of [c=>c.welcome_id=targetId,c=>c.phrases={'2':'menu_atendente'},c=>c.phrases={'1':'../audio'},c=>c.voice='other',c=>c.prompt_id=id,c=>c.closed_prompt_id=id]){
+  const copy=structuredClone(f);change(copy.config);assert.throws(()=>validateCallFlow(copy,scope));
+ }
+});
+test('preview component uses only the two verified fixed WAVs, no public URL or overwrite',async()=>{
+ const path='src/features/telephony/presentation/PbxStandardVoicePreview.tsx',source=readFileSync(path,'utf8');
+ assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
+ assert.match(source,/boas_vindas_feminino\.wav/);assert.match(source,/boas_vindas_masculino\.wav/);
+ assert.match(source,/crypto\.subtle\.digest\('SHA-256'/);assert.match(source,/upsert:false/);
+ assert.doesNotMatch(source,/getPublicUrl|speechSynthesis/);
+});
