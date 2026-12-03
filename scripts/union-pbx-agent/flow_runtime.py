@@ -153,7 +153,7 @@ def render(agent,org,proposed=None):
         job=state['flow']
         if not job['enabled']:continue
         extensions,queues,prompts=catalog(agent,state,org)
-        content=compile_flow(job,org,extensions,queues,prompts,legacy=agent.PROFILE_ID is None)
+        content=compile_flow(job,org,extensions,queues,prompts,legacy=agent.PROFILE_ID is None,native_assets=state.get('native_assets'))
         if job['test_extension'] in numbers:raise FlowRuntimeError('Numero de fluxo duplicado.')
         numbers.append(job['test_extension'])
         lines.append('exten => '+str(job['test_extension'])+',1,Goto('+flow_context(org,flow_id)+',s,1)\n')
@@ -200,12 +200,17 @@ def guard_target_update(agent,kind,target_id,enabled,number):
 
 def apply(agent,state,org):
     flow=state['flow'];flow_id=identity(flow['id'])
-    extensions,queues,prompts=catalog(agent,state,org) if flow['enabled'] else ({},{},{})
-    validate_flow(flow,org,extensions,queues,prompts,legacy=agent.PROFILE_ID is None)
     import grp
     group=grp.getgrnam('asterisk').gr_gid
+    if flow['enabled'] and flow['config'].get('version')==2:
+        if flow.get('organization_id')!=org:raise FlowRuntimeError('Fluxo de outra empresa.')
+        from standard_reception import native_flow_assets
+        roles,local=native_flow_assets(org,flow['config'],group)
+        state={**state,'prompts':list(state['prompts'])+local,'native_assets':roles}
+    extensions,queues,prompts=catalog(agent,state,org) if flow['enabled'] else ({},{},{})
+    validate_flow(flow,org,extensions,queues,prompts,legacy=agent.PROFILE_ID is None,native_assets=state.get('native_assets'))
     if flow['enabled']:
-        if not isinstance(state['prompts'],list) or len(state['prompts'])>2:raise FlowRuntimeError('Lista de avisos invalida.')
+        if not isinstance(state['prompts'],list) or len(state['prompts'])>(7 if flow['config'].get('version')==2 else 2):raise FlowRuntimeError('Lista de avisos invalida.')
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=2) as executor:
             downloads=[executor.submit(prepare_asset,SOUNDS_ROOT,prompt,prompt.get('url'),group) for prompt in state['prompts']]

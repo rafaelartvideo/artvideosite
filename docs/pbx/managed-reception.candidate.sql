@@ -166,4 +166,134 @@ create policy pbx_voice_preview_anon_read on storage.objects as restrictive for 
 create policy pbx_voice_preview_anon_insert on storage.objects as restrictive for insert to anon with check(bucket_id<>'pbx-voice-previews');
 create policy pbx_voice_preview_anon_update on storage.objects as restrictive for update to anon using(bucket_id<>'pbx-voice-previews') with check(bucket_id<>'pbx-voice-previews');
 create policy pbx_voice_preview_anon_delete on storage.objects as restrictive for delete to anon using(bucket_id<>'pbx-voice-previews');
+
+-- Native URA v2 shares the established routing and schedule validation.
+create or replace function private.pbx_validate_flow_config(p_org uuid,p_config jsonb,p_ready boolean)
+returns void language plpgsql security definer set search_path='' as $
+declare keys text[]=array['version','mode','prompt_id','closed_prompt_id','options','fallback','closed_target',
+ 'timezone','schedule_enabled','windows','holidays','timeout_seconds','repeats']; item jsonb; d jsonb;
+ prompt uuid; seen text[]='{}'; txt text; holiday date; native boolean; phrase_count integer;
+begin
+ native=coalesce(p_config->'version'='2'::jsonb,false);
+ if native then keys=keys||array['voice','phrases','welcome_id']; end if;
+ if jsonb_typeof(p_config) is distinct from 'object' or not(p_config ?& keys)
+  or (p_config-keys)<>'{}'::jsonb or p_config->'version' not in ('1'::jsonb,'2'::jsonb)
+  or p_config->>'mode' not in ('menu','direct') or jsonb_typeof(p_config->'mode')<>'string'
+  or jsonb_typeof(p_config->'schedule_enabled')<>'boolean'
+  or jsonb_typeof(p_config->'timezone')<>'string'
+  or not exists(select 1 from pg_catalog.pg_timezone_names where name=p_config->>'timezone')
+  or jsonb_typeof(p_config->'timeout_seconds')<>'number'
+  or (p_config->>'timeout_seconds') !~ '^(5|[6-9]|[12][0-9]|30)
+  or jsonb_typeof(p_config->'repeats')<>'number' or (p_config->>'repeats') !~ '^[0-3]
+  or jsonb_typeof(p_config->'options')<>'array' or jsonb_typeof(p_config->'windows')<>'array'
+  or jsonb_typeof(p_config->'holidays')<>'array' then
+  raise exception 'Configuracao de fluxo invalida.' using errcode='23514';
+ end if;
+ if jsonb_array_length(p_config->'options')>10 or jsonb_array_length(p_config->'windows')>28
+  or jsonb_array_length(p_config->'holidays')>366
+  or (p_config->'schedule_enabled'='true'::jsonb and jsonb_array_length(p_config->'windows')=0)
+  or (p_config->>'mode'='menu' and ((not native and p_config->'prompt_id'='null'::jsonb) or jsonb_array_length(p_config->'options')=0))
+  or (p_config->>'mode'='direct' and (p_config->'prompt_id'<>'null'::jsonb or jsonb_array_length(p_config->'options')<>0)) then
+  raise exception 'Menu, aviso ou limites invalidos.' using errcode='23514';
+ end if;
+ if native then
+  if jsonb_typeof(p_config->'voice') is distinct from 'string' or p_config->>'voice' not in ('feminino','masculino')
+   or jsonb_typeof(p_config->'phrases') is distinct from 'object'
+   or p_config->'prompt_id'<>'null'::jsonb or p_config->'closed_prompt_id'<>'null'::jsonb
+   or (p_config->>'mode'='direct' and p_config->'welcome_id'<>'null'::jsonb) then
+   raise exception 'Configuracao de voz nativa invalida.' using errcode='23514';
+  end if;
+  select count(*) into phrase_count from jsonb_object_keys(p_config->'phrases');
+  if phrase_count<>jsonb_array_length(p_config->'options') then raise exception 'Selecione uma frase por tecla.' using errcode='23514'; end if;
+  if p_config->'welcome_id'<>'null'::jsonb then
+   if jsonb_typeof(p_config->'welcome_id')<>'string' then raise exception 'Saudacao invalida.' using errcode='23514'; end if;
+   begin prompt=(p_config->>'welcome_id')::uuid; exception when invalid_text_representation then raise exception 'Saudacao invalida.' using errcode='23514'; end;
+   if not exists(select 1 from public.pbx_reception_audio a where a.prompt_id=prompt and a.organization_id=p_org)
+    or not private.pbx_prompt_object_ready(prompt,p_org) then
+    raise exception 'Saudacao nao liberada pela Union World.' using errcode='42501'; end if;
+  end if;
+ end if;
+ foreach txt in array array['prompt_id','closed_prompt_id'] loop
+  if p_config->txt<>'null'::jsonb then
+   if jsonb_typeof(p_config->txt)<>'string' then raise exception 'Aviso invalido.' using errcode='23514'; end if;
+   begin prompt=(p_config->>txt)::uuid; exception when invalid_text_representation then
+    raise exception 'Aviso invalido.' using errcode='23514'; end;
+   if not exists(select 1 from public.pbx_audio_prompts where id=prompt and organization_id=p_org)
+    or (p_ready and not private.pbx_prompt_object_ready(prompt,p_org)) then
+    raise exception 'Aviso de outra empresa ou upload incompleto.' using errcode='23514';
+   end if;
+  end if;
+ end loop;
+ if not private.pbx_flow_target_valid(p_org,p_config->'fallback',p_ready)
+  or not private.pbx_flow_target_valid(p_org,p_config->'closed_target',p_ready) then
+  raise exception 'Destino indisponivel ou de outra empresa.' using errcode='23514';
+ end if;
+ for item in select value from jsonb_array_elements(p_config->'options') loop
+  if jsonb_typeof(item)<>'object' or not(item ?& array['digit','target'])
+   or (item-array['digit','target'])<>'{}'::jsonb or jsonb_typeof(item->'digit')<>'string'
+   or (item->>'digit') !~ '^[0-9] or item->>'digit'=any(seen)
+   or not private.pbx_flow_target_valid(p_org,item->'target',p_ready) then
+   raise exception 'Opcao de menu invalida.' using errcode='23514';
+  end if;
+  if native and (jsonb_typeof(p_config->'phrases'->(item->>'digit')) is distinct from 'string' or (p_config->'phrases'->>(item->>'digit')) not in ('menu_assistencia','menu_atendente','menu_comercial','menu_financeiro','menu_garantia','menu_orcamento','menu_ordem_servico','menu_recepcao','menu_suporte','menu_vendas')) then
+   raise exception 'Frase da tecla invalida.' using errcode='23514'; end if;
+  seen=array_append(seen,item->>'digit');
+ end loop;
+ for item in select value from jsonb_array_elements(p_config->'windows') loop
+  if jsonb_typeof(item)<>'object' or not(item ?& array['days','start','end'])
+   or (item-array['days','start','end'])<>'{}'::jsonb or jsonb_typeof(item->'days')<>'array'
+   or jsonb_typeof(item->'start')<>'string' or jsonb_typeof(item->'end')<>'string'
+   or (item->>'start') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]
+   or (item->>'end') !~ '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)
+   or item->>'start'=item->>'end' then
+   raise exception 'Janela de horario invalida.' using errcode='23514';
+  end if;
+  if jsonb_array_length(item->'days') not between 1 and 7 then raise exception 'Dias invalidos.' using errcode='23514'; end if;
+  seen='{}';
+  for d in select value from jsonb_array_elements(item->'days') loop
+   if jsonb_typeof(d)<>'number' or d::text !~ '^[1-7] or d::text=any(seen) then
+    raise exception 'Dias invalidos.' using errcode='23514'; end if;
+   seen=array_append(seen,d::text);
+  end loop;
+ end loop;
+ seen='{}';
+ for item in select value from jsonb_array_elements(p_config->'holidays') loop
+  txt=item#>>'{}';
+  if jsonb_typeof(item)<>'string' or txt !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} or txt=any(seen) then
+   raise exception 'Feriado invalido.' using errcode='23514'; end if;
+  begin holiday=txt::date; exception when others then raise exception 'Feriado invalido.' using errcode='23514'; end;
+  if to_char(holiday,'YYYY-MM-DD')<>txt then raise exception 'Feriado invalido.' using errcode='23514'; end if;
+  seen=array_append(seen,txt);
+ end loop;
+end;
+$;
+
+create or replace function private.pbx_save_call_flow(p_organization_id uuid,p_flow_id uuid,p_name text,p_test_extension integer,p_enabled boolean,p_config jsonb)
+returns uuid language plpgsql security definer set search_path='' as $
+declare result uuid;
+begin
+ if not private.pbx_has_permission(p_organization_id,'pbx.manage') then raise exception 'Sem permissao PABX.' using errcode='42501'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pbx-routing:'||p_organization_id::text,0));
+ -- Existing legacy flows are preserved and can be disabled. Only the platform
+ -- may newly assign unrestricted full recordings to a legacy flow.
+ if p_config->'version'='1'::jsonb
+  and (p_config->>'prompt_id' is not null or p_config->>'closed_prompt_id' is not null)
+  and not private.pbx_can_publish_reception_audio(p_organization_id)
+  and not (p_enabled is false and exists(select 1 from public.pbx_call_flows
+   where id=p_flow_id and organization_id=p_organization_id and config=p_config)) then
+  raise exception 'Use a URA de voz padrao; saudacoes personalizadas sao liberadas pela Union.' using errcode='42501';
+ end if;
+ if p_flow_id is null then
+  insert into public.pbx_call_flows(organization_id,name,test_extension,enabled,config)
+  values(p_organization_id,btrim(p_name),p_test_extension,p_enabled,p_config) returning id into result;
+ else
+  update public.pbx_call_flows set name=btrim(p_name),test_extension=p_test_extension,enabled=p_enabled,config=p_config,
+   provisioning_status='pending',last_error=null,
+   updated_at=greatest(clock_timestamp(),updated_at+interval '1 microsecond')
+   where id=p_flow_id and organization_id=p_organization_id returning id into result;
+  if not found then raise exception 'Fluxo inexistente.' using errcode='23514'; end if;
+ end if;
+ return result;
+end;
+$;
 commit;
