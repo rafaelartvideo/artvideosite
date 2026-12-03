@@ -1,6 +1,9 @@
 import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
+ FISCAL_PARTNER_PROFILE_SCHEMA_UNVERIFIED:"O formato da configuração não permite edição segura. Consulte o responsável fiscal no Fiscontrole.",
+ FISCAL_PARTNER_PROFILE_REVISION_CHANGED:"A revisão fiscal mudou. Consulte novamente os campos antes de salvar.",
+ FISCAL_PARTNER_PROFILE_SAVE_UNCERTAIN:"Gravação do perfil não confirmada. Consulte novamente a preparação e a versão; não repita a alteração sem conferir.",
  FISCAL_RECONCILIATION_NOT_AVAILABLE:"A consulta do RPS original não está disponível neste estado. Aguarde pelo menos dois minutos após a última tentativa e confira a situação; não crie outra nota.",
  FISCAL_PARTNER_CREDENTIAL_REQUIRED:"Autorize a aplicação parceira neste ambiente antes de consultar ou gravar dados.",
  FISCAL_PARTNER_OPERATION_UNAVAILABLE:"O provedor não confirmou esta operação para a credencial atual.",

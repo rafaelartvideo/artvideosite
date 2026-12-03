@@ -1,7 +1,7 @@
-import {projectGoodsPreparation,projectNfseReview} from "./nfe-admin-service.mjs";
+import {projectGoodsPreparation,projectNfseReview,buildGoodsPreparationPayload,buildNfsePreparationPayload} from "./nfe-admin-service.mjs";
 // Management access is scoped to a separately authorized partner credential.
 const allowed=["partner_catalog_search","partner_profile_list","partner_series_list","partner_classifications"];
-export const partnerActions=["partner_status",...allowed,"partner_profile_options","partner_product_create","partner_product_update","partner_product_archive","partner_catalog_archive"];
+export const partnerActions=["partner_status",...allowed,"partner_profile_options","partner_profile_save","partner_product_create","partner_product_update","partner_product_archive","partner_catalog_archive"];
 const fail=code=>{throw Error(code)};
 const clean=(v,max)=>typeof v==="string"&&v.length<=max&&!/[\p{Cc}\p{Cf}]/u.test(v)?v.trim():"";
 export function partnerCapability(raw,op){const a=raw?.operations;return Array.isArray(a)?a.some(x=>x===op||x?.name===op&&x.available===true):a?.[op]===true||a?.[op]?.available===true;}
@@ -13,7 +13,7 @@ export function partnerPayload(action,b){
   if(action==="partner_catalog_search"){if(b.archived!==undefined&&typeof b.archived!=="boolean")fail("INVALID_FIELD");return {kind:b.kind,query:b.query.trim(),archived:b.archived===true};}
   if(!Number.isSafeInteger(b.offset)||b.offset<0)fail("INVALID_FIELD");return {kind:b.kind,query:b.query.trim(),offset:b.offset};
  }
- if(action==="partner_profile_options"){if(!["55","NFSE"].includes(b.model))fail("INVALID_MODEL");return {model:b.model};}
+ if(["partner_profile_options","partner_profile_save"].includes(action)){if(!["55","NFSE"].includes(b.model))fail("INVALID_MODEL");if(action==="partner_profile_save"&&(b.confirm!==true||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0||!b.fields||typeof b.fields!=="object"||Array.isArray(b.fields)))fail("CONFIRMATION_REQUIRED");return {model:b.model};}
  if(["partner_product_archive","partner_catalog_archive"].includes(action)){const kind=action==="partner_product_archive"?"55":b.kind;if(!["55","NFSE","customer"].includes(kind)||b.confirm!==true||!validRecordId(b.id)||!validRevision(b.expectedUpdatedAt))fail("CONFIRMATION_REQUIRED");return {kind,id:b.id,expected_updated_at:b.expectedUpdatedAt,confirmed:true,data:{active:false}};}
  if(["partner_product_create","partner_product_update"].includes(action)){
   const d=b.product;if(b.confirm!==true||!d||typeof d!=="object"||Array.isArray(d))fail("CONFIRMATION_REQUIRED");
@@ -43,22 +43,48 @@ function productEntry(e){
  const revision=e?.updated_at;
  try{partnerPayload("partner_product_update",{confirm:true,id:e?.id,expectedUpdatedAt:revision,product});return {...base,product,updatedAt:revision};}catch{return base;}
 }
+const nfseDeclarations=["municipal_habilitation_declared","operation_confirmed","fiscal_confirmed","numbering_confirmed"];
+function checkedProfileReview(raw,model,environment,cnpj){
+ if(!/^\d{14}$/.test(cnpj??"")||String(raw?.company?.cnpj??"").replace(/\D/g,"")!==cnpj||raw?.environment!==environment||[raw?.model,raw?.fields?.model].some(v=>v!=null&&String(v)!==model))fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
+ const review=model==="55"?projectGoodsPreparation(raw,"55",environment):projectNfseReview(raw,environment);
+ if(!review)fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
+ const declarations=model==="NFSE"?nfseDeclarations:review.declarations??[];
+ const sections=review.sections.map(s=>({title:s.title,fields:s.fields.map(f=>({name:f.name,label:f.label,value:f.value,required:f.required,locked:f.locked===true||["series","next_number","model","profile_id","profile_version","fiscal_version"].includes(f.name),declaration:declarations.includes(f.name)}))}));
+ const fields=sections.flatMap(s=>s.fields);
+ const recognized=Object.keys(raw.fields).every(k=>fields.some(f=>f.name===k))&&fields.every(f=>f.value!==null)&&declarations.every(k=>fields.some(f=>f.name===k&&typeof f.value==="boolean"));
+ return {sections,version:review.expectedVersion,readOnly:!(review.canPrepare&&recognized&&review.expectedVersion!==null),declarations};
+}
 export async function handlePartnerManagement({action,body,company,environment,provider,cnpj}){
  const payload=partnerPayload(action,body);
  if(!provider)return action==="partner_status"?{configured:false,operations:[]}:fail("FISCAL_PARTNER_CREDENTIAL_REQUIRED");
  const caps=await provider.emission({operation:"partner_capabilities",company,environment});
  const operations=[...allowed,"partner_catalog_save","partner_profile_options","partner_profile_save","partner_draft_delete"].filter(op=>partnerCapability(caps,op));
  if(action==="partner_status")return {configured:true,operations};
+ if(action==="partner_profile_save"){
+  if(!operations.includes("partner_profile_save")||!operations.includes("partner_profile_options"))fail("FISCAL_PARTNER_OPERATION_UNAVAILABLE");
+  const before=await provider.emission({operation:"partner_profile_options",company,environment,payload});
+  const review=checkedProfileReview(before,payload.model,environment,cnpj);
+  if(review.readOnly)fail("FISCAL_PARTNER_PROFILE_SCHEMA_UNVERIFIED");
+  if(review.version!==body.expectedVersion)fail("FISCAL_PARTNER_PROFILE_REVISION_CHANGED");
+  const fields=review.sections.flatMap(s=>s.fields);
+  if(Object.keys(body.fields).length!==fields.length||fields.some(f=>!Object.hasOwn(body.fields,f.name)||f.locked&&body.fields[f.name]!==f.value||f.declaration&&body.fields[f.name]!==true))fail("INVALID_FIELD");
+  const prepared=payload.model==="55"?buildGoodsPreparationPayload(before,"55",body.fields,body.expectedVersion,true,environment):buildNfsePreparationPayload(before,body.fields,body.expectedVersion,true,environment);
+  try{await provider.emission({operation:"partner_profile_save",company,environment,payload:prepared,confirm:true});}catch{fail("FISCAL_PARTNER_PROFILE_SAVE_UNCERTAIN");}
+  try{
+   const after=await provider.emission({operation:"partner_profile_options",company,environment,payload});
+   const verified=checkedProfileReview(after,payload.model,environment,cnpj);
+   if(verified.version===null||verified.version<=body.expectedVersion||!Object.entries(prepared.fields).filter(([k])=>!["next_number","profile_version","fiscal_version"].includes(k)).every(([k,v])=>after.fields?.[k]===v))fail("FISCAL_PARTNER_PROFILE_SAVE_UNCERTAIN");
+   return {...verified,saved:true};
+  }catch{fail("FISCAL_PARTNER_PROFILE_SAVE_UNCERTAIN");}
+ }
  const writing=["partner_product_create","partner_product_update","partner_product_archive","partner_catalog_archive"].includes(action);
  const op=writing?"partner_catalog_save":action;
  if(!operations.includes(op))fail("FISCAL_PARTNER_OPERATION_UNAVAILABLE");
  const raw=await provider.emission({operation:op,company,environment,payload,confirm:writing});
  if(writing)return {accepted:true,entry:entry(raw?.entry??raw)};
  if(action==="partner_profile_options"){
-  if(typeof cnpj!=="string"||String(raw?.company?.cnpj??"").replace(/\D/g,"")!==cnpj||raw?.environment!==environment)fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
-  const review=payload.model==="55"?projectGoodsPreparation(raw,"55",environment):projectNfseReview(raw,environment);
-  if(!review)fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
-  return {sections:review.sections.map(s=>({title:s.title,fields:s.fields.map(f=>({name:f.name,label:f.label,value:f.value,required:f.required,locked:f.locked===true||["series","next_number"].includes(f.name)}))})),version:review.expectedVersion,readOnly:true};
+  const review=checkedProfileReview(raw,payload.model,environment,cnpj);
+  return {...review,readOnly:review.readOnly||!operations.includes("partner_profile_save")};
  }
  const key=action==="partner_profile_list"?"profiles":action==="partner_series_list"?"series":"entries";
  if(!Array.isArray(raw?.[key]))fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
