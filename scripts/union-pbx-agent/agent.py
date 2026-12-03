@@ -1539,8 +1539,11 @@ def cycle(dry_run=False):
             modes=None
     universal=universal_capabilities(capabilities,config)
     if capabilities["protocol_version"] in (2,3) and "flows-v1" in capabilities["features"] and len(capabilities["features"])<10:
-        from standard_reception import pack_ready
-        if pack_ready():capabilities["features"].append("queue-reception-v1")
+        try:
+            from standard_reception import pack_ready
+            if pack_ready():capabilities["features"].append("queue-reception-v1")
+        except (ImportError,OSError):
+            pass  # Incomplete installation must not interrupt existing calls or login.
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
     if "universal_report" in capabilities:_mark_report_sent("universal",universal_report_state(capabilities["universal_report"]))
     for kind, field in (('recording', 'recording_report'), ('call_modes', 'call_modes_report')):
