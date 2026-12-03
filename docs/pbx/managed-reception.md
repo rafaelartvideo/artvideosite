@@ -1,4 +1,4 @@
-# Recepção de fila gerenciada (candidata)
+# Recepção de fila gerenciada
 Escopo aprovado: sem biblioteca global administrável e sem música personalizada.
 - O pacote de voz existente é um recurso nativo fixo do PABX, com SHA-256 fixado. Instalação única em /etc/union-pbx-agent/standard-voice-pack.zip, root:root, 0600. Nenhum áudio licenciado no Git. O agente valida o pacote antes de anunciar a capacidade e materializa os avisos da voz escolhida no namespace da empresa.
 - Gestor escolhe toque convencional ou recepção automática, voz feminina/masculina, intervalo e eventual saudação personalizada liberada pela Union. Espera/encerramento acompanham a voz. Música padrão da central.
@@ -6,5 +6,5 @@ Escopo aprovado: sem biblioteca global administrável e sem música personalizad
 - Sem alteração automática da recepção local existente: até salvar explicitamente uma configuração, ela continua funcionando.
 - URA v2 usa a voz fixa, frases por tecla, destino, saudação autorizada, aviso de tecla inválida, ausência de resposta, aviso de encaminhamento e horários/feriados com avisos distintos. Configuração é persistida no CRM, sem importação de fragmentos. Fluxos antigos permanecem intactos até edição. A transferência ao vivo feita pelo operador ainda não usa os avisos nativos.
 - As duas prévias reais são publicadas uma vez pela Union em bucket privado de dois caminhos fixos, com SHA-256 verificado no cliente. Não existe biblioteca global administrável.
-- Ordem de implantação: validar SQL e RLS em banco descartável; gerar migration; aplicar migration; publicar Edge Function; atualizar agente incluindo configure_queue_reception.py e standard_reception.py; instalar pacote fixo; verificar capacidade; testar fila isolada; publicar UI. Não aplicar o SQL candidato em produção sem testes.
+- Migração 20261203235409 validada no PostgreSQL descartável e aplicada no Supabase em 03/12/2026. Edge Function union-pbx-agent v25 publicada. Próximo: atualizar agente incluindo configure_queue_reception.py e standard_reception.py, instalar o pacote fixo, verificar capacidade e testar fila isolada. Nenhuma preferência de recepção é criada implicitamente.
 - Testes: dois tenants no 850, áudio não liberado, tenant não publica, agente antigo não confirma, arquivo com hash incorreto, preferência ausente preserva recepção local, chamadas ativas adiam aplicação, rollback, voz masculina/feminina e saudação personalizada.

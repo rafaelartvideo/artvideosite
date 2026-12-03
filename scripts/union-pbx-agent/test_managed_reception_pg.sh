@@ -4,5 +4,5 @@ set -euo pipefail
 root="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
 cd "$root"
 bash scripts/union-pbx-agent/test_call_flows_pg.sh --disposable-cluster
-psql -X -d postgres -v ON_ERROR_STOP=1 -f docs/pbx/managed-reception.candidate.sql
+psql -X -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261203235409_pbx_managed_reception_native_ura.sql
 PGOPTIONS="${PGOPTIONS:-} -c pbx.disposable=true" psql -X -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_managed_reception_database.sql
