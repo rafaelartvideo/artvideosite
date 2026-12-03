@@ -27,6 +27,14 @@ const validRecordId=v=>typeof v==="string"&&/^[A-Za-z0-9_.-]{1,100}$/.test(v)||N
 const validRevision=v=>typeof v==="string"&&v.length<=64&&/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/.test(v)&&Number.isFinite(Date.parse(v));
 const scalar=v=>typeof v==="number"&&Number.isSafeInteger(v)?v:clean(v,240)||null;
 const entry=e=>({id:scalar(e?.id),code:scalar(e?.catalog_code??e?.code),label:scalar(e?.label??e?.description??e?.name),version:scalar(e?.version),model:scalar(e?.model),series:scalar(e?.series),active:typeof e?.active==="boolean"?e.active:null});
+// Prefer a descriptive value over aliases that merely repeat the code.
+export function classificationEntry(e){
+ const base=entry(e);
+ const code=base.code??scalar(e?.codigo??e?.ncm_code??e?.cest_code);
+ const normal=v=>String(v??"").replace(/[.\s-]/g,"");
+ const label=[e?.name,e?.description,e?.descricao,e?.label,e?.title,e?.text,e?.descricao_ncm,e?.descricao_cest,e?.data?.name,e?.data?.description,e?.data?.descricao].map(v=>clean(v,2000)).find(v=>v&&normal(v)!==normal(code))??null;
+ return {...base,code,label,ncm:scalar(e?.ncm),status:scalar(e?.status),operation:scalar(e?.operation),cClassTrib:scalar(e?.cClassTrib??e?.cclassTrib??e?.cclass_trib)};
+}
 function productEntry(e){
  const base=entry(e),d=e?.data&&typeof e.data==="object"?e.data:e;
  const product={catalog_code:d?.catalog_code,description:d?.description,quantity:d?.quantity,unit_price:d?.unit_price,discount:d?.discount,unit:d?.unit};
@@ -52,5 +60,5 @@ export async function handlePartnerManagement({action,body,company,environment,p
  }
  const key=action==="partner_profile_list"?"profiles":action==="partner_series_list"?"series":"entries";
  if(!Array.isArray(raw?.[key]))fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
- return {entries:raw[key].slice(0,100).map(action==="partner_catalog_search"&&payload.kind==="55"?productEntry:entry),nextOffset:Number.isSafeInteger(raw.next_offset)?raw.next_offset:null};
+ return {entries:raw[key].slice(0,100).map(action==="partner_catalog_search"&&payload.kind==="55"?productEntry:action==="partner_classifications"?classificationEntry:entry),...(action==="partner_classifications"?{source:clean(raw.source,500)||null,version:scalar(raw.version)}:{}),nextOffset:Number.isSafeInteger(raw.next_offset)?raw.next_offset:null};
 }

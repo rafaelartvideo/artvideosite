@@ -1,3 +1,4 @@
+import { FiscalClassificationField } from "@/features/fiscal/presentation/FiscalClassificationField";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -2227,6 +2228,13 @@ export function TabProducts({
               </div>
             </Section>
 
+            {activeOrganizationId && hasPermission("fiscal.documents.view") && hasPermission("fiscal.settings.manage") && <Section title="Classificação fiscal" description="Selecione os códigos correspondentes ao produto. A tributação continua vinculada à preparação fiscal aprovada pelo responsável.">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FiscalClassificationField key={activeOrganizationId+":ncm:"+String(editItem?.id??"new")} organizationId={activeOrganizationId} kind="NCM" value={form.ncm} error={fieldErrors.ncm} initialQuery={form.name} disabled={saving||!(editItem?canEdit:canCreate)} canSearch onChange={ncm=>setForm(current=>({...current,ncm}))}/>
+                <FiscalClassificationField key={activeOrganizationId+":cest:"+String(editItem?.id??"new")} organizationId={activeOrganizationId} kind="CEST" value={form.cest} error={fieldErrors.cest} initialQuery={form.ncm} disabled={saving||!(editItem?canEdit:canCreate)} canSearch onChange={cest=>setForm(current=>({...current,cest}))}/>
+              </div>
+              <p className="mt-3 text-xs text-muted-foreground">Selecionar NCM ou CEST não altera CFOP, CST, CSOSN, alíquotas nem perfil fiscal.</p>
+            </Section>}
             <Section title="Estoque">
               <div className="space-y-4">
                 {editItem && <div className="flex flex-wrap gap-x-8 gap-y-3 border-b border-border pb-4">
