@@ -1,5 +1,6 @@
 import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
 import { useEffect, useRef, useState } from 'react';
+import { UnionPbxReceptionAudioPublisher } from './UnionPbxReceptionSettings';
 import { Network, Volume2, Plus, Trash2, Upload } from 'lucide-react';
 import { AdminSubsectionTabs } from '@/shared/ui/admin/AdminSubsectionTabs';
 import { useAuth } from '@/lib/auth';
@@ -303,6 +304,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
         <div className="space-y-2">{prompts.map(prompt => <div key={prompt.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3">
           <div><p className="text-sm font-semibold">{prompt.label}</p><p className="text-xs text-muted-foreground">{Number(prompt.duration_seconds).toFixed(1)} segundos · {prompt.status === 'uploaded' ? 'Pronto para uso' : 'Upload pendente'}</p></div>
           {preview?.id===prompt.id&&<audio controls autoPlay src={preview.url} aria-label={prompt.label}/>}
+          {activeOrganizationId&&prompt.status==='uploaded'&&<UnionPbxReceptionAudioPublisher organizationId={activeOrganizationId} promptId={prompt.id} onPublished={()=>setNotice('Áudio liberado para recepção desta empresa.')}/>}
           {canManage && <div className="flex flex-wrap gap-2">{prompt.status==='uploaded'&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>listen(prompt)}><Volume2 size={16}/> Ouvir</AdminButton>}
             {prompt.status === 'pending' && <AdminButton variant="secondary" size="sm" disabled={!writable} onClick={() => void operate(async (api, current) => { await api.finishPrompt(prompt.id); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Envio concluído.'); refresh(); } })}>Concluir envio</AdminButton>}
             <AdminButton variant="danger" size="sm" disabled={!writable || flows.some(flow => flow.enabled && [flow.config.prompt_id, flow.config.closed_prompt_id].includes(prompt.id))} onClick={() => void operate(async (api, current) => { await api.deletePrompt(prompt); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Aviso excluído.'); refresh(); } })}><Trash2 size={16}/> Excluir</AdminButton>

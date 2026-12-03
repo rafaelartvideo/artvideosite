@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { PageHeader, AdminButton, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { QueueLiveDetails, usePbxQueueLive } from "./UnionPbxQueueLiveStatus";
+import { UnionPbxReceptionSettings } from "./UnionPbxReceptionSettings";
 import { UnionPbxMemberAvailability } from './UnionPbxMemberAvailability';
 
 type PbxQueue = {
@@ -76,12 +77,13 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
   const [reload,setReload]=useState(0);
   const live=usePbxQueueLive(canManage ? activeOrganizationId : null,reload);
   const [formOpen,setFormOpen]=useState(false);
+  const [receptionQueue,setReceptionQueue]=useState<string|null>(null);
   const [form,setForm]=useState<QueueForm>(emptyForm);
 
   useEffect(()=>{
     let cancelled=false;
     setLoading(true);setError("");setQueues([]);setMembers([]);setExtensions([]);
-    setFormOpen(false);setForm(emptyForm);
+    setFormOpen(false);setForm(emptyForm);setReceptionQueue(null);
     if(!canManage||!activeOrganizationId) {
       setLoading(false);
       return ()=>{cancelled=true;};
@@ -322,6 +324,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
       </PbxSettingsFooter>
     </section>}
 
+    {receptionQueue&&activeOrganizationId&&<UnionPbxReceptionSettings key={activeOrganizationId+receptionQueue} organizationId={activeOrganizationId} queueId={receptionQueue} onClose={()=>setReceptionQueue(null)} onSaved={()=>{setReceptionQueue(null);setNotice("Recepção salva. Aguardando sincronização do Asterisk.");setReload(n=>n+1);}}/>}
     <section className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="border-b border-border px-4 py-3">
         <h2 className="text-sm font-semibold text-foreground">Filas cadastradas</h2>
@@ -347,6 +350,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
                 </p>
                 {queue.provisioning_status==="failed" && <p className="text-xs text-red-600 dark:text-red-400">
                   {queue.last_error||"Não foi possível aplicar na VPS."}</p>}
+                {canManage&&<AdminButton size="sm" variant="secondary" disabled={saving} onClick={()=>setReceptionQueue(queue.id)}>Recepção</AdminButton>}
                 {queue.enabled && queue.provisioning_status==="applied" && <QueueLiveDetails status={live.items[queue.id]} now={live.now}/>}
                 {canManage && queue.enabled && queue.provisioning_status==='applied' && <UnionPbxMemberAvailability queueId={queue.id}
                   members={assigned.map(id=>extensionById.get(id)).filter((item):item is PbxExtension=>Boolean(item)).map(item=>({id:item.id,number:item.number,name:item.display_name}))}

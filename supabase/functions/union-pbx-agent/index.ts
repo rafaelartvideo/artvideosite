@@ -84,6 +84,37 @@ async function recordingTransfer(admin:ReturnType<typeof createClient>,agent:{id
   return reject();
 }
 
+// Called only for pending queue jobs after signed agent admission. No URLs
+// or prompt IDs accepted from the agent. Old agents must not acknowledge a
+// managed preference that they cannot apply.
+async function attachQueueReception(admin:ReturnType<typeof createClient>,org:string,jobs:Record<string,unknown>[],supported:boolean){
+ if(!jobs.length)return jobs;
+ const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,welcome_id,wait_id,timeout_id,interval_seconds').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
+ if(error)throw Error('Queue reception lookup failed');
+ const result:Record<string,unknown>[]=[];
+ for(const job of jobs){
+  const row=(data||[]).find(r=>r.queue_id===job.id);
+  if(!row){result.push(job);continue;}
+  if(!supported)continue;
+  const reception:Record<string,unknown>={enabled:row.enabled,interval:row.interval_seconds,welcome:null,wait:null,timeout:null};
+  if(row.enabled){
+   for(const key of ['welcome','wait','timeout'] as const){
+    const id=row[key==='welcome'?'welcome_id':key==='wait'?'wait_id':'timeout_id'];
+    if(!id)continue;
+    const {data:grant,error:ge}=await admin.from('pbx_reception_audio').select('kind').eq('organization_id',org).eq('prompt_id',id).maybeSingle();
+    if(ge||!grant||!(key==='welcome'?['standard_welcome','custom_welcome'].includes(grant.kind):grant.kind===key))throw Error('Reception grant unavailable');
+    const {data:p,error:pe}=await admin.from('pbx_audio_prompts').select('id,organization_id,storage_path,sha256,duration_seconds,size_bytes').eq('organization_id',org).eq('id',id).eq('status','uploaded').maybeSingle();
+    if(pe||!p||!uuid.test(p.id)||p.storage_path!==org+'/'+p.id+'.wav')throw Error('Reception asset unavailable');
+    const signed=await admin.storage.from('pbx-audio-prompts').createSignedUrl(p.storage_path,120);
+    if(signed.error||!signed.data?.signedUrl)throw Error('Reception asset unavailable');
+    reception[key]={...p,url:signed.data.signedUrl};
+   }
+  }
+  result.push({...job,reception});
+ }
+ return result;
+}
+
 async function loadFlowJobs(admin:ReturnType<typeof createClient>,organizationId:string){
   const {data:flows,error}=await admin.from('pbx_call_flows')
     .select('id,organization_id,name,test_extension,enabled,updated_at,config')
@@ -305,6 +336,9 @@ Deno.serve(async request=>{
           if(!available.error&&Array.isArray(available.data)&&available.data.length<=10)availabilityJobs=available.data;
         }
       }
+      // Do not acknowledge a potentially managed queue if its configuration could not be read.
+      try{queueJobs=await attachQueueReception(admin,agent.organization_id,queueJobs,Array.isArray(body.features)&&body.features.length<=10&&body.features.includes("queue-reception-v1"));}
+      catch{queueJobs=[];console.error("PBX queue reception unavailable");}
       let flowJobs:unknown[]=[];
       if(Array.isArray(body.features)&&body.features.length<=10&&body.features.includes('flows-v1')){
         // A legacy agent never receives commands for uninstalled media support.
