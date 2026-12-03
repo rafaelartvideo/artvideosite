@@ -1,8 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
 import { refreshCapturedMetadata } from "../_shared/fiscal/captured-metadata.ts";
+import { readManifestationEvidence } from "../_shared/fiscal/manifestation-evidence.ts";
+import { serviceCredentials, validNfeKey } from "../_shared/fiscal/recipient-manifestation.mjs";
 import { syncPendingStatus } from "../_shared/fiscal/pending-status-sync.mjs";
-const types=new Set(["nfe","nfce","nfse","cte","eventonfe","eventocte","pending"]);
+const types=new Set(["nfe","nfce","nfse","cte","eventonfe","eventocte","pending","manifestation_diagnostics"]);
 const uuid=/^[0-9a-f-]{36}$/i;
 const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 Deno.serve(async request=>{
@@ -37,7 +39,7 @@ Deno.serve(async request=>{
   const sync=createSupabaseFiscalSync({admin,timeoutMs:12000,resolveSecret});
   // Reuse the existing verified binding, cursor, immutable XML and atomic commit.
   let captureFailed=false,processed=0,hasMore=false;
-  try{if(type!=="pending"){const result=await sync({bindingId,type,limit:type==="eventocte"?1:2});processed=result.processed;hasMore=result.hasMore;}}
+  try{if(type!=="pending"&&type!=="manifestation_diagnostics"){const result=await sync({bindingId,type,limit:type==="eventocte"?1:2});processed=result.processed;hasMore=result.hasMore;}}
   catch{captureFailed=true;}
   // Backfill original XMLs without calling the external provider again.
   const binding=await admin.from("fiscal_organization_bindings").select("id,organization_id,account_id,cnpj,sync_enabled").eq("id",bindingId).eq("is_enabled",true).eq("sync_enabled",true).maybeSingle();
@@ -50,6 +52,14 @@ Deno.serve(async request=>{
    admin.from("fiscal_account_cnpjs").select("verified_at").eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle()
   ]);
   if([org,module,account,inventory].some(r=>r.error)||org.data?.document?.replace(/\D/g,"")!==b.cnpj||!module.data||!account.data?.inventory_verified_at||!inventory.data?.verified_at)return reply(403,{error:"ACCESS_DENIED"});
+  if(type==="manifestation_diagnostics"){
+   const configured=Deno.env.get("FISCAL_MANIFESTATION_ENABLED")==="true"&&!!serviceCredentials(Deno.env.get("FISCAL_MANIFESTATION_SERVICE_"+b.account_id.replace(/-/g,"").toUpperCase()));
+   const rows=await admin.from("fiscal_captured_documents").select("fiscal_key").eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("document_type","nfe").in("fiscal_direction",["received","both"]).limit(20);
+   if(rows.error)return reply(503,{error:"FISCAL_PERSISTENCE_UNAVAILABLE"});
+   const keys=rows.data.map(row=>row.fiscal_key).filter(validNfeKey);
+   const evidence=Object.values(await readManifestationEvidence(admin,b,keys)).flat();
+   return reply(200,{configured,checked:keys.length,authorized:evidence.filter(e=>e.state==="authorized").length,unverified:evidence.filter(e=>e.state==="captured_unverified").length});
+  }
   if(type==="pending"){
    const outcome=await syncPendingStatus({admin,binding:b,account:account.data,actorId:null,resolveToken:()=>resolveSecret({accountId:b.account_id,credentialRef:account.data.credential_ref})});
    return reply(outcome.unavailable?503:200,outcome);
