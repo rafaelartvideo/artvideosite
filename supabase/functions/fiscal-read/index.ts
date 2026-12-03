@@ -66,7 +66,7 @@ Deno.serve(async (request: Request) => {
     try { body = JSON.parse(raw); } catch { return reply(400,{error:"INVALID_REQUEST"}); }
     if (!body || typeof body !== "object" || Array.isArray(body) || !uuid.test(body.organizationId || "") ||
       !["status","list","sync","download",...tenantFiscalActions].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
-    const partnerFields:Record<string,string[]>={partner_catalog_search:["query","archived"],partner_classifications:["query","offset"],partner_product_create:["product"],partner_product_update:["product","id","expectedUpdatedAt"],partner_product_archive:["id","expectedUpdatedAt"]};
+    const partnerFields:Record<string,string[]>={partner_catalog_search:["query","archived"],partner_classifications:["query","offset"],partner_product_create:["product"],partner_product_update:["product","id","expectedUpdatedAt"],partner_product_archive:["id","expectedUpdatedAt"],partner_catalog_archive:["id","expectedUpdatedAt"]};
     if (!Object.keys(body).every(k => (partnerFields[body.action]??[]).includes(k)||["organizationId","action","type","page","limit","documentId","fiscalKey","order","dateFrom","dateTo","kind","model","fiscalModel","targetId","search","profileId","profileVersion","serviceProfileId","serviceProfileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","competence","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds","filters","cursor","groupId","name","mappings","additionalInformation"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
     const organizationId: string = body.organizationId;
     const acting = createClient(url, anon, { auth: authOptions, global: {headers:{Authorization:"Bearer "+bearer}} });
@@ -132,8 +132,10 @@ Deno.serve(async (request: Request) => {
       }catch(error){
         const known=error instanceof Error&&/^(FISCAL_[A-Z_]+|GOODS_PREPARATION_[A-Z_]+|EMITTER_[A-Z_]+|ACCOUNT_NOT_VERIFIED|CNPJ_NOT_AUTHORIZED_BY_PROVIDER|MODEL_NOT_READY|PROFILE_OR_SERIES_UNVERIFIED|NFE_HOMOLOGATION_DISABLED|INVALID_[A-Z_]+|OPERATION_[A-Z_]+|RECOVERY_[A-Z_]+|DOCUMENT_NOT_AUTHORIZED|CONFIRMATION_REQUIRED|PILOT_ONLY_INTRASTATE_SE|FILE_[A-Z_]+)$/.test(error.message)?error.message:"FISCAL_WORKSPACE_UNCERTAIN";
         const providerStatus=error instanceof Error&&error.name==="FiscalProviderError"?(error as {status?:number}).status??0:0;
-        console.warn(JSON.stringify({event:"fiscal_workspace_failure",action:body.action,code:known,providerStatus}));
-        return reply(known==="FISCAL_ACCESS_DENIED"?403:providerStatus===422?422:known==="FISCAL_WORKSPACE_UNCERTAIN"?503:409,{error:providerStatus===422?"FISCAL_PROVIDER_VALIDATION_REJECTED":known,...(providerStatus?{providerStatus}:{})});
+        const partnerError=typeof body.action==="string"&&body.action.startsWith("partner_");
+        const providerCode=partnerError&&error instanceof Error&&error.name==="FiscalProviderError"&&typeof (error as {providerCode?:unknown}).providerCode==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(String((error as {providerCode?:unknown}).providerCode))?String((error as {providerCode?:unknown}).providerCode):null;
+        console.warn(JSON.stringify({event:"fiscal_workspace_failure",action:body.action,code:known,providerStatus,...(providerCode?{providerCode}:{})}));
+        return reply(known==="FISCAL_ACCESS_DENIED"?403:providerStatus===422?422:known==="FISCAL_WORKSPACE_UNCERTAIN"?503:409,{error:providerStatus===422?"FISCAL_PROVIDER_VALIDATION_REJECTED":known,...(providerStatus?{providerStatus}:{}),...(providerCode?{providerCode}:{})});
       }
     }
     if(body.action==="sync"){

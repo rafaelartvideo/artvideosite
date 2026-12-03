@@ -1,6 +1,9 @@
 import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
+ FISCAL_PARTNER_CREDENTIAL_REQUIRED:"Autorize a aplicação parceira neste ambiente antes de consultar ou gravar dados.",
+ FISCAL_PARTNER_OPERATION_UNAVAILABLE:"O provedor não confirmou esta operação para a credencial atual.",
+ FISCAL_PARTNER_RESPONSE_UNRECOGNIZED:"O formato da resposta do provedor ainda não foi reconhecido. Nenhum dado fiscal foi presumido.",
  FISCAL_ADDITIONAL_INFORMATION_INVALID:"Informe apenas texto simples, sem HTML, emojis ou caracteres de controle.",
  FISCAL_ADDITIONAL_INFORMATION_LIMIT:"Informações complementares excedem o limite fiscal. Em Aracaju, confira também a descrição do serviço e o separador.",
  FISCAL_PARTNER_DELETE_UNAVAILABLE:"O Fiscontrole não confirmou acesso à exclusão remota com a credencial atual. Nenhuma exclusão foi solicitada.",
@@ -56,8 +59,9 @@ const messages:Record<string,string>={
 export async function fiscalWorkspaceCall<T=unknown>(action:string,organizationId:string,extra:Record<string,unknown>={}):Promise<T>{
  const r=await supabase.functions.invoke("fiscal-read",{body:{...extra,action,organizationId}});
  if(r.error||!r.data||r.data.data===undefined){
-  let code="";try{const response=(r.error as {context?:Response}|null)?.context;const detail=response?await response.json():r.data;code=typeof detail?.error==="string"?detail.error:"";}catch{/* no raw provider data */}
-  throw Error(messages[code]||"Não foi possível concluir a operação fiscal. Confira o estado atual antes de tentar novamente.");
+  let code="";let providerStatus=0;let providerCode="";try{const response=(r.error as {context?:Response}|null)?.context;const detail=response?await response.json():r.data;code=typeof detail?.error==="string"?detail.error:"";if(action.startsWith("partner_")){providerStatus=Number.isInteger(detail?.providerStatus)?detail.providerStatus:0;providerCode=typeof detail?.providerCode==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(detail.providerCode)?detail.providerCode:"";}}catch{/* no raw provider data */}
+  const message=providerStatus===403?"A Fiscontrole não autorizou esta operação com a credencial atual.":providerStatus===429?"Limite de consultas atingido. Evite repetir a operação imediatamente.":messages[code]||"Não foi possível concluir a operação fiscal. Confira o estado atual antes de tentar novamente.";
+  throw Error(message+(providerStatus?" (HTTP "+providerStatus+(providerCode?" · "+providerCode:"")+")":""));
  }
  return r.data.data as T;
 }

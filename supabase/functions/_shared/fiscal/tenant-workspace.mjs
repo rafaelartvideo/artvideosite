@@ -258,7 +258,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const company=Number(issuer?.external_company_id);
    if(!issuer||issuer.session_revision!==account.session_revision||!Number.isSafeInteger(company)||company<1)fail("EMITTER_BINDING_REQUIRED");
    const token=await resolvePartnerToken?.({bindingId:b.id,environment:body.environment,sessionRevision:account.session_revision});
-   return handlePartnerManagement({action,body,company,environment:body.environment,cnpj:b.cnpj,provider:token?createFiscontroleProvider({token,timeoutMs:20000,allowPartnerCatalogWrite:["partner_product_create","partner_product_update","partner_product_archive"].includes(action)}):null});
+   return handlePartnerManagement({action,body,company,environment:body.environment,cnpj:b.cnpj,provider:token?createFiscontroleProvider({token,timeoutMs:20000,allowPartnerCatalogWrite:["partner_product_create","partner_product_update","partner_product_archive","partner_catalog_archive"].includes(action)}):null});
  }
  if(documentEventActions.includes(action)){
    const scoped=q=>scope(q).eq("account_id",b.account_id).eq("cnpj",b.cnpj);

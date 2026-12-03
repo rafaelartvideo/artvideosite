@@ -1,7 +1,7 @@
 import {projectGoodsPreparation,projectNfseReview} from "./nfe-admin-service.mjs";
 // Management access is scoped to a separately authorized partner credential.
 const allowed=["partner_catalog_search","partner_profile_list","partner_series_list","partner_classifications"];
-export const partnerActions=["partner_status",...allowed,"partner_profile_options","partner_product_create","partner_product_update","partner_product_archive"];
+export const partnerActions=["partner_status",...allowed,"partner_profile_options","partner_product_create","partner_product_update","partner_product_archive","partner_catalog_archive"];
 const fail=code=>{throw Error(code)};
 const clean=(v,max)=>typeof v==="string"&&v.length<=max&&!/[\p{Cc}\p{Cf}]/u.test(v)?v.trim():"";
 export function partnerCapability(raw,op){const a=raw?.operations;return Array.isArray(a)?a.some(x=>x===op||x?.name===op&&x.available===true):a?.[op]===true||a?.[op]?.available===true;}
@@ -14,7 +14,7 @@ export function partnerPayload(action,b){
   if(!Number.isSafeInteger(b.offset)||b.offset<0)fail("INVALID_FIELD");return {kind:b.kind,query:b.query.trim(),offset:b.offset};
  }
  if(action==="partner_profile_options"){if(!["55","NFSE"].includes(b.model))fail("INVALID_MODEL");return {model:b.model};}
- if(action==="partner_product_archive"){if(b.confirm!==true||!validRecordId(b.id)||!validRevision(b.expectedUpdatedAt))fail("CONFIRMATION_REQUIRED");return {kind:"55",id:b.id,expected_updated_at:b.expectedUpdatedAt,confirmed:true,data:{active:false}};}
+ if(["partner_product_archive","partner_catalog_archive"].includes(action)){const kind=action==="partner_product_archive"?"55":b.kind;if(!["55","NFSE","customer"].includes(kind)||b.confirm!==true||!validRecordId(b.id)||!validRevision(b.expectedUpdatedAt))fail("CONFIRMATION_REQUIRED");return {kind,id:b.id,expected_updated_at:b.expectedUpdatedAt,confirmed:true,data:{active:false}};}
  if(["partner_product_create","partner_product_update"].includes(action)){
   const d=b.product;if(b.confirm!==true||!d||typeof d!=="object"||Array.isArray(d))fail("CONFIRMATION_REQUIRED");
   const {catalog_code,description,quantity,unit_price,discount,unit}=d;
@@ -35,8 +35,10 @@ export function classificationEntry(e){
  const label=[e?.name,e?.description,e?.descricao,e?.label,e?.title,e?.text,e?.descricao_ncm,e?.descricao_cest,e?.data?.name,e?.data?.description,e?.data?.descricao].map(v=>clean(v,2000)).find(v=>v&&normal(v)!==normal(code))??null;
  return {...base,code,label,ncm:scalar(e?.ncm),status:scalar(e?.status),operation:scalar(e?.operation),cClassTrib:scalar(e?.cClassTrib??e?.cclassTrib??e?.cclass_trib)};
 }
+function catalogEntry(e){const base=entry(e),revision=e?.updated_at;return validRecordId(e?.id)&&validRevision(revision)?{...base,updatedAt:revision}:base;}
+function profileEntry(e){return {...entry(e),validFrom:scalar(e?.valid_from),validUntil:scalar(e?.valid_until),responsible:scalar(e?.responsible)};}
 function productEntry(e){
- const base=entry(e),d=e?.data&&typeof e.data==="object"?e.data:e;
+ const base=catalogEntry(e),d=e?.data&&typeof e.data==="object"?e.data:e;
  const product={catalog_code:d?.catalog_code,description:d?.description,quantity:d?.quantity,unit_price:d?.unit_price,discount:d?.discount,unit:d?.unit};
  const revision=e?.updated_at;
  try{partnerPayload("partner_product_update",{confirm:true,id:e?.id,expectedUpdatedAt:revision,product});return {...base,product,updatedAt:revision};}catch{return base;}
@@ -47,7 +49,7 @@ export async function handlePartnerManagement({action,body,company,environment,p
  const caps=await provider.emission({operation:"partner_capabilities",company,environment});
  const operations=[...allowed,"partner_catalog_save","partner_profile_options","partner_profile_save","partner_draft_delete"].filter(op=>partnerCapability(caps,op));
  if(action==="partner_status")return {configured:true,operations};
- const writing=["partner_product_create","partner_product_update","partner_product_archive"].includes(action);
+ const writing=["partner_product_create","partner_product_update","partner_product_archive","partner_catalog_archive"].includes(action);
  const op=writing?"partner_catalog_save":action;
  if(!operations.includes(op))fail("FISCAL_PARTNER_OPERATION_UNAVAILABLE");
  const raw=await provider.emission({operation:op,company,environment,payload,confirm:writing});
@@ -60,5 +62,5 @@ export async function handlePartnerManagement({action,body,company,environment,p
  }
  const key=action==="partner_profile_list"?"profiles":action==="partner_series_list"?"series":"entries";
  if(!Array.isArray(raw?.[key]))fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
- return {entries:raw[key].slice(0,100).map(action==="partner_catalog_search"&&payload.kind==="55"?productEntry:action==="partner_classifications"?classificationEntry:entry),...(action==="partner_classifications"?{source:clean(raw.source,500)||null,version:scalar(raw.version)}:{}),nextOffset:Number.isSafeInteger(raw.next_offset)?raw.next_offset:null};
+ return {entries:raw[key].slice(0,100).map(action==="partner_catalog_search"?(payload.kind==="55"?productEntry:catalogEntry):action==="partner_classifications"?classificationEntry:action==="partner_profile_list"?profileEntry:entry),...(action==="partner_classifications"?{source:clean(raw.source,500)||null,version:scalar(raw.version)}:{}),nextOffset:Number.isSafeInteger(raw.next_offset)?raw.next_offset:null};
 }
