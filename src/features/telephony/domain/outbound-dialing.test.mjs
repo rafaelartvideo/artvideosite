@@ -106,4 +106,10 @@ test('call end messages distinguish normal clearing, rejection, and technical fa
  assert.equal(m(true,false,false,'Busy',486),'Número ocupado.');
  assert.equal(m(true,true,false,'Connection Error'),'Chamada interrompida.');
  assert.equal(m(true,false,false,'Connection Error'),'Não foi possível completar a chamada.');
+ assert.equal(m(true,false,false,'Canceled',487,{incoming:true}),'Chamada finalizada neste ramal.');
+ assert.equal(m(true,false,false,'Canceled',487,{incoming:true,reasonHeader:'Q.850;cause=26'}),'Chamada atendida por outro ramal.');
+ assert.equal(m(true,false,false,'Canceled',487,{incoming:true,reasonHeader:'SIP;cause=200;text="Call completed elsewhere"'}),'Chamada atendida por outro ramal.');
+ assert.equal(m(true,false,false,'Canceled',487,{incoming:true,reasonHeader:'Q.850;cause=16'}),'Chamada finalizada neste ramal.');
+ assert.equal(m(true,false,true,'Canceled',487,{incoming:true,reasonHeader:'Q.850;cause=26'}),'Chamada encerrada.');
+ assert.equal(m(true,false,false,'No Answer',undefined,{incoming:true}),'Chamada não atendida.');
 });

@@ -231,5 +231,15 @@ test("incoming SIP session reconciles terminal state and prevents answering twic
  assert.match(page,/clearSessionWatch\(\);finishSessionRef\.current=null/);
  assert.match(page,/if\(session\.isEnded\(\)\)finish\(false\)/);
  assert.match(page,/sessionRef\.current = session;[\s\S]*?setNotice\(""\)/);
- assert.match(page,/disabled=\{outputPending\|\|answerPending\}/);
+ assert.match(page,/disabled=\{outputPending\|\|answerPending\|\|registration!=="registered"\}/);
+});
+
+
+test("transport reconnect does not manufacture a call termination",()=>{
+ const page=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
+ const disconnect=page.slice(page.indexOf('ua.on("disconnected"'),page.indexOf('ua.on("newRTCSession"'));
+ assert.doesNotMatch(disconnect,/\.terminate\(|finishSessionRef\.current\?\.|setCallState\(/);
+ assert.match(disconnect,/if \(!sessionRef\.current\) \{[\s\S]*?ringbackRef\.current\?\.dispose\(\)/);
+ assert.match(page,/no_answer_timeout: 310/);
+ assert.match(page,/if\(!isCurrent\(\)\|\|sessionRef\.current!==session\)return;if\(session\.isEnded\(\)\)finish\(false\)/);
 });
