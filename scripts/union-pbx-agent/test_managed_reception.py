@@ -7,6 +7,7 @@ import uuid
 
 import agent
 import flow_runtime
+import standard_reception
 
 
 class ManagedReceptionTests(unittest.TestCase):
@@ -18,7 +19,7 @@ class ManagedReceptionTests(unittest.TestCase):
                   'updated_at':'2026-12-03T20:00:00Z','members':[{'organization_id':self.org,
                   'number':301,'endpoint_name':'uw-'+'a'*32,'position':1,'desired_enabled':True,
                   'provisioning_status':'applied'}]}
-        self.config={'enabled':True,'welcome':None,'wait':None,'timeout':None,'interval':30}
+        self.config={'enabled':True,'voice':'feminino','welcome':None,'interval':30}
 
     def test_absent_preference_preserves_local_reception(self):
         with patch.object(agent,'apply_queue_job') as apply:
@@ -30,7 +31,7 @@ class ManagedReceptionTests(unittest.TestCase):
             path=Path(d)/'queue-reception.json'
             old=agent.json_bytes({self.qid:{'interval':45}})
             path.write_bytes(old);path.chmod(0o600)
-            with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(agent,'apply_queue_job',side_effect=agent.AgentError('failed')):
+            with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(standard_reception,'standard_assets',return_value={}),patch.object(agent,'apply_queue_job',side_effect=agent.AgentError('failed')):
                 with self.assertRaises(agent.AgentError):
                     agent.apply_managed_queue_job({**self.job,'reception':self.config},self.org)
             self.assertEqual(path.read_bytes(),old)
@@ -55,8 +56,8 @@ class ManagedReceptionTests(unittest.TestCase):
             path.write_bytes(agent.json_bytes({other:{'interval':60}}));path.chmod(0o600)
             pid=str(uuid.uuid4())
             meta={'id':pid,'organization_id':self.org,'storage_path':self.org+'/'+pid+'.wav','sha256':'b'*64,'duration_seconds':2,'size_bytes':32044,'url':'https://private.test/temporary'}
-            config={**self.config,'wait':meta}
-            with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(flow_runtime,'prepare_asset'),patch.object(agent,'apply_queue_job') as apply:
+            config={**self.config,'welcome':meta}
+            with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(flow_runtime,'prepare_asset'),patch.object(standard_reception,'standard_assets',return_value={'wait':'union/wait','periodic':'union/wait'}),patch.object(agent,'apply_queue_job') as apply:
                 agent.apply_managed_queue_job({**self.job,'reception':config},self.org)
             document=json.loads(path.read_text())
             self.assertEqual(document[other],{'interval':60})

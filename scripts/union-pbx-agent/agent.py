@@ -1033,24 +1033,25 @@ def apply_managed_queue_job(job,org_id):
     queue_id=validate_queue_job(job,org_id)
     clean={k:v for k,v in job.items() if k!='reception'}
     config=job['reception']
-    if not isinstance(config,dict) or set(config)!={'enabled','welcome','wait','timeout','interval'} or type(config['enabled']) is not bool or type(config['interval']) is not int or not 15<=config['interval']<=120:
+    if not isinstance(config,dict) or set(config)!={'enabled','voice','welcome','interval'} or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
         raise AgentError('Recepcao gerenciada invalida.')
-    if not config['enabled'] and any(config[k] is not None for k in ('welcome','wait','timeout')):
+    if not config['enabled'] and config['welcome'] is not None:
         raise AgentError('Recepcao desabilitada nao aceita avisos.')
     assert_no_calls()
-    from flow_runtime import prepare_asset,SOUNDS_ROOT
-    from call_flows import prompt_stem
-    group=grp.getgrnam('asterisk').gr_gid
     local={'interval':config['interval']}
-    for key in ('welcome','wait','timeout'):
-        meta=config[key]
-        if meta is None:continue
-        if not isinstance(meta,dict) or meta.get('organization_id')!=org_id or meta.get('storage_path')!=org_id+'/'+str(meta.get('id'))+'.wav':
-            raise AgentError('Aviso de outra empresa.')
-        stem=prompt_stem(meta['id'],org_id,{meta['id']:meta})
-        prepare_asset(SOUNDS_ROOT,meta,meta.get('url'),group)
-        local[key]=stem
-        if key=='wait':local['periodic']=stem
+    if config['enabled']:
+        meta=config['welcome']
+        if meta is not None:
+            if not isinstance(meta,dict) or meta.get('organization_id')!=org_id or meta.get('storage_path')!=org_id+'/'+str(meta.get('id'))+'.wav':
+                raise AgentError('Aviso de outra empresa.')
+        from standard_reception import standard_assets
+        group=grp.getgrnam('asterisk').gr_gid
+        local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None))
+        if meta is not None:
+            from flow_runtime import prepare_asset,SOUNDS_ROOT
+            from call_flows import prompt_stem
+            local['welcome']=prompt_stem(meta['id'],org_id,{meta['id']:meta})
+            prepare_asset(SOUNDS_ROOT,meta,meta.get('url'),group)
     path=CONFIG_DIR/'queue-reception.json'
     if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_uid!=0 or path.stat().st_mode&0o022)):
         raise AgentError('Configuracao local de recepcao insegura.')
@@ -1538,7 +1539,8 @@ def cycle(dry_run=False):
             modes=None
     universal=universal_capabilities(capabilities,config)
     if capabilities["protocol_version"] in (2,3) and "flows-v1" in capabilities["features"] and len(capabilities["features"])<10:
-        capabilities["features"].append("queue-reception-v1")
+        from standard_reception import pack_ready
+        if pack_ready():capabilities["features"].append("queue-reception-v1")
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
     if "universal_report" in capabilities:_mark_report_sent("universal",universal_report_state(capabilities["universal_report"]))
     for kind, field in (('recording', 'recording_report'), ('call_modes', 'call_modes_report')):

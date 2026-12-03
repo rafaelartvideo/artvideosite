@@ -89,7 +89,7 @@ async function recordingTransfer(admin:ReturnType<typeof createClient>,agent:{id
 // managed preference that they cannot apply.
 async function attachQueueReception(admin:ReturnType<typeof createClient>,org:string,jobs:Record<string,unknown>[],supported:boolean){
  if(!jobs.length)return jobs;
- const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,welcome_id,wait_id,timeout_id,interval_seconds').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
+ const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,voice,welcome_id,interval_seconds').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
  if(error)throw Error('Queue reception lookup failed');
  const result:Record<string,unknown>[]=[];
  for(const job of jobs){
@@ -97,19 +97,17 @@ async function attachQueueReception(admin:ReturnType<typeof createClient>,org:st
   if(!row){result.push(job);continue;}
   if(!supported)continue;
   try{
-  const reception:Record<string,unknown>={enabled:row.enabled,interval:row.interval_seconds,welcome:null,wait:null,timeout:null};
-  if(row.enabled){
-   for(const key of ['welcome','wait','timeout'] as const){
-    const id=row[key==='welcome'?'welcome_id':key==='wait'?'wait_id':'timeout_id'];
-    if(!id)continue;
-    const {data:grant,error:ge}=await admin.from('pbx_reception_audio').select('kind').eq('organization_id',org).eq('prompt_id',id).maybeSingle();
-    if(ge||!grant||!(key==='welcome'?['standard_welcome','custom_welcome'].includes(grant.kind):grant.kind===key))throw Error('Reception grant unavailable');
+  if(!['feminino','masculino'].includes(row.voice))throw Error('Invalid reception voice');
+  const reception:Record<string,unknown>={enabled:row.enabled,voice:row.voice,interval:row.interval_seconds,welcome:null};
+  if(row.enabled&&row.welcome_id){
+    const id=row.welcome_id;
+    const {data:grant,error:ge}=await admin.from('pbx_reception_audio').select('prompt_id').eq('organization_id',org).eq('prompt_id',id).maybeSingle();
+    if(ge||!grant)throw Error('Reception grant unavailable');
     const {data:p,error:pe}=await admin.from('pbx_audio_prompts').select('id,organization_id,storage_path,sha256,duration_seconds,size_bytes').eq('organization_id',org).eq('id',id).eq('status','uploaded').maybeSingle();
     if(pe||!p||!uuid.test(p.id)||p.storage_path!==org+'/'+p.id+'.wav')throw Error('Reception asset unavailable');
     const signed=await admin.storage.from('pbx-audio-prompts').createSignedUrl(p.storage_path,120);
     if(signed.error||!signed.data?.signedUrl)throw Error('Reception asset unavailable');
-    reception[key]={...p,url:signed.data.signedUrl};
-   }
+    reception.welcome={...p,url:signed.data.signedUrl};
   }
   result.push({...job,reception});
   }catch{console.error('PBX reception asset unavailable; queue remains pending');}
