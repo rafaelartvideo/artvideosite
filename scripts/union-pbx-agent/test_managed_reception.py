@@ -1,0 +1,71 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import uuid
+
+import agent
+import flow_runtime
+
+
+class ManagedReceptionTests(unittest.TestCase):
+    def setUp(self):
+        self.org=str(uuid.uuid4())
+        self.qid=str(uuid.uuid4())
+        self.job={'id':self.qid,'organization_id':self.org,'name':'Reception','test_extension':850,
+                  'strategy':'ringall','ring_seconds':20,'max_wait_seconds':120,'enabled':True,
+                  'updated_at':'2026-12-03T20:00:00Z','members':[{'organization_id':self.org,
+                  'number':301,'endpoint_name':'uw-'+'a'*32,'position':1,'desired_enabled':True,
+                  'provisioning_status':'applied'}]}
+        self.config={'enabled':True,'welcome':None,'wait':None,'timeout':None,'interval':30}
+
+    def test_absent_preference_preserves_local_reception(self):
+        with patch.object(agent,'apply_queue_job') as apply:
+            agent.apply_managed_queue_job(self.job,self.org)
+        apply.assert_called_once_with(self.job,self.org)
+
+    def test_no_calls_and_rollback_when_apply_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'queue-reception.json'
+            old=agent.json_bytes({self.qid:{'interval':45}})
+            path.write_bytes(old);path.chmod(0o600)
+            with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(agent,'apply_queue_job',side_effect=agent.AgentError('failed')):
+                with self.assertRaises(agent.AgentError):
+                    agent.apply_managed_queue_job({**self.job,'reception':self.config},self.org)
+            self.assertEqual(path.read_bytes(),old)
+            with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls',side_effect=agent.Busy('active')),patch.object(agent,'apply_queue_job') as apply:
+                with self.assertRaises(agent.Busy):
+                    agent.apply_managed_queue_job({**self.job,'reception':self.config},self.org)
+                apply.assert_not_called()
+            self.assertEqual(path.read_bytes(),old)
+
+    def test_foreign_prompt_rejected_before_download(self):
+        other=str(uuid.uuid4());pid=str(uuid.uuid4())
+        config={**self.config,'welcome':{'id':pid,'organization_id':other,'storage_path':other+'/'+pid+'.wav'}}
+        with patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(flow_runtime,'prepare_asset') as download:
+            with self.assertRaises(agent.AgentError):
+                agent.apply_managed_queue_job({**self.job,'reception':config},self.org)
+            download.assert_not_called()
+
+    def test_signed_urls_not_persisted_and_other_preferences_preserved(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'queue-reception.json'
+            other=str(uuid.uuid4())
+            path.write_bytes(agent.json_bytes({other:{'interval':60}}));path.chmod(0o600)
+            pid=str(uuid.uuid4())
+            meta={'id':pid,'organization_id':self.org,'storage_path':self.org+'/'+pid+'.wav','sha256':'b'*64,'duration_seconds':2,'size_bytes':32044,'url':'https://private.test/temporary'}
+            config={**self.config,'wait':meta}
+            with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(flow_runtime,'prepare_asset'),patch.object(agent,'apply_queue_job') as apply:
+                agent.apply_managed_queue_job({**self.job,'reception':config},self.org)
+            document=json.loads(path.read_text())
+            self.assertEqual(document[other],{'interval':60})
+            self.assertEqual(document[self.qid]['wait'],document[self.qid]['periodic'])
+            self.assertNotIn('https:',path.read_text())
+            apply.assert_called_once_with(self.job,self.org)
+            with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(agent,'apply_queue_job'):
+                agent.apply_managed_queue_job({**self.job,'reception':{**self.config,'enabled':False}},self.org)
+            self.assertEqual(json.loads(path.read_text()),{other:{'interval':60}})
+
+
+if __name__=='__main__':unittest.main()

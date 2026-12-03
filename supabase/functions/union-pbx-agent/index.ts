@@ -96,6 +96,7 @@ async function attachQueueReception(admin:ReturnType<typeof createClient>,org:st
   const row=(data||[]).find(r=>r.queue_id===job.id);
   if(!row){result.push(job);continue;}
   if(!supported)continue;
+  try{
   const reception:Record<string,unknown>={enabled:row.enabled,interval:row.interval_seconds,welcome:null,wait:null,timeout:null};
   if(row.enabled){
    for(const key of ['welcome','wait','timeout'] as const){
@@ -111,6 +112,7 @@ async function attachQueueReception(admin:ReturnType<typeof createClient>,org:st
    }
   }
   result.push({...job,reception});
+  }catch{console.error('PBX reception asset unavailable; queue remains pending');}
  }
  return result;
 }

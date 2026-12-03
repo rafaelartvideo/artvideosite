@@ -75,6 +75,8 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   const [notice, setNotice] = useState('');
   const [flows, setFlows] = useState<PbxCallFlow[]>([]);
   const [prompts, setPrompts] = useState<PbxAudioPrompt[]>([]);
+  const [canPublishReception,setCanPublishReception]=useState(false);
+  const [receptionGrants,setReceptionGrants]=useState<string[]>([]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [form, setForm] = useState<CallFlowDraft>(newCallFlow);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -106,9 +108,11 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     const scope = new AbortController(); requestScope.current = scope;
     operationLock.current = false; setBusy(false); setLoading(true); setLoadedOrg(''); setError('');
-    setFlows([]); setPrompts([]); setDestinations([]);
+    setFlows([]); setPrompts([]); setDestinations([]);setCanPublishReception(false);setReceptionGrants([]);
     if (!activeOrganizationId || !canView) { setLoading(false); return () => scope.abort(); }
     const api = createPbxCallFlowsApi(supabase, activeOrganizationId, scope.signal);
+    // One authorization and one catalog query per tenant, never per audio row.
+    void Promise.all([supabase.rpc('pbx_can_publish_reception_audio',{p_org:activeOrganizationId}).abortSignal(scope.signal),supabase.from('pbx_reception_audio').select('prompt_id').eq('organization_id',activeOrganizationId).abortSignal(scope.signal)]).then(([a,g])=>{if(!scope.signal.aborted){setCanPublishReception(!a.error&&a.data===true);setReceptionGrants(g.error?[]:(g.data||[]).map(row=>row.prompt_id));}}).catch(()=>{});
     void (async () => {
       try {
         const [flowRows, promptRows, extensions, queues] = await Promise.all([
@@ -304,10 +308,10 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
         <div className="space-y-2">{prompts.map(prompt => <div key={prompt.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3">
           <div><p className="text-sm font-semibold">{prompt.label}</p><p className="text-xs text-muted-foreground">{Number(prompt.duration_seconds).toFixed(1)} segundos · {prompt.status === 'uploaded' ? 'Pronto para uso' : 'Upload pendente'}</p></div>
           {preview?.id===prompt.id&&<audio controls autoPlay src={preview.url} aria-label={prompt.label}/>}
-          {activeOrganizationId&&prompt.status==='uploaded'&&<UnionPbxReceptionAudioPublisher organizationId={activeOrganizationId} promptId={prompt.id} onPublished={()=>setNotice('Áudio liberado para recepção desta empresa.')}/>}
+          {activeOrganizationId&&prompt.status==='uploaded'&&<UnionPbxReceptionAudioPublisher organizationId={activeOrganizationId} promptId={prompt.id} allowed={canPublishReception&&loadedOrg===activeOrganizationId} published={receptionGrants.includes(prompt.id)} onPublished={()=>{setReceptionGrants(old=>[...old,prompt.id]);setNotice('Áudio liberado para recepção desta empresa.');}}/>}
           {canManage && <div className="flex flex-wrap gap-2">{prompt.status==='uploaded'&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>listen(prompt)}><Volume2 size={16}/> Ouvir</AdminButton>}
             {prompt.status === 'pending' && <AdminButton variant="secondary" size="sm" disabled={!writable} onClick={() => void operate(async (api, current) => { await api.finishPrompt(prompt.id); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Envio concluído.'); refresh(); } })}>Concluir envio</AdminButton>}
-            <AdminButton variant="danger" size="sm" disabled={!writable || flows.some(flow => flow.enabled && [flow.config.prompt_id, flow.config.closed_prompt_id].includes(prompt.id))} onClick={() => void operate(async (api, current) => { await api.deletePrompt(prompt); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Aviso excluído.'); refresh(); } })}><Trash2 size={16}/> Excluir</AdminButton>
+            <AdminButton variant="danger" size="sm" disabled={!writable || receptionGrants.includes(prompt.id) || flows.some(flow => flow.enabled && [flow.config.prompt_id, flow.config.closed_prompt_id].includes(prompt.id))} onClick={() => void operate(async (api, current) => { await api.deletePrompt(prompt); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Aviso excluído.'); refresh(); } })}><Trash2 size={16}/> Excluir</AdminButton>
           </div>}
         </div>)}</div>
       </section></>}
