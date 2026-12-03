@@ -1,10 +1,11 @@
+import {resolveServiceCredential} from "../_shared/fiscal/manifestation-service-config.mjs";
 import { refreshCapturedMetadata } from "../_shared/fiscal/captured-metadata.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { fiscalDocumentFilters } from "../_shared/fiscal/fiscal-document-filters.mjs";
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
 import { tenantFiscalActions, handleTenantFiscal } from "../_shared/fiscal/tenant-workspace.mjs";
-import { serviceCredentials, validNfeKey, mergeManifestationHistory } from "../_shared/fiscal/recipient-manifestation.mjs";
+import { validNfeKey, mergeManifestationHistory } from "../_shared/fiscal/recipient-manifestation.mjs";
 import { readManifestationEvidence } from "../_shared/fiscal/manifestation-evidence.ts";
 
 const url = Deno.env.get("SUPABASE_URL") || "";
@@ -85,10 +86,7 @@ Deno.serve(async (request: Request) => {
     if (!account.data?.inventory_verified_at || !inventory.data?.verified_at) return denied();
     if (body.action==="status") return reply(200,{data:{provider:account.data.provider,cnpj:b.cnpj,syncEnabled:b.sync_enabled,productionEnabled:false}});
     const permitted = (key:string) => permissions.data.some((p:{permission_key:string})=>p.permission_key===key);
-    const resolveManifestationCredentials=async()=>{
-      if(Deno.env.get("FISCAL_MANIFESTATION_ENABLED")!=="true"||!uuid.test(b.account_id))return null;
-      return serviceCredentials(Deno.env.get("FISCAL_MANIFESTATION_SERVICE_"+b.account_id.replace(/-/g,"").toUpperCase()));
-    };
+    const resolveManifestationCredentials=()=>resolveServiceCredential(admin,b,account.data,(key:string)=>Deno.env.get(key));
     const resolveManifestationEvidence=(keys:string[])=>readManifestationEvidence(admin,b,keys);
     if(tenantFiscalActions.includes(body.action)){
       try{

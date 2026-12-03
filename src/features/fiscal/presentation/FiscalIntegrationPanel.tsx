@@ -165,6 +165,29 @@ function PartnerAuthorizationPanel({accountId,organizationId}:{accountId:string;
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-xs text-muted-foreground">{notice}</p>}
  </div>;
 }
+function ManifestationServicePanel({accountId,organizationId}:{accountId:string;organizationId:string}){
+ const [domain,setDomain]=useState(""),[secret,setSecret]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const status=useQuery({queryKey:["fiscal-manifestation-service",accountId,organizationId],queryFn:async()=>{
+  const r=await supabase.functions.invoke("fiscal-admin",{body:{action:"manifestation_service_status",accountId,organizationId}});
+  if(r.error||typeof r.data?.data?.configured!=="boolean")throw Error("Vincule a empresa antes de configurar a manifestação.");
+  return r.data.data as {configured:boolean;serverPaused?:boolean};
+ },retry:false,staleTime:30000});
+ async function change(disable=false){
+  if(busy||!status.isSuccess||!disable&&(!domain.trim()||!secret||status.data.serverPaused))return;
+  if(!window.confirm(disable?"Desabilitar a manifestação nesta empresa?":"Validar as credenciais de serviço em uma consulta de leitura e habilitar a manifestação nesta empresa? Nenhum evento fiscal será enviado."))return;
+  setBusy(true);setError("");setNotice("");
+  try{
+   const r=await supabase.functions.invoke("fiscal-admin",{body:{action:disable?"manifestation_service_disable":"manifestation_service_save",accountId,organizationId,confirm:true,...(disable?{}:{serviceDomain:domain.trim(),servicePassword:secret})}});
+   if(r.error||r.data?.data?.configured!==!disable)throw Error(disable?"Não foi possível desabilitar a credencial.":"Credencial não validada. Confira domínio, senha de serviço e acesso ao CNPJ.");
+   setNotice(disable?"Manifestação desabilitada.":"Credencial validada por consulta de leitura e armazenada com segurança. Nenhum evento fiscal foi enviado.");
+   setDomain("");await status.refetch();
+  }catch(e){setError(e instanceof Error?e.message:"Não foi possível concluir.");}finally{setSecret("");setBusy(false);}
+ }
+ return <Section title="Manifestação do destinatário" contentClassName="space-y-3"><p className="text-xs text-muted-foreground">Use o domínio de integração e a senha de serviço fornecidos pela Fiscontrole, não o e-mail e a senha de login. A validação consulta somente as empresas acessíveis.</p>
+ <div className="flex items-center gap-2 text-sm"><span>{status.isPending?"Consultando configuração…":status.isError?"Vínculo indisponível":status.data.serverPaused?"Pausada no servidor":status.data.configured?"Credencial configurada":"Não configurada"}</span><AdminButton size="sm" variant="secondary" disabled={busy||status.isFetching} onClick={()=>void status.refetch()}>Consultar situação</AdminButton></div>
+ {status.isSuccess&&!status.data.serverPaused&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();void change();}}><div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Domínio de integração<input required maxLength={250} autoComplete="off" value={domain} disabled={busy} onChange={e=>setDomain(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3"/></label><label className="text-sm">Senha de serviço<input required type="password" autoComplete="new-password" maxLength={4096} value={secret} disabled={busy} onChange={e=>setSecret(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3"/></label></div><div className="flex flex-wrap justify-end gap-2">{status.data.configured&&<AdminButton type="button" size="sm" variant="secondary" disabled={busy} onClick={()=>void change(true)}>Desabilitar</AdminButton>}<AdminButton type="submit" size="sm" disabled={busy||!domain.trim()||!secret} loading={busy}>Validar e salvar</AdminButton></div></form>}
+ {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}<a className="text-xs text-primary hover:underline" href="https://www.fiscontrole.com.br/app/api/v1" target="_blank" rel="noopener noreferrer">Documentação Fiscontrole</a></Section>;
+}
 export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated}:{organizationId:string;targetCompany:{id:string;name:string}|null;onActivated:(id:string)=>void}){
   const [busy,setBusy]=useState<string|null>(null);
   const [editing,setEditing]=useState<string|null>(null);
@@ -268,6 +291,7 @@ export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated
       {a.provider==="fiscontrole"&&<div className="flex gap-2"><AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>startConnect(a)}>Renovar sessão</AdminButton>{a.is_active&&<AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>void disconnect(a.id)}>Encerrar sessão</AdminButton>}<AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>void test(a.id)}>{busy===a.id?"Consultando…":"Testar conexão"}</AdminButton>{targetCompany&&<AdminButton size="sm" disabled={busy!==null} onClick={()=>setConfirmAccount(a.id)}>Vincular empresa</AdminButton>}</div>}</div>
       {confirmAccount===a.id&&targetCompany&&<div className="space-y-2 rounded-lg border border-border p-3"><p className="text-sm">Habilitar consulta e captura fiscal para <strong>{targetCompany.name}</strong> nesta conta? Nenhuma nota será emitida.</p><div className="flex justify-end gap-2"><AdminButton variant="secondary" size="sm" disabled={busy!==null} onClick={()=>setConfirmAccount(null)}>Cancelar</AdminButton><AdminButton size="sm" disabled={busy!==null} onClick={()=>void bind(a.id)}>Confirmar vínculo</AdminButton></div></div>}
       {a.provider==="fiscontrole"&&a.is_active&&targetCompany&&<div className="space-y-3 border-t border-border pt-3">
+        <ManifestationServicePanel key={a.id+":"+targetCompany.id} accountId={a.id} organizationId={targetCompany.id}/>
         <div><h3 className="text-sm font-semibold">Preparação para emissão</h3><p className="text-xs text-muted-foreground">Homologação · {targetCompany.name}. Consulta de certificado, perfis, séries e disponibilidade fiscal.</p></div>
         <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();void checkEmission(a.id);}}>
           <label className="text-sm flex-1 min-w-[180px]">ID da empresa no Fiscontrole<input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={15} placeholder="Identificador numérico (opcional para busca automática)" className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3 text-sm" value={emitterId} onChange={e=>setEmitterId(e.target.value)}/></label>

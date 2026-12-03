@@ -18,3 +18,13 @@ test("only authorized science permits a later final manifestation",()=>{
  assert.equal(canSendManifestation([{manifestation:210220,state:"authorized"}],210200),false);
  assert.equal(canSendManifestation([{manifestation:210210,state:"captured_unverified"}],210200),false);
 });
+
+import {verifyServiceCredential,resolveServiceCredential} from "./manifestation-service-config.mjs";
+test("service credential validation only lists companies and checks exact CNPJ",async()=>{
+ const credential={dominio:"example",senha:"service"};let called=false;
+ assert.equal(await verifyServiceCredential(credential,cnpj,async(url,opts)=>{called=true;assert.ok(url.endsWith("/listadfe/empresa"));assert.deepEqual(JSON.parse(opts.body),credential);assert.equal(opts.headers.Authorization,undefined);return {ok:true,json:async()=>({empresas:[{cnpj}]})};}),true);assert.equal(called,true);
+ assert.equal(await verifyServiceCredential(credential,cnpj,async()=>({ok:true,json:async()=>({empresas:[]})})),false);
+ const binding={id:"binding"},account={id:"account",session_revision:2};
+ assert.equal(await resolveServiceCredential({rpc:async()=>({data:{managed:true,credential:null}})},binding,account,()=>undefined),null);
+ assert.deepEqual(await resolveServiceCredential({rpc:async()=>({data:{managed:true,credential:JSON.stringify(credential)}})},binding,account,()=>undefined),credential);
+});

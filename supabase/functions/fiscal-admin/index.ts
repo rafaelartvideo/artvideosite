@@ -1,3 +1,4 @@
+import {resolveServiceCredential,verifyServiceCredential} from "../_shared/fiscal/manifestation-service-config.mjs";
 import {partnerRegistrationPayload,partnerRegistrationResult,projectPartnerGrants,diagnosePartnerRoutes,partnerTerminalReason} from "../_shared/fiscal/partner-authorization.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
@@ -38,8 +39,8 @@ Deno.serve(async (request:Request)=>{
     if(new TextEncoder().encode(raw).byteLength>16384)return reply(413,{error:"REQUEST_TOO_LARGE"});
     let body;
     try{body=JSON.parse(raw);}catch{return reply(400,{error:"INVALID_REQUEST"});}
-    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","disconnect","bind_read","emission_diagnosis","nfse_preparation","nfse_production_status","nfse_prepare","goods_preparation","goods_prepare","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry","partner_grants","partner_register","partner_revoke","partner_diagnostics"].includes(body.action)||
-      !Object.keys(body).every(k=>["action","accountId","label","cnpjLimit","email","password","organizationId","confirm","emitterId","confirmedCnpj","requestKey","profileId","profileVersion","catalogCode","series","commercial","operationId","kind","remoteId","fields","expectedVersion","fiscalModel","environment","grantId"].includes(k)))return reply(400,{error:"INVALID_REQUEST"});
+    if(!body||Array.isArray(body)||typeof body!=="object"||!["status","test","connect","disconnect","bind_read","emission_diagnosis","nfse_preparation","nfse_production_status","nfse_prepare","goods_preparation","goods_prepare","nfe_bind","nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry","partner_grants","partner_register","partner_revoke","partner_diagnostics","manifestation_service_status","manifestation_service_save","manifestation_service_disable"].includes(body.action)||
+      !Object.keys(body).every(k=>["action","accountId","label","cnpjLimit","email","password","organizationId","confirm","emitterId","confirmedCnpj","requestKey","profileId","profileVersion","catalogCode","series","commercial","operationId","kind","remoteId","fields","expectedVersion","fiscalModel","environment","grantId","serviceDomain","servicePassword"].includes(k)))return reply(400,{error:"INVALID_REQUEST"});
     if(body.action==="status"){
       const accounts=await admin.from("fiscal_provider_accounts").select("id,provider,label,cnpj_limit,is_active,inventory_verified_at").order("label").limit(100);
       if(accounts.error)return reply(503,{error:"FISCAL_ADMIN_UNAVAILABLE"});
@@ -79,6 +80,30 @@ Deno.serve(async (request:Request)=>{
     if(typeof body.accountId!=="string"||!/^[0-9a-f-]{36}$/i.test(body.accountId))return reply(400,{error:"INVALID_ACCOUNT"});
     const account=await admin.from("fiscal_provider_accounts").select("id,provider,credential_ref,session_revision,is_active").eq("id",body.accountId).eq("provider","fiscontrole").maybeSingle();
     if(account.error||!account.data)return reply(404,{error:"ACCOUNT_NOT_FOUND"});
+    if(["manifestation_service_status","manifestation_service_save","manifestation_service_disable"].includes(body.action)){
+      if(typeof body.organizationId!=="string"||! /^[0-9a-f-]{36}$/i.test(body.organizationId))return reply(400,{error:"INVALID_ORGANIZATION"});
+      const [binding,org]=await Promise.all([admin.from("fiscal_organization_bindings").select("id,cnpj,account_id").eq("organization_id",body.organizationId).eq("account_id",account.data.id).eq("is_enabled",true).maybeSingle(),admin.from("organizations").select("document").eq("id",body.organizationId).eq("status","active").maybeSingle()]);
+      const b=binding.data;
+      if(binding.error||org.error||!b||!account.data.is_active||String(org.data?.document??"").replace(/\D/g,"")!==b.cnpj)return reply(409,{error:"FISCAL_BINDING_REQUIRED"});
+      const env=(key:string)=>Deno.env.get(key);
+      if(body.action==="manifestation_service_status"){
+        const credential=await resolveServiceCredential(admin,b,account.data,env);
+        return reply(200,{data:{configured:!!credential,serverPaused:env("FISCAL_MANIFESTATION_ENABLED")==="false"}});
+      }
+      if(body.confirm!==true)return reply(400,{error:"CONFIRMATION_REQUIRED"});
+      if(body.action==="manifestation_service_disable"){
+        const result=await admin.rpc("fiscal_manifestation_credential_disable",{p_binding:b.id,p_account:account.data.id,p_actor:auth.data.user.id});
+        if(result.error||result.data!==true)return reply(409,{error:"MANIFESTATION_DISABLE_UNAVAILABLE"});
+        return reply(200,{data:{configured:false}});
+      }
+      if(env("FISCAL_MANIFESTATION_ENABLED")==="false")return reply(409,{error:"MANIFESTATION_SERVER_PAUSED"});
+      if(typeof body.serviceDomain!=="string"||!body.serviceDomain.trim()||body.serviceDomain.length>250||typeof body.servicePassword!=="string"||!body.servicePassword||body.servicePassword.length>4096)return reply(400,{error:"INVALID_CONFIGURATION"});
+      const credential={dominio:body.serviceDomain.trim(),senha:body.servicePassword};
+      if(!await verifyServiceCredential(credential,b.cnpj))return reply(422,{error:"MANIFESTATION_SERVICE_UNVERIFIED"});
+      const saved=await admin.rpc("fiscal_manifestation_credential_store",{p_binding:b.id,p_account:account.data.id,p_revision:account.data.session_revision,p_cnpj:b.cnpj,p_credential:JSON.stringify(credential),p_actor:auth.data.user.id});
+      if(saved.error||saved.data!==true)return reply(409,{error:"MANIFESTATION_SERVICE_SAVE_FAILED"});
+      return reply(200,{data:{configured:true,readVerified:true}});
+    }
     // Read token exclusively from a dedicated server-side secret. Do not accept
     // credentials or arbitrary environment-variable names from the browser.
     const ref=account.data.credential_ref;

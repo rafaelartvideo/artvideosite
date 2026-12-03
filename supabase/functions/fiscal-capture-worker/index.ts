@@ -1,8 +1,9 @@
+import {resolveServiceCredential} from "../_shared/fiscal/manifestation-service-config.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
 import { refreshCapturedMetadata } from "../_shared/fiscal/captured-metadata.ts";
 import { readManifestationEvidence } from "../_shared/fiscal/manifestation-evidence.ts";
-import { serviceCredentials, validNfeKey } from "../_shared/fiscal/recipient-manifestation.mjs";
+import { validNfeKey } from "../_shared/fiscal/recipient-manifestation.mjs";
 import { syncPendingStatus } from "../_shared/fiscal/pending-status-sync.mjs";
 const types=new Set(["nfe","nfce","nfse","cte","eventonfe","eventocte","pending","manifestation_diagnostics"]);
 const uuid=/^[0-9a-f-]{36}$/i;
@@ -53,7 +54,7 @@ Deno.serve(async request=>{
   ]);
   if([org,module,account,inventory].some(r=>r.error)||org.data?.document?.replace(/\D/g,"")!==b.cnpj||!module.data||!account.data?.inventory_verified_at||!inventory.data?.verified_at)return reply(403,{error:"ACCESS_DENIED"});
   if(type==="manifestation_diagnostics"){
-   const configured=Deno.env.get("FISCAL_MANIFESTATION_ENABLED")==="true"&&!!serviceCredentials(Deno.env.get("FISCAL_MANIFESTATION_SERVICE_"+b.account_id.replace(/-/g,"").toUpperCase()));
+   const configured=!!await resolveServiceCredential(admin,b,account.data,(key:string)=>Deno.env.get(key));
    const rows=await admin.from("fiscal_captured_documents").select("fiscal_key").eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("document_type","nfe").in("fiscal_direction",["received","both"]).limit(20);
    if(rows.error)return reply(503,{error:"FISCAL_PERSISTENCE_UNAVAILABLE"});
    const keys=rows.data.map(row=>row.fiscal_key).filter(validNfeKey);
