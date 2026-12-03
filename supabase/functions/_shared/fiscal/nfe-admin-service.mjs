@@ -1,3 +1,4 @@
+import {canReconcileAracaju} from "./nfse-reconciliation.mjs";
 import {withAdditionalInformation} from "./additional-information.mjs";
 import {buildHomologationNfe,buildProductionNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
@@ -496,7 +497,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
   }
   // Production consultation is deliberately separate from homologation writes.
   // Never copy an RPS series or profile version across environments.
-  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_edit_preview","nfse_draft_save"].includes(body.action)){
+  if(["nfse_draft_preview","nfse_draft_create","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_reconcile"].includes(body.action)){
     const standalone=nfseContext?.sourceType==="standalone";
     if(!nfseContext||(!standalone&&!fullUuid.test(linkedDraftId||""))||(standalone&&linkedDraftId!==null)||!fullUuid.test(nfseContext.orderId||""))reject("FISCAL_ACCESS_DENIED");
     const {orderId,sourceUpdatedAt,commercial:input}=nfseContext;
@@ -518,7 +519,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       return checkProductionDraftSave({provider,company:id,row:previous,transition:editTransition,current:editCurrent});
     }
     const issueStates=["issuing","queued","processing","awaiting_confirmation","issue_uncertain","authorized","rejected","cancelled"];
-    const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(body.action);
+    const issueAction=["nfse_draft_issue","nfse_draft_process","nfse_draft_reconcile","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(body.action);
     if(issueAction||body.action==="nfse_draft_check"&&previous&&issueStates.includes(previous.state)){
       if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||!fullUuid.test(previous.remote_id||""))reject("OPERATION_CONFLICT");
       const current=async()=>{const row=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());if(!row)reject("OPERATION_NOT_AVAILABLE");return row;};
@@ -592,6 +593,12 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         try{await provider.emission({operation:"process_pending",company:id,environment:1,payload:{id:previous.remote_id},confirm:true});}
         catch{return transition(claim,{cancel_state:"awaiting_confirmation"})}
         return sync(await transition(claim,{cancel_state:"awaiting_confirmation"}));
+      }
+      if(body.action==="nfse_draft_reconcile"){
+        if(body.confirm!==true||!canReconcileAracaju(await storedDetail(),previous,id))reject("FISCAL_RECONCILIATION_NOT_AVAILABLE");
+        const claim=await transition(previous,{state:"awaiting_confirmation",error_code:null});
+        try{await provider.emission({operation:"reconcile",company:id,environment:1,payload:{id:previous.remote_id},confirm:true});}catch{return {...await current(),diagnostic:{reconciliationUncertain:true}};}
+        return sync(claim);
       }
       if(body.action==="nfse_draft_check"){
         // Avoid racing an active write; a stranded claim may be reconciled after two minutes.

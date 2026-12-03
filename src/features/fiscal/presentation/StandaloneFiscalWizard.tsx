@@ -128,7 +128,7 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
        if(!saved.operation&&!op){autoPreview.current=saved.id;setPhase("Conferindo dados");setPreview(await fiscalWorkspaceCall<Preview>("avulsa_preview",organizationId,args));}
      }else if(action==="recovery_list"){setRecovery(await fiscalWorkspaceCall<Recovery>("avulsa_recovery_list",organizationId,args));setCandidate("");setRecoverConfirm(false);}
      else {
-       const next=await fiscalWorkspaceCall<Operation>("avulsa_"+action,organizationId,{...args,...(action==="prepare"?{requestKey:preview?.fingerprint,confirm:true}:["validate","issue","process"].includes(action)?{confirm:true}:action==="recovery_link"?{remoteId:candidate,confirm:recoverConfirm}:{})});
+       const next=await fiscalWorkspaceCall<Operation>("avulsa_"+action,organizationId,{...args,...(action==="prepare"?{requestKey:preview?.fingerprint,confirm:true}:["validate","issue","process","reconcile"].includes(action)?{confirm:true}:action==="recovery_link"?{remoteId:candidate,confirm:recoverConfirm}:{})});
        setOp(next);setPreview(null);refresh();
      }
    }catch(e){
@@ -188,6 +188,7 @@ export function StandaloneFiscalWizard({organizationId,initial,onClose}:{organiz
  {!editCustomer&&!deleteOpen&&canValidate&&<AdminButton disabled={busy||!prepareConfirm} onClick={()=>void run("validate")}>Validar nota</AdminButton>}
  {canIssue&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("issue")}>Emitir {modelLabel(model)}</AdminButton>}
  {op?.state==="queued"&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("process")}>Processar envio</AdminButton>}
+ {model==="NFSE"&&op&&["issue_uncertain","awaiting_confirmation"].includes(op.state)&&hasPermission("fiscal.recovery.manage")&&hasPermission("fiscal.issue.service")&&!deleteOpen&&!editCustomer&&<AdminButton variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Consultar o RPS original na prefeitura? Esta ação não cria nem reenvia uma nota."))void run("reconcile");}}>Reconciliar RPS</AdminButton>}
  {op&&!["create_uncertain","deleting","delete_uncertain","deleted"].includes(op.state)&&!deleteOpen&&!editCustomer&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("check")}>Consultar situação</AdminButton>}
  {draft?.model==="NFSE"&&op?.state==="authorized"&&hasPermission("fiscal.homologation.events")&&hasPermission("fiscal.events.cancel")&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void cancelService("status")}>{op.cancel_state?"Consultar cancelamento":"Cancelar nota de serviço"}</AdminButton>}
  {cancelOpen&&op?.state==="authorized"&&op.cancelOptions?.length&&!op.cancel_state?<AdminButton disabled={busy||!cancelConfirm||!cancelCode||cancelText.trim().length<15} onClick={()=>void cancelService("send")}>Solicitar cancelamento</AdminButton>:null}

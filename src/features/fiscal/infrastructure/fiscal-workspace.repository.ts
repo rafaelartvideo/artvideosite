@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
+ FISCAL_RECONCILIATION_NOT_AVAILABLE:"A consulta do RPS original não está disponível neste estado. Aguarde pelo menos dois minutos após a última tentativa e confira a situação; não crie outra nota.",
  FISCAL_PARTNER_CREDENTIAL_REQUIRED:"Autorize a aplicação parceira neste ambiente antes de consultar ou gravar dados.",
  FISCAL_PARTNER_OPERATION_UNAVAILABLE:"O provedor não confirmou esta operação para a credencial atual.",
  FISCAL_PARTNER_RESPONSE_UNRECOGNIZED:"O formato da resposta do provedor ainda não foi reconhecido. Nenhum dado fiscal foi presumido.",
