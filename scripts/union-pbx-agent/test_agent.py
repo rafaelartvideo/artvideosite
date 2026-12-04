@@ -204,7 +204,11 @@ class AgentSafetyTests(unittest.TestCase):
                 unlimited={**active,"max_wait_seconds":0}
                 agent.validate_queue_job(unlimited,organization_id)
                 unlimited_conf,unlimited_route,_,_=agent.render_queue_configs([unlimited])
-                self.assertIn(b"timeout=20\n",unlimited_conf)
+                self.assertIn(b"timeout=0\n",unlimited_conf)
+                self.assertIn(b"timeoutpriority=app\n",unlimited_conf)
+                for strategy in ("linear","rrmemory"):
+                    rotated,_,_,_=agent.render_queue_configs([{**unlimited,"strategy":strategy}])
+                    self.assertIn(b"timeout=20\n",rotated)
                 self.assertIn(("Queue("+names[0]+",r,,,)").encode(),unlimited_route)
                 with patch.object(agent,"queue_reception",return_value=reception):
                     _,unlimited_music,_,_=agent.render_queue_configs([unlimited])
