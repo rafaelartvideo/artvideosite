@@ -93,3 +93,17 @@ test("configuração de manifestação aceita o login normal informado pelo supo
  assert.ok(!panel.includes("não o e-mail e a senha de login"));
  assert.ok((await transformWithEsbuild(panel,"FiscalIntegrationPanel.tsx",{loader:"tsx"})).code.length>0);
 });
+
+test("manifestação distingue ciência de confirmação e compartilha cores entre menu e tags",async()=>{
+ const dialog=read("FiscalManifestationDialog.tsx");
+ assert.match(dialog,/icon:Eye,tone:"progress"/);
+ assert.match(dialog,/icon:CheckCircle2,tone:"success"/);
+ assert.match(dialog,/icon:HelpCircle,tone:"warning"/);
+ assert.match(dialog,/icon:XCircle,tone:"danger"/);
+ assert.ok(dialog.includes("className={STATUS_TONE_CLASSES[opt.tone].text}"));
+ assert.ok(dialog.includes('row.state==="authorized"?eventTone(row.manifestation)'));
+ assert.ok(dialog.includes('row.state==="submitted_unverified"?"pending"'));
+ assert.ok(dialog.includes('let label="Sem registro",tone:StatusTone="neutral"'));
+ assert.ok(dialog.includes('row.state==="uncertain"||row.state==="captured_unverified"?"review"'));
+ assert.ok((await transformWithEsbuild(dialog,"FiscalManifestationDialog.tsx",{loader:"tsx"})).code.length>0);
+});

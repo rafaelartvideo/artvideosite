@@ -7,16 +7,17 @@ import {STATUS_TONE_CLASSES,type StatusTone} from "@/shared/domain/status-tone";
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
 
 export const manifestationOptions=[
- {value:210210,label:"Marcar como ciente",registered:"Ciência da emissão",description:"Declaro que tomei conhecimento da NF-e. Não confirmo a compra.",icon:Eye},
- {value:210200,label:"Confirmar operação",registered:"Operação confirmada",description:"Declaro que a operação ocorreu conforme a nota fiscal.",icon:CheckCircle2},
- {value:210220,label:"Desconhecer operação",registered:"Operação desconhecida",description:"Declaro que não reconheço a operação descrita na NF-e.",icon:HelpCircle},
- {value:210240,label:"Operação não realizada",registered:"Operação não realizada",description:"Declaro que a operação não ocorreu. Informe uma justificativa.",icon:XCircle},
+ {value:210210,label:"Marcar como ciente",registered:"Ciência da emissão",description:"Declaro que tomei conhecimento da NF-e. Não confirmo a compra.",icon:Eye,tone:"progress"},
+ {value:210200,label:"Confirmar operação",registered:"Operação confirmada",description:"Declaro que a operação ocorreu conforme a nota fiscal.",icon:CheckCircle2,tone:"success"},
+ {value:210220,label:"Desconhecer operação",registered:"Operação desconhecida",description:"Declaro que não reconheço a operação descrita na NF-e.",icon:HelpCircle,tone:"warning"},
+ {value:210240,label:"Operação não realizada",registered:"Operação não realizada",description:"Declaro que a operação não ocorreu. Informe uma justificativa.",icon:XCircle,tone:"danger"},
 ] as const;
 export type ManifestationKind=typeof manifestationOptions[number]["value"];
 export type ManifestationRecord={id:string;manifestation:number;state:string;provider_http?:number|null;protocol?:string|null;created_at:string;updated_at:string;source?:string};
 export type ManifestationTarget={id:string;number:string;issuer:string;key:string;history:ManifestationRecord[]|null};
 const stateLabels:Record<string,string>={sending:"Envio em andamento",submitted_unverified:"Enviada, aguardando confirmação",uncertain:"Envio inconclusivo",captured_unverified:"Evento capturado, a conferir",authorized:"Registrada na SEFAZ"};
 const eventName=(code:number)=>manifestationOptions.find(x=>x.value===code)?.registered??"Manifestação";
+const eventTone=(code:number):StatusTone=>manifestationOptions.find(x=>x.value===code)?.tone??"neutral";
 export function canManifestKind(history:ManifestationRecord[]|null,kind:ManifestationKind){
  return history!==null&&!history.some(r=>r.manifestation===kind||r.manifestation!==210210||r.state!=="authorized");
 }
@@ -25,13 +26,13 @@ export function ManifestationBadge({history}:{history:ManifestationRecord[]|null
  const row=list?.find(x=>x.manifestation!==210210)??list?.[0];
  let label="Sem registro",tone:StatusTone="neutral";
  if(list===null){label="A consultar";tone="review";}
- else if(row){label=row.state==="authorized"?(row.manifestation===210210?"Ciente":eventName(row.manifestation)):stateLabels[row.state]??"A conferir";tone=row.state==="authorized"?(row.manifestation===210220||row.manifestation===210240?"danger":"success"):row.state==="uncertain"||row.state==="captured_unverified"?"review":"waiting";}
+ else if(row){label=row.state==="authorized"?(row.manifestation===210210?"Ciente":eventName(row.manifestation)):stateLabels[row.state]??"A conferir";tone=row.state==="authorized"?eventTone(row.manifestation):row.state==="sending"?"progress":row.state==="submitted_unverified"?"pending":row.state==="uncertain"||row.state==="captured_unverified"?"review":"waiting";}
  return <span className={"inline-flex w-fit max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold "+STATUS_TONE_CLASSES[tone].badge}>{label}</span>;
 }
 export function ManifestationMenu({target,configured,onOpen}:{target:ManifestationTarget;configured:boolean;onOpen:(kind:ManifestationKind|null)=>void}){
  return <DropdownMenu modal={false}><DropdownMenuTrigger asChild><button type="button" aria-label="Manifestação do destinatário" title="Manifestação do destinatário" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><MoreVertical size={16}/></button></DropdownMenuTrigger><DropdownMenuContent align="end" sideOffset={6} collisionPadding={12} className="z-[300] min-w-[240px]">{!configured&&<DropdownMenuLabel className="max-w-[240px] whitespace-normal text-xs text-muted-foreground">Envio indisponível: configure o login do Fiscontrole na administração.</DropdownMenuLabel>}
- {manifestationOptions.map(opt=><DropdownMenuItem key={opt.value} disabled={!configured||!canManifestKind(target.history,opt.value)} onSelect={()=>onOpen(opt.value)}><opt.icon size={15}/>{opt.label}</DropdownMenuItem>)}
- <DropdownMenuSeparator/><DropdownMenuItem onSelect={()=>onOpen(null)}><History size={15}/>Histórico de manifestações</DropdownMenuItem></DropdownMenuContent></DropdownMenu>;
+ {manifestationOptions.map(opt=><DropdownMenuItem key={opt.value} disabled={!configured||!canManifestKind(target.history,opt.value)} onSelect={()=>onOpen(opt.value)}><opt.icon size={15} className={STATUS_TONE_CLASSES[opt.tone].text}/>{opt.label}</DropdownMenuItem>)}
+ <DropdownMenuSeparator/><DropdownMenuItem onSelect={()=>onOpen(null)}><History size={15} className={STATUS_TONE_CLASSES.neutral.text}/>Histórico de manifestações</DropdownMenuItem></DropdownMenuContent></DropdownMenu>;
 }
 type Status={configured:boolean;history:ManifestationRecord[]};
 type Preview=Status&{recipientVerified:boolean;canSend:boolean;manifestation:number;fiscalKey:string};
