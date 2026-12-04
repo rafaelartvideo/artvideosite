@@ -49,6 +49,25 @@ class StandardReceptionTests(unittest.TestCase):
         with patch.object(standard,'verified_pack',return_value=self.fixture()),patch.object(standard,'queue_supplement',return_value={'busy':raw,'periodic':raw}),patch.object(standard,'store',side_effect=['old_wait','timeout','welcome','busy','periodic']):
             self.assertEqual(standard.standard_assets(org,'feminino',0),{'wait':'old_wait','periodic':'periodic','timeout':'timeout','welcome':'welcome','busy':'busy'})
 
+    def test_timeout_supplement_is_verified_and_tenant_scoped(self):
+        org=standard.QUEUE_SUPPLEMENT_ORG
+        raw=wav(b'\x01\x00'*8000)
+        out=io.BytesIO()
+        with zipfile.ZipFile(out,'w') as z:
+            for voice in ('feminino','masculino'):
+                z.writestr('catalogo/tempo_espera_excedido_'+voice+'.wav',raw)
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'timeout.zip'
+            p.write_bytes(out.getvalue());p.chmod(0o600)
+            with patch.object(standard,'QUEUE_TIMEOUT_PACK',p),patch.object(standard,'QUEUE_TIMEOUT_SHA256',hashlib.sha256(p.read_bytes()).hexdigest()):
+                self.assertIsNone(standard.queue_timeout_asset(str(uuid.uuid4()),'feminino'))
+                for voice in ('feminino','masculino'):
+                    self.assertEqual(standard.queue_timeout_asset(org,voice),raw)
+                with patch.object(standard,'verified_pack',return_value=self.fixture()),patch.object(standard,'queue_supplement',return_value={'busy':raw,'periodic':raw}),patch.object(standard,'store',side_effect=['old_wait','old_timeout','welcome','busy','periodic','new_timeout']):
+                    self.assertEqual(standard.standard_assets(org,'feminino',0),{'wait':'old_wait','periodic':'periodic','timeout':'new_timeout','welcome':'welcome','busy':'busy'})
+                p.write_bytes(b'invalid')
+                with self.assertRaises(ValueError):standard.queue_timeout_asset(org,'feminino')
+
     def test_native_menu_uses_only_fixed_fragments_and_actual_digit_order(self):
         org=str(uuid.uuid4());out=io.BytesIO()
         keys=['menu_inicio','menu_atendente','menu_vendas','digite_1','digite_2','boas_vindas','fora_horario','feriado','opcao_invalida','sem_opcao','transferencia']
