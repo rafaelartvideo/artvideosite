@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, ContactRound, Headphones, LoaderCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ChevronLeft, ChevronRight, ContactRound, Headphones, LoaderCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { pbxRequest } from "../application/pbx-request";
-import { callDuration, dispositionLabels, directionLabels, loadCallHistory, localHistoryDate, type CallHistoryRow, type HistoryFilters } from "../application/call-history";
+import { callDuration, callOutcome, outcomeLabels, directionLabels, loadCallHistory, localHistoryDate, type CallHistoryRow, type HistoryFilters } from "../application/call-history";
 import { formatPbxNumber, isOwnPbxLine } from "../domain/pbx-display";
 export { formatPbxNumber } from "../domain/pbx-display";
 import { pbxContactPhoneKey, usePbxSavedContactCards, type PbxSavedContactCard } from "../application/pbx-saved-contact-cards";
@@ -18,7 +18,7 @@ import type { UnionPbxSection } from "./UnionPbxSectionTabs";
 type Extension = { number: number; display_name: string; endpoint_name: string };
 type Queue = { number: number; name: string };
 type WorkspaceMode = "chamadas" | "contatos";
-type RecentFilter = "todas" | "atendidas" | "perdidas";
+type RecentFilter = "todas" | "atendidas" | "perdidas" | "fora" | "feriado" | "ura";
 const EMPTY_CALL_ROWS: CallHistoryRow[] = [];
 type Props = {
   isActive: boolean;
@@ -56,8 +56,14 @@ function displayTime(value: string) {
 function callNumber(row: CallHistoryRow) {
   return row.direction === "inbound" ? row.source : row.destination;
 }
+export function CallOutcomeIcon({row,size=19}:{row:CallHistoryRow;size?:number}){
+ const status=callOutcome(row);
+ const Icon=status==='answered'?(row.direction==='outbound'?PhoneOutgoing:PhoneIncoming):status==='after_hours'?Clock:status==='holiday'?CalendarDays:status==='ivr'?Network:status==='queue_unanswered'?PhoneOff:status==='unconfirmed'?CircleHelp:PhoneMissed;
+ const color=status==='answered'?'text-emerald-600 dark:text-emerald-400':status==='after_hours'||status==='queue_unanswered'?'text-amber-600 dark:text-amber-400':status==='holiday'?'text-purple-600 dark:text-purple-400':status==='ivr'?'text-blue-600 dark:text-blue-400':status==='unconfirmed'?'text-muted-foreground':'text-red-600 dark:text-red-400';
+ return <span role="img" title={outcomeLabels[status]} aria-label={outcomeLabels[status]} className={`inline-flex items-center gap-1.5 ${color}`}><Icon size={size}/></span>;
+}
 function callStatus(row: CallHistoryRow) {
-  return dispositionLabels[row.disposition] || row.disposition || "Sem resultado";
+  return outcomeLabels[callOutcome(row)];
 }
 function initials(value: string) {
   const words = String(value || "").trim().split(/\s+/).filter(Boolean);
@@ -161,8 +167,8 @@ export function UnionPbxOperatorWorkspace({
 
   const rows = loadedRows.filter(row=>{
     const number=numberSearch.replace(/\D/g,"");
-    const resultFilter=recentFilter==="todas"|| (recentFilter==="atendidas"
-      ?row.disposition==="ANSWERED":row.disposition!=="ANSWERED");
+    const outcome=callOutcome(row);
+    const resultFilter=recentFilter==="todas"||(recentFilter==="atendidas"?outcome==='answered':recentFilter==="perdidas"?['unanswered','queue_unanswered','busy','failed'].includes(outcome):recentFilter==="fora"?outcome==='after_hours':recentFilter==="feriado"?outcome==='holiday':outcome==='ivr');
     return resultFilter && (!number||
       (row.source+row.destination).replace(/\D/g,"").includes(number));
   });
@@ -375,11 +381,11 @@ export function UnionPbxOperatorWorkspace({
           {mode === "chamadas" ? <>
             <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
               <div className="flex shrink-0 flex-wrap gap-2" role="group" aria-label="Filtrar chamadas">
-                {([["todas","Todas"],["atendidas","Atendidas"],["perdidas","Não atendidas"]] as const).map(([value,label])=>
+                {([["todas","Todas"],["atendidas","Atendidas"],["perdidas","Não atendidas"],["fora","Fora do horário"],["feriado","Feriados"],["ura","URA"]] as const).map(([value,label])=>
                   <button type="button" key={value} aria-pressed={recentFilter===value} onClick={()=>{setPage(1);setRecentFilter(value);}}
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold ${recentFilter===value?"border-primary/20 bg-primary/10 text-primary":"border-border text-muted-foreground hover:bg-muted"}`}>
                     {value==="atendidas"&&<PhoneIncoming size={15} className="text-emerald-600"/>}
-                    {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600"/>}
+                    {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600"/>}{value==="fora"&&<Clock size={15} className="text-amber-500"/>}{value==="feriado"&&<CalendarDays size={15} className="text-purple-500"/>}{value==="ura"&&<Network size={15} className="text-blue-500"/>}
                     {label}
                   </button>)}
               </div>
@@ -423,13 +429,10 @@ export function UnionPbxOperatorWorkspace({
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2" title={new Date(row.started_at).toLocaleString("pt-BR")}>{displayTime(row.started_at)}</td>
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2 tabular-nums">{callDuration(row.duration_seconds || 0)}</td>
                     <td className="border-b border-border/60 px-1.5 py-2">
-                      <span role="img" aria-label={callStatus(row)} title={callStatus(row)}
-                        className={row.disposition === "ANSWERED" ? "inline-flex text-emerald-600 dark:text-emerald-400" : "inline-flex text-red-600 dark:text-red-400"}>
-                        {row.disposition !== "ANSWERED" ? <PhoneMissed size={19}/> : row.direction === "outbound" ? <PhoneOutgoing size={19}/> : <PhoneIncoming size={19}/>}
-                      </span>
+                      <CallOutcomeIcon row={row}/>
                     </td>
                     <td className="border-b border-border/60 px-1.5 py-2">
-                      {row.disposition !== "ANSWERED" && number
+                      {['unanswered','queue_unanswered','busy','failed'].includes(callOutcome(row)) && number
                         ? <button type="button" title="Retornar chamada" aria-label={`Retornar chamada para ${formatPbxNumber(number)}`}
                             disabled={callState !== "idle"} onClick={event => {event.stopPropagation();onReturnCall(number);}}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border text-primary hover:bg-primary/10 disabled:opacity-40">
@@ -463,7 +466,7 @@ export function UnionPbxOperatorWorkspace({
                           </span>
                           <span className="min-w-0 truncate text-sm font-semibold">{name}</span>
                         </span>
-                        {row.disposition === "ANSWERED" ? <PhoneIncoming size={16} className="shrink-0 text-emerald-600"/> : <PhoneMissed size={16} className="shrink-0 text-red-600"/>}
+                        <CallOutcomeIcon row={row} size={16}/>
                       </div>
                       <p className="mt-1 truncate text-xs text-muted-foreground">{formatPbxNumber(row.source) || "Não identificado"} → {formatPbxNumber(row.destination)}</p>
                       <p className="mt-2 text-xs text-muted-foreground">{directionLabels[row.direction] || row.direction} · {displayTime(row.started_at)} · {callDuration(row.duration_seconds || 0)}</p>
