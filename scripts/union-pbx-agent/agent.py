@@ -740,9 +740,14 @@ def render_queue_configs(overrides=None, recording_override=None):
             if reception.get("busy"):
                 # Only announce unavailability when no member can immediately answer.
                 # The periodic announcement is generic, even if members later become free.
-                dial_lines.append(" same => n(queue_wait),GotoIf($[${QUEUE_MEMBER("+name+",ready)} > 0]?queue_ready)\n")
-                dial_lines.append(" same => n,GotoIf($[${QUEUE_MEMBER("+name+",logged)} = 0]?queue_ready)\n")
+                dial_lines.append(" same => n(queue_wait),GotoIf($[${QUEUE_MEMBER("+name+",ready)} > 0]?queue_available)\n")
+                dial_lines.append(" same => n,GotoIf($[${QUEUE_MEMBER("+name+",logged)} = 0]?queue_available)\n")
                 dial_lines.append(" same => n,Playback("+reception["busy"]+")\n")
+                dial_lines.append(" same => n,Goto(queue_ready)\n")
+                if reception.get("wait"):
+                    dial_lines.append(" same => n(queue_available),Playback("+reception["wait"]+")\n")
+                else:
+                    dial_lines.append(" same => n(queue_available),NoOp(Encaminhando atendimento)\n")
                 dial_lines.append(" same => n(queue_ready),Set(UW_FLOW_GREETED=0)\n")
             elif reception.get("wait"):
                 dial_lines.append(" same => n(queue_wait),Playback("+reception["wait"]+")\n")
