@@ -786,6 +786,8 @@ def render_queue_configs(overrides=None, recording_override=None):
             # Only a queue with an outgoing timeout transfer can participate in a cycle.
             if reception.get('timeout_action')=='queue' and state["max_wait_seconds"]:
                 dial_lines.append(" same => n,Set(UW_Q_"+uuid.UUID(queue_id).hex+"=1)\n")
+            # Metadata only: a hangup during the greeting is an unanswered queue call.
+            dial_lines.append(" same => n,Set(CDR(userfield)=uw:queue)\n")
             dial_lines.append(" same => n,Answer()\n")
             if reception.get("welcome"):
                 if reception.get("wait") or reception.get("busy"):
