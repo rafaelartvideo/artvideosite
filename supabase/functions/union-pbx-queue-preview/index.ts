@@ -4,23 +4,23 @@ const respond=(status:number,body:Record<string,unknown>)=>new Response(JSON.str
 const decode=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 Deno.serve(async req=>{
  if(req.method!=="POST")return respond(405,{error:"Método inválido"});
- const id=req.headers.get("X-Pbx-Agent")||"",time=req.headers.get("X-Pbx-Time")||"",signature=req.headers.get("X-Pbx-Signature")||"",voice=req.headers.get("X-Pbx-Voice")||"",sha=req.headers.get("X-Pbx-SHA256")||"";
+ const id=req.headers.get("X-Pbx-Agent")||"",time=req.headers.get("X-Pbx-Time")||"",signature=req.headers.get("X-Pbx-Signature")||"",voice=req.headers.get("X-Pbx-Voice")||"",sha=req.headers.get("X-Pbx-SHA256")||"",notice=req.headers.get("X-Pbx-Notice")||"";
  const size=Number(req.headers.get("content-length")||0);
- if(!uuid.test(id)||!/^\d{13}$/.test(time)||Math.abs(Date.now()-Number(time))>120000||!(/^[A-Za-z0-9+/]{86}==$/.test(signature))||!["feminino","masculino"].includes(voice)||!(/^[a-f0-9]{64}$/.test(sha))||!Number.isInteger(size)||size<44||size>1000000||req.headers.get("content-type")!=="audio/wav")return respond(400,{error:"Prévia inválida"});
+ if(!uuid.test(id)||!/^\d{13}$/.test(time)||Math.abs(Date.now()-Number(time))>120000||!(/^[A-Za-z0-9+/]{86}==$/.test(signature))||!["periodic","wait"].includes(notice)||!["feminino","masculino"].includes(voice)||!(/^[a-f0-9]{64}$/.test(sha))||!Number.isInteger(size)||size<44||size>1000000||req.headers.get("content-type")!=="audio/wav")return respond(400,{error:"Prévia inválida"});
  const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");if(!url||!key)return respond(503,{error:"Serviço indisponível"});
  const admin=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
  try{
   const {data:a,error}=await admin.from("pbx_agents").select("id,organization_id,public_key,enabled").eq("id",id).eq("enabled",true).maybeSingle();
   if(error||!a||!uuid.test(a.organization_id))return respond(403,{error:"Agente não autorizado"});
   const pk=await crypto.subtle.importKey("raw",decode(a.public_key) as BufferSource,{name:"Ed25519"},false,["verify"]);
-  const message=["union-pbx-queue-preview-v1",id,time,voice,sha,String(size)].join("\n");
+  const message=["union-pbx-queue-preview-v1",id,time,voice,notice,sha,String(size)].join("\n");
   if(!await crypto.subtle.verify("Ed25519",pk,decode(signature) as BufferSource,new TextEncoder().encode(message)))return respond(401,{error:"Assinatura inválida"});
   const reader=req.body?.getReader();if(!reader)return respond(400,{error:"Arquivo ausente"});
   const raw=new Uint8Array(size);let offset=0;
   try{for(;;){const {done,value}=await reader.read();if(done)break;if(offset+value.length>size){await reader.cancel();return respond(413,{error:"Tamanho inválido"});}raw.set(value,offset);offset+=value.length;}}finally{reader.releaseLock();}
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",raw)),n=>n.toString(16).padStart(2,"0")).join("");
   if(offset!==size||digest!==sha||new TextDecoder().decode(raw.slice(0,4))!=="RIFF"||new TextDecoder().decode(raw.slice(8,12))!=="WAVE")return respond(400,{error:"WAV divergente"});
-  const {error:write}=await admin.storage.from("pbx-queue-previews").upload(a.organization_id+"/periodic_"+voice+".wav",raw,{contentType:"audio/wav",upsert:true});
+  const {error:write}=await admin.storage.from("pbx-queue-previews").upload(a.organization_id+"/"+notice+"_"+voice+".wav",raw,{contentType:"audio/wav",upsert:true});
   if(write)return respond(503,{error:"Publicação indisponível"});return respond(200,{ok:true,voice});
  }catch{return respond(503,{error:"Publicação indisponível"});}
 });

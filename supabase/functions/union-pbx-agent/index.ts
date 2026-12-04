@@ -89,17 +89,17 @@ async function recordingTransfer(admin:ReturnType<typeof createClient>,agent:{id
 // managed preference that they cannot apply.
 async function attachQueueReception(admin:ReturnType<typeof createClient>,org:string,jobs:Record<string,unknown>[],supported:boolean,periodicSupported=false){
  if(!jobs.length)return jobs;
- const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,voice,welcome_id,interval_seconds,periodic_enabled').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
+ const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,voice,welcome_id,interval_seconds,periodic_enabled,periodic_sequence').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
  if(error)throw Error('Queue reception lookup failed');
  const result:Record<string,unknown>[]=[];
  for(const job of jobs){
   const row=(data||[]).find(r=>r.queue_id===job.id);
   if(!row){result.push(job);continue;}
-  if(!supported||row.enabled&&row.periodic_enabled===false&&!periodicSupported)continue;
+  if(!supported||row.enabled&&(row.periodic_enabled===false||JSON.stringify(row.periodic_sequence)!=='["periodic"]')&&!periodicSupported)continue;
   try{
   if(!['feminino','masculino'].includes(row.voice))throw Error('Invalid reception voice');
   const reception:Record<string,unknown>={enabled:row.enabled,voice:row.voice,interval:row.interval_seconds,welcome:null};
-  if(periodicSupported)reception.periodic_enabled=row.periodic_enabled;
+  if(periodicSupported){reception.periodic_enabled=row.periodic_enabled;reception.periodic_sequence=row.periodic_sequence;}
   if(row.enabled&&row.welcome_id){
     const id=row.welcome_id;
     const {data:grant,error:ge}=await admin.from('pbx_reception_audio').select('prompt_id').eq('organization_id',org).eq('prompt_id',id).maybeSingle();

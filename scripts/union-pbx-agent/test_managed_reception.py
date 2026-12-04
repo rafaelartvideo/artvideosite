@@ -74,12 +74,23 @@ class ManagedReceptionTests(unittest.TestCase):
             assets={'welcome':'welcome','wait':'wait','busy':'busy','timeout':'timeout','periodic':'periodic'}
             with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(standard_reception,'standard_assets',return_value=assets),patch.object(agent,'apply_queue_job'):
                 for enabled in (False,True):
-                    agent.apply_managed_queue_job({**self.job,'reception':{**self.config,'periodic_enabled':enabled}},self.org)
+                    agent.apply_managed_queue_job({**self.job,'reception':{**self.config,'periodic_enabled':enabled,'periodic_sequence':['periodic']}},self.org)
                     config=json.loads(path.read_text())[self.qid]
                     self.assertEqual('periodic' in config,enabled)
                     for key in ('welcome','wait','busy','timeout'):
                         self.assertEqual(config[key],assets[key])
                 with self.assertRaises(agent.AgentError):
-                    agent.apply_managed_queue_job({**self.job,'reception':{**self.config,'periodic_enabled':'false'}},self.org)
+                    agent.apply_managed_queue_job({**self.job,'reception':{**self.config,'periodic_enabled':'false','periodic_sequence':['periodic']}},self.org)
+
+    def test_ordered_periodic_sequence_preserves_queue(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'queue-reception.json'
+            assets={'wait':'wait','periodic':'periodic','timeout':'timeout'}
+            with patch.object(agent,'CONFIG_DIR',Path(d)),patch.object(agent,'assert_no_calls'),patch.object(agent.grp,'getgrnam'),patch.object(standard_reception,'standard_assets',return_value=assets),patch.object(agent,'apply_queue_job'):
+                config={**self.config,'periodic_enabled':True,'periodic_sequence':['wait','periodic']}
+                agent.apply_managed_queue_job({**self.job,'reception':config},self.org)
+                self.assertEqual(json.loads(path.read_text())[self.qid]['periodic_sequence'],['wait','periodic'])
+                with self.assertRaises(agent.AgentError):
+                    agent.apply_managed_queue_job({**self.job,'reception':{**config,'periodic_sequence':['wait','wait']}},self.org)
 
 if __name__=='__main__':unittest.main()
