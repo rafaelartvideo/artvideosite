@@ -232,9 +232,9 @@ export function UnionPbxFloatingPhone({
         onClick={reset} className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary">
         <CornerDownRight size={17}/>
       </button>}
-      <button type="button" title={missed.count===undefined?"Chamadas não atendidas":missed.count+" chamadas não atendidas nos últimos 30 dias"} aria-label="Chamadas não atendidas" aria-expanded={expanded&&missedOpen}
+      <button type="button" title={missed.count===undefined?"Chamadas não atendidas":missed.count+" chamadas não atendidas nos últimos 30 dias"} aria-label="Chamadas não atendidas" aria-expanded={expanded&&missedOpen} disabled={callState!=="idle"}
         onClick={()=>{if(expanded&&missedOpen)setMissedOpen(false);else{setMissedOpen(true);setExpanded(true);}}}
-        className={`relative flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg ${expanded&&missedOpen?"bg-red-500/10 text-red-600 dark:text-red-400":"text-muted-foreground hover:bg-muted hover:text-primary"}`}>
+        className={`relative flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg disabled:opacity-40 ${expanded&&missedOpen?"bg-red-500/10 text-red-600 dark:text-red-400":"text-muted-foreground hover:bg-muted hover:text-primary"}`}>
         <PhoneMissed size={17}/>{missed.count!==undefined&&missed.count>0&&<span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-card">{missed.count>99?"99+":missed.count}</span>}
       </button>
       <button type="button" title="Abrir módulo completo" aria-label="Abrir PABX completo" onClick={onOpenFull}
