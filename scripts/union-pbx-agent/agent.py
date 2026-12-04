@@ -762,7 +762,7 @@ def render_queue_configs(overrides=None, recording_override=None):
             "strategy="+state["strategy"]+"\n",
             # Ring-all must not cancel and recreate every offered SIP dialog.
             # Queue() still enforces its own total wait (including shorter route limits).
-            "timeout="+str(state["max_wait_seconds"] if state["strategy"]=="ringall" and state["max_wait_seconds"] else state["ring_seconds"])+"\n",
+            "timeout="+str(state["max_wait_seconds"] if state["strategy"]=="ringall" else state["ring_seconds"])+"\n",
             "timeoutpriority=app\n",
             "retry=1\n",
             "autofill=yes\n",
