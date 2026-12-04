@@ -9,7 +9,7 @@ import { supabase } from '@/lib/supabase';
 import { PageHeader, AdminButton, AdminSectionEmpty } from '@/shared/ui/admin/AdminLayout';
 import { AdminSelect, FInput, FToggle, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
 import { AdminWorkspaceSkeleton } from '@/shared/ui/admin/AdminWorkspaceSkeleton';
-import { listUniversalTelephony, type UniversalEnvelope } from '../application/universal-telephony';
+import { listUniversalTelephony, saveInboundDestination, type UniversalEnvelope } from '../application/universal-telephony';
 import { pbxRequest } from '../application/pbx-request';
 import { preparePbxPrompt } from '../application/pbx-prompt-audio';
 import { createPbxCallFlowsApi, newCallFlow, nativeCallFlow, nativeMenuPhrases, validateCallFlow, type CallFlowDraft, type CallFlowConfig, type FlowTarget, type PbxAudioPrompt, type PbxCallFlow, type PreparedPrompt } from '../application/pbx-call-flows';
@@ -42,6 +42,8 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   const [notice, setNotice] = useState('');
   const [flows, setFlows] = useState<PbxCallFlow[]>([]);
   const [telephony,setTelephony] = useState<UniversalEnvelope|null>(null);
+  const [entryNumber,setEntryNumber]=useState('');
+  const [returnTarget,setReturnTarget]=useState('');
   const [prompts, setPrompts] = useState<PbxAudioPrompt[]>([]);
   const [canPublishReception,setCanPublishReception]=useState(false);
   const [receptionGrants,setReceptionGrants]=useState<string[]>([]);
@@ -59,7 +61,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   const [fileKey, setFileKey] = useState(0);
 
   useEffect(() => {
-    setForm(nativeCallFlow(newCallFlow())); setEditorOpen(false); setHolidays(''); setTab('flows'); setUploadOpen(false); setPreview(null); setHolidayDate('');
+    setForm(nativeCallFlow(newCallFlow())); setEntryNumber('');setReturnTarget('');setEditorOpen(false); setHolidays(''); setTab('flows'); setUploadOpen(false); setPreview(null); setHolidayDate('');
     setFile(null); setLabel(''); setPendingUpload(null); setFileKey(value => value + 1);
     setNotice(''); setError('');
   }, [activeOrganizationId]);
@@ -159,14 +161,47 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
       queueIds: destinations.filter(item => item.kind === 'queue' && (!draft.enabled || item.ready)).map(item => item.id),
       promptIds: availablePromptIds,
     });
-    await api.saveFlow(draft);
+    if(entryNumber){
+      if(!draft.enabled)throw new Error('Ative o fluxo antes de vincular um número.');
+      if(draft.config.mode==='direct'&&draft.config.fallback.kind==='hangup')throw new Error('Escolha a fila ou ramal de atendimento antes de vincular o número.');
+      if(!telephony?.hot_inbound_ready||telephony.status!=='applied'||!telephony.document.routing_enabled)throw new Error('A central precisa estar sincronizada e compatível para vincular o número.');
+    }
+    const id=await api.saveFlow(draft);
+    if(!current())return;
+    if(entryNumber&&activeOrganizationId){
+      const org=activeOrganizationId;const signal=requestScope.current.signal;
+      setForm(value=>({...value,id}));
+      setNotice('Fluxo salvo. Confirmando na central antes de alterar a entrada...');
+      const deadline=Date.now()+100000;
+      let applied=false;
+      while(current()&&Date.now()<deadline){
+        const rows=await api.listFlows();
+        if(!current())return;
+        setFlows(rows||[]);
+        const confirmed=rows.find(row=>row.id===id);
+        if(confirmed?.provisioning_status==='failed')throw new Error(confirmed.last_error||'A central não conseguiu aplicar o fluxo. A entrada anterior foi preservada.');
+        if(confirmed?.enabled&&confirmed.provisioning_status==='applied'){applied=true;break;}
+        await new Promise(resolve=>setTimeout(resolve,3000));
+      }
+      if(!current())return;
+      if(!applied)throw new Error('Fluxo salvo; a central ainda não confirmou. O número continua na rota anterior.');
+      const latest=await listUniversalTelephony(supabase,org,signal);
+      if(!current())return;
+      if(latest.revision!==telephony.revision)throw new Error('A rota de entrada mudou durante a preparação. Atualize antes de vincular.');
+      await saveInboundDestination(supabase,org,latest.revision,entryNumber,'flow',id,signal);
+      if(current()){setEditorOpen(false);setEntryNumber('');setNotice('Fluxo confirmado. Vínculo do número solicitado à central.');refresh();}
+      return;
+    }
     if (current()) { setEditorOpen(false); setNotice(draft.enabled?'Fluxo salvo. Aguardando confirmação da central.':'Configuração desativada salva. Aguardando confirmação da central.'); refresh(); }
   });
   const telephonyDocument=telephony?.document;
   const activeNumbers=telephonyDocument?telephonyDocument.dids.filter(did=>did.enabled&&telephonyDocument.connections.some(connection=>connection.id===did.connection_id&&connection.enabled&&connection.inbound_enabled)):[];
   const linkedNumbers=(id:string|null)=>Array.from(new Set(activeNumbers.filter(did=>did.destination_kind==='flow'&&did.destination_id===id).map(did=>String(did.number))));
+  const numberOptions=Array.from(new Set(activeNumbers.map(did=>String(did.number))));
+  const linked=linkedNumbers(form.id);
+  const lockedLink=linked.length>0;
   const destinationLabel=(target:FlowTarget)=>target.kind==='hangup'?'Encerrar chamada':destinations.find(item=>item.kind===target.kind&&item.id===target.id)?.label||'Destino indisponível';
-  const beginNewFlow=()=>{const draft=nativeCallFlow(newCallFlow());const used=new Set([...flows.map(flow=>flow.test_extension),...destinations.filter(item=>item.kind==='extension').map(item=>Number(item.label.match(/^Ramal (\d+)/)?.[1]))]);while(used.has(draft.test_extension)&&draft.test_extension<9999)draft.test_extension++;const queues=destinations.filter(item=>item.kind==='queue'&&item.ready);if(queues.length===1)draft.config.fallback={kind:'queue',id:queues[0].id};setForm(draft);setHolidays('');setHolidayDate('');setEditorOpen(true);};
+  const beginNewFlow=()=>{const draft=nativeCallFlow(newCallFlow());const used=new Set([...flows.map(flow=>flow.test_extension),...destinations.filter(item=>item.kind==='extension').map(item=>Number(item.label.match(/^Ramal (\d+)/)?.[1]))]);while(used.has(draft.test_extension)&&draft.test_extension<9999)draft.test_extension++;const queues=destinations.filter(item=>item.kind==='queue'&&item.ready);if(queues.length===1)draft.config.fallback={kind:'queue',id:queues[0].id};setForm(draft);setEntryNumber('');setReturnTarget('');setHolidays('');setHolidayDate('');setEditorOpen(true);};
   const targetOptions = [{ value: 'hangup', label: 'Encerrar chamada' }, ...destinations.map(item => ({ value: `${item.kind}:${item.id}`, label: item.label + (item.ready ? '' : ' · indisponível para ativação') }))];
   const greetingOptions=[{value:'',label:'Saudação padrão'},...prompts.filter(item=>item.status==='uploaded'&&receptionGrants.includes(item.id)).map(item=>({value:item.id,label:item.label+' · Personalizado Union'}))];
   useEffect(() => {
@@ -175,6 +210,8 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
     const timer = setInterval(() => { void createPbxCallFlowsApi(supabase, activeOrganizationId, scope.signal).listFlows().then(rows => { if (!scope.signal.aborted && !operationLock.current) setFlows(rows || []); }).catch(() => {}); }, 5000);
     return () => clearInterval(timer);
   }, [activeOrganizationId, loadedOrg, flows]);
+  useEffect(()=>{if(!activeOrganizationId||!canManage||loadedOrg!==activeOrganizationId)return;const scope=requestScope.current;const timer=setInterval(()=>{if(!operationLock.current&&!scope.signal.aborted)void listUniversalTelephony(supabase,activeOrganizationId,scope.signal).then(value=>{if(!scope.signal.aborted&&!operationLock.current)setTelephony(value);}).catch(()=>{});},10000);return()=>clearInterval(timer);},[activeOrganizationId,canManage,loadedOrg]);
+  const detach = () => void operate(async (_api,current)=>{if(!activeOrganizationId||!telephony||!linked.includes(entryNumber))return;const target=selectedTarget(returnTarget);if(target.kind==='hangup')throw new Error('Selecione uma fila ou ramal ativo.');await saveInboundDestination(supabase,activeOrganizationId,telephony.revision,entryNumber,target.kind,target.id,requestScope.current.signal);if(current()){setNotice('Destino alternativo solicitado. Aguarde a confirmação antes de editar o fluxo.');setEntryNumber('');setReturnTarget('');refresh();}});
   const destinationSelect = (title: string, target: FlowTarget, change: (target: FlowTarget) => void) => <div className="min-w-0"><AdminFieldLabel label={title}/><AdminSelect ariaLabel={title} value={targetValue(target)} disabled={!writable} options={targetOptions} onValueChange={value => change(selectedTarget(value))} /></div>;
 
   return <div className="min-w-0 space-y-3 text-foreground">
@@ -207,10 +244,18 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
       </section></>}
       {tab==='flows'&&editorOpen && <section className="space-y-4">
         <h2 className="font-semibold">{form.id ? 'Editar fluxo' : 'Novo fluxo'}</h2>
+        {canManage&&<div className="space-y-3 rounded-lg border border-border p-3">
+          <AdminFieldLabel label="Número de entrada"/>
+          <AdminSelect ariaLabel="Número de entrada" value={entryNumber} disabled={!writable||!telephony?.hot_inbound_ready||telephony.status!=='applied'} options={[{value:'',label:lockedLink?'Selecione um número vinculado':'Sem vínculo externo'},...(lockedLink?linked:numberOptions).map(number=>({value:number,label:number+' · '+activeNumbers.filter(did=>String(did.number)===number).length+' linha(s) SIP'}))]} onValueChange={value=>{setEntryNumber(value);if(value&&!lockedLink)setForm(old=>({...old,enabled:true}));}}/>
+          {!telephony?<p className="text-xs text-muted-foreground">Não foi possível confirmar os vínculos da telefonia.</p>:!telephony.hot_inbound_ready?<p className="text-xs text-muted-foreground">A atualização do agente da VPS é necessária para alterar a entrada sem desativar linhas SIP.</p>:telephony.status!=='applied'?<p className="text-xs text-muted-foreground">Aguardando confirmação da rota da central.</p>:lockedLink?<p className="text-xs text-muted-foreground">Para editar um fluxo em uso, primeiro encaminhe o número para uma fila ou ramal de contingência. Não é necessário desativar os troncos.</p>:<p className="text-xs text-muted-foreground">O número só será encaminhado após a confirmação do fluxo. Todas as linhas vinculadas ao mesmo número serão atualizadas juntas.</p>}
+          {lockedLink&&entryNumber&&<div className="space-y-2"><AdminFieldLabel label="Destino temporário"/><AdminSelect ariaLabel="Destino temporário" value={returnTarget} options={[{value:'',label:'Selecione'},...destinations.filter(item=>item.ready).map(item=>({value:item.kind+':'+item.id,label:item.label}))]} disabled={!writable} onValueChange={setReturnTarget}/><AdminButton variant="secondary" disabled={!writable||!returnTarget||!telephony?.hot_inbound_ready||telephony.status!=='applied'} onClick={detach}>Encaminhar número</AdminButton></div>}
+        </div>}
+        <fieldset className="space-y-4 min-w-0" disabled={lockedLink||telephony?.status==='pending'}>
+
         <div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-flow-name" label="Nome do atendimento" required value={form.name} placeholder="Ex.: Atendimento geral" maxLength={80} disabled={!writable} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setForm(value => ({ ...value, name: event.target.value }))} />
         <div><AdminFieldLabel label="Tipo de atendimento"/><AdminSelect ariaLabel="Tipo de atendimento" value={form.config.mode} disabled={!writable} options={[{value:'direct',label:'Sem menu (encaminhamento direto)'},{value:'menu',label:'Menu de opções (URA)'}]} onValueChange={mode => updateConfig({ mode: mode as 'direct' | 'menu', prompt_id: null, closed_prompt_id:null, welcome_id:null, phrases:{}, options: [] })} /></div></div>
         <FToggle label="Ativar fluxo" checked={form.enabled} disabled={!writable} onChange={enabled=>setForm(value=>({...value,enabled}))}/>
-        {canManage&&<div className="space-y-1 rounded-lg border border-border p-3"><p className="text-sm font-semibold">Números de entrada</p><p className="text-sm text-muted-foreground">{!telephony?"Não foi possível confirmar os vínculos da telefonia.":linkedNumbers(form.id).length?linkedNumbers(form.id).join(", "):"Nenhum número vinculado a este fluxo."}</p>{telephony&&linkedNumbers(form.id).length===0&&<p className="text-xs text-muted-foreground">Ativar o fluxo não altera automaticamente a entrada da operadora. O vínculo atual é mantido até uma alteração de rota confirmada.</p>}</div>}
+
         {(form.config.mode==='menu'||form.config.schedule_enabled)&&<section className="space-y-2 border-t border-border pt-3"><div><AdminFieldLabel label="Voz padrão"/><AdminSelect ariaLabel="Voz padrão" value={form.config.voice||'feminino'} disabled={!writable} options={[{value:'feminino',label:'Feminina'},{value:'masculino',label:'Masculina'}]} onValueChange={value=>updateConfig({voice:value as Voice})}/></div><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>}
         {form.config.mode === 'menu' && <div className="space-y-3">
           <div><AdminFieldLabel label="Boas-vindas"/><AdminSelect ariaLabel="Boas-vindas" value={form.config.welcome_id||''} disabled={!writable} options={greetingOptions} onValueChange={v=>updateConfig({welcome_id:v||null})}/><p className="text-xs text-muted-foreground">O Asterisk monta a locução usando a voz, a frase e a tecla selecionadas. Saudações personalizadas são liberadas pela Union.</p></div>
@@ -239,7 +284,8 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
           {destinationSelect('Destino fora do horário',form.config.closed_target,closed_target=>updateConfig({closed_target}))}</>}
         </div>
         <details className="space-y-3 border-t border-border pt-3"><summary className="cursor-pointer text-sm font-medium">Configurações adicionais</summary><div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-flow-number" label="Número interno (para testes)" type="number" min={100} max={9999} value={form.test_extension} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setForm(value=>({...value,test_extension:Number(event.target.value)}))}/>{form.config.schedule_enabled&&<FInput id="pbx-flow-zone" label="Fuso horário" value={form.config.timezone} maxLength={64} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>updateConfig({timezone:event.target.value})}/>}</div></details>
-        <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={()=>setEditorOpen(false)}>Cancelar</AdminButton><AdminButton disabled={!writable} loading={busy} loadingText="Salvando..." onClick={save}>Salvar fluxo</AdminButton></PbxSettingsFooter>
+        </fieldset>
+        <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={()=>{setEditorOpen(false);setEntryNumber('');}}>Cancelar</AdminButton><AdminButton disabled={!writable||lockedLink||telephony?.status==='pending'} loading={busy} loadingText="Sincronizando..." onClick={save}>{entryNumber&&!lockedLink?'Salvar e vincular número':'Salvar fluxo'}</AdminButton></PbxSettingsFooter>
       </section>}
       {tab==='flows'&&!editorOpen&&<section className="space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Fluxos de atendimento</h2></div>
         <PbxSettingsFooter><AdminButton disabled={!writable} onClick={beginNewFlow}><Plus size={16}/> Novo fluxo</AdminButton></PbxSettingsFooter>
@@ -248,7 +294,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
           <div className="grid gap-2 text-xs sm:grid-cols-2"><div><p className="text-muted-foreground">Dentro do horário</p><p>{flow.config.mode==='direct'?destinationLabel(flow.config.fallback):'Menu de opções'}</p></div><div><p className="text-muted-foreground">Fora do horário</p><p>{flow.config.schedule_enabled?destinationLabel(flow.config.closed_target):'Sem restrição de horário'}</p></div>
           {canManage&&<div className="sm:col-span-2"><p className="text-muted-foreground">Números de entrada</p><p>{!telephony?'Vínculos não confirmados':linkedNumbers(flow.id).length?linkedNumbers(flow.id).join(', '):'Nenhum número vinculado'}</p>{telephony&&linkedNumbers(flow.id).length>0&&<p className="text-muted-foreground">{telephony.document.routing_enabled&&telephony.status==='applied'?'Roteamento confirmado pela central':'Roteamento ainda não confirmado'}</p>}</div>}</div>
           {flow.provisioning_status==='failed'&&<p role="alert" className="text-sm text-destructive">{flow.last_error||'Não foi possível preparar o fluxo. Tente novamente.'}</p>}
-          {canManage && <div className="flex flex-wrap gap-2"><AdminButton variant="secondary" disabled={!writable} onClick={()=>{setForm(nativeCallFlow(flow));if(flow.config.version===1)setNotice('Ao salvar, este fluxo antigo será convertido para a URA nativa. Confira as frases e destinos.');setHolidays(flow.config.holidays.join('\n'));setHolidayDate('');setEditorOpen(true);}}>Editar fluxo</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>void operate(async(api,current)=>{await api.retryFlow(flow.id);if(current()){setNotice('Nova tentativa solicitada.');refresh();}})}>Tentar novamente</AdminButton>}</div>}
+          {canManage && <div className="flex flex-wrap gap-2"><AdminButton variant="secondary" disabled={!writable} onClick={()=>{setForm(nativeCallFlow(flow));setEntryNumber('');setReturnTarget('');if(flow.config.version===1)setNotice('Ao salvar, este fluxo antigo será convertido para a URA nativa. Confira as frases e destinos.');setHolidays(flow.config.holidays.join('\n'));setHolidayDate('');setEditorOpen(true);}}>Editar fluxo</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>void operate(async(api,current)=>{await api.retryFlow(flow.id);if(current()){setNotice('Nova tentativa solicitada.');refresh();}})}>Tentar novamente</AdminButton>}</div>}
         </article>)}
       </section>}
     </>}
