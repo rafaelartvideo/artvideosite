@@ -4,7 +4,7 @@ export type UniversalEntity = { id: string; name?: string; enabled?: boolean; [k
 export type UniversalCollection = 'providers'|'contracts'|'connections'|'trunks'|'capacity_pools'|'dids'|'groups'|'outbound_routes';
 export type UniversalDocument = { schema_version: 1; routing_enabled: boolean } & Record<UniversalCollection, UniversalEntity[]>;
 export type UniversalAudit = {revision:number;created_at:string;actor_id:string|null;status:'pending'|'applied'|'failed'};
-export type UniversalEnvelope = {organization_id:string;revision:number;document:UniversalDocument;status:string;observed:Record<string, any>|null;can_activate:boolean;hot_capacity_ready?:boolean;optional_inbound_ready?:boolean;last_error:unknown;audit?:UniversalAudit[]};
+export type UniversalEnvelope = {organization_id:string;revision:number;document:UniversalDocument;status:string;observed:Record<string, any>|null;can_activate:boolean;hot_capacity_ready?:boolean;hot_inbound_ready?:boolean;optional_inbound_ready?:boolean;last_error:unknown;audit?:UniversalAudit[]};
 export function emptyUniversalDocument():UniversalDocument { return {schema_version:1,routing_enabled:false,providers:[],contracts:[],connections:[],trunks:[],capacity_pools:[],dids:[],groups:[],outbound_routes:[]}; }
 export function capacityLabel(pool:UniversalEntity):string { if(pool.confidence==='unknown')return 'Desconhecida'; if(pool.mode==='shared')return pool.shared_limit ? `${pool.shared_limit} compartilhadas` : 'Desconhecida'; return `Entrada: ${pool.inbound_limit ?? 'sem limite no PABX'} · Saída: ${pool.outbound_limit ?? 'desconhecida'}`; }
 function envelope(data:unknown,organizationId:string):UniversalEnvelope { const value=(Array.isArray(data)?data[0]:data) as UniversalEnvelope; if(!value||value.organization_id!==organizationId||!Number.isSafeInteger(value.revision)||value.document?.schema_version!==1)throw new Error('Configuração indisponível.'); for(const key of ['providers','contracts','connections','trunks','capacity_pools','dids','groups','outbound_routes'])if(!Array.isArray(value.document[key as UniversalCollection]))throw new Error('Configuração indisponível.'); return value; }
@@ -43,4 +43,14 @@ export async function saveUniversalTelephony(client:SupabaseClient,organizationI
 export async function saveOperationalCapacity(client:SupabaseClient,organizationId:string,revision:number,pools:UniversalEntity[],signal?:AbortSignal):Promise<void>{
  const result=await pbxRequest(abort=>client.rpc('pbx_save_operational_capacity',{p_org:organizationId,p_revision:revision,p_pools:pools}).abortSignal(abort),'Salvar limites operacionais',{signal});
  if(result.error)throw rpcError(result.error);
+}
+
+/** Change only the destination of an existing public number, across its active lines. */
+export async function saveInboundDestination(client:SupabaseClient,organizationId:string,revision:number,number:string,kind:'flow'|'queue'|'extension',target:string,signal?:AbortSignal):Promise<void>{
+ const result=await pbxRequest(abort=>client.rpc('pbx_save_inbound_destination',{p_org:organizationId,p_revision:revision,p_number:number,p_kind:kind,p_target:target}).abortSignal(abort),'Vincular número de entrada',{signal});
+ if(result.error){
+  if(result.error.code==='40001')throw new Error('A central mudou. Atualize os dados antes de vincular o número.');
+  if(result.error.code==='42501')throw new Error('Você não tem permissão para alterar a entrada desta empresa.');
+  throw new Error('Não foi possível vincular o número. Confira se o destino está ativo e sincronizado e se a central está compatível.');
+ }
 }
