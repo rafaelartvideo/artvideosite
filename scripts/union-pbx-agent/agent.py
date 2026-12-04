@@ -672,10 +672,10 @@ def queue_reception(state):
     config=document.get(state['id'])
     if config is None:
         return None
-    if not isinstance(config,dict) or set(config)-{'welcome','wait','periodic','timeout','interval'}:
+    if not isinstance(config,dict) or set(config)-{'welcome','wait','periodic','timeout','interval','busy'}:
         raise AgentError('Configuracao de recepcao invalida.')
     prefix='union/'+uuid.UUID(state['organization_id']).hex+'/'
-    for key in ('welcome','wait','periodic','timeout'):
+    for key in ('welcome','wait','periodic','timeout','busy'):
         value=config.get(key)
         if value is not None:
             if not isinstance(value,str) or not re.fullmatch(re.escape(prefix)+r'[a-f0-9]{32}-[a-f0-9]{64}',value):
@@ -734,10 +734,17 @@ def render_queue_configs(overrides=None, recording_override=None):
         if reception is not None:
             dial_lines.append(" same => n,Answer()\n")
             if reception.get("welcome"):
-                if reception.get("wait"):
+                if reception.get("wait") or reception.get("busy"):
                     dial_lines.append(' same => n,GotoIf($["${UW_FLOW_GREETED}"="1"]?queue_wait)\n')
                 dial_lines.append(" same => n,Playback("+reception["welcome"]+")\n")
-            if reception.get("wait"):
+            if reception.get("busy"):
+                # Only announce unavailability when no member can immediately answer.
+                # The periodic announcement is generic, even if members later become free.
+                dial_lines.append(" same => n(queue_wait),GotoIf($[${QUEUE_MEMBER("+name+",ready)} > 0]?queue_ready)\n")
+                dial_lines.append(" same => n,GotoIf($[${QUEUE_MEMBER("+name+",logged)} = 0]?queue_ready)\n")
+                dial_lines.append(" same => n,Playback("+reception["busy"]+")\n")
+                dial_lines.append(" same => n(queue_ready),Set(UW_FLOW_GREETED=0)\n")
+            elif reception.get("wait"):
                 dial_lines.append(" same => n(queue_wait),Playback("+reception["wait"]+")\n")
                 dial_lines.append(" same => n,Set(UW_FLOW_GREETED=0)\n")
         dial_lines.append(" same => n,Queue("+name+("," if reception is not None else ",r")+",,,"+
