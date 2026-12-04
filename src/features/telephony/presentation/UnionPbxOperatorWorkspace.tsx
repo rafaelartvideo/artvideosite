@@ -56,11 +56,11 @@ function displayTime(value: string) {
 function callNumber(row: CallHistoryRow) {
   return row.direction === "inbound" ? row.source : row.destination;
 }
-export function CallOutcomeIcon({row,size=19}:{row:CallHistoryRow;size?:number}){
+export function CallOutcomeIcon({row,size=19,showLabel=false}:{row:CallHistoryRow;size?:number;showLabel?:boolean}){
  const status=callOutcome(row);
  const Icon=status==='answered'?(row.direction==='outbound'?PhoneOutgoing:PhoneIncoming):status==='after_hours'?Clock:status==='holiday'?CalendarDays:status==='ivr'?Network:status==='queue_unanswered'?PhoneOff:status==='unconfirmed'?CircleHelp:PhoneMissed;
  const color=status==='answered'?'text-emerald-600 dark:text-emerald-400':status==='after_hours'||status==='queue_unanswered'?'text-amber-600 dark:text-amber-400':status==='holiday'?'text-purple-600 dark:text-purple-400':status==='ivr'?'text-blue-600 dark:text-blue-400':status==='unconfirmed'?'text-muted-foreground':'text-red-600 dark:text-red-400';
- return <span role="img" title={outcomeLabels[status]} aria-label={outcomeLabels[status]} className={`inline-flex items-center gap-1.5 ${color}`}><Icon size={size}/></span>;
+ return <span role="img" title={outcomeLabels[status]} aria-label={outcomeLabels[status]} className={`inline-flex items-center gap-1.5 ${color}`}><Icon size={size} className="shrink-0"/>{showLabel&&<span className="text-[11px] font-medium">{outcomeLabels[status]}</span>}</span>;
 }
 function initials(value: string) {
   const words = String(value || "").trim().split(/\s+/).filter(Boolean);
@@ -426,7 +426,7 @@ export function UnionPbxOperatorWorkspace({
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2" title={new Date(row.started_at).toLocaleString("pt-BR")}>{displayTime(row.started_at)}</td>
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2 tabular-nums">{callDuration(row.duration_seconds || 0)}</td>
                     <td className="border-b border-border/60 px-1.5 py-2">
-                      <CallOutcomeIcon row={row}/>
+                      <CallOutcomeIcon row={row} showLabel/>
                     </td>
                     <td className="border-b border-border/60 px-1.5 py-2">
                       {['unanswered','queue_unanswered','busy','failed'].includes(callOutcome(row)) && number
