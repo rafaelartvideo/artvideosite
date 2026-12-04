@@ -20,6 +20,17 @@ class CallModeScopeInstallerTests(unittest.TestCase):
         for name,pin in pins.items():
             if name == 'agent.py':
                 self.assertEqual(pin, 'ffbedd77bf4a7d7cb740c4795c91fa3578116b3f21ac03303f732ed0f9cb2912')
+            elif name in ('call_modes.py','call_mode_runtime.py'):
+                # Historical installer stays pinned to its original safe bundle.
+                # The later queue-reoffer installer independently pins its successors.
+                historical={'call_modes.py':'2a10c17c81dbed66f006cc85cec69c869ac8618a53f73b74ec6429782bda78de',
+                            'call_mode_runtime.py':'c02683b2127bab18de73a3348c9fb9f87d69d750320782692c97915cdae6e9db'}
+                self.assertEqual(pin,historical[name])
+                upgrade=(ROOT/'upgrade-queue-reoffer.py').read_text()
+                match=re.search(r"'"+re.escape(name)+r"':\('[a-f0-9]{40}','([a-f0-9]{40})'\)",upgrade)
+                self.assertIsNotNone(match,name)
+                raw=(ROOT/name).read_bytes().replace(b'\r\n',b'\n')
+                self.assertEqual(match[1],hashlib.sha1(('blob '+str(len(raw))+'\0').encode()+raw).hexdigest(),name)
             else:
                 self.assertEqual(pin,hashlib.sha256((ROOT/name).read_bytes().replace(b'\r\n',b'\n')).hexdigest(),name)
 
