@@ -47,6 +47,25 @@ def queue_supplement(org,voice):
         return {role:wav(samples(archive.read('catalogo/'+key+'_'+voice+'.wav')))
                 for role,key in (('busy','atendentes_ocupados'),('periodic','aguarde_atendimento'))}
 
+# Separate timeout pack so the installed busy and periodic audio is preserved.
+QUEUE_TIMEOUT_SHA256='39004017c2a2d5c956a38f885bfe1a21f23e305f9fafb7aa3619ced403bbabdb'
+QUEUE_TIMEOUT_PACK=Path('/etc/union-pbx-agent/tenants')/QUEUE_SUPPLEMENT_ORG/'queue-timeout-supplement.zip'
+
+def queue_timeout_asset(org,voice):
+    if org!=QUEUE_SUPPLEMENT_ORG:return None
+    if voice not in ('feminino','masculino'):raise ValueError('Voz invalida.')
+    path=QUEUE_TIMEOUT_PACK
+    if path.is_symlink():raise ValueError('Pacote de encerramento inseguro.')
+    if not path.exists():return None
+    stat=path.stat()
+    if not path.is_file() or stat.st_uid!=0 or stat.st_mode&0o022 or not 0<stat.st_size<=1000000:
+        raise ValueError('Pacote de encerramento inseguro.')
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=QUEUE_TIMEOUT_SHA256:
+        raise ValueError('Pacote de encerramento divergente.')
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        return wav(samples(archive.read('catalogo/tempo_espera_excedido_'+voice+'.wav')))
+
 def standard_assets(org,voice,group,include_welcome=True):
     if voice not in ('feminino','masculino'):
         raise ValueError('Voz invalida.')
@@ -62,6 +81,8 @@ def standard_assets(org,voice,group,include_welcome=True):
         if supplement is not None:
             result['busy']=store(org,supplement['busy'],group)
             result['periodic']=store(org,supplement['periodic'],group)
+        timeout=queue_timeout_asset(org,voice)
+        if timeout is not None:result['timeout']=store(org,timeout,group)
         return result
 
 # Fixed phrases; never interpolate tenant-provided paths or freeform text.
