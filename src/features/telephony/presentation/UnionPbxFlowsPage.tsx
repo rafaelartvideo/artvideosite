@@ -8,7 +8,7 @@ import { AdminSubsectionTabs } from '@/shared/ui/admin/AdminSubsectionTabs';
 import { formatPhone } from '@/shared/domain/formatters';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { PageHeader, AdminButton, AdminSectionEmpty } from '@/shared/ui/admin/AdminLayout';
+import { PageHeader, AdminButton, AdminCard, AdminSectionEmpty } from '@/shared/ui/admin/AdminLayout';
 import { AdminSelect, FInput, FToggle, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
 import { AdminWorkspaceSkeleton } from '@/shared/ui/admin/AdminWorkspaceSkeleton';
 import { listUniversalTelephony, saveInboundDestination, type UniversalEnvelope } from '../application/universal-telephony';
@@ -326,7 +326,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
   </div>;
   return <div className="min-w-0 space-y-3 text-foreground">
     {!embedded&&<PageHeader title="Atendimentos e avisos" subtitle="Configure horários, menus e destinos das chamadas." />}
-    <AdminSubsectionTabs<Tab> ariaLabel="URA e horários" value={tab} onChange={next=>{if(!busy&&!editorOpen){setTab(next);setPreview(null);}}} items={[{id:'flows',label:'Fluxos',Icon:Network},{id:'audio',label:'Áudios',Icon:Volume2}]}/>
+    {!editorOpen&&<AdminSubsectionTabs<Tab> ariaLabel="URA e horários" value={tab} onChange={next=>{if(!busy&&!editorOpen){setTab(next);setPreview(null);}}} items={[{id:'flows',label:'Fluxos',Icon:Network},{id:'audio',label:'Áudios',Icon:Volume2}]}/>}
     {(!embedded||error)&&<div className="flex gap-2">{!embedded&&<AdminButton variant="ghost" onClick={onBack}>Voltar</AdminButton>}{error&&<AdminButton variant="secondary" disabled={busy||loading} onClick={refresh}>Tentar novamente</AdminButton>}</div>}
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>}
     {notice && <p role="status" className={syncSuccess?"flex items-center gap-2 rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-400":"rounded-lg bg-muted p-3 text-sm"}>{syncSuccess&&<CheckCircle2 size={17} aria-hidden="true"/>}{notice}</p>}
@@ -405,7 +405,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
       {tab==='flows'&&!editorOpen&&<section className="space-y-3">
         <PbxSettingsFooter><AdminButton disabled={!writable} onClick={beginNewFlow}><Plus size={16}/> Novo fluxo</AdminButton></PbxSettingsFooter>
         {!flows.length && <AdminSectionEmpty>Nenhum fluxo cadastrado.</AdminSectionEmpty>}
-        {flows.length>0&&<div className="overflow-x-auto border border-border"><table className="w-full min-w-[800px] border-collapse text-left text-sm">
+        {flows.length>0&&<AdminCard square><div className="overflow-x-auto"><table className="w-full min-w-[800px] border-collapse text-left text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs"><tr>{['Fluxo','Número de entrada','Dentro do horário','Fora do horário','Situação','Ações'].map(label=><th key={label} scope="col" className="border-b border-border px-2.5 py-3 font-semibold whitespace-nowrap">{label}</th>)}</tr></thead>
           <tbody>{flows.map(flow=>{const numbers=linkedNumbers(flow.id);const status=flow.provisioning_status==='failed'||(numbers.length>0&&telephony?.status==='failed')?'failed':flow.provisioning_status==='pending'||(numbers.length>0&&telephony?.status!=='applied')?'pending':'applied';return <tr key={flow.id} className="border-b border-border/60 last:border-b-0 align-middle">
             <td className="px-2.5 py-3"><p className="font-semibold">{flow.name}</p><p className="mt-1 text-muted-foreground">{flow.config.mode==='direct'?'Encaminhamento direto':'Menu de opções'}</p></td>
@@ -414,7 +414,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
             <td className="px-2.5 py-3">{flow.config.schedule_enabled?destinationLabel(flow.config.closed_target):'Sem restrição'}</td>
             <td className="px-2.5 py-3"><div className="flex flex-col items-start gap-1"><PbxStatus tone={flow.enabled?'success':'neutral'}>{flow.enabled?'Ativo':'Inativo'}</PbxStatus><PbxSyncStatus status={status}/></div></td>
             <td className="px-2.5 py-3"><div className="flex flex-wrap items-center gap-1.5">{canManage&&<><AdminButton variant="tertiary" size="sm" disabled={!writable||!telephony||routePending||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow)}><Pencil size={14}/> Editar</AdminButton><AdminButton variant={flow.enabled?'quaternary':'success'} size="sm" disabled={!writable||!telephony||routePending||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow,flow.enabled?'deactivate':'activate')}><Power size={14}/> {flow.enabled?'Desativar':'Ativar'}</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>retryFlow(flow.id,flow.enabled)}>Tentar novamente</AdminButton>}</>}</div>{flow.last_error&&<p role="alert" className="mt-1 text-destructive">{flow.last_error}</p>}</td>
-          </tr>;})}</tbody></table></div>}
+          </tr>;})}</tbody></table></div></AdminCard>}
       </section>}
     </>}
   </div>;
