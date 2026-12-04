@@ -1631,12 +1631,12 @@ def cycle(dry_run=False):
         except Exception:
             modes=None
     universal=universal_capabilities(capabilities,config)
-    if capabilities["protocol_version"] in (2,3) and "flows-v1" in capabilities["features"] and len(capabilities["features"])<10:
+    if capabilities["protocol_version"] in (2,3) and "flows-v1" in capabilities["features"] and len(capabilities["features"])<32:
         try:
             from standard_reception import pack_ready
             if pack_ready():
                 capabilities["features"].append("queue-reception-v1")
-                if len(capabilities["features"])<10:capabilities["features"].append("queue-routing-v1")
+                if len(capabilities["features"])<32:capabilities["features"].append("queue-routing-v1")
         except (ImportError,OSError):
             pass  # Incomplete installation must not interrupt existing calls or login.
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
