@@ -149,8 +149,14 @@ def cli(command,timeout=40):
         result=subprocess.run(['/usr/sbin/asterisk','-rx',command],capture_output=True,text=True,timeout=timeout,check=True)
     except (OSError,subprocess.SubprocessError):fail('Comando local sem confirmacao. Nao repetir automaticamente.')
     output=observer.cli_response(agent.strip_ansi(result.stdout))
-    if re.search(r'(?i)no such command|usage:|unable to|failed|error',output):
-        fail('Asterisk nao confirmou a solicitacao.')
+    documentation=command in ('core show application ConfBridge','core show help channel originate')
+    failure=r'(?im)^\s*(?:no such command|unable to connect|your application\(s\) is \(are\) not registered)'
+    if not documentation:
+        failure+=r'|^\s*(?:usage(?:\d+)?:|unable to\b|failed\b|error\b|\*\*\* No data provided|No participant(?:s| named)\b|No channel named\b)'
+        if not command.startswith('confbridge list'):
+            failure+=r'|^\s*No conference bridge named\b'
+    if re.search(failure,output):
+        fail('Asterisk nao confirmou '+command.split(' ')[0]+' '+command.split(' ')[1]+'.')
     return output
 
 
@@ -200,10 +206,12 @@ def read_members(data):
 
 
 def ensure_native():
-    if not re.search(r'(?m)^\s*ConfBridge\(',cli('core show application ConfBridge',timeout=8)):
+    if not re.search(r"(?m)^\s*-= Info about Application 'ConfBridge' =-\s*$",cli('core show application ConfBridge',timeout=8)):
         fail('Aplicacao ConfBridge indisponivel.')
-    if 'channel originate' not in cli('core show help channel originate',timeout=8):
+    if not re.search(r'(?m)^\s*Usage1: channel originate <tech/data> application <appname>',cli('core show help channel originate',timeout=8)):
         fail('Originate local indisponivel.')
+    if not re.search(r'(?m)^Conference Bridge Name\s+Users\s+Marked\s+Locked\s+Muted\s*$',cli('confbridge list',timeout=8)):
+        fail('Lista de conferencias indisponivel.')
 
 
 def provisioned_invites(org,numbers,attempted,room):

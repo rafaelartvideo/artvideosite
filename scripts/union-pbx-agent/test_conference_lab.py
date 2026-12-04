@@ -85,4 +85,19 @@ class ConferenceLabTests(unittest.TestCase):
                     with c.mutation_lock():self.fail('parallel operation admitted')
             with c.mutation_lock():pass
 
+    def test_native_help_is_not_an_execution_error(self):
+        from types import SimpleNamespace
+        outputs=[
+            "\n  -= Info about Application 'ConfBridge' =- \n[Description]\nFAILED: The channel encountered an error.\n",
+            "Usage1: channel originate <tech/data> application <appname> [appdata]\nUsage2: channel originate <tech/data> extension [exten@context]\n",
+            "Conference Bridge Name           Users  Marked Locked Muted\n================================ ====== ====== ====== =====\n",
+        ]
+        with patch.object(c.subprocess,'run',side_effect=[SimpleNamespace(stdout=x) for x in outputs]):
+            c.ensure_native()
+        for output in ["No such command 'confbridge list'", "Usage: confbridge mute <conference> <channel>", "No channel named 'x' found in conference y"]:
+            with patch.object(c.subprocess,'run',return_value=SimpleNamespace(stdout=output)):
+                with self.assertRaises(c.ConferenceError):c.cli('confbridge mute '+self.room+' x')
+        with patch.object(c.subprocess,'run',return_value=SimpleNamespace(stdout="Your application(s) is (are) not registered")):
+            with self.assertRaises(c.ConferenceError):c.ensure_native()
+
 if __name__=='__main__':unittest.main()
