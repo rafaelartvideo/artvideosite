@@ -20,6 +20,8 @@ export function UnionPbxSettingsDialog({section,onClose,canManage,canRecordings,
 }){
  const [preparing,setPreparing]=useState(true);
  const [flowSyncState,setFlowSyncState]=useState<FlowSyncState>(null);
+ const [flowEditBlocked,setFlowEditBlocked]=useState(false);
+ const blockClose=section==="fluxos"&&flowEditBlocked;
  const compactFlow=section==="fluxos"&&flowSyncState!==null;
  const flowSyncing=compactFlow&&flowSyncState==="syncing";
  const [footerCount,setFooterCount]=useState(0);
@@ -27,18 +29,18 @@ export function UnionPbxSettingsDialog({section,onClose,canManage,canRecordings,
  const register=useCallback((delta:number)=>setFooterCount(count=>Math.max(0,count+delta)),[]);
  const authorized=section==="historico"||section==="gravacoes"&&canRecordings||
  (section==="entrada"?canManageInbound:section==="ramais"||section==="filas"||section==="fluxos"||section==="troncos")&&canManage;
- return <AdminDialog open={Boolean(section)} onClose={()=>{if(!flowSyncing)onClose();}}
+ return <AdminDialog open={Boolean(section)} onClose={()=>{if(!flowSyncing&&!blockClose)onClose();}}
   title={section?sectionTitles[section]:"Configurações PABX"} description={section?descriptions[section]:undefined}
   className={compactFlow?"!w-[calc(100vw-1.5rem)] !max-w-[460px]":section==="historico"||section==="gravacoes"?"!w-[calc(100vw-1.5rem)] !max-w-[1100px]":"!w-[calc(100vw-1.5rem)] !max-w-[900px]"}
   bodyClassName={section==="gravacoes"?"!pt-0":undefined} footer={!flowSyncing&&footerCount>0?<div ref={setFooterTarget} className="flex flex-wrap items-center justify-end gap-3"/>:undefined}
-  minimizable={false} closable={!flowSyncing} hideHeader={compactFlow} transitionKey={section==="fluxos"?(compactFlow?"flow-sync":"flow-content"):undefined} preparing={Boolean(authorized&&section&&preparing)}
+  minimizable={false} closable={!flowSyncing&&!blockClose} hideHeader={compactFlow} transitionKey={section==="fluxos"?(compactFlow?"flow-sync":"flow-content"):undefined} preparing={Boolean(authorized&&section&&preparing)}
   preparingKey={organizationKey+":"+section} preparingText="Preparando informações...">
   <PbxSettingsPreparation.Provider value={setPreparing}>
   <PbxSettingsFooterContext.Provider value={{target:footerTarget,register}}>
    {authorized&&section?(
     section==="ramais"?<Extensions key={organizationKey} onBack={onClose}/>:
     section==="filas"?<Queues key={organizationKey} onBack={onClose}/>:
-    section==="fluxos"?<Flows key={organizationKey} onBack={onClose} onSyncStateChange={setFlowSyncState}/>:
+    section==="fluxos"?<Flows key={organizationKey} onBack={onClose} onSyncStateChange={setFlowSyncState} onCloseBlockedChange={setFlowEditBlocked}/>:
     section==="troncos"?<Trunks key={organizationKey} onBack={onClose}/>:
     section==="entrada"?<Inbound key={organizationKey} onBack={onClose}/>:
     section==="gravacoes"?<Recordings key={organizationKey} onBack={onClose}/>:
