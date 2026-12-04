@@ -44,6 +44,30 @@ class CallFlowTests(unittest.TestCase):
         job,org,ext,queues,prompts=self.fixture();job['enabled']=False;job['config']=None
         self.assertEqual(flows.compile_flow(job,org,{}, {}, {}),b'')
 
+    def test_postgrest_revision_fractional_precision_preserved(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        class Python310Datetime:
+            @staticmethod
+            def fromisoformat(value):
+                import re
+                fraction=re.search(r'\.([0-9]+)',value)
+                if fraction and len(fraction[1]) not in (3,6):raise ValueError()
+                return datetime.fromisoformat(value)
+        job,org,ext,queues,prompts=self.fixture()
+        with patch.object(flows,'datetime',Python310Datetime):
+            for fraction in ('','.1','.12','.123','.1234','.67418','.123456'):
+                for offset in ('Z','+00:00','-03:00'):
+                    stamp='2026-12-04T13:18:37'+fraction+offset
+                    job['updated_at']=stamp
+                    for enabled in (False,True):
+                        job['enabled']=enabled
+                        self.assertEqual(flows.validate_flow(job,org,ext,queues,prompts),job['id'])
+                        self.assertEqual(job['updated_at'],stamp)
+            for bad in ('2026-12-04T13:18:37','2026-12-04T13:18:37.1234567Z','2026-02-30T13:18:37Z','2026-12-04T25:18:37Z'):
+                job['updated_at']=bad
+                with self.assertRaises(flows.FlowError):flows.validate_flow(job,org,ext,queues,prompts)
+
     def test_namespace_number_and_digit_injection_fail(self):
         for update in ({'organization_id':str(uuid.uuid4())},{'id':'../../other'},{'test_extension':850},{'test_extension':True}):
             job,org,ext,queues,prompts=self.fixture();job.update(update)
