@@ -198,6 +198,14 @@ class AgentSafetyTests(unittest.TestCase):
                     self.assertIn(b"Answer()",music_only)
                     self.assertIn(("Queue("+names[0]+",,,,120)").encode(),music_only)
                     self.assertNotIn(b"Playback(",music_only)
+                unlimited={**active,"max_wait_seconds":0}
+                agent.validate_queue_job(unlimited,organization_id)
+                unlimited_conf,unlimited_route,_,_=agent.render_queue_configs([unlimited])
+                self.assertIn(b"timeout=20\n",unlimited_conf)
+                self.assertIn(("Queue("+names[0]+",r,,,)").encode(),unlimited_route)
+                with patch.object(agent,"queue_reception",return_value=reception):
+                    _,unlimited_music,_,_=agent.render_queue_configs([unlimited])
+                    self.assertIn(("Queue("+names[0]+",,,,)").encode(),unlimited_music)
                 off={**active,"enabled":False}
                 conf2,dial2,names2,numbers2=agent.render_queue_configs([off])
                 self.assertEqual(names2,[])
@@ -217,6 +225,9 @@ class AgentSafetyTests(unittest.TestCase):
             ({**payload,"test_extension":301},org),
             ({**payload,"test_extension":900},org),
             ({**payload,"strategy":"system"},org),
+            ({**payload,"max_wait_seconds":-1},org),
+            ({**payload,"max_wait_seconds":29},org),
+            ({**payload,"max_wait_seconds":301},org),
             ({**payload,"members":[member,member]},org),
             ({**payload,"members":[{**member,"endpoint_name":"PJSIP/FVX"}]},org),
             ({**payload,"members":[{**member,"desired_enabled":False}]},org),
