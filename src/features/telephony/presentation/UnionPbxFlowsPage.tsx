@@ -162,7 +162,8 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
     await api.saveFlow(draft);
     if (current()) { setEditorOpen(false); setNotice(draft.enabled?'Fluxo salvo. Aguardando confirmação da central.':'Configuração desativada salva. Aguardando confirmação da central.'); refresh(); }
   });
-  const activeNumbers=telephony?.document.dids.filter(did=>did.enabled&&telephony.document.connections.some(connection=>connection.id===did.connection_id&&connection.enabled&&connection.inbound_enabled))??[];
+  const telephonyDocument=telephony?.document;
+  const activeNumbers=telephonyDocument?telephonyDocument.dids.filter(did=>did.enabled&&telephonyDocument.connections.some(connection=>connection.id===did.connection_id&&connection.enabled&&connection.inbound_enabled)):[];
   const linkedNumbers=(id:string|null)=>Array.from(new Set(activeNumbers.filter(did=>did.destination_kind==='flow'&&did.destination_id===id).map(did=>String(did.number))));
   const destinationLabel=(target:FlowTarget)=>target.kind==='hangup'?'Encerrar chamada':destinations.find(item=>item.kind===target.kind&&item.id===target.id)?.label||'Destino indisponível';
   const beginNewFlow=()=>{const draft=nativeCallFlow(newCallFlow());const used=new Set([...flows.map(flow=>flow.test_extension),...destinations.filter(item=>item.kind==='extension').map(item=>Number(item.label.match(/^Ramal (\d+)/)?.[1]))]);while(used.has(draft.test_extension)&&draft.test_extension<9999)draft.test_extension++;const queues=destinations.filter(item=>item.kind==='queue'&&item.ready);if(queues.length===1)draft.config.fallback={kind:'queue',id:queues[0].id};setForm(draft);setHolidays('');setHolidayDate('');setEditorOpen(true);};
