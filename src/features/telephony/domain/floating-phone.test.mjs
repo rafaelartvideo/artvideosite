@@ -205,10 +205,13 @@ test("default floating homes share actual dimensions and wrap without overlap",a
  }
 });
 
-test("mini-PABX recolhe ao terminar uma chamada",()=>{
+test("mini-PABX recolhe e volta ao canto inferior ao terminar uma chamada",()=>{
  const source=read("src/features/telephony/presentation/UnionPbxFloatingPhone.tsx");
- assert.ok(source.includes('if(callState==="idle"&&lastCallState.current!=="idle")setExpanded(false)'));
+ const effect=source.slice(source.indexOf("  useLayoutEffect(()=>{"),source.indexOf("  // The floating panel"));
+ assert.match(effect,/if\(callState==="idle"&&lastCallState.current!=="idle"\)\{[\s\S]*?drag\.current=null;[\s\S]*?dockRef\.current=null;[\s\S]*?setPosition\(null\);[\s\S]*?setExpanded\(false\);/);
  assert.ok(source.includes('callResult||"Conectado"'));
+ assert.ok(source.includes('useFloatingHomeLayout("pbx",nodeRef,compactViewport||!position,expanded,toolbarClearance)'));
+ assert.ok(source.includes('bottom:Math.max(DEFAULT_MARGIN,toolbarClearance)'));
 });
 
 
