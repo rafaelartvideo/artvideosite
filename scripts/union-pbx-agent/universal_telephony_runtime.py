@@ -50,7 +50,14 @@ def capability(agent,org):
         own(agent,org)
         if load(agent)['organization_id']!=org:return []
     except Exception:return []
-    return ['universal_telephony_v1']+(['universal_hot_groups_v1'] if callable(getattr(agent,'universal_observe_operational',None)) else [])+(['universal_hot_capacity_v1'] if getattr(Ledger,'supports_live_capacity',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_optional_inbound_v1'] if getattr(Ledger,'supports_optional_inbound',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])
+    return ['universal_telephony_v1']+(['universal_hot_groups_v1'] if callable(getattr(agent,'universal_observe_operational',None)) else [])+(['universal_hot_capacity_v1'] if getattr(Ledger,'supports_live_capacity',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_optional_inbound_v1'] if getattr(Ledger,'supports_optional_inbound',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_hot_inbound_v1'] if supports_hot_inbound(agent) else [])
+def supports_hot_inbound(agent):
+    if not callable(getattr(agent,'universal_observe_operational',None)):return False
+    try:
+        from universal_capacity_agi import HOT_INBOUND_DESTINATIONS
+        return HOT_INBOUND_DESTINATIONS is True
+    except (ImportError,OSError):return False
+
 def applied_state(agent):
     value=load(agent)
     return {'revision':value['revision'],'hash':value['hash']} if value['status']=='applied' else {'revision':0,'hash':None}
@@ -144,6 +151,22 @@ def is_capacity_update(state,snapshot,compiled_hash):
         and before['capacity_pools']!=after['capacity_pools']
         and {k:v for k,v in before.items() if k!='capacity_pools'}=={k:v for k,v in after.items() if k!='capacity_pools'})
 
+def inbound_shape(document):
+    value=json.loads(json.dumps(document))
+    for did in value['dids']:
+        did.pop('destination_kind')
+        did.pop('destination_id')
+    return value
+
+def is_inbound_update(state,snapshot,compiled_hash):
+    old=state.get('snapshot')
+    return bool(old and state['status']=='applied' and old['document']['routing_enabled']
+        and snapshot['document']['routing_enabled'] and snapshot['revision']>state['revision']
+        and old['credentials']==snapshot['credentials'] and old['extensions']==snapshot['extensions']
+        and state['compiled_hash']==compiled_hash
+        and old['document']['dids']!=snapshot['document']['dids']
+        and inbound_shape(old['document'])==inbound_shape(snapshot['document']))
+
 def apply_snapshot(agent,snapshot,org):
     own(agent,org)
     envelope(snapshot,org);state=load(agent)
@@ -188,6 +211,11 @@ def apply_snapshot(agent,snapshot,org):
                 if not is_capacity_update(state,snapshot,digest):fail()
                 agent.universal_verify_bundle(bundle,snapshot)
                 observed=agent.universal_observe_capacity(org,snapshot)
+            elif old and old['document']['routing_enabled'] and old['document']['dids']!=snapshot['document']['dids'] and inbound_shape(old['document'])==inbound_shape(snapshot['document']):
+                # Destination-only edits change the admission manifest, not native SIP or dialplan.
+                if not supports_hot_inbound(agent) or not is_inbound_update(state,snapshot,digest):fail()
+                agent.universal_verify_bundle(bundle,snapshot)
+                observed=agent.universal_observe_operational(org,snapshot)
             elif is_operational_update(state,snapshot,digest) and callable(getattr(agent,'universal_observe_operational',None)):
                 # Existing native configuration must match byte for byte.
                 agent.universal_verify_bundle(bundle,snapshot)
