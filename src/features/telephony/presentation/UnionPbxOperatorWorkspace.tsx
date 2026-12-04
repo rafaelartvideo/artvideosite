@@ -396,12 +396,12 @@ export function UnionPbxOperatorWorkspace({
             <div className="mt-3 min-w-0 flex-1">
               <table className="hidden w-full table-fixed lg:table border-separate border-spacing-0 text-left text-xs">
                 <thead><tr className="text-muted-foreground">
-                  <th className="w-[29%] border-b border-border px-1.5 py-2 font-medium">Contato / número</th>
+                  <th className="w-[35%] border-b border-border px-1.5 py-2 font-medium">Contato / número</th>
                   <th className="w-[11%] border-b border-border px-1.5 py-2 font-medium">Tipo</th>
                   <th className="w-[25%] border-b border-border px-1.5 py-2 font-medium">Horário</th>
                   <th className="w-[13%] border-b border-border px-1.5 py-2 font-medium">Duração</th>
-                  <th className="w-[12%] border-b border-border px-1.5 py-2 font-medium">Estado</th>
-                  <th className="w-[10%] border-b border-border px-1.5 py-2 font-medium">Ações</th>
+                  <th className="w-[8%] border-b border-border px-1.5 py-2 text-center font-medium">Estado</th>
+                  <th className="w-[8%] border-b border-border px-1.5 py-2 text-center font-medium">Ações</th>
                 </tr></thead>
                 <tbody>{visibleRows.map(row => {
                   const number = callNumber(row);
@@ -425,10 +425,10 @@ export function UnionPbxOperatorWorkspace({
                     <td className="border-b border-border/60 px-1.5 py-2"><span className="inline-flex items-center gap-1">{row.direction === "inbound" ? <ArrowDownLeft size={14} className="text-emerald-600"/> : <ArrowUpRight size={14} className="text-primary"/>}{directionLabels[row.direction] || row.direction}</span></td>
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2" title={new Date(row.started_at).toLocaleString("pt-BR")}>{displayTime(row.started_at)}</td>
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2 tabular-nums">{callDuration(row.duration_seconds || 0)}</td>
-                    <td className="border-b border-border/60 px-1.5 py-2">
-                      <CallOutcomeIcon row={row} showLabel/>
+                    <td className="border-b border-border/60 px-1.5 py-2 text-center align-middle">
+                      <CallOutcomeIcon row={row}/>
                     </td>
-                    <td className="border-b border-border/60 px-1.5 py-2">
+                    <td className="border-b border-border/60 px-1.5 py-2 text-center align-middle">
                       {['unanswered','queue_unanswered','busy','failed'].includes(callOutcome(row)) && number
                         ? <button type="button" title="Retornar chamada" aria-label={`Retornar chamada para ${formatPbxNumber(number)}`}
                             disabled={callState !== "idle"} onClick={event => {event.stopPropagation();onReturnCall(number);}}
