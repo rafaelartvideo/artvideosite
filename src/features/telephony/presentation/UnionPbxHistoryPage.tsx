@@ -1,8 +1,8 @@
 import { usePbxSettingsPreparation, PbxSettingsSpinner } from "./PbxSettingsPreparation";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, History, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search } from 'lucide-react';
-import { formatPbxNumber } from './UnionPbxOperatorWorkspace';
+import { Download, History, Search } from 'lucide-react';
+import { formatPbxNumber, CallOutcomeIcon } from './UnionPbxOperatorWorkspace';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { AdminButton, AdminCard, AdminCardContent, AdminSectionEmpty, PageHeader } from '@/shared/ui/admin/AdminLayout';
@@ -11,7 +11,7 @@ import { AdminWorkspaceSkeleton } from '@/shared/ui/admin/AdminWorkspaceSkeleton
 import { FInput, AdminFieldLabel, AdminSelect } from '@/shared/ui/admin/AdminFormControls';
 import { PaginationBar } from '@/shared/ui/admin/AdminPagination';
 import { pbxRequest } from '../application/pbx-request';
-import { callDuration, dispositionLabels, directionLabels, localHistoryDate, loadCallHistory,
+import { callDuration, outcomeLabels, directionLabels, localHistoryDate, loadCallHistory,
   type CallHistoryRow, type HistoryFilters } from '../application/call-history';
 import { callHistoryCsv, exportHistoryRows, historyReportParameters, type HistoryReport } from '../application/history-report';
 
@@ -45,7 +45,7 @@ export function UnionPbxHistoryPage({ onBack }: { onBack: () => void }) {
     staleTime: 5 * 60_000,
     queryFn: async ({signal}) => {
       const {data,error} = await pbxRequest(requestSignal => supabase.rpc(
-        'pbx_call_history_report', historyReportParameters(activeOrganizationId!,filters)
+        'pbx_call_outcome_report', historyReportParameters(activeOrganizationId!,filters)
       ).abortSignal(requestSignal), 'Resumo do histórico', {signal});
       if(error) throw new Error('Não foi possível consultar o resumo. Verifique a conexão.');
       return data as HistoryReport;
@@ -57,7 +57,7 @@ export function UnionPbxHistoryPage({ onBack }: { onBack: () => void }) {
     staleTime: 5 * 60_000,
     queryFn: async ({signal}) => {
       const result = await pbxRequest(requestSignal =>
-        loadCallHistory(supabase, activeOrganizationId!, filters, page, pageSize, requestSignal),
+        loadCallHistory(supabase, activeOrganizationId!, filters, page, pageSize, requestSignal, true),
         'Consulta do histórico', {signal});
       if(result.error) throw new Error('Não foi possível consultar o histórico. Tente novamente.');
       return {rows: (result.data || []) as CallHistoryRow[], total: result.count || 0};
@@ -99,7 +99,7 @@ export function UnionPbxHistoryPage({ onBack }: { onBack: () => void }) {
     const controller=new AbortController();exportAbortRef.current?.abort();exportAbortRef.current=controller;
     setExporting(true);setExportNotice('');
     try{
-      const {data,error:reportError}=await pbxRequest(signal=>supabase.rpc('pbx_call_history_report',
+      const {data,error:reportError}=await pbxRequest(signal=>supabase.rpc('pbx_call_outcome_report',
         historyReportParameters(activeOrganizationId,filters,true)).abortSignal(signal),'Exportação do histórico',{signal:controller.signal});
       if(controller.signal.aborted||exportAbortRef.current!==controller)return;
       if(reportError)throw new Error('Não foi possível preparar o arquivo do histórico.');
@@ -128,20 +128,20 @@ export function UnionPbxHistoryPage({ onBack }: { onBack: () => void }) {
         options={[{ value: '', label: 'Todas as direções' }, ...Object.entries(directionLabels).map(([value, label]) => ({ value, label }))]} /></div>
       <div><AdminFieldLabel label="Estado" /><AdminSelect ariaLabel="Filtrar resultado" value={draft.disposition}
         onValueChange={disposition => setDraft({ ...draft, disposition })}
-        options={[{ value: '', label: 'Todos os resultados' }, ...Object.entries(dispositionLabels).map(([value, label]) => ({ value, label }))]} /></div>
+        options={[{ value: '', label: 'Todos os resultados' }, ...Object.entries(outcomeLabels).map(([value, label]) => ({ value, label }))]} /></div>
       <div className="flex items-end"><AdminButton type="submit" disabled={loading}><Search size={16} /> Pesquisar</AdminButton></div>
     </form>
     <section className="space-y-2" aria-label="Resumo dos registros">
       <h2 className="text-sm font-semibold">Resumo dos registros</h2>
       {summaryError?<p role="status" className="text-xs text-muted-foreground">{summaryError}</p>:!summary?(embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={1}/>)
        :<div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{[
-        ['Registros',summary.total_records],['Trechos atendidos',summary.answered_records],['Trechos sem atendimento',summary.unanswered_records],
-        ['Ocupados e falhas',summary.failed_records],['Identificadores de ligação',summary.identified_conversations],['Após atendimento · soma',callDuration(summary.talk_seconds)],
+        ['Ligações',summary.total_records],['Atendidas',summary.answered_records],['Não atendidas',summary.unanswered_records],
+        ['Ocupados e falhas',summary.failed_records],['Avisos automáticos',summary.automatic_records??0],['Sem confirmação',summary.unconfirmed_records??0],
        ].map(([label,value])=><AdminCard key={label}><AdminCardContent className="p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums text-primary">{value}</p></AdminCardContent></AdminCard>)}</div>}
-      <p className="text-[11px] leading-5 text-muted-foreground">Totais por trecho no filtro aplicado. “Atendido” indica resposta na sinalização; a soma de durações pode incluir trechos simultâneos. Estes dados não representam valores de cobrança.</p>
+      <p className="text-[11px] leading-5 text-muted-foreground">Totais por ligação vinculada, separados do estado técnico do Asterisk. Estes dados não representam valores de cobrança.</p>
     </section>
     {exportNotice&&<p role="status" className="text-sm text-muted-foreground">{exportNotice}</p>}
-    <p className="text-xs leading-5 text-muted-foreground">Os registros são pernas de chamadas: transferências e filas podem gerar mais de uma linha com o mesmo identificador. São metadados, não são gravações de voz. Chamadas anteriores à ativação da coleta não são recuperadas automaticamente.</p>
+    <p className="text-xs leading-5 text-muted-foreground">As pernas de chamadas são agrupadas pelo identificador da central. São metadados, não são gravações de voz. Chamadas antigas sem evidência suficiente ficam sem confirmação.</p>
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>}
     <section className="overflow-hidden rounded-xl border border-border bg-card" aria-label="Registros de ligações" aria-busy={loading}>
       <div className="border-b border-border px-4 py-3 text-sm font-semibold">{total} registros no filtro</div>
@@ -158,10 +158,7 @@ export function UnionPbxHistoryPage({ onBack }: { onBack: () => void }) {
               <td className="px-4 py-3">{row.destination ? formatPbxNumber(row.destination) : (row.destination_extension ? String(row.destination_extension.number) : row.direction === 'inbound' ? 'Entrada principal' : 'Não informado')}{row.destination_extension && <p className="text-xs text-muted-foreground">{row.destination_extension.display_name} · {row.destination_extension.number}</p>}</td>
               <td className="px-4 py-3">{directionLabels[row.direction] || row.direction}</td>
               <td className="px-4 py-3">
-                 <span role="img" title={dispositionLabels[row.disposition] || row.disposition} aria-label={dispositionLabels[row.disposition] || row.disposition}
-                   className={row.disposition === "ANSWERED" ? "inline-flex text-emerald-600 dark:text-emerald-400" : "inline-flex text-red-600 dark:text-red-400"}>
-                   {row.disposition !== "ANSWERED" ? <PhoneMissed size={19}/> : row.direction === "outbound" ? <PhoneOutgoing size={19}/> : <PhoneIncoming size={19}/>}
-                 </span>
+                 <CallOutcomeIcon row={row}/>
                </td>
               <td className="whitespace-nowrap px-3 py-3 tabular-nums">{callDuration(row.duration_seconds)}</td>
               <td className="whitespace-nowrap px-3 py-3 tabular-nums">{callDuration(row.billable_seconds)}</td>
