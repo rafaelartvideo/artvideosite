@@ -601,7 +601,7 @@ def validate_queue_job(job, org_id):
     wait_seconds = job.get("max_wait_seconds")
     if type(ring_seconds) is not int or not 10 <= ring_seconds <= 40:
         raise AgentError("Tempo de toque invalido.")
-    if type(wait_seconds) is not int or not 30 <= wait_seconds <= 300:
+    if type(wait_seconds) is not int or not (wait_seconds == 0 or 30 <= wait_seconds <= 300):
         raise AgentError("Tempo maximo de espera invalido.")
     if type(job.get("enabled")) is not bool:
         raise AgentError("Situacao da fila invalida.")
@@ -713,7 +713,7 @@ def render_queue_configs(overrides=None, recording_override=None):
             "strategy="+state["strategy"]+"\n",
             # Ring-all must not cancel and recreate every offered SIP dialog.
             # Queue() still enforces its own total wait (including shorter route limits).
-            "timeout="+str(state["max_wait_seconds"] if state["strategy"]=="ringall" else state["ring_seconds"])+"\n",
+            "timeout="+str(state["max_wait_seconds"] if state["strategy"]=="ringall" and state["max_wait_seconds"] else state["ring_seconds"])+"\n",
             "timeoutpriority=app\n",
             "retry=1\n",
             "autofill=yes\n",
@@ -741,7 +741,7 @@ def render_queue_configs(overrides=None, recording_override=None):
                 dial_lines.append(" same => n(queue_wait),Playback("+reception["wait"]+")\n")
                 dial_lines.append(" same => n,Set(UW_FLOW_GREETED=0)\n")
         dial_lines.append(" same => n,Queue("+name+("," if reception is not None else ",r")+",,,"+
-                          str(state["max_wait_seconds"])+")\n")
+                          (str(state["max_wait_seconds"]) if state["max_wait_seconds"] else "")+")\n")
         if reception is not None and reception.get("timeout"):
             dial_lines.extend([' same => n,GotoIf($["${QUEUESTATUS}"="TIMEOUT"]?queue_timeout)\n',
                                " same => n,Hangup()\n",
