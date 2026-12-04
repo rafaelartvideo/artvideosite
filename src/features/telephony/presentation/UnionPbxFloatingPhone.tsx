@@ -56,10 +56,11 @@ function positionForDock(dock: Dock, node: HTMLElement, toolbarClearance=0): Poi
 }
 
 export function UnionPbxFloatingPhone({
-  registration, callState, extension, caller, callResult="", children, onOpenFull, onClose, canReturnMissed, onReturnMissed, ownLineNumbers,
+  registration, callState, queueDeferred=false, extension, caller, callResult="", children, onOpenFull, onClose, canReturnMissed, onReturnMissed, ownLineNumbers,
 }:{
   registration: Connection;
   callState: CallState;
+  queueDeferred?: boolean;
   extension: number | null;
   caller?: string;
   callResult?: string;
@@ -106,10 +107,11 @@ export function UnionPbxFloatingPhone({
   },[expanded,missedOpen,callState,compactLayout]);
   const drag=useRef<DragState|null>(null);
   const lastCallState=useRef<CallState>("idle");
+  const lastDeferred=useRef(false);
   const dockRef=useRef<Dock|null>(null);
 
   useLayoutEffect(()=>{
-    if (callState!=="idle" && (lastCallState.current==="idle" || lastCallState.current!==callState)) {
+    if (callState!=="idle" && (lastCallState.current==="idle" || lastCallState.current!==callState || lastDeferred.current!==queueDeferred)) {
       setMissedOpen(false);
       setExpanded(true);
     }
@@ -123,7 +125,8 @@ export function UnionPbxFloatingPhone({
       setExpanded(false);
     }
     lastCallState.current=callState;
-  },[callState]);
+    lastDeferred.current=queueDeferred;
+  },[callState,queueDeferred]);
   // The floating panel changes height between Internal/External and during a call.
   // Reapply the chosen edge whenever its intrinsic size changes; never let buttons
   // fall behind the bottom of the viewport, nor leave the panel in its old position.
@@ -183,10 +186,10 @@ export function UnionPbxFloatingPhone({
     setPosition(snapped.point);
   };
   const reset=()=>{dockRef.current=null;setPosition(null);};
-  const status=callState==="incoming"?"Chamada recebida":
+  const status=callState==="incoming"&&!queueDeferred?"Chamada recebida":
     callState==="dialing"?"Chamando...":callState==="active"?"Em ligação":
     registration==="registered"?(callResult||"Conectado"):registration==="connecting"?"Conectando...":"Desconectado";
-  const tone=callState==="incoming"?"bg-amber-500":registration==="registered"?"bg-emerald-500":
+  const tone=callState==="incoming"&&!queueDeferred?"bg-amber-500":registration==="registered"?"bg-emerald-500":
     registration==="connecting"?"bg-amber-500":"bg-red-500";
   const style:CSSProperties=!compactViewport&&position?{
     left:position.x,
@@ -213,7 +216,7 @@ export function UnionPbxFloatingPhone({
 
   return <section
     ref={nodeRef}
-    role={callState==="incoming"?"alert":"region"}
+    role={callState==="incoming"&&!queueDeferred?"alert":"region"}
     aria-label="Mini-PABX Union"
     data-pbx-floating="true"
     data-admin-floating-panel="true"
@@ -265,7 +268,7 @@ export function UnionPbxFloatingPhone({
     <div ref={contentRef} data-pbx-floating-content style={expanded&&missedOpen?{height:missedHeight}:undefined} className={expanded ? missedOpen?"min-h-0 overflow-hidden px-3 pb-3 pt-3":"min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-3" : "hidden"}>
       {expanded && (missedOpen ? <PbxMiniMissedCalls history={missed} canReturn={canReturnMissed&&callState==="idle"&&registration==="registered"} onReturn={number=>{setMissedOpen(false);onReturnMissed(number);}} ownLineNumbers={ownLineNumbers}/> : children)}
     </div>
-    {!expanded&&callState==="incoming"&&<p className="flex shrink-0 items-center gap-2.5 px-3 py-2.5 text-sm font-semibold leading-5 text-amber-700 dark:text-amber-300">
+    {!expanded&&callState==="incoming"&&!queueDeferred&&<p className="flex shrink-0 items-center gap-2.5 px-3 py-2.5 text-sm font-semibold leading-5 text-amber-700 dark:text-amber-300">
       <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden="true"><PhoneIncoming size={17} className="pbx-incoming-ring-icon"/></span> Nova chamada
     </p>}
     {!expanded&&callState==="active"&&<p className="flex items-center gap-2 px-3 pb-2 pt-3 text-xs text-emerald-700">
