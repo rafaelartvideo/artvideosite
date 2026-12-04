@@ -186,7 +186,7 @@ def compile_flow(job,organization_id,extensions,queues,prompts,legacy=False,nati
         lines.append(' same => n,Goto(closed)')
     if native:
         if config['mode']=='menu':
-            lines.extend([' same => n(open),Answer()',' same => n,Playback('+audio('welcome')+')',
+            lines.extend([' same => n(open),Set(CDR(userfield)=uw:ivr)',' same => n,Answer()',' same => n,Playback('+audio('welcome')+')',
                           ' same => n,Set(UW_FLOW_GREETED=1)',' same => n,Set(TIMEOUT(digit)=2)',
                           ' same => n(menu),Set(UW_FLOW_TRIES=$[${UW_FLOW_TRIES}+1])',
                           ' same => n,BackGround('+audio('menu')+')',
@@ -199,10 +199,10 @@ def compile_flow(job,organization_id,extensions,queues,prompts,legacy=False,nati
                           ' same => n,'+destination(config['fallback'])])
         else:lines.append(' same => n(open),'+destination(config['fallback']))
         if config['schedule_enabled']:
-            lines.extend(['exten => s,n(closed),Answer()',' same => n,Playback('+audio('closed')+')',
+            lines.extend(['exten => s,n(closed),Set(CDR(userfield)=uw:after_hours)',' same => n,Answer()',' same => n,Playback('+audio('closed')+')',
                           ' same => n,Set(UW_FLOW_GREETED=1)',
                           ' same => n,'+destination(config['closed_target']),
-                          'exten => s,n(holiday),Answer()',' same => n,Playback('+audio('holiday')+')',
+                          'exten => s,n(holiday),Set(CDR(userfield)=uw:holiday)',' same => n,Answer()',' same => n,Playback('+audio('holiday')+')',
                           ' same => n,Set(UW_FLOW_GREETED=1)',
                           ' same => n,'+destination(config['closed_target'])])
         else:lines.append('exten => s,n(closed),'+destination(config['closed_target']))
