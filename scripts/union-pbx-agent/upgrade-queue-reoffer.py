@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in CRM queue offer deferral; only the selected isolated profile gets a SIP marker."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -36,10 +37,22 @@ def download(name):
 def idle():
     if not re.search(r'(?m)^\s*0 active channels\b',run('asterisk','-rx','core show channels count')):
         raise RuntimeError('Existem chamadas ativas; nenhuma recarga permitida.')
-def services(org):
+def profiles():
+    root=Path("/etc/union-pbx-agent/tenants")
+    if root.is_symlink():raise RuntimeError("Diretorio de perfis inseguro.")
+    result=[]
+    for cfg in sorted(root.glob("*/agent.json")):
+        org=cfg.parent.name
+        if cfg.parent.is_symlink() or str(uuid.UUID(org))!=org or json.loads(read(cfg)).get("organization_id")!=org:
+            raise RuntimeError("Perfil invalido: "+org)
+        result.append(org)
+    if not result:raise RuntimeError("Nenhum perfil isolado instalado.")
+    return result
+
+def services(orgs):
     lines=run('systemctl','list-units','--type=service','--state=running','--no-legend','--plain','--full','union-pbx-agent*.service',OBSERVER)
     names=[line.split()[0] for line in lines.splitlines() if line.strip()]
-    if OBSERVER not in names or 'union-pbx-agent@'+org+'.service' not in names:
+    if OBSERVER not in names or not all('union-pbx-agent@'+org+'.service' in names for org in orgs):
         raise RuntimeError('Observador ou agente selecionado nao esta ativo.')
     if any(name not in (OBSERVER,'union-pbx-agent.service') and not re.fullmatch(r'union-pbx-agent@[a-f0-9-]{36}\.service',name) for name in names):
         raise RuntimeError('Servico inesperado.')
@@ -73,14 +86,16 @@ def activate(org):
                 if snapshot and snapshot['document']['routing_enabled']:
                     adapter.verify_bundle(api,None,snapshot)
         verify()
-        if modes.queue_offer_enabled(api):return
+        if modes.queue_offer_enabled(api):
+            print(org+': ja ativado.',flush=True);return
         if 'PJSIP_HEADER' not in a.asterisk('core show function PJSIP_HEADER'):
             raise RuntimeError('PJSIP_HEADER indisponivel.')
         key=str(api.STATE_DIR);modes._QUEUE_OFFER_PREVIEW.add(key)
         try:
             marker=modes.queue_offer_path(api);context=modes.context_file(api,org)
             routes=a.render_queue_configs()[1]
-            if b'^queue^1)' not in routes:raise RuntimeError('Nenhuma fila ativa com oferta marcada.')
+            if any(state['enabled'] for state in a.queue_states().values()) and b'^queue^1)' not in routes:
+                raise RuntimeError('Fila ativa sem oferta marcada.')
             proposed={
                 marker:rr.spec(api,b'1\n',marker,True),
                 context:rr.spec(api,modes.render_context(api,current['snapshot'],org),context),
@@ -88,12 +103,14 @@ def activate(org):
             }
             rr.transaction(api,proposed,verify)
         finally:modes._QUEUE_OFFER_PREVIEW.discard(key)
+        print(org+': ativado.',flush=True)
 def main():
     if os.geteuid()!=0 or len(sys.argv)!=3 or sys.argv[1] not in ('--apply','--worker'):
-        raise RuntimeError('Use --apply UUID-da-organizacao como root.')
+        raise RuntimeError('Use --apply --all ou --apply UUID-da-organizacao como root.')
     org=sys.argv[2]
-    if str(uuid.UUID(org))!=org:raise RuntimeError('Organizacao invalida.')
+    if org!='--all' and str(uuid.UUID(org))!=org:raise RuntimeError('Organizacao invalida.')
     if sys.argv[1]=='--worker':activate(org);return
+    orgs=profiles() if org=='--all' else [org]
     idle()
     original={name:read(LIVE/name) for name in PINS}
     candidate={}
@@ -110,22 +127,29 @@ def main():
             (stage/name).write_bytes(download(name))
         print('=== TESTES ===',flush=True)
         subprocess.run([sys.executable,'-B','-m','unittest','-v','test_call_modes','test_call_mode_runtime','test_universal_runtime_adapter'],cwd=stage,check=True,timeout=90)
-        names=services(org);idle()
+        names=services(orgs);idle()
         backup=Path(tempfile.mkdtemp(prefix='pbx-queue-reoffer-',dir='/root'))
         for name in PINS:shutil.copy2(LIVE/name,backup/name)
         print('Backup:',backup,flush=True)
-        activated=False
+        activated=[]
+        failures=[]
         try:
             run('systemctl','stop',*names);idle()
             for name,raw in candidate.items():
                 if read(LIVE/name)!=original[name]:raise RuntimeError('Codigo mudou durante instalacao.')
                 replace(LIVE/name,raw)
-            subprocess.run([sys.executable,'-B',str(Path(__file__).resolve()),'--worker',org],check=True,timeout=120)
-            activated=True
+            for profile in orgs:
+                try:
+                    idle()
+                    subprocess.run([sys.executable,'-B',str(Path(__file__).resolve()),'--worker',profile],check=True,timeout=120)
+                    activated.append(profile)
+                except Exception as exc:
+                    failures.append(profile)
+                    print(profile+': nao confirmado ('+type(exc).__name__+')',file=sys.stderr,flush=True)
         except BaseException:
             # The worker transaction restores its own dialplan and marker on failure.
-            marker=Path('/var/lib/union-pbx-agent/tenants')/org/'queue-offer-v1'
-            if not activated and not marker.exists():
+            marker_present=any((Path('/var/lib/union-pbx-agent/tenants')/p/'queue-offer-v1').exists() for p in orgs)
+            if not activated and not marker_present:
                 for name,raw in original.items():replace(LIVE/name,raw)
             elif not activated:
                 print('Marcador presente; preservando codigo compativel. Verifique a transacao e o backup.',file=sys.stderr)
@@ -133,6 +157,8 @@ def main():
         finally:
             run('systemctl','start',*names)
         for name in names:print(name+': '+run('systemctl','is-active',name).strip())
+        print('Perfis confirmados: '+str(len(activated))+'/'+str(len(orgs)))
+        if failures:raise RuntimeError('Perfis pendentes: '+', '.join(failures))
         print('=== OFERTA DA FILA ATIVADA ===')
 if __name__=='__main__':
     try:main()
