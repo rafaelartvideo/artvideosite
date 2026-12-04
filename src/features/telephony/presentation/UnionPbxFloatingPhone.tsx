@@ -72,6 +72,8 @@ export function UnionPbxFloatingPhone({
 }) {
   const [expanded,setExpanded]=useState(false);
   const [missedOpen,setMissedOpen]=useState(false);
+  const contentRef=useRef<HTMLDivElement|null>(null);
+  const dialerHeightRef=useRef<number|null>(null);
   const missed=useMiniPbxMissedCalls();
   const [viewportHeight,setViewportHeight]=useState(()=>window.innerHeight);
   useLayoutEffect(()=>{
@@ -93,6 +95,15 @@ export function UnionPbxFloatingPhone({
   const availableHeight=home?.maxHeight ?? (viewportHeight-Math.max(DEFAULT_MARGIN,toolbarClearance)-MARGIN);
   const compactLayout=compactViewport||availableHeight<700;
   const shortLayout=availableHeight<490;
+  const missedHeight=Math.max(120,Math.min(dialerHeightRef.current??(compactLayout?460:560),availableHeight-72));
+  useLayoutEffect(()=>{
+    if(!expanded||missedOpen||callState!=="idle")return;
+    const node=contentRef.current;if(!node)return;
+    const measure=()=>{if(node.clientHeight>0)dialerHeightRef.current=node.clientHeight;};
+    measure();
+    const observer=typeof ResizeObserver==="undefined"?null:new ResizeObserver(measure);
+    observer?.observe(node);return()=>observer?.disconnect();
+  },[expanded,missedOpen,callState,compactLayout]);
   const drag=useRef<DragState|null>(null);
   const lastCallState=useRef<CallState>("idle");
   const dockRef=useRef<Dock|null>(null);
@@ -251,7 +262,7 @@ export function UnionPbxFloatingPhone({
         <X size={17}/>
       </button>
     </div>
-    <div data-pbx-floating-content className={expanded ? "min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-3" : "hidden"}>
+    <div ref={contentRef} data-pbx-floating-content style={expanded&&missedOpen?{height:missedHeight}:undefined} className={expanded ? missedOpen?"min-h-0 overflow-hidden px-3 pb-3 pt-3":"min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-3" : "hidden"}>
       {expanded && (missedOpen ? <PbxMiniMissedCalls history={missed} canReturn={canReturnMissed&&callState==="idle"&&registration==="registered"} onReturn={number=>{setMissedOpen(false);onReturnMissed(number);}} ownLineNumbers={ownLineNumbers}/> : children)}
     </div>
     {!expanded&&callState==="incoming"&&<p className="flex shrink-0 items-center gap-2.5 px-3 py-2.5 text-sm font-semibold leading-5 text-amber-700 dark:text-amber-300">
