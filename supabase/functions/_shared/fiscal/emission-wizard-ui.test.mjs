@@ -83,14 +83,16 @@ test("menu de manifestação usa gatilho nativo, camada elevada e não bloqueia 
  for(const name of ["FiscalPage.tsx","FiscalManifestationDialog.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
 });
 
-test("configuração de manifestação aceita o login normal informado pelo suporte",async()=>{
+test("configuração de manifestação exige credenciais próprias e distingue acesso de leitura de autorização fiscal",async()=>{
  const panel=read("FiscalIntegrationPanel.tsx");
- assert.ok(panel.includes("Usuário do Fiscontrole"));
- assert.ok(panel.includes("Senha do Fiscontrole"));
- assert.ok(panel.includes("mesmo usuário (e-mail) e a senha normal de login"));
- assert.ok(panel.includes("serviceDomain:domain.trim(),servicePassword:secret"));
- assert.ok(panel.includes('action:disable?"manifestation_service_disable":"manifestation_service_save"'));
- assert.ok(!panel.includes("não o e-mail e a senha de login"));
+ const admin=readFileSync("supabase/functions/fiscal-admin/index.ts","utf8");
+ assert.ok(panel.includes("Domínio de integração"));
+ assert.ok(panel.includes("Senha de serviço"));
+ assert.ok(panel.includes("Não utilize o e-mail e a senha de acesso normal"));
+ assert.ok(panel.includes("serviceDomain:domain.trim(),servicePassword:secret,serviceCredentialConfirmed:true"));
+ assert.ok(panel.includes("não comprova autorização de manifestação"));
+ assert.ok(admin.includes('if(body.serviceCredentialConfirmed!==true)return reply(400,{error:"MANIFESTATION_SERVICE_CONFIRMATION_REQUIRED"})'));
+ assert.ok(admin.includes("manifestationAuthorizationVerified:false"));
  assert.ok((await transformWithEsbuild(panel,"FiscalIntegrationPanel.tsx",{loader:"tsx"})).code.length>0);
 });
 

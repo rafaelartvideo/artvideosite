@@ -29,12 +29,12 @@ test("service credential validation only lists companies and checks exact CNPJ",
  assert.deepEqual(await resolveServiceCredential({rpc:async()=>({data:{managed:true,credential:JSON.stringify(credential)}})},binding,account,()=>undefined),credential);
 });
 
-test("normal login follows the documented dominio contract without hashing the password",async()=>{
- const credential={dominio:"operador@example.invalid",senha:"Senha normal! 123"};
+test("service credentials are sent separately from the session token; read access is not fiscal authorization",async()=>{
+ const credential={dominio:"service-domain-example",senha:"service-secret-example"};
  assert.deepEqual(serviceCredentials(JSON.stringify(credential)),credential);
  const payload=buildManifestation({cnpj,key,manifestation:210210});
  const verify=async(url,opts)=>{assert.ok(url.endsWith("/listadfe/empresa"));assert.deepEqual(JSON.parse(opts.body),credential);assert.equal(opts.headers.Authorization,undefined);return {ok:true,json:async()=>({empresas:[{cnpj}]})};};
  assert.equal(await verifyServiceCredential(credential,cnpj,verify),true);
- const result=await submitManifestation(credential,payload,async(url,opts)=>{assert.ok(url.endsWith("/listadfe/nfe/manifestar"));assert.deepEqual(JSON.parse(opts.body),{...payload,...credential});assert.equal(opts.headers.Authorization,undefined);return {ok:true,status:200};});
+ const result=await submitManifestation(credential,payload,async(url,opts)=>{assert.ok(url.endsWith("/listadfe/nfe/manifestar"));assert.deepEqual(JSON.parse(opts.body),{...payload,...credential});return {ok:true,status:200};});
  assert.equal(result.state,"submitted_unverified");
 });
