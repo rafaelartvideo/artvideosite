@@ -73,7 +73,9 @@ test("PABX Union permanece montado ao navegar e encerra em troca de empresa ou u
   assert.match(app, /key=\{\`\$\{user.id\}:\$\{activeOrganizationId\}\`\}/);
   assert.match(app, /isPageOpen=\{activeTab === "tools" && route.resourceId === "union-pbx"\}/);
   assert.match(phone, /<audio ref=\{remoteAudioRef\}/);
-  assert.match(phone, /!isPageOpen && \(registration !== "offline" \|\| callState !== "idle"\)/);
+  assert.match(phone, /!isPageOpen && \(displayRegistration !== "offline" \|\| callState !== "idle"\)/);
+  assert.match(phone, /const displayRegistration:RegistrationState=connectedElsewhere\?"registered"/);
+  assert.match(phone, /const registeredAndIdle = registration === "registered"/);
   const floating=read("src/features/telephony/presentation/UnionPbxFloatingPhone.tsx");
   assert.match(phone, /<UnionPbxFloatingPhone/);
   assert.match(phone, /\{dialerContent\}<\/UnionPbxFloatingPhone>/);
