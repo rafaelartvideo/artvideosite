@@ -161,23 +161,29 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
     return () => { cancelled = true; controller.abort(); };
   }, [activeOrganizationId, canManage, reloadKey]);
 
+  const refreshPending=useRef(false);
+  refreshPending.current=!saving&&!formOpen&&(extensions.some(e=>e.provisioning_status==="pending")||callModes.some(m=>m.status==="pending")||groupSettings?.status==="pending"||queueSettings.some(q=>q.status==="pending"));
   // Refresh pending results without resetting an open editor or unsaved choices.
   useEffect(()=>{
     if(!activeOrganizationId||!canManage)return;
     const org=activeOrganizationId;
     const controller=new AbortController();
+    let inFlight=false;
     const refresh=()=>{
-      if(controller.signal.aborted)return;
-      void pbxRequest(signal=>supabase.from("pbx_extensions").select("id,organization_id,number,display_name,employee_id,endpoint_name,desired_enabled,provisioning_status,is_managed,updated_at").eq("organization_id",org).order("number").abortSignal(signal),"Sincronização de ramais",{signal:controller.signal}).then(result=>{if(!controller.signal.aborted&&!result.error)setExtensions((result.data||[]) as Extension[]);}).catch(()=>{});
-      void listExtensionCallModes(supabase,org,{signal:controller.signal}).then(rows=>{if(!controller.signal.aborted)setCallModes(rows);}).catch(()=>{});
-      void loadGroups(org,controller.signal).then(value=>{if(!controller.signal.aborted)setGroupSettings(value);}).catch(()=>{});
-      void pbxRequest(signal=>supabase.rpc('pbx_extension_queue_settings',{p_org:org}).abortSignal(signal),'Sincronização de filas',{signal:controller.signal}).then(result=>{if(!controller.signal.aborted&&!result.error&&Array.isArray(result.data))setQueueSettings(result.data);}).catch(()=>{});
+      if(controller.signal.aborted||inFlight)return;
+      inFlight=true;
+      const queries:Promise<unknown>[]=[];
+      queries.push(pbxRequest(signal=>supabase.from("pbx_extensions").select("id,organization_id,number,display_name,employee_id,endpoint_name,desired_enabled,provisioning_status,is_managed,updated_at").eq("organization_id",org).order("number").abortSignal(signal),"Sincronização de ramais",{signal:controller.signal}).then(result=>{if(!controller.signal.aborted&&!result.error)setExtensions((result.data||[]) as Extension[]);}).catch(()=>{}));
+      queries.push(listExtensionCallModes(supabase,org,{signal:controller.signal}).then(rows=>{if(!controller.signal.aborted)setCallModes(rows);}).catch(()=>{}));
+      queries.push(loadGroups(org,controller.signal).then(value=>{if(!controller.signal.aborted)setGroupSettings(value);}).catch(()=>{}));
+      queries.push(pbxRequest(signal=>supabase.rpc('pbx_extension_queue_settings',{p_org:org}).abortSignal(signal),'Sincronização de filas',{signal:controller.signal}).then(result=>{if(!controller.signal.aborted&&!result.error&&Array.isArray(result.data))setQueueSettings(result.data);}).catch(()=>{}));
+      void Promise.allSettled(queries).finally(()=>{inFlight=false;});
     };
     const channel=supabase.channel("pbx-extension-config-"+org).on("postgres_changes",{event:"*",schema:"public",table:"pbx_extensions",filter:"organization_id=eq."+org},refresh).on("postgres_changes",{event:"UPDATE",schema:"public",table:"pbx_queues",filter:"organization_id=eq."+org},refresh).subscribe();
     // RPC-only control states have no common realtime table. Poll only while pending.
-    const timer=window.setInterval(()=>{if(!saving&&!formOpen&&(extensions.some(e=>e.provisioning_status==="pending")||callModes.some(m=>m.status==="pending")||groupSettings?.status==="pending"||queueSettings.some(q=>q.status==="pending")))refresh();},5000);
+    const timer=window.setInterval(()=>{if(refreshPending.current)refresh();},5000);
     return()=>{controller.abort();window.clearInterval(timer);void supabase.removeChannel(channel);};
-  },[activeOrganizationId,canManage,saving,formOpen,extensions,callModes,groupSettings,queueSettings]);
+  },[activeOrganizationId,canManage]);
 
   const employeeNames = useMemo(() => new Map(employees.map(employee => [employee.id, employee.full_name])), [employees]);
   const linkedEmployees = useMemo(() => new Set(extensions.filter(item => item.employee_id && item.id !== editingId).map(item => item.employee_id)), [extensions, editingId]);
