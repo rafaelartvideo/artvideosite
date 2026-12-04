@@ -26,6 +26,7 @@ import { sendPbxDigit, type PbxDigitSession } from "../application/dtmf";
 import { pbxRequest } from "../application/pbx-request";
 import { bindRemoteAudio } from "../application/remote-audio";
 import { bindOutgoingRingback, createCallRingback } from "../application/call-ringback";
+import { createPhoneSounds, insertedDialDigit } from "../application/phone-sounds";
 import { acquireManagedPbxCredentials, findMyManagedPbxExtension, type ManagedPbxExtension } from "@/features/telephony/application/managed-browser-credentials";
 
 // Acesso piloto da Union World; diretório e filas são consultados por organização.
@@ -217,6 +218,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [notice, setNotice] = useState("");
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [ringbackBlocked, setRingbackBlocked] = useState(false);
+  const [incomingSoundBlocked, setIncomingSoundBlocked] = useState(false);
   const [held, setHeld] = useState(false);
   const [holdUncertain, setHoldUncertain] = useState(false);
   const [transferUncertain, setTransferUncertain] = useState(false);
@@ -249,6 +251,21 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const clearSessionWatch=()=>{if(sessionWatchRef.current!==null)clearInterval(sessionWatchRef.current);sessionWatchRef.current=null;};
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const ringbackRef = useRef<ReturnType<typeof createCallRingback> | null>(null);
+  const phoneSoundsRef = useRef<ReturnType<typeof createPhoneSounds> | null>(null);
+  const phoneSounds = () => {
+    try {
+      return phoneSoundsRef.current ??= createPhoneSounds({getOutput:()=>remoteAudioRef.current,onRingBlocked:setIncomingSoundBlocked});
+    } catch { return null; }
+  };
+  // Browsers may restore the SIP registration without a trusted gesture.
+  // Unlock on the next real interaction, including when the mini phone is hidden.
+  useEffect(()=>{
+    if(registration==="offline")return;
+    const unlock=()=>{phoneSounds()?.prepare();};
+    window.addEventListener("pointerdown",unlock,true);
+    window.addEventListener("keydown",unlock,true);
+    return()=>{window.removeEventListener("pointerdown",unlock,true);window.removeEventListener("keydown",unlock,true);};
+  },[registration]);
   const generationRef = useRef(0);
   const controlAbortRef = useRef<AbortController | null>(null);
   const controlLockRef = useRef(false);
@@ -377,6 +394,9 @@ setTestFlowError('');
   };
 
   const clearAudio = () => {
+    phoneSoundsRef.current?.stopIncoming();
+    phoneSoundsRef.current?.stopKey();
+    setIncomingSoundBlocked(false);
     ringbackRef.current?.dispose();
     ringbackRef.current = null;
     setRingbackBlocked(false);
@@ -411,6 +431,7 @@ setTestFlowError('');
     uaRef.current = null;
     releaseTabLock();
     clearAudio();
+    phoneSoundsRef.current?.dispose();phoneSoundsRef.current=null;
     setMuted(false);
     setRemoteParty("");
     setCallState("idle");
@@ -424,6 +445,7 @@ setTestFlowError('');
   };
 
   useEffect(() => () => {
+    phoneSoundsRef.current?.dispose();phoneSoundsRef.current=null;
     ringbackRef.current?.dispose();
     clearSessionWatch();finishSessionRef.current=null;answerPendingRef.current=null;
     generationRef.current += 1;
@@ -558,12 +580,15 @@ setTestFlowError('');
         setRemoteParty(phone);
         setMuted(false);
         setCallState(session.direction === "incoming" ? "incoming" : "dialing");
+        phoneSoundsRef.current?.stopKey();
+        if(session.direction==="incoming") { const sounds=phoneSounds();if(sounds)sounds.startIncoming();else setIncomingSoundBlocked(true); }
         let wasConfirmed = false;
         let wasAccepted = false;
-        session.on("accepted", () => { if(isCurrent() && sessionRef.current===session){wasAccepted=true;setNotice("Conectando chamada...");} });
+        session.on("accepted", () => { if(isCurrent() && sessionRef.current===session){phoneSoundsRef.current?.stopIncoming();wasAccepted=true;setNotice("Conectando chamada...");} });
         session.on("confirmed", () => {
           if (!isCurrent() || sessionRef.current!==session) return;
           wasConfirmed = true;
+          phoneSoundsRef.current?.stopIncoming();
           answerPendingRef.current=null;setAnswerPending(false);
           setCallState("active");
           setNotice("Chamada em andamento.");
@@ -634,6 +659,7 @@ setTestFlowError('');
     if (!isPlatformOperatorOrganization) return;
     if (uaRef.current || registration === "connecting") return;
     if (!password.trim()) { setNotice("Informe a senha SIP exclusiva do ramal union-301."); return; }
+    phoneSounds()?.prepare();
     const generation = ++generationRef.current;
     setConnectionNumber(301);
     void startSip(SIP_USER,password,generation);
@@ -642,6 +668,7 @@ setTestFlowError('');
   const connectManaged = async (extension = managedExtension, automatic = false) => {
     if (uaRef.current || credentialAbortRef.current || registration === "connecting" || !activeOrganizationId ||
         !extension || extension.provisioning_status !== "applied") return;
+    if(!automatic)phoneSounds()?.prepare();
     const generation=++generationRef.current;
     setConnectionNumber(extension.number);
     credentialAbortRef.current?.abort();
@@ -916,6 +943,7 @@ setTestFlowError('');
       if(session.isEnded())finishSessionRef.current?.(false);
       return;
     }
+    phoneSoundsRef.current?.stopIncoming();
     answerPendingRef.current=session;setAnswerPending(true);
     setCallResult("");setNotice("Atendendo chamada...");
     try {
@@ -925,7 +953,7 @@ setTestFlowError('');
       if(sessionRef.current!==session)return;
       answerPendingRef.current=null;setAnswerPending(false);
       if(session.isEnded())finishSessionRef.current?.(false);
-      else setNotice("Não foi possível atender. Verifique o microfone.");
+      else { if(session.isInProgress())phoneSounds()?.startIncoming();setNotice("Não foi possível atender. Verifique o microfone."); }
     }
   };
 
@@ -933,9 +961,10 @@ setTestFlowError('');
     if (callState === "incoming") locallyRejectedRef.current = sessionRef.current;
     else if(sessionRef.current)locallyRejectedRef.current=sessionRef.current;
     ringbackRef.current?.dispose();
+    phoneSoundsRef.current?.stopIncoming();phoneSoundsRef.current?.stopKey();
     const session=sessionRef.current;
     try { session?.terminate(); }
-    catch { if(sessionRef.current===session&&!session?.isEnded())setNotice("Não foi possível encerrar a chamada."); }
+    catch { if(sessionRef.current===session&&!session?.isEnded()){if(callState==="incoming"&&!answerPendingRef.current&&session?.isInProgress())phoneSounds()?.startIncoming();setNotice("Não foi possível encerrar a chamada.");} }
     if(session&&sessionRef.current===session&&session.isEnded())finishSessionRef.current?.(false);
   };
 
@@ -1070,8 +1099,11 @@ setTestFlowError('');
                 aria-label="Digite nome ou número" placeholder={dialMode === "external" && canUseExternal ? "DDD + telefone" : "Digite um número"}
                 value={dialMode === "external" && canUseExternal ? formatPbxNumber(externalTarget) : dialTarget}
                 onChange={event => {
-                  if (dialMode === "external" && canUseExternal) setExternalTarget(event.target.value.replace(/[^\d+()\s-]/g, "").slice(0,32));
-                  else setDialTarget(event.target.value.replace(/\D/g,"").slice(0,6));
+                  const external=dialMode==="external"&&canUseExternal;
+                  const next=external?event.target.value.replace(/[^\d+()\s-]/g,"").slice(0,32):event.target.value.replace(/\D/g,"").slice(0,6);
+                  const digit=insertedDialDigit(external?externalTarget:dialTarget,next);
+                  if(digit)phoneSounds()?.digit(digit);
+                  if(external)setExternalTarget(next);else setDialTarget(next);
                 }} />
               <button type="button" aria-label="Apagar último dígito" title="Apagar último dígito"
                 onClick={() => dialMode === "external" && canUseExternal ? setExternalTarget(value => value.slice(0,-1)) : setDialTarget(value => value.slice(0,-1))}
@@ -1099,8 +1131,15 @@ setTestFlowError('');
                 disabled={callState === "idle" && (digit === "*" || digit === "#") || (callState !== "idle" && callState !== "active") || (callState === "active" && dtmfDisabled)}
                 onClick={() => {
                   if (callState === "active") sendDigit(digit);
-                  else if (dialMode === "external" && canUseExternal) setExternalTarget(value => (value.replace(/\D/g, "") + digit).slice(0,11));
-                  else setDialTarget(value => (value + digit).slice(0,6));
+                  if(callState==="active"&&!dtmfDisabled)phoneSounds()?.digit(digit);
+                  else if(callState==="idle"&&/^\d$/.test(digit)){
+                    const external=dialMode==="external"&&canUseExternal;
+                    if((external?externalTarget.replace(/\D/g,"").length:dialTarget.length)<(external?11:6)){
+                      phoneSounds()?.digit(digit);
+                      if(external)setExternalTarget(value=>(value.replace(/\D/g,"")+digit).slice(0,11));
+                      else setDialTarget(value=>(value+digit).slice(0,6));
+                    }
+                  }
                 }}
                 className="flex h-[60px] flex-col items-center justify-center rounded-lg border border-border bg-background text-xl font-semibold text-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-35">
                 {digit}<span className="text-[10px] font-normal tracking-wide text-muted-foreground">{letters || "\u00a0"}</span>
@@ -1129,7 +1168,8 @@ setTestFlowError('');
           {callState === "dialing" && <AdminButton variant="danger" className="!w-full" onClick={hangup}>
             <PhoneOff size={17}/> Cancelar chamada
           </AdminButton>}
-          {(audioBlocked || ringbackBlocked) && <AdminButton variant="secondary" className="!w-full" onClick={() => {
+          {(audioBlocked || ringbackBlocked || incomingSoundBlocked) && <AdminButton variant="secondary" className="!w-full" onClick={() => {
+            phoneSounds()?.prepare();
             ringbackRef.current?.prepare();
             void remoteAudioRef.current?.play().then(() => setAudioBlocked(false)).catch(() => setNotice("Habilite o áudio do site nas configurações do navegador."));
           }}>Habilitar áudio da chamada</AdminButton>}
