@@ -101,3 +101,12 @@ test('filas tem ações no cabeçalho, atendentes recolhíveis e confirmações 
   assert.ok((await transformWithEsbuild(source,root+path,{loader:'tsx'})).code.length>100);
  }
 });
+
+test('recepção configura os quatro destinos de espera sem confundir limite da fila',()=>{
+ const reception=readFileSync('src/features/telephony/presentation/UnionPbxReceptionSettings.tsx','utf8');
+ const queues=readFileSync('src/features/telephony/presentation/UnionPbxQueuesPage.tsx','utf8');
+ for(const action of ['hangup','queue','extension','unlimited'])assert.ok(reception.includes("value:'"+action+"'"));
+ assert.match(reception,/pbx_save_queue_reception_v2/);
+ assert.match(reception,/p_timeout_target:needsTarget/);
+ assert.match(queues,/Sem limite de espera/);
+});

@@ -4,8 +4,8 @@ alter table public.pbx_queue_reception add column timeout_action text,
  add column timeout_target_id uuid,
  add constraint pbx_queue_timeout_policy check (
   (timeout_action is null and timeout_target_id is null) or
-  (timeout_action in ('hangup','unlimited') and timeout_target_id is null) or
-  (timeout_action in ('queue','extension') and timeout_target_id is not null));
+  (timeout_action is not null and ((timeout_action in ('hangup','unlimited') and timeout_target_id is null) or
+  (timeout_action in ('queue','extension') and timeout_target_id is not null))));
 create function private.pbx_save_queue_reception_v2(p_org uuid,p_queue uuid,p_enabled boolean,p_voice text,
  p_welcome uuid,p_interval integer,p_timeout_action text,p_timeout_target uuid)
 returns void language plpgsql security definer set search_path='' as $$

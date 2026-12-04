@@ -94,4 +94,18 @@ class ManagedReceptionTests(unittest.TestCase):
             self.assertNotIn(b'Playback(union/transfer)',routes)
             self.assertIn(b'Playback(union/timeout)',routes)
 
+    def test_ramal_target_is_locally_provisioned_and_cannot_be_renumbered(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'extensions').mkdir()
+            pid=str(uuid.uuid4())
+            path=root/'extensions'/(pid+'.json')
+            state={'id':pid,'organization_id':self.org,'number':305,'endpoint':'uw-'+'b'*32,'enabled':True}
+            path.write_text(json.dumps(state))
+            policy={'timeout_action':'extension','timeout_target_id':pid}
+            with patch.object(agent,'STATE_DIR',root),patch.object(agent,'queue_states',return_value={self.job['id']:self.job}),patch.object(agent,'queue_reception',return_value=policy):
+                self.assertEqual(agent.timeout_destination(self.job,policy,{})[1],305)
+                with self.assertRaises(agent.Busy):agent.guard_timeout_destination('extension',pid,True,306)
+                state['organization_id']=str(uuid.uuid4());path.write_text(json.dumps(state))
+                self.assertIsNone(agent.timeout_destination(self.job,policy,{}))
+
 if __name__=='__main__':unittest.main()
