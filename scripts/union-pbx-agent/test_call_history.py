@@ -18,9 +18,10 @@ def row(**changes):
                   src="301", dst="302", channel="PJSIP/union-301-00000001",
                   dstchannel="PJSIP/" + EXT + "-00000002", disposition="ANSWERED",
                   duration="10", billsec="7")
+    values.update(userfield="",lastapp="")
     values.update(changes)
     stream = io.StringIO(newline="")
-    csv.writer(stream, lineterminator="\n").writerow([values[key] for key in history.FIELDS])
+    csv.writer(stream, lineterminator="\n").writerow([values[key] for key in (history.OUTCOME_FIELDS if "userfield" in changes or "lastapp" in changes else history.FIELDS)])
     return stream.getvalue().encode()
 
 
@@ -31,8 +32,16 @@ class CallHistoryTests(unittest.TestCase):
         self.assertIn("${CSV_QUOTE(${CDR(channel)})}", template)
         self.assertIn("${CSV_QUOTE(${CDR(dstchannel)})}", template)
         mapping = next(line for line in template.splitlines() if line.startswith("union-calls.csv =>"))
-        self.assertEqual(re.findall(r"CDR\((\w+)(?:,u)?\)", mapping), list(history.FIELDS))
+        self.assertEqual(re.findall(r"CDR\((\w+)(?:,u)?\)", mapping), list(history.OUTCOME_FIELDS))
         self.assertNotIn("MixMonitor", template)
+
+    def test_outcome_tokens_and_legacy_rows(self):
+        self.assertNotIn("call_stage", history.parse_record(row(), ALLOWED))
+        for token, stage in (("uw:after_hours","after_hours"),("uw:holiday","holiday"),("uw:ivr","ivr"),("uw:queue","queue"),("uw:connected","connected")):
+            self.assertEqual(history.parse_record(row(userfield=token), ALLOWED)["call_stage"], stage)
+        self.assertEqual(history.parse_record(row(userfield="uw:holiday;uw:connected"), ALLOWED)["call_stage"], "connected")
+        self.assertEqual(history.parse_record(row(lastapp="Queue"), ALLOWED)["call_stage"], "queue")
+        self.assertNotIn("call_stage", history.parse_record(row(userfield="secret"), ALLOWED))
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
