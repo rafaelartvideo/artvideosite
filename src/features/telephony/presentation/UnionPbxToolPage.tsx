@@ -301,7 +301,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const credentialAbortRef = useRef<AbortController | null>(null);
   const registrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const uaOrganizationRef = useRef<string | null>(null);
-  const presenceEndpoint=registration==="registered"||registration==="connecting"&&lockedEndpointRef.current?sipUser||lockedEndpointRef.current||undefined:managedExtension&&!manualMode?managedExtension.endpoint_name:isPlatformOperatorOrganization?SIP_USER:undefined;
+  const presenceEndpoint=(registration==="registered"||registration==="connecting")&&lockedEndpointRef.current?lockedEndpointRef.current:managedExtension&&!manualMode?managedExtension.endpoint_name:isPlatformOperatorOrganization?SIP_USER:undefined;
   const presenceScopeRef=useRef(intentKey);presenceScopeRef.current=intentKey;
   const [takingOver,setTakingOver]=useState(false);
   const transferPendingRef=useRef(false);
@@ -1287,7 +1287,7 @@ setTestFlowError('');
           </div>}
           {queueDeferred&&<p role="status" className="text-center text-xs leading-5 text-muted-foreground">Chamada adiada</p>}
           {callResult&&notice===callResult&&<p role="status" className={`break-words text-xs leading-5 ${/não foi possível|interrompida/i.test(callResult)?"text-destructive":"text-muted-foreground"}`}>{callResult}</p>}
-          {(!callResult||notice!==callResult)&&(registration === "error" || /falha|erro|não foi possível|aguarde|bloquead|sem confirmação|nenhum ramal/i.test(notice)) && <p role="alert" className="break-words text-xs leading-5 text-destructive">{notice}</p>}
+          {(!callResult||notice!==callResult)&&!otherTab&&(registration === "error" || /falha|erro|não foi possível|aguarde|bloquead|sem confirmação|nenhum ramal/i.test(notice)) && <p role="alert" className="break-words text-xs leading-5 text-destructive">{notice}</p>}
           {callState === "idle" && isPageOpen && (directoryError || testQueueError || (dialMode === "internal" && testFlowError)) &&
             <p className="text-xs text-muted-foreground">{directoryError || testQueueError || (dialMode === "internal" ? testFlowError : "")}</p>}
     </div>
@@ -1400,9 +1400,9 @@ setTestFlowError('');
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="font-semibold">Ramal {ownNumber ?? "não vinculado"}</span>
           <span role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            {registration==="connecting"?<LoaderCircle size={15} className="animate-spin text-amber-500"/>:
-              <span className={`h-2.5 w-2.5 animate-pulse rounded-full ${registration==="registered"?"bg-emerald-500":"bg-red-500"}`}/>}
-            {registration==="registered"?"Conectado":registration==="connecting"?"Conectando...":"Desconectado"}
+            {displayRegistration==="connecting"?<LoaderCircle size={15} className="animate-spin text-amber-500"/>:
+              <span className={`h-2.5 w-2.5 animate-pulse rounded-full ${displayRegistration==="registered"?"bg-emerald-500":"bg-red-500"}`}/>}
+            {displayRegistration==="registered"?"Conectado":displayRegistration==="connecting"?"Conectando...":"Desconectado"}
           </span>
         </div>
         {pendingDialRequest && !normalizeNationalDestination(pendingDialRequest.phone) && <p role="alert" className="text-xs text-destructive">Telefone inválido. Confira o número no cadastro.</p>}
