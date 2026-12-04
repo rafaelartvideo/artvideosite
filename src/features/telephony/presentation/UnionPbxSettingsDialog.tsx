@@ -4,7 +4,7 @@ import type { UnionPbxSection } from "./UnionPbxSectionTabs";
 import { PbxSettingsPreparation, PbxSettingsFooterContext } from "./PbxSettingsPreparation";
 import { UnionPbxExtensionsPage as Extensions } from "./UnionPbxExtensionsPage";
 import { UnionPbxQueuesPage as Queues } from "./UnionPbxQueuesPage";
-import { UnionPbxFlowsPage as Flows } from "./UnionPbxFlowsPage";
+import { UnionPbxFlowsPage as Flows, type FlowSyncState } from "./UnionPbxFlowsPage";
 import { UnionPbxInboundPage as Inbound } from "./UnionPbxInboundPage";
 import { UnionPbxTrunksPage as Trunks } from "./UnionPbxTrunksPage";
 import { UnionPbxRecordingsPage as Recordings } from "./UnionPbxRecordingsPage";
@@ -19,23 +19,26 @@ export function UnionPbxSettingsDialog({section,onClose,canManage,canRecordings,
  section:UnionPbxSection|null;onClose:()=>void;canManage:boolean;canRecordings:boolean;canManageInbound:boolean;organizationKey:string;
 }){
  const [preparing,setPreparing]=useState(true);
+ const [flowSyncState,setFlowSyncState]=useState<FlowSyncState>(null);
+ const compactFlow=section==="fluxos"&&flowSyncState!==null;
+ const flowSyncing=compactFlow&&flowSyncState==="syncing";
  const [footerCount,setFooterCount]=useState(0);
  const [footerTarget,setFooterTarget]=useState<HTMLDivElement|null>(null);
  const register=useCallback((delta:number)=>setFooterCount(count=>Math.max(0,count+delta)),[]);
  const authorized=section==="historico"||section==="gravacoes"&&canRecordings||
  (section==="entrada"?canManageInbound:section==="ramais"||section==="filas"||section==="fluxos"||section==="troncos")&&canManage;
- return <AdminDialog open={Boolean(section)} onClose={onClose}
+ return <AdminDialog open={Boolean(section)} onClose={()=>{if(!flowSyncing)onClose();}}
   title={section?sectionTitles[section]:"Configurações PABX"} description={section?descriptions[section]:undefined}
-  className={section==="historico"||section==="gravacoes"?"!w-[calc(100vw-1.5rem)] !max-w-[1100px]":"!w-[calc(100vw-1.5rem)] !max-w-[900px]"}
-  bodyClassName={section==="gravacoes"?"!pt-0":undefined} footer={footerCount>0?<div ref={setFooterTarget} className="flex flex-wrap items-center justify-end gap-3"/>:undefined}
-  minimizable={false} preparing={Boolean(authorized&&section&&preparing)}
+  className={compactFlow?"!w-[calc(100vw-1.5rem)] !max-w-[460px]":section==="historico"||section==="gravacoes"?"!w-[calc(100vw-1.5rem)] !max-w-[1100px]":"!w-[calc(100vw-1.5rem)] !max-w-[900px]"}
+  bodyClassName={section==="gravacoes"?"!pt-0":undefined} footer={!flowSyncing&&footerCount>0?<div ref={setFooterTarget} className="flex flex-wrap items-center justify-end gap-3"/>:undefined}
+  minimizable={false} closable={!flowSyncing} hideHeader={compactFlow} transitionKey={section==="fluxos"?(compactFlow?"flow-sync":"flow-content"):undefined} preparing={Boolean(authorized&&section&&preparing)}
   preparingKey={organizationKey+":"+section} preparingText="Preparando informações...">
   <PbxSettingsPreparation.Provider value={setPreparing}>
   <PbxSettingsFooterContext.Provider value={{target:footerTarget,register}}>
    {authorized&&section?(
     section==="ramais"?<Extensions key={organizationKey} onBack={onClose}/>:
     section==="filas"?<Queues key={organizationKey} onBack={onClose}/>:
-    section==="fluxos"?<Flows key={organizationKey} onBack={onClose}/>:
+    section==="fluxos"?<Flows key={organizationKey} onBack={onClose} onSyncStateChange={setFlowSyncState}/>:
     section==="troncos"?<Trunks key={organizationKey} onBack={onClose}/>:
     section==="entrada"?<Inbound key={organizationKey} onBack={onClose}/>:
     section==="gravacoes"?<Recordings key={organizationKey} onBack={onClose}/>:
