@@ -177,7 +177,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
     {notice && <p role="status" className="rounded-lg bg-muted p-3 text-sm">{notice}</p>}
     {!canView ? <p>Você não tem permissão para consultar o PABX.</p> : loading || Boolean(loadedOrg && loadedOrg !== activeOrganizationId) ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton />) : <>
       {tab==='audio'&&<>
-      <section className="space-y-3"><h2 className="text-sm font-semibold">Conheça as vozes padrão</h2><PbxStandardVoicePreview key={activeOrganizationId||'none'} allowUpload={canPublishReception&&loadedOrg===activeOrganizationId}/></section>
+      <section className="space-y-3"><h2 className="text-sm font-semibold">Vozes padrão</h2><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>
       <section className="space-y-3 border-t border-border pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Saudações personalizadas</h2>{canPublishReception&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>setUploadOpen(value=>!value)}><Plus size={16}/> Novo áudio personalizado</AdminButton>}</div>
         {!canPublishReception&&<p className="text-xs text-muted-foreground">Solicite à Union World uma saudação exclusiva para sua empresa.</p>}

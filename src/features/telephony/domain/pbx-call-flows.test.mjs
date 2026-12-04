@@ -111,10 +111,13 @@ test('native menu persists voice, per-key phrases and only Union-approved greeti
   const copy=structuredClone(f);change(copy.config);assert.throws(()=>validateCallFlow(copy,scope));
  }
 });
-test('preview component uses only the two verified fixed WAVs, no public URL or overwrite',async()=>{
+test('preview component only plays two immutable original WAVs; no upload controls',async()=>{
  const path='src/features/telephony/presentation/PbxStandardVoicePreview.tsx',source=readFileSync(path,'utf8');
  assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
  assert.match(source,/boas_vindas_feminino\.wav/);assert.match(source,/boas_vindas_masculino\.wav/);
- assert.match(source,/crypto\.subtle\.digest\('SHA-256'/);assert.match(source,/upsert:false/);
- assert.doesNotMatch(source,/getPublicUrl|speechSynthesis/);
+ assert.match(source,/crypto\.subtle\.digest\('SHA-256'/);
+ assert.doesNotMatch(source,/getPublicUrl|speechSynthesis|allowUpload|\.upload\(|type="file"/);
+ const edge=readFileSync('supabase/functions/union-pbx-voice-bootstrap/index.ts','utf8');
+ assert.match(edge,/Ed25519/);assert.match(edge,/is_platform_operator/);assert.match(edge,/upsert:false/);
+ assert.match(edge,/digest\(raw\)!==sample.sha/);
 });

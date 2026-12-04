@@ -1,7 +1,6 @@
 import { useEffect,useRef,useState } from 'react';
-import { Volume2,Upload } from 'lucide-react';
+import { Play,Volume2 } from 'lucide-react';
 import { AdminButton } from '@/shared/ui/admin/AdminLayout';
-import { FInput } from '@/shared/ui/admin/AdminFormControls';
 import { supabase } from '@/lib/supabase';
 
 const voices=[
@@ -10,41 +9,37 @@ const voices=[
 ] as const;
 type Sample=typeof voices[number];
 async function verify(blob:Blob,sample:Sample){
- if(blob.size!==sample.bytes)throw Error('Arquivo diferente da amostra original.');
+ if(blob.size!==sample.bytes)throw Error('Não foi possível reproduzir a prévia.');
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('');
- if(digest!==sample.hash)throw Error('Arquivo diferente da amostra original.');
+ if(digest!==sample.hash)throw Error('Não foi possível reproduzir a prévia.');
 }
-export function PbxStandardVoicePreview({allowUpload=false}:{allowUpload?:boolean}){
+export function PbxStandardVoicePreview(){
  const [playing,setPlaying]=useState<{voice:string;url:string}|null>(null);
  const [busy,setBusy]=useState('');
- const [notice,setNotice]=useState('');
- const [error,setError]=useState('');
+ const [error,setError]=useState<{voice:string;message:string}|null>(null);
  const active=useRef(true),lock=useRef(false),urlRef=useRef('');
  useEffect(()=>{active.current=true;return()=>{active.current=false;if(urlRef.current)URL.revokeObjectURL(urlRef.current);};},[]);
- const work=async(voice:string,fn:()=>Promise<void>)=>{
-  if(lock.current)return;lock.current=true;setBusy(voice);setError('');setNotice('');
-  try{await fn();}catch(e){if(active.current)setError(e instanceof Error?e.message:'Não foi possível carregar a amostra.');}
+ const listen=async(sample:Sample)=>{
+  if(lock.current)return;lock.current=true;setBusy(sample.id);setError(null);
+  setPlaying(null);
+  if(urlRef.current){URL.revokeObjectURL(urlRef.current);urlRef.current='';}
+  try{
+   const {data,error:failure}=await supabase.storage.from('pbx-voice-previews').download(sample.file);
+   if(failure||!data)throw Error('Prévia temporariamente indisponível. Tente novamente.');
+   await verify(data,sample);
+   if(!active.current)return;
+   const url=URL.createObjectURL(new Blob([data],{type:'audio/wav'}));urlRef.current=url;setPlaying({voice:sample.id,url});
+  }catch(e){if(active.current)setError({voice:sample.id,message:e instanceof Error?e.message:'Não foi possível reproduzir a prévia.'});}
   finally{lock.current=false;if(active.current)setBusy('');}
  };
- const listen=(sample:Sample)=>void work(sample.id,async()=>{
-  const {data,error:failure}=await supabase.storage.from('pbx-voice-previews').download(sample.file);
-  if(failure||!data)throw Error('Prévia ainda não disponibilizada pela Union World.');
-  await verify(data,sample);
-  if(!active.current)return;
-  if(urlRef.current)URL.revokeObjectURL(urlRef.current);
-  const url=URL.createObjectURL(new Blob([data],{type:'audio/wav'}));urlRef.current=url;setPlaying({voice:sample.id,url});
- });
- const upload=(sample:Sample,file:File)=>void work(sample.id,async()=>{
-  await verify(file,sample);
-  const {error:failure}=await supabase.storage.from('pbx-voice-previews').upload(sample.file,file,{contentType:'audio/wav',upsert:false});
-  if(failure)throw Error('Não foi possível publicar a amostra. Se já estiver cadastrada, use Ouvir.');
-  if(active.current)setNotice('Prévia disponibilizada.');
- });
- return <div className="space-y-2">
-  <div className="flex flex-wrap gap-2">{voices.map(sample=><AdminButton key={sample.id} variant="secondary" size="sm" type="button" disabled={!!busy} loading={busy===sample.id} onClick={()=>listen(sample)}><Volume2 size={15}/> Ouvir {sample.label.toLowerCase()}</AdminButton>)}</div>
-  {playing&&<audio key={playing.url} controls autoPlay src={playing.url} aria-label={playing.voice==='feminino'?'Prévia feminina':'Prévia masculina'} className="max-w-full"/>}
-  {allowUpload&&<details className="space-y-2"><summary className="text-xs cursor-pointer">Disponibilizar as duas prévias padrão (Union)</summary><p className="text-xs text-muted-foreground">Use os WAV originais do pacote preparado. Envio único, sem substituição.</p>{voices.map(sample=><div key={sample.id} className="flex items-center gap-2"><Upload size={14}/><FInput label={sample.label} type="file" accept=".wav,audio/wav" disabled={!!busy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)upload(sample,file);}}/></div>)}</details>}
-  {notice&&<p role="status" className="text-xs text-muted-foreground">{notice}</p>}
-  {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
+ return <div className="divide-y divide-border">
+  {voices.map(sample=><div key={sample.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
+   <div className="flex items-center justify-between gap-3">
+    <div className="flex min-w-0 items-center gap-2"><Volume2 size={19} className="shrink-0 text-muted-foreground"/><div><p className="text-sm font-medium">{sample.label}</p><p className="text-xs text-muted-foreground">Português brasileiro</p></div></div>
+    <AdminButton variant="secondary" size="sm" type="button" disabled={!!busy} loading={busy===sample.id} aria-label={'Ouvir '+sample.label.toLowerCase()} onClick={()=>void listen(sample)}><Play size={15}/> Ouvir</AdminButton>
+   </div>
+   {playing?.voice===sample.id&&<audio key={playing.url} controls autoPlay preload="metadata" src={playing.url} aria-label={sample.label} className="w-full h-10" onError={()=>setError({voice:sample.id,message:'Não foi possível reproduzir a prévia.'})}/>}
+   {error?.voice===sample.id&&<p role="status" className="text-xs text-muted-foreground">{error.message}</p>}
+  </div>)}
  </div>;
 }
