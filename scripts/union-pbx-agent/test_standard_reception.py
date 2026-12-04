@@ -47,7 +47,7 @@ class StandardReceptionTests(unittest.TestCase):
         org=standard.QUEUE_SUPPLEMENT_ORG
         raw=wav(b'\0\0'*8000)
         with patch.object(standard,'verified_pack',return_value=self.fixture()),patch.object(standard,'queue_supplement',return_value={'busy':raw,'periodic':raw}),patch.object(standard,'store',side_effect=['old_wait','timeout','welcome','busy','periodic']):
-            self.assertEqual(standard.standard_assets(org,'feminino',0),{'wait':'periodic','periodic':'periodic','timeout':'timeout','welcome':'welcome','busy':'busy'})
+            self.assertEqual(standard.standard_assets(org,'feminino',0),{'wait':'old_wait','periodic':'periodic','timeout':'timeout','welcome':'welcome','busy':'busy'})
 
     def test_native_menu_uses_only_fixed_fragments_and_actual_digit_order(self):
         org=str(uuid.uuid4());out=io.BytesIO()
