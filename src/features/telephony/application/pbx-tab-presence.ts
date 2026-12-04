@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 type Status="connecting"|"registered"|"error"|"offline";
 type Presence={status:Status;busy:boolean};
 type Peer=Presence&{id:string;at:number};
-type Message={type:"hello"}|{type:"state";id:string;status:Status;busy:boolean}|{type:"transfer";to:string;from:string;request:string}|{type:"result";to:string;request:string;allowed:boolean};
+type Message={type:"hello"}|{type:"state";id:string;status:Status;busy:boolean}|{type:"transfer";to:string;from:string;request:string;expires:number}|{type:"result";to:string;request:string;allowed:boolean};
 
 export function usePbxTabPresence(scope:string|null,endpoint:string|undefined,local:Presence,owns:()=>boolean,onRelease:()=>boolean){
  const id=useRef<string>("");
@@ -42,7 +42,7 @@ export function usePbxTabPresence(scope:string|null,endpoint:string|undefined,lo
     setPeer(m.status==="offline"?null:{key,id:m.id,status:m.status as Status,busy:m.busy,at:Date.now()});
     return;
    }
-   if(m.type==="transfer"&&m.to===id.current&&typeof m.from==="string"&&typeof m.request==="string"&&ownerRef.current()){
+   if(m.type==="transfer"&&m.to===id.current&&typeof m.from==="string"&&typeof m.request==="string"&&typeof m.expires==="number"&&m.expires>=Date.now()&&m.expires<=Date.now()+5000&&ownerRef.current()){
     const allowed=releaseRef.current();
     send({type:"result",to:m.from,request:m.request,allowed});
     if(allowed)send({type:"state",id:id.current,status:"offline",busy:false});
@@ -67,14 +67,14 @@ export function usePbxTabPresence(scope:string|null,endpoint:string|undefined,lo
  useEffect(()=>{
   if(channelRef.current&&ownerRef.current())channelRef.current.postMessage({type:"state",id:id.current,status:local.status,busy:local.busy} satisfies Message);
  },[key,local.status,local.busy]);
- const remote=peer?.key===key&&!owns()&&peer.status!=="offline"?peer:null;
+ const remote=peer&&peer.key===key&&!owns()&&peer.status!=="offline"?peer:null;
  const requestTransfer=()=>{
   const channel=channelRef.current;
   if(!remote||remote.busy||remote.status!=="registered"||!channel||pending.current)return Promise.resolve(false);
   return new Promise<boolean>(resolve=>{
    const request=crypto.randomUUID();
    pending.current={request,resolve,timer:setTimeout(()=>{pending.current=null;resolve(false);},5000)};
-   channel.postMessage({type:"transfer",to:remote.id,from:id.current,request} satisfies Message);
+   channel.postMessage({type:"transfer",to:remote.id,from:id.current,request,expires:Date.now()+5000} satisfies Message);
   });
  };
  return {remote,requestTransfer};
