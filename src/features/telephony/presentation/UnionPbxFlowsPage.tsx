@@ -187,7 +187,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
       if(!applied)throw new Error('Fluxo salvo; a central ainda não confirmou. O número continua na rota anterior.');
       const latest=await listUniversalTelephony(supabase,org,signal);
       if(!current())return;
-      if(latest.revision!==telephony.revision)throw new Error('A rota de entrada mudou durante a preparação. Atualize antes de vincular.');
+      if(latest.revision!==telephony?.revision)throw new Error('A rota de entrada mudou durante a preparação. Atualize antes de vincular.');
       await saveInboundDestination(supabase,org,latest.revision,entryNumber,'flow',id,signal);
       if(current()){setEditorOpen(false);setEntryNumber('');setNotice('Fluxo confirmado. Vínculo do número solicitado à central.');refresh();}
       return;
