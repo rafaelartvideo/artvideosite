@@ -205,8 +205,8 @@ Deno.serve(async request=>{
     if(admission?.allowed!==true) return respond({error:"Agente sem capacidade de operação para esta empresa"},403);
     const isPlatform=admission.is_platform===true;
     if(body.action==="poll"){
-      const routingReady=Array.isArray(body.features)&&body.features.length<=10&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-routing-v1");
-      const periodicReady=routingReady||Array.isArray(body.features)&&body.features.length<=10&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-periodic-v1");
+      const routingReady=Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-routing-v1");
+      const periodicReady=routingReady||Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-periodic-v1");
       const periodicCap=await admin.from("pbx_agents").update({queue_periodic_ready_at:periodicReady?new Date().toISOString():null,queue_timeout_ready_at:routingReady?new Date().toISOString():null}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
       if(periodicCap.error)console.error("PBX periodic capability unavailable");
       // Telemetria enviada no mesmo ciclo assinado, sem conexao adicional
@@ -348,17 +348,17 @@ Deno.serve(async request=>{
         }
       }
       // Do not acknowledge a potentially managed queue if its configuration could not be read.
-      try{queueJobs=await attachQueueReception(admin,agent.organization_id,queueJobs,Array.isArray(body.features)&&body.features.length<=10&&body.features.includes("queue-reception-v1"),periodicReady,routingReady);}
+      try{queueJobs=await attachQueueReception(admin,agent.organization_id,queueJobs,Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1"),periodicReady,routingReady);}
       catch{queueJobs=[];console.error("PBX queue reception unavailable");}
       let flowJobs:unknown[]=[];
-      if(Array.isArray(body.features)&&body.features.length<=10&&body.features.includes('flows-v1')){
+      if(Array.isArray(body.features)&&body.features.length<=32&&body.features.includes('flows-v1')){
         // A legacy agent never receives commands for uninstalled media support.
         // Failure here must not block phone login, queue control or call history.
         try{flowJobs=await loadFlowJobs(admin,agent.organization_id,body.features.includes('queue-reception-v1'));}
         catch{console.error('PBX flow resources unavailable');}
       }
       let sipTrunks:unknown[]|undefined;
-      if(!isPlatform&&body.protocol_version===3&&Array.isArray(body.features)&&body.features.length<=10&&body.features.includes('sip_trunks_v1')){
+      if(!isPlatform&&body.protocol_version===3&&Array.isArray(body.features)&&body.features.length<=32&&body.features.includes('sip_trunks_v1')){
         // Optional support must never prevent existing phone logins. No secret
         // is selected before the verified profile's fresh capability admission.
         try{
@@ -376,7 +376,7 @@ Deno.serve(async request=>{
         }catch{console.error('PBX SIP configuration unavailable');}
       }
       let legacyTrunks:unknown[]|undefined;
-      if(isPlatform&&body.protocol_version===2&&Array.isArray(body.features)&&body.features.length<=10&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('legacy_trunks_v1')){
+      if(isPlatform&&body.protocol_version===2&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('legacy_trunks_v1')){
         try{
           const reports=body.legacy_trunk_reports===undefined?[]:body.legacy_trunk_reports;
           if(!Array.isArray(reports)||reports.length>1)throw Error('Invalid report');
@@ -398,7 +398,7 @@ Deno.serve(async request=>{
         }catch{console.error('PBX existing trunk controls unavailable');}
       }
       let universalTelephony:unknown=undefined;
-      if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=10&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('universal_telephony_v1')){
+      if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('universal_telephony_v1')){
         try{
           const admitted=await admin.rpc('pbx_admit_universal_telephony_poll',{p_agent_id:agent.id,p_sequence:seq,p_features:body.features});
           if(!admitted.error&&admitted.data===true){
@@ -448,7 +448,7 @@ Deno.serve(async request=>{
         }catch{console.error('PBX universal configuration unavailable');}
       }
       let callModes:unknown=undefined;
-      if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=10&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('call_modes_v2')){
+      if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('call_modes_v2')){
         try{
           const admitted=await admin.rpc('pbx_admit_call_modes_poll_v2',{p_agent_id:agent.id,p_sequence:seq,p_features:body.features});
           if(!admitted.error&&admitted.data===true){
@@ -470,7 +470,7 @@ Deno.serve(async request=>{
         }catch{console.error('PBX extension call modes unavailable');}
       }
       let recordingPolicy:unknown=undefined;
-      if((body.protocol_version===2||body.protocol_version===3)&&Array.isArray(body.features)&&body.features.length<=10&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('recordings_v1')){
+      if((body.protocol_version===2||body.protocol_version===3)&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('recordings_v1')){
         try{
           const admitted=await admin.rpc('pbx_admit_recording_poll',{p_agent_id:agent.id,p_sequence:seq,p_features:body.features});
           if(!admitted.error&&admitted.data===true){
