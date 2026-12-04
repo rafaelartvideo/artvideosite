@@ -267,7 +267,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
           <AdminSelect value={form.strategy} onValueChange={strategy=>setForm(f=>({...f,strategy:strategy as PbxQueue['strategy']}))}
             ariaLabel="Distribuição da fila" options={Object.entries(strategyLabels).map(([value,label])=>({value,label}))} />
         </label>
-        {(form.strategy!=="ringall"||form.maxWaitSeconds==="0") && <label className="space-y-1 text-xs font-semibold text-foreground">Toque por tentativa (10–40 s)
+        {(form.strategy!=="ringall") && <label className="space-y-1 text-xs font-semibold text-foreground">Toque por tentativa (10–40 s)
           <FInput type="number" min={10} max={40} value={form.ringSeconds}
             onChange={e=>setForm(f=>({...f,ringSeconds:e.target.value}))}
             />
