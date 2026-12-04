@@ -88,7 +88,6 @@ def activate(org):
             }
             rr.transaction(api,proposed,verify)
         finally:modes._QUEUE_OFFER_PREVIEW.discard(key)
-        verify()
 def main():
     if os.geteuid()!=0 or len(sys.argv)!=3 or sys.argv[1] not in ('--apply','--worker'):
         raise RuntimeError('Use --apply UUID-da-organizacao como root.')
@@ -125,8 +124,11 @@ def main():
             activated=True
         except BaseException:
             # The worker transaction restores its own dialplan and marker on failure.
-            if not activated:
+            marker=Path('/var/lib/union-pbx-agent/tenants')/org/'queue-offer-v1'
+            if not activated and not marker.exists():
                 for name,raw in original.items():replace(LIVE/name,raw)
+            elif not activated:
+                print('Marcador presente; preservando codigo compativel. Verifique a transacao e o backup.',file=sys.stderr)
             raise
         finally:
             run('systemctl','start',*names)
