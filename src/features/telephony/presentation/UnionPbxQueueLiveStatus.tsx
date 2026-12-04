@@ -1,3 +1,4 @@
+import { PbxHelp } from "./PbxSettingsUi";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { pbxRequest } from "../application/pbx-request";
@@ -135,7 +136,7 @@ export function QueueLiveDetails({status,now,compact=false,hideMembers=false}:{
   const waiting=current?status?.waiting_count:undefined;
   return <section aria-label="Acompanhamento da fila" className={compact?"space-y-2":"mt-3 space-y-2 border-t border-border pt-3"}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-xs font-semibold text-foreground">Acompanhamento da fila</span>
+      <div className="flex items-center gap-1.5"><span className="text-sm font-semibold text-foreground">Acompanhamento da fila</span><PbxHelp>{status&&Number.isFinite(Date.parse(status.sampled_at))?"Última leitura: "+new Date(status.sampled_at).toLocaleString("pt-BR"):"Aguardando a primeira leitura da VPS."} · Aproximadamente a cada 30 segundos.</PbxHelp></div>
       <span className="text-xs text-muted-foreground">
         {current ? "Dados recentes da VPS" :
           status?.queue_state==="missing" ? "Fila não encontrada no Asterisk" :
@@ -144,17 +145,17 @@ export function QueueLiveDetails({status,now,compact=false,hideMembers=false}:{
     </div>
     {current ? <>
       <div className="grid grid-cols-3 gap-2 text-center">
-        <div className="rounded-md bg-muted/50 px-2 py-2">
-          <p className="text-lg font-semibold tabular-nums text-foreground">{waiting}</p>
-          <p className="text-[11px] text-muted-foreground">Na espera</p>
+        <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-3 text-amber-700 dark:text-amber-300">
+          <p className="text-xl font-semibold tabular-nums">{waiting}</p>
+          <p className="text-xs">Na espera</p>
         </div>
-        <div className="rounded-lg bg-muted/50 px-2 py-2">
-          <p className="text-lg font-semibold tabular-nums text-foreground">{available}</p>
-          <p className="text-[11px] text-muted-foreground">Disponíveis</p>
+        <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2 py-3 text-emerald-700 dark:text-emerald-300">
+          <p className="text-xl font-semibold tabular-nums">{available}</p>
+          <p className="text-xs">Disponíveis</p>
         </div>
-        <div className="rounded-lg bg-muted/50 px-2 py-2">
-          <p className="text-lg font-semibold tabular-nums text-foreground">{busy}</p>
-          <p className="text-[11px] text-muted-foreground">Ocupados</p>
+        <div className="rounded-lg border border-blue-500/25 bg-blue-500/10 px-2 py-3 text-blue-700 dark:text-blue-300">
+          <p className="text-xl font-semibold tabular-nums">{busy}</p>
+          <p className="text-xs">Ocupados</p>
         </div>
       </div>
       {!hideMembers&&<div className="flex flex-wrap gap-2">
@@ -167,11 +168,6 @@ export function QueueLiveDetails({status,now,compact=false,hideMembers=false}:{
     </> : <p className="text-xs leading-5 text-muted-foreground">
       Sem confirmação recente da VPS. Os ramais podem continuar conectados, mas a disponibilidade não pode ser garantida.
     </p>}
-    <p className="text-[11px] text-muted-foreground">
-      {status && Number.isFinite(Date.parse(status.sampled_at)) ?
-        "Última leitura: "+new Date(status.sampled_at).toLocaleString("pt-BR") :
-        "A leitura será enviada pelo agente da VPS atualizado."}
-      {" · Aproximadamente a cada 30 segundos"}
-    </p>
+
   </section>;
 }
