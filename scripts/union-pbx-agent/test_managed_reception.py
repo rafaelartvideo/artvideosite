@@ -93,4 +93,9 @@ class ManagedReceptionTests(unittest.TestCase):
                 with self.assertRaises(agent.AgentError):
                     agent.apply_managed_queue_job({**self.job,'reception':{**config,'periodic_sequence':['wait','wait']}},self.org)
 
+    def test_timeout_policy_validation(self):
+        agent.validate_timeout_policy({'timeout_action':'queue','timeout_target_id':str(uuid.uuid4())})
+        for config in ({'timeout_action':'queue'},{'timeout_action':'extension','timeout_target_id':'invalid'},{'timeout_action':'unlimited'}):
+            with self.assertRaises(agent.AgentError):agent.validate_timeout_policy(config)
+
 if __name__=='__main__':unittest.main()

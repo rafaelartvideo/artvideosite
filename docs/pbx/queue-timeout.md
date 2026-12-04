@@ -1,0 +1,2 @@
+# Encaminhamento após espera máxima
+Integração sobre a recepção atual e o aviso periódico. A espera ilimitada é a configuração já existente max_wait_seconds=0; o aviso de encerramento usa os suplementos atuais. O agente confirma suporte ao encaminhamento via poll assinado, e a configuração é validada por empresa e protegida contra ciclos. O áudio de transferência vem do pacote original verificado. Validar CI e aplicar a migração candidata antes de implantar a Edge Function e a interface; atualização da VPS permanece necessária.
