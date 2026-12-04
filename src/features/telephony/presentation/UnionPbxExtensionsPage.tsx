@@ -2,11 +2,12 @@ import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from
 import { listExtensionCallModes, setExtensionCallMode, callModeLabel, callModeOptions, type CallMode, type CallModePair, type ExtensionCallMode } from "../application/call-modes";
 import { FInput, AdminSelect, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
-import { useEffect, useRef, useMemo, useState } from "react";
-import { Check, LoaderCircle, Pencil, Phone, Plus, RefreshCw, Save, X } from "lucide-react";
+import { Fragment, useEffect, useRef, useMemo, useState } from "react";
+import { Check, ChevronDown, LoaderCircle, Pencil, Plus, RefreshCw, Save, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { PageHeader, AdminButton, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
+import { PageHeader, AdminButton, AdminDialog, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { UnionPbxAgentPanel } from "./UnionPbxAgentPanel";
 
@@ -56,6 +57,8 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
   const [message, setMessage] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [section,setSection] = useState<"ramais"|"grupos">("ramais");
+  const [expandedId,setExpandedId] = useState<string|null>(null);
   const [form, setForm] = useState<ExtensionForm>(emptyForm);
   const [reloadKey, setReloadKey] = useState(0);
   const [groupSettings,setGroupSettings]=useState<GroupSettings|null>(null);
@@ -272,26 +275,23 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
 
   return <div className="min-w-0 space-y-5">
     {!embedded&&<PageHeader title="Ramais" subtitle="Cadastre os ramais e escolha os funcionários que vão utilizá-los." />}
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-muted-foreground">{loading ? "Carregando ramais…" : `${extensions.length} ${extensions.length === 1 ? "ramal cadastrado" : "ramais cadastrados"}`}</p>
-      <div className="flex gap-2">
-        {(!embedded||error)&&<AdminButton variant="secondary" type="button" onClick={() => setReloadKey(key => key + 1)} aria-label="Atualizar ramais" title="Atualizar" >
-          <RefreshCw size={16} /> Atualizar
-        </AdminButton>}
-        {canManage && <AdminButton variant="primary" type="button" onClick={beginNew} disabled={saving} >
-          <Plus size={16} /> Novo ramal
-        </AdminButton>}
-      </div>
-    </div>
+    <AdminSubsectionTabs<"ramais"|"grupos"> ariaLabel="Subseções de ramais" value={section}
+      items={[{id:"ramais",label:"Ramais",count:loading?undefined:extensions.length},...(canManage?[{id:"grupos" as const,label:"Grupos de saída",count:groupSettings?.groups.length}]:[])]}
+      onChange={setSection}/>
+    {(!embedded||error||groupError||queueError)&&!formOpen&&<div className="flex justify-end"><AdminButton variant="secondary" type="button" size="sm" onClick={() => setReloadKey(key => key + 1)} disabled={saving||loading} aria-label="Atualizar ramais"><RefreshCw size={14}/> Atualizar</AdminButton></div>}
+    {section==="ramais"&&<PbxSettingsFooter>
+      {canManage && <AdminButton variant="primary" type="button" onClick={beginNew} disabled={saving||loading||formOpen}><Plus size={16}/> Novo ramal</AdminButton>}
+    </PbxSettingsFooter>}
 
-
-    {error && <p role="alert" className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+    {error && !formOpen && <p role="alert" className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
     {message && <p role="status" className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm text-emerald-700 dark:text-emerald-400">{message}</p>}
 
     {canManage&&queueError&&<p className="text-sm text-destructive">{queueError}</p>}
     {canManage&&groupError&&<p className="text-sm text-destructive">{groupError}</p>}
-    {canManage&&groupSettings&&groupSettings.groups.length>0&&<section className="rounded-xl border border-border bg-card p-4 space-y-3">
-      <div><h2 className="font-semibold">Grupos de saída</h2><p className="text-xs text-muted-foreground">Gerencie os ramais e a distribuição sem desativar as linhas SIP. Alterações técnicas permanecem em Troncos SIP.</p></div>
+    {section==="grupos"&&canManage&&<section className="space-y-4">
+      <p className="text-sm text-muted-foreground">Defina quais linhas SIP os ramais podem utilizar para chamadas externas e como distribuir as chamadas entre essas linhas. As configurações técnicas permanecem em Troncos SIP.</p>
+      {!groupSettings ? (groupError?<AdminSectionEmpty>Grupos indisponíveis.</AdminSectionEmpty>:<PbxSettingsSpinner/>) : <>
+      {groupSettings.groups.length===0&&<AdminSectionEmpty>Nenhum grupo de saída configurado.</AdminSectionEmpty>}
       {groupSettings.active&&!groupSettings.hot_ready&&<p className="text-sm text-muted-foreground">A atualização do agente da central é necessária para editar grupos com as rotas ativas.</p>}
       {groupSettings.status!=='applied'&&<p className="text-sm text-muted-foreground">Aguardando confirmação da configuração atual. Atualize para conferir.</p>}
       <div className="flex flex-wrap items-end gap-2"><label className="min-w-52 flex-1 space-y-1 text-sm"><span>Grupo padrão para novos ramais</span><AdminSelect ariaLabel="Grupo padrão" value={defaultDraft} onValueChange={setDefaultDraft} options={[{value:'',label:'Sem grupo padrão'},...editableGroups.map(g=>({value:g.id,label:g.name}))]}/></label><AdminButton type="button" variant="secondary" disabled={saving||defaultDraft===(groupSettings.default_group_id||'')} onClick={()=>void saveDefault()}>Salvar padrão</AdminButton></div>
@@ -300,12 +300,18 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
        {draft.members.map(member=><label key={member.connection_id} className="flex items-center gap-3 text-sm"><span className="flex-1">Linha {group.members.findIndex(m=>m.connection_id===member.connection_id)+1} — prioridade</span><div className="w-24"><FInput type="number" min={1} max={9999} value={member.priority} disabled={saving||!canEditGroups} onChange={event=>setStrategyDrafts(current=>({...current,[group.id]:{...draft,members:draft.members.map(m=>m.connection_id===member.connection_id?{...m,priority:Number(event.target.value)}:m)}}))}/></div></label>)}
        <AdminButton type="button" variant="secondary" disabled={saving||!canEditGroups||!strategyDrafts[group.id]||draft.members.some(m=>!Number.isInteger(m.priority)||m.priority<1||m.priority>9999)} onClick={()=>void saveGroups(groupSettings.groups.map(g=>g.id===group.id?draft:g))}>Salvar distribuição</AdminButton>
       </div></details>;})}
+      </>}
     </section>}
-    {formOpen && canManage && <section className="rounded-xl border border-border bg-card p-4 sm:p-5" aria-label={editingId ? "Editar ramal" : "Cadastrar ramal"}>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="font-semibold text-foreground">{editingId ? "Editar ramal" : "Novo ramal"}</h2>
-        <AdminButton variant="ghost" type="button" onClick={cancelForm} disabled={saving} aria-label="Fechar formulário" ><X size={17} /></AdminButton>
-      </div>
+    {formOpen && canManage && <AdminDialog open={formOpen} onClose={cancelForm} title={editingId ? "Editar ramal" : "Novo ramal"}
+      description="Configure o ramal e o funcionário vinculado." className="!w-[calc(100vw-1.5rem)] !max-w-[620px]"
+      minimizable={false} closable={!saving} modal={!embedded} showOverlay={!embedded} nestedScrollAssist={embedded}
+      footer={<div className="flex flex-wrap items-center justify-end gap-2">
+        <AdminButton variant="secondary" type="button" disabled={saving} onClick={cancelForm} >Cancelar</AdminButton>
+        <AdminButton variant="primary" type="button" disabled={saving} onClick={() => void save()} >
+          {saving ? <LoaderCircle className="animate-spin" size={16}/> : <Save size={16}/>} Salvar
+        </AdminButton>
+</div>}>
+      {error&&<p role="alert" className="mb-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-sm text-destructive">{error}</p>}
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="space-y-1 text-xs font-semibold text-foreground"><RequiredFieldLabel label="Número" required/>
           <FInput  type="number" min={100} max={9999} disabled={Boolean(editingId)} value={form.number} onChange={event => setForm(current => ({...current, number:event.target.value}))} />
@@ -321,32 +327,55 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
       </div>
       {!editingId&&groupSettings&&editableGroups.length>0&&<div className="mt-4 space-y-1"><label className="block text-sm font-medium">Grupo de saída</label><AdminSelect ariaLabel="Grupo de saída do novo ramal" value={newGroup} onValueChange={setNewGroup} options={[{value:'',label:'Sem autorização de saída externa'},...editableGroups.map(g=>({value:g.id,label:g.name+(g.id===groupSettings.default_group_id?' (padrão)':'')}))]}/><p className="text-xs text-muted-foreground">O vínculo será aplicado automaticamente após o provisionamento do ramal e a confirmação da central.</p></div>}
       <p className="mt-3 text-xs text-muted-foreground">Para preservar a configuração atual, o número não pode ser alterado depois do cadastro. Desative o ramal e crie outro se precisar mudar a numeração.</p>
-      <PbxSettingsFooter>
-        <AdminButton variant="secondary" type="button" disabled={saving} onClick={cancelForm} >Cancelar</AdminButton>
-        <AdminButton variant="primary" type="button" disabled={saving} onClick={() => void save()} >
-          {saving ? <LoaderCircle className="animate-spin" size={16}/> : <Save size={16}/>} Salvar
-        </AdminButton>
-      </PbxSettingsFooter>
-    </section>}
+    </AdminDialog>}
 
-    <section className="overflow-hidden rounded-xl border border-border bg-card">
-      <div className="border-b border-border px-4 py-3">
-        <h2 className="text-sm font-semibold text-foreground">Ramais cadastrados</h2>
-        <p className="mt-1 text-xs text-muted-foreground">{extensions.length} {extensions.length === 1 ? "ramal" : "ramais"} nesta empresa</p>
-      </div>
-      {loading ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={3} />)
-      : extensions.length === 0 ? <AdminSectionEmpty>Nenhum ramal cadastrado nesta empresa.</AdminSectionEmpty>
-      : <div className="divide-y divide-border">
-          {extensions.map(item => <div key={item.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Phone size={18} /></div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-foreground">{item.number} · {item.display_name}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">{item.employee_id ? employeeNames.get(item.employee_id) || "Funcionário vinculado" : "Sem funcionário vinculado"}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{statusText(item)}{item.desired_enabled ? "" : " · desativação solicitada"}</p>
-            </div>
-            {(() => {
-              const policy = callModes.find(mode => mode.extension_id === item.id && mode.organization_id === activeOrganizationId);
-              return <div className="w-full space-y-2 rounded-lg border border-border bg-muted/20 p-3 sm:order-last" aria-label={`Modo de chamada do ramal ${item.number}`}>
+    {section==="ramais"&&<section aria-label="Ramais cadastrados" className="min-w-0">
+      {loading ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={3}/>)
+      : extensions.length===0 ? <AdminSectionEmpty>Nenhum ramal cadastrado nesta empresa.</AdminSectionEmpty>
+      : <div className="overflow-x-auto border border-border">
+        <table className="w-full min-w-[790px] border-collapse text-left text-xs">
+          <thead className="bg-muted/40 text-muted-foreground"><tr>
+            {["Ramal","Nome / funcionário","Situação","Chamadas internas","Chamadas externas","Ações"].map(label=><th key={label} scope="col" className="whitespace-nowrap border-b border-border px-2.5 py-3 font-semibold">{label}</th>)}
+          </tr></thead>
+          <tbody>{extensions.map(item=>{
+            const policy=callModes.find(mode=>mode.extension_id===item.id&&mode.organization_id===activeOrganizationId);
+            const expanded=expandedId===item.id;
+            const modeControl=(scope:"internal"|"external")=>{
+              const field=`${scope}_mode` as const;
+              const label=scope==="internal"?"Chamadas internas":"Chamadas externas";
+              if(!policy)return <span className="text-muted-foreground">Sem confirmação</span>;
+              return canManage&&policy.can_manage?<AdminSelect ariaLabel={`${label} do ramal ${item.number}`}
+                value={modeDrafts[item.id]?.[field]??policy[field]} options={callModeOptions} disabled={saving}
+                onValueChange={value=>{setModeDrafts(current=>({...current,[item.id]:{internal_mode:policy.internal_mode,external_mode:policy.external_mode,...current[item.id],[field]:value as CallMode}}));setExpandedId(item.id);}}/>
+                : <span>{callModeLabel(policy[field])}</span>;
+            };
+            return <Fragment key={item.id}>
+              <tr className="border-b border-border/60 align-middle last:border-b-0">
+                <td className="px-2.5 py-3 font-semibold tabular-nums">{item.number}</td>
+                <td className="px-2.5 py-3"><p className="font-medium">{item.display_name}</p><p className="mt-1 text-muted-foreground">{item.employee_id?employeeNames.get(item.employee_id)||"Funcionário vinculado":"Sem vínculo"}</p></td>
+                <td className="px-2.5 py-3"><span className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium ${item.provisioning_status==="failed"?"bg-destructive/10 text-destructive":item.provisioning_status==="pending"?"bg-amber-500/10 text-amber-600 dark:text-amber-400":item.desired_enabled?"bg-emerald-500/10 text-emerald-700 dark:text-emerald-400":"bg-muted text-muted-foreground"}`} title={statusText(item)}>{item.provisioning_status==="failed"?"Falha":item.provisioning_status==="pending"?"Pendente":item.desired_enabled?"Ativo":"Inativo"}</span></td>
+                <td className="min-w-[135px] px-2.5 py-3">{modeControl("internal")}</td>
+                <td className="min-w-[135px] px-2.5 py-3">{modeControl("external")}</td>
+                <td className="px-2.5 py-3"><div className="flex items-center justify-end gap-1.5">
+            {canManage && <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+              <AdminButton variant="tertiary" size="sm" type="button" onClick={() => beginEdit(item)} disabled={saving}  title="Editar ramal">
+                <Pencil size={14} /> Editar
+              </AdminButton>
+              {item.is_managed && item.provisioning_status === "failed" &&
+                <AdminButton variant="secondary" size="sm" type="button" onClick={() => void retry(item)} disabled={saving} >
+                  <RefreshCw size={14} /> Tentar novamente
+                </AdminButton>}
+              {item.is_managed
+                ? <AdminButton variant={item.desired_enabled?"quaternary":"success"} size="sm" type="button" onClick={() => void toggle(item)} disabled={saving} >
+                    {item.desired_enabled ? <X size={14}/> : <Check size={14}/>} {item.desired_enabled ? "Inativar" : "Ativar"}
+                  </AdminButton>
+                : <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">Legado protegido</span>}
+            </div>}
+                  <AdminButton variant="ghost" size="sm" type="button" aria-expanded={expanded} aria-controls={`ramal-detalhes-${item.id}`} aria-label={`${expanded?"Recolher":"Expandir"} detalhes do ramal ${item.number}`} title="Detalhes" onClick={()=>setExpandedId(expanded?null:item.id)}><ChevronDown size={16} className={expanded?"rotate-180":""}/></AdminButton>
+                </div></td>
+              </tr>
+              {expanded&&<tr id={`ramal-detalhes-${item.id}`} className="border-b border-border"><td colSpan={6} className="p-0">
+              <div className="w-full space-y-3 bg-muted/20 p-4" aria-label={`Modo de chamada do ramal ${item.number}`}>
                 <p className="text-xs font-semibold">Permissões de chamada</p>
                 {policy ? <>
                   <p className="text-xs text-muted-foreground">{policy.status === "pending" ? "Aguardando a central" : policy.status === "failed" ? "Falha na aplicação" : "Aplicado"}</p>
@@ -358,9 +387,6 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
                       return <div key={scope} className="space-y-1">
                         <p className="text-xs font-semibold">{label}</p>
                         <p className="text-xs text-muted-foreground">Em uso: {callModeLabel(policy[`applied_${scope}_mode`])} · Solicitado: {callModeLabel(policy[field])}</p>
-                        {canManage && policy.can_manage && <AdminSelect ariaLabel={`${label} do ramal ${item.number}`}
-                          value={modeDrafts[item.id]?.[field] ?? policy[field]} options={callModeOptions} disabled={saving}
-                          onValueChange={value => setModeDrafts(current => ({...current,[item.id]:{internal_mode:policy.internal_mode,external_mode:policy.external_mode,...current[item.id],[field]:value as CallMode}}))} />}
                       </div>;
                     })}
                   </div>
@@ -380,26 +406,14 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
                   {queueSettings.map(queue=>{const chosen=queueDrafts[item.id]||extensionQueues(item.id);return <label key={queue.id} className="flex gap-2 items-center text-sm"><input type="checkbox" checked={chosen.includes(queue.id)} disabled={saving||!item.desired_enabled||!['applied','manual'].includes(item.provisioning_status)} onChange={event=>setQueueDrafts(current=>({...current,[item.id]:event.target.checked?[...chosen,queue.id]:chosen.filter(id=>id!==queue.id)}))}/>{queue.name}{queue.status==='pending'?' · Aguardando central':''}</label>;})}
                   <AdminButton type="button" variant="secondary" size="sm" disabled={saving||!queueDrafts[item.id]} onClick={()=>void saveQueues(item)}>Salvar filas</AdminButton>
                 </div>}
-              </div>;
-            })()}
-            {canManage && <div className="flex items-center gap-2">
-              <AdminButton variant="secondary" size="sm" type="button" onClick={() => beginEdit(item)} disabled={saving}  title="Editar ramal">
-                <Pencil size={14} /> Editar
-              </AdminButton>
-              {item.is_managed && item.provisioning_status === "failed" &&
-                <AdminButton variant="secondary" size="sm" type="button" onClick={() => void retry(item)} disabled={saving} >
-                  <RefreshCw size={14} /> Tentar novamente
-                </AdminButton>}
-              {item.is_managed
-                ? <AdminButton variant="secondary" size="sm" type="button" onClick={() => void toggle(item)} disabled={saving} >
-                    {item.desired_enabled ? <X size={14}/> : <Check size={14}/>} {item.desired_enabled ? "Desativar" : "Ativar"}
-                  </AdminButton>
-                : <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">Legado protegido</span>}
-            </div>}
-          </div>)}
-        </div>}
-    </section>
-    {canManage && activeOrganizationId && <UnionPbxAgentPanel organizationId={activeOrganizationId} legacyProfile={isPlatformOperatorOrganization} />}
+              </div>
+              </td></tr>}
+            </Fragment>;
+          })}</tbody>
+        </table>
+      </div>}
+    </section>}
+    {section==="ramais"&&canManage && activeOrganizationId && <UnionPbxAgentPanel organizationId={activeOrganizationId} legacyProfile={isPlatformOperatorOrganization} hideHealthyStatus />}
     <p className="text-xs text-muted-foreground">{isPlatformOperatorOrganization ? "O ramal 301 existente permanece protegido." : null}</p>
     {!embedded&&<AdminButton variant="ghost" type="button" onClick={onBack} >Voltar para o telefone</AdminButton>}
   </div>;
