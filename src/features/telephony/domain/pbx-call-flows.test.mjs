@@ -130,15 +130,32 @@ test('URA uses a single compact synchronization window and waits for confirmed r
  assert.match(page,/animate-spin text-amber-500/);
  assert.match(page,/Sincronizando com a central/);
  assert.match(page,/await waitForFlow\(api,current,id,draft.enabled\)/);
- assert.match(page,/await saveInboundDestination[\s\S]*?await waitForRoute\(current,org,entryNumber,'flow',id\)[\s\S]*?finishSync\('Fluxo sincronizado com sucesso\.'\)/);
+ assert.match(page,/await saveInboundDestination[\s\S]*?await waitForRoute\(current,org,number,kind,id\)/);
+ assert.match(page,/await routeNumbers\(current,numbers,'flow',id,telephony\?\.revision\)[\s\S]*?finishSync\('Fluxo sincronizado com sucesso\.'\)/);
  assert.match(page,/snapshot.status==='applied'[\s\S]*?matching.every/);
  assert.match(page,/Revisar e tentar novamente/);
  assert.doesNotMatch(page,/Fluxo salvo\. Confirmando/);
  assert.match(modal,/compactFlow\?"!w-\[calc\(100vw-1.5rem\)\] !max-w-\[460px\]"/);
- assert.match(modal,/closable=\{!flowSyncing\}/);
- assert.match(modal,/if\(!flowSyncing\)onClose\(\)/);
+ assert.match(modal,/closable=\{!flowSyncing&&!blockClose\}/);
+ assert.match(modal,/if\(!flowSyncing&&!blockClose\)onClose\(\)/);
  assert.match(modal,/onSyncStateChange=\{setFlowSyncState\}/);
  for(const [path,source] of [[base+'UnionPbxFlowsPage.tsx',page],[base+'UnionPbxSettingsDialog.tsx',modal]]){
   assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
  }
+});
+
+test('URA stages linked edits, keeps original numbers and separates activation from settings', async()=>{
+ const path='src/features/telephony/presentation/UnionPbxFlowsPage.tsx';
+ const source=readFileSync(path,'utf8');
+ assert.match(source,/setMaintenanceNumbers\(numbers\);setEntryNumber\(numbers\[0\]\|\|''\)/);
+ assert.match(source,/\{routingStage\?<section/);
+ assert.match(source,/await routeNumbers\(current,linked,target.kind,target.id,telephony.revision\)/);
+ assert.match(source,/maintenanceNumbers.length\?maintenanceNumbers/);
+ assert.match(source,/Restaurar vínculo e sair/);
+ assert.match(source,/onClick=\{\(\)=>beginEdit\(flow,flow.enabled\?'deactivate':'activate'\)\}/);
+ assert.doesNotMatch(source,/<FToggle label="Ativar fluxo"/);
+ assert.match(source,/<table className=/);
+ assert.match(source,/phoneLabel\(number\)/);
+ assert.match(source,/syncSteps.map/);
+ assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
 });
