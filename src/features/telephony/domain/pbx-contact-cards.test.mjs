@@ -19,7 +19,7 @@ test("operator has Estado column, missed callback, cached avatar fallback and co
   const path="src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx";
   const content=read(path);
   for (const label of ['Estado</th>','<PbxContactActivity','onReturnCall(number)','usePbxSavedContactCards',
-    'brokenAvatar','onError={() => setBrokenAvatar','<PhoneMissed','<PhoneOutgoing','<PhoneIncoming']) {
+    'brokenAvatar','onError={() => setBrokenAvatar','<CallOutcomeIcon','PhoneMissed','PhoneOutgoing','PhoneIncoming']) {
     assert.ok(content.includes(label), label);
   }
   assert.doesNotMatch(content, /<th[^>]*>Situação<\/th>/);
@@ -174,7 +174,8 @@ test("own DID is not a verified inbound caller and cannot become a callback",asy
  const operator=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
  assert.ok(phone.includes('session.direction === "incoming" && isOwnPbxLine'));
  assert.ok(operator.includes('row.direction==="inbound"&&isOwnPbxLine'));
- assert.ok(operator.includes('row.disposition !== "ANSWERED" && number'));
+ assert.ok(operator.includes("['unanswered','queue_unanswered','busy','failed'].includes(callOutcome(row)) && number"));
+ assert.ok(operator.includes('row.direction==="inbound"&&isOwnPbxLine'));
 });
 
 test("PABX directory progressively reuses saved contact photographs and local-only fallback",async()=>{
