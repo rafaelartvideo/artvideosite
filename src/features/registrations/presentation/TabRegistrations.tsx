@@ -17,7 +17,7 @@ import { queryKeys } from "@/infrastructure/query/query-keys";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu, AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
-import { AdminCard, AdminIconButton, AdminPage, BtnPrimary, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminIconButton, AdminPage, BtnPrimary, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
@@ -28,7 +28,7 @@ import {
   type EmployeeAccessFormState,
 } from "@/features/access/presentation/UserAccessSection";
 import { UserPermissionOverridesPage } from "@/features/access/presentation/UserPermissionOverridesPage";
-import { getEmployeeAccess, saveEmployeeAccess, setEmployeeAccessActive } from "@/features/access/infrastructure/user-access.repository";
+import { getEmployeeAccess, saveEmployeeAccess, setEmployeeAccessActive, getTestEmployeeOptions } from "@/features/access/infrastructure/user-access.repository";
 import { invalidAllowedIps, parseAllowedIps } from "@/features/access/domain/ip-access";
 import { useRegistrationLookups } from "../application/useRegistrationLookups";
 import {
@@ -67,6 +67,7 @@ import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
 import { saveEmployeeAccessHours } from "../infrastructure/employee-access-hours.repository";
 import type { EmployeeAccessHours } from "../domain/employee-access-hours";
 import { RegistrationRecordsPage } from "./RegistrationRecordsPage";
+import { TestEmployeeDialog } from "./TestEmployeeDialog";
 
 type Props = {
   routeResourceId?: string | null;
@@ -153,6 +154,10 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const canViewRecords = hasPermission("registrations.records.view") || canCreateRecords;
   const queryClient = useQueryClient();
   const organizationKey = activeOrganizationId || "";
+  const [testDialogOpen,setTestDialogOpen]=useState(false);
+  const testOptions=useQuery({queryKey:["test-employee-options",organizationKey],queryFn:()=>getTestEmployeeOptions(organizationKey),enabled:Boolean(activeOrganizationId&&!platformUsersOnly&&!driverQuickCreate&&!routeResourceId&&canList&&canCreateAccess&&canEditAccess&&canToggleAccess&&hasPermission("roles.edit")),staleTime:0,retry:false});
+  const canCreateTest=testOptions.data?.allowed===true&&testOptions.data.roles.length>0;
+  useEffect(()=>{setTestDialogOpen(false);},[activeOrganizationId]);
 
   const [nameSearch, setNameSearch] = useState("");
   const [documentSearch, setDocumentSearch] = useState("");
@@ -838,7 +843,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         permissionUserId={permissionUserId}
         canViewAccess={canViewAccess}
         canViewPermissionOverrides={canViewPermissionOverrides}
-        canEdit={canEdit}
+        canEdit={canEdit && routeRegistration.registration_source !== "test"}
         onClose={closeDetail}
         onEdit={() => {
           editorOriginRef.current = "detail";
@@ -873,11 +878,12 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
 
   return <div className="space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+    {testDialogOpen&&canCreateTest&&activeOrganizationId&&<TestEmployeeDialog key={activeOrganizationId} organizationId={activeOrganizationId} roles={testOptions.data!.roles} onClose={()=>setTestDialogOpen(false)} onCreated={()=>{setTestDialogOpen(false);setRoleFilter("employee");setStatusFilter("all");setNameSearch("");setDocumentSearch("");setPage(1);void queryClient.invalidateQueries({queryKey:listBaseKey});setToast({msg:"Funcionário de teste criado com sucesso.",type:"success"});}}/>}
     {loading ? <AdminWorkspaceSkeleton pageHeader searchFields={6} columns={8} rows={pageSize} /> : <>
     <PageHeader
       title={platformUsersOnly ? "Usuários" : "Cadastros"}
       subtitle={platformUsersOnly ? "Gerencie funcionários e acessos da Union World." : `${String(registrationsTotal)} cadastros realizados`}
-      actions={canCreate ? <BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : "Novo cadastro"}</BtnPrimary> : undefined}
+      actions={<div className="flex flex-wrap items-center gap-2">{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : "Novo cadastro"}</BtnPrimary>}</div>}
     />
 <AdminSearchPanel title={platformUsersOnly ? "Buscar usuário" : "Buscar cadastro"} headerActions={<>
       {hasActiveFilters && <AdminSearchClearButton onClick={clearFilters} />}
@@ -965,7 +971,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         const document = item.document ? item.person_type === "PJ" ? formatCnpj(item.document) : formatCpf(item.document) : "—";
         return <article key={item.id} className="cursor-default p-4" onClick={() => openItem(item)}>
           <div className="flex items-start justify-between gap-3">
-            <MobileCardField label="Nome / Razão social"><span className="break-words text-sm font-black">{item.name}</span>{item.registration_source === "site" && <span className="mt-1 inline-flex rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[9px] font-black text-[#0057e7]">Origem: Site</span>}</MobileCardField>
+            <MobileCardField label="Nome / Razão social"><span className="break-words text-sm font-black">{item.name}</span>{item.registration_source === "test" && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Teste</span>}{item.registration_source === "site" && <span className="mt-1 inline-flex rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[9px] font-black text-[#0057e7]">Origem: Site</span>}</MobileCardField>
             <div className="shrink-0 text-right"><div className="mb-1 text-[9px] font-black uppercase tracking-[0.12em] text-muted-foreground">Status</div><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></div>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
@@ -976,7 +982,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
           </div>
           <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3" onClick={event => event.stopPropagation()}>
             <span className="text-[9px] font-black uppercase tracking-[0.12em] text-muted-foreground">Ações</span>
-            <div className="flex items-center gap-1">{canEdit && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div>
+            <div className="flex items-center gap-1">{canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div>
           </div>
         </article>;
       })}</div>
@@ -985,7 +991,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         const employeeAccessProfileId = item.legacy_employee?.profile_id || item.employee_details?.[0]?.profile_id || null;
         const employeeUserActive = item.legacy_employee?.is_active !== false;
         const canToggleEmployee = canToggleAccess && activeRegistrationRoles(item).includes("employee") && Boolean(item.legacy_employee_id && employeeAccessProfileId);
-        return <tr key={item.id} className="cursor-default" onClick={() => openItem(item)}><td className="font-bold text-foreground"><div className="flex flex-wrap items-center gap-2">{item.name}{item.registration_source === "site" && <span className="rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[10px] font-black text-[#0057e7]">Site</span>}</div></td><td className="text-xs text-muted-foreground">{item.person_type === "PJ" ? "Pessoa Jurídica" : "Pessoa Física"}</td><td><div className="flex flex-wrap gap-1">{activeRegistrationRoles(item).map(role => <span key={role} className="rounded-full bg-[#eaf2ff] px-2 py-1 text-[10px] font-black text-[#0057e7]">{roleLabels[role]}</span>)}</div></td><td className="font-mono text-xs text-muted-foreground">{item.document ? item.person_type === "PJ" ? formatCnpj(item.document) : formatCpf(item.document) : "—"}</td><td className="text-xs text-muted-foreground">{formatPhone(item.phone || item.whatsapp) || "—"}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end gap-1" onClick={event => event.stopPropagation()}>{canEdit && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div></td></tr>;
+        return <tr key={item.id} className="cursor-default" onClick={() => openItem(item)}><td className="font-bold text-foreground"><div className="flex flex-wrap items-center gap-2">{item.name}{item.registration_source === "test" && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Teste</span>}{item.registration_source === "site" && <span className="rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[10px] font-black text-[#0057e7]">Site</span>}</div></td><td className="text-xs text-muted-foreground">{item.person_type === "PJ" ? "Pessoa Jurídica" : "Pessoa Física"}</td><td><div className="flex flex-wrap gap-1">{activeRegistrationRoles(item).map(role => <span key={role} className="rounded-full bg-[#eaf2ff] px-2 py-1 text-[10px] font-black text-[#0057e7]">{roleLabels[role]}</span>)}</div></td><td className="font-mono text-xs text-muted-foreground">{item.document ? item.person_type === "PJ" ? formatCnpj(item.document) : formatCpf(item.document) : "—"}</td><td className="text-xs text-muted-foreground">{formatPhone(item.phone || item.whatsapp) || "—"}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end gap-1" onClick={event => event.stopPropagation()}>{canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div></td></tr>;
       })}</tbody></table></div>
       <PaginationBar page={safePage} pageSize={pageSize} totalItems={totalItems} onPageChange={setPage} onPageSizeChange={setPageSize} />
     </>}</AdminCard></>}

@@ -239,3 +239,17 @@ export async function setUserPermissionOverrides(
   }
   return result;
 }
+
+export type TestEmployeeRole = { id: string; name: string };
+export async function getTestEmployeeOptions(organizationId: string): Promise<{ allowed: boolean; roles: TestEmployeeRole[] }> {
+  const { data, error } = await supabase.rpc("test_employee_options", { p_org: organizationId });
+  if (error) throw error;
+  return { allowed: data?.allowed === true, roles: Array.isArray(data?.roles) ? data.roles : [] };
+}
+
+export async function createTestEmployee(input: { organizationId: string; name: string; username: string; password: string; roleId: string }) {
+  return invokeEmployeeAccess({
+    action: "create_test_employee", organization_id: input.organizationId, full_name: input.name,
+    username: normalizeUsername(input.username), password: input.password, role_id: input.roleId,
+  });
+}
