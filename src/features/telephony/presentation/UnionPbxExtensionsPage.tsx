@@ -360,15 +360,16 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
           <tbody>{extensions.map(item=>{
             const policy=callModes.find(mode=>mode.extension_id===item.id&&mode.organization_id===activeOrganizationId);
             const expanded=expandedId===item.id;
-            const modeChanged=Boolean(policy&&(policy.status==="failed"||(modeDrafts[item.id]?.internal_mode??policy.internal_mode)!==policy.internal_mode||(modeDrafts[item.id]?.external_mode??policy.external_mode)!==policy.external_mode));
+            const modeChanged=Boolean(policy&&!(policy.status !== "failed"&&(modeDrafts[item.id]?.internal_mode??policy.internal_mode)===policy.internal_mode&&(modeDrafts[item.id]?.external_mode??policy.external_mode)===policy.external_mode));
             const modeControl=(scope:"internal"|"external")=>{
               const field=`${scope}_mode` as const;
               const label=scope==="internal"?"Chamadas internas":"Chamadas externas";
               if(!policy)return <span className="text-muted-foreground">Sem confirmação</span>;
-              return canManage&&policy.can_manage?<AdminSelect ariaLabel={`${label} do ramal ${item.number}`}
+              const applied=policy[`applied_${scope}_mode`];
+              return <div className="space-y-1">{canManage&&policy.can_manage?<AdminSelect ariaLabel={`${label} do ramal ${item.number}`}
                 value={modeDrafts[item.id]?.[field]??policy[field]} options={callModeOptions} disabled={saving||policy.status==="pending"}
                 onValueChange={value=>{setModeDrafts(current=>({...current,[item.id]:{internal_mode:policy.internal_mode,external_mode:policy.external_mode,...current[item.id],[field]:value as CallMode}}));}}/>
-                : <span>{callModeLabel(policy[field])}</span>;
+                : <span>{callModeLabel(policy[field])}</span>}{applied!==policy[field]&&<span className="block text-xs text-muted-foreground">Em uso: {callModeLabel(applied)}</span>}</div>;
             };
             return <Fragment key={item.id}>
               <tr className="border-b border-border/60 align-middle last:border-b-0">
@@ -379,7 +380,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
                 <td className="min-w-[135px] px-2.5 py-3">{modeControl("external")}{policy&&policy.status!=="applied"&&<div className="mt-1"><PbxSyncStatus status={policy.status}/></div>}</td>
                 <td className="px-2.5 py-3"><div className="flex items-center justify-end gap-1.5">
             {canManage && <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-              {policy?.can_manage&&modeChanged&&policy.status!=="pending"&&<AdminButton variant="primary" size="sm" disabled={saving} onClick={()=>void saveCallMode(policy)} title="Salvar modos"><Save size={14}/> Salvar</AdminButton>}
+              {policy?.can_manage&&modeChanged&&policy.status!=="pending"&&<AdminButton variant="primary" size="sm" disabled={saving} onClick={()=>void saveCallMode(policy)} title={policy.status==="failed"?"Tentar novamente":"Salvar modos"}><Save size={14}/> {policy.status==="failed"?"Tentar novamente":"Salvar"}</AdminButton>}
               <AdminButton variant="tertiary" size="sm" type="button" onClick={() => beginEdit(item)} disabled={saving}  title="Editar ramal">
                 <Pencil size={14} /> Editar
               </AdminButton>
