@@ -80,15 +80,22 @@ export function UnionPbxFloatingPhone({
   const home=useFloatingHomeLayout("pbx",nodeRef,compactViewport||!position,expanded,toolbarClearance);
   const drag=useRef<DragState|null>(null);
   const lastCallState=useRef<CallState>("idle");
+  const dockRef=useRef<Dock|null>(null);
 
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if (callState!=="idle" && (lastCallState.current==="idle" || lastCallState.current!==callState)) {
       setExpanded(true);
     }
-    if(callState==="idle"&&lastCallState.current!=="idle")setExpanded(false);
+    if(callState==="idle"&&lastCallState.current!=="idle"){
+      // Collapse and return to the coordinated bottom home before painting.
+      // Do not retain the expanded call's top/side dock or an unfinished drag.
+      drag.current=null;
+      dockRef.current=null;
+      setPosition(null);
+      setExpanded(false);
+    }
     lastCallState.current=callState;
   },[callState]);
-  const dockRef=useRef<Dock|null>(null);
   // The floating panel changes height between Internal/External and during a call.
   // Reapply the chosen edge whenever its intrinsic size changes; never let buttons
   // fall behind the bottom of the viewport, nor leave the panel in its old position.
