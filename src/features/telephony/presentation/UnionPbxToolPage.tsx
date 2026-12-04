@@ -1376,9 +1376,9 @@ setTestFlowError('');
         {registration !== "registered" && <p className="text-xs text-muted-foreground">Conecte o ramal para testar o áudio.</p>}
       </div>
     </AdminDialog>
-    {!isPageOpen && (displayRegistration !== "offline" || callState !== "idle") && !miniClosed && !queueDeferred && (
+    {!isPageOpen && (displayRegistration !== "offline" || callState !== "idle") && !miniClosed && (
       <UnionPbxFloatingPhone
-        registration={displayRegistration} callState={callState} callResult={connectedElsewhere?"Conectado em outra aba":callResult}
+        registration={displayRegistration} callState={callState} queueDeferred={queueDeferred} callResult={connectedElsewhere?"Conectado em outra aba":callResult}
         extension={ownNumber ?? null}
         caller={displayingCall ? currentCallerCard?.name || formatPbxNumber(remoteParty) : undefined}
         canReturnMissed={registration==="registered"&&callState==="idle"&&canUseExternal&&canMakeExternalCalls&&!outputPending}
