@@ -9,6 +9,7 @@ import call_modes
 import recording_runtime as rr
 
 _PREVIEW={}
+_QUEUE_OFFER_PREVIEW=set()
 class CallModeRuntimeError(ValueError): pass
 
 def own(agent,org): rr.own(agent,org)
@@ -24,13 +25,26 @@ def state(agent):
     if set(value.get('legacy_originals',{}))-{'union-fvx-managed.conf','union-fvx-crm-outbound.conf'}: raise CallModeRuntimeError('Invalid external route identity')
     return value
 
+def queue_offer_path(agent): return agent.STATE_DIR/'queue-offer-v1'
+def queue_offer_enabled(agent):
+    if agent.PROFILE_ID is None:return False
+    if str(agent.STATE_DIR) in _QUEUE_OFFER_PREVIEW:return True
+    path=queue_offer_path(agent)
+    if not path.exists() and not path.is_symlink():return False
+    rr.trusted(path,True)
+    if path.read_bytes()!=b'1\n':raise CallModeRuntimeError('Invalid queue offer marker')
+    return True
+
+def render_context(agent,snapshot,org):
+    return call_modes.compile_context(snapshot,org,agent.DIALPLAN_CONTEXT if agent.PROFILE_ID else 'union-internal',agent.PROFILE_ID is None,queue_offer=queue_offer_enabled(agent))
+
 def source_context(agent):
     current=state(agent)
     return call_modes.context_name(current['snapshot']['organization_id']) if current else (agent.DIALPLAN_CONTEXT if agent.PROFILE_ID else 'union-internal')
 def decorate(agent,raw,external=False):
     current=state(agent)
     scoped=current and any('internal_mode' in row for row in current['snapshot']['extensions'])
-    return call_modes.decorate_routes(raw,current['snapshot']['organization_id'],external=external and scoped) if current else raw
+    return call_modes.decorate_routes(raw,current['snapshot']['organization_id'],external=external and scoped,queue_offer=queue_offer_enabled(agent)) if current else raw
 
 @contextmanager
 def preview(agent,snapshot):
@@ -112,11 +126,11 @@ def verify(agent,org):
     if not current: raise CallModeRuntimeError('Call modes not prepared')
     snapshot=current['snapshot']; call_modes.validate_snapshot(snapshot,org,agent.PROFILE_ID is None)
     base=agent.DIALPLAN_CONTEXT if agent.PROFILE_ID else 'union-internal'
-    expected=call_modes.compile_context(snapshot,org,base,agent.PROFILE_ID is None); path=context_file(agent,org); rr.trusted(path)
+    expected=render_context(agent,snapshot,org); path=context_file(agent,org); rr.trusted(path)
     if path.read_bytes()!=expected or agent.DIALPLAN_MAIN.read_text().splitlines().count('#include "extensions.d/'+path.name+'"')!=1: raise CallModeRuntimeError('Call mode context changed')
     for chunk in re.split(rb'(?m)(?=^\[)',expected):
         if chunk.startswith(b'['):
-            name=chunk.split(b']',1)[0][1:].decode(); agent._verify_loaded_context(name,chunk,['s'] if name.endswith('-receive') else ['_X!'],[])
+            name=chunk.split(b']',1)[0][1:].decode(); agent._verify_loaded_context(name,chunk,(['s','queue'] if queue_offer_enabled(agent) else ['s']) if name.endswith('-receive') else ['_X!'],[])
     for path,expected in ((agent.MASTER_FILE,agent.render_master()),(agent.DIALPLAN_MANAGED,agent.render_internal_routes()[0])):
         if path.read_bytes()!=expected: raise CallModeRuntimeError('Call mode rendered files mismatch')
     if agent.QUEUE_TEST_FILE.exists() and agent.QUEUE_TEST_FILE.read_bytes()!=agent.render_queue_configs()[1]: raise CallModeRuntimeError('Call mode queue mismatch')
@@ -154,7 +168,7 @@ def reconcile(agent,snapshot,org,initial=False):
     key=str(agent.STATE_DIR); _PREVIEW[key]=next_state
     try:
         path=context_file(agent,org); base=agent.DIALPLAN_CONTEXT if agent.PROFILE_ID else 'union-internal'
-        proposed={path:rr.spec(agent,call_modes.compile_context(snapshot,org,base,agent.PROFILE_ID is None),path),file(agent):rr.spec(agent,agent.json_bytes(next_state),file(agent),True)}
+        proposed={path:rr.spec(agent,render_context(agent,snapshot,org),path),file(agent):rr.spec(agent,agent.json_bytes(next_state),file(agent),True)}
         for target,raw in ((agent.MASTER_FILE,agent.render_master()),(agent.DIALPLAN_MANAGED,agent.render_internal_routes()[0])): proposed[target]=rr.spec(agent,raw,target)
         if agent.QUEUE_TEST_FILE.exists(): proposed[agent.QUEUE_TEST_FILE]=rr.spec(agent,agent.render_queue_configs()[1],agent.QUEUE_TEST_FILE)
         main=agent.DIALPLAN_MAIN.read_bytes(); include=('#include "extensions.d/'+path.name+'"').encode()
