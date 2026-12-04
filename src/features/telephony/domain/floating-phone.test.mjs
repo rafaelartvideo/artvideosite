@@ -285,3 +285,22 @@ test("global CRM header connects the persistent phone without ending an active c
  assert.match(app,/canAccessPbxTool && user\?\.id && activeOrganizationId/);
  for(const [source,path] of [[header,headerPath],[phone,phonePath]])await transformWithEsbuild(source,path,{loader:"tsx"});
 });
+
+
+test("mini-PABX missed-call badge uses grouped tenant-scoped incoming history and authorized callbacks",async()=>{
+ const base="src/features/telephony/presentation/";
+ const history=read(base+"PbxMiniMissedCalls.tsx"),floating=read(base+"UnionPbxFloatingPhone.tsx"),phone=read(base+"UnionPbxToolPage.tsx");
+ assert.match(history,/from\("pbx_call_conversations"\)/);
+ assert.match(history,/count:"exact"/);
+ assert.match(history,/\.eq\("organization_id",activeOrganizationId!\)\.eq\("direction","inbound"\)\.in\("call_outcome",\["unanswered","queue_unanswered"\]\)/);
+ assert.match(history,/organization_id=eq\./);
+ assert.match(history,/removeChannel\(channel\)/);
+ assert.match(history,/usePbxSavedContactCards/);
+ assert.match(floating,/missed\.count>99\?"99\+":missed\.count/);
+ assert.match(floating,/disabled=\{callState!=="idle"\}/);
+ assert.match(floating,/setMissedOpen\(false\);\s*setExpanded\(true\)/);
+ const callback=phone.slice(phone.indexOf("const returnMissedCall ="),phone.indexOf("const callExternal ="));
+ for(const guard of ["normalizeNationalDestination(number)","isOwnPbxLine(number,ownLineNumbers)",'registration!=="registered"','callState!=="idle"',"!canUseExternal","!canMakeExternalCalls","sessionRef.current","uaOrganizationRef.current!==activeOrganizationId","originateExternal(destination,number)"])assert.ok(callback.includes(guard),guard);
+ assert.match(phone,/onReturnMissed=\{returnMissedCall\}/);
+ for(const name of ["PbxMiniMissedCalls.tsx","UnionPbxFloatingPhone.tsx","UnionPbxToolPage.tsx"])await transformWithEsbuild(read(base+name),base+name,{loader:"tsx"});
+});
