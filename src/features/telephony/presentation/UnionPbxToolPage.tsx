@@ -1057,10 +1057,10 @@ setTestFlowError('');
 
   const displayingCall = callState !== "idle";
   const showIdleDialer = callState === "idle";
-  const dialerContent = <div className="space-y-3">
-    <div className={displayingCall ? "mx-auto w-full max-w-[390px] space-y-3" : "space-y-3"}>
+  const dialerContent = <div data-pbx-dialer className="space-y-3">
+    <div data-pbx-dial-controls className={displayingCall ? "mx-auto w-full max-w-[390px] space-y-3" : "space-y-3"}>
     {callModeUnavailable && <p role="status" className="text-xs text-muted-foreground">Modo de chamada sem atualização. A central continua verificando as permissões.</p>}
-          {displayingCall && <div role="status" className={`rounded-lg border p-3 ${held && callState === "active"
+          {displayingCall && <div data-pbx-call-summary role="status" className={`rounded-lg border p-3 ${held && callState === "active"
             ? "border-amber-400/35 bg-amber-500/10" : "border-primary/20 bg-primary/5"}`}>
             <p className={`mb-2 text-center text-sm font-semibold ${held && callState === "active"
               ? "text-amber-700 dark:text-amber-300" : "text-foreground"}`}>
@@ -1092,7 +1092,7 @@ setTestFlowError('');
                 {label}
               </button>)}
           </div>}
-          {showIdleDialer && <div className="space-y-2">
+          {showIdleDialer && <div data-pbx-dial-target className="space-y-2">
             <AdminFieldLabel label={dialMode === "external" && canUseExternal ? "Número com DDD" : "Ramal, fila ou URA"} />
             <div className="relative">
               <FInput type="tel" inputMode="tel" autoComplete="off"
@@ -1125,7 +1125,7 @@ setTestFlowError('');
             className="flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-primary">
             Teclado numérico {callKeypadExpanded ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}
           </button>}
-          {(showIdleDialer || (callState === "active" && callKeypadExpanded)) && <div className="grid grid-cols-3 gap-2" aria-label="Teclado de discagem">
+          {(showIdleDialer || (callState === "active" && callKeypadExpanded)) && <div data-pbx-keypad className="grid grid-cols-3 gap-2" aria-label="Teclado de discagem">
             {([["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]] as const).map(([digit, letters]) =>
               <button key={digit} type="button" aria-label={`Tecla ${digit}`}
                 disabled={callState === "idle" && (digit === "*" || digit === "#") || (callState !== "idle" && callState !== "active") || (callState === "active" && dtmfDisabled)}
@@ -1186,12 +1186,14 @@ setTestFlowError('');
           {callState === "idle" && isPageOpen && (directoryError || testQueueError || (dialMode === "internal" && testFlowError)) &&
             <p className="text-xs text-muted-foreground">{directoryError || testQueueError || (dialMode === "internal" ? testFlowError : "")}</p>}
     </div>
-    {displayingCall && pbxContactPhoneKey(remoteParty) && <div className="min-w-0 text-left">
+    {displayingCall && pbxContactPhoneKey(remoteParty) && <>
+      {!isPageOpen && <button type="button" data-pbx-details-link className="hidden w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-2 py-2 text-xs font-semibold text-primary" onClick={onOpen}>Ver dados e histórico do contato</button>}
+      <div data-pbx-contact-details className="min-w-0 text-left">
       <PbxCrmContactPanel organizationId={activeOrganizationId} phone={remoteParty}
         active={true} source={currentCallerCard?.source}/>
       <PbxContactActivity organizationId={activeOrganizationId} number={remoteParty}
         active={true} revision={completedCall.sequence} callBusy={true}/>
-    </div>}
+    </div></>}
   </div>;
 
   return <>
