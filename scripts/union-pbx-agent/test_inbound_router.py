@@ -141,7 +141,7 @@ class InboundRouteSafetyTests(unittest.TestCase):
         self.assertNotIn("union-fvx-registration",content)
         self.assertNotIn("sip2.fvx.com.br",content)
         self.assertNotIn("pjsip.conf",content)
-        for wait in (0, 301, "120"):
+        for wait in (-1, 29, 301, "120"):
             with self.subTest(wait=wait):
                 with self.assertRaises(pbx.AgentError):
                     inbound.queue_route({**item,"max_wait_seconds":wait})
