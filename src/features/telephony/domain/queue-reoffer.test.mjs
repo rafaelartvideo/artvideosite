@@ -15,7 +15,14 @@ test('queue deferral retains the original SIP dialog and never defers direct cal
  assert.match(hangup,/setting\.seconds\*1000/);
  assert.ok(hangup.indexOf('return;\n    }')<hangup.indexOf('session?.terminate()'));
  assert.match(phone,/clearQueueReoffer\(\);queueOfferRef\.current=null;/);
- assert.match(phone,/!miniClosed && !queueDeferred/);
+ assert.match(phone,/!isPageOpen && \(displayRegistration !== "offline" \|\| callState !== "idle"\) && !miniClosed && \(/);
+ assert.doesNotMatch(phone,/!miniClosed && !queueDeferred/);
+ assert.match(phone,/queueDeferred=\{queueDeferred\}/);
+ const floating=readFileSync(root+'UnionPbxFloatingPhone.tsx','utf8');
+ assert.match(floating,/lastDeferred\.current!==queueDeferred/);
+ assert.match(floating,/const status=callState==="incoming"&&!queueDeferred/);
+ assert.match(floating,/lastDeferred\.current=queueDeferred/);
+ await transformWithEsbuild(floating,root+'UnionPbxFloatingPhone.tsx',{loader:'tsx'});
  assert.match(phone,/const showIdleDialer = callState === "idle" \|\| queueDeferred;/);
  assert.match(phone,/else if\(showIdleDialer&&/);
  assert.match(phone,/queueDeferred&&<p role="status" className="text-center text-xs leading-5 text-muted-foreground">Chamada adiada<\/p>/);
