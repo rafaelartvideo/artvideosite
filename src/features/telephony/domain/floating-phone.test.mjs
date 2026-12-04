@@ -65,7 +65,8 @@ test("completed SIP sessions immediately release the dialer and new invites ring
   const page=read(pagePath),floating=read(floatingPath);
   assert.doesNotMatch(page,/incomingRetry|retryRef|INCOMING_RETRY_GRACE_MS|Aguardando novo toque/);
   assert.doesNotMatch(floating,/retrying|Aguardando novo toque/);
-  assert.ok(page.includes('const displayingCall = callState !== "idle";'));
+  assert.ok(page.includes('const displayingCall = callState !== "idle" && !queueDeferred;'));
+  assert.match(page,/clearQueueReoffer\(\);queueOfferRef\.current=null;/);
   assert.ok(page.includes('const showIdleDialer = callState === "idle";'));
   assert.ok(page.includes('sessionRef.current = null;\n          setCallState("idle");'));
   assert.ok(page.includes('session.direction === "incoming" ? "incoming" : "dialing"'));
