@@ -130,6 +130,32 @@ class RuntimeTests(unittest.TestCase):
         apply_snapshot(self.agent,changed,ORG)
         self.agent.universal_apply_bundle.assert_called_once()
 
+    def test_inbound_destination_only_never_reloads_native_sip(self):
+        init(self.agent,ORG);self.native()
+        snap=self.snapshot()
+        self.assertTrue(snap['document']['dids'])
+        apply_snapshot(self.agent,snap,ORG)
+        self.agent.universal_apply_bundle.reset_mock()
+        self.agent.universal_observe_operational=Mock(return_value=self.agent.universal_observe.return_value)
+        changed=copy.deepcopy(snap);changed['revision']=2
+        changed['document']['dids'][0].update(destination_kind='flow',destination_id=uid(99))
+        with patch('universal_telephony_runtime.supports_hot_inbound',return_value=True):
+            result=apply_snapshot(self.agent,changed,ORG)
+        self.assertEqual(result['revision'],2)
+        self.agent.universal_apply_bundle.assert_not_called()
+        self.agent.universal_observe_operational.assert_called_once_with(ORG,changed)
+
+    def test_inbound_destination_rejects_old_agent_instead_of_reloading(self):
+        init(self.agent,ORG);self.native()
+        snap=self.snapshot();apply_snapshot(self.agent,snap,ORG)
+        self.agent.universal_apply_bundle.reset_mock()
+        changed=copy.deepcopy(snap);changed['revision']=2
+        changed['document']['dids'][0].update(destination_kind='flow',destination_id=uid(99))
+        with patch('universal_telephony_runtime.supports_hot_inbound',return_value=False),self.assertRaises(RuntimeErrorSafe):
+            apply_snapshot(self.agent,changed,ORG)
+        self.agent.universal_apply_bundle.assert_not_called()
+        self.assertEqual(applied_state(self.agent)['revision'],1)
+
     def test_busy_is_quiet_and_preserves_state(self):
         class Busy(Exception):pass
         init(self.agent,ORG);self.native();self.agent.Busy=Busy
