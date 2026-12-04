@@ -42,6 +42,13 @@ class StandardReceptionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             standard.standard_assets(org,'../../other',0)
 
+    def test_supplement_is_tenant_scoped_and_preserves_welcome_and_timeout(self):
+        self.assertIsNone(standard.queue_supplement(str(uuid.uuid4()),'feminino'))
+        org=standard.QUEUE_SUPPLEMENT_ORG
+        raw=wav(b'\0\0'*8000)
+        with patch.object(standard,'verified_pack',return_value=self.fixture()),patch.object(standard,'queue_supplement',return_value={'busy':raw,'periodic':raw}),patch.object(standard,'store',side_effect=['old_wait','timeout','welcome','busy','periodic']):
+            self.assertEqual(standard.standard_assets(org,'feminino',0),{'wait':'periodic','periodic':'periodic','timeout':'timeout','welcome':'welcome','busy':'busy'})
+
     def test_native_menu_uses_only_fixed_fragments_and_actual_digit_order(self):
         org=str(uuid.uuid4());out=io.BytesIO()
         keys=['menu_inicio','menu_atendente','menu_vendas','digite_1','digite_2','boas_vindas','fora_horario','feriado','opcao_invalida','sem_opcao','transferencia']
