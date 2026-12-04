@@ -1103,10 +1103,9 @@ setTestFlowError('');
   };
 
   const displayingCall = callState !== "idle" && !queueDeferred;
-  const showIdleDialer = callState === "idle";
+  const showIdleDialer = callState === "idle" || queueDeferred;
   const dialerContent = <div data-pbx-dialer className="space-y-3">
     <div data-pbx-dial-controls className={displayingCall ? "mx-auto w-full max-w-[390px] space-y-3" : "space-y-3"}>
-    {queueDeferred&&<p role="status" className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">Oferta da fila adiada. Se continuar disponível, voltará a tocar automaticamente.</p>}
     {callModeUnavailable && <p role="status" className="text-xs text-muted-foreground">Modo de chamada sem atualização. A central continua verificando as permissões.</p>}
           {displayingCall && <div data-pbx-call-summary role="status" className={`rounded-lg border p-3 ${held && callState === "active"
             ? "border-amber-400/35 bg-amber-500/10" : "border-primary/20 bg-primary/5"}`}>
@@ -1176,11 +1175,11 @@ setTestFlowError('');
           {(showIdleDialer || (callState === "active" && callKeypadExpanded)) && <div data-pbx-keypad className="grid grid-cols-3 gap-2" aria-label="Teclado de discagem">
             {([["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]] as const).map(([digit, letters]) =>
               <button key={digit} type="button" aria-label={`Tecla ${digit}`}
-                disabled={callState === "idle" && (digit === "*" || digit === "#") || (callState !== "idle" && callState !== "active") || (callState === "active" && dtmfDisabled)}
+                disabled={showIdleDialer && (digit === "*" || digit === "#") || (!showIdleDialer && callState !== "active") || (callState === "active" && dtmfDisabled)}
                 onClick={() => {
                   if (callState === "active") sendDigit(digit);
                   if(callState==="active"&&!dtmfDisabled)phoneSounds()?.digit(digit);
-                  else if(callState==="idle"&&/^\d$/.test(digit)){
+                  else if(showIdleDialer&&/^\d$/.test(digit)){
                     const external=dialMode==="external"&&canUseExternal;
                     if((external?externalTarget.replace(/\D/g,"").length:dialTarget.length)<(external?11:6)){
                       phoneSounds()?.digit(digit);
@@ -1229,6 +1228,7 @@ setTestFlowError('');
             <AdminButton variant="primary" className="!w-full" type="button" disabled={!password.trim()}
               onClick={connect}><Phone size={15}/> Conectar</AdminButton>
           </div>}
+          {queueDeferred&&<p role="status" className="text-center text-xs leading-5 text-muted-foreground">Chamada adiada</p>}
           {callResult&&notice===callResult&&<p role="status" className={`break-words text-xs leading-5 ${/não foi possível|interrompida/i.test(callResult)?"text-destructive":"text-muted-foreground"}`}>{callResult}</p>}
           {(!callResult||notice!==callResult)&&(registration === "error" || /falha|erro|não foi possível|aguarde|bloquead|sem confirmação|nenhum ramal/i.test(notice)) && <p role="alert" className="break-words text-xs leading-5 text-destructive">{notice}</p>}
           {callState === "idle" && isPageOpen && (directoryError || testQueueError || (dialMode === "internal" && testFlowError)) &&
