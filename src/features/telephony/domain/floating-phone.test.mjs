@@ -266,3 +266,22 @@ test("mini-PABX fits the actual remaining height and preserves access to caller 
  assert.match(css,/\[data-pbx-floating="true"\]\[data-pbx-compact="true"\] \[data-pbx-details-link\] \{\s*display: flex/);
  for(const [source,path] of [[phone,phonePath],[tool,toolPath]])assert.ok((await transformWithEsbuild(source,path,{loader:"tsx"})).code.length>150);
 });
+
+
+test("global CRM header connects the persistent phone without ending an active call",async()=>{
+ const headerPath="src/features/admin-shell/presentation/AdminHeader.tsx";
+ const phonePath="src/features/telephony/presentation/UnionPbxToolPage.tsx";
+ const header=read(headerPath),phone=read(phonePath),app=read("src/app/Admin.tsx");
+ for(const id of ["pbx-connection-desktop","pbx-connection-mobile"]){
+  assert.ok(header.includes('id="'+id+'"'));
+  assert.ok(phone.includes('"'+id+'"'));
+ }
+ assert.match(phone,/headerAnchors\.map\(anchor=>createPortal/);
+ assert.match(phone,/onClick=\{connectFromHeader\}/);
+ const action=phone.slice(phone.indexOf("const connectFromHeader="),phone.indexOf("const prepareRingback ="));
+ assert.match(action,/if\(sessionRef\.current\|\|callState!=="idle"\)\{onOpen\(\);return;\}/);
+ assert.match(action,/connectDirectly\(\)/);
+ assert.equal((app.match(/<UnionPbxToolPage\b/g)||[]).length,1);
+ assert.match(app,/canAccessPbxTool && user\?\.id && activeOrganizationId/);
+ for(const [source,path] of [[header,headerPath],[phone,phonePath]])await transformWithEsbuild(source,path,{loader:"tsx"});
+});
