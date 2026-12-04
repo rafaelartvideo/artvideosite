@@ -277,3 +277,25 @@ test("funções exibem nomes resumidos e abrem lista completa sem editar o perfi
   assert.match(roles, /selectedMembers\.map\(member =>/);
   assert.doesNotMatch(roles, /memberCounts\[role\.id\]/);
 });
+
+
+test("Ferramentas exposes independent Anatel and field-map access without treating GPS sharing as viewing",()=>{
+ const keys=["tools.view","tools.anatel.view","field_tracking.view","field_tracking.share","queue.view","pbx.view","marketplace.view","ai.view","whatsapp.inbox.menu.view","settings.channels.view"];
+ const group=taxonomy.buildPermissionGroups(keys.map((key,id)=>({id:String(id),key}))).find(g=>g.name==="Ferramentas");
+ assert.deepEqual(new Set(group.permissions.map(p=>p.key)),new Set(keys));
+ assert.equal(taxonomy.permissionSectionName({key:"tools.anatel.view"}),"Anatel");
+ assert.equal(taxonomy.permissionPresentationKind({key:"tools.anatel.view"}),"visual");
+ assert.deepEqual(taxonomy.permissionDependencies("field_tracking.share"),["tools.view"]);
+ assert.ok(taxonomy.permissionDependencies("tools.anatel.view").includes("tools.view"));
+ for(const file of ["src/app/Admin.tsx","src/features/admin-shell/presentation/AdminSidebar.tsx"]){
+  const source=read(file);
+  assert.match(source,/if \(tab === "fieldTracking"\) return hasPermission\("field_tracking.view"\)/);
+  assert.doesNotMatch(source,/hasPermission\("field_tracking.view"\) \|\| hasPermission\("field_tracking.share"\)/);
+  assert.match(source,/hasPermission\("tools.view"\) && hasPermission\("tools.anatel.view"\)/);
+ }
+ const app=read("src/app/Admin.tsx");
+ assert.match(app,/hasPermission\("tools.anatel.view"\) \? \[\{ id: "anatel"/);
+ const sql=read("supabase/migrations/20261204185611_anatel_individual_tool_permission.sql");
+ assert.match(sql,/when p_key='tools.anatel.view' then array\[\]::text\[\]/);
+ assert.doesNotMatch(sql,/insert into public.role_permissions/i);
+});

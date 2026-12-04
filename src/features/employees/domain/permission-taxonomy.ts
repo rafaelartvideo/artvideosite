@@ -23,7 +23,7 @@ const MODULE_LABELS: Record<string, string> = {
 // sem compartilhar autorização entre integrações diferentes.
 const TOOL_MODULE_SECTIONS: Record<string, string> = {
   field_tracking: "Mapa de Campo",
-  queue: "Union Fila",
+  queue: "Union Senhas",
   pbx: "PABX Union",
   marketplace: "Marketplace Union",
   ai: "Union IA",
@@ -88,7 +88,7 @@ export function permissionModuleName(permission: PermissionRecord) {
   if (key.startsWith("customer_requests.")) return "Pedidos Avulsos";
   if (key.startsWith("platform.announcements.")) return "Avisos";
   if (key.startsWith("platform.billing.")) return "Financeiro";
-  if (key.startsWith("platform.catalog.")) return "Ferramentas";
+  if (key.startsWith("platform.catalog.") || key === "whatsapp.inbox.menu.view" || key.startsWith("settings.channels.")) return "Ferramentas";
   const prefix = key.split(".")[0];
   if (prefix === "tools" || TOOL_MODULE_SECTIONS[prefix]) return "Ferramentas";
   if (MODULE_LABELS[prefix]) return MODULE_LABELS[prefix];
@@ -112,11 +112,12 @@ export function permissionSectionName(permission: PermissionRecord) {
   }
   if (key.startsWith("platform.catalog.")) return "Catálogo Inteligente";
   if (key.startsWith("customer_requests.")) return key.endsWith(".view") ? "Acesso" : "Ações";
-  if (key.startsWith("settings.channels.")) return "Canais de Atendimento";
+  if (key.startsWith("settings.channels.") || key === "whatsapp.inbox.menu.view") return "Atendimentos";
   if (key === "agenda.menu.view" || key === "whatsapp.inbox.menu.view" || key === "customers.menu.view" || key === "customers.module.create") return "Navegação";
   if (module === "internal_chat") return key === "internal_chat.use" ? "Acesso" : key.includes(".settings.") || key.includes(".metrics.") ? "Administração" : "Ações";
   if (module === "tools") {
     if (key === "tools.sac_digital.use") return "SAC Digital";
+    if (key === "tools.anatel.view") return "Anatel";
     return "Acesso geral";
   }
   if (TOOL_MODULE_SECTIONS[module]) return TOOL_MODULE_SECTIONS[module];
@@ -258,6 +259,7 @@ const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
   "customer_requests.create": ["customer_requests.view"],
   "customer_requests.update": ["customer_requests.view"],
   "orders.monitor.manage": ["orders.monitor.view"],
+  "tools.anatel.view": ["tools.view"],
   "field_tracking.view": ["tools.view"],
   "technician_panel.data.customer": ["technician_panel.view"],
   "technician_panel.data.customer_document": ["technician_panel.data.customer", "technician_panel.view"],
@@ -359,6 +361,8 @@ export function permissionDependencies(key: string) {
   if (key.startsWith("internal_chat.")) return key === "internal_chat.use" ? [] : ["internal_chat.use"];
   // WhatsApp não possui chave whatsapp.view: exige a leitura da caixa de entrada.
   if (key === "whatsapp.inbox.menu.view") return ["whatsapp.inbox.view"];
+  // Sharing GPS (driver portal/reporter) is not permission to see other locations.
+  if (key === "field_tracking.share") return ["tools.view"];
   if (key === "customers.menu.view") return ["customers.view"];
   if (key === "customers.module.create") return ["customers.menu.view", "customers.create", "customers.view"];
   if (key === "platform.catalog.view") return ["tools.view"];

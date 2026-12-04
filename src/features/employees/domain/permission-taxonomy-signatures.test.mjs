@@ -39,7 +39,7 @@ test("groups Ferramentas permissions by integrated module", () => {
   assert.deepEqual(
     ferramentas.sections.map(section => section.name),
     ["Acesso geral", "Mapa de Campo", "Marketplace Union", "PABX Union",
-      "SAC Digital", "Union Fila", "Union IA"],
+      "SAC Digital", "Union IA", "Union Senhas"],
   );
   assert.equal(groups.find(group => group.name === "Agenda")?.permissions.length, 1);
 });
