@@ -1,6 +1,7 @@
 import { myCallMode, boundCallMode, canOriginate, type BoundCallMode } from "../application/call-modes";
 import { FInput, AdminSelect, AdminFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Headphones, LoaderCircle, Mic, MicOff, Phone, PhoneIncoming, PhoneOff, ChevronDown, ChevronUp, ShieldCheck, Unplug, Delete, Radio, ArrowLeft, RefreshCw } from "lucide-react";
 import { PageHeader, AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { useAuth } from "@/lib/auth";
@@ -74,6 +75,10 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const intentKey = pbxSessionKey(authSession?.access_token, user?.id, activeOrganizationId);
   const isPlatformOperatorOrganization = organizations.find(item => item.organization_id === activeOrganizationId)?.is_platform_operator === true;
   const [password, setPassword] = useState("");
+  const [headerAnchors,setHeaderAnchors]=useState<HTMLElement[]>([]);
+  useEffect(()=>{
+    setHeaderAnchors(["pbx-connection-desktop","pbx-connection-mobile"].map(id=>document.getElementById(id)).filter((node):node is HTMLElement=>Boolean(node)));
+  },[]);
 
   const [deviceDialogOpen, setDeviceDialogOpen] = useState(false);
   const [sipUser, setSipUser] = useState(isPlatformOperatorOrganization ? SIP_USER : "");
@@ -81,7 +86,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [externalGrant,setExternalGrant]=useState<ExternalDialGrant|null>(null);
   const canUseExternal=externalDialingAllowed(allowExternalCalls,isPlatformOperatorOrganization,activeOrganizationId,sipUser,externalGrant);
   const [lineNumbers,setLineNumbers]=useState<{organizationId:string;numbers:string[]}|null>(null);
-  const [checkingManaged, setCheckingManaged] = useState(false);
+  const [checkingManaged, setCheckingManaged] = useState(true);
   const [managedLookupError, setManagedLookupError] = useState("");
   const [directoryRevision, setDirectoryRevision] = useState(0);
   const [manualMode, setManualMode] = useState(false);
@@ -318,7 +323,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    if ((!isPageOpen && !pendingDialRequest) || !activeOrganizationId) { setCheckingManaged(false); return () => { cancelled = true; }; }
+    if (!activeOrganizationId) { setCheckingManaged(false); return () => { cancelled = true; }; }
     setCheckingManaged(true);
     setManagedLookupError("");
     void findMyManagedPbxExtension(activeOrganizationId, controller.signal)
@@ -783,6 +788,18 @@ setTestFlowError('');
     }
   };
 
+  const connectFromHeader=()=>{
+    // The global shortcut is only another control of the persistent SIP instance.
+    // Opening the phone during a call must not stop the current session.
+    if(sessionRef.current||callState!=="idle"){onOpen();return;}
+    if(checkingManaged&&registration!=="registered"&&registration!=="connecting")return;
+    if(registration==="offline"||registration==="error"){
+      setMiniClosed(false);
+      if(!managedExtension||manualMode||managedExtension.provisioning_status!=="applied"){onOpen();}
+    }
+    connectDirectly();
+  };
+
   const prepareRingback = () => {
     ringbackRef.current?.dispose();
     setRingbackBlocked(false);
@@ -1244,7 +1261,17 @@ setTestFlowError('');
     </div></>}
   </div>;
 
+  const headerConnectionLabel=callState!=="idle"?"Abrir chamada":registration==="registered"?"Desconectar ramal":registration==="connecting"?"Cancelar conexão":"Conectar ramal";
   return <>
+    {headerAnchors.map(anchor=>createPortal(
+      <button type="button" data-pbx-header-connection="true" aria-label={headerConnectionLabel}
+        title={headerConnectionLabel+(ownNumber?" "+ownNumber:"")+(registration==="error"&&notice?" · "+notice:"")}
+        disabled={checkingManaged&&registration==="offline"}
+        onClick={connectFromHeader}
+        className={`relative inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50 md:px-2.5 ${registration==="registered"?"border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300":registration==="connecting"?"border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300":"border-transparent text-muted-foreground hover:text-primary"}`}>
+        {registration==="connecting"||checkingManaged&&registration==="offline"?<LoaderCircle size={16} className="animate-spin"/>:<span className="relative flex items-center"><Phone size={17}/><span className={`absolute -right-1 -top-1 h-2 w-2 rounded-full ring-1 ring-card ${registration==="registered"?"bg-emerald-500":"bg-red-500"}`}/></span>}
+        <span className="hidden lg:inline">{registration==="registered"?"Conectado":registration==="connecting"?"Conectando...":checkingManaged?"Consultando...":"Conectar"}{ownNumber?" "+ownNumber:""}</span>
+      </button>,anchor,anchor.id))}
     {/* Mantido montado mesmo fora da rota: WebSocket, sessao SIP e audio nao sao interrompidos na navegacao. */}
     {/* Audio fica montado durante toda a navegação para não interromper chamadas. */}
     <audio ref={remoteAudioRef} autoPlay playsInline aria-label="Áudio da ligação" className="hidden" />
