@@ -11,6 +11,13 @@ import agent as pbx
 
 
 class InboundRouteSafetyTests(unittest.TestCase):
+    def test_unlimited_queue_route_has_no_overall_deadline(self):
+        q={"id":str(uuid.uuid4()),"enabled":True,"max_wait_seconds":0}
+        self.assertIn(("Queue("+pbx.queue_identity(q["id"])+",r,,,)").encode(),inbound.queue_route(q))
+        for invalid in (-1,29,301):
+            with self.assertRaises(pbx.AgentError):
+                inbound.queue_route({**q,"max_wait_seconds":invalid})
+
     def test_select_queue_parses_asterisk_full_output(self):
         queue_id=str(uuid.uuid4())
         name=pbx.queue_identity(queue_id)
