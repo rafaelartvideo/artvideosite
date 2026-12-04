@@ -121,3 +121,24 @@ test('preview component only plays two immutable original WAVs; no upload contro
  assert.match(edge,/Ed25519/);assert.match(edge,/is_platform_operator/);assert.match(edge,/upsert:false/);
  assert.match(edge,/digest\(raw\)!==sample.sha/);
 });
+
+test('URA uses a single compact synchronization window and waits for confirmed routing', async()=>{
+ const base='src/features/telephony/presentation/';
+ const page=readFileSync(base+'UnionPbxFlowsPage.tsx','utf8');
+ const modal=readFileSync(base+'UnionPbxSettingsDialog.tsx','utf8');
+ assert.match(page,/if\(syncState\)return/);
+ assert.match(page,/animate-spin text-amber-500/);
+ assert.match(page,/Sincronizando com a central/);
+ assert.match(page,/await waitForFlow\(api,current,id,draft.enabled\)/);
+ assert.match(page,/await saveInboundDestination[\s\S]*?await waitForRoute\(current,org,entryNumber,'flow',id\)[\s\S]*?finishSync\('Fluxo sincronizado com sucesso\.'\)/);
+ assert.match(page,/snapshot.status==='applied'[\s\S]*?matching.every/);
+ assert.match(page,/Revisar e tentar novamente/);
+ assert.doesNotMatch(page,/Fluxo salvo\. Confirmando/);
+ assert.match(modal,/compactFlow\?"!w-\[calc\(100vw-1.5rem\)\] !max-w-\[460px\]"/);
+ assert.match(modal,/closable=\{!flowSyncing\}/);
+ assert.match(modal,/if\(!flowSyncing\)onClose\(\)/);
+ assert.match(modal,/onSyncStateChange=\{setFlowSyncState\}/);
+ for(const [path,source] of [[base+'UnionPbxFlowsPage.tsx',page],[base+'UnionPbxSettingsDialog.tsx',modal]]){
+  assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
+ }
+});
