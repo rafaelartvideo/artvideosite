@@ -8,5 +8,5 @@ psql -X -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261203235409_pbx
 PGOPTIONS="${PGOPTIONS:-} -c pbx.disposable=true" psql -X -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_managed_reception_database.sql
 psql -X -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261204150527_pbx_periodic_announcement_sequence.sql
 PGOPTIONS="${PGOPTIONS:-} -c pbx.disposable=true" psql -X -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_periodic_reception_database.sql
-psql -X -d postgres -v ON_ERROR_STOP=1 -f docs/pbx/queue-timeout.candidate.sql
+psql -X -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261204151100_pbx_queue_timeout_routing.sql
 PGOPTIONS="${PGOPTIONS:-} -c pbx.disposable=true" psql -X -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_queue_timeout_database.sql
