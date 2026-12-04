@@ -2,6 +2,8 @@
 """Root-only, internal ConfBridge pilot. No SIP credentials, public routes or
 production call redirects. This is NOT a browser-facing conference service."""
 import argparse
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -152,14 +154,31 @@ def cli(command,timeout=40):
     return output
 
 
-def room_path(room):
+def room_directory():
     root=agent.STATE_DIR/'conference-lab'
     if root.is_symlink():fail('Diretorio da sala inseguro.')
     root.mkdir(mode=0o700,exist_ok=True)
     st=root.stat()
     if st.st_uid!=0 or stat.S_IMODE(st.st_mode)!=0o700:
         fail('Diretorio da sala sem protecao.')
-    return root/(room_id(room)+'.json')
+    return root
+
+
+def room_path(room):
+    return room_directory()/(room_id(room)+'.json')
+
+
+@contextmanager
+def mutation_lock():
+    fd=os.open(room_directory()/'control.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+    try:
+        st=os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or stat.S_IMODE(st.st_mode)!=0o600:
+            fail('Bloqueio de conferencia inseguro.')
+        try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:fail('Outra operacao de conferencia em andamento.')
+        yield
+    finally:os.close(fd)
 
 
 def read_room(org,room):
@@ -225,6 +244,11 @@ def run(args):
         print(json.dumps({'sala':data['room'],'participantes':[{'ramal':n,'silenciado':m['muted'],'aguardando':m['waiting']} for n,m in members.items()],
                           'convites_sem_entrada_confirmada':sorted(set(data['attempted'])-set(members))},ensure_ascii=False))
         return
+    with mutation_lock():
+        mutate(args,org)
+
+
+def mutate(args,org):
     # Recheck current runtime before allowing any new invitation.
     agent.verify_profile_runtime()
     if args.action=='start':

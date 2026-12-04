@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 import uuid
 from unittest.mock import patch
 
@@ -60,5 +62,27 @@ class ConferenceLabTests(unittest.TestCase):
         c.check_idle_endpoints(invite,{'complete':True,'channels':{'id':{'channel':'PJSIP/'+self.e1+'-00000001'}}})
         with self.assertRaises(c.ConferenceError):c.check_idle_endpoints(invite,{'complete':False,'channels':{}})
 
+    def test_unconfirmed_invite_is_reserved_before_command(self):
+        data={'room':self.room,'attempted':dict(self.attempted)}
+        calls=[]
+        invite=c.plan_invites(['303'],self.owned,self.attempted,self.room)
+        def write(path,raw):
+            calls.append(('write',raw))
+        def command(cmd):
+            calls.append(('command',cmd))
+            raise c.ConferenceError('uncertain')
+        with patch.object(c,'room_path',return_value='room.json'):
+            with self.assertRaises(c.ConferenceError):c.submit_invite(data,invite,command=command,write=write)
+        self.assertEqual([item[0] for item in calls],['write','command'])
+        self.assertEqual(data['attempted']['303'],self.e3)
+        with self.assertRaises(c.ConferenceError):c.plan_invites(['303'],self.owned,data['attempted'],self.room)
+
+    @unittest.skipUnless(c.os.geteuid()==0,'root-owned pilot state')
+    def test_mutations_are_serialized(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(c.agent,'STATE_DIR',Path(d)):
+            with c.mutation_lock():
+                with self.assertRaises(c.ConferenceError):
+                    with c.mutation_lock():self.fail('parallel operation admitted')
+            with c.mutation_lock():pass
 
 if __name__=='__main__':unittest.main()
