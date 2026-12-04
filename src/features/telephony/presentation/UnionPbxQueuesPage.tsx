@@ -124,6 +124,19 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
     return ()=>{cancelled=true;};
   },[activeOrganizationId,canManage,reload]);
 
+  useEffect(()=>{
+    if(!activeOrganizationId||!canManage)return;
+    let active=true;
+    const channel=supabase.channel("pbx-queue-configuration-"+activeOrganizationId)
+      .on("postgres_changes",{event:"UPDATE",schema:"public",table:"pbx_queues",filter:"organization_id=eq."+activeOrganizationId},payload=>{
+        if(!active)return;
+        const row=payload.new as PbxQueue;
+        if(row.organization_id!==activeOrganizationId)return;
+        setQueues(old=>old.map(item=>item.id===row.id?{...item,...row}:item));
+      }).subscribe();
+    return()=>{active=false;void supabase.removeChannel(channel);};
+  },[activeOrganizationId,canManage]);
+
   const memberByQueue=useMemo(()=>{
     const map=new Map<string,string[]>();
     for(const entry of members){
@@ -335,9 +348,9 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
             </header>
             {applied&&<div className="border-t border-border px-4 py-3">
               <QueueLiveDetails status={live.items[queue.id]} now={live.now} compact hideMembers/>
-              <button type="button" aria-expanded={expanded} onClick={()=>setExpandedQueue(expanded?null:queue.id)} className="mt-3 flex w-full items-center justify-between gap-2 rounded-md px-1 py-2 text-left text-xs font-semibold hover:bg-muted">
+              <AdminButton variant="ghost" size="sm" aria-expanded={expanded} onClick={()=>setExpandedQueue(expanded?null:queue.id)} className="mt-3 w-full !justify-between !px-1 !text-left">
                 Atendentes ({assigned.length})<ChevronDown size={16} className={expanded?"rotate-180 transition-transform":"transition-transform"}/>
-              </button>
+              </AdminButton>
               {expanded&&<UnionPbxMemberAvailability queueId={queue.id}
                 members={assigned.map(id=>extensionById.get(id)).filter((item):item is PbxExtension=>Boolean(item)).map(item=>({id:item.id,number:item.number,name:item.display_name}))}
                 controls={live.controls} status={live.items[queue.id]} now={live.now} ready={live.ready} busy={saving}

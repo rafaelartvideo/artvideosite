@@ -81,3 +81,23 @@ test('PABX usa console do operador e modais protegidos mantendo a chamada', asyn
     assert.ok((await transformWithEsbuild(source, path, { loader: 'tsx' })).code);
   }
 });
+
+test('filas tem ações no cabeçalho, atendentes recolhíveis e confirmações do CRM', async()=>{
+ const root='src/features/telephony/presentation/';
+ const queues=readFileSync(root+'UnionPbxQueuesPage.tsx','utf8');
+ const reception=readFileSync(root+'UnionPbxReceptionSettings.tsx','utf8');
+ const confirm=readFileSync(root+'PbxActionConfirmation.tsx','utf8');
+ assert.match(queues,/<header[\s\S]*?Recepção[\s\S]*?Editar[\s\S]*?<\/header>/);
+ assert.match(queues,/aria-expanded=\{expanded\}/);
+ assert.match(queues,/compact hideMembers/);
+ assert.match(queues,/!formOpen&&!receptionQueue/);
+ assert.match(queues,/PbxSettingsFooter/);
+ assert.match(reception,/PbxSettingsFooter/);
+ assert.match(reception,/PbxActionConfirmation title="Salvar recepção"/);
+ assert.match(confirm,/<AdminDialog/);
+ assert.match(confirm,/footer=\{/);
+ for(const [path,source] of [['UnionPbxQueuesPage.tsx',queues],['UnionPbxReceptionSettings.tsx',reception],['PbxActionConfirmation.tsx',confirm]]){
+  assert.doesNotMatch(source,/window\.confirm\(/);
+  assert.ok((await transformWithEsbuild(source,root+path,{loader:'tsx'})).code.length>100);
+ }
+});
