@@ -69,6 +69,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
   const isPlatformOperatorOrganization=organizations.find(item=>item.organization_id===activeOrganizationId)?.is_platform_operator===true;
   const canManage=hasPermission("pbx.manage");
   const [queues,setQueues]=useState<PbxQueue[]>([]);
+  const [unlimitedQueues,setUnlimitedQueues]=useState<Set<string>>(new Set());
   const [members,setMembers]=useState<PbxMember[]>([]);
   const [extensions,setExtensions]=useState<PbxExtension[]>([]);
   const [loading,setLoading]=useState(true);
@@ -86,22 +87,24 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
 
   useEffect(()=>{
     let cancelled=false;
-    setLoading(true);setError("");setQueues([]);setMembers([]);setExtensions([]);
+    setLoading(true);setError("");setQueues([]);setMembers([]);setExtensions([]);setUnlimitedQueues(new Set());
     setFormOpen(false);setForm(emptyForm);setReceptionQueue(null);setExpandedQueue(null);setConfirmQueue(null);
     if(!canManage||!activeOrganizationId) {
       setLoading(false);
       return ()=>{cancelled=true;};
     }
     void (async()=>{
-      const [queueResult,extensionResult]=await Promise.all([
+      const [queueResult,extensionResult,policyResult]=await Promise.all([
         pbxRequest(signal => supabase.from("pbx_queues")
           .select("id,organization_id,name,test_extension,strategy,ring_seconds,max_wait_seconds,enabled,provisioning_status,last_error")
           .eq("organization_id",activeOrganizationId).order("test_extension").limit(50).abortSignal(signal), "Consulta PABX", { signal: requestScope.current.signal }).catch(pbxOperationError),
         pbxRequest(signal => supabase.from("pbx_extensions")
           .select("id,number,display_name,desired_enabled,provisioning_status")
           .eq("organization_id",activeOrganizationId).order("number").limit(300).abortSignal(signal), "Consulta PABX", { signal: requestScope.current.signal }).catch(pbxOperationError),
+        pbxRequest(signal=>supabase.from("pbx_queue_reception").select("queue_id").eq("organization_id",activeOrganizationId).eq("enabled",true).eq("timeout_action","unlimited").limit(50).abortSignal(signal),"Consulta PABX",{signal:requestScope.current.signal}).catch(pbxOperationError),
       ]);
       if(cancelled) return;
+      if(!policyResult.error)setUnlimitedQueues(new Set((policyResult.data||[]).map(item=>item.queue_id)));
       if(queueResult.error||extensionResult.error){
         setError("Não foi possível carregar as filas e os ramais. " +
           (queueResult.error?.message||extensionResult.error?.message||""));
@@ -284,9 +287,10 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
             />
         </label>}
         <label className="space-y-1 text-xs font-semibold text-foreground">Espera máxima (30–300 s)
-          <FInput type="number" min={30} max={300} value={form.maxWaitSeconds}
+          <FInput type="number" min={30} max={300} value={form.maxWaitSeconds} disabled={!!form.id&&unlimitedQueues.has(form.id)}
             onChange={e=>setForm(f=>({...f,maxWaitSeconds:e.target.value}))}
             />
+          {form.id&&unlimitedQueues.has(form.id)&&<span className="block text-xs font-normal text-muted-foreground">Espera sem limite ativada na recepção.</span>}
         </label>
         <div className="self-end py-2"><FToggle label="Fila ativa" checked={form.enabled} disabled={saving} onChange={enabled=>setForm(f=>({...f,enabled}))}/></div>
       </div>
@@ -335,7 +339,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
                     <h3 className="break-words text-sm font-semibold">{queue.test_extension} · {queue.name}</h3>
                     <span className={queue.provisioning_status==="failed"?"text-xs font-medium text-destructive":applied?"text-xs font-medium text-emerald-600 dark:text-emerald-400":"text-xs text-muted-foreground"}>{queue.enabled?statusLabels[queue.provisioning_status]:"Desativada"+(queue.provisioning_status==="pending"?" · Aguardando sincronização":"")}</span>
                   </div>
-                  <p className="text-xs text-muted-foreground">{strategyLabels[queue.strategy]} · Espera máxima {queue.max_wait_seconds}s</p>
+                  <p className="text-xs text-muted-foreground">{strategyLabels[queue.strategy]} · {unlimitedQueues.has(queue.id)?"Sem limite de espera":`Espera máxima ${queue.max_wait_seconds}s`}</p>
                   <p className="flex items-center gap-1 text-xs text-muted-foreground"><Users size={14}/> {assigned.length} {assigned.length===1?"ramal":"ramais"}</p>
                   {queue.provisioning_status==="failed"&&<p className="break-words text-xs text-destructive">{queue.last_error||"Não foi possível aplicar na VPS."}</p>}
                 </div>
