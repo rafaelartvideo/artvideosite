@@ -59,7 +59,7 @@ function callNumber(row: CallHistoryRow) {
 export function CallOutcomeIcon({row,size=19,showLabel=false}:{row:CallHistoryRow;size?:number;showLabel?:boolean}){
  const status=callOutcome(row);
  const Icon=status==='answered'?(row.direction==='outbound'?PhoneOutgoing:PhoneIncoming):status==='after_hours'?Clock:status==='holiday'?CalendarDays:status==='ivr'?Network:status==='queue_unanswered'?PhoneOff:status==='unconfirmed'?CircleHelp:PhoneMissed;
- const color=status==='answered'?'text-emerald-600 dark:text-emerald-400':status==='after_hours'||status==='queue_unanswered'?'text-amber-600 dark:text-amber-400':status==='holiday'?'text-purple-600 dark:text-purple-400':status==='ivr'?'text-blue-600 dark:text-blue-400':status==='unconfirmed'?'text-muted-foreground':'text-red-600 dark:text-red-400';
+ const color=status==='answered'?'text-emerald-600 dark:text-emerald-400':status==='after_hours'?'text-amber-600 dark:text-amber-400':status==='holiday'?'text-purple-600 dark:text-purple-400':status==='ivr'?'text-blue-600 dark:text-blue-400':status==='unconfirmed'?'text-muted-foreground':'text-red-600 dark:text-red-400';
  return <span role="img" title={outcomeLabels[status]} aria-label={outcomeLabels[status]} className={`inline-flex items-center gap-1.5 ${color}`}><Icon size={size} className="shrink-0"/>{showLabel&&<span className="text-[11px] font-medium">{outcomeLabels[status]}</span>}</span>;
 }
 function initials(value: string) {
