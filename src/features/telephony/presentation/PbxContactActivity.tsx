@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Clock, Network, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { pbxRequest } from "../application/pbx-request";
 import {
-  callDuration, dispositionLabels, loadCallHistory, localHistoryDate,
+  callDuration, callOutcome, outcomeLabels, loadCallHistory, localHistoryDate,
   type CallHistoryRow, type HistoryFilters,
 } from "../application/call-history";
 import { formatPbxNumber } from "../domain/pbx-display";
@@ -31,8 +31,8 @@ function activityDate(value: string) {
   return `${prefix}, ${date.toLocaleTimeString("pt-BR", {hour:"2-digit",minute:"2-digit"})}`;
 }
 function resultTitle(row: CallHistoryRow) {
-  if (row.disposition !== "ANSWERED") return row.disposition === "NO ANSWER" ? "Chamada não atendida"
-    : `Chamada: ${dispositionLabels[row.disposition] || "sem atendimento"}`;
+  const outcome = callOutcome(row);
+  if (outcome !== "answered") return outcomeLabels[outcome];
   return row.direction === "outbound" ? "Chamada realizada" : row.direction === "inbound"
     ? "Chamada recebida" : "Chamada interna atendida";
 }
@@ -108,13 +108,24 @@ export function PbxContactActivity({ organizationId, number, active, revision, o
     {ready && !failed && currentRows.length === 0 && <p className="py-5 text-center text-xs text-muted-foreground">Nenhuma chamada encontrada com este contato.</p>}
     {ready && !failed && <div className="space-y-1.5">
       {shown.map(row => {
-        const answered = row.disposition === "ANSWERED";
+        const outcome = callOutcome(row);
+        const answered = outcome === "answered";
+        const Icon = answered ? (row.direction === "outbound" ? PhoneOutgoing : PhoneIncoming)
+          : outcome === "after_hours" ? Clock : outcome === "holiday" ? CalendarDays
+          : outcome === "ivr" ? Network : outcome === "unconfirmed" ? CircleHelp
+          : outcome === "queue_unanswered" ? PhoneOff : PhoneMissed;
+        const tone = answered ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          : outcome === "after_hours" ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+          : outcome === "holiday" ? "bg-purple-500/10 text-purple-600 dark:text-purple-400"
+          : outcome === "ivr" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400"
+          : outcome === "unconfirmed" ? "bg-muted text-muted-foreground"
+          : "bg-red-500/10 text-red-600 dark:text-red-400";
         const extension = responsibleExtension(row);
         const numberToCall = returnNumber(row);
-        const canCall = Boolean(onDialNumber) && !answered && !callBusy && /\d{3,15}/.test(numberToCall.replace(/\D/g, ""));
+        const canCall = Boolean(onDialNumber) && ["unanswered","queue_unanswered","busy","failed"].includes(outcome) && !callBusy && /\d{3,15}/.test(numberToCall.replace(/\D/g, ""));
         return <div key={row.id} className="group flex min-w-0 items-center gap-2 rounded-lg p-2 hover:bg-muted/60">
-          <span aria-label={resultTitle(row)} className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${answered ? "bg-emerald-500/10 text-emerald-600" : "bg-red-500/10 text-red-600"}`}>
-            {!answered ? <PhoneMissed size={17}/> : row.direction === "outbound" ? <PhoneOutgoing size={17}/> : <PhoneIncoming size={17}/>}
+          <span aria-label={resultTitle(row)} className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${tone}`}>
+            <Icon size={17}/>
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold" title={resultTitle(row)}>{resultTitle(row)}</p>
