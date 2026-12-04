@@ -182,9 +182,11 @@ def apply_snapshot(agent,snapshot,org):
                 for name in ('universal_verify_bundle','universal_renew_lease'):
                     if not callable(getattr(agent,name,None)):fail()
                 agent.universal_verify_bundle(None,full)
-                agent.universal_renew_lease(org,snapshot['expires_at'])
+                observed=agent.universal_renew_lease(org,snapshot['expires_at'])
+                if not isinstance(observed,dict) or observed.get('ready') is not True:fail()
+                state['observed']=observed
             state['snapshot'].update(issued_at=snapshot['issued_at'],expires_at=snapshot['expires_at'])
-            if callable(getattr(agent,'universal_observe',None)):
+            if not full['document']['routing_enabled'] and callable(getattr(agent,'universal_observe',None)):
                 state['observed']=agent.universal_observe(org,state['snapshot'])
             state.pop('failure',None)
             write(paths(agent),state);return report(agent)
