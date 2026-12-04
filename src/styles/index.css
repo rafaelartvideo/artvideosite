@@ -484,6 +484,62 @@ html[data-admin-theme="dark"] {
 	border-color: var(--primary-light) !important;
 }
 
+/* Mini-PABX: fit real available height, including when another floating
+ * panel or the sticky CRM toolbar reserves part of the viewport. Keep the
+ * original full-size module intact; scrolling remains an accessibility
+ * fallback for extremely short windows or exceptional alerts. */
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-floating-header] {
+  padding: 4px 8px;
+}
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-floating-content]:not(.hidden) {
+  padding: 8px;
+}
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-dialer] > :not([hidden]) ~ :not([hidden]),
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-dial-controls] > :not([hidden]) ~ :not([hidden]),
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-dial-target] > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 6px;
+  margin-bottom: 0;
+}
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-dial-mode] > button {
+  min-height: 36px;
+  padding: 4px 8px;
+}
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-keypad] {
+  gap: 4px;
+}
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-keypad] > button {
+  height: 44px;
+  font-size: 18px;
+  line-height: 20px;
+}
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-call-summary] {
+  padding: 6px 8px;
+}
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-call-summary] > p {
+  margin-bottom: 4px;
+}
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-contact-details] {
+  display: none;
+}
+[data-pbx-floating="true"][data-pbx-compact="true"] [data-pbx-details-link] {
+  display: flex;
+}
+[data-pbx-floating="true"][data-pbx-short="true"] [data-pbx-keypad] > button {
+  height: 36px;
+  font-size: 16px;
+  line-height: 17px;
+}
+[data-pbx-floating="true"][data-pbx-short="true"] [data-pbx-keypad] > button > span {
+  font-size: 9px;
+  line-height: 10px;
+}
+[data-pbx-floating="true"][data-pbx-short="true"] [data-pbx-dial-target] input,
+[data-pbx-floating="true"][data-pbx-short="true"] [data-pbx-dial-target] button[role="combobox"] {
+  min-height: 36px;
+  height: 36px;
+  padding-block: 4px;
+}
+
 /* A seta do chat interno herda o contorno efetivo do painel, inclusive no tema escuro. */
 .admin-crm[data-internal-chat-floating="true"] > [data-internal-chat-arrow] {
   border-color: inherit !important;
