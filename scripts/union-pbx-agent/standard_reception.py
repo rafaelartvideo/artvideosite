@@ -29,6 +29,24 @@ def pack_ready():
     try:verified_pack();return True
     except (OSError,ValueError):return False
 
+# Tenant-scoped supplement: the original standard voice pack is unchanged.
+QUEUE_SUPPLEMENT_SHA256='8ef729142c7a22edb819970eacec13d5eb324af62607701abe9f4b69962f2ab6'
+QUEUE_SUPPLEMENT_ORG='00000000-0000-4000-8000-000000000001'
+def queue_supplement(org,voice):
+    if org!=QUEUE_SUPPLEMENT_ORG:return None
+    path=Path('/etc/union-pbx-agent/tenants')/org/'queue-voice-supplement.zip'
+    if path.is_symlink():raise ValueError('Pacote de espera inseguro.')
+    if not path.exists():return None
+    stat=path.stat()
+    if not path.is_file() or stat.st_uid!=0 or stat.st_mode&0o022 or not 0<stat.st_size<=1000000:
+        raise ValueError('Pacote de espera inseguro.')
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=QUEUE_SUPPLEMENT_SHA256:
+        raise ValueError('Pacote de espera divergente.')
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        return {role:wav(samples(archive.read('catalogo/'+key+'_'+voice+'.wav')))
+                for role,key in (('busy','atendentes_ocupados'),('periodic','aguarde_atendimento'))}
+
 def standard_assets(org,voice,group,include_welcome=True):
     if voice not in ('feminino','masculino'):
         raise ValueError('Voz invalida.')
@@ -40,6 +58,10 @@ def standard_assets(org,voice,group,include_welcome=True):
         wait=store(org,read('aguarde_atendimento'),group)
         result={'wait':wait,'periodic':wait,'timeout':store(org,read('encerramento'),group)}
         if include_welcome:result['welcome']=store(org,read('boas_vindas'),group)
+        supplement=queue_supplement(org,voice)
+        if supplement is not None:
+            result['busy']=store(org,supplement['busy'],group)
+            result['wait']=result['periodic']=store(org,supplement['periodic'],group)
         return result
 
 # Fixed phrases; never interpolate tenant-provided paths or freeform text.
