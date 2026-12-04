@@ -130,10 +130,13 @@ class RuntimeTests(unittest.TestCase):
         apply_snapshot(self.agent,changed,ORG)
         self.agent.universal_apply_bundle.assert_called_once()
 
+    def add_inbound_fixture(self,snap):
+        snap['document']['connections'][0].update(inbound_enabled=True,inbound_cidrs=['192.0.2.1/32'])
+        snap['document']['dids'].append(dict(id=uid(90),connection_id=uid(3),number='7931422005',destination_kind='queue',destination_id=uid(91),enabled=True))
+
     def test_inbound_destination_only_never_reloads_native_sip(self):
         init(self.agent,ORG);self.native()
-        snap=self.snapshot()
-        self.assertTrue(snap['document']['dids'])
+        snap=self.snapshot();self.add_inbound_fixture(snap)
         apply_snapshot(self.agent,snap,ORG)
         self.agent.universal_apply_bundle.reset_mock()
         self.agent.universal_observe_operational=Mock(return_value=self.agent.universal_observe.return_value)
@@ -147,7 +150,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_inbound_destination_rejects_old_agent_instead_of_reloading(self):
         init(self.agent,ORG);self.native()
-        snap=self.snapshot();apply_snapshot(self.agent,snap,ORG)
+        snap=self.snapshot();self.add_inbound_fixture(snap);apply_snapshot(self.agent,snap,ORG)
         self.agent.universal_apply_bundle.reset_mock()
         changed=copy.deepcopy(snap);changed['revision']=2
         changed['document']['dids'][0].update(destination_kind='flow',destination_id=uid(99))
