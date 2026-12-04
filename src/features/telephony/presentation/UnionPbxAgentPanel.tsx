@@ -14,7 +14,7 @@ type Agent = {
   last_seen_at: string | null;
 };
 
-export function UnionPbxAgentPanel({ organizationId, legacyProfile = false, administration = false, registrationEnabled = true }: { organizationId: string; legacyProfile?: boolean; administration?: boolean; registrationEnabled?: boolean }) {
+export function UnionPbxAgentPanel({ organizationId, legacyProfile = false, administration = false, registrationEnabled = true, hideHealthyStatus = false }: { organizationId: string; legacyProfile?: boolean; administration?: boolean; registrationEnabled?: boolean; hideHealthyStatus?: boolean }) {
   const profileOption = legacyProfile ? "" : `--profile ${organizationId} `;
   const requestScope = useRef(new AbortController());
   useEffect(() => {
@@ -99,6 +99,8 @@ export function UnionPbxAgentPanel({ organizationId, legacyProfile = false, admi
   const centralStatus = loading ? "Consultando central…" : loadError ? "Não foi possível consultar a central"
     : agents.some(agent => isAgentHeartbeatFresh(agent.enabled, agent.last_seen_at, now)) ? "Central com comunicação recente"
     : agents.some(agent => agent.enabled) ? "Comunicação não confirmada · atualize o estado" : "Configuração pendente";
+
+  if (hideHealthyStatus && !administration && !loading && !loadError && agents.some(agent => isAgentHeartbeatFresh(agent.enabled, agent.last_seen_at, now))) return null;
 
   return <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5" aria-label="Ponte PABX com VPS">
     <div className="flex flex-wrap items-center justify-between gap-3">
