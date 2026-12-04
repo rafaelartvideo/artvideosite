@@ -241,8 +241,8 @@ export function UnionPbxFloatingPhone({
     <div data-pbx-floating-content className={expanded ? "min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-3" : "hidden"}>
       {expanded && children}
     </div>
-    {!expanded&&callState==="incoming"&&<p className="flex items-center gap-2 px-3 pb-2 text-xs text-amber-700">
-      <PhoneIncoming size={14}/> Nova chamada
+    {!expanded&&callState==="incoming"&&<p className="flex shrink-0 items-center gap-2.5 px-3 py-2.5 text-sm font-semibold leading-5 text-amber-700 dark:text-amber-300">
+      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden="true"><PhoneIncoming size={17} className="pbx-incoming-ring-icon"/></span> Nova chamada
     </p>}
     {!expanded&&callState==="active"&&<p className="flex items-center gap-2 px-3 pb-2 pt-3 text-xs text-emerald-700">
       <PhoneCall size={14}/> Chamada em andamento
