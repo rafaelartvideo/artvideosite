@@ -31,14 +31,12 @@ class CallModeScopeInstallerTests(unittest.TestCase):
                 self.assertIsNotNone(match,name)
                 raw=(ROOT/name).read_bytes().replace(b'\r\n',b'\n')
                 self.assertEqual(match[1],hashlib.sha1(('blob '+str(len(raw))+'\0').encode()+raw).hexdigest(),name)
-            elif name in ('call_modes.py','call_mode_runtime.py'):
-                # Historical installer stays pinned to its original safe bundle.
-                # The later queue-reoffer installer independently pins its successors.
-                historical={'call_modes.py':'2a10c17c81dbed66f006cc85cec69c869ac8618a53f73b74ec6429782bda78de',
-                            'call_mode_runtime.py':'c02683b2127bab18de73a3348c9fb9f87d69d750320782692c97915cdae6e9db'}
-                self.assertEqual(pin,historical[name])
-                upgrade=(ROOT/'upgrade-queue-reoffer.py').read_text()
-                match=re.search(r"'"+re.escape(name)+r"':\('[a-f0-9]{40}','([a-f0-9]{40})'\)",upgrade)
+            elif name == 'recording_runtime.py':
+                # This installer is an archived release. Its successor has its
+                # own exact predecessor and current Git blob integrity checks.
+                self.assertEqual(pin, 'db34625006356a40045b1a92e74329e9bcb70ffec86f4459100895ffff1e76e3')
+                upgrade=(ROOT/'install-inbound-recording-fix.py').read_text()
+                match=re.search(r"'recording_runtime\.py':\('[a-f0-9]{40}','([a-f0-9]{40})'\)",upgrade)
                 self.assertIsNotNone(match,name)
                 raw=(ROOT/name).read_bytes().replace(b'\r\n',b'\n')
                 self.assertEqual(match[1],hashlib.sha1(('blob '+str(len(raw))+'\0').encode()+raw).hexdigest(),name)

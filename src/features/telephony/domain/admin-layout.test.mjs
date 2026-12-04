@@ -45,7 +45,11 @@ test('PABX usa console do operador e modais protegidos mantendo a chamada', asyn
   assert.doesNotMatch(nav, /trailing=\{|ADMIN_SUBSECTION_TAB_CLASS/);
   assert.match(nav, /xl:grid-cols-\[minmax\(320px,390px\)_minmax\(0,1fr\)\]/);
   assert.match(nav, /mb-4 flex min-w-0 items-center justify-between gap-2/);
-  assert.match(nav, /inline-flex shrink-0 items-center gap-1\.5 whitespace-nowrap/);
+  const connectionPath = 'src/features/telephony/presentation/PbxConnectionButton.tsx';
+  const connection = readFileSync(connectionPath, 'utf8');
+  assert.match(nav, /<PbxConnectionButton status=\{connectionStatus\} extension=\{extensionNumber\} checking=\{checkingConnection\}/);
+  assert.match(connection, /inline-flex h-9 shrink-0 items-center justify-center gap-1\.5 whitespace-nowrap rounded-md border/);
+  assert.ok((await transformWithEsbuild(connection, connectionPath, { loader: 'tsx' })).code);
   assert.match(nav, /truncate text-xs text-muted-foreground" title=\{lineLabel\}/);
   assert.match(nav, /role="group" aria-label="Filtrar chamadas"/);
   assert.match(nav, /relative min-w-\[170px\] flex-1/);
