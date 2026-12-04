@@ -67,6 +67,12 @@ export function UnionPbxFloatingPhone({
   onClose: () => void;
 }) {
   const [expanded,setExpanded]=useState(false);
+  const [viewportHeight,setViewportHeight]=useState(()=>window.innerHeight);
+  useLayoutEffect(()=>{
+    const update=()=>setViewportHeight(window.innerHeight);
+    update();window.addEventListener("resize",update);
+    return()=>window.removeEventListener("resize",update);
+  },[]);
   const [compactViewport,setCompactViewport]=useState(()=>window.matchMedia("(max-width: 639px)").matches);
   useEffect(()=>{
     const media=window.matchMedia("(max-width: 639px)");
@@ -78,6 +84,9 @@ export function UnionPbxFloatingPhone({
   const nodeRef=useRef<HTMLElement|null>(null);
   const toolbarClearance=useFloatingToolbarClearance(nodeRef,position,expanded);
   const home=useFloatingHomeLayout("pbx",nodeRef,compactViewport||!position,expanded,toolbarClearance);
+  const availableHeight=home?.maxHeight ?? (viewportHeight-Math.max(DEFAULT_MARGIN,toolbarClearance)-MARGIN);
+  const compactLayout=compactViewport||availableHeight<700;
+  const shortLayout=availableHeight<490;
   const drag=useRef<DragState|null>(null);
   const lastCallState=useRef<CallState>("idle");
   const dockRef=useRef<Dock|null>(null);
@@ -190,10 +199,12 @@ export function UnionPbxFloatingPhone({
     data-pbx-floating="true"
     data-admin-floating-panel="true"
     data-pbx-expanded={expanded?"true":"false"}
+    data-pbx-compact={compactLayout?"true":"false"}
+    data-pbx-short={shortLayout?"true":"false"}
     style={style}
     className={`admin-crm fixed z-[105] flex max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-[0_16px_52px_rgba(0,0,0,0.19)] ${expanded?"w-[min(430px,calc(100vw-1.5rem))]":"w-[min(370px,calc(100vw-1.5rem))]"}`}
   >
-    <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-2">
+    <div data-pbx-floating-header className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-2">
       <div role={compactViewport?undefined:"button"} tabIndex={compactViewport?undefined:0} aria-label={compactViewport?undefined:"Arrastar mini-PABX; use as setas para mover e Home para reposicionar"}
         title="Arraste para mover o mini-PABX" onKeyDown={keyboardMove}
         onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
@@ -227,8 +238,7 @@ export function UnionPbxFloatingPhone({
         <X size={17}/>
       </button>
     </div>
-    <div className={expanded ? "min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-3" : "hidden"}
-      style={{scrollbarGutter:"stable"}}>
+    <div data-pbx-floating-content className={expanded ? "min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-3" : "hidden"}>
       {expanded && children}
     </div>
     {!expanded&&callState==="incoming"&&<p className="flex items-center gap-2 px-3 pb-2 text-xs text-amber-700">
