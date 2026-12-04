@@ -146,7 +146,8 @@ test("incoming phone resolves cached PBX name before call history exists and loa
   const panel=read("src/features/telephony/presentation/PbxCrmContactPanel.tsx");
   assert.match(cards,/\^0\(\?:55/);
   assert.match(page,/currentCallerCard\?\.name/);
-  assert.match(page,/callerCard=\{currentCallerCard\}/);
+  assert.match(page,/callerCard=\{queueDeferred\?undefined:currentCallerCard\}/);
+  assert.match(page,/remoteParty=\{queueDeferred\?"":remoteParty\}/);
   assert.match(page,/grid grid-cols-2 gap-2.*Responder chamada recebida/);
   assert.match(workspace,/inCallNumber/);
   assert.match(workspace,/<PbxCrmContactPanel/);
