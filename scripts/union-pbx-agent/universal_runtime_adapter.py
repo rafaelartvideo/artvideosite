@@ -570,7 +570,14 @@ def observe(agent, org, snapshot=None, *, operational=False):
         transaction_runtime.trusted(path)
         old = json.loads(path.read_text()); old['ready'] = False; manifest_write(agent, org, old)
     sampled_legs = quota.legs(org)
-    channels = universal_observer.stable_snapshot(command=agent.asterisk)
+    for attempt in range(3):
+        try:
+            channels = universal_observer.stable_snapshot(command=agent.asterisk)
+            break
+        except universal_observer.ObserverError as exc:
+            if str(exc) != 'channel_snapshot_changing' or attempt == 2:
+                raise
+            time.sleep(0.05)
     active = tuple(channels['active_uniqueids'])
     abandoned = tuple(leg['token'] for leg in quota.legs(org)
                       if leg['uniqueid'] is None and leg.get('origin_uniqueid') and leg['origin_uniqueid'] not in active)
@@ -611,8 +618,17 @@ def renew_lease(agent, org, expires_at):
     own(agent, org)
     path = paths(agent, org)[2]; transaction_runtime.trusted(path)
     value = json.loads(path.read_text())
-    if value['snapshot']['organization_id'] != org or not value.get('ready') or not time.time() < expires_at <= time.time() + 100:
+    state = runtime.load(agent)
+    snapshot = copy.deepcopy(state['snapshot'])
+    previous = value['snapshot']
+    if (state['status'] != 'applied' or previous['organization_id'] != org
+        or snapshot['organization_id'] != org or previous['revision'] != snapshot['revision']
+        or previous['document'] != snapshot['document']
+        or previous['extensions'] != snapshot['extensions']
+        or not snapshot['document']['routing_enabled']
+        or not time.time() < expires_at <= time.time() + 100):
         fail()
-    # Renewing a lease also refreshes health/reconciliation, never timers out legs.
-    snapshot = runtime.load(agent)['snapshot']; snapshot['expires_at'] = expires_at
-    observe(agent, org, snapshot)
+    # A blocked manifest may be recovered only from the same applied,
+    # freshly authorized snapshot after native validation and reconciliation.
+    snapshot['expires_at'] = expires_at
+    return observe(agent, org, snapshot)
