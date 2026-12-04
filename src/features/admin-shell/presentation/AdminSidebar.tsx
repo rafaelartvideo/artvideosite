@@ -60,7 +60,7 @@ export function AdminSidebar({
     if (tab === "partnerCompanies" && !isPlatformOperatorOrganization) return false;
     if (tab === "serviceProviders") return isPlatformOperatorOrganization && hasPermission("platform.providers.view");
     if (tab === "orders" && isPlatformOperatorOrganization) return hasPermission("orders.monitor.view");
-    if (tab === "fieldTracking") return (hasPermission("field_tracking.view") || hasPermission("field_tracking.share"))
+    if (tab === "fieldTracking") return hasPermission("field_tracking.view")
       && (isPlatformOperatorOrganization || isAdminModuleEnabled(tab, hasModule));
     if (tab === "inventory") {
       return (hasPermission("inventory.view") || hasPermission("products.view"))
@@ -82,7 +82,7 @@ export function AdminSidebar({
     || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
     || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
   ) && (
-      hasPermission("tools.view")
+      (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
       ||       (isPlatformOperatorOrganization && hasPermission("platform.catalog.view"))
       || canAccessTab("fieldTracking")
       || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
