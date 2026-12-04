@@ -65,7 +65,8 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
     const scope = new AbortController(); requestScope.current = scope;
     return () => scope.abort();
   }, []);
-  const { activeOrganizationId, hasPermission }=useAuth();
+  const { activeOrganizationId, hasPermission, organizations }=useAuth();
+  const isPlatformOperatorOrganization=organizations.find(item=>item.organization_id===activeOrganizationId)?.is_platform_operator===true;
   const canManage=hasPermission("pbx.manage");
   const [queues,setQueues]=useState<PbxQueue[]>([]);
   const [members,setMembers]=useState<PbxMember[]>([]);
@@ -247,7 +248,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
     {!embedded&&<PageHeader title="Filas do PABX Union"
       subtitle="Distribua chamadas entre ramais e teste as filas antes de configurar a linha externa."/>}
     {!formOpen&&!receptionQueue&&<div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-sm font-semibold">Filas cadastradas <span className="ml-1 rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{queues.length}</span></h2><p className="mt-1 text-xs text-muted-foreground">Ramais internos de 850 a 899.</p></div>
+      <div><h2 className="text-sm font-semibold">Filas cadastradas <span className="ml-1 rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{queues.length}</span></h2><p className="mt-1 text-xs text-muted-foreground">Ramais internos de 850 a 899. {isPlatformOperatorOrganization?"O número principal mantém seu destino atual.":"A entrada externa é configurada separadamente."}</p></div>
       <div className="flex items-center gap-2">
         {(!embedded||error)&&<AdminButton variant="secondary" onClick={()=>setReload(n=>n+1)} disabled={saving} ariaLabel="Atualizar filas"><RefreshCw size={16}/> Atualizar</AdminButton>}
         {canManage&&<AdminButton onClick={beginNew} disabled={saving||loading}><Plus size={16}/> Nova fila</AdminButton>}
