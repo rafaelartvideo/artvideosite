@@ -45,6 +45,7 @@ jobs:
             sudo apt-get install -y postgresql postgresql-common
           fi
           pg_virtualenv bash scripts/union-pbx-agent/test_managed_reception_pg.sh --disposable-cluster
+          pg_virtualenv bash scripts/union-pbx-agent/test_test_employee_pg.sh --disposable-cluster
 
       - name: Build CRM and public site
         run: npm run build
