@@ -25,6 +25,7 @@ import {externalDialingAllowed,type ExternalDialGrant} from '../application/exte
 import { holdCall, transferCall, type CallControlSession } from "../application/call-controls";
 import { sendPbxDigit, type PbxDigitSession } from "../application/dtmf";
 import { pbxRequest } from "../application/pbx-request";
+import {usePbxTabPresence} from "../application/pbx-tab-presence";
 import { bindRemoteAudio } from "../application/remote-audio";
 import { bindOutgoingRingback, createCallRingback } from "../application/call-ringback";
 import { createPhoneSounds, insertedDialDigit } from "../application/phone-sounds";
@@ -253,9 +254,10 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
 
   const uaRef = useRef<any>(null);
   const releaseTabLockRef = useRef<(() => void) | null>(null);
-  const releaseTabLock = () => { releaseTabLockRef.current?.(); releaseTabLockRef.current = null; };
+  const lockedEndpointRef=useRef<string|null>(null);
+  const releaseTabLock = () => { releaseTabLockRef.current?.(); releaseTabLockRef.current = null;lockedEndpointRef.current=null; };
   const acquireTabLock = async (endpoint: string, generation: number, automatic = false) => {
-    if (releaseTabLockRef.current) return true;
+    if (releaseTabLockRef.current) return lockedEndpointRef.current===endpoint;
     // Unsupported browsers may still connect manually; do not auto-register
     // without cross-tab coordination.
     if (!navigator.locks) return !automatic;
@@ -263,7 +265,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
       void navigator.locks.request("union-pbx:sip:" + endpoint, { ifAvailable: true }, async lock => {
         if (!lock || generationRef.current !== generation) { resolve(false); return; }
         await new Promise<void>(release => {
-          releaseTabLockRef.current = release;
+          releaseTabLockRef.current = release;lockedEndpointRef.current=endpoint;
           resolve(true);
         });
       }).catch(() => resolve(false));
@@ -299,6 +301,30 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const credentialAbortRef = useRef<AbortController | null>(null);
   const registrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const uaOrganizationRef = useRef<string | null>(null);
+  const presenceEndpoint=registration==="registered"||registration==="connecting"&&lockedEndpointRef.current?sipUser||lockedEndpointRef.current||undefined:managedExtension&&!manualMode?managedExtension.endpoint_name:isPlatformOperatorOrganization?SIP_USER:undefined;
+  const presenceScopeRef=useRef(intentKey);presenceScopeRef.current=intentKey;
+  const [takingOver,setTakingOver]=useState(false);
+  const transferPendingRef=useRef(false);
+  const {remote:otherTab,requestTransfer}=usePbxTabPresence(intentKey,presenceEndpoint,
+    {status:registration,busy:callState!=="idle"||outputPending||Boolean(pendingDialRequest)},
+    ()=>Boolean(releaseTabLockRef.current&&lockedEndpointRef.current===presenceEndpoint&&uaOrganizationRef.current===activeOrganizationId),
+    ()=>{
+      if(registration!=="registered"||!uaRef.current?.isRegistered?.()||sessionRef.current||outputPendingRef.current||credentialAbortRef.current||pendingDialRequest||callState!=="idle"||!managedExtension||managedExtension.endpoint_name!==lockedEndpointRef.current||manualMode)return false;
+      stop();return true;
+    });
+  const connectedElsewhere=otherTab?.status==="registered";
+  const displayRegistration:RegistrationState=connectedElsewhere?"registered":otherTab?.status==="connecting"||takingOver?"connecting":registration;
+  const useHere=async()=>{
+    if(!otherTab||otherTab.status!=="registered"||otherTab.busy||!managedExtension||manualMode||managedExtension.endpoint_name!==presenceEndpoint||transferPendingRef.current)return;
+    const scope=intentKey,extension=managedExtension,generation=generationRef.current;
+    transferPendingRef.current=true;setTakingOver(true);
+    try{
+      const allowed=await requestTransfer();
+      if(scope!==presenceScopeRef.current||generation!==generationRef.current)return;
+      if(!allowed){setNotice("Não foi possível transferir o ramal. Confira a outra aba.");return;}
+      await connectManaged(extension);
+    }finally{transferPendingRef.current=false;setTakingOver(false);}
+  };
   const [callModeGrant, setCallModeGrant] = useState<BoundCallMode | null>(null);
   const [callModeUnavailable, setCallModeUnavailable] = useState(false);
   const appliedCallMode = boundCallMode(activeOrganizationId, sipUser, callModeGrant);
@@ -767,6 +793,7 @@ setTestFlowError('');
   }, [callState]);
 
   const connectDirectly = () => {
+    if(otherTab){if(connectedElsewhere)void useHere();return;}
     if (registration === "connecting" || registration === "registered") { stop(); return; }
     if (uaRef.current) {
       generationRef.current += 1;
@@ -791,6 +818,7 @@ setTestFlowError('');
   const connectFromHeader=()=>{
     // The global shortcut is only another control of the persistent SIP instance.
     // Opening the phone during a call must not stop the current session.
+    if(otherTab){onOpen();return;}
     if(sessionRef.current||callState!=="idle"){onOpen();return;}
     if(checkingManaged&&registration!=="registered"&&registration!=="connecting")return;
     if(registration==="offline"||registration==="error"){
@@ -1134,6 +1162,7 @@ setTestFlowError('');
   const showIdleDialer = callState === "idle" || queueDeferred;
   const dialerContent = <div data-pbx-dialer className="space-y-3">
     <div data-pbx-dial-controls className={displayingCall ? "mx-auto w-full max-w-[390px] space-y-3" : "space-y-3"}>
+    {connectedElsewhere&&<div className="space-y-2"><p role="status" className="text-center text-xs text-muted-foreground">{otherTab?.busy?"Ramal em uso em outra aba":"Ramal conectado em outra aba"}</p>{managedExtension&&!manualMode&&<AdminButton variant="secondary" className="!w-full" disabled={takingOver||otherTab?.busy} onClick={()=>void useHere()}>Usar nesta aba</AdminButton>}</div>}
     {callModeUnavailable && <p role="status" className="text-xs text-muted-foreground">Modo de chamada sem atualização. A central continua verificando as permissões.</p>}
           {displayingCall && <div data-pbx-call-summary role="status" className={`rounded-lg border p-3 ${held && callState === "active"
             ? "border-amber-400/35 bg-amber-500/10" : "border-primary/20 bg-primary/5"}`}>
@@ -1272,16 +1301,16 @@ setTestFlowError('');
     </div></>}
   </div>;
 
-  const headerConnectionLabel=callState!=="idle"?"Abrir chamada":registration==="registered"?"Desconectar ramal":registration==="connecting"?"Cancelar conexão":"Conectar ramal";
+  const headerConnectionLabel=connectedElsewhere?"Abrir PABX conectado em outra aba":callState!=="idle"?"Abrir chamada":registration==="registered"?"Desconectar ramal":registration==="connecting"?"Cancelar conexão":"Conectar ramal";
   return <>
     {headerAnchors.map(anchor=>createPortal(
       <button type="button" data-pbx-header-connection="true" aria-label={headerConnectionLabel}
-        title={headerConnectionLabel+(ownNumber?" "+ownNumber:"")+(registration==="error"&&notice?" · "+notice:"")}
-        disabled={checkingManaged&&registration==="offline"}
+        title={headerConnectionLabel+(ownNumber?" "+ownNumber:"")+(connectedElsewhere?" · Em outra aba":"")+(displayRegistration==="error"&&notice?" · "+notice:"")}
+        disabled={checkingManaged&&displayRegistration==="offline"}
         onClick={connectFromHeader}
-        className={`relative inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50 md:px-2.5 ${registration==="registered"?"border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300":registration==="connecting"?"border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300":"border-border bg-card text-muted-foreground hover:border-primary/25 hover:text-primary"}`}>
-        {registration==="connecting"||checkingManaged&&registration==="offline"?<LoaderCircle size={16} className="animate-spin"/>:<span className="relative flex items-center"><Phone size={17}/><span className={`absolute -right-1 -top-1 h-2 w-2 rounded-full ring-1 ring-card ${registration==="registered"?"bg-emerald-500":"bg-red-500"}`}/></span>}
-        <span className="hidden lg:inline">{registration==="registered"?"Conectado":registration==="connecting"?"Conectando...":checkingManaged?"Consultando...":"Conectar"}{ownNumber?" "+ownNumber:""}</span>
+        className={`relative inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50 md:px-2.5 ${displayRegistration==="registered"?"border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300":displayRegistration==="connecting"?"border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300":"border-border bg-card text-muted-foreground hover:border-primary/25 hover:text-primary"}`}>
+        {displayRegistration==="connecting"||checkingManaged&&displayRegistration==="offline"?<LoaderCircle size={16} className="animate-spin"/>:<span className="relative flex items-center"><Phone size={17}/><span className={`absolute -right-1 -top-1 h-2 w-2 rounded-full ring-1 ring-card ${displayRegistration==="registered"?"bg-emerald-500":"bg-red-500"}`}/></span>}
+        <span className="hidden lg:inline">{displayRegistration==="registered"?"Conectado":displayRegistration==="connecting"?"Conectando...":checkingManaged?"Consultando...":"Conectar"}{ownNumber?" "+ownNumber:""}</span>
       </button>,anchor,anchor.id))}
     {/* Mantido montado mesmo fora da rota: WebSocket, sessao SIP e audio nao sao interrompidos na navegacao. */}
     {/* Audio fica montado durante toda a navegação para não interromper chamadas. */}
@@ -1292,7 +1321,7 @@ setTestFlowError('');
         ownLineNumbers={ownLineNumbers}
         lineLabel={configuredLineLabel || (isPlatformOperatorOrganization ? "(11) 4290-1575 · Union World" : canUseExternal ? "Telefonia interna e externa" : "Telefonia interna")}
         extensionLabel={ownNumber ? `Ramal ${ownNumber}` : registration === "registered" ? "Ramal conectado" : "Ramal não conectado"}
-        connectionStatus={registration} callState={callState} remoteParty={queueDeferred?"":remoteParty} callerCard={queueDeferred?undefined:currentCallerCard} completedCall={completedCall}
+        connectionStatus={displayRegistration} connectedElsewhere={connectedElsewhere} callState={callState} remoteParty={queueDeferred?"":remoteParty} callerCard={queueDeferred?undefined:currentCallerCard} completedCall={completedCall}
         directory={directory} queues={testQueues} directoryLoading={directoryLoading}
         onBack={onBack} onConnectionSettings={connectDirectly}
         onDeviceSettings={() => setDeviceDialogOpen(true)} onDirectoryChange={() => setDirectoryRevision(value => value + 1)}
@@ -1347,9 +1376,9 @@ setTestFlowError('');
         {registration !== "registered" && <p className="text-xs text-muted-foreground">Conecte o ramal para testar o áudio.</p>}
       </div>
     </AdminDialog>
-    {!isPageOpen && (registration !== "offline" || callState !== "idle") && !miniClosed && !queueDeferred && (
+    {!isPageOpen && (displayRegistration !== "offline" || callState !== "idle") && !miniClosed && !queueDeferred && (
       <UnionPbxFloatingPhone
-        registration={registration} callState={callState} callResult={callResult}
+        registration={displayRegistration} callState={callState} callResult={connectedElsewhere?"Conectado em outra aba":callResult}
         extension={ownNumber ?? null}
         caller={displayingCall ? currentCallerCard?.name || formatPbxNumber(remoteParty) : undefined}
         canReturnMissed={registration==="registered"&&callState==="idle"&&canUseExternal&&canMakeExternalCalls&&!outputPending}
@@ -1378,11 +1407,12 @@ setTestFlowError('');
         </div>
         {pendingDialRequest && !normalizeNationalDestination(pendingDialRequest.phone) && <p role="alert" className="text-xs text-destructive">Telefone inválido. Confira o número no cadastro.</p>}
         {registration==="registered"&&<p role="status" className="text-xs text-muted-foreground">{!canMakeExternalCalls?"Este ramal está configurado somente para receber chamadas externas.":externalGrant?.allowed===false?"Seu ramal não possui autorização de saída ou a central ainda não confirmou as rotas.":notice||"Verificando autorização de saída..."}</p>}
-        {registration==="error"&&<p role="alert" className="text-xs text-destructive">{notice}</p>}
+        {registration==="error"&&!otherTab&&<p role="alert" className="text-xs text-destructive">{notice}</p>}
         {checkingManaged&&registration==="offline"&&<p className="text-xs text-muted-foreground">Consultando seu ramal...</p>}
         {managedLookupError&&<p role="alert" className="text-xs text-destructive">{managedLookupError}</p>}
-        {registration!=="registered"&&managedExtension&&!manualMode&&<AdminButton variant="primary" className="!w-full" disabled={registration==="connecting"||managedExtension.provisioning_status!=="applied"||!normalizeNationalDestination(pendingDialRequest?.phone||"")} onClick={connectForPendingDial}>
-          {registration==="connecting"?<LoaderCircle size={15} className="animate-spin"/>:<Phone size={15}/>} {registration==="connecting"?"Conectando...":"Conectar"}
+        {connectedElsewhere&&<p role="status" className="text-xs text-muted-foreground">Ramal conectado em outra aba. Use nesta aba para ligar por aqui.</p>}
+        {registration!=="registered"&&managedExtension&&!manualMode&&<AdminButton variant="primary" className="!w-full" disabled={registration==="connecting"||takingOver||otherTab?.busy||otherTab?.status==="connecting"||managedExtension.provisioning_status!=="applied"||!normalizeNationalDestination(pendingDialRequest?.phone||"")} onClick={connectForPendingDial}>
+          {registration==="connecting"?<LoaderCircle size={15} className="animate-spin"/>:<Phone size={15}/>} {registration==="connecting"||takingOver?"Conectando...":connectedElsewhere?"Usar nesta aba":"Conectar"}
         </AdminButton>}
         {registration==="offline"&&!isPlatformOperatorOrganization&&!checkingManaged&&!managedExtension&&!managedLookupError&&<p className="text-xs text-muted-foreground">Nenhum ramal ativo vinculado ao seu usuário. Solicite o vínculo ao gestor.</p>}
         {isPlatformOperatorOrganization&&registration!=="registered"&&registration!=="connecting"&&(!managedExtension||manualMode)&&<>
