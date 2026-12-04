@@ -290,9 +290,16 @@ test("global CRM header connects the persistent phone without ending an active c
 test("mini-PABX missed-call badge uses grouped tenant-scoped incoming history and authorized callbacks",async()=>{
  const base="src/features/telephony/presentation/";
  const history=read(base+"PbxMiniMissedCalls.tsx"),floating=read(base+"UnionPbxFloatingPhone.tsx"),phone=read(base+"UnionPbxToolPage.tsx");
- assert.match(history,/from\("pbx_call_conversations"\)/);
- assert.match(history,/count:"exact"/);
- assert.match(history,/\.eq\("organization_id",activeOrganizationId!\)\.eq\("direction","inbound"\)\.in\("call_outcome",\["unanswered","queue_unanswered"\]\)/);
+ assert.match(history,/rpc\("pbx_mini_missed_groups",/);
+ assert.match(history,/p_org:activeOrganizationId!,p_from:from,p_to:to,p_page:page/);
+ assert.match(history,/row\.attempts>1/);
+ const sql=read("supabase/migrations/20261204184536_pbx_mini_missed_groups.sql");
+ assert.match(sql,/security invoker/i);
+ assert.match(sql,/c\.organization_id=p_org and c\.direction='inbound'/);
+ assert.match(sql,/c\.call_outcome in \('unanswered','queue_unanswered'\)/);
+ assert.match(sql,/group by coalesce\(number_key,'unknown:'\|\|id::text\)/);
+ assert.match(sql,/count\(\*\) from grouped/);
+ assert.match(sql,/from grouped\s+order by started_at desc,group_key offset/);
  assert.match(history,/organization_id=eq\./);
  assert.match(history,/removeChannel\(channel\)/);
  assert.match(history,/usePbxSavedContactCards/);
