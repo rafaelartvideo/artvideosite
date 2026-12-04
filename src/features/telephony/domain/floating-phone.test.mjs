@@ -27,7 +27,7 @@ test("mini-PABX uses the real dialer and never disconnects the SIP session from 
 });
 
 
-test("PABX displays the selected extension during connection and avoids mixed-color status borders",()=>{
+test("PABX header and dialer share the same connection button and selected extension",async()=>{
   const page=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
   const workspace=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
   assert.match(page,/const \[connectionNumber, setConnectionNumber\] = useState<number \| null>\(null\)/);
@@ -37,8 +37,15 @@ test("PABX displays the selected extension during connection and avoids mixed-co
   assert.match(page,/const ownNumber = connectionNumber \?\?/);
   assert.match(page,/extensionLabel=\{ownNumber \? `Ramal \$\{ownNumber\}`/);
   assert.match(page,/extension=\{ownNumber \?\? null\}/);
-  assert.match(workspace,/border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300/);
-  assert.doesNotMatch(workspace,/border-amber-400\/30 bg-amber-500\/10/);
+  const path="src/features/telephony/presentation/PbxConnectionButton.tsx";
+  const button=read(path);
+  assert.match(page,/<PbxConnectionButton header status=\{displayRegistration\} extension=\{ownNumber\} checking=\{checkingManaged\}/);
+  assert.match(page,/extensionNumber=\{ownNumber\} checkingConnection=\{checkingManaged\}/);
+  assert.match(workspace,/<PbxConnectionButton status=\{connectionStatus\} extension=\{extensionNumber\} checking=\{checkingConnection\}/);
+  assert.match(button,/border-amber-500\/30 bg-amber-500\/10 text-amber-700 dark:text-amber-300/);
+  assert.match(button,/border-emerald-500\/25 bg-emerald-500\/10 text-emerald-700 dark:text-emerald-300/);
+  for(const source of [page,workspace,button])assert.doesNotMatch(source,/border-orange-300 bg-orange-50 text-orange-700/);
+  for(const [source,file] of [[button,path],[workspace,"src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx"],[page,"src/features/telephony/presentation/UnionPbxToolPage.tsx"]])await transformWithEsbuild(source,file,{loader:"tsx"});
 });
 
 test("mini-PABX and full panel share CRM and history below the active-call controls",async()=>{

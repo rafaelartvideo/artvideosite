@@ -12,6 +12,7 @@ export { formatPbxNumber } from "../domain/pbx-display";
 import { pbxContactPhoneKey, usePbxSavedContactCards, type PbxSavedContactCard } from "../application/pbx-saved-contact-cards";
 import { PbxCrmContactPanel } from "./PbxCrmContactPanel";
 import { PbxContactActivity } from "./PbxContactActivity";
+import { PbxConnectionButton, type PbxConnectionStatus } from "./PbxConnectionButton";
 import { PbxContactDirectory, type PbxDirectoryContact } from "./PbxContactDirectory";
 import type { UnionPbxSection } from "./UnionPbxSectionTabs";
 
@@ -23,7 +24,9 @@ const EMPTY_CALL_ROWS: CallHistoryRow[] = [];
 type Props = {
   isActive: boolean;
   dialer: ReactNode;
-  connectionStatus: "offline" | "connecting" | "registered" | "error";
+  connectionStatus: PbxConnectionStatus;
+  extensionNumber?: number | null;
+  checkingConnection?: boolean;
   connectedElsewhere?: boolean;
   callState: "idle" | "dialing" | "incoming" | "active";
   remoteParty: string;
@@ -75,7 +78,7 @@ function initials(value: string) {
 
 /** Apenas apresentação do operador: o WebRTC e o áudio continuam na instância persistente do telefone. */
 export function UnionPbxOperatorWorkspace({
-  isActive, dialer, connectionStatus, connectedElsewhere=false, callState, remoteParty, callerCard, completedCall, lineLabel, ownLineNumbers, extensionLabel,
+  isActive, dialer, connectionStatus, extensionNumber, checkingConnection=false, connectedElsewhere=false, callState, remoteParty, callerCard, completedCall, lineLabel, ownLineNumbers, extensionLabel,
   directory, directoryLoading, onBack, onConnectionSettings, onDeviceSettings, onDirectoryChange,
   onSelectSection, onReturnCall, canManage, canManageInbound, canRecordings,
 }: Props) {
@@ -357,15 +360,8 @@ export function UnionPbxOperatorWorkspace({
 
           <div className="mb-4 flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
             <div className="min-w-0 flex-1"><h2 className="text-sm font-bold">Telefone</h2><p className="truncate text-xs text-muted-foreground" title={lineLabel}>{lineLabel}</p></div>
-            <button type="button" onClick={onConnectionSettings}
-              aria-label={connectedElsewhere?"Usar ramal nesta aba":connectionStatus==="registered"?"Desconectar ramal":connectionStatus==="connecting"?"Cancelar conexão":"Conectar ramal"} title={extensionLabel+(connectedElsewhere?" · Conectado em outra aba":"")}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors disabled:cursor-progress ${connectionStatus==="registered"?"border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400":connectionStatus==="connecting"?"border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300":"border-border bg-background text-muted-foreground hover:text-primary"}`}>
-              {connectionStatus==="connecting"
-                ? <LoaderCircle size={15} className="animate-spin text-amber-500"/>
-                : <span className={`h-2.5 w-2.5 animate-pulse rounded-full ${connectionStatus==="registered"?"bg-emerald-500":connectionStatus==="error"?"bg-red-500":"bg-red-500"}`}/>}
-              {connectionStatus==="registered"?"Conectado":connectionStatus==="connecting"?"Conectando...":"Conectar"}
-              <span className="max-w-[95px] truncate font-normal">{extensionLabel === "Ramal não conectado" ? "" : extensionLabel.replace("Ramal ","")}</span>
-            </button>
+            <PbxConnectionButton status={connectionStatus} extension={extensionNumber} checking={checkingConnection} onClick={onConnectionSettings}
+              aria-label={connectedElsewhere?"Usar ramal nesta aba":connectionStatus==="registered"?"Desconectar ramal":connectionStatus==="connecting"?"Cancelar conexão":"Conectar ramal"} title={extensionLabel+(connectedElsewhere?" · Conectado em outra aba":"")}/>
           </div>
           {dialer}
         </section>

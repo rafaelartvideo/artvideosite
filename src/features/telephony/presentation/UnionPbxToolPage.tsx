@@ -16,6 +16,7 @@ import { PbxContactActivity } from "./PbxContactActivity";
 import { UnionPbxAudioDevices } from "./UnionPbxAudioDevices";
 import type { UnionPbxSection } from "./UnionPbxSectionTabs";
 import { UnionPbxOperatorWorkspace, formatPbxNumber } from "./UnionPbxOperatorWorkspace";
+import { PbxConnectionButton } from "./PbxConnectionButton";
 import { microphoneConstraints } from "../application/audio-devices";
 import { normalizeNationalDestination } from "../application/outbound-dialing";
 import { callEndMessage } from "../application/call-result";
@@ -1304,14 +1305,9 @@ setTestFlowError('');
   const headerConnectionLabel=connectedElsewhere?"Abrir PABX conectado em outra aba":callState!=="idle"?"Abrir chamada":registration==="registered"?"Desconectar ramal":registration==="connecting"?"Cancelar conexão":"Conectar ramal";
   return <>
     {headerAnchors.map(anchor=>createPortal(
-      <button type="button" data-pbx-header-connection="true" aria-label={headerConnectionLabel}
+      <PbxConnectionButton header status={displayRegistration} extension={ownNumber} checking={checkingManaged} aria-label={headerConnectionLabel}
         title={headerConnectionLabel+(ownNumber?" "+ownNumber:"")+(connectedElsewhere?" · Em outra aba":"")+(displayRegistration==="error"&&notice?" · "+notice:"")}
-        disabled={checkingManaged&&displayRegistration==="offline"}
-        onClick={connectFromHeader}
-        className={`relative inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50 md:px-2.5 ${displayRegistration==="registered"?"border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300":displayRegistration==="connecting"?"border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300":"border-border bg-card text-muted-foreground hover:border-primary/25 hover:text-primary"}`}>
-        {displayRegistration==="connecting"||checkingManaged&&displayRegistration==="offline"?<LoaderCircle size={16} className="animate-spin"/>:<span className="relative flex items-center"><Phone size={17}/><span className={`absolute -right-1 -top-1 h-2 w-2 rounded-full ring-1 ring-card ${displayRegistration==="registered"?"bg-emerald-500":"bg-red-500"}`}/></span>}
-        <span className="hidden lg:inline">{displayRegistration==="registered"?"Conectado":displayRegistration==="connecting"?"Conectando...":checkingManaged?"Consultando...":"Conectar"}{ownNumber?" "+ownNumber:""}</span>
-      </button>,anchor,anchor.id))}
+        onClick={connectFromHeader}/>,anchor,anchor.id))}
     {/* Mantido montado mesmo fora da rota: WebSocket, sessao SIP e audio nao sao interrompidos na navegacao. */}
     {/* Audio fica montado durante toda a navegação para não interromper chamadas. */}
     <audio ref={remoteAudioRef} autoPlay playsInline aria-label="Áudio da ligação" className="hidden" />
@@ -1321,7 +1317,7 @@ setTestFlowError('');
         ownLineNumbers={ownLineNumbers}
         lineLabel={configuredLineLabel || (isPlatformOperatorOrganization ? "(11) 4290-1575 · Union World" : canUseExternal ? "Telefonia interna e externa" : "Telefonia interna")}
         extensionLabel={ownNumber ? `Ramal ${ownNumber}` : registration === "registered" ? "Ramal conectado" : "Ramal não conectado"}
-        connectionStatus={displayRegistration} connectedElsewhere={connectedElsewhere} callState={callState} remoteParty={queueDeferred?"":remoteParty} callerCard={queueDeferred?undefined:currentCallerCard} completedCall={completedCall}
+        connectionStatus={displayRegistration} extensionNumber={ownNumber} checkingConnection={checkingManaged} connectedElsewhere={connectedElsewhere} callState={callState} remoteParty={queueDeferred?"":remoteParty} callerCard={queueDeferred?undefined:currentCallerCard} completedCall={completedCall}
         directory={directory} queues={testQueues} directoryLoading={directoryLoading}
         onBack={onBack} onConnectionSettings={connectDirectly}
         onDeviceSettings={() => setDeviceDialogOpen(true)} onDirectoryChange={() => setDirectoryRevision(value => value + 1)}
