@@ -23,12 +23,13 @@ type Extension = {
   provisioning_status: "manual" | "pending" | "applied" | "failed";
   is_managed: boolean;
   updated_at: string;
+  queue_reoffer_seconds: number;
 };
 type OutboundGroup={id:string;name:string;enabled:boolean;strategy:'priority'|'round_robin'|'failover';extension_ids:string[];members:{connection_id:string;trunk_id:string;priority:number}[]};
 type GroupSettings={revision:number;status:string;active:boolean;hot_ready:boolean;default_group_id:string|null;groups:OutboundGroup[];pending_assignments:{extension_id:string;group_id:string}[]};
 type EmployeeOption = { id: string; full_name: string; is_active: boolean };
-type ExtensionForm = { number: string; display_name: string; employee_id: string; desired_enabled: boolean };
-const emptyForm: ExtensionForm = { number: "", display_name: "", employee_id: "", desired_enabled: true };
+type ExtensionForm = { number: string; display_name: string; employee_id: string; desired_enabled: boolean; queue_reoffer_seconds: string };
+const emptyForm: ExtensionForm = { number: "", display_name: "", employee_id: "", desired_enabled: true, queue_reoffer_seconds: "10" };
 
 function statusText(extension: Extension) {
   if (extension.provisioning_status === "manual") return "Configurado manualmente na VPS";
@@ -141,7 +142,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
     void (async () => {
       const [extensionResult, employeeResult, modeResult] = await Promise.all([
         pbxRequest(signal => supabase.from("pbx_extensions")
-          .select("id,organization_id,number,display_name,employee_id,endpoint_name,desired_enabled,provisioning_status,is_managed,updated_at")
+          .select("id,organization_id,number,display_name,employee_id,endpoint_name,desired_enabled,provisioning_status,is_managed,updated_at,queue_reoffer_seconds")
           .eq("organization_id", activeOrganizationId).order("number").abortSignal(signal), "Consulta PABX", { signal: controller.signal }).catch(pbxOperationError),
         canManage ? pbxRequest(signal => supabase.from("employees").select("id,full_name,is_active")
           .eq("organization_id", activeOrganizationId).eq("is_active", true).order("full_name").limit(300).abortSignal(signal),
@@ -173,7 +174,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
       if(controller.signal.aborted||inFlight)return;
       inFlight=true;
       const queries:Promise<unknown>[]=[];
-      queries.push(pbxRequest(signal=>supabase.from("pbx_extensions").select("id,organization_id,number,display_name,employee_id,endpoint_name,desired_enabled,provisioning_status,is_managed,updated_at").eq("organization_id",org).order("number").abortSignal(signal),"Sincronização de ramais",{signal:controller.signal}).then(result=>{if(!controller.signal.aborted&&!result.error)setExtensions((result.data||[]) as Extension[]);}).catch(()=>{}));
+      queries.push(pbxRequest(signal=>supabase.from("pbx_extensions").select("id,organization_id,number,display_name,employee_id,endpoint_name,desired_enabled,provisioning_status,is_managed,updated_at,queue_reoffer_seconds").eq("organization_id",org).order("number").abortSignal(signal),"Sincronização de ramais",{signal:controller.signal}).then(result=>{if(!controller.signal.aborted&&!result.error)setExtensions((result.data||[]) as Extension[]);}).catch(()=>{}));
       queries.push(listExtensionCallModes(supabase,org,{signal:controller.signal}).then(rows=>{if(!controller.signal.aborted)setCallModes(rows);}).catch(()=>{}));
       queries.push(loadGroups(org,controller.signal).then(value=>{if(!controller.signal.aborted)setGroupSettings(value);}).catch(()=>{}));
       queries.push(pbxRequest(signal=>supabase.rpc('pbx_extension_queue_settings',{p_org:org}).abortSignal(signal),'Sincronização de filas',{signal:controller.signal}).then(result=>{if(!controller.signal.aborted&&!result.error&&Array.isArray(result.data))setQueueSettings(result.data);}).catch(()=>{}));
@@ -220,6 +221,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
       display_name: item.display_name,
       employee_id: item.employee_id ?? "",
       desired_enabled: item.desired_enabled,
+      queue_reoffer_seconds: String(item.queue_reoffer_seconds ?? 10),
     });
     setError("");
     setMessage("");
@@ -243,13 +245,17 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
       setError("Informe um nome entre 2 e 80 caracteres.");
       return;
     }
+    const reoffer = Number(form.queue_reoffer_seconds);
+    if (editingId && (form.queue_reoffer_seconds.trim()==="" || !Number.isInteger(reoffer) || (reoffer!==0 && (reoffer<5 || reoffer>120)))) {
+      setError("Informe 0 para desativar ou um intervalo de 5 a 120 segundos.");return;
+    }
     setSaving(true);
     setError("");
     setMessage("");
     const values = {
       display_name: form.display_name.trim(),
       employee_id: form.employee_id || null,
-      ...(!editingId ? { number, organization_id: activeOrganizationId } : {}),
+      ...(!editingId ? { number, organization_id: activeOrganizationId } : { queue_reoffer_seconds: reoffer }),
     };
     const result = editingId
       ? await pbxRequest(signal => supabase.from("pbx_extensions").update(values).eq("id", editingId).eq("organization_id", activeOrganizationId).abortSignal(signal), "Alteração PABX", { signal: requestScope.current.signal }).catch(pbxOperationError)
@@ -345,6 +351,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
               ...employees.filter(employee => !linkedEmployees.has(employee.id)).map(employee => ({value:employee.id,label:employee.full_name}))]} />
         </label>
       </div>
+      {editingId&&<div className="max-w-sm space-y-1"><div className="flex items-center gap-1"><AdminFieldLabel label="Reapresentar chamada da fila (segundos)"/><PbxHelp>Ao adiar uma oferta da fila no telefone do CRM, ela volta a tocar neste ramal após o intervalo escolhido, se ainda estiver disponível. Zero desativa o adiamento. O diálogo permanece pendente durante o intervalo.</PbxHelp></div><FInput type="number" min={0} max={120} step={1} value={form.queue_reoffer_seconds} onChange={event=>setForm(current=>({...current,queue_reoffer_seconds:event.target.value}))}/><p className="text-xs text-muted-foreground">Padrão: 10 segundos. 0 para desativar.</p></div>}
       {!editingId&&groupSettings&&editableGroups.length>0&&<div className="mt-4 space-y-1"><div className="flex items-center gap-1"><AdminFieldLabel label="Grupo de saída"/><PbxHelp>O vínculo será aplicado após o provisionamento e a confirmação da central. O número não pode ser alterado após o cadastro; desative o ramal e crie outro para mudar a numeração.</PbxHelp></div><AdminSelect ariaLabel="Grupo de saída do novo ramal" value={newGroup} onValueChange={setNewGroup} options={[{value:'',label:'Sem autorização de saída externa'},...editableGroups.map(g=>({value:g.id,label:g.name+(g.id===groupSettings.default_group_id?' (padrão)':'')}))]}/></div>}
       <PbxSettingsFooter><AdminButton variant="secondary" disabled={saving} onClick={cancelForm}><ArrowLeft size={16}/> Voltar</AdminButton><AdminButton loading={saving} disabled={saving} onClick={()=>void save()}>{editingId?<Save size={16}/>:<Plus size={16}/>} {editingId?"Salvar":"Criar"}</AdminButton></PbxSettingsFooter>
     </section>}
