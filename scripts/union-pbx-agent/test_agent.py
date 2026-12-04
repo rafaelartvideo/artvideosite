@@ -191,6 +191,11 @@ class AgentSafetyTests(unittest.TestCase):
                     self.assertIn(b"joinempty=yes\n",music_conf)
                     self.assertIn(b"leavewhenempty=no\n",music_conf)
                     self.assertIn(b"Answer()",music_routes)
+                    marker=b"Set(CDR(userfield)=uw:queue)"
+                    self.assertEqual(music_routes.count(marker),1)
+                    self.assertLess(music_routes.index(marker),music_routes.index(b"Answer()"))
+                    self.assertLess(music_routes.index(b"Playback(union/welcome)"),music_routes.index(b"Queue("))
+                    self.assertLess(music_routes.index(b"Playback(union/wait)"),music_routes.index(b"Queue("))
                     self.assertIn(b'GotoIf($["${UW_FLOW_GREETED}"="1"]?queue_wait)',music_routes)
                     self.assertIn(b"Playback(union/welcome)\n same => n(queue_wait),Playback(union/wait)",music_routes)
                     self.assertIn(("Queue("+names[0]+",,,,120)").encode(),music_routes)
