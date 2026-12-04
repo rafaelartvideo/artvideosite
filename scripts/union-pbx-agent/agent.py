@@ -1719,6 +1719,11 @@ def cycle(dry_run=False):
             continue
         except Exception as exc:
             status,error='failed','Nao foi possivel aplicar o fluxo: '+type(exc).__name__
+            # Keep cloud errors generic; only bounded, known validation messages in local logs.
+            from call_flows import FlowError
+            from flow_runtime import FlowRuntimeError
+            detail=str(exc)[:240] if isinstance(exc,(FlowError,FlowRuntimeError,AgentError)) else type(exc).__name__
+            print('Fluxo nao aplicado: '+detail,file=sys.stderr,flush=True)
         if not dry_run:
             flow=state.get('flow',{}) if isinstance(state,dict) else {}
             result=signed_request({'action':'report_flow','id':flow.get('id'),
