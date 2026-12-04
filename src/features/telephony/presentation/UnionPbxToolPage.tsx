@@ -179,6 +179,27 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
     };
   }, [activeOrganizationId, isPageOpen, registration]);
   const [callState, setCallState] = useState<CallState>("idle");
+  const [queueDeferred,setQueueDeferred]=useState(false);
+  const [queueReofferSeconds,setQueueReofferSeconds]=useState(0);
+  const queueReofferRef=useRef<{organizationId:string;endpoint:string;seconds:number}|null>(null);
+  const queueOfferRef=useRef<SipSession|null>(null);
+  const queueReofferTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const clearQueueReoffer=()=>{if(queueReofferTimer.current!==null)clearTimeout(queueReofferTimer.current);queueReofferTimer.current=null;setQueueDeferred(false);};
+  useEffect(()=>{
+    const controller=new AbortController();
+    queueReofferRef.current=null;
+    setQueueReofferSeconds(0);
+    if(!activeOrganizationId||!grantEndpoint||registration!=="registered")return()=>controller.abort();
+    void pbxRequest(signal=>supabase.from("pbx_extensions").select("queue_reoffer_seconds").eq("organization_id",activeOrganizationId).eq("endpoint_name",grantEndpoint).maybeSingle().abortSignal(signal),"Nova oferta da fila",{signal:controller.signal})
+      .then(({data,error})=>{
+        if(controller.signal.aborted||error||!data)return;
+        const seconds=Number(data.queue_reoffer_seconds);
+        if(!Number.isInteger(seconds)||(seconds!==0&&(seconds<5||seconds>120)))return;
+        queueReofferRef.current={organizationId:activeOrganizationId,endpoint:grantEndpoint,seconds};
+        setQueueReofferSeconds(seconds);
+      }).catch(()=>{});
+    return()=>controller.abort();
+  },[activeOrganizationId,grantEndpoint,registration,directoryRevision]);
   const [miniClosed,setMiniClosed]=useState(false);
   useEffect(()=>{setMiniClosed(false);},[activeOrganizationId]);
   useEffect(()=>{if(isPageOpen)setMiniClosed(false);},[isPageOpen]);
@@ -411,6 +432,7 @@ setTestFlowError('');
   const stop = () => {
     writePbxIntent(intentKey, false);
     locallyRejectedRef.current = null;
+    clearQueueReoffer();queueOfferRef.current=null;
     clearSessionWatch();finishSessionRef.current=null;answerPendingRef.current=null;setAnswerPending(false);
     generationRef.current += 1;
     credentialAbortRef.current?.abort();
@@ -447,6 +469,7 @@ setTestFlowError('');
   useEffect(() => () => {
     phoneSoundsRef.current?.dispose();phoneSoundsRef.current=null;
     ringbackRef.current?.dispose();
+    if(queueReofferTimer.current!==null)clearTimeout(queueReofferTimer.current);queueReofferTimer.current=null;queueOfferRef.current=null;
     clearSessionWatch();finishSessionRef.current=null;answerPendingRef.current=null;
     generationRef.current += 1;
     credentialAbortRef.current?.abort();
@@ -542,7 +565,7 @@ setTestFlowError('');
         setRegistration("connecting");
         setNotice("Reconectando ao PABX automaticamente...");
       });
-      ua.on("newRTCSession", ({ session }: { session: SipSession }) => {
+      ua.on("newRTCSession", ({ session, request }: { session: SipSession; request?: {getHeader?:(name:string)=>unknown} }) => {
         if (!isCurrent()) {
           try { session.terminate(); } catch { /* sessao encerrada */ }
           return;
@@ -557,7 +580,9 @@ setTestFlowError('');
           ? "Número não identificado" : reportedPhone;
         if(sessionRef.current===session||session.isEnded())return;
         clearSessionWatch();
+        clearQueueReoffer();
         sessionRef.current = session;
+        queueOfferRef.current=session.direction==="incoming"&&request?.getHeader?.("X-Union-Queue-Offer")==="1"?session:null;
         answerPendingRef.current=null;setAnswerPending(false);
         setNotice("");
         // A new call supersedes any queued CRM click; never dial after an unrelated call ends.
@@ -595,6 +620,7 @@ setTestFlowError('');
         });
         const finish = (failed: boolean, event?: {cause?:unknown;message?:{status_code?:number;getHeader?:(name:string)=>unknown}}) => {
           if (!isCurrent() || sessionRef.current !== session) return;
+          clearQueueReoffer();queueOfferRef.current=null;
           clearSessionWatch();finishSessionRef.current=null;answerPendingRef.current=null;setAnswerPending(false);
           controlAbortRef.current?.abort();
           controlAbortRef.current = null;
@@ -958,6 +984,27 @@ setTestFlowError('');
   };
 
   const hangup = () => {
+    const offered=sessionRef.current;
+    const setting=queueReofferRef.current;
+    if(callState==="incoming"&&offered&&offered===queueOfferRef.current&&!answerPendingRef.current&&
+      !offered.isEnded()&&offered.isInProgress()&&setting&&setting.organizationId===activeOrganizationId&&setting.endpoint===sipUser&&setting.seconds>0){
+      if(queueReofferTimer.current!==null)return;
+      phoneSoundsRef.current?.stopIncoming();
+      setIncomingSoundBlocked(false);
+      setQueueDeferred(true);setMiniClosed(true);
+      setNotice("Oferta da fila adiada.");
+      const generation=generationRef.current;
+      queueReofferTimer.current=setTimeout(()=>{
+        queueReofferTimer.current=null;
+        if(generation!==generationRef.current||sessionRef.current!==offered)return;
+        setQueueDeferred(false);
+        if(offered.isEnded()){finishSessionRef.current?.(false);return;}
+        if(!offered.isInProgress()||answerPendingRef.current===offered)return;
+        setMiniClosed(false);setNotice("");
+        const sounds=phoneSounds();if(sounds)sounds.startIncoming();else setIncomingSoundBlocked(true);
+      },setting.seconds*1000);
+      return;
+    }
     if (callState === "incoming") locallyRejectedRef.current = sessionRef.current;
     else if(sessionRef.current)locallyRejectedRef.current=sessionRef.current;
     ringbackRef.current?.dispose();
@@ -1055,10 +1102,11 @@ setTestFlowError('');
     }
   };
 
-  const displayingCall = callState !== "idle";
+  const displayingCall = callState !== "idle" && !queueDeferred;
   const showIdleDialer = callState === "idle";
   const dialerContent = <div data-pbx-dialer className="space-y-3">
     <div data-pbx-dial-controls className={displayingCall ? "mx-auto w-full max-w-[390px] space-y-3" : "space-y-3"}>
+    {queueDeferred&&<p role="status" className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">Oferta da fila adiada. Se continuar disponível, voltará a tocar automaticamente.</p>}
     {callModeUnavailable && <p role="status" className="text-xs text-muted-foreground">Modo de chamada sem atualização. A central continua verificando as permissões.</p>}
           {displayingCall && <div data-pbx-call-summary role="status" className={`rounded-lg border p-3 ${held && callState === "active"
             ? "border-amber-400/35 bg-amber-500/10" : "border-primary/20 bg-primary/5"}`}>
@@ -1152,12 +1200,12 @@ setTestFlowError('');
             </AdminButton>
             
           </>}
-          {callState === "incoming" && <div className="grid grid-cols-2 gap-2" role="group" aria-label="Responder chamada recebida">
+          {callState === "incoming" && !queueDeferred && <div className="grid grid-cols-2 gap-2" role="group" aria-label="Responder chamada recebida">
             <AdminButton variant="success" className="!w-full" onClick={answer} disabled={outputPending||answerPending||registration!=="registered"} loading={answerPending} loadingText="Atendendo...">
               <PhoneIncoming size={17}/> Atender
             </AdminButton>
             <AdminButton variant="danger" className="!w-full" onClick={hangup}>
-              <PhoneOff size={17}/> Recusar
+              <PhoneOff size={17}/> {queueOfferRef.current===sessionRef.current&&queueReofferSeconds>0?"Adiar":"Recusar"}
             </AdminButton>
           </div>}
           {callState === "active" && <UnionPbxCallActions idPrefix="pbx-full" held={held} muted={muted}
@@ -1261,7 +1309,7 @@ setTestFlowError('');
         {registration !== "registered" && <p className="text-xs text-muted-foreground">Conecte o ramal para testar o áudio.</p>}
       </div>
     </AdminDialog>
-    {!isPageOpen && (registration !== "offline" || callState !== "idle") && !miniClosed && (
+    {!isPageOpen && (registration !== "offline" || callState !== "idle") && !miniClosed && !queueDeferred && (
       <UnionPbxFloatingPhone
         registration={registration} callState={callState} callResult={callResult}
         extension={ownNumber ?? null}
