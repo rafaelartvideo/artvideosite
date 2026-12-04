@@ -16,6 +16,12 @@ test('queue deferral retains the original SIP dialog and never defers direct cal
  assert.ok(hangup.indexOf('return;\n    }')<hangup.indexOf('session?.terminate()'));
  assert.match(phone,/clearQueueReoffer\(\);queueOfferRef\.current=null;/);
  assert.match(phone,/!miniClosed && !queueDeferred/);
+ assert.match(phone,/const showIdleDialer = callState === "idle" \|\| queueDeferred;/);
+ assert.match(phone,/else if\(showIdleDialer&&/);
+ assert.match(phone,/queueDeferred&&<p role="status" className="text-center text-xs leading-5 text-muted-foreground">Chamada adiada<\/p>/);
+ assert.ok(phone.indexOf('>Chamada adiada</p>')>phone.indexOf('<Phone size={17}/> Ligar'));
+ assert.match(phone,/disabled=\{!registeredAndIdle \|\| !canMakeCalls/);
+ assert.doesNotMatch(phone,/Se continuar disponível, voltará a tocar automaticamente/);
  await transformWithEsbuild(phone,root+'UnionPbxToolPage.tsx',{loader:'tsx'});
 });
 test('extension editor persists a validated interval under the active company',async()=>{
