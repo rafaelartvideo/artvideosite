@@ -62,9 +62,6 @@ export function CallOutcomeIcon({row,size=19}:{row:CallHistoryRow;size?:number})
  const color=status==='answered'?'text-emerald-600 dark:text-emerald-400':status==='after_hours'||status==='queue_unanswered'?'text-amber-600 dark:text-amber-400':status==='holiday'?'text-purple-600 dark:text-purple-400':status==='ivr'?'text-blue-600 dark:text-blue-400':status==='unconfirmed'?'text-muted-foreground':'text-red-600 dark:text-red-400';
  return <span role="img" title={outcomeLabels[status]} aria-label={outcomeLabels[status]} className={`inline-flex items-center gap-1.5 ${color}`}><Icon size={size}/></span>;
 }
-function callStatus(row: CallHistoryRow) {
-  return outcomeLabels[callOutcome(row)];
-}
 function initials(value: string) {
   const words = String(value || "").trim().split(/\s+/).filter(Boolean);
   const first = words[0] || "";
