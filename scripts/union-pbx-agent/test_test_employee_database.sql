@@ -1,5 +1,5 @@
 begin;
-insert into public.organizations values('00000000-0000-4000-8000-000000000001','active','partner'),('00000000-0000-4000-8000-000000000002','active','partner');
+insert into public.organizations(id,status,organization_type) values('00000000-0000-4000-8000-000000000001','active','parent'),('00000000-0000-4000-8000-000000000002','active','partner');
 insert into public.roles values
  ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','Gestor',true),
  ('10000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001','Recepcionista',true),
