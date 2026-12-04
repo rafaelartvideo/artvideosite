@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from 'react';
 import {ArrowUp,ArrowDown,Plus,Trash2} from 'lucide-react';
 import { AdminSelect, FToggle, FInput, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
@@ -107,7 +108,7 @@ export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSa
    {data.enabled&&<p className="text-xs text-muted-foreground">Avisos de espera e encerramento acompanham a voz escolhida. Música padrão da central. O tempo máximo é definido na fila.</p>}
   </>}
   {!loadFailed&&error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-  <PbxSettingsFooter><AdminButton variant="secondary" disabled={saving} onClick={onClose}>Cancelar</AdminButton><AdminButton disabled={loading||saving||loadFailed||!validTarget||(data.enabled&&savedRouting&&!routingReady)||(data.enabled&&!savedPeriodic&&!periodicReady)||!Number.isInteger(data.interval_seconds)||data.interval_seconds<15||data.interval_seconds>120} loading={saving} onClick={()=>configured?void save():setConfirmOpen(true)}>Salvar recepção</AdminButton></PbxSettingsFooter>
+  <PbxSettingsFooter><AdminButton variant="secondary" disabled={saving} onClick={onClose}><ArrowLeft size={16}/> Voltar</AdminButton><AdminButton disabled={loading||saving||loadFailed||!validTarget||(data.enabled&&savedRouting&&!routingReady)||(data.enabled&&!savedPeriodic&&!periodicReady)||!Number.isInteger(data.interval_seconds)||data.interval_seconds<15||data.interval_seconds>120} loading={saving} onClick={()=>configured?void save():setConfirmOpen(true)}>Salvar recepção</AdminButton></PbxSettingsFooter>
   {confirmOpen&&<PbxActionConfirmation title="Salvar recepção" description="Esta configuração substituirá a recepção local desta fila. A alteração será aplicada quando não houver chamadas em andamento." confirmLabel="Salvar" onCancel={()=>setConfirmOpen(false)} onConfirm={save}/>}
 
  </section>;
