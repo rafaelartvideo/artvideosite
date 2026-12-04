@@ -1,15 +1,19 @@
 import { useEffect, useState } from 'react';
+import {ArrowUp,ArrowDown,Plus,Trash2} from 'lucide-react';
 import { AdminSelect, FToggle, FInput, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
 import { AdminButton } from '@/shared/ui/admin/AdminLayout';
 import { supabase } from '@/lib/supabase';
 import { PbxSettingsFooter, PbxSettingsSpinner } from './PbxSettingsPreparation';
 import { PbxActionConfirmation } from './PbxActionConfirmation';
 import { PbxStandardVoicePreview } from './PbxStandardVoicePreview';
+import { PbxPeriodicPreview } from './PbxPeriodicPreview';
 
 type Grant={prompt_id:string};
 type Prompt={id:string;label:string;status:string};
-type Setting={enabled:boolean;voice:'feminino'|'masculino';welcome_id:string|null;interval_seconds:number};
-const initial:Setting={enabled:true,voice:'feminino',welcome_id:null,interval_seconds:30};
+type Notice='periodic'|'wait';
+const noticeLabels:Record<Notice,string>={periodic:'Aviso de espera padrão',wait:'Aguarde atendimento'};
+type Setting={enabled:boolean;voice:'feminino'|'masculino';welcome_id:string|null;interval_seconds:number;periodic_enabled:boolean;periodic_sequence:Notice[]};
+const initial:Setting={enabled:true,voice:'feminino',welcome_id:null,interval_seconds:30,periodic_enabled:true,periodic_sequence:['periodic']};
 
 export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSaved,onClose}:{organizationId:string;queueId:string;queueName?:string;onSaved:()=>void;onClose:()=>void}){
  const [data,setData]=useState<Setting>(initial);
@@ -17,36 +21,48 @@ export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSa
  const [confirmOpen,setConfirmOpen]=useState(false);
  const [assets,setAssets]=useState<(Grant&Prompt)[]>([]);
  const [loading,setLoading]=useState(true);
+ const [periodicReady,setPeriodicReady]=useState(false);
+ const [savedPeriodic,setSavedPeriodic]=useState(true);
+ const [catalog,setCatalog]=useState<Notice[]>(['periodic']);
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState('');
  const [loadFailed,setLoadFailed]=useState(false);
  useEffect(()=>{
   const scope=new AbortController();
-  setLoading(true);setError('');setLoadFailed(false);setAssets([]);setData(initial);setConfigured(false);
+  setLoading(true);setError('');setLoadFailed(false);setAssets([]);setData(initial);setConfigured(false);setPeriodicReady(false);setSavedPeriodic(true);
   void (async()=>{
    try{
-    const [g,p,s]=await Promise.all([
+    const [g,p,s,c]=await Promise.all([
      supabase.from('pbx_reception_audio').select('prompt_id').eq('organization_id',organizationId).abortSignal(scope.signal),
      supabase.from('pbx_audio_prompts').select('id,label,status').eq('organization_id',organizationId).eq('status','uploaded').abortSignal(scope.signal),
-     supabase.from('pbx_queue_reception').select('enabled,voice,welcome_id,interval_seconds').eq('organization_id',organizationId).eq('queue_id',queueId).maybeSingle().abortSignal(scope.signal),
+     supabase.from('pbx_queue_reception').select('enabled,voice,welcome_id,interval_seconds,periodic_enabled').eq('organization_id',organizationId).eq('queue_id',queueId).maybeSingle().abortSignal(scope.signal),
+     supabase.rpc('pbx_queue_periodic_ready',{p_org:organizationId}).abortSignal(scope.signal),
     ]);
     if(scope.signal.aborted)return;
     if(g.error||p.error||s.error)throw Error('Recepção pelo CRM ainda não está disponível.');
     const byId=new Map((p.data||[]).map(row=>[row.id,row]));
     setAssets(((g.data||[]) as Grant[]).flatMap(row=>{const item=byId.get(row.prompt_id);return item?[{...row,...item}]:[];}));
-    if(s.data){setData(s.data as Setting);setConfigured(true);}
+    setPeriodicReady(!c.error&&c.data===true);
+    if(s.data){setData({...initial,...s.data} as Setting);setConfigured(true);setSavedPeriodic(s.data.periodic_enabled!==false&&JSON.stringify(s.data.periodic_sequence)==='["periodic"]');}
    }catch(e){if(!scope.signal.aborted){setLoadFailed(true);setError(e instanceof Error?e.message:'Falha ao carregar recepção.');}}
    finally{if(!scope.signal.aborted)setLoading(false);}
   })();
   return()=>scope.abort();
  },[organizationId,queueId]);
+ useEffect(()=>{
+  let cancelled=false;setCatalog(['periodic']);
+  void supabase.storage.from('pbx-queue-previews').list(organizationId,{limit:10}).then(({data:rows,error})=>{if(!cancelled&&!error&&rows?.some(row=>row.name==='wait_'+data.voice+'.wav'))setCatalog(['periodic','wait']);});
+  return()=>{cancelled=true;};
+ },[organizationId,data.voice]);
+ const move=(index:number,delta:number)=>setData(d=>{const list=[...d.periodic_sequence];const to=index+delta;if(to<0||to>=list.length)return d;[list[index],list[to]]=[list[to],list[index]];return {...d,periodic_sequence:list};});
  const options=[{value:'',label:'Saudação padrão'},...assets.map(a=>({value:a.id,label:a.label+' · Personalizado Union'}))];
  const save=async()=>{
-  if(loading||saving||loadFailed)return;
+  if(loading||saving||loadFailed||(data.enabled&&!savedPeriodic&&!periodicReady))return;
   setConfirmOpen(false);
   setSaving(true);setError('');
   try{
-   const {error:err}=await supabase.rpc('pbx_save_queue_reception',{p_org:organizationId,p_queue:queueId,p_enabled:data.enabled,p_voice:data.voice,p_welcome:data.enabled?data.welcome_id:null,p_interval:data.interval_seconds});
+   const params={p_org:organizationId,p_queue:queueId,p_enabled:data.enabled,p_voice:data.voice,p_welcome:data.enabled?data.welcome_id:null,p_interval:data.interval_seconds};
+   const {error:err}=periodicReady?await supabase.rpc('pbx_save_queue_periodic_reception',{...params,p_periodic:data.periodic_enabled,p_sequence:data.periodic_sequence}):await supabase.rpc('pbx_save_queue_reception',params);
    if(err)throw Error(err.message);
    onSaved();
   }catch(e){setError(e instanceof Error?e.message:'Não foi possível salvar.');}
@@ -62,12 +78,18 @@ export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSa
     <div className="sm:col-span-2"><PbxStandardVoicePreview key={organizationId}/></div>
     <div><AdminFieldLabel label="Boas-vindas"/><AdminSelect ariaLabel="Boas-vindas" value={data.welcome_id||''} options={options} disabled={saving} onValueChange={v=>setData(d=>({...d,welcome_id:v||null}))}/>
     <p className="text-xs text-muted-foreground">Saudação personalizada: solicite à Union World.</p></div>
-    <FInput label="Intervalo entre avisos (s)" type="number" min={15} max={120} value={data.interval_seconds} disabled={saving} onChange={e=>setData(d=>({...d,interval_seconds:Number(e.target.value)}))}/>
+    <div className="sm:col-span-2 space-y-2 border-t border-border pt-3">
+     <div className="flex flex-wrap items-center justify-between gap-2"><FToggle label="Aviso periódico durante a espera" checked={data.periodic_enabled} disabled={saving||!periodicReady} onChange={periodic_enabled=>setData(d=>({...d,periodic_enabled}))}/></div>
+     {!periodicReady&&<p className="text-xs text-muted-foreground">Aguardando atualização do agente para alterar o aviso.</p>}
+     {data.periodic_enabled&&<div className="space-y-2"><p className="text-xs font-medium text-muted-foreground">Ordem dos avisos</p>{data.periodic_sequence.map((notice,index)=><div key={notice} className="flex flex-wrap items-center gap-1.5 rounded-md border border-border p-2"><span className="min-w-0 flex-1 text-sm">{index+1}. {noticeLabels[notice]}</span><PbxPeriodicPreview key={organizationId+data.voice+notice} organizationId={organizationId} voice={data.voice} notice={notice}/><button type="button" aria-label="Mover aviso para cima" disabled={saving||!periodicReady||index===0} onClick={()=>move(index,-1)} className="rounded p-1.5 hover:bg-muted disabled:opacity-30"><ArrowUp size={15}/></button><button type="button" aria-label="Mover aviso para baixo" disabled={saving||!periodicReady||index===data.periodic_sequence.length-1} onClick={()=>move(index,1)} className="rounded p-1.5 hover:bg-muted disabled:opacity-30"><ArrowDown size={15}/></button><button type="button" aria-label="Remover aviso" disabled={saving||!periodicReady||data.periodic_sequence.length===1} onClick={()=>setData(d=>({...d,periodic_sequence:d.periodic_sequence.filter(n=>n!==notice)}))} className="rounded p-1.5 text-destructive hover:bg-muted disabled:opacity-30"><Trash2 size={15}/></button></div>)}{catalog.filter(n=>!data.periodic_sequence.includes(n)).map(notice=><div key={notice} className="flex flex-wrap items-center gap-2"><span className="flex-1 text-xs">{noticeLabels[notice]}</span><PbxPeriodicPreview key={organizationId+data.voice+notice} organizationId={organizationId} voice={data.voice} notice={notice}/><AdminButton variant="secondary" size="sm" type="button" disabled={saving||!periodicReady} onClick={()=>setData(d=>({...d,periodic_sequence:[...d.periodic_sequence,notice]}))}><Plus size={14}/> Adicionar</AdminButton></div>)}<p className="text-xs text-muted-foreground">Ao terminar a lista, a central volta ao primeiro aviso enquanto a chamada permanece na fila.</p></div>}
+     {data.periodic_enabled&&<FInput label="Intervalo entre avisos (s)" type="number" min={15} max={120} value={data.interval_seconds} disabled={saving} onChange={e=>setData(d=>({...d,interval_seconds:Number(e.target.value)}))}/>}
+     <p className="text-xs text-muted-foreground">A música, a saudação e o aviso de encerramento não são alterados por esta opção.</p>
+    </div>
    </div>}
    {data.enabled&&<p className="text-xs text-muted-foreground">Avisos de espera e encerramento acompanham a voz escolhida. Música padrão da central. O tempo máximo é definido na fila.</p>}
   </>}
   {!loadFailed&&error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-  <PbxSettingsFooter><AdminButton variant="secondary" disabled={saving} onClick={onClose}>Cancelar</AdminButton><AdminButton disabled={loading||saving||loadFailed||!Number.isInteger(data.interval_seconds)||data.interval_seconds<15||data.interval_seconds>120} loading={saving} onClick={()=>configured?void save():setConfirmOpen(true)}>Salvar recepção</AdminButton></PbxSettingsFooter>
+  <PbxSettingsFooter><AdminButton variant="secondary" disabled={saving} onClick={onClose}>Cancelar</AdminButton><AdminButton disabled={loading||saving||loadFailed||(data.enabled&&!savedPeriodic&&!periodicReady)||!Number.isInteger(data.interval_seconds)||data.interval_seconds<15||data.interval_seconds>120} loading={saving} onClick={()=>configured?void save():setConfirmOpen(true)}>Salvar recepção</AdminButton></PbxSettingsFooter>
   {confirmOpen&&<PbxActionConfirmation title="Salvar recepção" description="Esta configuração substituirá a recepção local desta fila. A alteração será aplicada quando não houver chamadas em andamento." confirmLabel="Salvar" onCancel={()=>setConfirmOpen(false)} onConfirm={save}/>}
 
  </section>;

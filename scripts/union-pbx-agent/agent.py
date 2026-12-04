@@ -672,11 +672,12 @@ def queue_reception(state):
     config=document.get(state['id'])
     if config is None:
         return None
-    if not isinstance(config,dict) or set(config)-{'welcome','wait','periodic','timeout','interval','busy'}:
+    if not isinstance(config,dict) or set(config)-{'welcome','wait','periodic','periodic_sequence','timeout','interval','busy'}:
         raise AgentError('Configuracao de recepcao invalida.')
     prefix='union/'+uuid.UUID(state['organization_id']).hex+'/'
-    for key in ('welcome','wait','periodic','timeout','busy'):
-        value=config.get(key)
+    sequence=config.get('periodic_sequence',[])
+    if not isinstance(sequence,list) or len(sequence)>2 or any(not isinstance(x,str) for x in sequence):raise AgentError('Sequencia local de avisos invalida.')
+    for value in [config.get(key) for key in ('welcome','wait','periodic','timeout','busy')]+sequence:
         if value is not None:
             if not isinstance(value,str) or not re.fullmatch(re.escape(prefix)+r'[a-f0-9]{32}-[a-f0-9]{64}',value):
                 raise AgentError('Aviso de recepcao fora desta empresa.')
@@ -724,8 +725,10 @@ def render_queue_configs(overrides=None, recording_override=None):
             "autopause=no\n",
             "musicclass=default\n",
         ])
-        if reception is not None and reception.get("periodic"):
-            queue_lines.extend(["periodic-announce="+reception["periodic"]+"\n",
+        if reception is not None and (reception.get("periodic_sequence") or reception.get("periodic")):
+            sequence=reception.get("periodic_sequence") or [reception["periodic"]]
+            queue_lines.extend(["periodic-announce="+",".join(sequence)+"\n",
+                                "random-periodic-announce=no\n",
                                 "periodic-announce-frequency="+str(reception["interval"])+"\n"])
         for member in sorted(state["members"], key=lambda m:m["position"]):
             queue_lines.append("member => PJSIP/"+member["endpoint_name"]+
@@ -1048,8 +1051,10 @@ def apply_managed_queue_job(job,org_id):
     queue_id=validate_queue_job(job,org_id)
     clean={k:v for k,v in job.items() if k!='reception'}
     config=job['reception']
-    if not isinstance(config,dict) or set(config)!={'enabled','voice','welcome','interval'} or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
+    if not isinstance(config,dict) or set(config) not in ({'enabled','voice','welcome','interval'},{'enabled','voice','welcome','interval','periodic_enabled','periodic_sequence'}) or type(config.get('periodic_enabled',True)) is not bool or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
         raise AgentError('Recepcao gerenciada invalida.')
+    sequence=config.get('periodic_sequence',['periodic'])
+    if not isinstance(sequence,list) or not 1<=len(sequence)<=2 or any(x not in ('periodic','wait') for x in sequence) or len(set(sequence))!=len(sequence):raise AgentError('Sequencia de avisos invalida.')
     if not config['enabled'] and config['welcome'] is not None:
         raise AgentError('Recepcao desabilitada nao aceita avisos.')
     assert_no_calls()
@@ -1062,6 +1067,11 @@ def apply_managed_queue_job(job,org_id):
         from standard_reception import standard_assets
         group=grp.getgrnam('asterisk').gr_gid
         local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None))
+        if not config.get('periodic_enabled',True):local.pop('periodic',None)
+        elif sequence!=['periodic']:
+            if any(not local.get(key) for key in sequence):raise AgentError('Aviso indisponivel.')
+            if len({local[key] for key in sequence})!=len(sequence):raise AgentError('Avisos identicos na sequencia.')
+            local['periodic_sequence']=[local[key] for key in sequence]
         if meta is not None:
             from flow_runtime import prepare_asset,SOUNDS_ROOT
             from call_flows import prompt_stem
@@ -1556,7 +1566,9 @@ def cycle(dry_run=False):
     if capabilities["protocol_version"] in (2,3) and "flows-v1" in capabilities["features"] and len(capabilities["features"])<10:
         try:
             from standard_reception import pack_ready
-            if pack_ready():capabilities["features"].append("queue-reception-v1")
+            if pack_ready():
+                capabilities["features"].append("queue-reception-v1")
+                if len(capabilities["features"])<10:capabilities["features"].append("queue-periodic-v1")
         except (ImportError,OSError):
             pass  # Incomplete installation must not interrupt existing calls or login.
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
