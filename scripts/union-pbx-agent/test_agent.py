@@ -209,10 +209,10 @@ class AgentSafetyTests(unittest.TestCase):
                 with patch.object(agent,"queue_reception",return_value={**reception,"busy":"union/busy"}):
                     busy_conf,busy_routes,_,_=agent.render_queue_configs([active])
                     self.assertIn(b"periodic-announce=union/wait\n",busy_conf)
-                    self.assertIn(("QUEUE_MEMBER("+names[0]+",ready)} > 0]?queue_ready").encode(),busy_routes)
-                    self.assertIn(("QUEUE_MEMBER("+names[0]+",logged)} = 0]?queue_ready").encode(),busy_routes)
+                    self.assertIn(("QUEUE_MEMBER("+names[0]+",ready)} > 0]?queue_available").encode(),busy_routes)
+                    self.assertIn(("QUEUE_MEMBER("+names[0]+",logged)} = 0]?queue_available").encode(),busy_routes)
                     self.assertIn(b"Playback(union/busy)",busy_routes)
-                    self.assertNotIn(b"Playback(union/wait)",busy_routes)
+                    self.assertIn(b"Playback(union/busy)\n same => n,Goto(queue_ready)\n same => n(queue_available),Playback(union/wait)",busy_routes)
                     self.assertIn(b"n(queue_ready),Set(UW_FLOW_GREETED=0)",busy_routes)
                 off={**active,"enabled":False}
                 conf2,dial2,names2,numbers2=agent.render_queue_configs([off])
