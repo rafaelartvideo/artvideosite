@@ -302,7 +302,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
 
   return <div className="min-w-0 space-y-5">
     {!embedded&&<PageHeader title="Ramais" subtitle="Cadastre os ramais e escolha os funcionários que vão utilizá-los." />}
-    {!formOpen&&<AdminSubsectionTabs<"ramais"|"grupos"> ariaLabel="Subseções de ramais" value={section}
+    {!formOpen&&<AdminSubsectionTabs<"ramais"|"grupos"> countSize="md" ariaLabel="Subseções de ramais" value={section}
       items={[{id:"ramais",label:"Ramais",count:loading?undefined:extensions.length},...(canManage?[{id:"grupos" as const,label:"Grupos de saída",count:groupSettings?.groups.length}]:[])]}
       onChange={setSection}/>}
     {(!embedded||error||groupError||queueError)&&!formOpen&&<div className="flex justify-end"><AdminButton variant="secondary" type="button" size="sm" onClick={() => setReloadKey(key => key + 1)} disabled={saving||loading} aria-label="Atualizar ramais"><RefreshCw size={14}/> Atualizar</AdminButton></div>}
