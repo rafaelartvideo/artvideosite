@@ -672,10 +672,10 @@ def queue_reception(state):
     config=document.get(state['id'])
     if config is None:
         return None
-    if not isinstance(config,dict) or set(config)-{'welcome','wait','periodic','timeout','interval'}:
+    if not isinstance(config,dict) or set(config)-{'welcome','wait','periodic','timeout','interval','timeout_action','timeout_target_id','transfer'}:
         raise AgentError('Configuracao de recepcao invalida.')
     prefix='union/'+uuid.UUID(state['organization_id']).hex+'/'
-    for key in ('welcome','wait','periodic','timeout'):
+    for key in ('welcome','wait','periodic','timeout','transfer'):
         value=config.get(key)
         if value is not None:
             if not isinstance(value,str) or not re.fullmatch(re.escape(prefix)+r'[a-f0-9]{32}-[a-f0-9]{64}',value):
@@ -686,7 +686,54 @@ def queue_reception(state):
     interval=config.get('interval',30)
     if type(interval) is not int or not 15<=interval<=120:
         raise AgentError('Intervalo de aviso invalido.')
+    validate_timeout_policy(config)
     return {**config,'interval':interval}
+
+
+def validate_timeout_policy(config):
+    action=config.get('timeout_action','hangup')
+    target=config.get('timeout_target_id')
+    if action not in ('hangup','unlimited','queue','extension') or ((action in ('queue','extension')) != (target is not None)):
+        raise AgentError('Destino apos espera invalido.')
+    if target is not None:
+        try:
+            if str(uuid.UUID(target))!=target:raise ValueError()
+        except (ValueError,TypeError,AttributeError):
+            raise AgentError('Destino apos espera invalido.') from None
+
+
+def timeout_destination(state,reception,states):
+    """Resolve only locally provisioned tenant destinations; missing means hangup."""
+    action=reception.get('timeout_action','hangup')
+    target=reception.get('timeout_target_id')
+    org=state['organization_id']
+    if action=='queue':
+        item=states.get(target)
+        if item and target!=state['id'] and item.get('enabled') is True and item.get('organization_id')==org:
+            return (QUEUE_TEST_CONTEXT,item['test_extension'],'UW_Q_'+uuid.UUID(target).hex)
+    elif action=='extension':
+        path=STATE_DIR/'extensions'/(target+'.json')
+        if path.is_file() and not path.is_symlink():
+            try:
+                item=json.loads(path.read_text())
+                from call_flows import target_number
+                number=target_number({'kind':'extension','id':target},org,{target:item},{},PROFILE_ID is None)
+                return ('union-internal' if PROFILE_ID is None else DIALPLAN_CONTEXT,number,None)
+            except (OSError,ValueError,KeyError,TypeError):
+                pass
+    return None
+
+
+def guard_timeout_destination(kind,target_id,enabled,number):
+    # Do not let a stale generated Goto acquire a different destination.
+    # Edit the source queue's timeout policy first.
+    for queue in queue_states().values():
+        if not queue['enabled']:continue
+        reception=queue_reception(queue)
+        if not reception or reception.get('timeout_action')!=kind or reception.get('timeout_target_id')!=target_id:continue
+        dest=timeout_destination(queue,reception,queue_states())
+        if dest and (not enabled or dest[1]!=number):
+            raise Busy('Remova o destino apos espera da fila antes de desativar ou renumerar.')
 
 
 def render_queue_configs(overrides=None, recording_override=None):
@@ -708,12 +755,13 @@ def render_queue_configs(overrides=None, recording_override=None):
         name=queue_identity(queue_id)
         active_names.append(name)
         reception=queue_reception(state)
+        unlimited=reception is not None and reception.get("timeout_action")=="unlimited"
         queue_lines.extend([
             "\n["+name+"]\n",
             "strategy="+state["strategy"]+"\n",
             # Ring-all must not cancel and recreate every offered SIP dialog.
             # Queue() still enforces its own total wait (including shorter route limits).
-            "timeout="+str(state["max_wait_seconds"] if state["strategy"]=="ringall" else state["ring_seconds"])+"\n",
+            "timeout="+str((300 if unlimited else state["max_wait_seconds"]) if state["strategy"]=="ringall" else state["ring_seconds"])+"\n",
             "timeoutpriority=app\n",
             "retry=1\n",
             "autofill=yes\n",
@@ -731,6 +779,8 @@ def render_queue_configs(overrides=None, recording_override=None):
             queue_lines.append("member => PJSIP/"+member["endpoint_name"]+
                                ",0,Ramal "+str(member["number"])+"\n")
         dial_lines.append("exten => "+str(test_number)+",1,NoOp(Aguardando atendimento)\n")
+        if reception is not None and "timeout_action" in reception:
+            dial_lines.append(" same => n,Set(UW_Q_"+uuid.UUID(queue_id).hex+"=1)\n")
         if reception is not None:
             dial_lines.append(" same => n,Answer()\n")
             if reception.get("welcome"):
@@ -740,12 +790,20 @@ def render_queue_configs(overrides=None, recording_override=None):
             if reception.get("wait"):
                 dial_lines.append(" same => n(queue_wait),Playback("+reception["wait"]+")\n")
                 dial_lines.append(" same => n,Set(UW_FLOW_GREETED=0)\n")
-        dial_lines.append(" same => n,Queue("+name+("," if reception is not None else ",r")+",,,"+
-                          str(state["max_wait_seconds"])+")\n")
-        if reception is not None and reception.get("timeout"):
+        queue_timeout="" if unlimited else str(state["max_wait_seconds"])
+        dial_lines.append(" same => n,Queue("+name+("," if reception is not None else ",r")+",,,"+queue_timeout+")\n")
+        if reception is not None and reception.get("timeout") and not unlimited:
             dial_lines.extend([' same => n,GotoIf($["${QUEUESTATUS}"="TIMEOUT"]?queue_timeout)\n',
-                               " same => n,Hangup()\n",
-                               " same => n(queue_timeout),Playback("+reception["timeout"]+")\n"])
+                               " same => n,Hangup()\n"])
+            dest=timeout_destination(state,reception,states)
+            if dest:
+                context,number,visited=dest
+                dial_lines.append(" same => n(queue_timeout),NoOp(Encaminhamento apos espera)\n")
+                if visited:dial_lines.append(' same => n,GotoIf($["${'+visited+'}"="1"]?queue_end)\n')
+                if reception.get('transfer'):dial_lines.append(" same => n,Playback("+reception['transfer']+")\n")
+                dial_lines.extend([" same => n,Set(UW_FLOW_GREETED=1)\n"," same => n,Goto("+context+","+str(number)+",1)\n",
+                                   " same => n(queue_end),Playback("+reception["timeout"]+")\n"])
+            else:dial_lines.append(" same => n(queue_timeout),Playback("+reception["timeout"]+")\n")
         dial_lines.append(" same => n,Hangup()\n")
     routes="".join(dial_lines).encode()
     modes=call_mode_support()
@@ -1036,10 +1094,13 @@ def apply_managed_queue_job(job,org_id):
     queue_id=validate_queue_job(job,org_id)
     clean={k:v for k,v in job.items() if k!='reception'}
     config=job['reception']
-    if not isinstance(config,dict) or set(config)!={'enabled','voice','welcome','interval'} or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
+    base_keys={'enabled','voice','welcome','interval'}
+    if not isinstance(config,dict) or set(config) not in (base_keys,base_keys|{'timeout_action','timeout_target_id'}) or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
         raise AgentError('Recepcao gerenciada invalida.')
     if not config['enabled'] and config['welcome'] is not None:
         raise AgentError('Recepcao desabilitada nao aceita avisos.')
+    validate_timeout_policy(config)
+    if not config['enabled'] and config.get('timeout_action','hangup')!='hangup':raise AgentError('Recepcao desativada.')
     assert_no_calls()
     local={'interval':config['interval']}
     if config['enabled']:
@@ -1049,7 +1110,12 @@ def apply_managed_queue_job(job,org_id):
                 raise AgentError('Aviso de outra empresa.')
         from standard_reception import standard_assets
         group=grp.getgrnam('asterisk').gr_gid
-        local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None))
+        if 'timeout_action' in config:
+            from standard_reception import timeout_pack_ready
+            if not timeout_pack_ready():raise AgentError('Pacote de espera excedida indisponivel.')
+            local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None,timeout_policy=True))
+            local.update(timeout_action=config['timeout_action'],timeout_target_id=config['timeout_target_id'])
+        else:local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None))
         if meta is not None:
             from flow_runtime import prepare_asset,SOUNDS_ROOT
             from call_flows import prompt_stem
@@ -1075,6 +1141,7 @@ def apply_managed_queue_job(job,org_id):
 
 def apply_queue_job(job,org_id):
     queue_id=validate_queue_job(job,org_id)
+    guard_timeout_destination('queue',queue_id,job['enabled'],job['test_extension'])
     flow_runtime=flow_support()
     if flow_runtime is not None:flow_runtime.guard_target_update(runtime_api(),'queue',queue_id,job['enabled'],job['test_extension'])
     validate_queue_member_ownership(job,org_id)
@@ -1147,6 +1214,7 @@ def assert_fvx(previous):
 
 def apply_job(job, org_id):
     job_id = validate_job(job, org_id)
+    guard_timeout_destination('extension',job_id,job['desired_enabled'],job['number'])
     flow_runtime=flow_support()
     if flow_runtime is not None:flow_runtime.guard_target_update(runtime_api(),'extension',job_id,job['desired_enabled'],job['number'])
     endpoint, number = job["endpoint_name"], job["number"]
@@ -1543,8 +1611,8 @@ def cycle(dry_run=False):
     universal=universal_capabilities(capabilities,config)
     if capabilities["protocol_version"] in (2,3) and "flows-v1" in capabilities["features"] and len(capabilities["features"])<10:
         try:
-            from standard_reception import pack_ready
-            if pack_ready():capabilities["features"].append("queue-reception-v1")
+            from standard_reception import pack_ready,timeout_pack_ready
+            if pack_ready():capabilities["features"].append("queue-reception-v2" if timeout_pack_ready() else "queue-reception-v1")
         except (ImportError,OSError):
             pass  # Incomplete installation must not interrupt existing calls or login.
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
@@ -1594,7 +1662,7 @@ def cycle(dry_run=False):
                   str(queue["test_extension"])+" com "+str(len(queue["members"]))+" ramais.")
                 continue
             with operation_lock():
-                if "reception" in queue and "queue-reception-v1" not in capabilities["features"]:raise AgentError("Recepcao indisponivel.")
+                if "reception" in queue and not {"queue-reception-v1","queue-reception-v2"}.intersection(capabilities["features"]):raise AgentError("Recepcao indisponivel.")
                 apply_managed_queue_job(queue,config["organization_id"])
             status,error="applied",None
         except Busy as exc:
