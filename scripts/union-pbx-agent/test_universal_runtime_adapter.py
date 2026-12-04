@@ -232,6 +232,20 @@ class AdapterTests(unittest.TestCase):
         d['routing_enabled']=False
         self.assertEqual(adapter.available_capacity(d,c,[]),0)
 
+    def test_renew_can_recover_blocked_manifest_only_for_applied_snapshot(self):
+        import time
+        snapshot={'organization_id':ORG,'revision':2,'document':{'routing_enabled':True},'extensions':[]}
+        manifest=adapter.paths(self.agent,ORG)[2]
+        manifest.write_text(json.dumps({'snapshot':snapshot,'ready':False}))
+        expires=time.time()+60
+        with patch.object(adapter.runtime,'load',return_value={'status':'applied','snapshot':snapshot}),patch.object(adapter,'observe',return_value={'ready':True}) as observe:
+            self.assertEqual(adapter.renew_lease(self.agent,ORG,expires),{'ready':True})
+            observe.assert_called_once_with(self.agent,ORG,{**snapshot,'expires_at':expires})
+            observe.reset_mock()
+            manifest.write_text(json.dumps({'snapshot':{**snapshot,'revision':1},'ready':False}))
+            with self.assertRaises(adapter.runtime.RuntimeErrorSafe):adapter.renew_lease(self.agent,ORG,expires)
+            observe.assert_not_called()
+
     def test_observer_barrier_preserves_long_call_and_unknown_origin(self):
         db=Ledger(Path(self.temp.name)/'ledger.sqlite')
         pool={'id':'pool','mode':'shared','shared_limit':4,'inbound_limit':None,'outbound_limit':None,'confidence':'contract'}
