@@ -1,4 +1,4 @@
-import { PbxHelp } from "./PbxSettingsUi";
+import { PbxHelp, PbxStatus } from "./PbxSettingsUi";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { pbxRequest } from "../application/pbx-request";
@@ -130,6 +130,7 @@ const memberLabels:Record<PbxMemberLive["state"],string>={
 export function QueueLiveDetails({status,now,compact=false,hideMembers=false}:{
   status:PbxQueueLive|null|undefined;now:number;compact?:boolean;hideMembers?:boolean;
 }) {
+  const [detail,setDetail]=useState<"waiting"|"available"|"busy"|null>(null);
   const current=isQueueSnapshotCurrent(status,now);
   const available=current?(status?.members||[]).filter(item=>item.state==="available").length:0;
   const busy=current?(status?.members||[]).filter(item=>item.state==="busy").length:0;
@@ -145,19 +146,26 @@ export function QueueLiveDetails({status,now,compact=false,hideMembers=false}:{
     </div>
     {current ? <>
       <div className="grid grid-cols-3 gap-2 text-center">
-        <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-3 text-amber-700 dark:text-amber-300">
+        <button type="button" aria-expanded={detail==="waiting"} onClick={()=>setDetail(old=>old==="waiting"?null:"waiting")} className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-3 text-amber-700 dark:text-amber-300">
           <p className="text-xl font-semibold tabular-nums">{waiting}</p>
           <p className="text-xs">Na espera</p>
-        </div>
-        <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2 py-3 text-emerald-700 dark:text-emerald-300">
+        </button>
+        <button type="button" aria-expanded={detail==="available"} onClick={()=>setDetail(old=>old==="available"?null:"available")} className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2 py-3 text-emerald-700 dark:text-emerald-300">
           <p className="text-xl font-semibold tabular-nums">{available}</p>
           <p className="text-xs">Disponíveis</p>
-        </div>
-        <div className="rounded-lg border border-blue-500/25 bg-blue-500/10 px-2 py-3 text-blue-700 dark:text-blue-300">
+        </button>
+        <button type="button" aria-expanded={detail==="busy"} onClick={()=>setDetail(old=>old==="busy"?null:"busy")} className="rounded-lg border border-blue-500/25 bg-blue-500/10 px-2 py-3 text-blue-700 dark:text-blue-300">
           <p className="text-xl font-semibold tabular-nums">{busy}</p>
           <p className="text-xs">Ocupados</p>
-        </div>
+        </button>
       </div>
+      {detail&&<div className="rounded-lg border border-border p-3 text-sm">
+        {detail==="waiting"?<><p className="font-semibold">{waiting} na espera</p><p className="mt-1 text-xs text-muted-foreground">{waiting?"O agente atual envia somente a quantidade de chamadas. A identificação e o tempo individual ainda não estão disponíveis.":"Nenhuma chamada aguardando."}</p></>:<>
+          <p className="mb-2 font-semibold">{detail==="available"?"Ramais disponíveis":"Ramais ocupados"}</p>
+          <div className="flex flex-wrap gap-2">{(status?.members||[]).filter(member=>member.state===detail).map(member=><PbxStatus key={member.number} tone={detail==="available"?"success":"progress"}>{member.number} · {memberLabels[member.state]}</PbxStatus>)}</div>
+          {!(status?.members||[]).some(member=>member.state===detail)&&<p className="text-xs text-muted-foreground">Nenhum ramal neste estado.</p>}
+        </>}
+      </div>}
       {!hideMembers&&<div className="flex flex-wrap gap-2">
         {(status?.members||[]).map(member=>(
           <span key={member.number} className="rounded-md border border-border px-2 py-1 text-xs text-foreground">
