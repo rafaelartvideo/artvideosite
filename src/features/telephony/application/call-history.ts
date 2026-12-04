@@ -3,7 +3,19 @@ export const directionLabels: Record<string, string> = { internal: 'Interna', in
 export const dispositionLabels: Record<string, string> = {
   ANSWERED: 'Atendida', 'NO ANSWER': 'Não atendida', BUSY: 'Ocupado', FAILED: 'Falha', CONGESTION: 'Indisponível',
 };
+export const outcomeLabels={answered:'Atendida',unanswered:'Não atendida',after_hours:'Fora do horário',holiday:'Feriado',ivr:'Encerrada na URA',queue_unanswered:'Sem atendimento na fila',busy:'Ocupado',failed:'Falha',unconfirmed:'Atendimento não confirmado'} as const;
+export type CallOutcome=keyof typeof outcomeLabels;
+export function callOutcome(row:CallHistoryRow):CallOutcome {
+ if(row.call_outcome&&Object.hasOwn(outcomeLabels,row.call_outcome))return row.call_outcome;
+ if(row.call_stage==='holiday')return 'holiday';
+ if(row.call_stage==='after_hours')return 'after_hours';
+ if(row.call_stage==='ivr')return 'ivr';
+ if(row.call_stage==='queue')return 'queue_unanswered';
+ if(row.disposition==='ANSWERED')return row.direction==='inbound'&&!row.destination_extension?'unconfirmed':'answered';
+ return row.disposition==='NO ANSWER'?'unanswered':row.disposition==='BUSY'?'busy':'failed';
+}
 export type CallHistoryRow = {
+  call_outcome?: CallOutcome; call_stage?:string|null;
   id: string; linked_id: string; started_at: string; answered_at: string | null; ended_at: string;
   source: string; destination: string; direction: string; disposition: string;
   duration_seconds: number; billable_seconds: number;
@@ -43,7 +55,7 @@ export function queryCallHistory(client: any, organizationId: string | null, fil
   if (!Number.isInteger(page) || page < 1 || ![10, 25, 50, 100].includes(pageSize)) throw new Error('Página inválida.');
   let query = client.from(grouped ? 'pbx_call_conversations' : 'pbx_call_logs').select(
     'id,linked_id,started_at,answered_at,ended_at,source,destination,direction,disposition,duration_seconds,billable_seconds,' +
-    (grouped ? 'source_extension,destination_extension' : 'source_extension:pbx_extensions!pbx_call_logs_source_extension_id_fkey(number,display_name),' +
+    (grouped ? 'call_outcome,source_extension,destination_extension' : 'call_stage,source_extension:pbx_extensions!pbx_call_logs_source_extension_id_fkey(number,display_name),' +
     'destination_extension:pbx_extensions!pbx_call_logs_destination_extension_id_fkey(number,display_name)'), { count: 'exact' })
     .eq('organization_id', organizationId).gte('started_at', from).lt('started_at', to);
   if (filters.direction) query = query.eq('direction', filters.direction);
