@@ -776,14 +776,16 @@ def render_queue_configs(overrides=None, recording_override=None):
         if reception is not None and (reception.get("periodic_sequence") or reception.get("periodic")):
             sequence=reception.get("periodic_sequence") or [reception["periodic"]]
             queue_lines.extend(["periodic-announce="+",".join(sequence)+"\n",
-                                "random-periodic-announce=no\n",
                                 "periodic-announce-frequency="+str(reception["interval"])+"\n"])
         for member in sorted(state["members"], key=lambda m:m["position"]):
             queue_lines.append("member => PJSIP/"+member["endpoint_name"]+
                                ",0,Ramal "+str(member["number"])+"\n")
         dial_lines.append("exten => "+str(test_number)+",1,NoOp(Aguardando atendimento)\n")
         if reception is not None:
-            dial_lines.append(" same => n,Set(UW_Q_"+uuid.UUID(queue_id).hex+"=1)\n")
+            # Preserve the installed dialplan byte-for-byte for unconfigured policies.
+            # Only a queue with an outgoing timeout transfer can participate in a cycle.
+            if reception.get('timeout_action')=='queue' and state["max_wait_seconds"]:
+                dial_lines.append(" same => n,Set(UW_Q_"+uuid.UUID(queue_id).hex+"=1)\n")
             dial_lines.append(" same => n,Answer()\n")
             if reception.get("welcome"):
                 if reception.get("wait") or reception.get("busy"):
@@ -806,10 +808,10 @@ def render_queue_configs(overrides=None, recording_override=None):
                 dial_lines.append(" same => n,Set(UW_FLOW_GREETED=0)\n")
         dial_lines.append(" same => n,Queue("+name+("," if reception is not None else ",r")+",,,"+
                           (str(state["max_wait_seconds"]) if state["max_wait_seconds"] else "")+")\n")
-        if reception is not None and reception.get("timeout") and state["max_wait_seconds"]:
+        if reception is not None and reception.get("timeout"):
             dial_lines.extend([' same => n,GotoIf($["${QUEUESTATUS}"="TIMEOUT"]?queue_timeout)\n',
                                " same => n,Hangup()\n"])
-            dest=timeout_destination(state,reception,states)
+            dest=timeout_destination(state,reception,states) if state["max_wait_seconds"] else None
             if dest and reception.get('transfer'):
                 context,number,visited=dest
                 dial_lines.append(" same => n(queue_timeout),NoOp(Encaminhamento apos espera)\n")

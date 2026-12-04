@@ -183,6 +183,9 @@ class AgentSafetyTests(unittest.TestCase):
                 with patch.object(agent,"queue_reception",return_value=reception):
                     music_conf,music_routes,_,_=agent.render_queue_configs([active])
                     self.assertIn(b"periodic-announce=union/wait\n",music_conf)
+                    self.assertNotIn(b"random-periodic-announce",music_conf)
+                    self.assertNotIn(b"Set(UW_Q_",music_routes)
+                    self.assertIn(b"periodic-announce=union/wait\nperiodic-announce-frequency=30\n",music_conf)
                     self.assertIn(b"periodic-announce-frequency=30\n",music_conf)
                     self.assertIn(b"ringinuse=no\n",music_conf)
                     self.assertIn(b"joinempty=yes\n",music_conf)
@@ -206,6 +209,8 @@ class AgentSafetyTests(unittest.TestCase):
                 with patch.object(agent,"queue_reception",return_value=reception):
                     _,unlimited_music,_,_=agent.render_queue_configs([unlimited])
                     self.assertIn(("Queue("+names[0]+",,,,)").encode(),unlimited_music)
+                    self.assertIn(b"Playback(union/timeout)",unlimited_music)
+                    self.assertNotIn(b"Set(UW_Q_",unlimited_music)
                 with patch.object(agent,"queue_reception",return_value={**reception,"busy":"union/busy"}):
                     busy_conf,busy_routes,_,_=agent.render_queue_configs([active])
                     self.assertIn(b"periodic-announce=union/wait\n",busy_conf)
@@ -214,6 +219,13 @@ class AgentSafetyTests(unittest.TestCase):
                     self.assertIn(b"Playback(union/busy)",busy_routes)
                     self.assertIn(b"Playback(union/busy)\n same => n,Goto(queue_ready)\n same => n(queue_available),Playback(union/wait)",busy_routes)
                     self.assertIn(b"n(queue_ready),Set(UW_FLOW_GREETED=0)",busy_routes)
+                second={**active,"id":str(uuid.uuid4()),"test_extension":851}
+                transfer={**reception,"timeout_action":"queue","timeout_target_id":second["id"],"transfer":"union/transfer"}
+                with patch.object(agent,"queue_reception",side_effect=lambda q: transfer if q["id"]==active["id"] else reception):
+                    _,transfer_routes,_,_=agent.render_queue_configs([active,second])
+                    self.assertIn(("Set(UW_Q_"+uuid.UUID(active["id"]).hex+"=1)").encode(),transfer_routes)
+                    self.assertIn(("Goto("+agent.QUEUE_TEST_CONTEXT+",851,1)").encode(),transfer_routes)
+                    self.assertNotIn(("Set(UW_Q_"+uuid.UUID(second["id"]).hex+"=1)").encode(),transfer_routes)
                 off={**active,"enabled":False}
                 conf2,dial2,names2,numbers2=agent.render_queue_configs([off])
                 self.assertEqual(names2,[])
