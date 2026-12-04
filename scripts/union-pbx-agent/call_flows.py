@@ -123,8 +123,12 @@ def validate_flow(job,organization_id,extensions,queues,prompts,legacy=False,nat
             raise FlowError('Numero de teste ja utilizado por ramal ou fila.')
     try:
         stamp=job['updated_at']
-        if not isinstance(stamp,str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(?:Z|[+-][0-9]{2}:[0-9]{2})',stamp):raise ValueError()
-        if datetime.fromisoformat(stamp.replace('Z','+00:00')).tzinfo is None:raise ValueError()
+        # PostgREST omits trailing fractional zeros. Python 3.10 accepts only
+        # three or six fractional digits; preserve the original revision token.
+        match=re.fullmatch(r'([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,6}))?(Z|[+-][0-9]{2}:[0-9]{2})',stamp) if isinstance(stamp,str) else None
+        if match is None:raise ValueError()
+        normalized=match[1]+('.'+match[2].ljust(6,'0') if match[2] else '')+('+00:00' if match[3]=='Z' else match[3])
+        if datetime.fromisoformat(normalized).tzinfo is None:raise ValueError()
     except ValueError:raise FlowError('Versao do fluxo invalida.') from None
     if not job['enabled']:return flow_id
     config=job['config']
