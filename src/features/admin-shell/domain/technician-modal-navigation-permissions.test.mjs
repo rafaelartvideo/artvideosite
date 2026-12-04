@@ -38,7 +38,7 @@ test("Navegação é opção visual com dependência de leitura do módulo", () 
   assert.ok(permissionDependencies("agenda.menu.view").includes("agenda.view"));
   assert.deepEqual(permissionDependencies("whatsapp.inbox.menu.view"), ["whatsapp.inbox.view"]);
   assert.equal(permissionSectionName({ key: "agenda.menu.view" }), "Navegação");
-  assert.equal(permissionSectionName({ key: "whatsapp.inbox.menu.view" }), "Navegação");
+  assert.equal(permissionSectionName({ key: "whatsapp.inbox.menu.view" }), "Atendimentos");
 });
 
 test("Migração mantém menu dos demais perfis e não concede por padrão ao Técnico", () => {
