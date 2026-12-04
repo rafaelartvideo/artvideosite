@@ -311,3 +311,21 @@ test("mini-PABX missed-call badge uses grouped tenant-scoped incoming history an
  assert.match(phone,/onReturnMissed=\{returnMissedCall\}/);
  for(const name of ["PbxMiniMissedCalls.tsx","UnionPbxFloatingPhone.tsx","UnionPbxToolPage.tsx"])await transformWithEsbuild(read(base+name),base+name,{loader:"tsx"});
 });
+
+test("mini-PABX missed calls keep dialer height and append results on internal scroll",()=>{
+ const history=read("src/features/telephony/presentation/PbxMiniMissedCalls.tsx");
+ const phone=read("src/features/telephony/presentation/UnionPbxFloatingPhone.tsx");
+ assert.match(phone,/dialerHeightRef\.current=node\.clientHeight/);
+ assert.match(phone,/height:missedHeight/);
+ assert.match(phone,/missedOpen\?"min-h-0 overflow-hidden/);
+ assert.match(history,/useInfiniteQuery\(/);
+ assert.match(history,/initialPageParam:1/);
+ assert.match(history,/getNextPageParam:/);
+ assert.match(history,/fetchNextPage\(\{cancelRefetch:false\}\)/);
+ assert.match(history,/remaining<120&&history\.hasMore&&!history\.fetching&&!history\.moreError/);
+ assert.match(history,/onScroll=\{checkScroll\}/);
+ assert.match(history,/aria-label="Carregando mais chamadas"/);
+ assert.match(history,/bg-gradient-to-t from-card via-card\/60 to-transparent/);
+ assert.doesNotMatch(history,/Página anterior|Próxima página/);
+ assert.match(history,/shrink-0 text-xs text-muted-foreground/);
+});
