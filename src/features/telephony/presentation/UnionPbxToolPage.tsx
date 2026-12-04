@@ -864,6 +864,17 @@ setTestFlowError('');
     }
   };
 
+  const returnMissedCall = (number:string) => {
+    const destination=normalizeNationalDestination(number);
+    if(!destination||isOwnPbxLine(number,ownLineNumbers)||registration!=="registered"||callState!=="idle"||
+        !canUseExternal||!canMakeExternalCalls||!uaRef.current?.isRegistered?.()||sessionRef.current||
+        outputPendingRef.current||uaOrganizationRef.current!==activeOrganizationId)return;
+    setMiniClosed(false);
+    setDialMode("external");
+    setExternalTarget(number);
+    originateExternal(destination,number);
+  };
+
   const callExternal = () => {
     const destination = normalizeNationalDestination(externalTarget);
     if (!canUseExternal || !destination || outputPendingRef.current ||
@@ -1341,6 +1352,9 @@ setTestFlowError('');
         registration={registration} callState={callState} callResult={callResult}
         extension={ownNumber ?? null}
         caller={displayingCall ? currentCallerCard?.name || formatPbxNumber(remoteParty) : undefined}
+        canReturnMissed={registration==="registered"&&callState==="idle"&&canUseExternal&&canMakeExternalCalls&&!outputPending}
+        onReturnMissed={returnMissedCall}
+        ownLineNumbers={ownLineNumbers}
         onOpenFull={onOpen}
         onClose={()=>setMiniClosed(true)}
       >{dialerContent}</UnionPbxFloatingPhone>
