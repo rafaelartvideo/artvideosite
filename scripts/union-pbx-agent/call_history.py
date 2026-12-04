@@ -12,6 +12,8 @@ import secrets
 
 FIELDS = ("uniqueid", "sequence", "linkedid", "start", "answer", "end", "src", "dst",
           "channel", "dstchannel", "disposition", "duration", "billsec")
+OUTCOME_FIELDS = FIELDS + ("userfield", "lastapp")
+MARKERS = {"uw:after_hours": "after_hours", "uw:holiday": "holiday", "uw:ivr": "ivr", "uw:connected": "connected", "uw:queue": "queue"}
 CHANNEL = re.compile(r"PJSIP/([A-Za-z0-9_-]{1,80})-[a-f0-9]{8}\Z")
 IDENTIFIER = re.compile(r"[A-Za-z0-9_.-]{1,80}\Z")
 NUMBER = re.compile(r"[+0-9*#]{0,32}\Z")
@@ -36,9 +38,9 @@ def timestamp(value, nullable=False):
 def parse_record(data, allowed):
     try:
         rows = list(csv.reader(io.StringIO(data.decode("utf-8"), newline=""), strict=True))
-        if len(rows) != 1 or len(rows[0]) != len(FIELDS):
+        if len(rows) != 1 or len(rows[0]) not in (len(FIELDS), len(OUTCOME_FIELDS)):
             return None
-        item = dict(zip(FIELDS, rows[0]))
+        item = dict(zip(OUTCOME_FIELDS, rows[0]))
         endpoints = []
         for key in ("channel", "dstchannel"):
             match = CHANNEL.fullmatch(item[key])
@@ -87,11 +89,18 @@ def parse_record(data, allowed):
             return None
         if billsec and not answered:
             return None
-        return dict(event_id=item["uniqueid"] + ":" + item["sequence"], linked_id=item["linkedid"],
+        # Only fixed Union metadata is transmitted; never arbitrary userfield or application data.
+        markers = {MARKERS[token] for token in item.get("userfield", "").split(";") if token in MARKERS}
+        stage = next((value for value in ("connected", "holiday", "after_hours", "queue", "ivr") if value in markers), None)
+        if stage is None and item.get("lastapp") == "Queue":
+            stage = "queue"
+        result = dict(event_id=item["uniqueid"] + ":" + item["sequence"], linked_id=item["linkedid"],
                     started_at=started, answered_at=answered, ended_at=ended,
                     source=item["src"], destination=item["dst"],
                     source_endpoint=endpoints[0], destination_endpoint=endpoints[1],
                     disposition=item["disposition"], duration_seconds=duration, billable_seconds=billsec)
+        if stage is not None: result["call_stage"] = stage
+        return result
     except (ValueError, InvalidOperation, UnicodeError, csv.Error, OverflowError):
         return None
 
