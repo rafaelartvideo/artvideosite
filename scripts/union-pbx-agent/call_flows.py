@@ -196,8 +196,10 @@ def compile_flow(job,organization_id,extensions,queues,prompts,legacy=False,nati
         else:lines.append(' same => n(open),'+destination(config['fallback']))
         if config['schedule_enabled']:
             lines.extend(['exten => s,n(closed),Answer()',' same => n,Playback('+audio('closed')+')',
+                          ' same => n,Set(UW_FLOW_GREETED=1)',
                           ' same => n,'+destination(config['closed_target']),
                           'exten => s,n(holiday),Answer()',' same => n,Playback('+audio('holiday')+')',
+                          ' same => n,Set(UW_FLOW_GREETED=1)',
                           ' same => n,'+destination(config['closed_target'])])
         else:lines.append('exten => s,n(closed),'+destination(config['closed_target']))
         if config['mode']=='menu':
