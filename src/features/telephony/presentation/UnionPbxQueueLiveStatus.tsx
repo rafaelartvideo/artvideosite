@@ -126,14 +126,14 @@ const memberLabels:Record<PbxMemberLive["state"],string>={
   unknown:"Não confirmado",
 };
 
-export function QueueLiveDetails({status,now}:{
-  status:PbxQueueLive|null|undefined;now:number;
+export function QueueLiveDetails({status,now,compact=false,hideMembers=false}:{
+  status:PbxQueueLive|null|undefined;now:number;compact?:boolean;hideMembers?:boolean;
 }) {
   const current=isQueueSnapshotCurrent(status,now);
   const available=current?(status?.members||[]).filter(item=>item.state==="available").length:0;
   const busy=current?(status?.members||[]).filter(item=>item.state==="busy").length:0;
   const waiting=current?status?.waiting_count:undefined;
-  return <section aria-label="Acompanhamento da fila" className="mt-3 space-y-2 border-t border-border pt-3">
+  return <section aria-label="Acompanhamento da fila" className={compact?"space-y-2":"mt-3 space-y-2 border-t border-border pt-3"}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-xs font-semibold text-foreground">Acompanhamento da fila</span>
       <span className="text-xs text-muted-foreground">
@@ -144,7 +144,7 @@ export function QueueLiveDetails({status,now}:{
     </div>
     {current ? <>
       <div className="grid grid-cols-3 gap-2 text-center">
-        <div className="rounded-lg bg-muted/50 px-2 py-2">
+        <div className="rounded-md bg-muted/50 px-2 py-2">
           <p className="text-lg font-semibold tabular-nums text-foreground">{waiting}</p>
           <p className="text-[11px] text-muted-foreground">Na espera</p>
         </div>
@@ -157,13 +157,13 @@ export function QueueLiveDetails({status,now}:{
           <p className="text-[11px] text-muted-foreground">Ocupados</p>
         </div>
       </div>
-      <div className="flex flex-wrap gap-2">
+      {!hideMembers&&<div className="flex flex-wrap gap-2">
         {(status?.members||[]).map(member=>(
           <span key={member.number} className="rounded-md border border-border px-2 py-1 text-xs text-foreground">
             {member.number} · {memberLabels[member.state]||"Não confirmado"}
           </span>
         ))}
-      </div>
+      </div>}
     </> : <p className="text-xs leading-5 text-muted-foreground">
       Sem confirmação recente da VPS. Os ramais podem continuar conectados, mas a disponibilidade não pode ser garantida.
     </p>}

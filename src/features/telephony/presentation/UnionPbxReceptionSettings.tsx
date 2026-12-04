@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { AdminSelect, FToggle, FInput, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
 import { AdminButton } from '@/shared/ui/admin/AdminLayout';
 import { supabase } from '@/lib/supabase';
+import { PbxSettingsFooter, PbxSettingsSpinner } from './PbxSettingsPreparation';
+import { PbxActionConfirmation } from './PbxActionConfirmation';
 import { PbxStandardVoicePreview } from './PbxStandardVoicePreview';
 
 type Grant={prompt_id:string};
@@ -9,9 +11,10 @@ type Prompt={id:string;label:string;status:string};
 type Setting={enabled:boolean;voice:'feminino'|'masculino';welcome_id:string|null;interval_seconds:number};
 const initial:Setting={enabled:true,voice:'feminino',welcome_id:null,interval_seconds:30};
 
-export function UnionPbxReceptionSettings({organizationId,queueId,onSaved,onClose}:{organizationId:string;queueId:string;onSaved:()=>void;onClose:()=>void}){
+export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSaved,onClose}:{organizationId:string;queueId:string;queueName?:string;onSaved:()=>void;onClose:()=>void}){
  const [data,setData]=useState<Setting>(initial);
  const [configured,setConfigured]=useState(false);
+ const [confirmOpen,setConfirmOpen]=useState(false);
  const [assets,setAssets]=useState<(Grant&Prompt)[]>([]);
  const [loading,setLoading]=useState(true);
  const [saving,setSaving]=useState(false);
@@ -40,7 +43,7 @@ export function UnionPbxReceptionSettings({organizationId,queueId,onSaved,onClos
  const options=[{value:'',label:'Saudação padrão'},...assets.map(a=>({value:a.id,label:a.label+' · Personalizado Union'}))];
  const save=async()=>{
   if(loading||saving||loadFailed)return;
-  if(!configured&&!window.confirm('Esta configuração substituirá a recepção local desta fila. Aplique em uma janela de teste. Continuar?'))return;
+  setConfirmOpen(false);
   setSaving(true);setError('');
   try{
    const {error:err}=await supabase.rpc('pbx_save_queue_reception',{p_org:organizationId,p_queue:queueId,p_enabled:data.enabled,p_voice:data.voice,p_welcome:data.enabled?data.welcome_id:null,p_interval:data.interval_seconds});
@@ -49,9 +52,9 @@ export function UnionPbxReceptionSettings({organizationId,queueId,onSaved,onClos
   }catch(e){setError(e instanceof Error?e.message:'Não foi possível salvar.');}
   finally{setSaving(false);}
  };
- return <section className="space-y-3 border-t border-border pt-4">
-  <h3 className="text-sm font-semibold">Recepção e música de espera</h3>
-  {loading?<p className="text-sm text-muted-foreground">Carregando...</p>:loadFailed?<p role="alert" className="text-sm text-destructive">{error}</p>:<>
+ return <section className="space-y-4">
+  <div><h3 className="text-sm font-semibold">Recepção e música de espera</h3>{queueName&&<p className="mt-1 text-xs text-muted-foreground">{queueName}</p>}</div>
+  {loading?<PbxSettingsSpinner/>:loadFailed?<p role="alert" className="text-sm text-destructive">{error}</p>:<>
    {!configured&&<p className="text-xs text-muted-foreground">Nenhuma configuração centralizada. A recepção local existente será preservada até salvar aqui.</p>}
    <FToggle label="Atender automaticamente e reproduzir música" checked={data.enabled} disabled={saving} onChange={enabled=>setData(v=>({...v,enabled}))}/>
    {data.enabled&&<div className="grid gap-3 sm:grid-cols-2">
@@ -64,16 +67,20 @@ export function UnionPbxReceptionSettings({organizationId,queueId,onSaved,onClos
    {data.enabled&&<p className="text-xs text-muted-foreground">Avisos de espera e encerramento acompanham a voz escolhida. Música padrão da central. O tempo máximo é definido na fila.</p>}
   </>}
   {!loadFailed&&error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-  <div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={saving} onClick={onClose}>Fechar</AdminButton><AdminButton disabled={loading||saving||loadFailed||!Number.isInteger(data.interval_seconds)||data.interval_seconds<15||data.interval_seconds>120} loading={saving} onClick={()=>void save()}>Salvar recepção</AdminButton></div>
+  <PbxSettingsFooter><AdminButton variant="secondary" disabled={saving} onClick={onClose}>Cancelar</AdminButton><AdminButton disabled={loading||saving||loadFailed||!Number.isInteger(data.interval_seconds)||data.interval_seconds<15||data.interval_seconds>120} loading={saving} onClick={()=>configured?void save():setConfirmOpen(true)}>Salvar recepção</AdminButton></PbxSettingsFooter>
+  {confirmOpen&&<PbxActionConfirmation title="Salvar recepção" description="Esta configuração substituirá a recepção local desta fila. A alteração será aplicada quando não houver chamadas em andamento." confirmLabel="Salvar" onCancel={()=>setConfirmOpen(false)} onConfirm={save}/>}
+
  </section>;
 }
 
 export function UnionPbxReceptionAudioPublisher({organizationId,promptId,allowed,published,onPublished}:{organizationId:string;promptId:string;allowed:boolean;published:boolean;onPublished:()=>void}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [confirmOpen,setConfirmOpen]=useState(false);
  if(published)return <span className="text-xs text-muted-foreground">Liberado pela Union World</span>;
  if(!allowed)return null;
  const publish=async()=>{
-  if(busy||!window.confirm('Liberar este áudio de recepção para a empresa selecionada?'))return;
+  if(busy)return;
+  setConfirmOpen(false);
   setBusy(true);setError('');
   try{
    const {error:e}=await supabase.rpc('pbx_publish_reception_audio',{p_org:organizationId,p_prompt:promptId});
@@ -83,6 +90,6 @@ export function UnionPbxReceptionAudioPublisher({organizationId,promptId,allowed
   finally{setBusy(false);}
  };
  return <div className="space-y-2 w-full"><div className="flex flex-wrap items-center gap-2">
-  <AdminButton variant="secondary" size="sm" disabled={busy} onClick={()=>void publish()}>Liberar boas-vindas personalizadas</AdminButton>
- </div>{error&&<p role="alert" className="text-xs text-destructive">{error}</p>}</div>;
+  <AdminButton variant="secondary" size="sm" disabled={busy} onClick={()=>setConfirmOpen(true)}>Liberar boas-vindas personalizadas</AdminButton>
+ </div>{error&&<p role="alert" className="text-xs text-destructive">{error}</p>}{confirmOpen&&<PbxActionConfirmation title="Liberar saudação personalizada" description="Deseja disponibilizar este áudio exclusivamente para a empresa selecionada?" confirmLabel="Liberar" onCancel={()=>setConfirmOpen(false)} onConfirm={publish}/>}</div>;
 }
