@@ -1473,3 +1473,17 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin
 @media (min-width: 1024px) and (pointer: fine) and (hover: hover) {
   .admin-local-camera-action { display: none !important; }
 }
+
+/* Incoming-call indicator only; never animate the floating panel itself. */
+@keyframes pbx-incoming-ring {
+  0%, 55%, 100% { transform: rotate(0); }
+  7%, 21%, 35% { transform: rotate(-16deg); }
+  14%, 28%, 42% { transform: rotate(16deg); }
+}
+.pbx-incoming-ring-icon {
+  transform-origin: center;
+  animation: pbx-incoming-ring 1.15s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pbx-incoming-ring-icon { animation: none; }
+}
