@@ -6,7 +6,7 @@ import { Fragment, useEffect, useRef, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, Pencil, Plus, RefreshCw, Save, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { PageHeader, AdminButton, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
+import { PageHeader, AdminButton, AdminCard, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { PbxChoice, PbxHelp, PbxStatus, PbxSyncStatus } from "./PbxSettingsUi";
@@ -161,6 +161,24 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
     return () => { cancelled = true; controller.abort(); };
   }, [activeOrganizationId, canManage, reloadKey]);
 
+  // Refresh pending results without resetting an open editor or unsaved choices.
+  useEffect(()=>{
+    if(!activeOrganizationId||!canManage)return;
+    const org=activeOrganizationId;
+    const controller=new AbortController();
+    const refresh=()=>{
+      if(controller.signal.aborted)return;
+      void pbxRequest(signal=>supabase.from("pbx_extensions").select("id,organization_id,number,display_name,employee_id,endpoint_name,desired_enabled,provisioning_status,is_managed,updated_at").eq("organization_id",org).order("number").abortSignal(signal),"Sincronização de ramais",{signal:controller.signal}).then(result=>{if(!controller.signal.aborted&&!result.error)setExtensions((result.data||[]) as Extension[]);}).catch(()=>{});
+      void listExtensionCallModes(supabase,org,{signal:controller.signal}).then(rows=>{if(!controller.signal.aborted)setCallModes(rows);}).catch(()=>{});
+      void loadGroups(org,controller.signal).then(value=>{if(!controller.signal.aborted)setGroupSettings(value);}).catch(()=>{});
+      void pbxRequest(signal=>supabase.rpc('pbx_extension_queue_settings',{p_org:org}).abortSignal(signal),'Sincronização de filas',{signal:controller.signal}).then(result=>{if(!controller.signal.aborted&&!result.error&&Array.isArray(result.data))setQueueSettings(result.data);}).catch(()=>{});
+    };
+    const channel=supabase.channel("pbx-extension-config-"+org).on("postgres_changes",{event:"*",schema:"public",table:"pbx_extensions",filter:"organization_id=eq."+org},refresh).on("postgres_changes",{event:"UPDATE",schema:"public",table:"pbx_queues",filter:"organization_id=eq."+org},refresh).subscribe();
+    // RPC-only control states have no common realtime table. Poll only while pending.
+    const timer=window.setInterval(()=>{if(!saving&&!formOpen&&(extensions.some(e=>e.provisioning_status==="pending")||callModes.some(m=>m.status==="pending")||groupSettings?.status==="pending"||queueSettings.some(q=>q.status==="pending")))refresh();},5000);
+    return()=>{controller.abort();window.clearInterval(timer);void supabase.removeChannel(channel);};
+  },[activeOrganizationId,canManage,saving,formOpen,extensions,callModes,groupSettings,queueSettings]);
+
   const employeeNames = useMemo(() => new Map(employees.map(employee => [employee.id, employee.full_name])), [employees]);
   const linkedEmployees = useMemo(() => new Set(extensions.filter(item => item.employee_id && item.id !== editingId).map(item => item.employee_id)), [extensions, editingId]);
 
@@ -282,8 +300,9 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
       items={[{id:"ramais",label:"Ramais",count:loading?undefined:extensions.length},...(canManage?[{id:"grupos" as const,label:"Grupos de saída",count:groupSettings?.groups.length}]:[])]}
       onChange={setSection}/>}
     {(!embedded||error||groupError||queueError)&&!formOpen&&<div className="flex justify-end"><AdminButton variant="secondary" type="button" size="sm" onClick={() => setReloadKey(key => key + 1)} disabled={saving||loading} aria-label="Atualizar ramais"><RefreshCw size={14}/> Atualizar</AdminButton></div>}
-    {section==="ramais"&&!formOpen&&<PbxSettingsFooter>
-      {canManage && <AdminButton variant="primary" type="button" onClick={beginNew} disabled={saving||loading||formOpen}><Plus size={16}/> Novo ramal</AdminButton>}
+    {!formOpen&&<PbxSettingsFooter>
+      <AdminButton variant="secondary" disabled={saving} onClick={onBack}>Fechar</AdminButton>
+      {section==="ramais"&&canManage && <AdminButton variant="primary" type="button" onClick={beginNew} disabled={saving||loading||formOpen}><Plus size={16}/> Novo ramal</AdminButton>}
     </PbxSettingsFooter>}
 
     {error && !formOpen && <p role="alert" className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
@@ -327,7 +346,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
     {section==="ramais"&&!formOpen&&<section aria-label="Ramais cadastrados" className="min-w-0">
       {loading ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={3}/>)
       : extensions.length===0 ? <AdminSectionEmpty>Nenhum ramal cadastrado nesta empresa.</AdminSectionEmpty>
-      : <div className="overflow-x-auto border border-border">
+      : <AdminCard square><div className="overflow-x-auto">
         <table className="w-full min-w-[790px] border-collapse text-left text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs"><tr>
             {["Ramal","Nome / funcionário","Situação","Chamadas internas","Chamadas externas","Ações"].map(label=><th key={label} scope="col" className="whitespace-nowrap border-b border-border px-2.5 py-3 font-semibold">{label}</th>)}
@@ -341,7 +360,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
               const label=scope==="internal"?"Chamadas internas":"Chamadas externas";
               if(!policy)return <span className="text-muted-foreground">Sem confirmação</span>;
               return canManage&&policy.can_manage?<AdminSelect ariaLabel={`${label} do ramal ${item.number}`}
-                value={modeDrafts[item.id]?.[field]??policy[field]} options={callModeOptions} disabled={saving}
+                value={modeDrafts[item.id]?.[field]??policy[field]} options={callModeOptions} disabled={saving||policy.status==="pending"}
                 onValueChange={value=>{setModeDrafts(current=>({...current,[item.id]:{internal_mode:policy.internal_mode,external_mode:policy.external_mode,...current[item.id],[field]:value as CallMode}}));}}/>
                 : <span>{callModeLabel(policy[field])}</span>;
             };
@@ -354,7 +373,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
                 <td className="min-w-[135px] px-2.5 py-3">{modeControl("external")}{policy&&policy.status!=="applied"&&<div className="mt-1"><PbxSyncStatus status={policy.status}/></div>}</td>
                 <td className="px-2.5 py-3"><div className="flex items-center justify-end gap-1.5">
             {canManage && <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-              {policy?.can_manage&&modeChanged&&<AdminButton variant="primary" size="sm" disabled={saving} onClick={()=>void saveCallMode(policy)} title="Salvar modos"><Save size={14}/> Salvar</AdminButton>}
+              {policy?.can_manage&&modeChanged&&policy.status!=="pending"&&<AdminButton variant="primary" size="sm" disabled={saving} onClick={()=>void saveCallMode(policy)} title="Salvar modos"><Save size={14}/> Salvar</AdminButton>}
               <AdminButton variant="tertiary" size="sm" type="button" onClick={() => beginEdit(item)} disabled={saving}  title="Editar ramal">
                 <Pencil size={14} /> Editar
               </AdminButton>
@@ -371,7 +390,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
                   <AdminButton variant="ghost" size="sm" type="button" aria-expanded={expanded} aria-controls={`ramal-detalhes-${item.id}`} aria-label={`${expanded?"Recolher":"Expandir"} detalhes do ramal ${item.number}`} title="Detalhes" onClick={()=>setExpandedId(expanded?null:item.id)}><ChevronDown size={16} className={expanded?"rotate-180":""}/></AdminButton>
                 </div></td>
               </tr>
-              {expanded&&<tr id={`ramal-detalhes-${item.id}`} className="border-b border-border"><td colSpan={6} className="p-0">
+              {expanded&&<tr id={`ramal-detalhes-${item.id}`} className="border-b border-border"><td colSpan={6} className="!p-0">
               <div className="w-full space-y-3 bg-muted/20 p-4" aria-label={`Modo de chamada do ramal ${item.number}`}>
                 {policy?.last_error&&<p role="alert" className="text-xs text-destructive">{policy.last_error}</p>}
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -389,7 +408,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
             </Fragment>;
           })}</tbody>
         </table>
-      </div>}
+      </div></AdminCard>}
     </section>}
     {section==="ramais"&&!formOpen&&canManage && activeOrganizationId && <UnionPbxAgentPanel organizationId={activeOrganizationId} legacyProfile={isPlatformOperatorOrganization} hideHealthyStatus />}
     <p className="text-xs text-muted-foreground">{isPlatformOperatorOrganization ? "O ramal 301 existente permanece protegido." : null}</p>
