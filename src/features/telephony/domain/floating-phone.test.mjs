@@ -246,3 +246,22 @@ test("transport reconnect does not manufacture a call termination",()=>{
  assert.match(page,/no_answer_timeout: 310/);
  assert.match(page,/if\(!isCurrent\(\)\|\|sessionRef\.current!==session\)return;if\(session\.isEnded\(\)\)finish\(false\)/);
 });
+
+test("mini-PABX fits the actual remaining height and preserves access to caller details",async()=>{
+ const phonePath="src/features/telephony/presentation/UnionPbxFloatingPhone.tsx";
+ const toolPath="src/features/telephony/presentation/UnionPbxToolPage.tsx";
+ const phone=read(phonePath),tool=read(toolPath),css=read("src/styles/index.css");
+ assert.match(phone,/const availableHeight=home\?\.maxHeight \?\? \(viewportHeight-Math\.max\(DEFAULT_MARGIN,toolbarClearance\)-MARGIN\)/);
+ assert.match(phone,/const compactLayout=compactViewport\|\|availableHeight<700/);
+ assert.match(phone,/const shortLayout=availableHeight<490/);
+ assert.match(phone,/data-pbx-compact=\{compactLayout\?"true":"false"\}/);
+ assert.match(phone,/data-pbx-short=\{shortLayout\?"true":"false"\}/);
+ assert.doesNotMatch(phone,/scrollbarGutter:"stable"/);
+ assert.match(tool,/data-pbx-keypad/);
+ assert.match(tool,/data-pbx-details-link[^>]*onClick=\{onOpen\}/);
+ assert.match(tool,/data-pbx-contact-details/);
+ assert.match(css,/\[data-pbx-floating="true"\]\[data-pbx-compact="true"\] \[data-pbx-keypad\] > button \{\s*height: 44px/);
+ assert.match(css,/\[data-pbx-floating="true"\]\[data-pbx-short="true"\] \[data-pbx-keypad\] > button \{\s*height: 36px/);
+ assert.match(css,/\[data-pbx-floating="true"\]\[data-pbx-compact="true"\] \[data-pbx-details-link\] \{\s*display: flex/);
+ for(const [source,path] of [[phone,phonePath],[tool,toolPath]])assert.ok((await transformWithEsbuild(source,path,{loader:"tsx"})).code.length>150);
+});
