@@ -22,7 +22,7 @@ export type AdminSubsectionItem<T extends string> = {
 };
 
 export function AdminSubsectionTabs<T extends string>({
-  value, items, onChange, ariaLabel, trailing, centered = false,
+  value, items, onChange, ariaLabel, trailing, centered = false, countSize = "sm",
 }: {
   value: T;
   items: ReadonlyArray<AdminSubsectionItem<T>>;
@@ -30,6 +30,7 @@ export function AdminSubsectionTabs<T extends string>({
   ariaLabel: string;
   trailing?: ReactNode;
   centered?: boolean;
+  countSize?: "sm" | "md";
 }) {
   return <nav aria-label={ariaLabel} className="w-full min-w-0 border-b border-border">
     <div role="tablist" aria-label={ariaLabel}
@@ -42,7 +43,7 @@ export function AdminSubsectionTabs<T extends string>({
           className={cn(ADMIN_SUBSECTION_TAB_CLASS, "disabled:cursor-not-allowed disabled:opacity-50", selected ? ADMIN_SUBSECTION_TAB_ACTIVE_CLASS : ADMIN_SUBSECTION_TAB_INACTIVE_CLASS)}>
           {Icon && <Icon size={14} className="shrink-0" aria-hidden="true" />}
           <span>{label}</span>
-          {typeof count === "number" && <span className={cn("inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums", countTone === "pending" ? `border ${STATUS_TONE_CLASSES.pending.badge}` : selected ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{count.toLocaleString("pt-BR")}</span>}
+          {typeof count === "number" && <span className={cn("inline-flex min-w-5 items-center justify-center rounded-full font-semibold tabular-nums", countSize==="md"?"min-w-6 px-2 py-1 text-xs":"px-1.5 py-0.5 text-[10px]", countTone === "pending" ? `border ${STATUS_TONE_CLASSES.pending.badge}` : selected ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{count.toLocaleString("pt-BR")}</span>}
           {count === undefined && countUnavailable && <span aria-label="Contagem indisponível" title="Não foi possível carregar esta contagem" className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">—</span>}
         </button>;
       })}
