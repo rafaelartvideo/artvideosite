@@ -34,7 +34,7 @@ export type Registration = {
   created_by_profile?: { full_name: string | null } | null;
   created_at: string;
   updated_at: string;
-  registration_source?: "crm" | "site" | "import";
+  registration_source?: "crm" | "site" | "import" | "test";
   roles?: Array<{ role: RegistrationRole; is_active: boolean }> | null;
   employee_details?: Array<{
     job_title: string | null;

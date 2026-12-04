@@ -149,6 +149,63 @@ async function requireAnyPermission(userId: string, organizationId: string, keys
   return false;
 }
 
+async function testEmployeeOptions(req: Request, organizationId: string) {
+  const client = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: req.headers.get("Authorization") || "" } },
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data, error } = await client.rpc("test_employee_options", { p_org: organizationId });
+  if (error) throw new Error("Cadastro de teste ainda não disponível.");
+  return { allowed: data?.allowed === true, roles: Array.isArray(data?.roles) ? data.roles as { id: string; name: string }[] : [] };
+}
+
+async function createTestEmployee(req: Request, callerId: string, organizationId: string, body: any) {
+  const access = await testEmployeeOptions(req, organizationId);
+  if (!access.allowed) return json({ error: "Somente o gestor autorizado desta empresa pode criar funcionários de teste." }, 403);
+  const roleId = String(body.role_id || "");
+  if (!access.roles.some(role => role.id === roleId)) return json({ error: "Selecione um perfil operacional autorizado." }, 400);
+  const name = String(body.full_name || "").trim();
+  const username = normalizeUsername(body.username);
+  const password = String(body.password || "");
+  if (name.length < 3 || name.length > 80 || !validUsername(username) || password.length < 12 || password.length > 72)
+    return json({ error: "Informe nome, usuário válido e senha de 12 a 72 caracteres." }, 400);
+  if (await findProfileByUsername(username)) return json({ error: "Este usuário já está em uso." }, 409);
+  const employeeId = crypto.randomUUID();
+  const { data, error } = await adminClient.auth.admin.createUser({
+    email: internalAuthEmail(employeeId), password, email_confirm: true,
+    user_metadata: { full_name: name, username },
+  });
+  if (error || !data.user) return json({ error: authFailureMessage(error, "create") }, 400);
+  const userId = data.user.id;
+  // Database creation is atomic; never delete an account if a successful
+  // transaction may already have linked it. Uncertain results are reconciled.
+  try {
+    const { data: entityId, error: finishError } = await adminClient.rpc("finish_test_employee_v1", {
+      p_org: organizationId, p_actor: callerId, p_user: userId, p_employee: employeeId,
+      p_role: roleId, p_name: name, p_username: username,
+    });
+    if (!finishError && entityId) return json({ success: true, entity_id: entityId, employee_id: employeeId, username });
+    const { data: employee, error: checkError } = await adminClient.from("employees")
+      .select("id,profile_id,is_test").eq("id", employeeId).eq("organization_id", organizationId).maybeSingle();
+    if (checkError) return json({ error: "Resultado ainda não confirmado. Consulte Cadastros antes de repetir." }, 503);
+    if (employee?.profile_id === userId && employee.is_test === true) {
+      const { data: entity, error: entityError } = await getEntityForEmployeeSafe(organizationId, employeeId);
+      if (!entityError && entity?.id) return json({ success: true, entity_id: entity.id, employee_id: employeeId, username });
+      return json({ error: "Cadastro criado; atualize a lista antes de repetir." }, 503);
+    }
+    if (employee) return json({ error: "Resultado divergente. Consulte o gestor antes de repetir." }, 503);
+    const cleanup = await adminClient.auth.admin.deleteUser(userId);
+    if (cleanup.error) return json({ error: "Cadastro não confirmado; a conta precisa de revisão administrativa." }, 503);
+    return json({ error: "Não foi possível concluir o cadastro de teste." }, 400);
+  } catch {
+    return json({ error: "Resultado ainda não confirmado. Consulte Cadastros antes de repetir." }, 503);
+  }
+}
+
+function getEntityForEmployeeSafe(organizationId: string, employeeId: string) {
+  return adminClient.from("entities").select("id").eq("organization_id", organizationId).eq("legacy_employee_id", employeeId).eq("registration_source", "test").maybeSingle();
+}
+
 async function getEmployee(organizationId: string, employeeId: string) {
   const { data, error } = await adminClient
     .from("employees")
@@ -295,6 +352,8 @@ Deno.serve(async (req) => {
     if (!(await employeeModuleEnabled(organizationId))) {
       return json({ error: "O módulo de funcionários não está disponível para esta empresa." }, 403);
     }
+
+    if (action === "create_test_employee") return await createTestEmployee(req, caller.id, organizationId, body);
 
     if (action === "check_username_availability") {
       if (!await requireAnyPermission(caller.id, organizationId, ["employees.view", "employees.create", "employees.edit", "roles.view"])) {

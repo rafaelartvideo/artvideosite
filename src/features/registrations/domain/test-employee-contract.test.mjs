@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const read=p=>readFileSync(p,"utf8");
+test("test employees use an isolated manager-authorized access flow",()=>{
+ const edge=read("supabase/functions/employee-access/index.ts");
+ const sql=read("docs/registrations/test-employee.candidate.sql");
+ const dialog=read("src/features/registrations/presentation/TestEmployeeDialog.tsx");
+ const tab=read("src/features/registrations/presentation/TabRegistrations.tsx");
+ assert.match(edge,/if \(!access.allowed\) return json/);
+ assert.match(edge,/adminClient.auth.admin.createUser/);
+ assert.match(edge,/finish_test_employee_v1/);
+ assert.match(sql,/private.has_organization_permission\(p_org,'employees.create'\)/);
+ assert.match(sql,/private.has_organization_permission\(p_org,'roles.edit'\)/);
+ assert.match(sql,/not is_test and cpf is not null/);
+ assert.match(sql,/is_test and cpf is null and phone is null/);
+ assert.match(sql,/revoke all on function public.finish_test_employee_v1[\s\S]*from public,anon,authenticated/);
+ assert.match(sql,/grant execute on function public.finish_test_employee_v1[\s\S]*to service_role/);
+ assert.match(dialog,/createTestEmployee/);
+ assert.doesNotMatch(dialog,/FCpfInput|VerifiedWhatsAppPhoneInput|FPhoneInput/);
+ assert.match(tab,/canCreateTest&&<AdminButton/);
+ assert.match(tab,/item.registration_source === "test"/);
+});
