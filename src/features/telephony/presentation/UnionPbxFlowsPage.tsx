@@ -31,7 +31,7 @@ const selectedTarget = (value: string): FlowTarget => {
 };
 
 export type FlowSyncState = 'syncing' | 'error' | null;
-export function UnionPbxFlowsPage({ onBack, onSyncStateChange }: { onBack: () => void; onSyncStateChange?: (state: FlowSyncState) => void }) {
+export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedChange }: { onBack: () => void; onSyncStateChange?: (state: FlowSyncState) => void; onCloseBlockedChange?: (blocked:boolean)=>void }) {
   const { activeOrganizationId, hasPermission } = useAuth();
   const canView = hasPermission('pbx.view');
   const canManage = hasPermission('pbx.manage');
@@ -63,6 +63,8 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange }: { onBack: () =>
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [form, setForm] = useState<CallFlowDraft>(()=>nativeCallFlow(newCallFlow()));
   const [editorOpen, setEditorOpen] = useState(false);
+  useLayoutEffect(()=>{onCloseBlockedChange?.(editorOpen&&maintenanceNumbers.length>0);},[editorOpen,maintenanceNumbers.length,onCloseBlockedChange]);
+  useLayoutEffect(()=>()=>onCloseBlockedChange?.(false),[onCloseBlockedChange]);
   const [tab, setTab] = useState<Tab>('flows');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [holidayDate, setHolidayDate] = useState('');
@@ -295,7 +297,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange }: { onBack: () =>
     const confirmed=rows.find(row=>row.id===form.id);
     if(!confirmed?.enabled||confirmed.provisioning_status!=='applied')throw new Error('O fluxo precisa estar ativo e sincronizado antes de restaurar a entrada.');
     setSyncStep(1);if(!await routeNumbers(current,maintenanceNumbers,'flow',confirmed.id,telephony?.revision))return;
-    setEditorOpen(false);setEntryNumber('');setMaintenanceNumbers([]);finishSync('Vínculo restaurado. As alterações não salvas foram descartadas.');
+    setEditorOpen(false);setEntryNumber('');setMaintenanceNumbers([]);finishSync('Vínculo restaurado com a configuração confirmada na central.');
   },true,['Conferir fluxo ativo','Restaurar vínculo de entrada']);
   const retryFlow=(id:string,enabled:boolean)=>void operate(async(api,current)=>{
     await api.retryFlow(id);
@@ -318,13 +320,13 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange }: { onBack: () =>
       <AlertCircle size={32} className="text-destructive" aria-hidden="true"/>
       <h2 className="text-base font-semibold text-foreground">Não foi possível sincronizar com a central</h2>
       <p className="max-w-sm text-sm text-muted-foreground">{syncError}</p>
-      <p className="max-w-sm text-xs text-muted-foreground">Confira a situação atual antes de enviar novamente.</p>
-      <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={()=>dismissSyncError(false)}>Fechar</AdminButton><AdminButton disabled={busy} onClick={()=>dismissSyncError(true)}>Revisar e tentar novamente</AdminButton></PbxSettingsFooter>
+      <p className="max-w-sm text-xs text-muted-foreground">Confira a situação atual antes de enviar novamente.{maintenanceNumbers.length>0?' A entrada pode estar no destino alternativo.':''}</p>
+      <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={()=>dismissSyncError(false)}>{maintenanceNumbers.length?"Sair e conferir rotas":"Fechar"}</AdminButton><AdminButton disabled={busy} onClick={()=>dismissSyncError(true)}>Revisar e tentar novamente</AdminButton></PbxSettingsFooter>
     </>}
   </div>;
   return <div className="min-w-0 space-y-3 text-foreground">
     {!embedded&&<PageHeader title="Atendimentos e avisos" subtitle="Configure horários, menus e destinos das chamadas." />}
-    <AdminSubsectionTabs<Tab> ariaLabel="URA e horários" value={tab} onChange={next=>{if(!busy){setTab(next);setPreview(null);}}} items={[{id:'flows',label:'Fluxos',Icon:Network},{id:'audio',label:'Áudios',Icon:Volume2}]}/>
+    <AdminSubsectionTabs<Tab> ariaLabel="URA e horários" value={tab} onChange={next=>{if(!busy&&!editorOpen){setTab(next);setPreview(null);}}} items={[{id:'flows',label:'Fluxos',Icon:Network},{id:'audio',label:'Áudios',Icon:Volume2}]}/>
     {(!embedded||error)&&<div className="flex gap-2">{!embedded&&<AdminButton variant="ghost" onClick={onBack}>Voltar</AdminButton>}{error&&<AdminButton variant="secondary" disabled={busy||loading} onClick={refresh}>Tentar novamente</AdminButton>}</div>}
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>}
     {notice && <p role="status" className={syncSuccess?"flex items-center gap-2 rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-400":"rounded-lg bg-muted p-3 text-sm"}>{syncSuccess&&<CheckCircle2 size={17} aria-hidden="true"/>}{notice}</p>}
@@ -357,9 +359,9 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange }: { onBack: () =>
           {editorAction==='activate'?<><AdminFieldLabel label="Número de entrada"/><AdminSelect ariaLabel="Número de entrada" value={entryNumber} disabled={!writable||routePending} options={[{value:'',label:'Sem vínculo externo'},...numberOptions.map(number=>({value:number,label:phoneLabel(number)}))]} onValueChange={setEntryNumber}/><p className="text-xs text-muted-foreground">O fluxo será ativado antes de encaminhar a entrada selecionada.</p></>:<>
           {maintenanceNumbers.length>0&&<div><AdminFieldLabel label="Número de entrada"/><div className="rounded-md border border-border px-3 py-2 text-sm font-medium">{maintenanceNumbers.map(phoneLabel).join(', ')}</div></div>}
           {lockedLink&&<><p className="text-sm text-muted-foreground">Escolha onde as chamadas serão atendidas {editorAction==='deactivate'?'após desativar este fluxo':'durante a edição'}. As linhas SIP permanecem ativas.</p><AdminFieldLabel label="Destino alternativo"/><AdminSelect ariaLabel="Destino alternativo" value={returnTarget} options={[{value:'',label:'Selecione'},...destinations.filter(item=>item.ready).map(item=>({value:item.kind+':'+item.id,label:item.label}))]} disabled={!writable||routePending} onValueChange={setReturnTarget}/></>}
-          {routePending&&<div role="status" className="flex items-center gap-2 text-sm text-amber-600 dark:text-amber-400"><LoaderCircle size={17} className="animate-spin"/> Confirmando rota na central...</div>}
+          {routePending&&<div role={telephony?.status==='failed'?'alert':'status'} className={`flex items-center gap-2 text-sm ${telephony?.status==='failed'?'text-destructive':'text-amber-600 dark:text-amber-400'}`}>{telephony?.status==='failed'?<><AlertCircle size={17}/> A central não confirmou a rota. Confira a telefonia antes de continuar.</>:<><LoaderCircle size={17} className="animate-spin"/> Confirmando rota na central...</>}</div>}
           </>}
-          <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy||routePending} onClick={()=>{setEditorOpen(false);setMaintenanceNumbers([]);setEntryNumber('');}}>Cancelar</AdminButton>{lockedLink?<AdminButton disabled={!writable||!returnTarget||!telephony?.hot_inbound_ready||routePending} onClick={detach}>{editorAction==='deactivate'?'Encaminhar e desativar':'Encaminhar e continuar'}</AdminButton>:editorAction!=='edit'?<AdminButton disabled={!writable||routePending} onClick={toggleUnlinked}>{editorAction==='activate'?'Ativar fluxo':'Desativar fluxo'}</AdminButton>:null}</PbxSettingsFooter>
+          <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy||telephony?.status==='pending'} onClick={()=>{setEditorOpen(false);setMaintenanceNumbers([]);setEntryNumber('');}}>{maintenanceNumbers.length&&(!lockedLink||routePending)?'Sair e conferir rotas':'Cancelar'}</AdminButton>{lockedLink?<AdminButton disabled={!writable||!returnTarget||!telephony?.hot_inbound_ready||routePending} onClick={detach}>{editorAction==='deactivate'?'Encaminhar e desativar':'Encaminhar e continuar'}</AdminButton>:editorAction!=='edit'?<AdminButton disabled={!writable||routePending} onClick={toggleUnlinked}>{editorAction==='activate'?'Ativar fluxo':'Desativar fluxo'}</AdminButton>:null}</PbxSettingsFooter>
         </section>:<>
         {maintenanceNumbers.length>0?<div className="space-y-2"><div className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><span className="text-emerald-600 dark:text-emerald-400">1. Entrada encaminhada</span><span>→</span><span className="rounded-md bg-primary/10 px-2 py-1 text-primary">2. Editar configurações</span><span>→</span><span>3. Sincronizar</span></div><AdminFieldLabel label="Número de entrada"/><div className="rounded-md border border-border px-3 py-2 text-sm font-medium">{maintenanceNumbers.map(phoneLabel).join(', ')}</div><p className="text-xs text-muted-foreground">A entrada será vinculada novamente ao salvar.</p></div>:canManage&&<div className="space-y-1"><AdminFieldLabel label="Número de entrada"/><AdminSelect ariaLabel="Número de entrada" value={entryNumber} disabled={!writable||!telephony?.hot_inbound_ready||routePending} options={[{value:'',label:'Sem vínculo externo'},...numberOptions.map(number=>({value:number,label:phoneLabel(number)+' · '+activeNumbers.filter(did=>String(did.number)===number).length+' linha(s) SIP'}))]} onValueChange={value=>{setEntryNumber(value);if(value)setForm(old=>({...old,enabled:true}));}}/></div>}
         <fieldset className="space-y-4 min-w-0" disabled={!writable}>
