@@ -41,6 +41,7 @@ class CallHistoryTests(unittest.TestCase):
             self.assertEqual(history.parse_record(row(userfield=token), ALLOWED)["call_stage"], stage)
         self.assertEqual(history.parse_record(row(userfield="uw:holiday;uw:connected"), ALLOWED)["call_stage"], "connected")
         self.assertEqual(history.parse_record(row(lastapp="Queue"), ALLOWED)["call_stage"], "queue")
+        self.assertEqual(history.parse_record(row(userfield="uw:queue",lastapp="Playback"), ALLOWED)["call_stage"], "queue")
         self.assertNotIn("call_stage", history.parse_record(row(userfield="secret"), ALLOWED))
 
     def setUp(self):
