@@ -61,7 +61,7 @@ def standard_assets(org,voice,group,include_welcome=True):
         supplement=queue_supplement(org,voice)
         if supplement is not None:
             result['busy']=store(org,supplement['busy'],group)
-            result['wait']=result['periodic']=store(org,supplement['periodic'],group)
+            result['periodic']=store(org,supplement['periodic'],group)
         return result
 
 # Fixed phrases; never interpolate tenant-provided paths or freeform text.
