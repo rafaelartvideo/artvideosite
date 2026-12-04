@@ -68,5 +68,44 @@ class ManagedReceptionTests(unittest.TestCase):
                 agent.apply_managed_queue_job({**self.job,'reception':{**self.config,'enabled':False}},self.org)
             self.assertEqual(json.loads(path.read_text()),{other:{'interval':60}})
 
+    def test_timeout_policy_validation(self):
+        for policy in ({'timeout_action':'hangup','timeout_target_id':None},{'timeout_action':'unlimited','timeout_target_id':None},{'timeout_action':'queue','timeout_target_id':str(uuid.uuid4())}):
+            agent.validate_timeout_policy(policy)
+        for policy in ({'timeout_action':'bad'},{'timeout_action':'queue'},{'timeout_action':'extension','timeout_target_id':'123'},{'timeout_action':'hangup','timeout_target_id':str(uuid.uuid4())}):
+            with self.assertRaises(agent.AgentError):agent.validate_timeout_policy(policy)
+
+    def test_timeout_routing_stays_in_company_and_unlimited_omits_queue_timeout(self):
+        source=self.job
+        target={**self.job,'id':str(uuid.uuid4()),'test_extension':851}
+        states={source['id']:source,target['id']:target}
+        policy={'interval':30,'timeout':'union/timeout','transfer':'union/transfer','timeout_action':'queue','timeout_target_id':target['id']}
+        with patch.object(agent,'queue_states',return_value=states),patch.object(agent,'queue_reception',side_effect=lambda s:policy if s['id']==source['id'] else None),patch.object(agent,'call_mode_support',return_value=None),patch.object(agent,'recording_support',return_value=None):
+            _,routes,_,_=agent.render_queue_configs()
+            self.assertIn(b'Playback(union/transfer)',routes)
+            self.assertIn(('Goto('+agent.QUEUE_TEST_CONTEXT+',851,1)').encode(),routes)
+            self.assertIn(('UW_Q_'+uuid.UUID(target['id']).hex).encode(),routes)
+            policy.update(timeout_action='unlimited',timeout_target_id=None)
+            _,routes,_,_=agent.render_queue_configs()
+            self.assertIn(('Queue('+agent.queue_identity(source['id'])+',,,,)').encode(),routes)
+            self.assertNotIn(b'Playback(union/timeout)',routes)
+            policy.update(timeout_action='queue',timeout_target_id=target['id'])
+            target['organization_id']=str(uuid.uuid4())
+            _,routes,_,_=agent.render_queue_configs()
+            self.assertNotIn(b'Playback(union/transfer)',routes)
+            self.assertIn(b'Playback(union/timeout)',routes)
+
+    def test_ramal_target_is_locally_provisioned_and_cannot_be_renumbered(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'extensions').mkdir()
+            pid=str(uuid.uuid4())
+            path=root/'extensions'/(pid+'.json')
+            state={'id':pid,'organization_id':self.org,'number':305,'endpoint':'uw-'+'b'*32,'enabled':True}
+            path.write_text(json.dumps(state))
+            policy={'timeout_action':'extension','timeout_target_id':pid}
+            with patch.object(agent,'STATE_DIR',root),patch.object(agent,'queue_states',return_value={self.job['id']:self.job}),patch.object(agent,'queue_reception',return_value=policy):
+                self.assertEqual(agent.timeout_destination(self.job,policy,{})[1],305)
+                with self.assertRaises(agent.Busy):agent.guard_timeout_destination('extension',pid,True,306)
+                state['organization_id']=str(uuid.uuid4());path.write_text(json.dumps(state))
+                self.assertIsNone(agent.timeout_destination(self.job,policy,{}))
 
 if __name__=='__main__':unittest.main()

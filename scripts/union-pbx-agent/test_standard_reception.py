@@ -59,4 +59,12 @@ class StandardReceptionTests(unittest.TestCase):
             self.assertGreater(next(a['duration_seconds'] for a in assets if a['id']==roles['menu']),5)
             with self.assertRaises(ValueError):standard.native_flow_assets(org,{**config,'phrases':{'1':'../../x','2':'menu_vendas'}},0)
 
+    def test_new_timeout_uses_only_dedicated_recording_and_transfer(self):
+        out=io.BytesIO()
+        with zipfile.ZipFile(out,'w') as z:
+            for name in ('boas_vindas','aguarde_atendimento','tempo_espera_excedido','transferencia'):
+                z.writestr('catalogo/'+name+'_feminino.wav',wav(b'\0\0'*8000))
+        with patch.object(standard,'verified_pack',return_value=out.getvalue()),patch.object(standard,'store',side_effect=['wait','timeout','transfer','welcome']):
+            self.assertEqual(standard.standard_assets(str(uuid.uuid4()),'feminino',0,timeout_policy=True),{'wait':'wait','periodic':'wait','timeout':'timeout','transfer':'transfer','welcome':'welcome'})
+
 if __name__=='__main__':unittest.main()

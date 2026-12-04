@@ -87,18 +87,19 @@ async function recordingTransfer(admin:ReturnType<typeof createClient>,agent:{id
 // Called only for pending queue jobs after signed agent admission. No URLs
 // or prompt IDs accepted from the agent. Old agents must not acknowledge a
 // managed preference that they cannot apply.
-async function attachQueueReception(admin:ReturnType<typeof createClient>,org:string,jobs:Record<string,unknown>[],supported:boolean){
+async function attachQueueReception(admin:ReturnType<typeof createClient>,org:string,jobs:Record<string,unknown>[],supported:boolean,timeoutSupported=false){
  if(!jobs.length)return jobs;
- const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,voice,welcome_id,interval_seconds').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
+ const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,voice,welcome_id,interval_seconds,timeout_action,timeout_target_id').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
  if(error)throw Error('Queue reception lookup failed');
  const result:Record<string,unknown>[]=[];
  for(const job of jobs){
   const row=(data||[]).find(r=>r.queue_id===job.id);
   if(!row){result.push(job);continue;}
-  if(!supported)continue;
+  if(!supported||row.enabled&&row.timeout_action!==null&&!timeoutSupported)continue;
   try{
   if(!['feminino','masculino'].includes(row.voice))throw Error('Invalid reception voice');
   const reception:Record<string,unknown>={enabled:row.enabled,voice:row.voice,interval:row.interval_seconds,welcome:null};
+  if(timeoutSupported&&row.enabled&&row.timeout_action!==null){reception.timeout_action=row.timeout_action;reception.timeout_target_id=row.timeout_target_id??null;}
   if(row.enabled&&row.welcome_id){
     const id=row.welcome_id;
     const {data:grant,error:ge}=await admin.from('pbx_reception_audio').select('prompt_id').eq('organization_id',org).eq('prompt_id',id).maybeSingle();
@@ -203,6 +204,11 @@ Deno.serve(async request=>{
     if(admission?.allowed!==true) return respond({error:"Agente sem capacidade de operação para esta empresa"},403);
     const isPlatform=admission.is_platform===true;
     if(body.action==="poll"){
+      const timeoutReady=Array.isArray(body.features)&&body.features.length<=10&&body.features.every(f=>typeof f==="string")&&body.features.includes("queue-reception-v2");
+      // The existing signed request and replay barrier already admitted this agent.
+      // A stale or concurrent poll cannot publish readiness for a later sequence.
+      const cap=await admin.from("pbx_agents").update({queue_timeout_ready_at:timeoutReady?new Date().toISOString():null}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
+      if(cap.error)console.error("PBX queue timeout capability unavailable");
       // Telemetria enviada no mesmo ciclo assinado, sem conexao adicional
       // e sem bloquear ramais ou a entrega de credenciais em caso de falha.
       const telemetry = Array.isArray(body.telemetry) ? body.telemetry : [];
@@ -342,13 +348,13 @@ Deno.serve(async request=>{
         }
       }
       // Do not acknowledge a potentially managed queue if its configuration could not be read.
-      try{queueJobs=await attachQueueReception(admin,agent.organization_id,queueJobs,Array.isArray(body.features)&&body.features.length<=10&&body.features.includes("queue-reception-v1"));}
+      try{queueJobs=await attachQueueReception(admin,agent.organization_id,queueJobs,Array.isArray(body.features)&&body.features.length<=10&&(body.features.includes("queue-reception-v1")||body.features.includes("queue-reception-v2")),Array.isArray(body.features)&&body.features.length<=10&&body.features.includes("queue-reception-v2"));}
       catch{queueJobs=[];console.error("PBX queue reception unavailable");}
       let flowJobs:unknown[]=[];
       if(Array.isArray(body.features)&&body.features.length<=10&&body.features.includes('flows-v1')){
         // A legacy agent never receives commands for uninstalled media support.
         // Failure here must not block phone login, queue control or call history.
-        try{flowJobs=await loadFlowJobs(admin,agent.organization_id,body.features.includes('queue-reception-v1'));}
+        try{flowJobs=await loadFlowJobs(admin,agent.organization_id,(body.features.includes('queue-reception-v1')||body.features.includes('queue-reception-v2')));}
         catch{console.error('PBX flow resources unavailable');}
       }
       let sipTrunks:unknown[]|undefined;

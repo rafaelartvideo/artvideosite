@@ -13,6 +13,7 @@ from configure_queue_reception import samples,wav,store
 
 PACK=Path('/etc/union-pbx-agent/standard-voice-pack.zip')
 PACK_SHA256='c814e54de4278ec57acbf3565aeea8a6bb08aa6bf65e2cd8984a9adfab86b6ed'
+PACK_V2_SHA256='85cc3602a77a2882519ec91955dafd6f23c55fa48f87f071d679d9c496e13160'
 
 def verified_pack():
     if PACK.is_symlink() or not PACK.is_file():
@@ -21,7 +22,7 @@ def verified_pack():
     if stat.st_uid!=0 or stat.st_mode&0o022 or not 0<stat.st_size<=5000000:
         raise ValueError('Pacote de voz padrao inseguro.')
     data=PACK.read_bytes()
-    if hashlib.sha256(data).hexdigest()!=PACK_SHA256:
+    if hashlib.sha256(data).hexdigest() not in (PACK_SHA256,PACK_V2_SHA256):
         raise ValueError('Pacote de voz padrao divergente.')
     return data
 
@@ -29,7 +30,21 @@ def pack_ready():
     try:verified_pack();return True
     except (OSError,ValueError):return False
 
-def standard_assets(org,voice,group,include_welcome=True):
+def timeout_pack_ready():
+    try:
+        data=verified_pack()
+        if hashlib.sha256(data).hexdigest()!=PACK_V2_SHA256:return False
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for voice in ('feminino','masculino'):
+                for key in ('tempo_espera_excedido','transferencia'):
+                    info=z.getinfo('catalogo/'+key+'_'+voice+'.wav')
+                    if not 0<info.file_size<=1000000:return False
+                    samples(z.read(info))
+        return True
+    except (OSError,ValueError,KeyError,zipfile.BadZipFile):return False
+
+
+def standard_assets(org,voice,group,include_welcome=True,timeout_policy=False):
     if voice not in ('feminino','masculino'):
         raise ValueError('Voz invalida.')
     with zipfile.ZipFile(io.BytesIO(verified_pack())) as z:
@@ -38,7 +53,8 @@ def standard_assets(org,voice,group,include_welcome=True):
             if info.file_size>1000000:raise ValueError('Aviso padrao excede o limite.')
             return wav(samples(z.read(info)))
         wait=store(org,read('aguarde_atendimento'),group)
-        result={'wait':wait,'periodic':wait,'timeout':store(org,read('encerramento'),group)}
+        result={'wait':wait,'periodic':wait,'timeout':store(org,read('tempo_espera_excedido' if timeout_policy else 'encerramento'),group)}
+        if timeout_policy:result['transfer']=store(org,read('transferencia'),group)
         if include_welcome:result['welcome']=store(org,read('boas_vindas'),group)
         return result
 
