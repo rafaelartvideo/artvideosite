@@ -52,3 +52,16 @@ test('telefone compartilhado liga e desliga o toque no ciclo real de sessão',()
  assert.match(p,/insertedDialDigit/);assert.match(p,/incomingSoundBlocked/);
  assert.match(p,/phoneSoundsRef.current\?\.dispose\(\)/);
 });
+
+test('uma saída pendente não toca após cancelamento e seleção seguinte respeita o dispositivo',async()=>{
+ const {createPhoneSounds}=await load();const old=globalThis.Audio;const audios=[];const pending=[];let sink='headset';
+ globalThis.Audio=class{volume=0;currentTime=0;paused=true;sinkId='';constructor(){audios.push(this)}play(){this.paused=false;return Promise.resolve()}pause(){this.paused=true}removeAttribute(){}load(){}setSinkId(id){return new Promise(resolve=>pending.push(()=>{this.sinkId=id;resolve()}))}};
+ try{
+  const sounds=createPhoneSounds({getOutput:()=>({sinkId:sink}),onRingBlocked:()=>{}});
+  sounds.startIncoming();await new Promise(r=>setImmediate(r));assert.equal(pending.length,1);
+  sounds.stopIncoming();sink='';sounds.startIncoming();pending.shift()();
+  await new Promise(r=>setImmediate(r));assert.equal(pending.length,1);assert.equal(audios[0].paused,true);
+  pending.shift()();await new Promise(r=>setImmediate(r));assert.equal(audios[0].sinkId,'');assert.equal(audios[0].paused,false);
+  sounds.stopIncoming();sounds.dispose();
+ }finally{globalThis.Audio=old;}
+});

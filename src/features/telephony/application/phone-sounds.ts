@@ -47,10 +47,11 @@ export function createPhoneSounds(options:{getOutput:()=>HTMLAudioElement|null;o
   ring.src=makeUrl('ring',incomingRingtoneWave());ring.loop=true;ring.volume=0;
   key.volume=0.45;
   let disposed=false, ringing=false, ringGeneration=0,keyGeneration=0;
-  let ringPlaying=false, preparing=false;
+  let ringPlaying=false, preparing=false, primed=false;
   // Route each local sound to the same output selected for the phone. Serialize
   // native sink changes so a stale selection cannot override a newer one.
   let ringRoute=Promise.resolve(),keyRoute=Promise.resolve();
+  let ringRouting=0,keyRouting=0;
   const route=(audio:AudioOutput,kind:'ring'|'key',valid:()=>boolean)=>{
     const requested=(options.getOutput() as AudioOutput|null)?.sinkId||'';
     const apply=async()=>{
@@ -61,14 +62,16 @@ export function createPhoneSounds(options:{getOutput:()=>HTMLAudioElement|null;o
       }
     };
     // Default/already-selected sink: play within the initiating user gesture.
-    if((audio.sinkId||'')===requested)return null;
-    const job=(kind==='ring'?ringRoute:keyRoute).catch(()=>{}).then(apply);
+    if((audio.sinkId||'')===requested && !(kind==='ring'?ringRouting:keyRouting))return null;
+    if(kind==='ring')ringRouting++;else keyRouting++;
+    const job=(kind==='ring'?ringRoute:keyRoute).catch(()=>{}).then(apply).finally(()=>{if(kind==='ring')ringRouting--;else keyRouting--;});
     if(kind==='ring')ringRoute=job;else keyRoute=job;
     return job;
   };
-  const playRing=(gesture=false)=>{
-    if(disposed||preparing&&!ringing||ringPlaying&&ringing)return;
+  const playRing=()=>{
+    if(disposed||preparing||ringPlaying&&ringing)return;
     const version=++ringGeneration;
+    preparing=true;
     const valid=()=>!disposed&&version===ringGeneration;
     const play=()=>{
       if(!valid())return;
@@ -77,20 +80,20 @@ export function createPhoneSounds(options:{getOutput:()=>HTMLAudioElement|null;o
       try{
         void ring.play().then(()=>{
           if(!valid())return;
-          preparing=false;
+          preparing=false;primed=true;
           ringPlaying=ringing;
           if(!ringing){ring.pause();ring.currentTime=0;}
           else options.onRingBlocked(false);
         }).catch(()=>{
-          if(valid()){preparing=false;ringPlaying=false;if(ringing)options.onRingBlocked(true);}
+          if(valid()){preparing=false;ringPlaying=false;primed=false;if(ringing)options.onRingBlocked(true);}
         });
       }catch{if(valid()){preparing=false;ringPlaying=false;if(ringing)options.onRingBlocked(true);}}
     };
     try{
       const pending=route(ring,'ring',valid);
-      if(pending){void pending.then(play).catch(()=>{if(valid()&&ringing)options.onRingBlocked(true);});}
+      if(pending){void pending.then(play).catch(()=>{if(valid()){preparing=false;primed=false;if(ringing)options.onRingBlocked(true);}});}
       else play();
-    }catch{if(valid()&&ringing)options.onRingBlocked(true);}
+    }catch{if(valid()){preparing=false;primed=false;if(ringing)options.onRingBlocked(true);}}
   };
   const stopIncoming=()=>{
     if(disposed)return;
@@ -99,12 +102,13 @@ export function createPhoneSounds(options:{getOutput:()=>HTMLAudioElement|null;o
   };
   const stopKey=()=>{keyGeneration++;key.pause();};
   return {
-    prepare:()=>{if(!disposed&&!ringPlaying&&!preparing)playRing(true);},
+    prepare:()=>{if(!disposed&&!ringPlaying&&!preparing&&(ringing||!primed))playRing();},
     startIncoming:()=>{if(disposed||ringing)return;ringing=true;ringPlaying=false;preparing=false;ring.currentTime=0;playRing();},
     stopIncoming,
     digit:(digit:string)=>{
       if(disposed||ringing||!keypadFrequencies(digit))return;
       const version=++keyGeneration;
+      key.pause();
       const valid=()=>!disposed&&version===keyGeneration&&!ringing;
       const play=()=>{
         if(!valid())return;
