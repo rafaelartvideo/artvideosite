@@ -372,7 +372,7 @@ def verify_call_modes(agent, snapshot):
     state = modes.state(agent)
     if not state or state['snapshot']['organization_id'] != org:
         fail()
-    expected = call_modes.compile_context(state['snapshot'], org, agent.DIALPLAN_CONTEXT if agent.PROFILE_ID else 'union-internal', agent.PROFILE_ID is None)
+    expected = modes.render_context(agent, state['snapshot'], org)
     path = modes.context_file(agent, org); transaction_runtime.trusted(path)
     if path.read_bytes() != expected:
         fail()
