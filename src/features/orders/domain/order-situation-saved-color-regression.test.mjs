@@ -49,7 +49,7 @@ test("legenda de OS compartilha a cor da barra vertical, sem cores duplicadas", 
   assert.doesNotMatch(table, /rounded-full bg-\[#16a34a\]|rounded-full bg-\[#0057e7\]/);
 });
 
-test("conclusão usa verde #059669 e cancelamento aplica o estilo 4 de rejeitar orçamento", async () => {
+test("conclusão usa o botão primário do CRM e cancelamento aplica o estilo 4 de rejeitar orçamento", async () => {
   const conclusion = read("src/features/orders/presentation/OrderConclusionButton.tsx");
   const details = read("src/features/orders/presentation/OrderDetailsActions.tsx");
   const kanban = read("src/features/orders/presentation/OrdersKanban.tsx");
@@ -62,9 +62,11 @@ test("conclusão usa verde #059669 e cancelamento aplica o estilo 4 de rejeitar 
     ["OrderCancelDialog", dialog],
   ]) assert.ok((await transformWithEsbuild(source, name + ".tsx", { loader: "tsx" })).code);
 
-  // O novo botão preserva Payments verde; não usa mais o fundo verde antigo.
-  assert.match(conclusion, /text-\[#059669\]/);
-  assert.match(conclusion, /<PaymentsIcon \/>/);
+  // A conclusão segue a cor, o raio e o tamanho do componente primário compartilhado.
+  assert.match(conclusion, /<AdminButton/);
+  assert.match(conclusion, /variant="primary"/);
+  assert.match(conclusion, /<CircleCheck\b/);
+  assert.doesNotMatch(conclusion, /#059669|rounded-full|PaymentsIcon/);
   assert.doesNotMatch(conclusion, /ArrowRight|border-\[3px\]/);
   assert.doesNotMatch(conclusion, /bg-\[#B9FC01\]/);
   assert.match(quote, /variant="quaternary"[^>]*onClick=\{\(\)=>openAction\("reject"\)\}/);

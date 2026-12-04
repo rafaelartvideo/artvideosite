@@ -1,11 +1,6 @@
 import type { ButtonHTMLAttributes } from "react";
-
-/** Ícone Payments (Material Symbols), sem círculo ou seta. */
-function PaymentsIcon() {
-  return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-5 w-5 shrink-0 text-[#059669]">
-    <path d="M19 14V6c0-1.1-.9-2-2-2H3C1.9 4 1 4.9 1 6v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9-1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v10c0 1.1-.9 2-2 2H5v-2h16V7h2z" />
-  </svg>;
-}
+import { CircleCheck } from "lucide-react";
+import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 
 type OrderConclusionButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   label?: string;
@@ -14,7 +9,7 @@ type OrderConclusionButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   mobileIconOnly?: boolean;
 };
 
-/** Ação de conclusão com ícone Payments verde, sem bolinha e sem seta. */
+/** Conclusão com o botão primário padrão do CRM e ícone de confirmação. */
 export function OrderConclusionButton({
   label = "Concluir OS",
   loading = false,
@@ -25,28 +20,28 @@ export function OrderConclusionButton({
   type = "button",
   ...props
 }: OrderConclusionButtonProps) {
-  return <button
+  const labelClass = mobileIconOnly ? "whitespace-nowrap max-md:sr-only" : "whitespace-nowrap";
+
+  return <AdminButton
     {...props}
     type={type}
-    disabled={disabled || loading}
-    aria-busy={loading || undefined}
+    variant="primary"
+    size={compact ? "sm" : "md"}
+    disabled={disabled}
+    loading={loading}
+    loadingText={<span className={labelClass}>Concluindo...</span>}
     aria-label={props["aria-label"] ?? label}
     title={props.title ?? label}
     className={[
-      "inline-flex shrink-0 items-center justify-center gap-2 rounded-full border-0 bg-primary text-primary-foreground shadow-none",
-      "font-semibold tracking-[0.02em] transition-colors hover:bg-primary-hover active:bg-primary-active",
-      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
-      "disabled:cursor-not-allowed disabled:opacity-50",
-      compact ? "h-9 min-w-[120px] px-3 text-xs" : "h-11 min-w-[150px] px-4 text-sm",
-      mobileIconOnly ? "max-sm:h-10 max-sm:w-10 max-sm:min-w-0 max-sm:!px-0" : "",
+      "shrink-0 motion-safe:transition-all motion-safe:duration-150 enabled:hover:brightness-110 enabled:active:brightness-95",
+      compact ? "h-9" : "",
+      mobileIconOnly ? "h-10 max-md:!w-10 max-md:!px-0" : "",
       className,
     ].filter(Boolean).join(" ")}
   >
-    <span className={mobileIconOnly ? "whitespace-nowrap max-sm:sr-only" : "whitespace-nowrap"}>
-      {loading ? "Concluindo..." : label}
+    <span aria-hidden="true" className={["inline-flex shrink-0 items-center border-r border-white/30", compact ? "pr-1.5" : "pr-2", mobileIconOnly ? "max-md:border-0 max-md:pr-0" : ""].filter(Boolean).join(" ")}>
+      <CircleCheck className={mobileIconOnly ? "h-4 w-4 shrink-0 max-md:h-5 max-md:w-5" : "h-4 w-4 shrink-0"} />
     </span>
-    {loading
-      ? <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" />
-      : <PaymentsIcon />}
-  </button>;
+    <span className={labelClass}>{label}</span>
+  </AdminButton>;
 }

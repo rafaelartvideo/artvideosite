@@ -225,13 +225,15 @@ test("Painel do Técnico só libera resumo quando tarefas, agenda e conversas es
   assert.ok((await transformWithEsbuild(panel, "TechnicianPanel.tsx", { loader: "tsx" })).code.length > 0);
 });
 
-test("Concluir OS exibe apenas Payments verde sem bolinha e seta", async () => {
+test("Concluir OS usa o botão primário padrão, ícone de confirmação e loading", async () => {
   const button = read("src/features/orders/presentation/OrderConclusionButton.tsx");
-  assert.match(button, /function PaymentsIcon\(\)/);
-  assert.match(button, /viewBox="0 0 24 24"/);
-  assert.match(button, /text-\[#059669\]/);
-  assert.doesNotMatch(button, /ArrowRight|border-\[3px\]|bg-\[#059669\]/);
-  assert.match(button, /<PaymentsIcon \/>/);
+  assert.match(button, /<AdminButton/);
+  assert.match(button, /variant="primary"/);
+  assert.match(button, /size=\{compact \? "sm" : "md"\}/);
+  assert.match(button, /<CircleCheck\b/);
+  assert.match(button, /border-white\/30/);
+  assert.match(button, /loading=\{loading\}/);
+  assert.doesNotMatch(button, /ArrowRight|#059669|rounded-full|PaymentsIcon/);
   assert.ok((await transformWithEsbuild(button, "OrderConclusionButton.tsx", { loader: "tsx" })).code.length > 0);
 });
 
