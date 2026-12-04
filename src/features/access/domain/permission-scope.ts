@@ -106,7 +106,7 @@ function requiredModuleKeys(key: string): readonly string[] | null {
   if (key.startsWith("site.")) return SITE_MODULES;
 
   if (key === "tools.view") return TOOL_MODULES;
-  if (key === "tools.sac_digital.use") return null;
+  if (key === "tools.sac_digital.use" || key === "tools.anatel.view") return null;
   if (key.startsWith("queue.")) return ["queue"];
   if (key.startsWith("pbx.")) return ["pbx"];
   if (key.startsWith("marketplace.")) return ["marketplace"];
