@@ -174,6 +174,19 @@ class RuntimeTests(unittest.TestCase):
             snap=self.snapshot(2);snap.update(update)
             with self.subTest(update=update),self.assertRaises(RuntimeErrorSafe):apply_snapshot(self.agent,snap,ORG)
             self.assertEqual(load(self.agent),before)
+    def test_unchanged_signed_snapshot_reconciles_only_once(self):
+        init(self.agent,ORG);self.native();apply_snapshot(self.agent,self.snapshot(),ORG)
+        before=load(self.agent)
+        snap={k:before['snapshot'][k] for k in ('schema_version','organization_id','agent_id','revision','issued_at','expires_at')}
+        snap.update(hash=before['hash'],unchanged=True,expires_at=time.time()+95)
+        self.agent.universal_observe.reset_mock()
+        self.agent.universal_renew_lease=Mock(return_value=self.agent.universal_observe.return_value)
+        result=apply_snapshot(self.agent,snap,ORG)
+        self.agent.universal_renew_lease.assert_called_once_with(ORG,snap['expires_at'])
+        self.agent.universal_observe.assert_not_called()
+        self.assertEqual(result['status'],'applied')
+        self.assertEqual(load(self.agent)['snapshot']['expires_at'],snap['expires_at'])
+
     def test_failed_unchanged_verification_does_not_extend_last_successful_lease(self):
         init(self.agent,ORG);self.native();apply_snapshot(self.agent,self.snapshot(),ORG)
         before=load(self.agent)
