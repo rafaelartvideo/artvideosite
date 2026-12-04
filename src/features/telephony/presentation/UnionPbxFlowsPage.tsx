@@ -1,8 +1,8 @@
 import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PbxStandardVoicePreview } from './PbxStandardVoicePreview';
 import { UnionPbxReceptionAudioPublisher } from './UnionPbxReceptionSettings';
-import { Network, Volume2, Plus, Trash2 } from 'lucide-react';
+import { Network, Volume2, Plus, Trash2, LoaderCircle, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { AdminSubsectionTabs } from '@/shared/ui/admin/AdminSubsectionTabs';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -27,7 +27,8 @@ const selectedTarget = (value: string): FlowTarget => {
   return kind === 'extension' || kind === 'queue' ? { kind, id } : { kind: 'hangup' };
 };
 
-export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
+export type FlowSyncState = 'syncing' | 'error' | null;
+export function UnionPbxFlowsPage({ onBack, onSyncStateChange }: { onBack: () => void; onSyncStateChange?: (state: FlowSyncState) => void }) {
   const { activeOrganizationId, hasPermission } = useAuth();
   const canView = hasPermission('pbx.view');
   const canManage = hasPermission('pbx.manage');
@@ -37,6 +38,11 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true);
   const embedded=usePbxSettingsPreparation(loading);
   const [busy, setBusy] = useState(false);
+  const [syncState,setSyncState]=useState<FlowSyncState>(null);
+  const [syncError,setSyncError]=useState('');
+  const [syncSuccess,setSyncSuccess]=useState(false);
+  useLayoutEffect(()=>{onSyncStateChange?.(syncState);},[onSyncStateChange,syncState]);
+  useLayoutEffect(()=>()=>onSyncStateChange?.(null),[onSyncStateChange]);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -63,7 +69,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     setForm(nativeCallFlow(newCallFlow())); setEntryNumber('');setReturnTarget('');setEditorOpen(false); setHolidays(''); setTab('flows'); setUploadOpen(false); setPreview(null); setHolidayDate('');
     setFile(null); setLabel(''); setPendingUpload(null); setFileKey(value => value + 1);
-    setNotice(''); setError('');
+    setNotice(''); setError('');setSyncState(null);setSyncError('');setSyncSuccess(false);
   }, [activeOrganizationId]);
 
   useEffect(() => {
@@ -98,13 +104,14 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
 
   const writable = canManage && Boolean(activeOrganizationId) && loadedOrg === activeOrganizationId && !loading && !busy;
   const refresh = () => setRevision(value => value + 1);
-  const operate = async (work: (api: ReturnType<typeof createPbxCallFlowsApi>, current: () => boolean) => Promise<void>) => {
+  const operate = async (work: (api: ReturnType<typeof createPbxCallFlowsApi>, current: () => boolean) => Promise<void>, synchronize=false) => {
     if (!writable || operationLock.current || !activeOrganizationId) return;
     const scope = requestScope.current;
     const current = () => requestScope.current === scope && !scope.signal.aborted;
-    operationLock.current = true; setBusy(true); setError(''); setNotice('');
+    operationLock.current = true; setBusy(true); setError(''); setNotice('');setSyncSuccess(false);
+    if(synchronize){setSyncState('syncing');setSyncError('');}
     try { await work(createPbxCallFlowsApi(supabase, activeOrganizationId, scope.signal), current); }
-    catch (cause) { if (current()) setError(cause instanceof Error ? cause.message : 'Operação sem confirmação. Atualize os dados antes de repetir.'); }
+    catch (cause) { if (current()) {const message=cause instanceof Error?cause.message:'Operação sem confirmação. Atualize os dados antes de repetir.';if(synchronize){setSyncError(message);setSyncState('error');}else setError(message);} }
     finally { if (current()) { operationLock.current = false; setBusy(false); } }
   };
   const updateConfig = (patch: Partial<CallFlowConfig>) => setForm(value => ({ ...value, config: { ...value.config, ...patch } }));
@@ -153,6 +160,35 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
     await api.finishPrompt(prompt.id);
     if (current()) { setPendingUpload(null); setNotice('Envio concluído.'); refresh(); }
   });
+  const waitForFlow = async (api:ReturnType<typeof createPbxCallFlowsApi>,current:()=>boolean,id:string,enabled:boolean) => {
+    const deadline=Date.now()+100000;
+    while(current()&&Date.now()<deadline){
+      const rows=await api.listFlows();
+      if(!current())return false;
+      setFlows(rows||[]);
+      const confirmed=rows.find(row=>row.id===id);
+      if(confirmed?.provisioning_status==='failed')throw new Error(confirmed.last_error||'A central não conseguiu aplicar o fluxo.');
+      if(confirmed?.enabled===enabled&&confirmed.provisioning_status==='applied')return true;
+      await new Promise(resolve=>setTimeout(resolve,3000));
+    }
+    if(!current())return false;
+    throw new Error('A central ainda não confirmou o fluxo. Atualize a situação antes de repetir a operação.');
+  };
+  const waitForRoute=async(current:()=>boolean,org:string,number:string,kind:'flow'|'queue'|'extension',id:string)=>{
+    const signal=requestScope.current.signal;const deadline=Date.now()+100000;
+    while(current()&&Date.now()<deadline){
+      const snapshot=await listUniversalTelephony(supabase,org,signal);
+      if(!current())return false;
+      setTelephony(snapshot);
+      if(snapshot.status==='failed')throw new Error('A central não confirmou a alteração da entrada. Consulte a rota antes de repetir.');
+      const matching=snapshot.document.dids.filter(did=>did.enabled&&String(did.number)===number&&snapshot.document.connections.some(connection=>connection.id===did.connection_id&&connection.enabled&&connection.inbound_enabled));
+      if(snapshot.status==='applied'&&snapshot.document.routing_enabled&&matching.length>0&&matching.every(did=>did.destination_kind===kind&&did.destination_id===id))return true;
+      await new Promise(resolve=>setTimeout(resolve,3000));
+    }
+    if(!current())return false;
+    throw new Error('A alteração da entrada ainda está sem confirmação. Confira o estado atual antes de repetir.');
+  };
+  const finishSync=(message:string)=>{setSyncState(null);setSyncSuccess(true);setNotice(message);};
   const save = () => void operate(async (api, current) => {
     const draft = { ...form, config: { ...form.config, holidays: holidays.split(/[\s,;]+/).filter(Boolean) } };
     const availablePromptIds=prompts.filter(item=>item.status==='uploaded'&&receptionGrants.includes(item.id)).map(item=>item.id);
@@ -168,32 +204,18 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
     }
     const id=await api.saveFlow(draft);
     if(!current())return;
+    setForm(value=>({...value,id}));
+    if(!await waitForFlow(api,current,id,draft.enabled))return;
     if(entryNumber&&activeOrganizationId){
       const org=activeOrganizationId;const signal=requestScope.current.signal;
-      setForm(value=>({...value,id}));
-      setNotice('Fluxo salvo. Confirmando na central antes de alterar a entrada...');
-      const deadline=Date.now()+100000;
-      let applied=false;
-      while(current()&&Date.now()<deadline){
-        const rows=await api.listFlows();
-        if(!current())return;
-        setFlows(rows||[]);
-        const confirmed=rows.find(row=>row.id===id);
-        if(confirmed?.provisioning_status==='failed')throw new Error(confirmed.last_error||'A central não conseguiu aplicar o fluxo. A entrada anterior foi preservada.');
-        if(confirmed?.enabled&&confirmed.provisioning_status==='applied'){applied=true;break;}
-        await new Promise(resolve=>setTimeout(resolve,3000));
-      }
-      if(!current())return;
-      if(!applied)throw new Error('Fluxo salvo; a central ainda não confirmou. O número continua na rota anterior.');
       const latest=await listUniversalTelephony(supabase,org,signal);
       if(!current())return;
       if(latest.revision!==telephony?.revision)throw new Error('A rota de entrada mudou durante a preparação. Atualize antes de vincular.');
       await saveInboundDestination(supabase,org,latest.revision,entryNumber,'flow',id,signal);
-      if(current()){setEditorOpen(false);setEntryNumber('');setNotice('Fluxo confirmado. Vínculo do número solicitado à central.');refresh();}
-      return;
+      if(!current()||!await waitForRoute(current,org,entryNumber,'flow',id))return;
     }
-    if (current()) { setEditorOpen(false); setNotice(draft.enabled?'Fluxo salvo. Aguardando confirmação da central.':'Configuração desativada salva. Aguardando confirmação da central.'); refresh(); }
-  });
+    if(current()){setEditorOpen(false);setEntryNumber('');finishSync('Fluxo sincronizado com sucesso.');}
+  },true);
   const telephonyDocument=telephony?.document;
   const activeNumbers=telephonyDocument?telephonyDocument.dids.filter(did=>did.enabled&&telephonyDocument.connections.some(connection=>connection.id===did.connection_id&&connection.enabled&&connection.inbound_enabled)):[];
   const linkedNumbers=(id:string|null)=>Array.from(new Set(activeNumbers.filter(did=>did.destination_kind==='flow'&&did.destination_id===id).map(did=>String(did.number))));
@@ -211,15 +233,43 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
     return () => clearInterval(timer);
   }, [activeOrganizationId, loadedOrg, flows]);
   useEffect(()=>{if(!activeOrganizationId||!canManage||loadedOrg!==activeOrganizationId)return;const scope=requestScope.current;const timer=setInterval(()=>{if(!operationLock.current&&!scope.signal.aborted)void listUniversalTelephony(supabase,activeOrganizationId,scope.signal).then(value=>{if(!scope.signal.aborted&&!operationLock.current)setTelephony(value);}).catch(()=>{});},10000);return()=>clearInterval(timer);},[activeOrganizationId,canManage,loadedOrg]);
-  const detach = () => void operate(async (_api,current)=>{if(!activeOrganizationId||!telephony||!linked.includes(entryNumber))return;const target=selectedTarget(returnTarget);if(target.kind==='hangup')throw new Error('Selecione uma fila ou ramal ativo.');await saveInboundDestination(supabase,activeOrganizationId,telephony.revision,entryNumber,target.kind,target.id,requestScope.current.signal);if(current()){setNotice('Destino alternativo solicitado. Aguarde a confirmação antes de editar o fluxo.');setEntryNumber('');setReturnTarget('');refresh();}});
+  const detach = () => void operate(async (_api,current)=>{
+    if(!activeOrganizationId||!telephony||!linked.includes(entryNumber))throw new Error('Selecione um número vinculado.');
+    const target=selectedTarget(returnTarget);if(target.kind==='hangup')throw new Error('Selecione uma fila ou ramal ativo.');
+    await saveInboundDestination(supabase,activeOrganizationId,telephony.revision,entryNumber,target.kind,target.id,requestScope.current.signal);
+    if(!current()||!await waitForRoute(current,activeOrganizationId,entryNumber,target.kind,target.id))return;
+    if(current()){setEntryNumber('');setReturnTarget('');finishSync('Destino alternativo sincronizado com sucesso.');}
+  },true);
+  const retryFlow=(id:string,enabled:boolean)=>void operate(async(api,current)=>{
+    await api.retryFlow(id);
+    if(current()&&await waitForFlow(api,current,id,enabled))finishSync('Fluxo sincronizado com sucesso.');
+  },true);
+  const dismissSyncError=(review:boolean)=>{
+    setSyncState(null);setSyncError('');setNotice('');
+    if(!review){setEditorOpen(false);setEntryNumber('');setReturnTarget('');}
+    refresh();
+  };
   const destinationSelect = (title: string, target: FlowTarget, change: (target: FlowTarget) => void) => <div className="min-w-0"><AdminFieldLabel label={title}/><AdminSelect ariaLabel={title} value={targetValue(target)} disabled={!writable} options={targetOptions} onValueChange={value => change(selectedTarget(value))} /></div>;
 
+  if(syncState)return <div data-admin-loading-state="true" role={syncState==='error'?'alert':'status'} aria-live="polite" aria-busy={syncState==='syncing'} className="flex w-full min-h-[190px] flex-col items-center justify-center gap-3 px-3 py-6 text-center">
+    {syncState==='syncing'?<>
+      <LoaderCircle size={32} className="animate-spin text-amber-500 motion-reduce:animate-none" aria-hidden="true"/>
+      <h2 className="text-base font-semibold text-foreground">Sincronizando com a central</h2>
+      <p className="max-w-sm text-sm text-muted-foreground">Aguarde enquanto confirmamos a configuração na central telefônica.</p>
+    </>:<>
+      <AlertCircle size={32} className="text-destructive" aria-hidden="true"/>
+      <h2 className="text-base font-semibold text-foreground">Não foi possível sincronizar com a central</h2>
+      <p className="max-w-sm text-sm text-muted-foreground">{syncError}</p>
+      <p className="max-w-sm text-xs text-muted-foreground">Confira a situação atual antes de enviar novamente.</p>
+      <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={()=>dismissSyncError(false)}>Fechar</AdminButton><AdminButton disabled={busy} onClick={()=>dismissSyncError(true)}>Revisar e tentar novamente</AdminButton></PbxSettingsFooter>
+    </>}
+  </div>;
   return <div className="min-w-0 space-y-3 text-foreground">
     {!embedded&&<PageHeader title="Atendimentos e avisos" subtitle="Configure horários, menus e destinos das chamadas." />}
     <AdminSubsectionTabs<Tab> ariaLabel="URA e horários" value={tab} onChange={next=>{if(!busy){setTab(next);setPreview(null);}}} items={[{id:'flows',label:'Fluxos',Icon:Network},{id:'audio',label:'Áudios',Icon:Volume2}]}/>
     {(!embedded||error)&&<div className="flex gap-2">{!embedded&&<AdminButton variant="ghost" onClick={onBack}>Voltar</AdminButton>}{error&&<AdminButton variant="secondary" disabled={busy||loading} onClick={refresh}>Tentar novamente</AdminButton>}</div>}
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>}
-    {notice && <p role="status" className="rounded-lg bg-muted p-3 text-sm">{notice}</p>}
+    {notice && <p role="status" className={syncSuccess?"flex items-center gap-2 rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-400":"rounded-lg bg-muted p-3 text-sm"}>{syncSuccess&&<CheckCircle2 size={17} aria-hidden="true"/>}{notice}</p>}
     {!canView ? <p>Você não tem permissão para consultar o PABX.</p> : loading || Boolean(loadedOrg && loadedOrg !== activeOrganizationId) ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton />) : <>
       {tab==='audio'&&<>
       <section className="space-y-3"><h2 className="text-sm font-semibold">Vozes padrão</h2><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>
@@ -285,7 +335,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
         </div>
         <details className="space-y-3 border-t border-border pt-3"><summary className="cursor-pointer text-sm font-medium">Configurações adicionais</summary><div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-flow-number" label="Número interno (para testes)" type="number" min={100} max={9999} value={form.test_extension} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setForm(value=>({...value,test_extension:Number(event.target.value)}))}/>{form.config.schedule_enabled&&<FInput id="pbx-flow-zone" label="Fuso horário" value={form.config.timezone} maxLength={64} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>updateConfig({timezone:event.target.value})}/>}</div></details>
         </fieldset>
-        <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={()=>{setEditorOpen(false);setEntryNumber('');}}>Cancelar</AdminButton><AdminButton disabled={!writable||lockedLink||telephony?.status==='pending'} loading={busy} loadingText="Sincronizando..." onClick={save}>{entryNumber&&!lockedLink?'Salvar e vincular número':'Salvar fluxo'}</AdminButton></PbxSettingsFooter>
+        <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={()=>{setEditorOpen(false);setEntryNumber('');}}>Cancelar</AdminButton><AdminButton disabled={!writable||lockedLink||telephony?.status==='pending'} onClick={save}>{entryNumber&&!lockedLink?'Salvar e vincular número':'Salvar fluxo'}</AdminButton></PbxSettingsFooter>
       </section>}
       {tab==='flows'&&!editorOpen&&<section className="space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Fluxos de atendimento</h2></div>
         <PbxSettingsFooter><AdminButton disabled={!writable} onClick={beginNewFlow}><Plus size={16}/> Novo fluxo</AdminButton></PbxSettingsFooter>
@@ -294,7 +344,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
           <div className="grid gap-2 text-xs sm:grid-cols-2"><div><p className="text-muted-foreground">Dentro do horário</p><p>{flow.config.mode==='direct'?destinationLabel(flow.config.fallback):'Menu de opções'}</p></div><div><p className="text-muted-foreground">Fora do horário</p><p>{flow.config.schedule_enabled?destinationLabel(flow.config.closed_target):'Sem restrição de horário'}</p></div>
           {canManage&&<div className="sm:col-span-2"><p className="text-muted-foreground">Números de entrada</p><p>{!telephony?'Vínculos não confirmados':linkedNumbers(flow.id).length?linkedNumbers(flow.id).join(', '):'Nenhum número vinculado'}</p>{telephony&&linkedNumbers(flow.id).length>0&&<p className="text-muted-foreground">{telephony.document.routing_enabled&&telephony.status==='applied'?'Roteamento confirmado pela central':'Roteamento ainda não confirmado'}</p>}</div>}</div>
           {flow.provisioning_status==='failed'&&<p role="alert" className="text-sm text-destructive">{flow.last_error||'Não foi possível preparar o fluxo. Tente novamente.'}</p>}
-          {canManage && <div className="flex flex-wrap gap-2"><AdminButton variant="secondary" disabled={!writable} onClick={()=>{setForm(nativeCallFlow(flow));setEntryNumber('');setReturnTarget('');if(flow.config.version===1)setNotice('Ao salvar, este fluxo antigo será convertido para a URA nativa. Confira as frases e destinos.');setHolidays(flow.config.holidays.join('\n'));setHolidayDate('');setEditorOpen(true);}}>Editar fluxo</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>void operate(async(api,current)=>{await api.retryFlow(flow.id);if(current()){setNotice('Nova tentativa solicitada.');refresh();}})}>Tentar novamente</AdminButton>}</div>}
+          {canManage && <div className="flex flex-wrap gap-2"><AdminButton variant="secondary" disabled={!writable} onClick={()=>{setForm(nativeCallFlow(flow));setEntryNumber('');setReturnTarget('');if(flow.config.version===1)setNotice('Ao salvar, este fluxo antigo será convertido para a URA nativa. Confira as frases e destinos.');setHolidays(flow.config.holidays.join('\n'));setHolidayDate('');setEditorOpen(true);}}>Editar fluxo</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>retryFlow(flow.id,flow.enabled)}>Tentar novamente</AdminButton>}</div>}
         </article>)}
       </section>}
     </>}
