@@ -289,12 +289,13 @@ def run(arguments,env,agi):
         fvx=merge_mode in ('fvx-observe','fvx-enforce')
         if fvx:
             # Only the observed FVX registration topology: two enabled
-            # accounts for the same DID, both pointing to the same queue.
+            # accounts for the same DID, both pointing to the same queue or call flow.
             peers=[x for x in d['connections'] if x['provider_id']==c['provider_id'] and x['enabled'] and x['inbound_enabled']]
             peer_dids=[x for x in d['dids'] if x['enabled'] and x['number']==did['number'] and x['connection_id'] in {p['id'] for p in peers}]
             if (len(peers)!=2 or any(p['host'].lower()!='sip2.fvx.com.br' or p['auth_mode']!='registration' for p in peers)
                 or len(peer_dids)!=2 or len({x['connection_id'] for x in peer_dids})!=2
-                or any(x['destination_kind']!='queue' or x['destination_id']!=did['destination_id'] for x in peer_dids)):
+                or did['destination_kind'] not in ('queue','flow')
+                or any(x['destination_kind']!=did['destination_kind'] or x['destination_id']!=did['destination_id'] for x in peer_dids)):
                 merge_mode=None
                 fvx=False
         fingerprint=inbound_fingerprint(agi,c['provider_id'],did['number'],fvx=fvx) if merge_mode else None
@@ -311,6 +312,8 @@ def run(arguments,env,agi):
     else:fail()
     setvar(agi,'__UWUT_TOKEN',token)
     setvar(agi,'UWUT_ALLOWED','1')
+
+HOT_INBOUND_DESTINATIONS = True
 
 def main():
     agi=Agi()
