@@ -9,13 +9,14 @@ import { supabase } from '@/lib/supabase';
 import { PageHeader, AdminButton, AdminSectionEmpty } from '@/shared/ui/admin/AdminLayout';
 import { AdminSelect, FInput, FToggle, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
 import { AdminWorkspaceSkeleton } from '@/shared/ui/admin/AdminWorkspaceSkeleton';
+import { listUniversalTelephony, type UniversalEnvelope } from '../application/universal-telephony';
 import { pbxRequest } from '../application/pbx-request';
 import { preparePbxPrompt } from '../application/pbx-prompt-audio';
 import { createPbxCallFlowsApi, newCallFlow, nativeCallFlow, nativeMenuPhrases, validateCallFlow, type CallFlowDraft, type CallFlowConfig, type FlowTarget, type PbxAudioPrompt, type PbxCallFlow, type PreparedPrompt } from '../application/pbx-call-flows';
 
 type Destination = { id: string; label: string; kind: 'extension' | 'queue'; ready: boolean };
 type PendingUpload = { prompt: PbxAudioPrompt; prepared: PreparedPrompt; stage: 'upload' | 'finish' };
-const statusLabels = { pending: 'Preparando', applied: 'Pronto', failed: 'Não foi possível ativar' };
+const statusLabels = { pending: 'Sincronizando', applied: 'Sincronizado', failed: 'Falha na sincronização' };
 type Tab = 'flows' | 'audio';
 type Voice = 'feminino' | 'masculino';
 const menuPhrases=Object.entries(nativeMenuPhrases);
@@ -40,6 +41,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [flows, setFlows] = useState<PbxCallFlow[]>([]);
+  const [telephony,setTelephony] = useState<UniversalEnvelope|null>(null);
   const [prompts, setPrompts] = useState<PbxAudioPrompt[]>([]);
   const [canPublishReception,setCanPublishReception]=useState(false);
   const [receptionGrants,setReceptionGrants]=useState<string[]>([]);
@@ -65,9 +67,10 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     const scope = new AbortController(); requestScope.current = scope;
     operationLock.current = false; setBusy(false); setLoading(true); setLoadedOrg(''); setError('');
-    setFlows([]); setPrompts([]); setDestinations([]);setCanPublishReception(false);setReceptionGrants([]);
+    setFlows([]); setTelephony(null); setPrompts([]); setDestinations([]);setCanPublishReception(false);setReceptionGrants([]);
     if (!activeOrganizationId || !canView) { setLoading(false); return () => scope.abort(); }
     const api = createPbxCallFlowsApi(supabase, activeOrganizationId, scope.signal);
+    if(canManage)void listUniversalTelephony(supabase,activeOrganizationId,scope.signal).then(value=>{if(!scope.signal.aborted)setTelephony(value);}).catch(()=>{});
     // One authorization and one catalog query per tenant, never per audio row.
     void Promise.all([supabase.rpc('pbx_can_publish_reception_audio',{p_org:activeOrganizationId}).abortSignal(scope.signal),supabase.from('pbx_reception_audio').select('prompt_id').eq('organization_id',activeOrganizationId).abortSignal(scope.signal)]).then(([a,g])=>{if(!scope.signal.aborted){setCanPublishReception(!a.error&&a.data===true);setReceptionGrants(g.error?[]:(g.data||[]).map(row=>row.prompt_id));}}).catch(()=>{});
     void (async () => {
@@ -89,7 +92,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
       finally { if (!scope.signal.aborted) setLoading(false); }
     })();
     return () => scope.abort();
-  }, [activeOrganizationId, canView, revision]);
+  }, [activeOrganizationId, canView, canManage, revision]);
 
   const writable = canManage && Boolean(activeOrganizationId) && loadedOrg === activeOrganizationId && !loading && !busy;
   const refresh = () => setRevision(value => value + 1);
@@ -157,8 +160,12 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
       promptIds: availablePromptIds,
     });
     await api.saveFlow(draft);
-    if (current()) { setEditorOpen(false); setNotice('Fluxo salvo. Quando estiver pronto, faça uma ligação de teste.'); refresh(); }
+    if (current()) { setEditorOpen(false); setNotice(draft.enabled?'Fluxo salvo. Aguardando confirmação da central.':'Fluxo desativado. Aguardando confirmação da central.'); refresh(); }
   });
+  const activeNumbers=telephony?.document.dids.filter(did=>did.enabled&&telephony.document.connections.some(connection=>connection.id===did.connection_id&&connection.enabled&&connection.inbound_enabled))??[];
+  const linkedNumbers=(id:string|null)=>Array.from(new Set(activeNumbers.filter(did=>did.destination_kind==='flow'&&did.destination_id===id).map(did=>String(did.number))));
+  const destinationLabel=(target:FlowTarget)=>target.kind==='hangup'?'Encerrar chamada':destinations.find(item=>item.kind===target.kind&&item.id===target.id)?.label||'Destino indisponível';
+  const beginNewFlow=()=>{const draft=nativeCallFlow(newCallFlow());const used=new Set([...flows.map(flow=>flow.test_extension),...destinations.filter(item=>item.kind==='extension').map(item=>Number(item.label.match(/^Ramal (\d+)/)?.[1]))]);while(used.has(draft.test_extension)&&draft.test_extension<9999)draft.test_extension++;const queue=destinations.find(item=>item.kind==='queue'&&item.ready);if(queue)draft.config.fallback={kind:'queue',id:queue.id};setForm(draft);setHolidays('');setHolidayDate('');setEditorOpen(true);};
   const targetOptions = [{ value: 'hangup', label: 'Encerrar chamada' }, ...destinations.map(item => ({ value: `${item.kind}:${item.id}`, label: item.label + (item.ready ? '' : ' · indisponível para ativação') }))];
   const greetingOptions=[{value:'',label:'Saudação padrão'},...prompts.filter(item=>item.status==='uploaded'&&receptionGrants.includes(item.id)).map(item=>({value:item.id,label:item.label+' · Personalizado Union'}))];
   useEffect(() => {
@@ -170,7 +177,7 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
   const destinationSelect = (title: string, target: FlowTarget, change: (target: FlowTarget) => void) => <div className="min-w-0"><AdminFieldLabel label={title}/><AdminSelect ariaLabel={title} value={targetValue(target)} disabled={!writable} options={targetOptions} onValueChange={value => change(selectedTarget(value))} /></div>;
 
   return <div className="min-w-0 space-y-3 text-foreground">
-    {!embedded&&<PageHeader title="Atendimentos e avisos" subtitle="Menus, horários e destinos para testes internos da sua empresa." />}
+    {!embedded&&<PageHeader title="Atendimentos e avisos" subtitle="Configure horários, menus e destinos das chamadas." />}
     <AdminSubsectionTabs<Tab> ariaLabel="URA e horários" value={tab} onChange={next=>{if(!busy){setTab(next);setPreview(null);}}} items={[{id:'flows',label:'Fluxos',Icon:Network},{id:'audio',label:'Áudios',Icon:Volume2}]}/>
     {(!embedded||error)&&<div className="flex gap-2">{!embedded&&<AdminButton variant="ghost" onClick={onBack}>Voltar</AdminButton>}{error&&<AdminButton variant="secondary" disabled={busy||loading} onClick={refresh}>Tentar novamente</AdminButton>}</div>}
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>}
@@ -201,8 +208,8 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
         <h2 className="font-semibold">{form.id ? 'Editar fluxo' : 'Novo fluxo'}</h2>
         <div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-flow-name" label="Nome do atendimento" required value={form.name} placeholder="Ex.: Atendimento geral" maxLength={80} disabled={!writable} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setForm(value => ({ ...value, name: event.target.value }))} />
         <div><AdminFieldLabel label="Tipo de atendimento"/><AdminSelect ariaLabel="Tipo de atendimento" value={form.config.mode} disabled={!writable} options={[{value:'direct',label:'Sem menu (encaminhamento direto)'},{value:'menu',label:'Menu de opções (URA)'}]} onValueChange={mode => updateConfig({ mode: mode as 'direct' | 'menu', prompt_id: null, closed_prompt_id:null, welcome_id:null, phrases:{}, options: [] })} /></div></div>
-        <p className="text-xs text-muted-foreground">Não altera a entrada da operadora.</p>
-        <FToggle label="Liberar teste interno" checked={form.enabled} disabled={!writable} onChange={enabled=>setForm(value=>({...value,enabled}))}/>
+        <FToggle label="Ativar fluxo" checked={form.enabled} disabled={!writable} onChange={enabled=>setForm(value=>({...value,enabled}))}/>
+        {canManage&&<div className="space-y-1 rounded-lg border border-border p-3"><p className="text-sm font-semibold">Números de entrada</p><p className="text-sm text-muted-foreground">{!telephony?"Não foi possível confirmar os vínculos da telefonia.":linkedNumbers(form.id).length?linkedNumbers(form.id).join(", "):"Nenhum número vinculado a este fluxo."}</p>{telephony&&linkedNumbers(form.id).length===0&&<p className="text-xs text-muted-foreground">Ativar o fluxo não altera automaticamente a entrada da operadora. O vínculo atual é mantido até uma alteração de rota confirmada.</p>}</div>}
         {(form.config.mode==='menu'||form.config.schedule_enabled)&&<section className="space-y-2 border-t border-border pt-3"><div><AdminFieldLabel label="Voz padrão"/><AdminSelect ariaLabel="Voz padrão" value={form.config.voice||'feminino'} disabled={!writable} options={[{value:'feminino',label:'Feminina'},{value:'masculino',label:'Masculina'}]} onValueChange={value=>updateConfig({voice:value as Voice})}/></div><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>}
         {form.config.mode === 'menu' && <div className="space-y-3">
           <div><AdminFieldLabel label="Boas-vindas"/><AdminSelect ariaLabel="Boas-vindas" value={form.config.welcome_id||''} disabled={!writable} options={greetingOptions} onValueChange={v=>updateConfig({welcome_id:v||null})}/><p className="text-xs text-muted-foreground">O Asterisk monta a locução usando a voz, a frase e a tecla selecionadas. Saudações personalizadas são liberadas pela Union.</p></div>
@@ -230,13 +237,16 @@ export function UnionPbxFlowsPage({ onBack }: { onBack: () => void }) {
           <h3 className="text-sm font-semibold">Fora do horário e feriados</h3><p className="text-xs text-muted-foreground">Avisos distintos são reproduzidos automaticamente na voz escolhida. Ambos seguem o destino abaixo.</p>
           {destinationSelect('Destino fora do horário',form.config.closed_target,closed_target=>updateConfig({closed_target}))}</>}
         </div>
-        <details className="space-y-3 border-t border-border pt-3"><summary className="cursor-pointer text-sm font-medium">Configurações adicionais</summary><div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-flow-number" label="Número para teste" type="number" min={100} max={9999} value={form.test_extension} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setForm(value=>({...value,test_extension:Number(event.target.value)}))}/>{form.config.schedule_enabled&&<FInput id="pbx-flow-zone" label="Fuso horário" value={form.config.timezone} maxLength={64} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>updateConfig({timezone:event.target.value})}/>}</div></details>
+        <details className="space-y-3 border-t border-border pt-3"><summary className="cursor-pointer text-sm font-medium">Configurações adicionais</summary><div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-flow-number" label="Número interno (opcional para teste)" type="number" min={100} max={9999} value={form.test_extension} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setForm(value=>({...value,test_extension:Number(event.target.value)}))}/>{form.config.schedule_enabled&&<FInput id="pbx-flow-zone" label="Fuso horário" value={form.config.timezone} maxLength={64} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>updateConfig({timezone:event.target.value})}/>}</div></details>
         <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={()=>setEditorOpen(false)}>Cancelar</AdminButton><AdminButton disabled={!writable} loading={busy} loadingText="Salvando..." onClick={save}>Salvar fluxo</AdminButton></PbxSettingsFooter>
       </section>}
-      {tab==='flows'&&!editorOpen&&<section className="space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Fluxos de atendimento</h2><AdminButton disabled={!writable} onClick={()=>{const draft=nativeCallFlow(newCallFlow());while(flows.some(flow=>flow.test_extension===draft.test_extension)&&draft.test_extension<9999)draft.test_extension++;setForm(draft);setHolidays('');setHolidayDate('');setEditorOpen(true);}}><Plus size={16}/> Novo fluxo</AdminButton></div>
-        {!flows.length && <AdminSectionEmpty>Nenhum fluxo cadastrado. Crie um atendimento para testar um menu ou encaminhamento interno.</AdminSectionEmpty>}
-        {flows.map(flow=><article key={flow.id} className="space-y-3 rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">{flow.name}</h3><p className="text-sm text-muted-foreground">{flow.enabled&&flow.provisioning_status==='applied'?`Disque ${flow.test_extension} para testar`:flow.enabled?'Teste ainda indisponível':'Teste desativado'}</p></div><span role="status" className={`rounded-full px-3 py-1 text-xs ${flow.provisioning_status==='failed'?'bg-destructive/10 text-destructive':'bg-muted text-muted-foreground'}`}>{statusLabels[flow.provisioning_status]}</span></div>
-          {flow.provisioning_status==='failed'&&<p role="alert" className="text-sm text-destructive">Não foi possível preparar o fluxo. Tente novamente.</p>}
+      {tab==='flows'&&!editorOpen&&<section className="space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Fluxos de atendimento</h2></div>
+        <PbxSettingsFooter><AdminButton disabled={!writable} onClick={beginNewFlow}><Plus size={16}/> Novo fluxo</AdminButton></PbxSettingsFooter>
+        {!flows.length && <AdminSectionEmpty>Nenhum fluxo cadastrado.</AdminSectionEmpty>}
+        {flows.map(flow=><article key={flow.id} className="space-y-3 rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">{flow.name}</h3><p className="text-sm text-muted-foreground">{flow.enabled?'Ativado':'Desativado'}</p></div><span role="status" className={`rounded-full px-3 py-1 text-xs ${flow.provisioning_status==='failed'?'bg-destructive/10 text-destructive':'bg-muted text-muted-foreground'}`}>{statusLabels[flow.provisioning_status]}</span></div>
+          <div className="grid gap-2 text-xs sm:grid-cols-2"><div><p className="text-muted-foreground">Dentro do horário</p><p>{flow.config.mode==='direct'?destinationLabel(flow.config.fallback):'Menu de opções'}</p></div><div><p className="text-muted-foreground">Fora do horário</p><p>{flow.config.schedule_enabled?destinationLabel(flow.config.closed_target):'Sem restrição de horário'}</p></div>
+          {canManage&&<div className="sm:col-span-2"><p className="text-muted-foreground">Números de entrada</p><p>{!telephony?'Vínculos não confirmados':linkedNumbers(flow.id).length?linkedNumbers(flow.id).join(', '):'Nenhum número vinculado'}</p>{telephony&&linkedNumbers(flow.id).length>0&&<p className="text-muted-foreground">{telephony.document.routing_enabled&&telephony.status==='applied'?'Roteamento confirmado pela central':'Roteamento ainda não confirmado'}</p>}</div>}</div>
+          {flow.provisioning_status==='failed'&&<p role="alert" className="text-sm text-destructive">{flow.last_error||'Não foi possível preparar o fluxo. Tente novamente.'}</p>}
           {canManage && <div className="flex flex-wrap gap-2"><AdminButton variant="secondary" disabled={!writable} onClick={()=>{setForm(nativeCallFlow(flow));if(flow.config.version===1)setNotice('Ao salvar, este fluxo antigo será convertido para a URA nativa. Confira as frases e destinos.');setHolidays(flow.config.holidays.join('\n'));setHolidayDate('');setEditorOpen(true);}}>Editar fluxo</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>void operate(async(api,current)=>{await api.retryFlow(flow.id);if(current()){setNotice('Nova tentativa solicitada.');refresh();}})}>Tentar novamente</AdminButton>}</div>}
         </article>)}
       </section>}
