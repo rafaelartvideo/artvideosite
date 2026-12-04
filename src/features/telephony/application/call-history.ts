@@ -41,7 +41,7 @@ export function historyFilterValues(organizationId: string | null, filters: Hist
   if (end < start || calendarDay(end) - calendarDay(start) > 92 * 86400000) throw new Error('Use um período de até 93 dias.');
   end.setDate(end.getDate() + 1);
   if (filters.direction && !Object.hasOwn(directionLabels, filters.direction)) throw new Error('Direção inválida.');
-  if (filters.disposition && !Object.hasOwn(dispositionLabels, filters.disposition)) throw new Error('Resultado inválido.');
+  if (filters.disposition && !Object.hasOwn(dispositionLabels, filters.disposition) && !Object.hasOwn(outcomeLabels, filters.disposition)) throw new Error('Resultado inválido.');
   const number = filters.number.trim();
   if (!/^[+0-9#]{0,32}$/.test(number)) throw new Error('Pesquise apenas os dígitos do número, + ou #.');
   return {from:start.toISOString(),to:end.toISOString(),number};
@@ -59,7 +59,7 @@ export function queryCallHistory(client: any, organizationId: string | null, fil
     'destination_extension:pbx_extensions!pbx_call_logs_destination_extension_id_fkey(number,display_name)'), { count: 'exact' })
     .eq('organization_id', organizationId).gte('started_at', from).lt('started_at', to);
   if (filters.direction) query = query.eq('direction', filters.direction);
-  if (filters.disposition) query = query.eq('disposition', filters.disposition);
+  if (filters.disposition) query = query.eq(grouped && Object.hasOwn(outcomeLabels,filters.disposition) ? 'call_outcome' : 'disposition', filters.disposition);
   if (number) query = query.or([`source.ilike.%${number}%`, `destination.ilike.%${number}%`,
     ...extensionIds.flatMap(id => [`source_extension_id.eq.${id}`, `destination_extension_id.eq.${id}`])].join(','));
   return query.order('started_at', { ascending: false }).order('id', { ascending: false })
