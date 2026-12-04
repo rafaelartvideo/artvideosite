@@ -190,7 +190,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
     queueReofferRef.current=null;
     setQueueReofferSeconds(0);
     if(!activeOrganizationId||!grantEndpoint||registration!=="registered")return()=>controller.abort();
-    void pbxRequest(signal=>supabase.from("pbx_extensions").select("queue_reoffer_seconds").eq("organization_id",activeOrganizationId).eq("endpoint_name",grantEndpoint).maybeSingle().abortSignal(signal),"Nova oferta da fila",{signal:controller.signal})
+    void pbxRequest(signal=>supabase.from("pbx_extensions").select("queue_reoffer_seconds").eq("organization_id",activeOrganizationId).eq("endpoint_name",grantEndpoint).abortSignal(signal).maybeSingle(),"Nova oferta da fila",{signal:controller.signal})
       .then(({data,error})=>{
         if(controller.signal.aborted||error||!data)return;
         const seconds=Number(data.queue_reoffer_seconds);
@@ -991,7 +991,7 @@ setTestFlowError('');
       if(queueReofferTimer.current!==null)return;
       phoneSoundsRef.current?.stopIncoming();
       setIncomingSoundBlocked(false);
-      setQueueDeferred(true);setMiniClosed(true);
+      setQueueDeferred(true);
       setNotice("Oferta da fila adiada.");
       const generation=generationRef.current;
       queueReofferTimer.current=setTimeout(()=>{
@@ -1254,7 +1254,7 @@ setTestFlowError('');
         ownLineNumbers={ownLineNumbers}
         lineLabel={configuredLineLabel || (isPlatformOperatorOrganization ? "(11) 4290-1575 · Union World" : canUseExternal ? "Telefonia interna e externa" : "Telefonia interna")}
         extensionLabel={ownNumber ? `Ramal ${ownNumber}` : registration === "registered" ? "Ramal conectado" : "Ramal não conectado"}
-        connectionStatus={registration} callState={callState} remoteParty={remoteParty} callerCard={currentCallerCard} completedCall={completedCall}
+        connectionStatus={registration} callState={callState} remoteParty={queueDeferred?"":remoteParty} callerCard={queueDeferred?undefined:currentCallerCard} completedCall={completedCall}
         directory={directory} queues={testQueues} directoryLoading={directoryLoading}
         onBack={onBack} onConnectionSettings={connectDirectly}
         onDeviceSettings={() => setDeviceDialogOpen(true)} onDirectoryChange={() => setDirectoryRevision(value => value + 1)}
