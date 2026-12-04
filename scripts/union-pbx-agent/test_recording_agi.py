@@ -1,6 +1,6 @@
 import io
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import recording_agi
 
@@ -38,6 +38,27 @@ class RecordingAgiTests(unittest.TestCase):
         sleep.assert_called_once_with(300)
         self.assertEqual(run.call_args.args[0],recording_agi.stop_command(channel,'0x1234abcd'))
         self.assertNotIn('hangup',' '.join(run.call_args.args[0]).lower())
+
+    def test_shared_hook_selects_direction_before_policy_admission(self):
+        for flag, supplied, expected in (
+            ('1', 'internal', 'inbound'), ('', 'internal', 'internal'),
+            ('0', 'internal', 'internal'), ('1', 'outbound', 'outbound'),
+            ('1', 'inbound', 'inbound'),
+        ):
+            agi = Mock()
+            agi.variable.return_value = flag
+            with self.subTest(flag=flag, scope=supplied), patch.object(recording_agi, 'manifest', side_effect=recording_agi.CaptureError('stop')) as manifest:
+                with self.assertRaises(recording_agi.CaptureError):
+                    recording_agi.capture('start', 'org', 'revision', supplied, {}, agi)
+                manifest.assert_called_once_with('org', 'revision', expected, require_lease=True)
+
+    def test_shared_notice_uses_same_policy_direction(self):
+        agi = Mock()
+        agi.variable.return_value = '1'
+        with patch.object(recording_agi, 'manifest', side_effect=recording_agi.CaptureError('stop')) as manifest:
+            with self.assertRaises(recording_agi.CaptureError):
+                recording_agi.capture('notice', 'org', 'revision', 'internal', {}, agi)
+            manifest.assert_called_once_with('org', 'revision', 'inbound', require_lease=False)
 
 
 if __name__ == '__main__':

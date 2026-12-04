@@ -160,7 +160,17 @@ def reserve(value, unique_id, scope, channel):
         os.close(lock)
 
 
+def effective_scope(scope, agi):
+    # The owned ingress sets this inherited flag only after admission. A shared
+    # queue or extension hook must not label its external caller as internal.
+    # Explicit outbound/inbound hooks retain their own direction.
+    if scope == 'internal' and agi.variable('UWCM_EXTERNAL') == '1':
+        return 'inbound'
+    return scope
+
+
 def capture(mode, organization_id, revision, scope, env, agi):
+    scope = effective_scope(scope, agi)
     value = manifest(organization_id, revision, scope, require_lease=mode != 'notice')
     channel = env.get('agi_channel', '')
     if CHANNEL.fullmatch(channel) is None:

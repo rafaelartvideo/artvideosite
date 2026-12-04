@@ -63,13 +63,19 @@ def recording_name(policy, organization_id, unique_id, scope):
     return uuid.UUID(policy['revision']).hex + '/' + unique_id + '-' + scope + '.wav'
 
 
-def compile_context(policy, organization_id):
+def scope_enabled(policy, scope, shared_inbound=True):
+    # Shared employee/queue destinations also receive admitted external calls.
+    return policy['enabled'] and (scope in policy['scopes'] or
+        shared_inbound and scope == 'internal' and 'inbound' in policy['scopes'])
+
+
+def compile_context(policy, organization_id, *, shared_inbound=True):
     validate_policy(policy, organization_id)
     context = context_name(organization_id)
     lease = '${GLOBAL(' + lease_name(organization_id) + ')}'
     lines = ['; Union private recordings. No shell commands or caller-derived paths.', '[' + context + ']']
     for scope in SCOPES:
-        if not policy['enabled'] or scope not in policy['scopes']:
+        if not scope_enabled(policy, scope, shared_inbound):
             lines.append('exten => ' + scope + ',1,Return()')
             continue
         lines.extend([
@@ -80,7 +86,7 @@ def compile_context(policy, organization_id):
         ])
     for scope in SCOPES:
         lines.append('[' + context + '-notice-' + scope + ']')
-        if policy['enabled'] and policy['notice_enabled'] and scope in policy['scopes']:
+        if policy['notice_enabled'] and scope_enabled(policy, scope, shared_inbound):
             lines.extend(['exten => s,1,AGI(' + AGI + ',notice,' + organization_id + ',' + policy['revision'] + ',' + scope + ')',
                           ' same => n,Return()'])
         else:
@@ -94,14 +100,14 @@ def hook(organization_id, scope):
     return 'Gosub(' + context_name(organization_id) + ',' + scope + ',1)'
 
 
-def notice_option(policy, organization_id, scope):
+def notice_option(policy, organization_id, scope, *, shared_inbound=True):
     validate_policy(policy, organization_id)
-    if policy['enabled'] and policy['notice_enabled'] and scope in policy['scopes']:
+    if policy['notice_enabled'] and scope_enabled(policy, scope, shared_inbound):
         return 'U(' + context_name(organization_id) + '-notice-' + scope + ')'
     return ''
 
 
-def decorate_routes(raw, policy, organization_id, scope):
+def decorate_routes(raw, policy, organization_id, scope, *, shared_inbound=True):
     """Decorate only generated Dial/Queue applications, preserving guard labels.
 
     Callers select an already verified owned file/context, never arbitrary SIP
@@ -110,7 +116,7 @@ def decorate_routes(raw, policy, organization_id, scope):
     validate_policy(policy, organization_id)
     if scope not in SCOPES:
         raise RecordingError('Escopo invalido.')
-    if not policy['enabled'] or scope not in policy['scopes']:
+    if not scope_enabled(policy, scope, shared_inbound):
         return raw
     output = []
     for line in raw.decode().splitlines():
@@ -120,7 +126,7 @@ def decorate_routes(raw, policy, organization_id, scope):
             continue
         prefix, application, arguments = match.groups()
         args = arguments.split(',')
-        notice = notice_option(policy, organization_id, scope)
+        notice = notice_option(policy, organization_id, scope, shared_inbound=shared_inbound)
         if application == 'Dial':
             if not args[0].startswith('PJSIP/') or len(args) > 3:
                 raise RecordingError('Discagem fora do modelo revisado.')
