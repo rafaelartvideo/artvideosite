@@ -532,6 +532,7 @@ export function AdminHeader({
             </div>
 
             <span id="internal-chat-desktop" className="inline-flex shrink-0" />
+            <span id="pbx-connection-desktop" className="inline-flex shrink-0" />
             <div className="relative">
               <HeaderAction label="Notificações" active={openMenu === "notifications"} onClick={() => toggleMenu("notifications")}>
                 <Bell size={17} strokeWidth={2} />
@@ -607,6 +608,7 @@ export function AdminHeader({
 
           <div className="flex shrink-0 items-center gap-0">
             <span id="internal-chat-mobile" className="inline-flex shrink-0" />
+            <span id="pbx-connection-mobile" className="inline-flex shrink-0" />
             <HeaderAction label="Notificações" active={openMenu === "notifications"} onClick={() => toggleMenu("notifications")}>
               <Bell size={16} />
               <NotificationBadge count={notifications.unreadCount} />
