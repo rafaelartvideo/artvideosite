@@ -10,7 +10,7 @@ import { UnionPbxTrunksPage as Trunks } from "./UnionPbxTrunksPage";
 import { UnionPbxRecordingsPage as Recordings } from "./UnionPbxRecordingsPage";
 import { UnionPbxHistoryPage as History } from "./UnionPbxHistoryPage";
 const sectionTitles:Record<UnionPbxSection,string>={
- telefone:"Chamadas",ramais:"Ramais",filas:"Filas",fluxos:"URA e horários",troncos:"Troncos SIP",entrada:"Entrada de chamadas",historico:"Histórico de chamadas",gravacoes:"Gravações",
+ telefone:"Chamadas",ramais:"Ramais",filas:"Filas",fluxos:"URA e Horários",troncos:"Troncos SIP",entrada:"Entrada de chamadas",historico:"Histórico de chamadas",gravacoes:"Gravações",
 };
 const descriptions:Partial<Record<UnionPbxSection,string>>={
  ramais:"Cadastre ramais e vincule funcionários.",filas:"Distribua chamadas entre ramais.",fluxos:"Configure menus, horários e avisos de atendimento.",troncos:"Gerencie conexões SIP, capacidade e roteamento.",entrada:"Configure o destino das chamadas recebidas.",historico:"Consulte as chamadas registradas pela central.",gravacoes:"Gravação automática por empresa, com acesso e retenção controlados.",
@@ -32,7 +32,7 @@ export function UnionPbxSettingsDialog({section,onClose,canManage,canRecordings,
  return <AdminDialog open={Boolean(section)} onClose={()=>{if(!flowSyncing&&!blockClose)onClose();}}
   title={section?sectionTitles[section]:"Configurações PABX"} description={section?descriptions[section]:undefined}
   className={compactFlow?"!w-[calc(100vw-1.5rem)] !max-w-[460px]":section==="historico"||section==="gravacoes"?"!w-[calc(100vw-1.5rem)] !max-w-[1100px]":"!w-[calc(100vw-1.5rem)] !max-w-[900px]"}
-  bodyClassName={section==="gravacoes"?"!pt-0":undefined} footer={!flowSyncing&&footerCount>0?<div ref={setFooterTarget} className="flex flex-wrap items-center justify-end gap-3"/>:undefined}
+  bodyClassName={section==="gravacoes"||section==="fluxos"||section==="ramais"?"!pt-0":undefined} footer={!flowSyncing&&footerCount>0?<div ref={setFooterTarget} className="flex flex-wrap items-center justify-end gap-3"/>:undefined}
   minimizable={false} closable={!flowSyncing&&!blockClose} hideHeader={compactFlow} transitionKey={section==="fluxos"?(compactFlow?"flow-sync":"flow-content"):undefined} preparing={Boolean(authorized&&section&&preparing)}
   preparingKey={organizationKey+":"+section} preparingText="Preparando informações...">
   <PbxSettingsPreparation.Provider value={setPreparing}>
