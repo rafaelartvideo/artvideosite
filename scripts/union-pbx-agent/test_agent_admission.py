@@ -41,6 +41,27 @@ class RuntimeAdmissionTests(unittest.TestCase):
                 a.cycle()
                 signed.assert_not_called()
 
+    def test_full_telephony_profile_advertises_queue_routing_as_eleventh_feature(self):
+        a=self.agent;org=str(uuid.uuid4());a.select_profile(org)
+        existing=['flows-v1','sip_trunks_v1','recordings_v1','call_modes_v2',
+                  'universal_telephony_v1','universal_hot_groups_v1','universal_hot_capacity_v1',
+                  'universal_optional_inbound_v1','universal_hot_inbound_v1']
+        class PollCaptured(Exception): pass
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
+            config=Path(folder)/'agent.json'
+            config.write_text(json.dumps({'organization_id':org}))
+            stack.enter_context(patch.object(a,'AGENT_CONFIG',config))
+            stack.enter_context(patch.object(a,'runtime_capability',return_value={'protocol_version':3}))
+            stack.enter_context(patch.object(a,'availability_capability',return_value=(2,None)))
+            stack.enter_context(patch('flow_runtime.capability',return_value=existing.copy()))
+            for name in ('trunk_support','recording_support','call_mode_support'):
+                stack.enter_context(patch.object(a,name,return_value=None))
+            stack.enter_context(patch.object(a,'universal_capabilities',return_value=None))
+            stack.enter_context(patch('standard_reception.pack_ready',return_value=True))
+            signed=stack.enter_context(patch.object(a,'signed_request',side_effect=PollCaptured))
+            with self.assertRaises(PollCaptured): a.cycle(dry_run=True)
+            self.assertEqual(signed.call_args.args[0]['features'],existing+['queue-reception-v1','queue-routing-v1'])
+
     def test_endpoint_requires_unique_own_context_and_transfer_in_both_cli_formats(self):
         a=self.agent;a.select_profile(str(uuid.uuid4()));ctx=a.DIALPLAN_CONTEXT
         for transfer in (' set_var : TRANSFER_CONTEXT='+ctx+'\n',' TRANSFER_CONTEXT : '+ctx+'\n'):
