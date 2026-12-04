@@ -2,6 +2,7 @@ CREATE OR REPLACE FUNCTION public.pbx_mini_missed_groups(p_org uuid, p_from time
  RETURNS jsonb
  LANGUAGE sql
  STABLE
+ SECURITY INVOKER
  SET search_path TO ''
 AS $function$
 with digits as (
