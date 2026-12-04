@@ -192,7 +192,13 @@ test("PABX Union: filas da empresa nunca redirecionam FVX automaticamente",async
   assert.match(page,/\.eq\("organization_id",activeOrganizationId\)/);
   assert.match(page,/\.rpc\("pbx_save_queue"/);
   assert.match(page,/\.rpc\("pbx_retry_queue"/);
-  assert.match(page,/O número|número \(11\) 4290-1575 continua direcionado|número \(11\) 4290-1575/);
+  assert.match(page,/teste as filas antes de configurar a linha externa/);
+  assert.doesNotMatch(page,/\.rpc\("pbx_(?:save|apply|activate)_(?:inbound|universal|sip_trunk)/);
+  assert.match(agent,/Testes internos das filas; a linha FVX nao e encaminhada aqui/);
+  const queueJob=agent.split("def apply_queue_job(job,org_id):")[1].split("\ndef asterisk(")[0];
+  assert.match(queueJob,/validate_queue_member_ownership\(job,org_id\)/);
+  assert.match(queueJob,/_check_queue_reload\(names,numbers,old_fvx,changed_queue=job\)/);
+  assert.doesNotMatch(queueJob,/write_atomic\((?:PJSIP_FILE|DIALPLAN_MAIN),|inbound_router\.|universal_apply_bundle\(/);
   assert.match(edge,/queue_jobs:queueJobs/);
   assert.match(edge,/body.action==="report_queue"/);
   assert.match(edge,/\.eq\("organization_id",agent.organization_id\)/);
