@@ -1,5 +1,6 @@
-import { Pause, Play } from 'lucide-react';
+import { LoaderCircle, Pause, Play } from 'lucide-react';
 import { AdminButton } from '@/shared/ui/admin/AdminLayout';
+import { PbxStatus } from './PbxSettingsUi';
 import { queueControlState, type AvailabilityMap } from '../application/queue-availability';
 import { isQueueSnapshotCurrent, type PbxQueueLive } from './UnionPbxQueueLiveStatus';
 
@@ -20,12 +21,10 @@ export function UnionPbxMemberAvailability({queueId,members,controls,status,now,
    const labels={available:"Disponível",busy:"Em ligação",ringing:"Chamando",paused:"Pausado",unavailable:"Indisponível",unknown:"Não confirmado"};
    return <div key={member.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
     <div className="min-w-0 flex-1"><p className="break-words text-xs font-semibold">{member.number} · {member.name}</p>
-     <p role="status" className="mt-1 text-[11px] text-muted-foreground">{state.pending
-      ?control.desired_paused?'Pausa solicitada · aguardando confirmação':'Retomada solicitada · aguardando confirmação'
-      :state.failed?'Última solicitação sem confirmação':!confirmed?'Sem leitura recente':state.paused?'Pausado nesta fila':labels[observed?.state||'unknown']}</p></div>
-    <AdminButton variant="secondary" size="sm" className="shrink-0" disabled={!ready || !confirmed || busy || state.pending}
+     <div className="mt-1"><PbxStatus tone={state.pending?'pending':state.failed?'danger':!confirmed?'neutral':state.paused?'warning':observed?.state==='available'?'success':observed?.state==='busy'?'progress':observed?.state==='ringing'?'info':observed?.state==='unavailable'?'danger':'neutral'} pending={state.pending}>{state.pending?(control.desired_paused?'Pausa solicitada':'Retomada solicitada'):state.failed?'Falha na aplicação':!confirmed?'Sem leitura recente':state.paused?'Pausado':labels[observed?.state||'unknown']}</PbxStatus></div></div>
+    <AdminButton variant="secondary" size="sm" className={`shrink-0 ${state.paused?"!text-emerald-600 dark:!text-emerald-400":"!text-amber-600 dark:!text-amber-400"}`} disabled={!ready || !confirmed || busy || state.pending}
      onClick={()=>onChange(member.id,!state.paused)} ariaLabel={`${state.paused?'Retomar':'Pausar'} ramal ${member.number} nesta fila`}>
-     {state.paused?<Play size={14}/>:<Pause size={14}/>} {state.paused?'Retomar':'Pausar'}
+     {state.pending?<LoaderCircle size={16} className="animate-spin"/>:state.paused?<Play size={16}/>:<Pause size={16}/>}
     </AdminButton>
    </div>;
   })}
