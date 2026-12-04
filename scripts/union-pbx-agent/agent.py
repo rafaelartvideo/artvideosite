@@ -1048,7 +1048,7 @@ def apply_managed_queue_job(job,org_id):
     queue_id=validate_queue_job(job,org_id)
     clean={k:v for k,v in job.items() if k!='reception'}
     config=job['reception']
-    if not isinstance(config,dict) or set(config)!={'enabled','voice','welcome','interval'} or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
+    if not isinstance(config,dict) or set(config) not in ({'enabled','voice','welcome','interval'},{'enabled','voice','welcome','interval','periodic_enabled'}) or type(config.get('periodic_enabled',True)) is not bool or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
         raise AgentError('Recepcao gerenciada invalida.')
     if not config['enabled'] and config['welcome'] is not None:
         raise AgentError('Recepcao desabilitada nao aceita avisos.')
@@ -1062,6 +1062,7 @@ def apply_managed_queue_job(job,org_id):
         from standard_reception import standard_assets
         group=grp.getgrnam('asterisk').gr_gid
         local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None))
+        if not config.get('periodic_enabled',True):local.pop('periodic',None)
         if meta is not None:
             from flow_runtime import prepare_asset,SOUNDS_ROOT
             from call_flows import prompt_stem
@@ -1556,7 +1557,9 @@ def cycle(dry_run=False):
     if capabilities["protocol_version"] in (2,3) and "flows-v1" in capabilities["features"] and len(capabilities["features"])<10:
         try:
             from standard_reception import pack_ready
-            if pack_ready():capabilities["features"].append("queue-reception-v1")
+            if pack_ready():
+                capabilities["features"].append("queue-reception-v1")
+                if len(capabilities["features"])<10:capabilities["features"].append("queue-periodic-v1")
         except (ImportError,OSError):
             pass  # Incomplete installation must not interrupt existing calls or login.
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
