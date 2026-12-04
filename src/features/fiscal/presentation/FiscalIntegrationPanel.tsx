@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NfeHomologationPanel } from "./NfeHomologationPanel";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
 import { supabase } from "@/lib/supabase";
 type Account={id:string;provider:string;label:string;cnpj_limit:number;is_active:boolean;inventory_verified_at:string|null;used:number};
@@ -166,6 +166,7 @@ function PartnerAuthorizationPanel({accountId,organizationId}:{accountId:string;
  </div>;
 }
 function ManifestationServicePanel({accountId,organizationId}:{accountId:string;organizationId:string}){
+ const qc=useQueryClient();
  const [domain,setDomain]=useState(""),[secret,setSecret]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const status=useQuery({queryKey:["fiscal-manifestation-service",accountId,organizationId],queryFn:async()=>{
   const r=await supabase.functions.invoke("fiscal-admin",{body:{action:"manifestation_service_status",accountId,organizationId}});
@@ -174,18 +175,18 @@ function ManifestationServicePanel({accountId,organizationId}:{accountId:string;
  },retry:false,staleTime:30000});
  async function change(disable=false){
   if(busy||!status.isSuccess||!disable&&(!domain.trim()||!secret||status.data.serverPaused))return;
-  if(!window.confirm(disable?"Desabilitar a manifestação nesta empresa?":"Validar as credenciais de serviço em uma consulta de leitura e habilitar a manifestação nesta empresa? Nenhum evento fiscal será enviado."))return;
+  if(!window.confirm(disable?"Desabilitar a manifestação nesta empresa?":"Validar o usuário e a senha do Fiscontrole em uma consulta de leitura e armazenar a credencial criptografada para manifestação nesta empresa? Nenhum evento fiscal será enviado."))return;
   setBusy(true);setError("");setNotice("");
   try{
    const r=await supabase.functions.invoke("fiscal-admin",{body:{action:disable?"manifestation_service_disable":"manifestation_service_save",accountId,organizationId,confirm:true,...(disable?{}:{serviceDomain:domain.trim(),servicePassword:secret})}});
-   if(r.error||r.data?.data?.configured!==!disable)throw Error(disable?"Não foi possível desabilitar a credencial.":"Credencial não validada. Confira domínio, senha de serviço e acesso ao CNPJ.");
+   if(r.error||r.data?.data?.configured!==!disable)throw Error(disable?"Não foi possível desabilitar a credencial.":"Login não validado. Confira o usuário, a senha normal do Fiscontrole e o acesso ao CNPJ.");
    setNotice(disable?"Manifestação desabilitada.":"Credencial validada por consulta de leitura e armazenada com segurança. Nenhum evento fiscal foi enviado.");
-   setDomain("");await status.refetch();
+   setDomain("");await status.refetch();await qc.invalidateQueries({queryKey:["fiscal-documents",organizationId]});
   }catch(e){setError(e instanceof Error?e.message:"Não foi possível concluir.");}finally{setSecret("");setBusy(false);}
  }
- return <Section title="Manifestação do destinatário" contentClassName="space-y-3"><p className="text-xs text-muted-foreground">Use o domínio de integração e a senha de serviço fornecidos pela Fiscontrole, não o e-mail e a senha de login. A validação consulta somente as empresas acessíveis.</p>
+ return <Section title="Manifestação do destinatário" contentClassName="space-y-3"><p className="text-xs text-muted-foreground">Use o mesmo usuário (e-mail) e a senha normal de login do Fiscontrole, conforme orientação do suporte. A integração envia o usuário no campo dominio da API de manifestação. A validação é somente de leitura, sem renovar a sessão atual nem enviar eventos fiscais.</p>
  <div className="flex items-center gap-2 text-sm"><span>{status.isPending?"Consultando configuração…":status.isError?"Vínculo indisponível":status.data.serverPaused?"Pausada no servidor":status.data.configured?"Credencial configurada":"Não configurada"}</span><AdminButton size="sm" variant="secondary" disabled={busy||status.isFetching} onClick={()=>void status.refetch()}>Consultar situação</AdminButton></div>
- {status.isSuccess&&!status.data.serverPaused&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();void change();}}><div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Domínio de integração<input required maxLength={250} autoComplete="off" value={domain} disabled={busy} onChange={e=>setDomain(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3"/></label><label className="text-sm">Senha de serviço<input required type="password" autoComplete="new-password" maxLength={4096} value={secret} disabled={busy} onChange={e=>setSecret(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3"/></label></div><div className="flex flex-wrap justify-end gap-2">{status.data.configured&&<AdminButton type="button" size="sm" variant="secondary" disabled={busy} onClick={()=>void change(true)}>Desabilitar</AdminButton>}<AdminButton type="submit" size="sm" disabled={busy||!domain.trim()||!secret} loading={busy}>Validar e salvar</AdminButton></div></form>}
+ {status.isSuccess&&!status.data.serverPaused&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();void change();}}><div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Usuário do Fiscontrole<input required maxLength={250} autoComplete="username" placeholder="E-mail de login" value={domain} disabled={busy} onChange={e=>setDomain(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3"/></label><label className="text-sm">Senha do Fiscontrole<input required type="password" autoComplete="current-password" maxLength={4096} value={secret} disabled={busy} onChange={e=>setSecret(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3"/></label></div><div className="flex flex-wrap justify-end gap-2">{status.data.configured&&<AdminButton type="button" size="sm" variant="secondary" disabled={busy} onClick={()=>void change(true)}>Desabilitar</AdminButton>}<AdminButton type="submit" size="sm" disabled={busy||!domain.trim()||!secret} loading={busy}>Validar e salvar</AdminButton></div></form>}
  {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}<a className="text-xs text-primary hover:underline" href="https://www.fiscontrole.com.br/app/api/v1" target="_blank" rel="noopener noreferrer">Documentação Fiscontrole</a></Section>;
 }
 export function FiscalIntegrationPanel({organizationId,targetCompany,onActivated}:{organizationId:string;targetCompany:{id:string;name:string}|null;onActivated:(id:string)=>void}){

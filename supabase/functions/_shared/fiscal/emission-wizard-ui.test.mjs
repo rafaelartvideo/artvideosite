@@ -82,3 +82,14 @@ test("menu de manifestação usa gatilho nativo, camada elevada e não bloqueia 
  assert.ok(page.includes('{showManifestationSelection&&<td className="px-4 py-3">{selectedCheck(doc)}</td>}'));
  for(const name of ["FiscalPage.tsx","FiscalManifestationDialog.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
 });
+
+test("configuração de manifestação aceita o login normal informado pelo suporte",async()=>{
+ const panel=read("FiscalIntegrationPanel.tsx");
+ assert.ok(panel.includes("Usuário do Fiscontrole"));
+ assert.ok(panel.includes("Senha do Fiscontrole"));
+ assert.ok(panel.includes("mesmo usuário (e-mail) e a senha normal de login"));
+ assert.ok(panel.includes("serviceDomain:domain.trim(),servicePassword:secret"));
+ assert.ok(panel.includes('action:disable?"manifestation_service_disable":"manifestation_service_save"'));
+ assert.ok(!panel.includes("não o e-mail e a senha de login"));
+ assert.ok((await transformWithEsbuild(panel,"FiscalIntegrationPanel.tsx",{loader:"tsx"})).code.length>0);
+});
