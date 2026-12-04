@@ -199,3 +199,19 @@ test("PBX directory shows the server-side unique contact total, independent of l
   assert.ok(directory.includes("Total de contatos:"));
   assert.ok(directory.includes("data.total_contacts??null"));
 });
+
+test("Missed queue calls are red and only after-hours calls are amber across history views", async()=>{
+ const operator=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ const contact=read("src/features/telephony/presentation/PbxContactActivity.tsx");
+ const expression=operator.split(" const color=")[1].split(";")[0];
+ const {code}=await transformWithEsbuild("export const tone=(status)=>"+expression,"tone.js",{loader:"js",format:"esm"});
+ const {tone}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ for(const [status,color] of Object.entries({answered:"emerald",unanswered:"red",queue_unanswered:"red",busy:"red",failed:"red",after_hours:"amber",holiday:"purple",ivr:"blue"})){
+  assert.ok(tone(status).includes("text-"+color+"-600"),status);
+ }
+ assert.equal(tone("unconfirmed"),"text-muted-foreground");
+ assert.ok(contact.includes("const outcome = callOutcome(row)"));
+ assert.ok(contact.includes('outcome === "after_hours" ? "bg-amber-500/10 text-amber-600'));
+ assert.ok(contact.includes('outcome === "queue_unanswered" ? PhoneOff : PhoneMissed'));
+ assert.ok((await transformWithEsbuild(contact,"PbxContactActivity.tsx",{loader:"tsx"})).code.length>100);
+});
