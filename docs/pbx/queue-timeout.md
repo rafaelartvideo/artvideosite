@@ -1,0 +1,2 @@
+# Encaminhamento após espera máxima
+Integração sobre a recepção atual e o aviso periódico. A espera ilimitada é a configuração já existente max_wait_seconds=0; o aviso de encerramento usa os suplementos atuais. O agente confirma suporte ao encaminhamento via poll assinado, e a configuração é validada por empresa e protegida contra ciclos. O áudio de transferência vem do pacote original verificado. CI aprovado; migração supabase/migrations/20261204151100_pbx_queue_timeout_routing.sql e Edge Function implantadas. Atualização da VPS permanece necessária.

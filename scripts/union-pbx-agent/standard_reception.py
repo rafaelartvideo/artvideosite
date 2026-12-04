@@ -85,6 +85,13 @@ def standard_assets(org,voice,group,include_welcome=True):
         if timeout is not None:result['timeout']=store(org,timeout,group)
         return result
 
+def transfer_asset(org,voice,group):
+    if voice not in ('feminino','masculino'):raise ValueError('Voz invalida.')
+    with zipfile.ZipFile(io.BytesIO(verified_pack())) as z:
+        info=z.getinfo('catalogo/transferencia_'+voice+'.wav')
+        if not 0<info.file_size<=1000000:raise ValueError('Aviso de transferencia invalido.')
+        return store(org,wav(samples(z.read(info))),group)
+
 # Fixed phrases; never interpolate tenant-provided paths or freeform text.
 MENU_PHRASES=frozenset(["menu_assistencia","menu_atendente","menu_comercial","menu_financeiro","menu_garantia","menu_orcamento","menu_ordem_servico","menu_recepcao","menu_suporte","menu_vendas"])
 def native_flow_assets(org,config,group):
