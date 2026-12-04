@@ -46,7 +46,7 @@ class StandardReceptionTests(unittest.TestCase):
         self.assertIsNone(standard.queue_supplement(str(uuid.uuid4()),'feminino'))
         org=standard.QUEUE_SUPPLEMENT_ORG
         raw=wav(b'\0\0'*8000)
-        with patch.object(standard,'verified_pack',return_value=self.fixture()),patch.object(standard,'queue_supplement',return_value={'busy':raw,'periodic':raw}),patch.object(standard,'store',side_effect=['old_wait','timeout','welcome','busy','periodic']):
+        with patch.object(standard,'verified_pack',return_value=self.fixture()),patch.object(standard,'queue_supplement',return_value={'busy':raw,'periodic':raw}),patch.object(standard,'queue_timeout_asset',return_value=None),patch.object(standard,'store',side_effect=['old_wait','timeout','welcome','busy','periodic']):
             self.assertEqual(standard.standard_assets(org,'feminino',0),{'wait':'old_wait','periodic':'periodic','timeout':'timeout','welcome':'welcome','busy':'busy'})
 
     def test_timeout_supplement_is_verified_and_tenant_scoped(self):
