@@ -24,6 +24,7 @@ import { UnionWhatsAppContactDetails } from "./UnionWhatsAppContactDetails";
 import { FutureOpportunityEditor,FutureOpportunitiesWorkspace } from "./FutureOpportunities";
 import { countAvailableFutureOpportunities,futureOpportunityQueryKey,markFutureOpportunityConverted,type FutureOpportunity } from "../infrastructure/future-opportunities.repository";
 import { UnionWhatsAppMediaViewer, WhatsAppVideoPreview } from "./UnionWhatsAppMediaViewer";
+import { WhatsAppAttachmentPreview } from "./WhatsAppAttachmentPreview";
 import { HistoricalMessageBody } from "./HistoricalMessageBody";
 import { HistoryPager, ProtocolStatus, protocolTitle } from "./UnionWhatsAppProtocolHistory";
 import { UnionWhatsAppStickerPicker } from "./UnionWhatsAppStickerPicker";
@@ -2545,7 +2546,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         return;
       }
       if(mediaPreview && !pendingMediaPreviewUrlsRef.current.has(mediaPreview)) previewUrls.release(mediaPreview);
-      setMediaPreview(image || sticker || audio || prepared.type==="application/pdf" ? previewUrls.create(prepared) : null);
+      setMediaPreview(previewUrls.create(prepared));
       setAttachment(prepared);
       inputRef.current?.focus({preventScroll:true});
     } catch(reason) {
@@ -2876,16 +2877,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                     <X size={18}/>
                   </button>
                 </div>}
-                {mediaEnabled && attachment && <div className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
-                  {mediaPreview && attachment.type.startsWith("image/") && <img src={mediaPreview} alt="Prévia do anexo" className="h-10 w-10 rounded object-cover" />}
-                  {attachment.type.startsWith("audio/") ?
-                    <WhatsAppVoicePlayer src={mediaPreview} compact/> :
-                    <><Paperclip size={15} className="shrink-0"/>
-                      <span className="min-w-0 flex-1 truncate">{attachment.name} · {(attachment.size/1048576).toFixed(2)} MB</span></>}
-                  {mediaPreview && attachment.type==="application/pdf" && <a href={mediaPreview} target="_blank" rel="noopener noreferrer" className="shrink-0 text-primary underline">Visualizar PDF</a>}
-                  <button type="button" disabled={busy} onClick={() => {setAttachment(null); if (mediaPreview) previewUrls.release(mediaPreview); setMediaPreview(null); if(mediaInputRef.current) mediaInputRef.current.value="";}}
-                    aria-label="Remover anexo" className="rounded p-1 hover:bg-muted"><X size={17}/></button>
-                </div>}
+                {mediaEnabled && attachment && <WhatsAppAttachmentPreview file={attachment} url={mediaPreview} disabled={busy}
+                  onRemove={()=>{setAttachment(null);if(mediaPreview)previewUrls.release(mediaPreview);setMediaPreview(null);if(mediaInputRef.current)mediaInputRef.current.value="";}}/>}
                 <form ref={actionPanelRef} className={`relative flex min-w-0 flex-wrap items-end rounded-xl border border-border bg-muted/55 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 xl:flex-nowrap ${detachedWindow ? "md:flex-nowrap" : ""}`}
                   onSubmit={event => { event.preventDefault(); submit(); }}>
                   <input ref={stickerFileInputRef} type="file" className="hidden"
