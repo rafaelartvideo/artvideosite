@@ -30,12 +30,13 @@ const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issu
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 const documentEventActions=["document_event_list","document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
 export const orderFiscalActions=["order_fiscal_print","order_fiscal_send"];
-export const tenantFiscalActions=[...orderFiscalActions,...remoteDraftActions,"fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
+export const tenantFiscalActions=["issued_crm_download",...orderFiscalActions,...remoteDraftActions,"fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
  if(orderFiscalActions.includes(action))return ["orders.view","orders.details.view",action==="order_fiscal_print"?"fiscal.order_documents.print":"fiscal.order_documents.send"].every(permitted)
    &&(action!=="order_fiscal_send"||["whatsapp.inbox.view","whatsapp.inbox.send"].every(permitted));
  if(!permitted("fiscal.documents.view"))return false;
+ if(action==="issued_crm_download")return permitted("fiscal.documents.download");
  if(documentEventActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&permitted("fiscal.homologation.events")&&(!action.endsWith("_download")||permitted("fiscal.documents.download"));
  if(standaloneActions.includes(action))return (action!=="avulsa_retry_unsent"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&(action!=="avulsa_reconcile"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(!["avulsa_download","avulsa_event_download","avulsa_cancel_download"].includes(action)||permitted("fiscal.documents.download"))&&(!/^avulsa_(event|cancel)_/.test(action)||permitted("fiscal.homologation.events"));
  if(action==="additional_info_default_get")return permitted("fiscal.settings.manage")||permitted("fiscal.drafts.manage");
@@ -240,6 +241,17 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!Array.isArray(inventory.empresas))fail("FISCAL_PROVIDER_INVENTORY_UNAVAILABLE");
    const companies=inventory.empresas.map(c=>({cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
    return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext,eventPermitted:kind=>{const key=fiscalEventPermission(kind);return !!key&&permitted(key);}});
+ }
+ if(action==="issued_crm_download"){
+   if(!uuid.test(body.operationId||"")||!["authorized","pdf"].includes(body.kind)||!Object.keys(body).every(k=>["organizationId","action","operationId","kind"].includes(k)))fail("FISCAL_ACCESS_DENIED");
+   const ledger=async(nfse)=>result(await scope(admin.from(nfse?"fiscal_nfse_production_drafts":"fiscal_goods_production_operations").select("id,service_order_id,standalone_id,order_draft_id,source_updated_at,official_number,remote_id"+(nfse?"":",sales_order_id"))).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("session_revision",account.session_revision).eq("state","authorized").eq("id",body.operationId).maybeSingle());
+   const [service,goods]=await Promise.all([ledger(true),ledger(false)]);
+   if(Boolean(service)===Boolean(goods))fail("OPERATION_NOT_AVAILABLE");
+   const row=service||goods;
+   const sourceType=row.standalone_id?"standalone":row.sales_order_id?"sale":"os";
+   const orderId=row.standalone_id||row.sales_order_id||row.service_order_id;
+   if(!uuid.test(orderId||"")||!uuid.test(row.remote_id||"")||!row.official_number)fail("OPERATION_NOT_AVAILABLE");
+   return providerCall(service?"nfse_draft_download":"goods_draft_download",{kind:body.kind},false,sourceType==="os"?row.order_draft_id:null,{sourceType,orderId,sourceUpdatedAt:row.source_updated_at});
  }
  if(orderFiscalActions.includes(action)){
    // Narrow read-only OS access; never expose a general fiscal listing, XML,

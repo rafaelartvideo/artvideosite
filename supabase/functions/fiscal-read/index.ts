@@ -204,6 +204,11 @@ Deno.serve(async (request: Request) => {
     if(body.order!==undefined&&!["recent","oldest"].includes(body.order))return reply(400,{error:"INVALID_FILTER"});
     if((body.dateFrom!==undefined&&!validDate(body.dateFrom))||(body.dateTo!==undefined&&!validDate(body.dateTo))||(body.dateFrom&&body.dateTo&&body.dateFrom>body.dateTo))return reply(400,{error:"INVALID_FILTER"});
     if(body.direction!==undefined&&!["issued","received","other"].includes(body.direction))return reply(400,{error:"INVALID_FILTER"});
+    if(body.direction==="issued"){
+      const merged=await admin.rpc("fiscal_unified_issued_documents",{p_org:organizationId,p_binding:bindingId,p_account:b.account_id,p_cnpj:b.cnpj,p_type:body.type??null,p_key:body.fiscalKey??null,p_from:body.dateFrom??null,p_to:body.dateTo??null,p_oldest:body.order==="oldest",p_offset:(page-1)*limit,p_limit:limit});
+      if(merged.error||!Array.isArray(merged.data?.data)||!Number.isSafeInteger(merged.data?.totalItems))return unavailable();
+      return reply(200,{data:merged.data.data,pagination:{page,limit,totalItems:merged.data.totalItems,hasMore:page*limit<merged.data.totalItems}});
+    }
     let query = admin.from("fiscal_captured_documents")
       .select("id,document_type,fiscal_key,issued_at_raw,issued_date_key,captured_at,issuer_name,document_number,document_total,recipient_name,fiscal_direction,direction_checked_at,metadata_checked_at,storage_key,sha256,organization_id,binding_id,account_id",{count:"exact"})
       .eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
