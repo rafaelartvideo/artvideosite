@@ -13,7 +13,7 @@ export async function inspectEmission({admin,binding:b,account,token}){
  const provider=createFiscontroleProvider({token,timeoutMs:9000});
  const call=(operation,payload={})=>provider.emission({operation,company,environment:1,payload});
  const scope=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("session_revision",account.session_revision);
- const local=await scope(admin.from("fiscal_nfse_production_drafts").select("remote_id,official_number,state")).eq("external_company_id",company).in("state",["authorized","cancelled"]).limit(100);
+ const local=await scope(admin.from("fiscal_nfse_production_drafts").select("remote_id,official_number,state")).eq("external_company_id",company).in("state",["authorized","cancelled"]).order("updated_at",{ascending:false}).limit(100);
  if(local.error)throw Error("FISCAL_PERSISTENCE_UNAVAILABLE");
  const goods=await scope(admin.from("fiscal_goods_production_operations").select("remote_id")).eq("external_company_id",company).eq("environment",1).limit(100);
  if(goods.error)throw Error("FISCAL_PERSISTENCE_UNAVAILABLE");
@@ -28,7 +28,7 @@ export async function inspectEmission({admin,binding:b,account,token}){
   const scoped=rows.filter(r=>uuid.test(r?.id??"")&&(r.company_id==null&&r.company==null||Number(r.company_id??r.company)===company)&&(r.environment==null||Number(r.environment)===1));
   report.list={fields:fields(raw),recognized:arrays.length===1,count:rows.length,itemFields:fields(rows[0]),candidateCount:scoped.length,models:scoped.reduce((a,r)=>{const k=["55","65","NFSE"].includes(String(r.model))?String(r.model):"other";a[k]=(a[k]??0)+1;return a},{}),knownLocal:rows.filter(r=>ids.has(r?.id)).length,externalAuthorizedCandidates:scoped.filter(r=>!ids.has(r.id)&&r.state==="authorized").length,states:scoped.reduce((a,r)=>{const k=state(r.state);a[k]=(a[k]??0)+1;return a},{}),targets:local.data.filter(r=>rows.some(x=>x?.id===r.remote_id)).map(r=>({number:r.official_number,listed:true}))};
  }catch(e){report.list={error:error(e)};}
- for(const row of local.data.filter(r=>["2026000000057","2026000000058"].includes(r.official_number)).slice(0,2)){
+ for(const row of local.data.slice(0,2)){
   const item={number:row.official_number};
   for(const route of ["panel_detail","detail"]){
    try{const raw=await call(route,{id:row.remote_id}),d=unwrap(raw);item[route]={fields:fields(d),identity:d?.id===row.remote_id&&Number(d.company_id??d.company)===company&&Number(d.environment)===1,state:state(d?.state),availableEvents:events(d?.available_events),rootAvailableEvents:raw===d?null:events(raw?.available_events),reasonFields:fields(d).filter(k=>/reason|cancel/i.test(k)),eventCount:Array.isArray(d?.events)?d.events.length:null};}

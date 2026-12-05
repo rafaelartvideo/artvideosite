@@ -1,6 +1,7 @@
 import { SaxesParser } from "npm:saxes@6.0.0";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 import {capturedMetadata} from "./captured-metadata.ts";
+import {projectNfseIssueDetail,matchedNfseCancellationSequence} from "./nfe-admin-service.mjs";
 import {portalUuid,resolvePortalIssuer,portalDetail,portalMatchesStored,portalStoredFile,normalizeNumber} from "./portal-issued-documents.mjs";
 const scope=(q:any,b:any)=>q.eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
 function result(r:any){if(r.error)throw Error("FISCAL_PORTAL_PERSISTENCE_FAILED");return r.data;}
@@ -26,10 +27,27 @@ export async function syncPortalIssued({admin,binding:b,account,token,limit=4,de
  if(!candidates.length)return {listed:0,external:0,checked:0,saved:0,unverified:0};
  const ids=candidates.map((r:any)=>r.id);
  const [local,cache]=await Promise.all([
-  scope(admin.from("fiscal_nfse_production_drafts").select("remote_id"),b).eq("external_company_id",company).in("remote_id",ids),
+  scope(admin.from("fiscal_nfse_production_drafts").select("id,remote_id,state,remote_revision,official_number,access_key,protocol,payload,profile_id,profile_version,cancel_state,cancel_sequence,cancel_key,updated_at,session_revision,cnpj"),b).eq("external_company_id",company).in("remote_id",ids),
   scope(admin.from("fiscal_portal_issued_documents").select("*"),b).eq("external_company_id",company).eq("session_revision",account.session_revision).in("remote_id",ids)
  ]);
- const localIds=new Set(result(local).map((r:any)=>r.remote_id)),byId=new Map(result(cache).map((r:any)=>[r.remote_id,r]));
+ const locals=result(local);
+ const localIds=new Set(locals.map((r:any)=>r.remote_id)),byId=new Map(result(cache).map((r:any)=>[r.remote_id,r]));
+ // Read-only remote observation: apply only a confirmed cancellation to the
+ // existing local fiscal ledger. No provider writes or OS/financial changes.
+ let crmCancelled=0;
+ const cancelledIds=new Set(candidates.filter((r:any)=>r.state==="cancelled").map((r:any)=>r.id));
+ for(const row of locals.filter((r:any)=>r.state==="authorized"&&r.session_revision===account.session_revision&&cancelledIds.has(r.remote_id)).slice(0,2)){
+  if(Date.now()+12000>deadline)break;
+  try{
+   const raw=await provider.emission({operation:"detail",company,environment:1,payload:{id:row.remote_id}});
+   const detail=projectNfseIssueDetail(raw,row,company);
+   if(detail?.state!=="cancelled")continue;
+   const doc=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+   const sequence=matchedNfseCancellationSequence(doc.events,row);
+   const updated=result(await scope(admin.from("fiscal_nfse_production_drafts").update({state:"cancelled",remote_revision:detail.revision,error_code:null,updated_at:new Date().toISOString(),...(sequence?{cancel_state:"authorized",cancel_sequence:sequence}:{})}),b).eq("external_company_id",company).eq("session_revision",account.session_revision).eq("id",row.id).eq("state","authorized").eq("updated_at",row.updated_at).select("id").maybeSingle());
+   if(updated)crmCancelled++;
+  }catch(e){console.warn(JSON.stringify({event:"fiscal_crm_cancellation_read_unverified",status:(e as any)?.status??0}));}
+ }
  const external=candidates.filter((r:any)=>!localIds.has(r.id)).sort((x:any,y:any)=>String((byId.get(x.id) as any)?.checked_at??"").localeCompare(String((byId.get(y.id) as any)?.checked_at??"")));
  let checked=0,saved=0,unverified=0;
  for(const r of external.slice(0,Math.min(4,limit))){
@@ -59,5 +77,5 @@ export async function syncPortalIssued({admin,binding:b,account,token,limit=4,de
    saved++;
   }catch(e){unverified++;console.warn(JSON.stringify({event:"fiscal_portal_candidate_unverified",code:e instanceof Error&&/^FISCAL_PORTAL_[A-Z_]+$/.test(e.message)?e.message:"FISCAL_PROVIDER_READ_FAILED",status:(e as any)?.status??0}));}
  }
- return {listed:candidates.length,external:external.length,checked,saved,unverified};
+ return {listed:candidates.length,external:external.length,checked,saved,unverified,crmCancelled};
 }

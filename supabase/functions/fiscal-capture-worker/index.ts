@@ -82,7 +82,7 @@ Deno.serve(async request=>{
    return reply(outcome.unavailable?503:200,outcome);
   }
   let portal=null;
-  if(type==="nfse"&&!captureFailed&&Date.now()-started<17000){
+  if(type==="nfse"&&Date.now()-started<17000){
    try{portal=await syncPortalIssued({admin,binding:b,account:account.data,token:await resolveSecret({accountId:b.account_id,credentialRef:account.data.credential_ref}),limit:2,deadline:started+42000});}
    catch(e){portal={unavailable:true};console.warn(JSON.stringify({event:"fiscal_portal_sync_unavailable",status:(e as any)?.status??0}));}
   }
