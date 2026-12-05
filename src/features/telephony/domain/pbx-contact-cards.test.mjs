@@ -123,8 +123,8 @@ test("PBX keeps recent table columns separate and does not refetch agenda on eve
   const directory=read("src/features/telephony/presentation/PbxContactDirectory.tsx");
   const timeline=read("src/features/telephony/presentation/PbxContactActivity.tsx");
   assert.doesNotMatch(operator,/min-w-\[820px\]|overflow-x-auto/);
-  assert.match(operator,/hidden w-full table-fixed lg:table/);
-  assert.match(operator,/space-y-2 lg:hidden/);
+  assert.match(operator,/hidden w-full table-fixed xl:table/);
+  assert.match(operator,/grid min-w-0 grid-cols-1 gap-2 md:grid-cols-2 xl:hidden/);
   assert.match(operator,/contactsVisited/);
   assert.match(operator,/mode==="contatos" \? "contents" : "hidden"/);
   assert.match(directory,/Preparando agenda/);
@@ -216,3 +216,13 @@ test("Missed queue calls are red and only after-hours calls are amber across his
  assert.ok(contact.includes('outcome === "queue_unanswered" ? PhoneOff : PhoneMissed'));
  assert.ok((await transformWithEsbuild(contact,"PbxContactActivity.tsx",{loader:"tsx"})).code.length>100);
 });
+
+ test("recent calls fit phones and tablets, with callback below status",()=>{
+  const source=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+  assert.ok(source.includes('grid w-full min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3'));
+  const cards=source.slice(source.indexOf('aria-label="Chamadas recentes em cartões"'),source.indexOf('Nenhuma chamada encontrada para esse filtro.'));
+  assert.ok(cards.includes("grid-cols-[minmax(0,1fr)_auto]"));
+  assert.ok(cards.includes('flex shrink-0 flex-col items-center gap-1.5'));
+  assert.ok(cards.indexOf("<CallOutcomeIcon")>=0&&cards.indexOf("<CallOutcomeIcon")<cards.indexOf("onReturnCall(number)"));
+  assert.ok(cards.includes('disabled={callState !== "idle" || !number}'));
+ });

@@ -318,7 +318,7 @@ export function UnionPbxOperatorWorkspace({
 
   return <div className="min-w-0 space-y-3 text-foreground">
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <div className="min-w-[185px] flex-1">
+      <div className="w-full min-w-0 sm:w-auto sm:flex-1">
         <AdminSubsectionTabs<WorkspaceMode>
       ariaLabel="Subseções da central de chamadas"
       value={mode}
@@ -330,7 +330,7 @@ export function UnionPbxOperatorWorkspace({
       }}
     />
       </div>
-      <div role="group" aria-label="Ações do PABX" className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+      <div role="group" aria-label="Ações do PABX" className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
         <AdminButton variant="secondary" size="sm" aria-label="Dispositivos e testes de áudio"
           title="Dispositivos e testes de áudio" onClick={onDeviceSettings}>
           <Headphones size={16}/> Áudio
@@ -355,7 +355,7 @@ export function UnionPbxOperatorWorkspace({
         <AdminButton variant="secondary" size="sm" onClick={onBack}><ArrowLeft size={16}/> Voltar</AdminButton>
       </div>
     </div>
-    <div className="grid min-w-0 items-stretch gap-2 lg:grid-cols-[minmax(290px,360px)_minmax(0,1fr)] xl:grid-cols-[minmax(320px,390px)_minmax(0,1fr)]">
+    <div className="grid min-w-0 items-stretch gap-2 xl:grid-cols-[minmax(320px,390px)_minmax(0,1fr)]">
         <section aria-label="Discador" className="min-w-0 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
 
           <div className="mb-4 flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
@@ -365,7 +365,7 @@ export function UnionPbxOperatorWorkspace({
           </div>
           {dialer}
         </section>
-        <section aria-label="Painel de chamadas" className="flex min-h-[300px] lg:min-h-[570px] min-w-0 flex-col rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        <section aria-label="Painel de chamadas" className="flex min-h-[300px] xl:min-h-[570px] min-w-0 flex-col rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold">{mode === "chamadas" ? "Recentes" : "Contatos internos"}</h2>
@@ -373,17 +373,17 @@ export function UnionPbxOperatorWorkspace({
             </div>
           </div>
           {mode === "chamadas" ? <>
-            <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
-              <div className="flex shrink-0 flex-wrap gap-2" role="group" aria-label="Filtrar chamadas">
+            <div className="mt-4 flex w-full min-w-0 flex-wrap items-center gap-2">
+              <div className="grid w-full min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3 xl:flex xl:flex-wrap xl:gap-2" role="group" aria-label="Filtrar chamadas">
                 {([["todas","Todas"],["atendidas","Atendidas"],["perdidas","Não atendidas"],["fora","Fora do horário"],["feriado","Feriados"],["ura","URA"]] as const).map(([value,label])=>
                   <button type="button" key={value} aria-pressed={recentFilter===value} onClick={()=>{setPage(1);setRecentFilter(value);}}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold ${recentFilter===value?"border-primary/20 bg-primary/10 text-primary":"border-border text-muted-foreground hover:bg-muted"}`}>
+                    className={`inline-flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs font-semibold leading-tight xl:px-3 xl:py-2 ${recentFilter===value?"border-primary/20 bg-primary/10 text-primary":"border-border text-muted-foreground hover:bg-muted"}`}>
                     {value==="atendidas"&&<PhoneIncoming size={15} className="text-emerald-600"/>}
                     {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600"/>}{value==="fora"&&<Clock size={15} className="text-amber-500"/>}{value==="feriado"&&<CalendarDays size={15} className="text-purple-500"/>}{value==="ura"&&<Network size={15} className="text-blue-500"/>}
                     {label}
                   </button>)}
               </div>
-              <label className="relative min-w-[170px] flex-1">
+              <label className="relative w-full min-w-0">
                 <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
                 <input type="tel" value={search} onChange={event => {setPage(1);setSearch(event.target.value);}}
                   placeholder="Buscar por número" aria-label="Buscar chamadas por número"
@@ -391,7 +391,7 @@ export function UnionPbxOperatorWorkspace({
               </label>
             </div>
             <div className="mt-3 min-w-0 flex-1">
-              <table className="hidden w-full table-fixed lg:table border-separate border-spacing-0 text-left text-xs">
+              <table className="hidden w-full table-fixed xl:table border-separate border-spacing-0 text-left text-xs">
                 <thead><tr className="text-muted-foreground">
                   <th className="w-[35%] border-b border-border px-1.5 py-2 font-medium">Contato / número</th>
                   <th className="w-[11%] border-b border-border px-1.5 py-2 font-medium">Tipo</th>
@@ -441,7 +441,7 @@ export function UnionPbxOperatorWorkspace({
                   </tr>;
                 })}</tbody>
               </table>
-              <div className="space-y-2 lg:hidden" aria-label="Chamadas recentes em cartões">
+              <div className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-2 xl:hidden" aria-label="Chamadas recentes em cartões">
                 {visibleRows.map(row => {
                   const number = callNumber(row);
                   const extension = directory.find(item => String(item.number) === number);
@@ -449,27 +449,27 @@ export function UnionPbxOperatorWorkspace({
                   const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Número não identificado";
                   const avatarKey=pbxContactPhoneKey(number);
                   const avatar=saved?.avatarUrl&&!brokenAvatar[avatarKey+":"+saved.avatarUrl]?saved.avatarUrl:null;
-                  return <div key={row.id} className="rounded-lg border border-border p-3">
-                    <button type="button" className="w-full min-w-0 text-left"
-                      onClick={() => {setSelectedId(row.id);setSelectedExtension(null);setSelectedExternal(null);setDetailsOpen(true);}}>
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <span className="flex min-w-0 flex-1 items-center gap-2">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                            {avatar?<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
-                              onError={()=>setBrokenAvatar(old=>({...old,[avatarKey+":"+avatar]:true}))}/>:initials(name)}
-                          </span>
-                          <span className="min-w-0 truncate text-sm font-semibold">{name}</span>
-                        </span>
-                        <CallOutcomeIcon row={row} size={16}/>
-                      </div>
-                      <p className="mt-1 truncate text-xs text-muted-foreground">{formatPbxNumber(row.source) || "Não identificado"} → {formatPbxNumber(row.destination)}</p>
-                      <p className="mt-2 text-xs text-muted-foreground">{directionLabels[row.direction] || row.direction} · {displayTime(row.started_at)} · {callDuration(row.duration_seconds || 0)}</p>
-                    </button>
-                    <button type="button" disabled={callState !== "idle" || !number} onClick={() => onReturnCall(number)}
-                      className="mt-2 inline-flex items-center gap-1 rounded-md border border-border px-2 py-1.5 text-xs font-semibold text-primary disabled:opacity-40">
-                      <Phone size={14}/> Ligar
-                    </button>
-                  </div>;
+                  return <div key={row.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-border p-2.5 sm:p-3">
+                     <button type="button" className="min-w-0 text-left"
+                       onClick={() => {setSelectedId(row.id);setSelectedExtension(null);setSelectedExternal(null);setDetailsOpen(true);}}>
+                       <span className="flex min-w-0 items-center gap-2">
+                         <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                           {avatar?<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
+                             onError={()=>setBrokenAvatar(old=>({...old,[avatarKey+":"+avatar]:true}))}/>:initials(name)}
+                         </span>
+                         <span className="min-w-0 break-words text-sm font-semibold leading-tight">{name}</span>
+                       </span>
+                       <p className="mt-1.5 break-words text-xs text-muted-foreground">{formatPbxNumber(row.source) || "Não identificado"} → {formatPbxNumber(row.destination)}</p>
+                       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{directionLabels[row.direction] || row.direction} · {displayTime(row.started_at)} · {callDuration(row.duration_seconds || 0)}</p>
+                     </button>
+                     <div className="flex shrink-0 flex-col items-center gap-1.5" aria-label="Estado e ação da chamada">
+                       <span className="flex h-8 w-9 items-center justify-center"><CallOutcomeIcon row={row} size={17}/></span>
+                       <button type="button" title="Ligar" aria-label={`Ligar para ${formatPbxNumber(number)}`} disabled={callState !== "idle" || !number} onClick={() => onReturnCall(number)}
+                         className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border text-primary hover:bg-primary/10 disabled:opacity-40">
+                         <Phone size={16}/>
+                       </button>
+                     </div>
+                   </div>;
                 })}
               </div>
               {!loading && !error && visibleRows.length === 0 && <p className="px-3 py-12 text-center text-sm text-muted-foreground">Nenhuma chamada encontrada para esse filtro.</p>}
