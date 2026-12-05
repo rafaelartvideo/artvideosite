@@ -88,7 +88,7 @@ test("filtros e paginação continuam consultando dados completos sem descartar 
   assert.match(filters, /documentSearch: debouncedDocumentSearch/);
   assert.match(filters, /sort: orderSort/);
   assert.match(filters, /matchOrderNumberOrExternal/);
-  assert.match(filters, /placeholderData: keepPreviousData/);
+  assert.match(filters, /placeholderData: kanbanMode \? keepPreviousData : undefined/);
 });
 
 test("fechar uma OS troca lista e detalhe na mesma rota sem flash ou reset do scroll", () => {
