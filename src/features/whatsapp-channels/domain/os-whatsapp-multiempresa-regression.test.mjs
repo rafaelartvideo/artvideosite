@@ -656,7 +656,7 @@ test("Abrir WhatsApp pela OS ou Cadastros nao cria protocolo antes da primeira m
   const finished=inbox.slice(inbox.indexOf("const canStartFinished ="),inbox.indexOf("// Focus once"));
   assert.match(finished,/canStartFinished/);
   assert.doesNotMatch(finished,/operateUnionWhatsAppInbox|startUnionWhatsAppWithFirstMessage/);
-  assert.match(inbox,/const conversationId=await startUnionWhatsAppWithFirstMessage\(/);
+  assert.match(inbox,/conversationId=await startUnionWhatsAppWithFirstMessage\(/);
   assert.match(inbox,/canStartFinished \? renderConversationComposer\(true,true\)/);
 
   // O servidor confirma o envio antes de gravar protocolo ou reabrir conversa.
