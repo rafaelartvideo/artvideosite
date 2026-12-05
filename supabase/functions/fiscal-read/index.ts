@@ -85,7 +85,10 @@ Deno.serve(async (request: Request) => {
     ]);
     if (account.error || inventory.error) return unavailable();
     if (!account.data?.inventory_verified_at || !inventory.data?.verified_at) return denied();
-    if (body.action==="status") return reply(200,{data:{provider:account.data.provider,cnpj:b.cnpj,syncEnabled:b.sync_enabled,productionEnabled:false}});
+    if (body.action==="status"){
+      const health=b.sync_enabled?await admin.rpc("fiscal_capture_health",{p_org:organizationId,p_binding:bindingId,p_account:b.account_id,p_cnpj:b.cnpj}):null;
+      return reply(200,{data:{provider:account.data.provider,cnpj:b.cnpj,syncEnabled:b.sync_enabled,productionEnabled:false,captureHealth:health&&!health.error&&Array.isArray(health.data)?health.data:null}});
+    }
     const resolveManifestationCredentials=()=>resolveServiceCredential(admin,b,account.data,(key:string)=>Deno.env.get(key));
     const resolveManifestationEvidence=(keys:string[])=>readManifestationEvidence(admin,b,keys);
     if(tenantFiscalActions.includes(body.action)){
