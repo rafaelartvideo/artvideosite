@@ -42,10 +42,12 @@ export async function listFinancialMovementsPage(
   accountId = "",
   startAt = "",
   endAt = "",
+  document = "",
+  os = "",
 ): Promise<FinancialMovementListPage> {
   const org = requiredOrganizationId(organizationId);
   const { data: pageIndex, error: pageIndexError } = await supabase.rpc(
-    "search_financial_movement_page_ids_v2",
+    document || os ? "search_financial_movement_page_ids_v3" : "search_financial_movement_page_ids_v2",
     {
       p_organization_id: org,
       p_page: Math.max(1, page),
@@ -54,6 +56,7 @@ export async function listFinancialMovementsPage(
       p_account_id: accountId || null,
       p_start_at: startAt || null,
       p_end_at: endAt || null,
+      ...(document || os ? { p_document: document, p_os: os } : {}),
     },
   );
   if (pageIndexError) throw pageIndexError;

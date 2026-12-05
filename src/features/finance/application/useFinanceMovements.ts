@@ -17,6 +17,8 @@ export type UseFinanceMovementsOptions = {
   movementPage?: number;
   movementPageSize?: number;
   movementSearch?: string;
+  movementDocument?: string;
+  movementOs?: string;
   movementAccountId?: string;
   movementStartAt?: string;
   movementEndAt?: string;
@@ -33,6 +35,8 @@ export function useFinanceMovements(options: UseFinanceMovementsOptions = {}) {
   const movementPage = Math.max(1, options.movementPage || 1);
   const movementPageSize = Math.max(1, options.movementPageSize || 20);
   const movementSearch = options.movementSearch || "";
+  const movementDocument = options.movementDocument || "";
+  const movementOs = options.movementOs || "";
   const movementAccountId = options.movementAccountId || "";
   const movementStartAt = options.movementStartAt || "";
   const movementEndAt = options.movementEndAt || "";
@@ -50,6 +54,8 @@ export function useFinanceMovements(options: UseFinanceMovementsOptions = {}) {
         page: movementPage,
         pageSize: movementPageSize,
         search: movementSearch,
+        document: movementDocument,
+        os: movementOs,
         accountId: movementAccountId,
         startAt: movementStartAt,
         endAt: movementEndAt,
@@ -64,6 +70,8 @@ export function useFinanceMovements(options: UseFinanceMovementsOptions = {}) {
       movementAccountId,
       movementStartAt,
       movementEndAt,
+      movementDocument,
+      movementOs,
     ),
     // Não reutilizar movimentações de outra empresa na troca do contexto.
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === organizationKey ? previous : undefined,

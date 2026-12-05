@@ -13,7 +13,7 @@ import { EmptyState, LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminButton, AdminCard, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { FinanceTableRow } from "./FinanceTableRow";
 import { FinanceTableSurface } from "./FinanceTableSurface";
-import { AdminSearchPanel, AdminSearchClearButton } from "@/shared/ui/admin/AdminSearchPanel";
+import { AdminSearchPanel, AdminSearchClearButton, AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { useFinanceFoundation } from "../application/useFinanceFoundation";
 import { useFinanceMovements } from "../application/useFinanceMovements";
@@ -58,6 +58,13 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
   const foundation = useFinanceFoundation();
   const canTransfer = hasPermission("finance.transfers.create");
   const [accountFilter, setAccountFilter] = useState("all");
+  const [documentSearch,setDocumentSearch]=useState("");
+  const [osSearch,setOsSearch]=useState("");
+  const [debouncedFilters,setDebouncedFilters]=useState({document:"",os:""});
+  useEffect(()=>{
+    const timer=window.setTimeout(()=>setDebouncedFilters({document:documentSearch.replace(/\D/g,""),os:osSearch.trim()}),350);
+    return ()=>window.clearTimeout(timer);
+  },[documentSearch,osSearch]);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
@@ -80,13 +87,15 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
     movementPage: page,
     movementPageSize: pageSize,
     movementAccountId: accountFilter === "all" ? "" : accountFilter,
+    movementDocument: debouncedFilters.document,
+    movementOs: debouncedFilters.os,
     movementStartAt: localDateBoundary(dateFrom),
     movementEndAt: localDateBoundary(dateTo, true),
   });
 
   useEffect(() => {
     setPage(1);
-  }, [accountFilter, dateFrom, dateTo, pageSize]);
+  }, [accountFilter, dateFrom, dateTo, pageSize, debouncedFilters.document, debouncedFilters.os]);
 
   const balances = finance.balancesQuery.data || {};
   const accounts = (foundation.accountsQuery.data || []).map(item => ({ ...item, balance: Number(balances[item.id] || 0) }));
@@ -137,8 +146,10 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
 
     
 
-    {loading ? <AdminWorkspaceSkeleton searchFields={3} columns={7} rows={pageSize} /> : <>
-    <AdminSearchPanel title="Buscar movimentações" fields={[
+    {loading ? <AdminWorkspaceSkeleton searchFields={5} columns={7} rows={pageSize} /> : <>
+    <AdminSearchPanel title="Buscar movimentações" fieldColumns={5} fields={[
+        { value:"document",label:"CPF / CNPJ",content:<AdminSearchTextField label="CPF / CNPJ" inputMode="numeric" value={documentSearch} onChange={setDocumentSearch} placeholder="CPF ou CNPJ" /> },
+        { value:"os",label:"OS",content:<AdminSearchTextField label="OS" value={osSearch} onChange={setOsSearch} placeholder="Número da OS" /> },
         { value: "account", label: "Conta", content: <FSelect label="Conta" value={accountFilter} onChange={(event: any) => setAccountFilter(event.target.value)} options={[{ value: "all", label: "Todas as contas" }, ...accounts.map(item => ({ value: item.id, label: item.name }))]} /> },
         { value: "from", label: "Data inicial", content: <FInput label="Data inicial" type="date" value={dateFrom} onChange={(event: any) => {
           const next = event.target.value;
@@ -150,8 +161,8 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
           setDateTo(next);
           if (dateFrom && next && next < dateFrom) setDateFrom(next);
         }} /> }
-      ]} headerActions={(accountFilter !== "all" || dateFrom || dateTo) ? <AdminSearchClearButton onClick={() => {
-      setAccountFilter("all"); setDateFrom(""); setDateTo(""); setPage(1);
+      ]} headerActions={(accountFilter !== "all" || dateFrom || dateTo || documentSearch || osSearch) ? <AdminSearchClearButton onClick={() => {
+      setAccountFilter("all"); setDateFrom(""); setDateTo(""); setDocumentSearch(""); setOsSearch(""); setDebouncedFilters({document:"",os:""}); setPage(1);
     }} /> : null}>
 </AdminSearchPanel>
       {movements.length === 0 ? <div className="p-10"><EmptyState icon={ArrowRightLeft} title="Nenhuma movimentação encontrada" /></div> : <>
