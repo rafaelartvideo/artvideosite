@@ -15,15 +15,18 @@ export async function inspectEmission({admin,binding:b,account,token}){
  const scope=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("session_revision",account.session_revision);
  const local=await scope(admin.from("fiscal_nfse_production_drafts").select("remote_id,official_number,state")).eq("external_company_id",company).in("state",["authorized","cancelled"]).limit(100);
  if(local.error)throw Error("FISCAL_PERSISTENCE_UNAVAILABLE");
- const ids=new Set(local.data.map(x=>x.remote_id));
+ const goods=await scope(admin.from("fiscal_goods_production_operations").select("remote_id")).eq("external_company_id",company).eq("environment",1).limit(100);
+ if(goods.error)throw Error("FISCAL_PERSISTENCE_UNAVAILABLE");
+ const ids=new Set([...local.data,...goods.data].map(x=>x.remote_id));
  const report={list:null,details:[],externalPdf:null};
  let rows=[];
  try{
   const raw=await call("list");
   const arrays=[raw,raw?.documents,raw?.items,raw?.rows,raw?.notes,raw?.data,raw?.list].filter(Array.isArray);
   rows=arrays.length===1?arrays[0]:[];
-  const scoped=rows.filter(r=>uuid.test(r?.id??"")&&Number(r.company_id??r.company)===company&&Number(r.environment)===1);
-  report.list={fields:fields(raw),recognized:arrays.length===1,count:rows.length,itemFields:fields(rows[0]),verifiedScope:scoped.length,models:scoped.reduce((a,r)=>{const k=["55","65","NFSE"].includes(String(r.model))?String(r.model):"other";a[k]=(a[k]??0)+1;return a},{}),knownLocal:rows.filter(r=>ids.has(r?.id)).length,externalAuthorized:scoped.filter(r=>!ids.has(r.id)&&r.state==="authorized").length,targets:local.data.filter(r=>rows.some(x=>x?.id===r.remote_id)).map(r=>({number:r.official_number,listed:true}))};
+  // The list omits company/environment. Treat candidates as unverified until detail confirms them.
+  const scoped=rows.filter(r=>uuid.test(r?.id??"")&&(r.company_id==null&&r.company==null||Number(r.company_id??r.company)===company)&&(r.environment==null||Number(r.environment)===1));
+  report.list={fields:fields(raw),recognized:arrays.length===1,count:rows.length,itemFields:fields(rows[0]),candidateCount:scoped.length,models:scoped.reduce((a,r)=>{const k=["55","65","NFSE"].includes(String(r.model))?String(r.model):"other";a[k]=(a[k]??0)+1;return a},{}),knownLocal:rows.filter(r=>ids.has(r?.id)).length,externalAuthorizedCandidates:scoped.filter(r=>!ids.has(r.id)&&r.state==="authorized").length,states:scoped.reduce((a,r)=>{const k=state(r.state);a[k]=(a[k]??0)+1;return a},{}),targets:local.data.filter(r=>rows.some(x=>x?.id===r.remote_id)).map(r=>({number:r.official_number,listed:true}))};
  }catch(e){report.list={error:error(e)};}
  for(const row of local.data.filter(r=>["2026000000057","2026000000058"].includes(r.official_number)).slice(0,2)){
   const item={number:row.official_number};
@@ -33,9 +36,12 @@ export async function inspectEmission({admin,binding:b,account,token}){
   }
   report.details.push(item);
  }
- const external=rows.find(r=>uuid.test(r?.id??"")&&!ids.has(r.id)&&Number(r.company_id??r.company)===company&&Number(r.environment)===1&&r.state==="authorized"&&String(r.model)==="NFSE");
+ const external=rows.find(r=>uuid.test(r?.id??"")&&!ids.has(r.id)&&(r.company_id==null&&r.company==null||Number(r.company_id??r.company)===company)&&(r.environment==null||Number(r.environment)===1)&&r.state==="authorized"&&String(r.model)==="NFSE");
+ report.externalCandidates=rows.filter(r=>uuid.test(r?.id??"")&&!ids.has(r.id)&&r.state==="authorized").reduce((a,r)=>{const model=["NFSE","55","65"].includes(String(r.model))?String(r.model):"other";a[model]=(a[model]??0)+1;return a},{});
+
  if(external){
   try{const d=unwrap(await call("detail",{id:external.id}));if(d?.id!==external.id||Number(d.company_id??d.company)!==company||Number(d.environment)!==1||String(d.model)!=="NFSE"||d.state!=="authorized")throw Error("identity");
+   report.externalIdentity={verified:true,model:"NFSE",state:d.state,availableEvents:events(d.available_events)};
    const file=await call("panel_download",{id:external.id,kind:"pdf"});
    const checked=await verifiedFiscalFile(file,"pdf","diagnostic.pdf");
    report.externalPdf={verified:true,bytes:Math.floor(checked.contentBase64.length*3/4)};
