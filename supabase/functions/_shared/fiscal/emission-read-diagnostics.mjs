@@ -7,12 +7,13 @@ const error=e=>({status:Number.isInteger(e?.status)?e.status:0,code:/^[A-Za-z][A
 const unwrap=x=>x?.document??x?.note??x?.data?.document??x?.data??x;
 const events=x=>Array.isArray(x)?x.slice(0,12).map(e=>typeof e==="string"?{kind:["cancel","correct"].includes(e)?e:"other"}:{kind:["cancel","correct"].includes(e?.kind)?e.kind:"other",fields:fields(e),available:e?.available===true,allowed:e?.allowed===true,enabled:e?.enabled===true,explicitFalse:[e?.available,e?.allowed,e?.enabled].includes(false),reasonCodes:Array.isArray(e?.reason_codes)?e.reason_codes.slice(0,30).map(v=>({type:typeof v,fields:fields(v),code:/^\d{1,8}$/.test(String(v?.code??v))?String(v?.code??v):null})):null}):null;
 export async function inspectEmission({admin,binding:b,account,token}){
- const company=Number(b.external_company_id);
- if(!Number.isSafeInteger(company)||company<=0)throw Error("FISCAL_SCOPE_UNAVAILABLE");
+ const issuer=await admin.from("fiscal_homologation_issuers").select("external_company_id,verified_at").eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("session_revision",account.session_revision).maybeSingle();
+ const company=Number(issuer.data?.external_company_id);
+ if(issuer.error||!issuer.data?.verified_at||!Number.isSafeInteger(company)||company<=0||(b.external_company_id!=null&&Number(b.external_company_id)!==company))throw Error("FISCAL_SCOPE_UNAVAILABLE");
  const provider=createFiscontroleProvider({token,timeoutMs:9000});
  const call=(operation,payload={})=>provider.emission({operation,company,environment:1,payload});
  const scope=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("session_revision",account.session_revision);
- const local=await scope(admin.from("fiscal_nfse_production_drafts").select("remote_id,official_number,state")).in("state",["authorized","cancelled"]).limit(100);
+ const local=await scope(admin.from("fiscal_nfse_production_drafts").select("remote_id,official_number,state")).eq("external_company_id",company).in("state",["authorized","cancelled"]).limit(100);
  if(local.error)throw Error("FISCAL_PERSISTENCE_UNAVAILABLE");
  const ids=new Set(local.data.map(x=>x.remote_id));
  const report={list:null,details:[],externalPdf:null};
