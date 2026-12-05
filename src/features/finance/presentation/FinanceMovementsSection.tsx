@@ -147,7 +147,7 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
     
 
     {loading ? <AdminWorkspaceSkeleton searchFields={5} columns={7} rows={pageSize} /> : <>
-    <AdminSearchPanel title="Buscar movimentações" fieldColumns={5} fields={[
+    <AdminSearchPanel title="Buscar movimentações" fields={[
         { value:"document",label:"CPF / CNPJ",content:<AdminSearchTextField label="CPF / CNPJ" inputMode="numeric" value={documentSearch} onChange={setDocumentSearch} placeholder="CPF ou CNPJ" /> },
         { value:"os",label:"OS",content:<AdminSearchTextField label="OS" value={osSearch} onChange={setOsSearch} placeholder="Número da OS" /> },
         { value: "account", label: "Conta", content: <FSelect label="Conta" value={accountFilter} onChange={(event: any) => setAccountFilter(event.target.value)} options={[{ value: "all", label: "Todas as contas" }, ...accounts.map(item => ({ value: item.id, label: item.name }))]} /> },
@@ -161,7 +161,7 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
           setDateTo(next);
           if (dateFrom && next && next < dateFrom) setDateFrom(next);
         }} /> }
-      ]} headerActions={(accountFilter !== "all" || dateFrom || dateTo || documentSearch || osSearch) ? <AdminSearchClearButton onClick={() => {
+      ]} fieldColumns={5} headerActions={(accountFilter !== "all" || dateFrom || dateTo || documentSearch || osSearch) ? <AdminSearchClearButton onClick={() => {
       setAccountFilter("all"); setDateFrom(""); setDateTo(""); setDocumentSearch(""); setOsSearch(""); setDebouncedFilters({document:"",os:""}); setPage(1);
     }} /> : null}>
 </AdminSearchPanel>
