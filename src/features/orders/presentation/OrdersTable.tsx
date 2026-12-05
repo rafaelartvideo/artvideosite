@@ -3,7 +3,6 @@ import { OrderLogisticsSection, canUseOrderLogistics } from "@/features/field-tr
 import { OrdersTableSkeleton } from "./OrdersSkeletons";
 import { OrderConclusionButton } from "./OrderConclusionButton";
 import { OrderReturnStartDialog } from "./OrderReturnStartDialog";
-import { Skeleton } from "@/shared/ui/primitives/skeleton";
 import { isOrderSituationLocked } from "../domain/order-situation-lock";
 import { getOrderStatusHex } from "../domain/order-status-palette";
 import { useState } from "react";
@@ -12,8 +11,8 @@ import { useAuth } from "@/lib/auth";
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { formatPhone } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
-import { AdminButton, AdminCard, AdminDialog, AdminRowActionsTrigger } from "@/shared/ui/admin/AdminLayout";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { AdminButton, AdminDialog, AdminRowActionsTrigger } from "@/shared/ui/admin/AdminLayout";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,14 +35,14 @@ function SituationDot({ color }: { color?: string | null }) {
   />;
 }
 
-export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, hasActiveFilters, hasPermission, onOpen, onSituationChange, getSituations, serviceTypes, onEdit, onComplete, formatDate, equipmentSummary, page, pageSize, totalPages, onPageChange, onPageSizeChange }: {
+export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, hasActiveFilters, hasPermission, onOpen, onSituationChange, getSituations, serviceTypes, onEdit, onComplete, formatDate, equipmentSummary, pageSize, hasMore, loadingMore, loadMoreError, onLoadMore, onRetryLoadMore }: {
   loading: boolean; filteredOrders: any[]; pagedOrders: any[]; totalItems: number; hasActiveFilters: boolean;
   hasPermission: (permission: string) => boolean; onOpen: (order: any) => void;
   onSituationChange: (order: any, situationId: string) => void | Promise<unknown>; getSituations: (serviceTypeId: string, situationId?: string, situation?: any) => any[];
   serviceTypes: any[];
   onEdit: (order: any) => void; onComplete: (order: any) => void;
   formatDate: (value?: string | null, time?: boolean) => string; equipmentSummary: (order: any) => string;
-  page: number; pageSize: number; totalPages: number; onPageChange: (page: number) => void; onPageSizeChange: (pageSize: number) => void;
+  pageSize: number; hasMore: boolean; loadingMore: boolean; loadMoreError: boolean; onLoadMore: () => void; onRetryLoadMore: () => void;
 }) {
   const { profile, activeOrganizationId, hasModule } = useAuth();
   const [logisticsOrder, setLogisticsOrder] = useState<any | null>(null);
@@ -65,7 +64,6 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const canViewSituation = hasPermission("orders.table.situation");
   const filtered = filteredOrders;
   const fmtDate = formatDate;
-  const safePage = page;
   const openDetails = (order: any) => { if (canOpenDetails) onOpen(order); };
   const isCancelled = (order: any) => Boolean(order.cancelled_at) || String(order.order_status?.name || "").toLowerCase() === "cancelada";
   // Um orçamento reprovado pode ser seguido da devolução do equipamento.
@@ -90,7 +88,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
     const type = resolveServiceType(order);
     return type?.quote_workflow_enabled === true && type?.generates_warranty === true ? "return" : "reopen";
   };
-  const rowNumber = (index: number) => filteredRowNumber({ page: safePage, pageSize, index });
+  const rowNumber = (index: number) => filteredRowNumber({ page: 1, pageSize, index });
   const availableSituations = (order: any) => getSituations(order.service_type_id, order.situation_id, order.situation);
 
   const printA4 = async (order: any) => {
@@ -259,7 +257,21 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
     <OrderReturnStartDialog order={returnTarget} open={Boolean(returnTarget)}
       mode={returnTarget ? returnMode(returnTarget) : "reopen"}
       onClose={() => setReturnTarget(null)} />
-    <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5"
+      legend={!loading && filtered.length > 0 ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 text-[11px] md:py-2 font-semibold text-muted-foreground" aria-label="Legenda dos indicadores da ordem de serviço">
+            <span className="font-bold text-foreground">Legenda:</span>
+            {(["Aberta", "Fechada", "Cancelada", "Retorno"] as const).map(status => (
+              <span key={status} className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex(status) }} aria-hidden="true" />
+                {status}
+              </span>
+            ))}
+            {hasActiveFilters && <span className="inline-flex items-center border-l border-border pl-4 font-normal text-[#0057e7]">Total do filtro: {totalItems} OS</span>}
+            <span className="ml-auto tabular-nums font-normal" aria-live="polite">{pagedOrders.length} de {totalItems} OS</span>
+          </div> : undefined}
+      loadedCount={pagedOrders.length} totalCount={totalItems}
+      hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
+      loadMoreError={loadMoreError} onLoadMore={onLoadMore} onRetry={onRetryLoadMore}>
       {loading ? (
         <OrdersTableSkeleton hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} />
       ) : filtered.length === 0 ? (
@@ -345,19 +357,9 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-[11px] md:py-2 font-semibold text-muted-foreground" aria-label="Legenda dos indicadores da ordem de serviço">
-            <span className="font-bold text-foreground">Legenda:</span>
-            {(["Aberta", "Fechada", "Cancelada", "Retorno"] as const).map(status => (
-              <span key={status} className="inline-flex items-center gap-1.5">
-                <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex(status) }} aria-hidden="true" />
-                {status}
-              </span>
-            ))}
-            {hasActiveFilters && <span className="inline-flex items-center border-l border-border pl-4 font-normal text-[#0057e7]">Total do filtro: {totalItems} OS</span>}
-          </div>
+
         </>
       )}
-      {loading ? <div role="status" aria-label="Carregando paginação" className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3"><Skeleton className="h-4 w-32 motion-reduce:animate-none" /><div className="flex gap-2"><Skeleton className="h-9 w-24 motion-reduce:animate-none" /><Skeleton className="h-9 w-24 motion-reduce:animate-none" /></div></div> : <PaginationBar page={safePage} pageSize={pageSize} totalItems={totalItems} onPageChange={nextPage => onPageChange(Math.max(1, Math.min(nextPage, totalPages)))} onPageSizeChange={onPageSizeChange} />}
-    </AdminCard>
+    </AdminProgressiveTable>
   </>;
 }

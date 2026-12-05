@@ -5,11 +5,11 @@ import { transformWithEsbuild } from "vite";
 
 const read = path => readFileSync(path, "utf8");
 
-test("preferência de paginação é lida antes da primeira consulta de OS", () => {
+test("lista usa lotes de 30 e Kanban preserva a preferência de paginação", () => {
   const filters = read("src/features/orders/application/useOrderFilters.ts");
   const pagination = read("src/shared/ui/admin/AdminPagination.tsx");
   const helpers = read("src/shared/domain/pagination-preferences.ts");
-  assert.match(filters, /useState\(\(\) => initialPageSize\(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE\)\)/);
+  assert.match(filters, /const listPageSize = 30;/);
   assert.match(filters, /useState\(\(\) => initialPageSize\(\[30, 50, 100\], "union-kanban-page-size-v1", 30\)\)/);
   assert.doesNotMatch(filters, /setListPageSize\] = useState\(5\)/);
   assert.match(pagination, /import \{[\s\S]*readPersistedPageSize[\s\S]*persistPageSize[\s\S]*\} from "@\/shared\/domain\/pagination-preferences"/);

@@ -53,7 +53,7 @@ export function OrdersListWorkspace(props: Props) {
     selectedSituationIds, setSelectedSituationIds, selectedServiceTypeIds, setSelectedServiceTypeIds, orderSort, setOrderSort, selectedStates, setSelectedStates,
     selectedCities, setSelectedCities, cityFilterOptions, cityFiltersLoading,
     selectedNeighborhoods, setSelectedNeighborhoods, neighborhoodFilterOptions, neighborhoodsLoading, dateFrom, setDateFrom, dateTo, setDateTo,
-    page, setPage, pageSize, setPageSize, invalidPeriod, filteredOrders, pagedOrders, totalItems, generalTotalItems, totalPages, safePage,
+    page, setPage, pageSize, setPageSize, invalidPeriod, filteredOrders, pagedOrders, totalItems, generalTotalItems, safePage,
     clearFilters, loading: listLoading,
   } = filters;
   const {
@@ -205,11 +205,12 @@ export function OrdersListWorkspace(props: Props) {
       onComplete={completeOrder}
       formatDate={fmtDate}
       equipmentSummary={equipmentSummary}
-      page={safePage}
       pageSize={pageSize}
-      totalPages={totalPages}
-      onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
-      onPageSizeChange={(nextPageSize) => { setPageSize(nextPageSize); setPage(1); }}
+      hasMore={filters.hasMore}
+      loadingMore={filters.loadingMore}
+      loadMoreError={filters.loadMoreError}
+      onLoadMore={filters.loadMore}
+      onRetryLoadMore={filters.retryLoadMore}
     /> : workspace.loading ? <OrdersKanbanSkeleton /> : <>
       <OrdersKanban
         filteredOrders={filteredOrders}

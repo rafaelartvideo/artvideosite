@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/infrastructure/query/query-keys";
-import { ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, initialPageSize } from "@/shared/domain/pagination-preferences";
+import { initialPageSize } from "@/shared/domain/pagination-preferences";
 import {
   countServiceOrders,
   listOrderNeighborhoodOptions,
@@ -63,13 +63,13 @@ export function useOrderFilters({
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
-  // A primeira consulta usa a preferência persistida, sem mostrar 5 OS antes de carregar 50.
-  const [listPageSize, setListPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE));
+  // Lista progressiva: lotes fixos, sem alterar a preferência do Kanban.
+  const listPageSize = 30;
   const [kanbanPageSize, setKanbanPageSize] = useState(() => initialPageSize([30, 50, 100], "union-kanban-page-size-v1", 30));
   // Quadro precisa mostrar mais que cinco cartões por página, sem consulta
   // ilimitada. Não altera a preferência de paginação da lista convencional.
   const pageSize = kanbanMode ? kanbanPageSize : listPageSize;
-  const setPageSize = kanbanMode ? setKanbanPageSize : setListPageSize;
+  const setPageSize = setKanbanPageSize;
   const debouncedOsNumberSearch = useDebouncedValue(osNumberSearch);
   const debouncedExternalOsSearch = useDebouncedValue(externalOsSearch);
   const debouncedCustomerNameSearch = useDebouncedValue(customerNameSearch);
@@ -139,7 +139,7 @@ export function useOrderFilters({
   }), [selectedStates, stateOptions]);
   const queryFilters = useMemo(() => ({
     organizationId: organizationId || "none",
-    page,
+    page: kanbanMode ? page : 1,
     pageSize,
     osNumberSearch: debouncedOsNumberSearch,
     externalOsSearch: debouncedExternalOsSearch,
@@ -187,17 +187,13 @@ export function useOrderFilters({
     queryFn: () => countServiceOrders(organizationId!),
   });
 
-  const ordersQuery = useQuery({
-    queryKey: listKey,
-    enabled: enabled && Boolean(organizationId) && !invalidPeriod && (!kanbanMode || Boolean(selectedServiceTypeId)),
-    placeholderData: keepPreviousData,
-    retry: false,
-    queryFn: async () => {
+  const listEnabled = enabled && Boolean(organizationId) && !invalidPeriod && (!kanbanMode || Boolean(selectedServiceTypeId));
+  const fetchPage = async (requestedPage: number) => {
       const started = Date.now();
       try {
         return await listServiceOrdersPageWithCustomerName({
           organizationId: organizationId!,
-          page,
+          page: requestedPage,
           pageSize,
           osNumberSearch: debouncedOsNumberSearch,
           externalOsSearch: debouncedExternalOsSearch,
@@ -222,20 +218,61 @@ export function useOrderFilters({
         const elapsed = Date.now() - started;
         if (elapsed >= 3000) console.warn("[PERF][OS] Lista lenta", { duration_ms: elapsed });
       }
-    },
+  };
+  const ordersQuery = useQuery({
+    queryKey: listKey,
+    enabled: listEnabled,
+    // Não misturar linhas de filtros/empresas distintos na lista progressiva.
+    placeholderData: kanbanMode ? keepPreviousData : undefined,
+    retry: false,
+    queryFn: () => fetchPage(kanbanMode ? page : 1),
   });
-
-  const orders = invalidPeriod || (kanbanMode && !selectedServiceTypeId) ? [] : ordersQuery.data?.items ?? [];
   const totalItems = invalidPeriod || (kanbanMode && !selectedServiceTypeId) ? 0 : ordersQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const setOrders: Dispatch<SetStateAction<any[]>> = useCallback(next => {
-    queryClient.setQueryData<ExactOrderPage>(listKey, current => {
-      if (!current) return current;
-      const items = typeof next === "function" ? next(current.items) : next;
-      return { ...current, items };
+  const safePage = kanbanMode ? Math.min(page, totalPages) : 1;
+  const listScope = JSON.stringify(queryFilters);
+  const [progress, setProgress] = useState({ scope: listScope, count: 1 });
+  const requestedCount = !kanbanMode && progress.scope === listScope ? progress.count : 1;
+  const pageCount = Math.min(requestedCount, totalPages);
+  useEffect(() => {
+    setProgress(current => current.scope === listScope ? current : { scope: listScope, count: 1 });
+  }, [listScope]);
+  const additionalKeys = useMemo(() => Array.from({ length: pageCount - 1 }, (_, index) =>
+    queryKeys.orders.list({ ...queryFilters, page: index + 2 })), [queryFilters, pageCount]);
+  const additionalQueries = useQueries({
+    queries: additionalKeys.map((queryKey, index) => ({
+      queryKey,
+      enabled: listEnabled && !kanbanMode,
+      retry: false,
+      refetchOnWindowFocus: false,
+      queryFn: () => fetchPage(index + 2),
+    })),
+  });
+  const extraError = additionalQueries.find(query => query.isError);
+  const loadingMore = additionalQueries.some(query => query.isPending || query.isFetching);
+  const firstItems = ordersQuery.data?.items ?? [];
+  // Preserva a ordem do servidor e evita duplicatas se uma OS nova deslocar uma página.
+  const orders = invalidPeriod || (kanbanMode && !selectedServiceTypeId) ? [] :
+    Array.from(new Map([...firstItems, ...additionalQueries.flatMap(query => query.data?.items ?? [])]
+      .map(item => [item.id, item] as const)).values());
+  const hasMore = listEnabled && !kanbanMode && Boolean(ordersQuery.data) && pageCount < totalPages;
+  const loadMore = () => {
+    if (!hasMore || loadingMore || ordersQuery.isFetching || extraError) return;
+    setProgress(current => {
+      const count = current.scope === listScope ? current.count : 1;
+      return count !== requestedCount ? current : { scope: listScope, count: pageCount + 1 };
     });
-  }, [queryClient, listKey]);
+  };
+  const setOrders: Dispatch<SetStateAction<any[]>> = useCallback(next => {
+    for (const key of [listKey, ...additionalKeys]) {
+      queryClient.setQueryData<ExactOrderPage>(key, current => {
+        if (!current) return current;
+        const items = typeof next === "function" ? next(current.items) :
+          current.items.map(item => next.find(previous => previous.id === item.id) ?? item);
+        return { ...current, items };
+      });
+    }
+  }, [queryClient, listKey, additionalKeys]);
   const orderLabel = orderSort === "asc" ? "OS crescente" : orderSort === "desc" ? "OS decrescente" : "Ordenar";
 
   const clearFilters = () => {
@@ -267,8 +304,8 @@ export function useOrderFilters({
   }, [osNumberSearch, externalOsSearch, customerNameSearch, documentSearch, serialNumberSearch, responsibleId, filterStatus, filterSituation, selectedResponsibleIds, selectedStatusIds, selectedSituationIds, selectedServiceTypeIds, filterOrderType, selectedServiceTypeId, orderSort, selectedStates, selectedCities, selectedNeighborhoods, dateFrom, dateTo]);
 
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+    if (kanbanMode && page > totalPages) setPage(totalPages);
+  }, [page, totalPages, kanbanMode]);
 
   useEffect(() => {
     setPage(1);
@@ -287,6 +324,11 @@ export function useOrderFilters({
     // Mantém as linhas em cache ao atualizar filtros/página, sem flash de loading.
     loading: enabled && Boolean(organizationId) && (!kanbanMode || Boolean(selectedServiceTypeId)) && ordersQuery.isPending && !ordersQuery.data,
     isFetching: ordersQuery.isFetching,
+    hasMore,
+    loadingMore: loadingMore || ordersQuery.isFetching,
+    loadMore,
+    loadMoreError: Boolean(extraError),
+    retryLoadMore: () => { for (const query of additionalQueries) if (query.isError) void query.refetch(); },
     error: ordersQuery.error,
     retryLoadOrders: () => void ordersQuery.refetch(),
     osNumberSearch,
