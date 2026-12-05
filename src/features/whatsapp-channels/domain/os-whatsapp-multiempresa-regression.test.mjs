@@ -90,10 +90,10 @@ test("Atalhos da OS e Cadastros mostram o histórico sem reabrir protocolo encer
   const crm=read("src/features/whatsapp-channels/presentation/UnionWhatsAppCrmMenu.tsx");
   assert.match(modal, /onEmbeddedReady=\{setEmbeddedReady\}/);
   assert.match(modal, /Carregando atendimento\.\.\./);
-  assert.match(inbox, /embedded && !protocolFilter && selected\.status === "finished" && canAction\("start"\)/);
-  assert.match(inbox, /onClick=\{startNewProtocol\}>Iniciar conversa/);
-  assert.match(inbox, /!embedded && !protocolFilter && selected\.status === "finished"/);
-  assert.match(inbox, /canAction\("reopen"\) && canAction\("start"\)/);
+  assert.match(inbox, /const canStartFinished = Boolean\(selected && !conversationOpening && !conversationOpeningError && !protocolFilter && canSend/);
+  assert.match(inbox, /selected.status==="finished" && selected.contact_phone && canAction\("start"\)/);
+  assert.match(inbox, /\(embedded \|\| canAction\("reopen"\)\)/);
+  assert.doesNotMatch(inbox, /startNewProtocol|draftingFinished/);
   assert.match(inbox, /embedded && selected\.status==="finished" \? " · Histórico completo"/);
   assert.match(inbox, /setProtocolFilter\(null\)/);
   assert.match(inbox, /embedded \? Promise\.resolve\(\) : refresh\(true\)/);
@@ -653,12 +653,11 @@ test("Abrir WhatsApp pela OS ou Cadastros nao cria protocolo antes da primeira m
   assert.match(modal,/!message\.trim\(\)/);
 
   // Reabrir uma conversa finalizada na OS tambem requer uma mensagem.
-  const finished=inbox.slice(inbox.indexOf("const startNewProtocol = () =>"),
-    inbox.indexOf("const sendFinishedFirstMessage = async ()"));
-  assert.match(finished,/setDraftingFinished\(true\)/);
-  assert.doesNotMatch(finished,/operateUnionWhatsAppInbox/);
+  const finished=inbox.slice(inbox.indexOf("const canStartFinished ="),inbox.indexOf("// Focus once"));
+  assert.match(finished,/canStartFinished/);
+  assert.doesNotMatch(finished,/operateUnionWhatsAppInbox|startUnionWhatsAppWithFirstMessage/);
   assert.match(inbox,/const conversationId=await startUnionWhatsAppWithFirstMessage\(/);
-  assert.match(inbox,/setDraftingFinished\(false\)/);
+  assert.match(inbox,/canStartFinished \? renderConversationComposer\(true,true\)/);
 
   // O servidor confirma o envio antes de gravar protocolo ou reabrir conversa.
   const first=edge.slice(edge.indexOf("const firstMessage=typeof body.first_message"),
@@ -1312,11 +1311,12 @@ test("Atendimento finalizado nao volta para Aguardando sem primeira mensagem",()
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
   const repository=read("src/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository.ts");
-  // Botão manual exibe o rascunho, sem chamada que recria o protocolo vazio.
-  assert.doesNotMatch(inbox,/onClick=\{\(\) => void operate\("reopen"\)\}/);
-  assert.match(inbox,/canAction\("reopen"\) && canAction\("start"\) && selected\.contact_phone && !draftingFinished/);
-  assert.match(inbox,/onClick=\{startNewProtocol\}>/);
-  assert.match(inbox,/selected\.status==="finished" && draftingFinished \? renderConversationComposer\(true,true\)/);
+  // Histórico encerrado mostra o composer automaticamente sem gerar protocolo vazio.
+  assert.doesNotMatch(inbox,/onClick=\{\(\) => void operate\("reopen"\)\}|startNewProtocol|draftingFinished/);
+  assert.match(inbox,/canStartFinished \? renderConversationComposer\(true,true\)/);
+  assert.match(inbox,/finishedSendGate\.current/);
+  assert.match(inbox,/finishedSendRef\.current\?\.key!==key/);
+  assert.match(repository,/linked_conversation_id:expectedClosedConversationId/);
   const composer=inbox.slice(inbox.indexOf("const renderConversationComposer="),inbox.indexOf("const renderConversationComposer=")+18000);
   assert.match(composer,/const value=finished\?finishedFirstMessage:draft/);
   assert.match(composer,/if\(first\)\{if\(finished\)void sendFinishedFirstMessage\(\);else void sendNewConversationFirstMessage\(value\);\}else sendText\(\)/);
