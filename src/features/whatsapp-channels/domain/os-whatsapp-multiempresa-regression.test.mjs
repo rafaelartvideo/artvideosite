@@ -1611,7 +1611,7 @@ test("anexo inicial só abre protocolo após confirmação e mantém escopo e hi
   assert.match(inbox,/const mediaEnabled=!first \|\| finished/);
   assert.match(inbox,/mediaEnabled && onPrepareOrderDocument/);
   assert.match(inbox,/first_media:true/);
-  assert.match(inbox,/Visualizar PDF/);
+  assert.match(inbox,/<WhatsAppAttachmentPreview file=\{attachment\}/);
   const first=edge.slice(edge.indexOf("const firstMedia="));
   assert.match(first,/thread.status==="finished"/);
   assert.match(first,/allowed\("start"\) && canSend/);
@@ -1621,4 +1621,19 @@ test("anexo inicial só abre protocolo após confirmação e mantém escopo e hi
   assert.match(first,/\.eq\("status","finished"\)/);
   assert.match(first,/protocol_id:firstProtocolId/);
   assert.match(first,/patch.protocol_id=firstProtocolId/);
+});
+
+test("prévia local do anexo usa miniatura e visualizador existente",()=>{
+  const preview=read("src/features/whatsapp-channels/presentation/WhatsAppAttachmentPreview.tsx");
+  const viewer=read("src/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer.tsx");
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  assert.match(preview,/doc.getPage\(1\)/);
+  assert.match(preview,/page.render\(/);
+  assert.match(preview,/loadingTask.destroy\(\)/);
+  assert.match(preview,/<img src=\{url\}/);
+  assert.match(preview,/onClick=\{\(\)=>setOpen\(true\)\}/);
+  assert.match(preview,/<UnionWhatsAppMediaViewer url=\{url\}/);
+  assert.match(viewer,/<PdfInlineViewer source=\{pdfSource\}/);
+  assert.match(inbox,/setMediaPreview\(previewUrls.create\(prepared\)\)/);
+  assert.doesNotMatch(preview,/supabase|operateUnionWhatsAppInbox/);
 });
