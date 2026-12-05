@@ -1321,8 +1321,8 @@ test("Atendimento finalizado nao volta para Aguardando sem primeira mensagem",()
   assert.match(composer,/const value=finished\?finishedFirstMessage:draft/);
   assert.match(composer,/if\(first\)\{if\(finished\)void sendFinishedFirstMessage\(\);else void sendNewConversationFirstMessage\(value\);\}else sendText\(\)/);
   assert.match(composer,/<form[\s\S]*?onSubmit=\{event => \{ event\.preventDefault\(\); submit\(\); \}\}/);
-  assert.match(composer,/disabled=\{busy \|\| \(!first && \(recording \|\| imageOptimizing\)\) \|\| \(!value\.trim\(\) && \(first \|\| !attachment\)\)\}/);
-  assert.match(inbox,/!finishedFirstMessage\.trim\(\)\)return;/);
+  assert.match(composer,/disabled=\{busy \|\| \(mediaEnabled && \(recording \|\| imageOptimizing\)\) \|\| \(!value\.trim\(\) && \(!mediaEnabled \|\| !attachment\)\)\}/);
+  assert.match(inbox,/\(!finishedFirstMessage\.trim\(\) && !attachment\)\)return;/);
   assert.match(inbox,/if\(!selected \|\| selected\.status!=="finished"/);
   assert.match(inbox,/await startUnionWhatsAppWithFirstMessage\(/);
   assert.match(repository,/if\(!text\)throw new Error\("Digite a primeira mensagem antes de iniciar o atendimento\."/);
@@ -1603,4 +1603,22 @@ test("vincular OS indica o mesmo número e vínculo existente sem adivinhar iden
   assert.ok(sql.includes("^[1-9][0-9][6-9][0-9]{7}$"));
   assert.ok(sql.includes("where m.preference = (select min(preference) from matches)"));
   assert.ok(sql.includes("limit 2"));
+});
+
+test("anexo inicial só abre protocolo após confirmação e mantém escopo e histórico",()=>{
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
+  assert.match(inbox,/const mediaEnabled=!first \|\| finished/);
+  assert.match(inbox,/mediaEnabled && onPrepareOrderDocument/);
+  assert.match(inbox,/first_media:true/);
+  assert.match(inbox,/Visualizar PDF/);
+  const first=edge.slice(edge.indexOf("const firstMedia="));
+  assert.match(first,/thread.status==="finished"/);
+  assert.match(first,/allowed\("start"\) && canSend/);
+  const prepare=first.slice(first.indexOf('if(action==="prepare_media")'),first.indexOf("const text=typeof body.text"));
+  assert.doesNotMatch(prepare,/status:"in_att"|union_whatsapp_protocols/);
+  assert.ok(first.indexOf("messageId=await signedBridge(")<first.indexOf("if(firstMedia){"));
+  assert.match(first,/\.eq\("status","finished"\)/);
+  assert.match(first,/protocol_id:firstProtocolId/);
+  assert.match(first,/patch.protocol_id=firstProtocolId/);
 });
