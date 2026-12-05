@@ -129,6 +129,7 @@ export function OrderDetailsPage(props: Props) {
   const queryClient = useQueryClient();
   const { activeOrganizationId, hasModule } = useAuth();
   const [printingFiscalId,setPrintingFiscalId]=useState<string|null>(null);
+  const [downloadingFiscalId,setDownloadingFiscalId]=useState<string|null>(null);
   const [printingTemplateId, setPrintingTemplateId] = useState<string | null>(null);
   const [downloadingTemplateId, setDownloadingTemplateId] = useState<string | null>(null);
   const [printingWarranty, setPrintingWarranty] = useState(false);
@@ -385,7 +386,7 @@ export function OrderDetailsPage(props: Props) {
     return new File([bytes],file.filename||"Nota fiscal.pdf",{type:"application/pdf"});
   };
   const printFiscalFile=async (draftId:string)=>{
-    if(printingFiscalId)return;
+    if(printingFiscalId||downloadingFiscalId)return;
     const popup=openPrintWindow();
     if(!popup){notifyAdmin("Permita pop-ups para imprimir a nota fiscal.","error");return;}
     setPrintingFiscalId(draftId);
@@ -396,6 +397,23 @@ export function OrderDetailsPage(props: Props) {
       window.setTimeout(()=>URL.revokeObjectURL(url),300000);
     }catch(error){popup.close();notifyAdmin(systemErrorMessage(error,"Não foi possível abrir a nota fiscal."),"error");}
     finally{setPrintingFiscalId(null);}
+  };
+  const downloadFiscalFile=async (draftId:string)=>{
+    if(printingFiscalId||downloadingFiscalId)return;
+    setDownloadingFiscalId(draftId);
+    try{
+      const file=await getFiscalFile(draftId,"print");
+      const url=URL.createObjectURL(file);
+      try{
+        const anchor=document.createElement("a");
+        anchor.href=url;
+        anchor.download=file.name;
+        anchor.style.display="none";
+        document.body.appendChild(anchor);
+        try{anchor.click();}finally{anchor.remove();}
+      }finally{window.setTimeout(()=>URL.revokeObjectURL(url),2000);}
+    }catch(error){notifyAdmin(systemErrorMessage(error,"Não foi possível baixar a nota fiscal."),"error");}
+    finally{setDownloadingFiscalId(null);}
   };
   const canUseSignatureDocuments = hasPermission("documents.signatures.view") || hasPermission("documents.signatures.send");
   const [signatureRequestOpen, setSignatureRequestOpen] = useState(false);
@@ -834,7 +852,17 @@ export function OrderDetailsPage(props: Props) {
           <div className="flex flex-wrap items-center gap-2"><OrderReturnSwitcher order={detail} /><span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${getOrderStatusBadgeClass((detail.order_status as any)?.name)}`}>{(detail.order_status as any)?.name || "—"}</span>{!returnDiagnosisActive && !(detail.completed_at && detail.closure_outcome === "rejected_quote_return") && (detail.situation as any)?.name && <StatusBadge status={(detail.situation as any).name} color={(detail.situation as any)?.color} />}{showQuoteStatusBadge && <OrderQuoteStatusBadge status={quoteState!.status} />}{detail.completed_at ? <OrderLifecycleTag status="completed" /> : detail.is_solved ? <OrderLifecycleTag status="solved" /> : null}{detail.closure_outcome === "rejected_quote_return" && <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground">DEVOLVIDA SEM REPARO</span>}</div>
           <div className="flex w-full min-w-0 flex-col gap-2 border-t border-border pt-3 md:w-auto md:border-l md:border-t-0 md:pl-3 md:pt-0 md:flex-row md:flex-wrap md:items-center">
             <div className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2 max-md:[&>div>button]:h-full max-md:[&>div>button]:min-h-11 max-md:[&>div>button]:w-full max-md:[&>div>button]:flex-wrap max-md:[&>div>button]:whitespace-normal max-md:[&>div>button]:px-2 max-md:[&>div>button]:text-center max-md:[&>div>button]:text-xs md:flex md:w-auto md:flex-wrap">
-              {(canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#0d1b2e]/15 bg-white px-3 py-2 text-xs font-bold text-[#0d1b2e] transition-colors hover:bg-[#f5f7fa]"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem onSelect={event => { event.preventDefault(); printLabel(); }} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><DropdownMenuItem key={"fiscal:"+d.id} disabled={Boolean(printingFiscalId)} onSelect={e=>{e.preventDefault();void printFiscalFile(d.id);}} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><FileText size={15}/></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">{printingFiscalId===d.id?"Preparando nota fiscal...":fiscalLabel(d)}</span><span className="block truncate text-[10px] text-[#5a6a82]">Documento autorizado · PDF</span></span><Printer size={15}/></DropdownMenuItem>)}{canPrintDocuments&&detail.completed_at && generatesWarranty && <DropdownMenuItem
+              {(canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#0d1b2e]/15 bg-white px-3 py-2 text-xs font-bold text-[#0d1b2e] transition-colors hover:bg-[#f5f7fa]"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem onSelect={event => { event.preventDefault(); printLabel(); }} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><div key={"fiscal:"+d.id} className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-sm text-popover-foreground outline-none transition-colors hover:bg-muted/75 focus-within:bg-muted/60 dark:hover:bg-accent dark:focus-within:bg-accent">
+                <div className="min-w-0 flex-1 overflow-hidden px-1">
+                  <span className="block break-words text-xs font-semibold leading-5">Nota fiscal · {d.model==="NFSE"?"Serviço":"Produto"}</span>
+                  <span className="block break-all text-[10px] text-muted-foreground">Nº {d.number}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1 border-l border-border pl-1.5">
+                  <button type="button" disabled={Boolean(printingFiscalId||downloadingFiscalId)} onClick={()=>void printFiscalFile(d.id)} aria-label={"Imprimir "+fiscalLabel(d)} title="Imprimir" className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-primary disabled:opacity-45"><Printer size={15}/></button>
+                  <button type="button" disabled={Boolean(printingFiscalId||downloadingFiscalId)} onClick={()=>void downloadFiscalFile(d.id)} aria-label={"Baixar "+fiscalLabel(d)+" em PDF"} title="Baixar PDF" className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-primary disabled:opacity-45"><Download size={15}/></button>
+                </div>
+                {(printingFiscalId===d.id||downloadingFiscalId===d.id)&&<span className="sr-only" aria-live="polite">{printingFiscalId===d.id?"Preparando impressão":"Preparando download"}</span>}
+              </div>)}{canPrintDocuments&&detail.completed_at && generatesWarranty && <DropdownMenuItem
               onSelect={event => { event.preventDefault(); if (warrantyCertificateQuery.data) void printWarranty(); else if (!warrantyCertificateQuery.isPending && !warrantyCertificateQuery.isError) void issueWarranty(); }}
               disabled={printingWarranty || warrantyCertificateQuery.isPending || warrantyCertificateQuery.isError || (!warrantyCertificateQuery.data && !hasPermission("orders.complete"))} className="flex min-w-0 cursor-pointer items-center gap-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><FileText size={15}/></span>
