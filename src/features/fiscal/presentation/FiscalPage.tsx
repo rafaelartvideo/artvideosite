@@ -32,7 +32,7 @@ function FiscalSearchDate({label,value,onChange}:{label:string;value:string;onCh
 }
 type CaptureHealth = {model:string;lastAttempt:string|null;lastSuccess:string|null;nextAttempt:string|null;status:string;lastImported:string|null};
 type Status = { provider:string; cnpj:string; syncEnabled:boolean; productionEnabled:boolean;captureHealth?:CaptureHealth[]|null };
-type DocumentRow = { id:string; document_type:string; fiscal_key:string; issued_at_raw:string|null; captured_at:string; issued_date_key:string|null; issuer_name:string|null; recipient_name:string|null; fiscal_direction:string; manifestationHistory?:ManifestationRecord[]|null; document_number:string|null; document_total:number|string|null; operation_id?:string|null; crm_state?:string|null; crm_only?:boolean; crm_source?:string|null };
+type DocumentRow = { id:string; document_type:string; fiscal_key:string; issued_at_raw:string|null; captured_at:string; issued_date_key:string|null; issuer_name:string|null; recipient_name:string|null; fiscal_direction:string; manifestationHistory?:ManifestationRecord[]|null; document_number:string|null; document_total:number|string|null; operation_id?:string|null; crm_state?:string|null; crm_only?:boolean; crm_source?:string|null; portal_id?:string|null; portal_state?:string|null; portal_only?:boolean };
 type DocumentPage = { data:DocumentRow[]; manifestationConfigured?:boolean; manifestationAvailable?:boolean; pagination:{page:number;limit:number;hasMore:boolean;totalItems:number} };
 async function invoke<T>(body:Record<string,unknown>):Promise<T>{
   const result=await supabase.functions.invoke("fiscal-read",{body});
@@ -256,12 +256,12 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
       void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});
     }
   }
-  async function download(documentId:string,kind:"xml"|"pdf"="xml",operationId?:string|null){
+  async function download(documentId:string,kind:"xml"|"pdf"="xml",operationId?:string|null,portalId?:string|null){
     if(downloading)return;
     setDownloading(documentId+":"+kind);setError("");
     try{
-      if(operationId){
-        const file=await fiscalWorkspaceCall<{contentBase64:string;filename:string;mime:string}>("issued_crm_download",organizationId,{operationId,kind:kind==="xml"?"authorized":"pdf"});
+      if(operationId||portalId){
+        const file=await fiscalWorkspaceCall<{contentBase64:string;filename:string;mime:string}>(operationId?"issued_crm_download":"portal_issued_download",organizationId,{...(operationId?{operationId}:{portalId}),kind:kind==="xml"?"authorized":"pdf"});
         const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(file.contentBase64),c=>c.charCodeAt(0))],{type:file.mime}));
         try{const link=document.createElement("a");link.href=url;link.download=file.filename;link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
       }else if(kind==="pdf"){
@@ -277,14 +277,15 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   }
   const modelLabel=(key:string)=>models.find(([value])=>value===key)?.[1]||key;
   const eventAction=(doc:DocumentRow)=>activeTab==="issued"&&canEvents&&doc.operation_id&&<>{doc.crm_state!=="cancelled"&&hasPermission("fiscal.events.cancel")&&<AdminIconButton variant="quaternary" ariaLabel="Cancelar nota fiscal" title="Cancelar nota fiscal" onClick={()=>{setEventMode("cancel");setEventOperation(doc.operation_id!);}}><Ban size={16}/></AdminIconButton>}{(doc.document_type==="nfe"||doc.crm_state==="cancelled")&&<AdminIconButton ariaLabel="Eventos fiscais" title="Consultar eventos fiscais" onClick={()=>{setEventMode("events");setEventOperation(doc.operation_id!);}}><FilePenLine size={16}/></AdminIconButton>}</>;
-  const originLabel=(doc:DocumentRow)=>doc.operation_id?"CRM · "+(doc.crm_state==="cancelled"?"Cancelada":"Emitida"):doc.fiscal_direction==="both"?"Emitente e destinatário":doc.fiscal_direction==="issued"?"Própria":doc.fiscal_direction==="received"?"Recebida":doc.fiscal_direction==="other"?"Outro papel":"A classificar";
+  const originLabel=(doc:DocumentRow)=>doc.operation_id?"CRM · "+(doc.crm_state==="cancelled"?"Cancelada":"Emitida"):doc.portal_id?"Fiscontrole · "+(doc.portal_state==="cancelled"?"Cancelada":"Emitida"):doc.fiscal_direction==="both"?"Emitente e destinatário":doc.fiscal_direction==="issued"?"Própria":doc.fiscal_direction==="received"?"Recebida":doc.fiscal_direction==="other"?"Outro papel":"A classificar";
   const dateLabel=(doc:DocumentRow)=>doc.crm_only?(doc.issued_at_raw||"—")+" (solicitação)":doc.issued_at_raw||"—";
   const fileActions=(doc:DocumentRow)=>{
-    if(doc.crm_only&&doc.crm_state!=="authorized")return null;
+    if(doc.crm_only&&doc.crm_state!=="authorized"||doc.portal_only&&doc.portal_state!=="authorized")return null;
     const operationId=doc.crm_only?doc.operation_id:undefined;
     const pdfOperationId=doc.crm_state==="authorized"?doc.operation_id:undefined;
-    const pdfAvailable=!!pdfOperationId||["nfe","cte"].includes(doc.document_type)&&/^\d{44}$/.test(doc.fiscal_key);
-    return <><AdminIconButton ariaLabel="Baixar XML" title="Baixar XML" disabled={downloading!==null} loading={downloading===doc.id+":xml"} onClick={()=>void download(doc.id,"xml",operationId)}><CodeXml size={16}/></AdminIconButton>{pdfAvailable&&<AdminIconButton ariaLabel="Baixar PDF" title="Baixar PDF" disabled={downloading!==null} loading={downloading===doc.id+":pdf"} onClick={()=>void download(doc.id,"pdf",pdfOperationId)}><FileText size={16}/></AdminIconButton>}</>;
+    const portalId=doc.portal_state==="authorized"?doc.portal_id:undefined;
+    const pdfAvailable=!!pdfOperationId||!!portalId||["nfe","cte"].includes(doc.document_type)&&/^\d{44}$/.test(doc.fiscal_key);
+    return <><AdminIconButton ariaLabel="Baixar XML" title="Baixar XML" disabled={downloading!==null} loading={downloading===doc.id+":xml"} onClick={()=>void download(doc.id,"xml",operationId,doc.portal_only?portalId:undefined)}><CodeXml size={16}/></AdminIconButton>{pdfAvailable&&<AdminIconButton ariaLabel="Baixar PDF" title="Baixar PDF" disabled={downloading!==null} loading={downloading===doc.id+":pdf"} onClick={()=>void download(doc.id,"pdf",pdfOperationId,portalId)}><FileText size={16}/></AdminIconButton>}</>;
   };
   return <div className="min-w-0 space-y-4">
     <PageHeader title={<span className="inline-flex items-center gap-2">Fiscal {status.isSuccess&&hasPermission("fiscal.settings.manage")&&<button type="button" aria-label="Configurações fiscais" title="Configurações fiscais" onClick={()=>setSettingsOpen(true)} className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Settings size={20} strokeWidth={2}/></button>}</span>} subtitle="Documentos fiscais e integração da empresa." actions={status.isSuccess&&canStandalone&&<AdminButton onClick={()=>setStandaloneOpen(true)}><FilePlus2 size={17}/> Emitir nota</AdminButton>}/>

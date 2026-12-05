@@ -5,6 +5,7 @@ import {fiscalActionAllowed,fiscalEventPermission} from "./granular-permissions.
 import {partnerActions,handlePartnerManagement} from "./partner-management.mjs";
 import {normalizeFiscalPayments,validFiscalMunicipality} from "./nfe-homologation.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
+import {resolvePortalIssuer,portalDetail,portalMatchesStored,portalStoredFile} from "./portal-issued-documents.mjs";
 import {downloadFiscalBatch} from "./fiscal-batch-download.mjs";
 import {groupActions,handleTaxGroups} from "./fiscal-tax-groups.mjs";
 import {handleNfeAdmin} from "./nfe-admin-service.mjs";
@@ -30,13 +31,13 @@ const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issu
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 const documentEventActions=["document_event_list","document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
 export const orderFiscalActions=["order_fiscal_print","order_fiscal_send"];
-export const tenantFiscalActions=["issued_crm_download",...orderFiscalActions,...remoteDraftActions,"fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
+export const tenantFiscalActions=["portal_issued_download","issued_crm_download",...orderFiscalActions,...remoteDraftActions,"fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
  if(orderFiscalActions.includes(action))return ["orders.view","orders.details.view",action==="order_fiscal_print"?"fiscal.order_documents.print":"fiscal.order_documents.send"].every(permitted)
    &&(action!=="order_fiscal_send"||["whatsapp.inbox.view","whatsapp.inbox.send"].every(permitted));
  if(!permitted("fiscal.documents.view"))return false;
- if(action==="issued_crm_download")return permitted("fiscal.documents.download");
+ if(["issued_crm_download","portal_issued_download"].includes(action))return permitted("fiscal.documents.download");
  if(["document_cancel_send","document_cancel_process","nfse_cancel_send","nfse_cancel_process","avulsa_cancel_send","avulsa_cancel_process"].includes(action)&&!permitted("fiscal.events.cancel"))return false;
  if(documentEventActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&permitted("fiscal.homologation.events")&&(!action.endsWith("_download")||permitted("fiscal.documents.download"));
  if(standaloneActions.includes(action))return (action!=="avulsa_retry_unsent"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&(action!=="avulsa_reconcile"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(!["avulsa_download","avulsa_event_download","avulsa_cancel_download"].includes(action)||permitted("fiscal.documents.download"))&&(!/^avulsa_(event|cancel)_/.test(action)||permitted("fiscal.homologation.events"));
@@ -242,6 +243,23 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!Array.isArray(inventory.empresas))fail("FISCAL_PROVIDER_INVENTORY_UNAVAILABLE");
    const companies=inventory.empresas.map(c=>({cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
    return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext,eventPermitted:kind=>{const key=fiscalEventPermission(kind);return !!key&&permitted(key);}});
+ }
+ if(action==="portal_issued_download"){
+   if(!uuid.test(body.portalId||"")||!["authorized","pdf"].includes(body.kind)||!Object.keys(body).every(k=>["organizationId","action","portalId","kind"].includes(k)))fail("FISCAL_ACCESS_DENIED");
+   const company=await resolvePortalIssuer(admin,b,account);
+   const row=result(await scope(admin.from("fiscal_portal_issued_documents").select("*")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("external_company_id",company).eq("session_revision",account.session_revision).eq("id",body.portalId).eq("state","authorized").maybeSingle());
+   if(!row)fail("OPERATION_NOT_AVAILABLE");
+   const provider=createFiscontroleProvider({token:await resolveToken(),timeoutMs:15000});
+   const d=portalDetail(await provider.emission({operation:"detail",company,environment:1,payload:{id:row.remote_id}}),row.remote_id,company,b.cnpj);
+   if(d.state!=="authorized"||!portalMatchesStored(d,row))fail("FISCAL_PORTAL_IDENTITY_UNVERIFIED");
+   let file;
+   if(body.kind==="authorized"||!row.fiscal_key||!d.number){
+    const original=await portalStoredFile(provider,company,row.remote_id,"authorized");
+    if(original.sha256!==row.xml_sha256)fail("FISCAL_PORTAL_XML_CHANGED");
+    if(body.kind==="authorized")file=original;
+   }
+   if(!file)file=await portalStoredFile(provider,company,row.remote_id,"pdf");
+   return {contentBase64:file.contentBase64,mime:file.mime,filename:"nfse-"+row.official_number+(body.kind==="pdf"?".pdf":".xml")};
  }
  if(action==="issued_crm_download"){
    if(!uuid.test(body.operationId||"")||!["authorized","pdf"].includes(body.kind)||!Object.keys(body).every(k=>["organizationId","action","operationId","kind"].includes(k)))fail("FISCAL_ACCESS_DENIED");
