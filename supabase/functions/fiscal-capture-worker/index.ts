@@ -5,6 +5,7 @@ import { refreshCapturedMetadata } from "../_shared/fiscal/captured-metadata.ts"
 import { readManifestationEvidence } from "../_shared/fiscal/manifestation-evidence.ts";
 import { validNfeKey } from "../_shared/fiscal/recipient-manifestation.mjs";
 import { syncPendingStatus } from "../_shared/fiscal/pending-status-sync.mjs";
+import {nfseRecoveryFilters,captureErrorCode} from "../_shared/fiscal/capture-recovery.mjs";
 const types=new Set(["nfe","nfce","nfse","cte","eventonfe","eventocte","pending","manifestation_diagnostics"]);
 const uuid=/^[0-9a-f-]{36}$/i;
 const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
@@ -40,8 +41,19 @@ Deno.serve(async request=>{
   const sync=createSupabaseFiscalSync({admin,timeoutMs:12000,resolveSecret});
   // Reuse the existing verified binding, cursor, immutable XML and atomic commit.
   let captureFailed=false,processed=0,hasMore=false;
+  let recovery:{processed:number;hasMore:boolean;error?:string}|null=null;
+  let captureError:string|null=null;
   try{if(type!=="pending"&&type!=="manifestation_diagnostics"){const result=await sync({bindingId,type,limit:type==="eventocte"?1:2});processed=result.processed;hasMore=result.hasMore;}}
-  catch{captureFailed=true;}
+  catch(error){captureFailed=true;captureError=captureErrorCode(error);console.warn(JSON.stringify({event:"fiscal_capture_failure",type,code:captureError}));}
+  // A provider may expose late or out-of-order NFS-e below the global cursor.
+  // Reuse immutable XML validation, same tenant lease and a separate date cursor.
+  if(type==="nfse"&&!captureFailed&&!hasMore&&Date.now()-started<12000){
+   try{
+    const result=await sync({bindingId,type,filters:nfseRecoveryFilters(),limit:1});
+    recovery={processed:result.processed,hasMore:result.hasMore};
+    processed+=result.processed;hasMore=result.hasMore;
+   }catch(error){recovery={processed:0,hasMore:false,error:captureErrorCode(error)};console.warn(JSON.stringify({event:"fiscal_nfse_recovery_failure",type,code:recovery.error}));}
+  }
   // Backfill original XMLs without calling the external provider again.
   const binding=await admin.from("fiscal_organization_bindings").select("id,organization_id,account_id,cnpj,sync_enabled").eq("id",bindingId).eq("is_enabled",true).eq("sync_enabled",true).maybeSingle();
   if(binding.error||!binding.data)return reply(503,{error:"FISCAL_SCOPE_UNAVAILABLE"});
@@ -74,7 +86,7 @@ Deno.serve(async request=>{
   }
   const reported=await admin.rpc("fiscal_capture_report",{p_binding:bindingId,p_type:type,p_token:leaseToken,p_processed:processed,p_classified:classified,p_more:hasMore,p_failed:captureFailed,p_backlog:rows.data.length===30||classified<rows.data.length});
   if(reported.error)return reply(503,{error:"FISCAL_REPORT_UNAVAILABLE"});
-  return reply(captureFailed?503:200,{processed,hasMore,classified,captureFailed});
+  return reply(captureFailed?503:200,{processed,hasMore,classified,captureFailed,captureError,recovery});
  }catch{return reply(503,{error:"FISCAL_WORKER_UNAVAILABLE"});}
  finally{if(bindingIdForLease&&leaseToken)await admin.rpc("fiscal_capture_release",{p_binding:bindingIdForLease,p_token:leaseToken});}
 });
