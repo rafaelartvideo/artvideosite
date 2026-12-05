@@ -267,6 +267,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
               </span>
             ))}
             {hasActiveFilters && <span className="inline-flex items-center border-l border-border pl-4 font-normal text-[#0057e7]">Total do filtro: {totalItems} OS</span>}
+            <span className="ml-auto tabular-nums font-normal" aria-live="polite">{pagedOrders.length} de {totalItems} OS</span>
           </div> : undefined}
       loadedCount={pagedOrders.length} totalCount={totalItems}
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
