@@ -37,6 +37,7 @@ export function tenantPermission(action,permitted,sourceType="os"){
    &&(action!=="order_fiscal_send"||["whatsapp.inbox.view","whatsapp.inbox.send"].every(permitted));
  if(!permitted("fiscal.documents.view"))return false;
  if(action==="issued_crm_download")return permitted("fiscal.documents.download");
+ if(["document_cancel_send","document_cancel_process","nfse_cancel_send","nfse_cancel_process","avulsa_cancel_send","avulsa_cancel_process"].includes(action)&&!permitted("fiscal.events.cancel"))return false;
  if(documentEventActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&permitted("fiscal.homologation.events")&&(!action.endsWith("_download")||permitted("fiscal.documents.download"));
  if(standaloneActions.includes(action))return (action!=="avulsa_retry_unsent"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&(action!=="avulsa_reconcile"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(!["avulsa_download","avulsa_event_download","avulsa_cancel_download"].includes(action)||permitted("fiscal.documents.download"))&&(!/^avulsa_(event|cancel)_/.test(action)||permitted("fiscal.homologation.events"));
  if(action==="additional_info_default_get")return permitted("fiscal.settings.manage")||permitted("fiscal.drafts.manage");
