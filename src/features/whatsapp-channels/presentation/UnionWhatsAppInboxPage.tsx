@@ -595,8 +595,6 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [highlightQuotedId,setHighlightQuotedId]=useState<string|null>(null);
   useEffect(()=>{
     setReplyTarget(null);setHighlightQuotedId(null);
-    setFinishedFirstMessage("");setFinishedStartError("");
-    finishedSendRef.current=null;finishedSendGate.current=null;setSendingFinishedMessage(false);
   },[selectedId]);
   useEffect(()=>{
     if(!highlightQuotedId)return;
@@ -760,6 +758,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [channelReady, setChannelReady] = useState<boolean | null>(null);
   const [activeChannelId,setActiveChannelId]=useState<string|null>(null);
   const [activeChannelPhone,setActiveChannelPhone]=useState<string|null>(null);
+  useEffect(()=>{
+    setFinishedFirstMessage("");setFinishedStartError("");
+    finishedSendRef.current=null;finishedSendGate.current=null;setSendingFinishedMessage(false);
+  },[selectedId,activeOrganizationId,activeChannelId,activeChannelPhone]);
   useEffect(()=>setGroupConversationsOpen(false),[activeOrganizationId,activeChannelPhone]);
   // O provedor persistente escolhe um único som por mensagem recebida:
   // na conversa aberta usa "conversation"; fora dela usa "notification".
