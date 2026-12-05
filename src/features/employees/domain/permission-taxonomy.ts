@@ -114,6 +114,7 @@ export function permissionSectionName(permission: PermissionRecord) {
   if (key.startsWith("customer_requests.")) return key.endsWith(".view") ? "Acesso" : "Ações";
   if (key.startsWith("settings.channels.") || key === "whatsapp.inbox.menu.view") return "Atendimentos";
   if (key === "agenda.menu.view" || key === "whatsapp.inbox.menu.view" || key === "customers.menu.view" || key === "customers.module.create") return "Navegação";
+  if (key.startsWith("fiscal.order_documents.")) return "Documentos da OS";
   if (module === "internal_chat") return key === "internal_chat.use" ? "Acesso" : key.includes(".settings.") || key.includes(".metrics.") ? "Administração" : "Ações";
   if (module === "tools") {
     if (key === "tools.sac_digital.use") return "SAC Digital";
@@ -353,6 +354,8 @@ const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
 };
 
 export function permissionDependencies(key: string) {
+  if (key === "fiscal.order_documents.print") return ["orders.view","orders.details.view"];
+  if (key === "fiscal.order_documents.send") return ["orders.view","orders.details.view","whatsapp.inbox.view","whatsapp.inbox.send"];
   if (["fiscal.drafts.create","fiscal.drafts.edit","fiscal.drafts.discard"].includes(key)) return ["fiscal.documents.view","fiscal.drafts.manage"];
   if (["fiscal.issue.product","fiscal.issue.service","fiscal.recovery.manage"].includes(key)) return ["fiscal.documents.view","fiscal.homologation.issue"];
   if (["fiscal.events.cancel","fiscal.events.correct"].includes(key)) return ["fiscal.documents.view","fiscal.homologation.issue","fiscal.homologation.events"];

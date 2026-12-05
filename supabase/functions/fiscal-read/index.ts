@@ -4,7 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { fiscalDocumentFilters } from "../_shared/fiscal/fiscal-document-filters.mjs";
 import { createFiscontroleProvider } from "../_shared/fiscal/fiscontrole-provider.mjs";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
-import { tenantFiscalActions, handleTenantFiscal } from "../_shared/fiscal/tenant-workspace.mjs";
+import { tenantFiscalActions, orderFiscalActions, tenantPermission, handleTenantFiscal } from "../_shared/fiscal/tenant-workspace.mjs";
 import { validNfeKey, mergeManifestationHistory } from "../_shared/fiscal/recipient-manifestation.mjs";
 import { readManifestationEvidence } from "../_shared/fiscal/manifestation-evidence.ts";
 
@@ -67,8 +67,9 @@ Deno.serve(async (request: Request) => {
       acting.rpc("my_organization_permissions",{p_organization_id:organizationId}),
     ]);
     if ([membership,profile,organization,module,permissions].some(r=>r.error)) return unavailable();
-    if (!membership.data || !profile.data || !organization.data || !module.data ||
-        !Array.isArray(permissions.data) || !permissions.data.some((p: {permission_key:string}) => p.permission_key==="fiscal.documents.view")) return denied();
+    if (!membership.data || !profile.data || !organization.data || !module.data || !Array.isArray(permissions.data)) return denied();
+    const permitted = (key:string) => permissions.data.some((p:{permission_key:string})=>p.permission_key===key);
+    if(orderFiscalActions.includes(body.action)?!tenantPermission(body.action,permitted):!permitted("fiscal.documents.view"))return denied();
     const cnpj = digits(organization.data.document);
     if (!/^[0-9]{14}$/.test(cnpj)) return denied();
     const binding = await admin.from("fiscal_organization_bindings")
@@ -85,7 +86,6 @@ Deno.serve(async (request: Request) => {
     if (account.error || inventory.error) return unavailable();
     if (!account.data?.inventory_verified_at || !inventory.data?.verified_at) return denied();
     if (body.action==="status") return reply(200,{data:{provider:account.data.provider,cnpj:b.cnpj,syncEnabled:b.sync_enabled,productionEnabled:false}});
-    const permitted = (key:string) => permissions.data.some((p:{permission_key:string})=>p.permission_key===key);
     const resolveManifestationCredentials=()=>resolveServiceCredential(admin,b,account.data,(key:string)=>Deno.env.get(key));
     const resolveManifestationEvidence=(keys:string[])=>readManifestationEvidence(admin,b,keys);
     if(tenantFiscalActions.includes(body.action)){
