@@ -761,7 +761,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   useEffect(()=>{
     setFinishedFirstMessage("");setFinishedStartError("");
     finishedSendRef.current=null;finishedSendGate.current=null;setSendingFinishedMessage(false);
-    optimizeSeq.current++;setImageOptimizing(false);setAttachment(null);setMediaPreview(null);
+    optimizeSeq.current++;setImageOptimizing(false);setAttachment(null);
+    setMediaPreview(current=>{if(current && !pendingMediaPreviewUrlsRef.current.has(current))previewUrls.release(current);return null;});
   },[selectedId,activeOrganizationId,activeChannelId,activeChannelPhone]);
   useEffect(()=>setGroupConversationsOpen(false),[activeOrganizationId,activeChannelPhone]);
   // O provedor persistente escolhe um único som por mensagem recebida:
@@ -2338,10 +2339,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       // conversation; otherwise compose the first message before creating a protocol.
       const existing=await findUnionWhatsAppConversationByContact(org,channel,account,verifiedContact.phone+"@s.whatsapp.net");
       if(!currentScope())return;
-      if(existing?.status==="in_att"){
+      if(existing?.status==="in_att" || (existing?.status==="finished" && canAction("reopen") && canAction("start") && canSend)){
         setDepartmentFilter("all");setOperatorFilter("all");setQuery("");setDebouncedQuery("");setConversationPage(0);
         setProtocolFilter(null);setSelectedFallback(existing);
-        setFilter(hasForwarding(existing)?"forwarded":"in_att");setSelectedId(existing.id);
+        setFilter(existing.status==="finished"?"finished":hasForwarding(existing)?"forwarded":"in_att");setSelectedId(existing.id);
         setNewConversationOpen(false);
         return;
       }
