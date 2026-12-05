@@ -24,6 +24,7 @@ import { UnionWhatsAppContactDetails } from "./UnionWhatsAppContactDetails";
 import { FutureOpportunityEditor,FutureOpportunitiesWorkspace } from "./FutureOpportunities";
 import { countAvailableFutureOpportunities,futureOpportunityQueryKey,markFutureOpportunityConverted,type FutureOpportunity } from "../infrastructure/future-opportunities.repository";
 import { UnionWhatsAppMediaViewer, WhatsAppVideoPreview } from "./UnionWhatsAppMediaViewer";
+import { WhatsAppAttachmentPreview } from "./WhatsAppAttachmentPreview";
 import { HistoricalMessageBody } from "./HistoricalMessageBody";
 import { HistoryPager, ProtocolStatus, protocolTitle } from "./UnionWhatsAppProtocolHistory";
 import { UnionWhatsAppStickerPicker } from "./UnionWhatsAppStickerPicker";
@@ -595,7 +596,6 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [highlightQuotedId,setHighlightQuotedId]=useState<string|null>(null);
   useEffect(()=>{
     setReplyTarget(null);setHighlightQuotedId(null);
-    setDraftingFinished(false);setFinishedFirstMessage("");setFinishedStartError("");
   },[selectedId]);
   useEffect(()=>{
     if(!highlightQuotedId)return;
@@ -603,7 +603,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     return()=>window.clearTimeout(timeout);
   },[highlightQuotedId]);
   const [runningAction, setRunningAction] = useState<UnionWhatsAppInboxAction | null>(null);
-  const [draftingFinished,setDraftingFinished] = useState(false);
+  const finishedSendRef=useRef<{key:string;id:string}|null>(null);
+  const finishedSendGate=useRef<object|null>(null);
   const [finishedFirstMessage,setFinishedFirstMessage] = useState("");
   const [finishedStartError,setFinishedStartError] = useState("");
   const [sendingFinishedMessage,setSendingFinishedMessage] = useState(false);
@@ -743,7 +744,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     if(!field)return;
     field.style.height="48px";
     field.style.height=Math.min(Math.max(field.scrollHeight,48),132)+"px";
-  },[draft,selectedId,newConversationDraft?.phone,finishedFirstMessage,draftingFinished]);
+  },[draft,selectedId,newConversationDraft?.phone,finishedFirstMessage]);
   useEffect(() => {
     if(!actionPanel)return;
     const onPointer=(event:PointerEvent)=>{
@@ -758,6 +759,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [channelReady, setChannelReady] = useState<boolean | null>(null);
   const [activeChannelId,setActiveChannelId]=useState<string|null>(null);
   const [activeChannelPhone,setActiveChannelPhone]=useState<string|null>(null);
+  useEffect(()=>{
+    setFinishedFirstMessage("");setFinishedStartError("");
+    finishedSendRef.current=null;finishedSendGate.current=null;setSendingFinishedMessage(false);
+    optimizeSeq.current++;setImageOptimizing(false);setAttachment(null);
+    setMediaPreview(current=>{if(current && !pendingMediaPreviewUrlsRef.current.has(current))previewUrls.release(current);return null;});
+  },[selectedId,activeOrganizationId,activeChannelId,activeChannelPhone]);
   useEffect(()=>setGroupConversationsOpen(false),[activeOrganizationId,activeChannelPhone]);
   // O provedor persistente escolhe um único som por mensagem recebida:
   // na conversa aberta usa "conversation"; fora dela usa "notification".
@@ -1998,14 +2005,17 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
      accountIdentity,selected?.id,conversationOpening,conversationOpeningError]);
   const canReply = Boolean(selected && !conversationOpening && !protocolFilter && canSend && selected.status === "in_att" &&
     (isMine || canManage || isActiveCollaborator));
+  const canStartFinished = Boolean(selected && !conversationOpening && !conversationOpeningError && !protocolFilter && canSend &&
+    selected.status==="finished" && selected.contact_phone && canAction("start") &&
+    (embedded || canAction("reopen")) && activeOrganizationId && activeChannelId && activeChannelPhone);
   useEffect(()=>{
     if(!embedded||!initialMessage||notificationDraftLoaded.current||!selected||selected.id!==initialConversationId||conversationOpening)return;
-    if(selected.status==="finished"&&canAction("start")){
-      notificationDraftLoaded.current=true;setFinishedFirstMessage(initialMessage);setDraftingFinished(true);
+    if(canStartFinished){
+      notificationDraftLoaded.current=true;setFinishedFirstMessage(initialMessage);
     }else if(canReply){
       notificationDraftLoaded.current=true;setDraft(current=>current||initialMessage);
     }
-  },[embedded,initialMessage,initialConversationId,selected,conversationOpening,canReply,canAction]);
+  },[embedded,initialMessage,initialConversationId,selected,conversationOpening,canReply,canStartFinished]);
   // Focus once when a new conversation has finished preparing the composer.
   // Realtime updates must not steal the cursor while the operator types.
   const lastFocusedConversationRef=useRef<string|null>(null);
@@ -2014,10 +2024,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       lastFocusedConversationRef.current=null;
       return;
     }
-    if(!canReply || !attendancePreferences?.focusComposerOnOpen || lastFocusedConversationRef.current===selectedId || !inputRef.current)return;
+    if(!(canReply || canStartFinished) || !attendancePreferences?.focusComposerOnOpen || lastFocusedConversationRef.current===selectedId || !inputRef.current)return;
     lastFocusedConversationRef.current=selectedId;
     inputRef.current.focus({preventScroll:true});
-  },[selectedId,canReply,attendancePreferences?.focusComposerOnOpen]);
+  },[selectedId,canReply,canStartFinished,attendancePreferences?.focusComposerOnOpen]);
   // Open conversations must clear unread markers only when the messages and
   // collaboration permissions are ready, including for invited participants.
   // Avoid duplicate network calls while realtime refreshes are in progress.
@@ -2167,43 +2177,71 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     }
   };
 
-  // Abertura em rascunho: um protocolo finalizado só é reaberto após o
-  // operador solicitar explicitamente o envio da primeira mensagem.
-  const startNewProtocol = () => {
-    if(!selected || selected.status!=="finished" ||
-       !selected.contact_phone || !canAction("start") ||
-       (!embedded && !canAction("reopen")) || sendingFinishedMessage)return;
-    setDraftingFinished(true);
-    setFinishedStartError("");
-  };
+  // Visualizar ou digitar não abre protocolo. Apenas o envio confirmado.
   const sendFinishedFirstMessage = async () => {
-    if(!selected || selected.status!=="finished" ||
+    if(!selected || selected.status!=="finished" || !canStartFinished ||
        !selected.contact_phone || !activeOrganizationId || !activeChannelId ||
-       !activeChannelPhone || !canAction("start") ||
-       (!embedded && !canAction("reopen")) || sendingFinishedMessage ||
-       !finishedFirstMessage.trim())return;
+       !activeChannelPhone || sendingFinishedMessage || finishedSendGate.current ||
+       imageOptimizing || recording || (!finishedFirstMessage.trim() && !attachment))return;
+    const org=activeOrganizationId, channel=activeChannelId, account=activeChannelPhone, threadId=selected.id;
+    const message=finishedFirstMessage.trim();
+    const file=attachment;
+    if(file?.type==="image/webp" && message){setFinishedStartError("Figurinhas não aceitam legenda.");return;}
+    const key=JSON.stringify([org,channel,account,threadId,message,file?.name,file?.size,file?.type,file?.lastModified]);
+    if(finishedSendRef.current?.key!==key)finishedSendRef.current={key,id:crypto.randomUUID()};
+    const token={};
+    finishedSendGate.current=token;
+    const currentScope=()=>organizationRef.current===org && accountRef.current===account &&
+      selectedIdRef.current===threadId && finishedSendGate.current===token;
     setSendingFinishedMessage(true);
     setFinishedStartError("");
     try {
-      const conversationId=await startUnionWhatsAppWithFirstMessage(
-        activeOrganizationId,selected.contact_phone,selected.contact_name,finishedFirstMessage,crypto.randomUUID(),onNotificationSent,
-      );
-      if(conversationId!==selected.id)
+      let conversationId:string;
+      if(file){
+        const requestId=finishedSendRef.current.id;
+        const fileType=file.type==="image/webp"?"sticker":file.type.startsWith("image/")?"image":
+          file.type.startsWith("audio/")?"audio":file.type.startsWith("video/")?"video":"file";
+        const base={media_name:file.name,media_mime:file.type,media_type:fileType,media_size:file.size,
+          client_message_id:requestId,first_media:true};
+        const upload=await operateUnionWhatsAppInbox(org,threadId,"prepare_media",base);
+        if(!upload.upload_path || !upload.upload_token)throw Error("O envio seguro do arquivo não foi autorizado.");
+        if(!currentScope())return;
+        const {error:uploadError}=await supabase.storage.from("union-whatsapp-media")
+          .uploadToSignedUrl(upload.upload_path,upload.upload_token,file,{contentType:file.type});
+        if(uploadError && !/already exists|duplicate|resource already/i.test(uploadError.message))throw uploadError;
+        if(!currentScope())return;
+        const result=await operateUnionWhatsAppInbox(org,threadId,"send_media",{...base,text:message,media_path:upload.upload_path});
+        if(!result.provider_confirmed || !result.first_message_sent)throw Error("Não foi possível confirmar o novo protocolo após o envio do arquivo.");
+        conversationId=result.conversation_id||"";
+      }else{
+        conversationId=await startUnionWhatsAppWithFirstMessage(
+          org,selected.contact_phone,selected.contact_name,message,finishedSendRef.current.id,onNotificationSent,threadId,
+        );
+      }
+      if(!currentScope())return;
+      if(conversationId!==threadId)
         throw new Error("A identidade da conversa mudou. Atualize o atendimento.");
-      const updated=await getUnionWhatsAppConversation(
-        activeOrganizationId,selected.id,activeChannelId,activeChannelPhone);
+      const updated=await getUnionWhatsAppConversation(org,threadId,channel,account);
+      if(!currentScope())return;
       if(!updated || updated.status!=="in_att")
         throw new Error("Não foi possível confirmar a conversa depois do envio.");
       setSelectedFallback(updated);
       setConversations(current=>current.map(item=>item.id===updated.id?updated:item));
       setProtocolFilter(null);
       setFilter("in_att");
-      setDraftingFinished(false);
+      finishedSendRef.current=null;
       setFinishedFirstMessage("");
-      void refreshMessages(selected.id,true);
+      setAttachment(null);if(mediaPreview)previewUrls.release(mediaPreview);setMediaPreview(null);
+      if(mediaInputRef.current)mediaInputRef.current.value="";setActionPanel(null);
+      void refreshMessages(threadId,true);
     }catch(reason){
-      setFinishedStartError(systemErrorMessage(reason,"Não foi possível enviar a mensagem."));
-    }finally{setSendingFinishedMessage(false);}
+      if(currentScope())setFinishedStartError(systemErrorMessage(reason,"Não foi possível enviar a mensagem."));
+    }finally{
+      if(finishedSendGate.current===token){
+        finishedSendGate.current=null;
+        setSendingFinishedMessage(false);
+      }
+    }
   };
 
   useEffect(()=>{
@@ -2302,10 +2340,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       // conversation; otherwise compose the first message before creating a protocol.
       const existing=await findUnionWhatsAppConversationByContact(org,channel,account,verifiedContact.phone+"@s.whatsapp.net");
       if(!currentScope())return;
-      if(existing?.status==="in_att"){
+      if(existing?.status==="in_att" || (existing?.status==="finished" && canAction("reopen") && canAction("start") && canSend)){
         setDepartmentFilter("all");setOperatorFilter("all");setQuery("");setDebouncedQuery("");setConversationPage(0);
         setProtocolFilter(null);setSelectedFallback(existing);
-        setFilter(hasForwarding(existing)?"forwarded":"in_att");setSelectedId(existing.id);
+        setFilter(existing.status==="finished"?"finished":hasForwarding(existing)?"forwarded":"in_att");setSelectedId(existing.id);
         setNewConversationOpen(false);
         return;
       }
@@ -2414,7 +2452,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   };
 
   const startRecording = async () => {
-    if(!canReply || recording || imageOptimizing || attachment) return;
+    if(!(canReply || canStartFinished) || recording || imageOptimizing || attachment) return;
     if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder==="undefined") {
       reportError("Este navegador não permite gravar áudio. Use o anexo para enviar um arquivo.");return;
     }
@@ -2508,7 +2546,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         return;
       }
       if(mediaPreview && !pendingMediaPreviewUrlsRef.current.has(mediaPreview)) previewUrls.release(mediaPreview);
-      setMediaPreview(image || sticker || audio ? previewUrls.create(prepared) : null);
+      setMediaPreview(previewUrls.create(prepared));
       setAttachment(prepared);
       inputRef.current?.focus({preventScroll:true});
     } catch(reason) {
@@ -2533,10 +2571,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     }finally { if(organizationRef.current===org)setQuickLoading(false); }
   };
   const prepareOrderDocument = async (templateId:string) => {
-    if(!onPrepareOrderDocument || documentPreparing || !canReply)return;
+    if(!onPrepareOrderDocument || documentPreparing || !(canReply || canStartFinished))return;
+    const org=activeOrganizationId,threadId=selectedId,account=activeChannelPhone;
     setDocumentPreparing(templateId);
     try {
       const file=await onPrepareOrderDocument(templateId);
+      if(organizationRef.current!==org || selectedIdRef.current!==threadId || accountRef.current!==account)return;
       // Reuse the same attachment/preview checks and safe send_media pipeline.
       await onChooseMedia(file);
       setActionPanel(null);
@@ -2808,6 +2848,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const renderConversationComposer=(first:boolean,finished=false)=>{
     const value=finished?finishedFirstMessage:draft;
     const busy=first&&(finished?sendingFinishedMessage:starting);
+    const mediaEnabled=!first || finished;
     const firstError=first?(finished?finishedStartError:newDraftError):"";
     const customerName=finished?(selected?.contact_name||""):(first?newConversationDraft?.name||"":selected?.contact_name||"");
     const setValue=(next:string)=>{
@@ -2815,11 +2856,11 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       else{setDraft(next);if(first)setNewDraftError("");}
     };
     const submit=()=>{if(first){if(finished)void sendFinishedFirstMessage();else void sendNewConversationFirstMessage(value);}else sendText();};
-    return <div className="mx-auto max-w-4xl">{firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}{finished && <button type="button" disabled={busy} onClick={()=>{setDraftingFinished(false);setFinishedFirstMessage("");setFinishedStartError("");}} className="mb-2 text-xs text-muted-foreground hover:underline">Cancelar nova conversa</button>}
-                {!first && imageOptimizing && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+    return <div className="mx-auto max-w-4xl">{firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}
+                {mediaEnabled && imageOptimizing && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
                   <LoaderCircle size={14} className="animate-spin"/> Otimizando imagem antes do envio...
                 </div>}
-                {!first && recording && <div role="status" className="mb-2 flex items-center gap-2 text-xs font-semibold text-red-600">
+                {mediaEnabled && recording && <div role="status" className="mb-2 flex items-center gap-2 text-xs font-semibold text-red-600">
                   <span className="h-2 w-2 animate-pulse rounded-full bg-red-600"/>
                   Gravando · {String(Math.floor(recordingSeconds/60)).padStart(2,"0")}:{String(recordingSeconds%60).padStart(2,"0")}
                   <button type="button" onClick={()=>stopRecording(true)} className="ml-auto rounded-md border border-border px-2 py-1 text-muted-foreground hover:bg-muted">Cancelar</button>
@@ -2836,15 +2877,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                     <X size={18}/>
                   </button>
                 </div>}
-                {!first && attachment && <div className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
-                  {mediaPreview && attachment.type.startsWith("image/") && <img src={mediaPreview} alt="Prévia do anexo" className="h-10 w-10 rounded object-cover" />}
-                  {attachment.type.startsWith("audio/") ?
-                    <WhatsAppVoicePlayer src={mediaPreview} compact/> :
-                    <><Paperclip size={15} className="shrink-0"/>
-                      <span className="min-w-0 flex-1 truncate">{attachment.name} · {(attachment.size/1048576).toFixed(2)} MB</span></>}
-                  <button type="button" onClick={() => {setAttachment(null); if (mediaPreview) previewUrls.release(mediaPreview); setMediaPreview(null); if(mediaInputRef.current) mediaInputRef.current.value="";}}
-                    aria-label="Remover anexo" className="rounded p-1 hover:bg-muted"><X size={17}/></button>
-                </div>}
+                {mediaEnabled && attachment && <WhatsAppAttachmentPreview file={attachment} url={mediaPreview} disabled={busy}
+                  onRemove={()=>{setAttachment(null);if(mediaPreview)previewUrls.release(mediaPreview);setMediaPreview(null);if(mediaInputRef.current)mediaInputRef.current.value="";}}/>}
                 <form ref={actionPanelRef} className={`relative flex min-w-0 flex-wrap items-end rounded-xl border border-border bg-muted/55 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 xl:flex-nowrap ${detachedWindow ? "md:flex-nowrap" : ""}`}
                   onSubmit={event => { event.preventDefault(); submit(); }}>
                   <input ref={stickerFileInputRef} type="file" className="hidden"
@@ -2856,7 +2890,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                   <input ref={mediaInputRef} type="file" className="hidden"
                     accept="image/jpeg,image/png,image/webp,audio/ogg,audio/opus,audio/mp4,audio/mpeg,audio/webm,video/mp4,video/3gpp,application/pdf,text/plain,application/zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
                     aria-label="Selecionar anexo" onChange={event => { void onChooseMedia(event.target.files?.[0] || null); }}/>
-                  <button type="button" disabled={first || Boolean(replyTarget)} aria-label="Anexar imagem, áudio, vídeo ou arquivo"
+                  <button type="button" disabled={!mediaEnabled || busy || Boolean(replyTarget)} aria-label="Anexar imagem, áudio, vídeo ou arquivo"
                     title="Anexar (figurinhas WebP até 1 MB; imagens 10 MB; áudio 16 MB; vídeo/documentos 25 MB)"
                     onClick={() => mediaInputRef.current?.click()}
                     className={`order-1 flex h-10 w-11 shrink-0 items-center justify-center border-r border-border text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 xl:order-none xl:h-12 xl:w-12 xl:rounded-l-[11px] ${detachedWindow ? "md:order-none md:h-12 md:w-12 md:rounded-l-[11px]" : ""}`}>
@@ -2897,7 +2931,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                           className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
                           <MessageSquareText size={17}/> Mensagens rápidas
                         </button>
-                        {!first && onPrepareOrderDocument && <button type="button" role="menuitem"
+                        {mediaEnabled && onPrepareOrderDocument && <button type="button" role="menuitem"
                           onClick={()=>setActionPanel("documents")}
                           className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
                           <FileText size={17}/> Enviar documento da OS
@@ -2951,7 +2985,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                   <span aria-hidden="true" className={`order-1 block h-0 basis-full xl:hidden ${detachedWindow ? "md:hidden" : ""}`}/>
                   <textarea ref={inputRef} rows={1} aria-label="Mensagem" value={value} maxLength={first?3900:4000} disabled={busy}
                     lang="pt-BR" spellCheck={true} autoCapitalize="sentences"
-                    placeholder={!first && attachment ? "Legenda (opcional)" : "Digite uma mensagem"}
+                    placeholder={mediaEnabled && attachment ? "Legenda (opcional)" : "Digite uma mensagem"}
                     onChange={event => setValue(event.target.value)}
                     onFocus={()=>setActionPanel(null)}
                     onKeyDown={event => {
@@ -2961,12 +2995,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                     }}
                     className={`order-2 min-h-12 max-h-[132px] min-w-0 flex-1 self-end resize-none overflow-y-auto bg-transparent px-3 py-3 text-base leading-6 text-foreground outline-none placeholder:text-muted-foreground/65 xl:order-none xl:text-sm ${detachedWindow ? "md:order-none md:text-sm" : ""}`}
                   />
-                  {!value.trim() && (first || (!replyTarget && !attachment)) && <button type="button" aria-label={recording?"Parar gravação":"Gravar áudio"}
-                    disabled={first} title={first?"Áudio disponível após a primeira mensagem":"Gravar áudio"} onClick={()=>recording ? stopRecording(false) : void startRecording()}
+                  {!value.trim() && (!replyTarget && !attachment) && <button type="button" aria-label={recording?"Parar gravação":"Gravar áudio"}
+                    disabled={!mediaEnabled || busy} title={!mediaEnabled?"Áudio disponível após a primeira mensagem":"Gravar áudio"} onClick={()=>recording ? stopRecording(false) : void startRecording()}
                     className={`order-2 flex h-12 w-11 shrink-0 self-end items-center justify-center border-l border-border hover:bg-muted xl:order-none xl:w-12 ${detachedWindow ? "md:order-none md:w-12" : ""} ${recording?"text-red-600":"text-foreground"}`}>
                     {recording ? <Square size={20}/> : <Mic size={21}/>}
                   </button>}
-                  <button type="submit" disabled={busy || (!first && (recording || imageOptimizing)) || (!value.trim() && (first || !attachment))} aria-label="Enviar mensagem" title="Enviar mensagem"
+                  <button type="submit" disabled={busy || (mediaEnabled && (recording || imageOptimizing)) || (!value.trim() && (!mediaEnabled || !attachment))} aria-label="Enviar mensagem" title="Enviar mensagem"
                     className={`order-2 flex h-12 w-12 shrink-0 self-end items-center justify-center rounded-r-[11px] border-l border-primary/20 bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45 xl:order-none ${detachedWindow ? "md:order-none" : ""}`}>
                     {busy ? <LoaderCircle size={20} className="animate-spin"/> : <Send size={22}/>}
                   </button>
@@ -3397,13 +3431,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                      {runningAction==="finish" ? "Finalizando..." : "Finalizar"}
                    </AdminButton>}
                 </>}
-                {embedded && !protocolFilter && selected.status === "finished" && canAction("start") && selected.contact_phone && !draftingFinished && !newConversationDraft &&
-                  <AdminButton size="sm" disabled={Boolean(runningAction)}
-                    onClick={startNewProtocol}>Iniciar conversa</AdminButton>}
-                {!embedded && !protocolFilter && selected.status === "finished" &&
-                  canAction("reopen") && canAction("start") && selected.contact_phone && !draftingFinished && !newConversationDraft &&
-                  <AdminButton variant="secondary" size="sm" disabled={Boolean(runningAction)}
-                    onClick={startNewProtocol}><MessageSquareText size={15}/> Iniciar conversa</AdminButton>}
+
               </div>}
             </header>
             {contactDetailsOpen && <UnionWhatsAppContactDetails key={`contact-details:${selected.id}`}
@@ -3592,9 +3620,9 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             <footer className="relative z-30 shrink-0 border-t border-border bg-card px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-3 sm:pt-3 sm:pb-3">
               {conversationOpening ? <div role="status" className="mx-auto max-w-4xl py-2 text-center text-xs text-muted-foreground">
                 {conversationOpeningError ? "Aguardando recuperação das informações da conversa." : "Preparando atendimento..."}
-              </div> : newConversationDraft?.existingId===selected.id ? renderConversationComposer(true) : canReply ? renderConversationComposer(false) : selected.status==="finished" && draftingFinished ? renderConversationComposer(true,true) : <p className="py-2 text-center text-xs text-muted-foreground">
+              </div> : newConversationDraft?.existingId===selected.id ? renderConversationComposer(true) : canReply ? renderConversationComposer(false) : canStartFinished ? renderConversationComposer(true,true) : <p className="py-2 text-center text-xs text-muted-foreground">
                 {selected.status === "waiting" ? "Assuma o atendimento para responder." :
-                  selected.status === "finished" ? "Atendimento finalizado. Inicie uma conversa para responder." :
+                  selected.status === "finished" ? "Atendimento finalizado. Não é possível iniciar um novo atendimento." :
                   "Esta conversa está atribuída a outro atendente."}
               </p>}
             </footer>

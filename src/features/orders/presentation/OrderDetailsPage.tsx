@@ -1,3 +1,4 @@
+import { fiscalSourcePdfFilename } from "@/features/fiscal/domain/fiscal-source-filename.mjs";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { getOrderStatusBadgeClass } from "../domain/order-status-palette";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
@@ -383,7 +384,7 @@ export function OrderDetailsPage(props: Props) {
     const file=await fiscalWorkspaceCall<{contentBase64:string;mime:string;filename:string}>("order_fiscal_"+purpose,detail.organization_id,{orderId:detail.id,draftId});
     const bytes=Uint8Array.from(atob(file.contentBase64),c=>c.charCodeAt(0));
     if(String.fromCharCode(...bytes.subarray(0,5))!=="%PDF-")throw new Error("PDF fiscal indisponível.");
-    return new File([bytes],file.filename||"Nota fiscal.pdf",{type:"application/pdf"});
+    return new File([bytes],fiscalSourcePdfFilename(detail.os_number,file.filename||"Nota fiscal.pdf"),{type:"application/pdf"});
   };
   const printFiscalFile=async (draftId:string)=>{
     if(printingFiscalId||downloadingFiscalId)return;

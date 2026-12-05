@@ -2697,8 +2697,11 @@ if(action==="contacts_groups_manage") {
       }
       return json({success:true});
     }
-    // From here only text or private attachment sending remains.
-    if(thread.status !== "in_att" || (!owned && !canManage && !isParticipant)) {
+    // An explicitly requested first attachment can start a closed thread.
+    // The normal ownership/view checks above remain mandatory.
+    const firstMedia=body.first_media===true && thread.status==="finished" &&
+      (action==="prepare_media" || action==="send_media") && allowed("start") && canSend;
+    if(!firstMedia && (thread.status !== "in_att" || (!owned && !canManage && !isParticipant))) {
       return json({success:false,code:"not_assigned",error:"Assuma o atendimento antes de enviar mensagens."},409);
     }
     if(action==="prepare_media") {
@@ -2898,12 +2901,31 @@ if(action==="contacts_groups_manage") {
         error:"Não foi possível confirmar o envio. Verifique o WhatsApp antes de tentar novamente."},502);
     }
     const now=new Date().toISOString();
+    let firstProtocolId:string|null=null;
+    if(firstMedia){
+      // Only a confirmed provider send is allowed to activate a new protocol.
+      const {data:claimed,error:claimError}=await admin.from("union_whatsapp_conversations")
+        .update({status:"in_att",assigned_to:actorId,updated_at:now})
+        .eq("id",thread.id).eq("organization_id",org).eq("status","finished")
+        .select("id").maybeSingle();
+      if(claimError || !claimed)
+        return json({success:false,code:"delivery_confirmed",error:"Arquivo enviado, mas o atendimento mudou. Confira o histórico antes de repetir."},409);
+      const {data:protocol,error:protocolError}=await admin.from("union_whatsapp_protocols")
+        .select("id").eq("organization_id",org).eq("conversation_id",thread.id).is("closed_at",null).maybeSingle();
+      if(protocolError||!protocol)
+        return json({success:false,code:"delivery_confirmed",error:"Arquivo enviado, mas o novo protocolo não foi confirmado. Confira o histórico."},502);
+      firstProtocolId=protocol.id;
+      await admin.from("union_whatsapp_handoffs").insert({
+        organization_id:org,conversation_id:thread.id,actor_id:actorId,action:"start",
+      });
+    }
     const {data:message,error:insertError}=await admin.from("union_whatsapp_messages")
       .upsert({
         organization_id:org,channel_id:thread.channel_id,account_phone:thread.account_phone,conversation_id:thread.id,
         provider_message_id:messageId,direction:"outgoing",message_type:isMedia?kind:"text",
         body_text:outboundText,sender_name:senderName,sender_user_id:actorId,sent_at:now,delivery_status:"sent",origin:"union",
         media_path:isMedia?mediaPath:null,media_name:isMedia?name:null,media_mime:isMedia?mime:null,
+        ...(firstProtocolId ? {protocol_id:firstProtocolId} : {}),
         ...(reply ? {reply_to_provider_message_id:reply.id,reply_to_text:reply.text,
           reply_to_message_type:reply.type,reply_to_direction:reply.direction} : {}),
       },{onConflict:"channel_id,account_phone,provider_message_id",ignoreDuplicates:true})
@@ -2916,6 +2938,7 @@ if(action==="contacts_groups_manage") {
       // returns. It has the same provider ID; enrich the existing row instead
       // of showing two separate bubbles or dropping the private attachment.
       const patch:Record<string,unknown>={origin:"union",sender_user_id:actorId};
+      if(firstProtocolId)patch.protocol_id=firstProtocolId;
       if(senderName) patch.sender_name=senderName;
       if(outboundText) patch.body_text=outboundText;
       if(reply){
@@ -2964,7 +2987,7 @@ if(action==="contacts_groups_manage") {
         if(catalogError)console.warn("union-whatsapp-inbox: sticker_catalog_save_failed");
       }else console.warn("union-whatsapp-inbox: sticker_catalog_copy_failed");
     }
-    return json({success:true,message_id:message?.id || null,provider_message_id:messageId,provider_confirmed:true});
+    return json({success:true,message_id:message?.id || null,provider_message_id:messageId,provider_confirmed:true,...(firstMedia?{conversation_id:thread.id,first_message_sent:true}:{})});
   } catch(error) {
     console.error("union-whatsapp-inbox:",(error as Error)?.name || "unknown");
     return json({success:false,code:"operation_failed",

@@ -90,10 +90,10 @@ test("Atalhos da OS e Cadastros mostram o histórico sem reabrir protocolo encer
   const crm=read("src/features/whatsapp-channels/presentation/UnionWhatsAppCrmMenu.tsx");
   assert.match(modal, /onEmbeddedReady=\{setEmbeddedReady\}/);
   assert.match(modal, /Carregando atendimento\.\.\./);
-  assert.match(inbox, /embedded && !protocolFilter && selected\.status === "finished" && canAction\("start"\)/);
-  assert.match(inbox, /onClick=\{startNewProtocol\}>Iniciar conversa/);
-  assert.match(inbox, /!embedded && !protocolFilter && selected\.status === "finished"/);
-  assert.match(inbox, /canAction\("reopen"\) && canAction\("start"\)/);
+  assert.match(inbox, /const canStartFinished = Boolean\(selected && !conversationOpening && !conversationOpeningError && !protocolFilter && canSend/);
+  assert.match(inbox, /selected.status==="finished" && selected.contact_phone && canAction\("start"\)/);
+  assert.match(inbox, /\(embedded \|\| canAction\("reopen"\)\)/);
+  assert.doesNotMatch(inbox, /startNewProtocol|draftingFinished/);
   assert.match(inbox, /embedded && selected\.status==="finished" \? " · Histórico completo"/);
   assert.match(inbox, /setProtocolFilter\(null\)/);
   assert.match(inbox, /embedded \? Promise\.resolve\(\) : refresh\(true\)/);
@@ -653,12 +653,11 @@ test("Abrir WhatsApp pela OS ou Cadastros nao cria protocolo antes da primeira m
   assert.match(modal,/!message\.trim\(\)/);
 
   // Reabrir uma conversa finalizada na OS tambem requer uma mensagem.
-  const finished=inbox.slice(inbox.indexOf("const startNewProtocol = () =>"),
-    inbox.indexOf("const sendFinishedFirstMessage = async ()"));
-  assert.match(finished,/setDraftingFinished\(true\)/);
-  assert.doesNotMatch(finished,/operateUnionWhatsAppInbox/);
-  assert.match(inbox,/const conversationId=await startUnionWhatsAppWithFirstMessage\(/);
-  assert.match(inbox,/setDraftingFinished\(false\)/);
+  const finished=inbox.slice(inbox.indexOf("const canStartFinished ="),inbox.indexOf("// Focus once"));
+  assert.match(finished,/canStartFinished/);
+  assert.doesNotMatch(finished,/operateUnionWhatsAppInbox|startUnionWhatsAppWithFirstMessage/);
+  assert.match(inbox,/conversationId=await startUnionWhatsAppWithFirstMessage\(/);
+  assert.match(inbox,/canStartFinished \? renderConversationComposer\(true,true\)/);
 
   // O servidor confirma o envio antes de gravar protocolo ou reabrir conversa.
   const first=edge.slice(edge.indexOf("const firstMessage=typeof body.first_message"),
@@ -1312,17 +1311,18 @@ test("Atendimento finalizado nao volta para Aguardando sem primeira mensagem",()
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
   const repository=read("src/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository.ts");
-  // Botão manual exibe o rascunho, sem chamada que recria o protocolo vazio.
-  assert.doesNotMatch(inbox,/onClick=\{\(\) => void operate\("reopen"\)\}/);
-  assert.match(inbox,/canAction\("reopen"\) && canAction\("start"\) && selected\.contact_phone && !draftingFinished/);
-  assert.match(inbox,/onClick=\{startNewProtocol\}>/);
-  assert.match(inbox,/selected\.status==="finished" && draftingFinished \? renderConversationComposer\(true,true\)/);
+  // Histórico encerrado mostra o composer automaticamente sem gerar protocolo vazio.
+  assert.doesNotMatch(inbox,/onClick=\{\(\) => void operate\("reopen"\)\}|startNewProtocol|draftingFinished/);
+  assert.match(inbox,/canStartFinished \? renderConversationComposer\(true,true\)/);
+  assert.match(inbox,/finishedSendGate\.current/);
+  assert.match(inbox,/finishedSendRef\.current\?\.key!==key/);
+  assert.match(repository,/linked_conversation_id:expectedClosedConversationId/);
   const composer=inbox.slice(inbox.indexOf("const renderConversationComposer="),inbox.indexOf("const renderConversationComposer=")+18000);
   assert.match(composer,/const value=finished\?finishedFirstMessage:draft/);
   assert.match(composer,/if\(first\)\{if\(finished\)void sendFinishedFirstMessage\(\);else void sendNewConversationFirstMessage\(value\);\}else sendText\(\)/);
   assert.match(composer,/<form[\s\S]*?onSubmit=\{event => \{ event\.preventDefault\(\); submit\(\); \}\}/);
-  assert.match(composer,/disabled=\{busy \|\| \(!first && \(recording \|\| imageOptimizing\)\) \|\| \(!value\.trim\(\) && \(first \|\| !attachment\)\)\}/);
-  assert.match(inbox,/!finishedFirstMessage\.trim\(\)\)return;/);
+  assert.match(composer,/disabled=\{busy \|\| \(mediaEnabled && \(recording \|\| imageOptimizing\)\) \|\| \(!value\.trim\(\) && \(!mediaEnabled \|\| !attachment\)\)\}/);
+  assert.match(inbox,/\(!finishedFirstMessage\.trim\(\) && !attachment\)\)return;/);
   assert.match(inbox,/if\(!selected \|\| selected\.status!=="finished"/);
   assert.match(inbox,/await startUnionWhatsAppWithFirstMessage\(/);
   assert.match(repository,/if\(!text\)throw new Error\("Digite a primeira mensagem antes de iniciar o atendimento\."/);
@@ -1603,4 +1603,37 @@ test("vincular OS indica o mesmo número e vínculo existente sem adivinhar iden
   assert.ok(sql.includes("^[1-9][0-9][6-9][0-9]{7}$"));
   assert.ok(sql.includes("where m.preference = (select min(preference) from matches)"));
   assert.ok(sql.includes("limit 2"));
+});
+
+test("anexo inicial só abre protocolo após confirmação e mantém escopo e histórico",()=>{
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
+  assert.match(inbox,/const mediaEnabled=!first \|\| finished/);
+  assert.match(inbox,/mediaEnabled && onPrepareOrderDocument/);
+  assert.match(inbox,/first_media:true/);
+  assert.match(inbox,/<WhatsAppAttachmentPreview file=\{attachment\}/);
+  const first=edge.slice(edge.indexOf("const firstMedia="));
+  assert.match(first,/thread.status==="finished"/);
+  assert.match(first,/allowed\("start"\) && canSend/);
+  const prepare=first.slice(first.indexOf('if(action==="prepare_media")'),first.indexOf("const text=typeof body.text"));
+  assert.doesNotMatch(prepare,/status:"in_att"|union_whatsapp_protocols/);
+  assert.ok(first.indexOf("messageId=await signedBridge(")<first.indexOf("if(firstMedia){"));
+  assert.match(first,/\.eq\("status","finished"\)/);
+  assert.match(first,/protocol_id:firstProtocolId/);
+  assert.match(first,/patch.protocol_id=firstProtocolId/);
+});
+
+test("prévia local do anexo usa miniatura e visualizador existente",()=>{
+  const preview=read("src/features/whatsapp-channels/presentation/WhatsAppAttachmentPreview.tsx");
+  const viewer=read("src/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer.tsx");
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  assert.match(preview,/doc.getPage\(1\)/);
+  assert.match(preview,/page.render\(/);
+  assert.match(preview,/loadingTask.destroy\(\)/);
+  assert.match(preview,/<img src=\{url\}/);
+  assert.match(preview,/onClick=\{\(\)=>setOpen\(true\)\}/);
+  assert.match(preview,/<UnionWhatsAppMediaViewer url=\{url\}/);
+  assert.match(viewer,/<PdfInlineViewer source=\{pdfSource\}/);
+  assert.match(inbox,/setMediaPreview\(previewUrls.create\(prepared\)\)/);
+  assert.doesNotMatch(preview,/supabase|operateUnionWhatsAppInbox/);
 });

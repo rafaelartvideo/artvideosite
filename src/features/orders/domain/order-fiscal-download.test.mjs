@@ -14,3 +14,11 @@ test("authorized fiscal PDF has separate print and download actions using print 
   assert.ok(row.includes("<Download size={15}/>"));
   assert.ok(row.includes("Nº {d.number}"));
 });
+
+test("PDF fiscal vinculado utiliza o número da OS ou venda, não o número da nota",async()=>{
+ const {fiscalSourcePdfFilename}=await import("../../fiscal/domain/fiscal-source-filename.mjs");
+ assert.equal(fiscalSourcePdfFilename("489"),"Nota fiscal - 489.pdf");
+ assert.equal(fiscalSourcePdfFilename(123),"Nota fiscal - 123.pdf");
+ assert.equal(fiscalSourcePdfFilename(null,"nfse-57.pdf"),"nfse-57.pdf");
+ assert.match(source,/fiscalSourcePdfFilename\(detail\.os_number/);
+});
