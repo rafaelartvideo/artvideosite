@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Download, ExternalLink, FileText, LoaderCircle, PanelTop, Play, Video, RotateCcw, RotateCw, Scan, X, ZoomIn, ZoomOut } from "lucide-react";
 import { createPortal } from "react-dom";
+import { PdfInlineViewer } from "@/shared/ui/admin/PdfInlineViewer";
 import { useDetachedMediaWindow } from "./useDetachedMediaWindow";
 import { downloadMediaWebp } from "../application/download-media-webp";
 import { mediaViewerFitScale, mediaViewerPanBounds, normalizeMediaRotation } from "../domain/media-viewer-rotation";
 
 type WhatsAppMediaViewerProps = {
   url:string;
+  pdfSource?:Blob;
   downloadUrl?:string|null;
   type:string;
   name:string;
@@ -41,7 +43,7 @@ const clampZoom=(value:number)=>Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,value));
 // A mesma visualização para imagens da conversa e arquivos do perfil do contato.
 // Tocar na imagem nunca abre outra guia: zoom, movimento e abertura do arquivo são ações separadas.
 export function UnionWhatsAppMediaViewer({
-  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,
+  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,pdfSource,
 }:WhatsAppMediaViewerProps){
   const isImage=type==="image"||type==="sticker";
   const isPhoto=type==="image";
@@ -281,7 +283,9 @@ export function UnionWhatsAppMediaViewer({
           </div>
           :type==="audio"
             ?<audio controls src={url} className="w-full max-w-sm"/>
-            :<FileText size={54} className="text-white"/>}
+            :pdfSource
+              ?<div className="h-full min-h-0 w-full max-w-[1000px] overflow-hidden rounded-lg bg-card shadow-xl"><PdfInlineViewer source={pdfSource} title={name} className="h-full"/></div>
+              :<FileText size={54} className="text-white"/>}
     </div>
     {isImage&&<div role="group" aria-label="Controles da imagem"
       className="flex shrink-0 items-center gap-1 rounded-lg border border-white/20 bg-black/65 p-1 text-white">
