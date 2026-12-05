@@ -615,7 +615,14 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    return {rows,page,hasMore:start+orders.length<(fetched.count??0),candidates:fetched.count??0};
  }
  if(action==="draft_list"){
-   const rows=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).order("updated_at",{ascending:false}).limit(100));
+   let query=scope(admin.from("fiscal_order_drafts").select(draftFields));
+   if(body.orderId!==undefined){
+     if(!uuid.test(body.orderId||"")||!["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address","fiscal.documents.download"].every(permitted))fail("FISCAL_ACCESS_DENIED");
+     const order=result(await acting.from("service_orders").select("id").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
+     if(!order)fail("FISCAL_ACCESS_DENIED");
+     query=query.eq("service_order_id",order.id).eq("state","review");
+   }
+   const rows=result(await query.order("updated_at",{ascending:false}).limit(100));
    const operations=rows.length?result(await scope(admin.from("fiscal_homologation_operations").select("id,order_draft_id,state")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).in("order_draft_id",rows.map(r=>r.id))):[];
    const nfse=rows.length?result(await scope(admin.from("fiscal_nfse_production_drafts").select("id,order_draft_id,state,error_code,issue_enabled,official_number,protocol,access_key,rps_number,cancel_state")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).in("order_draft_id",rows.map(r=>r.id))):[];
    const goods=rows.length?result(await scope(admin.from("fiscal_goods_production_operations").select("id,order_draft_id,state,official_number,access_key,protocol,error_code")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).in("order_draft_id",rows.map(r=>r.id))):[];
