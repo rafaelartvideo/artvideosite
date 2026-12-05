@@ -1161,8 +1161,8 @@ setTestFlowError('');
 
   const displayingCall = callState !== "idle" && !queueDeferred;
   const showIdleDialer = callState === "idle" || queueDeferred;
-  const dialerContent = <div data-pbx-dialer className="space-y-3">
-    <div data-pbx-dial-controls className={displayingCall ? "mx-auto w-full max-w-[390px] space-y-3" : "space-y-3"}>
+  const dialerContent = <div data-pbx-dialer className={isPageOpen?"min-w-0 space-y-2 sm:space-y-3":"space-y-3"}>
+    <div data-pbx-dial-controls className={displayingCall ? "mx-auto w-full max-w-[390px] space-y-3" : isPageOpen ? "min-w-0 space-y-2.5 sm:space-y-3" : "space-y-3"}>
     {connectedElsewhere&&<div className="space-y-2"><p role="status" className="text-center text-xs text-muted-foreground">{otherTab?.busy?"Ramal em uso em outra aba":"Ramal conectado em outra aba"}</p>{managedExtension&&!manualMode&&<AdminButton variant="secondary" className="!w-full" disabled={takingOver||otherTab?.busy} onClick={()=>void useHere()}>Usar nesta aba</AdminButton>}</div>}
     {callModeUnavailable && <p role="status" className="text-xs text-muted-foreground">Modo de chamada sem atualização. A central continua verificando as permissões.</p>}
           {displayingCall && <div data-pbx-call-summary role="status" className={`rounded-lg border p-3 ${held && callState === "active"
@@ -1200,7 +1200,7 @@ setTestFlowError('');
           {showIdleDialer && <div data-pbx-dial-target className="space-y-2">
             <AdminFieldLabel label={dialMode === "external" && canUseExternal ? "Número com DDD" : "Ramal, fila ou URA"} />
             <div className="relative">
-              <FInput type="tel" inputMode="tel" autoComplete="off"
+              <FInput type="tel" inputMode="tel" autoComplete="off" className="pr-10"
                 aria-label="Digite nome ou número" placeholder={dialMode === "external" && canUseExternal ? "DDD + telefone" : "Digite um número"}
                 value={dialMode === "external" && canUseExternal ? formatPbxNumber(externalTarget) : dialTarget}
                 onChange={event => {
@@ -1230,7 +1230,7 @@ setTestFlowError('');
             className="flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-primary">
             Teclado numérico {callKeypadExpanded ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}
           </button>}
-          {(showIdleDialer || (callState === "active" && callKeypadExpanded)) && <div data-pbx-keypad className="grid grid-cols-3 gap-2" aria-label="Teclado de discagem">
+          {(showIdleDialer || (callState === "active" && callKeypadExpanded)) && <div data-pbx-keypad className={isPageOpen?"grid grid-cols-3 gap-1.5 sm:gap-2":"grid grid-cols-3 gap-2"} aria-label="Teclado de discagem">
             {([["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]] as const).map(([digit, letters]) =>
               <button key={digit} type="button" aria-label={`Tecla ${digit}`}
                 disabled={showIdleDialer && (digit === "*" || digit === "#") || (!showIdleDialer && callState !== "active") || (callState === "active" && dtmfDisabled)}
@@ -1246,12 +1246,12 @@ setTestFlowError('');
                     }
                   }
                 }}
-                className="flex h-[60px] flex-col items-center justify-center rounded-lg border border-border bg-background text-xl font-semibold text-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-35">
+                className={`flex ${isPageOpen?"h-12 sm:h-14 xl:h-[60px]":"h-[60px]"} min-w-0 flex-col items-center justify-center rounded-lg border border-border bg-background text-xl font-semibold leading-tight text-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-35`}>
                 {digit}<span className="text-[10px] font-normal tracking-wide text-muted-foreground">{letters || "\u00a0"}</span>
               </button>)}
           </div>}
           {showIdleDialer && <>
-            <AdminButton variant="primary" className="!w-full" disabled={!registeredAndIdle || !canMakeCalls || (dialMode === "external" && canUseExternal ? !normalizeNationalDestination(externalTarget) : !internalDestinationReady)}
+            <AdminButton variant="primary" className={isPageOpen?"!w-full min-h-11 sm:min-h-12":"!w-full"} disabled={!registeredAndIdle || !canMakeCalls || (dialMode === "external" && canUseExternal ? !normalizeNationalDestination(externalTarget) : !internalDestinationReady)}
               onClick={dialMode === "external" && canUseExternal ? callExternal : callInternal}>
               <Phone size={17}/> Ligar
             </AdminButton>

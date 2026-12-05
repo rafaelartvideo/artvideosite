@@ -317,8 +317,8 @@ export function UnionPbxOperatorWorkspace({
   ];
 
   return <div className="min-w-0 space-y-3 text-foreground">
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+    <div className="flex min-w-0 flex-col items-center gap-2 xl:flex-row xl:justify-between xl:gap-x-4">
+      <div className="w-full min-w-0 max-w-[760px] max-xl:[&_[role=tablist]]:justify-center max-xl:[&_[role=tablist]]:gap-7 max-xl:[&_[role=tab]]:px-3 xl:max-w-none xl:flex-1">
         <AdminSubsectionTabs<WorkspaceMode>
       ariaLabel="Subseções da central de chamadas"
       value={mode}
@@ -330,7 +330,7 @@ export function UnionPbxOperatorWorkspace({
       }}
     />
       </div>
-      <div role="group" aria-label="Ações do PABX" className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+      <div role="group" aria-label="Ações do PABX" className="flex w-full min-w-0 flex-wrap items-center justify-center gap-1.5 max-xl:[&>button]:min-h-10 max-xl:[&>div>button]:min-h-10 max-sm:[&>button]:px-2 max-sm:[&>div>button]:px-2 sm:gap-2 xl:w-auto xl:justify-end">
         <AdminButton variant="secondary" size="sm" aria-label="Dispositivos e testes de áudio"
           title="Dispositivos e testes de áudio" onClick={onDeviceSettings}>
           <Headphones size={16}/> Áudio
@@ -342,7 +342,7 @@ export function UnionPbxOperatorWorkspace({
             <Settings2 size={16}/> Configurações
           </AdminButton>
           {settingsOpen && <div id="pbx-module-settings"
-            className="absolute right-0 top-full z-40 mt-2 w-[min(270px,calc(100vw-1.5rem))] rounded-xl border border-border bg-card p-2 text-sm shadow-xl">
+            className="absolute left-1/2 top-full z-40 mt-2 w-[min(270px,calc(100vw-2rem))] -translate-x-1/2 xl:left-auto xl:right-0 xl:translate-x-0 rounded-xl border border-border bg-card p-2 text-sm shadow-xl">
             <div className="flex items-center justify-between gap-2 border-b border-border px-2 pb-2">
               <span className="text-xs font-semibold">Configurações gerais</span>
               <button type="button" aria-label="Fechar menu" onClick={()=>setSettingsOpen(false)}><X size={15}/></button>
@@ -356,16 +356,16 @@ export function UnionPbxOperatorWorkspace({
       </div>
     </div>
     <div className="grid min-w-0 items-stretch gap-2 xl:grid-cols-[minmax(320px,390px)_minmax(0,1fr)]">
-        <section aria-label="Discador" className="min-w-0 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        <section aria-label="Discador" className="mx-auto w-full min-w-0 max-w-[760px] rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5 xl:max-w-none xl:p-4">
 
-          <div className="mb-4 flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
+          <div className="mb-3 flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 sm:mb-4">
             <div className="min-w-0 flex-1"><h2 className="text-sm font-bold">Telefone</h2><p className="truncate text-xs text-muted-foreground" title={lineLabel}>{lineLabel}</p></div>
             <PbxConnectionButton status={connectionStatus} extension={extensionNumber} checking={checkingConnection} onClick={onConnectionSettings}
               aria-label={connectedElsewhere?"Usar ramal nesta aba":connectionStatus==="registered"?"Desconectar ramal":connectionStatus==="connecting"?"Cancelar conexão":"Conectar ramal"} title={extensionLabel+(connectedElsewhere?" · Conectado em outra aba":"")}/>
           </div>
           {dialer}
         </section>
-        <section aria-label="Painel de chamadas" className="flex min-h-[300px] xl:min-h-[570px] min-w-0 flex-col rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:p-5">
+        <section aria-label="Painel de chamadas" className="mx-auto flex w-full min-h-[300px] min-w-0 max-w-[760px] flex-col rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:min-h-[570px] xl:max-w-none xl:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold">{mode === "chamadas" ? "Recentes" : "Contatos internos"}</h2>

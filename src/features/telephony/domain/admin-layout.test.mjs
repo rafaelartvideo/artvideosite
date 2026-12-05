@@ -44,7 +44,7 @@ test('PABX usa console do operador e modais protegidos mantendo a chamada', asyn
   assert.match(nav, /<AdminButton variant="secondary" size="sm" onClick=\{onBack\}/);
   assert.doesNotMatch(nav, /trailing=\{|ADMIN_SUBSECTION_TAB_CLASS/);
   assert.match(nav, /xl:grid-cols-\[minmax\(320px,390px\)_minmax\(0,1fr\)\]/);
-  assert.match(nav, /mb-4 flex min-w-0 items-center justify-between gap-2/);
+  assert.match(nav, /mb-3 flex min-w-0 items-center justify-between gap-2/);
   const connectionPath = 'src/features/telephony/presentation/PbxConnectionButton.tsx';
   const connection = readFileSync(connectionPath, 'utf8');
   assert.match(nav, /<PbxConnectionButton status=\{connectionStatus\} extension=\{extensionNumber\} checking=\{checkingConnection\}/);
@@ -52,7 +52,7 @@ test('PABX usa console do operador e modais protegidos mantendo a chamada', asyn
   assert.ok((await transformWithEsbuild(connection, connectionPath, { loader: 'tsx' })).code);
   assert.match(nav, /truncate text-xs text-muted-foreground" title=\{lineLabel\}/);
   assert.match(nav, /role="group" aria-label="Filtrar chamadas"/);
-  assert.match(nav, /relative min-w-\[170px\] flex-1/);
+  assert.match(nav, /relative w-full min-w-0/);
   assert.match(nav, /border-b border-border\/60 px-1\.5 py-2/);
   assert.match(nav, /open=\{detailsOpen && isActive\}/);
   assert.match(nav, /title="Detalhes do contato"/);
@@ -105,3 +105,13 @@ test('filas tem ações no cabeçalho, atendentes recolhíveis e confirmações 
   assert.ok((await transformWithEsbuild(source,root+path,{loader:'tsx'})).code.length>100);
  }
 });
+
+ test("PABX mobile and tablet center submenu, actions and compact dialer",()=>{
+  const nav=readFileSync("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx","utf8");
+  const page=readFileSync("src/features/telephony/presentation/UnionPbxToolPage.tsx","utf8");
+  assert.ok(nav.includes("max-xl:[&_[role=tablist]]:justify-center"));
+  assert.ok(nav.includes('aria-label="Ações do PABX" className="flex w-full min-w-0 flex-wrap items-center justify-center'));
+  assert.ok(nav.includes('aria-label="Discador" className="mx-auto w-full min-w-0 max-w-[760px]'));
+  assert.ok(page.includes('isPageOpen?"h-12 sm:h-14 xl:h-[60px]":"h-[60px]"'));
+  assert.ok(page.includes('isPageOpen?"!w-full min-h-11 sm:min-h-12":"!w-full"'));
+ });
