@@ -41,7 +41,7 @@ export async function syncPortalIssued({admin,binding:b,account,token,limit=4,de
    if(existing&&(!portalMatchesStored(d,existing)||existing.state==="cancelled"&&d.state!=="cancelled"))throw Error("FISCAL_PORTAL_IDENTITY_UNVERIFIED");
    const now=new Date().toISOString();
    if(existing&&d.revision===existing.remote_revision&&d.state===existing.state){
-    result(await scope(admin.from("fiscal_portal_issued_documents").update({checked_at:now}),b).eq("id",existing.id).eq("session_revision",account.session_revision));saved++;continue;
+    result(await scope(admin.from("fiscal_portal_issued_documents").update({checked_at:now,...(!existing.recipient_name&&d.recipientName?{recipient_name:d.recipientName}:{})}),b).eq("id",existing.id).eq("session_revision",account.session_revision));saved++;continue;
    }
    // A previously verified identity can be marked cancelled only by a matching official detail.
    if(existing&&d.state==="cancelled"&&d.number){
@@ -54,7 +54,7 @@ export async function syncPortalIssued({admin,binding:b,account,token,limit=4,de
    const xml=new TextDecoder(/encoding=["'](?:ISO-8859-1|windows-1252)["']/i.test(prefix)?"windows-1252":"utf-8",{fatal:true}).decode(bytes);
    const meta=capturedMetadata(xml,"nfse",b.cnpj,d.fiscalKey??"");
    if(!["issued","both"].includes(meta.fiscal_direction)||!meta.document_number||!/^\d{1,30}$/.test(meta.document_number)||/^0+$/.test(meta.document_number)||d.number&&normalizeNumber(d.number)!==normalizeNumber(meta.document_number))throw Error("FISCAL_PORTAL_XML_UNVERIFIED");
-   const row={binding_id:b.id,organization_id:b.organization_id,account_id:b.account_id,cnpj:b.cnpj,external_company_id:company,session_revision:account.session_revision,remote_id:r.id,document_type:"nfse",official_number:d.number??meta.document_number,fiscal_key:d.fiscalKey,xml_sha256:file.sha256,state:d.state,remote_revision:d.revision,issuer_name:meta.issuer_name,recipient_name:meta.recipient_name,document_total:meta.document_total,issued_date_key:issuedDate(xml),checked_at:now};
+   const row={binding_id:b.id,organization_id:b.organization_id,account_id:b.account_id,cnpj:b.cnpj,external_company_id:company,session_revision:account.session_revision,remote_id:r.id,document_type:"nfse",official_number:d.number??meta.document_number,fiscal_key:d.fiscalKey,xml_sha256:file.sha256,state:d.state,remote_revision:d.revision,issuer_name:meta.issuer_name,recipient_name:meta.recipient_name??d.recipientName,document_total:meta.document_total,issued_date_key:issuedDate(xml),checked_at:now};
    result(await admin.from("fiscal_portal_issued_documents").upsert(row,{onConflict:"binding_id,remote_id,session_revision"}));
    saved++;
   }catch(e){unverified++;console.warn(JSON.stringify({event:"fiscal_portal_candidate_unverified",code:e instanceof Error&&/^FISCAL_PORTAL_[A-Z_]+$/.test(e.message)?e.message:"FISCAL_PROVIDER_READ_FAILED",status:(e as any)?.status??0}));}

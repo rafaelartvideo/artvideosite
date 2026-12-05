@@ -21,7 +21,9 @@ export function portalDetail(raw,remoteId,company,cnpj){
  const official=String(d.official_id??"");
  const number=/^\d{1,30}$/.test(official)&&!/^[0]+$/.test(official)?official:null;
  if(number&&fiscalKey&&normalizeNumber(number)!==normalizeNumber(fiscalKey.slice(23,36)))fail();
- return {remoteId,state:d.state,revision:d.revision,fiscalKey,number:fiscalKey?fiscalKey.slice(23,36):number};
+ const name=d.commercial?.customer?.name;
+ const recipientName=typeof name==="string"&&name.trim().length>0&&name.trim().length<=240&&!/[\p{Cc}\p{Cf}]/u.test(name)?name.trim():null;
+ return {remoteId,state:d.state,revision:d.revision,fiscalKey,number:fiscalKey?fiscalKey.slice(23,36):number,recipientName};
 }
 export function portalMatchesStored(d,row){
  return d.remoteId===row.remote_id&&d.revision>=row.remote_revision&&(!row.fiscal_key||d.fiscalKey===row.fiscal_key)&&(!d.number||normalizeNumber(d.number)===normalizeNumber(row.official_number));
