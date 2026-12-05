@@ -5,9 +5,10 @@ import { refreshCapturedMetadata } from "../_shared/fiscal/captured-metadata.ts"
 import { readManifestationEvidence } from "../_shared/fiscal/manifestation-evidence.ts";
 import { validNfeKey } from "../_shared/fiscal/recipient-manifestation.mjs";
 import { syncPendingStatus } from "../_shared/fiscal/pending-status-sync.mjs";
+import {syncPortalIssued} from "../_shared/fiscal/portal-issued-sync.ts";
 import {inspectEmission} from "../_shared/fiscal/emission-read-diagnostics.mjs";
 import {nfseRecoveryFilters,captureErrorCode} from "../_shared/fiscal/capture-recovery.mjs";
-const types=new Set(["nfe","nfce","nfse","cte","eventonfe","eventocte","pending","manifestation_diagnostics","emission_diagnostics"]);
+const types=new Set(["nfe","nfce","nfse","cte","eventonfe","eventocte","pending","manifestation_diagnostics","emission_diagnostics","emission_sync"]);
 const uuid=/^[0-9a-f-]{36}$/i;
 const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 Deno.serve(async request=>{
@@ -44,7 +45,7 @@ Deno.serve(async request=>{
   let captureFailed=false,processed=0,hasMore=false;
   let recovery:{processed:number;hasMore:boolean;error?:string}|null=null;
   let captureError:string|null=null;
-  try{if(type!=="pending"&&type!=="manifestation_diagnostics"&&type!=="emission_diagnostics"){const result=await sync({bindingId,type,limit:type==="eventocte"?1:2});processed=result.processed;hasMore=result.hasMore;}}
+  try{if(type!=="pending"&&type!=="manifestation_diagnostics"&&type!=="emission_diagnostics"&&type!=="emission_sync"){const result=await sync({bindingId,type,limit:type==="eventocte"?1:2});processed=result.processed;hasMore=result.hasMore;}}
   catch(error){captureFailed=true;captureError=captureErrorCode(error);console.warn(JSON.stringify({event:"fiscal_capture_failure",type,code:captureError}));}
   // A provider may expose late or out-of-order NFS-e below the global cursor.
   // Reuse immutable XML validation, same tenant lease and a separate date cursor.
@@ -66,6 +67,7 @@ Deno.serve(async request=>{
    admin.from("fiscal_account_cnpjs").select("verified_at").eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle()
   ]);
   if([org,module,account,inventory].some(r=>r.error)||org.data?.document?.replace(/\D/g,"")!==b.cnpj||!module.data||!account.data?.inventory_verified_at||!inventory.data?.verified_at)return reply(403,{error:"ACCESS_DENIED"});
+  if(type==="emission_sync")return reply(200,await syncPortalIssued({admin,binding:b,account:account.data,token:await resolveSecret({accountId:b.account_id,credentialRef:account.data.credential_ref}),deadline:started+50000}));
   if(type==="emission_diagnostics")return reply(200,await inspectEmission({admin,binding:b,account:account.data,token:await resolveSecret({accountId:b.account_id,credentialRef:account.data.credential_ref})}));
   if(type==="manifestation_diagnostics"){
    const configured=!!await resolveServiceCredential(admin,b,account.data,(key:string)=>Deno.env.get(key));
@@ -79,6 +81,11 @@ Deno.serve(async request=>{
    const outcome=await syncPendingStatus({admin,binding:b,account:account.data,actorId:null,resolveToken:()=>resolveSecret({accountId:b.account_id,credentialRef:account.data.credential_ref})});
    return reply(outcome.unavailable?503:200,outcome);
   }
+  let portal=null;
+  if(type==="nfse"&&!captureFailed&&Date.now()-started<17000){
+   try{portal=await syncPortalIssued({admin,binding:b,account:account.data,token:await resolveSecret({accountId:b.account_id,credentialRef:account.data.credential_ref}),limit:2,deadline:started+42000});}
+   catch(e){portal={unavailable:true};console.warn(JSON.stringify({event:"fiscal_portal_sync_unavailable",status:(e as any)?.status??0}));}
+  }
   const rows=await admin.from("fiscal_captured_documents").select("id,organization_id,binding_id,account_id,document_type,fiscal_key,storage_key,sha256").eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("document_type",type).is("direction_checked_at",null).order("captured_at").limit(30);
   if(rows.error)return reply(503,{error:"FISCAL_PERSISTENCE_UNAVAILABLE"});
   let classified=0;
@@ -88,7 +95,7 @@ Deno.serve(async request=>{
   }
   const reported=await admin.rpc("fiscal_capture_report",{p_binding:bindingId,p_type:type,p_token:leaseToken,p_processed:processed,p_classified:classified,p_more:hasMore,p_failed:captureFailed,p_backlog:rows.data.length===30||classified<rows.data.length});
   if(reported.error)return reply(503,{error:"FISCAL_REPORT_UNAVAILABLE"});
-  return reply(captureFailed?503:200,{processed,hasMore,classified,captureFailed,captureError,recovery});
+  return reply(captureFailed?503:200,{processed,hasMore,classified,captureFailed,captureError,recovery,portal});
  }catch{return reply(503,{error:"FISCAL_WORKER_UNAVAILABLE"});}
  finally{if(bindingIdForLease&&leaseToken)await admin.rpc("fiscal_capture_release",{p_binding:bindingIdForLease,p_token:leaseToken});}
 });
