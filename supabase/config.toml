@@ -90,3 +90,7 @@ verify_jwt = false # Internal cron token verified via service-only RPC.
 
 [functions.union-pbx-queue-preview]
 verify_jwt = false
+
+# Internal avatar refresh worker: private scheduler token checked by service-only claim RPC.
+[functions.union-whatsapp-avatar-worker]
+verify_jwt = false
