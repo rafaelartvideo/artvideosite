@@ -674,7 +674,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         if (!refreshedAgain.error && refreshedAgain.data) refreshed = refreshedAgain.data as unknown as Registration;
       }
 
-      if(photoFile){
+      if(photoFile&&form.roles.includes("employee")){
         await saveRegistrationPhoto(activeOrganizationId,savedId,photoFile);
         setPhotoFile(null);
         void queryClient.invalidateQueries({queryKey:["registration-photo",activeOrganizationId,savedId]});
