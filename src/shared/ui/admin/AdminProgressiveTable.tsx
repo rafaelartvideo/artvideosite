@@ -79,7 +79,7 @@ export function AdminProgressiveTable({
     }, { root, rootMargin: "0px 0px 200px 0px" });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, loadMoreError, loadedCount]);
+  }, [hasMore, loadingMore, loadMoreError, loadedCount, onLoadMore]);
 
   return <div ref={surface} className="relative min-w-0">
     <AdminCard className={className} square={square}>

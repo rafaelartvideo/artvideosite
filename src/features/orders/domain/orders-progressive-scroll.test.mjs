@@ -62,3 +62,12 @@ test("seta de retorno ao topo salta discretamente sem mover o botão", () => {
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.admin-back-to-top-arrow \{ animation: none; \}/);
   assert.doesNotMatch(ui, /className="pointer-events-auto[^"]*admin-back-to-top-arrow/);
 });
+
+
+test("tabela compartilhada exibe total do filtro e carregados antes dos registros", () => {
+  const ui = read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  assert.ok(ui.indexOf("Total do filtro:") < ui.indexOf("{children}"));
+  assert.ok(ui.indexOf("{legend}") < ui.indexOf("Total do filtro:"));
+  assert.match(ui, /loadedCount\.toLocaleString\("pt-BR"\)/);
+  assert.match(ui, /hasActiveFilters &&/);
+});

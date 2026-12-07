@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query";
 
 type QueryOptions<T> = Omit<UseQueryOptions<T, Error, T, QueryKey>, "queryKey" | "queryFn" | "enabled"> & {
@@ -9,7 +9,7 @@ type QueryOptions<T> = Omit<UseQueryOptions<T, Error, T, QueryKey>, "queryKey" |
   /** By default the existing last key object has a page field. Scalar page keys specify their index. */
   pageIndex?: number;
 };
-type Progress = { loadedCount: number; totalCount: number; hasMore: boolean; loadingMore: boolean; loadMoreError: boolean; onLoadMore: () => void; onRetry: () => void };
+export type ProgressiveTableState = { loadedCount: number; totalCount: number; hasMore: boolean; loadingMore: boolean; loadMoreError: boolean; onLoadMore: () => void; onRetry: () => void };
 type Adapter<T, R> = { rows: (data: T) => readonly R[]; total: (data: T) => number; rowKey: (row: R) => string; merge: (first: T, rows: R[], pages: T[]) => T };
 
 export function progressivePageKey(key: QueryKey, page: number, index = key.length - 1): QueryKey {
@@ -18,7 +18,7 @@ export function progressivePageKey(key: QueryKey, page: number, index = key.leng
 
 /** Cache each bounded page separately, using the module's original keys and permissions.
  * Only the first page can be a placeholder. Never append stale rows to a new filter. */
-export function useProgressivePageQuery<T, R>(options: QueryOptions<T>, adapter: Adapter<T, R>): UseQueryResult<T, Error> & { progressive: Progress } {
+export function useProgressivePageQuery<T, R>(options: QueryOptions<T>, adapter: Adapter<T, R>): UseQueryResult<T, Error> & { progressive: ProgressiveTableState } {
   const { queryKey, queryFn, pageSize, pageIndex, enabled = true, placeholderData, ...rest } = options;
   const firstKey = progressivePageKey(queryKey, 1, pageIndex);
   const scope = JSON.stringify(firstKey);
@@ -28,24 +28,36 @@ export function useProgressivePageQuery<T, R>(options: QueryOptions<T>, adapter:
   const pageLimit = Math.max(1, Math.ceil(total / pageSize));
   const count = enabled && !first.isPlaceholderData && first.data && progress.scope === scope ? Math.min(progress.count, pageLimit) : 1;
   useEffect(() => {
-    setProgress(current => current.scope === scope ? current : { scope, count: 1 });
-  }, [scope]);
-  const extra = useQueries({ queries: Array.from({ length: count - 1 }, (_, i) => ({
+    setProgress(current => current.scope !== scope ? { scope, count: 1 } : first.data && !first.isPlaceholderData && current.count > pageLimit ? { scope, count: pageLimit } : current);
+  }, [scope, pageLimit, first.data, first.isPlaceholderData]);
+  const queries: UseQueryOptions<T, Error, T, QueryKey>[] = Array.from({ length: count - 1 }, (_, i) => ({
     ...rest, queryKey: progressivePageKey(queryKey, i + 2, pageIndex),
     queryFn: () => queryFn(i + 2), enabled: enabled && !first.isPlaceholderData,
-    refetchOnWindowFocus: false, placeholderData: undefined,
-  })) }) as UseQueryResult<T, Error>[];
-  const pages: T[] = [];
-  if (first.data) pages.push(first.data);
-  // Only include contiguous successful pages. An error never leaves a gap in the list.
-  if (!first.isPlaceholderData && first.data) for (const query of extra) {
-    if (!query.data) break;
-    pages.push(query.data);
-  }
-  const rows = Array.from(new Map(pages.flatMap(data => adapter.rows(data)).map(row => [adapter.rowKey(row), row] as const)).values());
-  const data = first.data ? adapter.merge(first.data, rows, pages) : undefined;
-  const loadingMore = extra.some(query => query.isPending || query.isFetching);
-  const loadMoreError = extra.some(query => query.isError);
+    refetchOnWindowFocus: false, refetchInterval: false, placeholderData: undefined,
+  }));
+  const extra = useQueries({ queries, combine: (results) => {
+    const pages: T[] = [];
+    for (const query of results) {
+      if (!query.data) break;
+      pages.push(query.data);
+    }
+    return {
+      pages,
+      loadingMore: results.some(query => query.isPending || query.isFetching),
+      loadMoreError: results.some(query => query.isError),
+      retry: () => { for (const query of results) if (query.isError) void query.refetch(); },
+    };
+  } });
+  // useQueries combine structurally shares unchanged page data. Keep the merged
+  // data stable for module effects that depend on arrays returned by queries.
+  const merged = useMemo(() => {
+    if (!first.data) return { data: undefined, loadedCount: 0 };
+    if (first.isPlaceholderData || extra.pages.length === 0) return { data: first.data, loadedCount: adapter.rows(first.data).length };
+    const pages = [first.data, ...extra.pages];
+    const rows = Array.from(new Map(pages.flatMap(data => adapter.rows(data)).map(row => [adapter.rowKey(row), row] as const)).values());
+    return { data: adapter.merge(first.data, rows, pages), loadedCount: rows.length };
+  }, [first.data, first.isPlaceholderData, extra.pages]);
+  const { loadingMore, loadMoreError } = extra;
   const hasMore = enabled && !!first.data && !first.isPlaceholderData && !first.isFetching && count < pageLimit;
   const onLoadMore = () => {
     if (!hasMore || loadingMore || loadMoreError) return;
@@ -54,15 +66,15 @@ export function useProgressivePageQuery<T, R>(options: QueryOptions<T>, adapter:
       return requested !== count ? current : { scope, count: count + 1 };
     });
   };
-  return { ...first, data, progressive: {
-    loadedCount: rows.length, totalCount: total, hasMore, loadingMore, loadMoreError,
-    onLoadMore, onRetry: () => { for (const query of extra) if (query.isError) void query.refetch(); },
-  }} as UseQueryResult<T, Error> & { progressive: Progress };
+  return { ...first, data: merged.data, progressive: {
+    loadedCount: merged.loadedCount, totalCount: total, hasMore, loadingMore, loadMoreError,
+    onLoadMore, onRetry: extra.retry,
+  }} as UseQueryResult<T, Error> & { progressive: ProgressiveTableState };
 }
 
-export function useProgressiveItemsQuery<T extends { items: { id: string }[]; total: number }>(options: QueryOptions<T>) {
+export function useProgressiveItemsQuery<T extends { items: { id: string | number }[]; total: number }>(options: QueryOptions<T>) {
   return useProgressivePageQuery<T, T["items"][number]>(options, {
-    rows: data => data.items as T["items"], total: data => data.total, rowKey: row => row.id,
+    rows: data => data.items as T["items"], total: data => data.total, rowKey: row => String(row.id),
     merge: (first, rows) => ({ ...first, items: rows }),
   });
 }
