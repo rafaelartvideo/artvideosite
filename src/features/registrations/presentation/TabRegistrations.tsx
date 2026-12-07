@@ -64,7 +64,7 @@ import { RegistrationContactsPage } from "./RegistrationContactsPage";
 import { RegistrationDetails } from "./RegistrationDetails";
 import { CustomerRegistrationAvatar, CustomerRegistrationActions } from "@/features/customers/presentation/CustomerRegistrationCard";
 import { RegistrationEditor } from "./RegistrationEditor";
-import { saveRegistrationPhoto, listRegistrationPhotoUrls } from "../infrastructure/registration-photo.repository";
+import { saveRegistrationPhoto, listCustomerPhotoUrls } from "../infrastructure/registration-photo.repository";
 import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
 import { saveEmployeeAccessHours } from "../infrastructure/employee-access-hours.repository";
 import type { EmployeeAccessHours } from "../domain/employee-access-hours";
@@ -442,7 +442,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   for (let index = 0; index < photoIds.length; index += 50) photoBatches.push(photoIds.slice(index,index+50));
   const photoQueries = useQueries({queries: photoBatches.map(ids => ({
     queryKey: ["registration-photo-list", activeOrganizationId, user?.id, ids],
-    queryFn: () => listRegistrationPhotoUrls(activeOrganizationId!, ids),
+    queryFn: () => listCustomerPhotoUrls(activeOrganizationId!, ids),
     staleTime: 15 * 60 * 1000,
     gcTime: 20 * 60 * 1000,
     refetchInterval: 30 * 60 * 1000,
