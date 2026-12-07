@@ -25,6 +25,16 @@ export async function listRegistrationPhotoUrls(org:string,entityIds:string[]):P
   return Object.fromEntries(rows.flatMap(row=>{const url=urls.get(row.storage_path);return url?[[row.entity_id,url]]:[];}));
 }
 
+/** Prefer a photo explicitly saved to the registration, then use the private inbox cache. */
+export async function listCustomerPhotoUrls(org:string,ids:string[]):Promise<Record<string,string>>{
+  const manual=await listRegistrationPhotoUrls(org,ids).catch(()=>({} as Record<string,string>));
+  const missing=ids.filter(id=>!manual[id]);
+  if(!missing.length)return manual;
+  const {data,error}=await supabase.functions.invoke<{success:boolean;photos:Record<string,string>}>("union-crm-customer-avatars",{body:{organization_id:org,entity_ids:missing}});
+  if(error||!data?.success)return manual;
+  return {...data.photos,...manual};
+}
+
 export async function saveRegistrationPhoto(org:string,entityId:string,file:File){
   const prepared=await prepareImageForUpload(file,"catalog-image");
   if(!["image/jpeg","image/png","image/webp"].includes(prepared.type)||prepared.size>5*1024*1024||!prepared.size)throw Error("Selecione uma imagem JPG, PNG ou WebP de até 5 MB.");
