@@ -332,3 +332,17 @@ test("operational documents are linked without duplicating or changing their ori
  assert.match(ui,/\.from\("crm_deal_operational_links"\)\.delete/);
  assert.doesNotMatch(ui,/\.from\("(service_orders|sales_orders|sales_proposals)"\)\.(insert|update|delete)/);
 });
+
+test("monthly commercial goals count only won deals in the correct company and month",()=>{
+ const sql=read("supabase/migrations/20261207152624_crm_monthly_commercial_goals.sql");
+ const ui=read("src/features/customers/presentation/CrmGoalsWorkspace.tsx");
+ const workspace=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
+ assert.match(sql,/alter table public\.crm_commercial_goals enable row level security/);
+ assert.match(sql,/n\.organization_id=g\.organization_id and n\.stage='won'/);
+ assert.match(sql,/n\.closed_at>=/);
+ assert.match(sql,/n\.closed_at</);
+ assert.match(sql,/n\.owner_employee_id=g\.owner_employee_id/);
+ assert.match(ui,/crm_goal_progress/);
+ assert.match(ui,/não faturamento ou recebimentos/);
+ assert.match(workspace,/<CrmGoalsWorkspace/);
+});
