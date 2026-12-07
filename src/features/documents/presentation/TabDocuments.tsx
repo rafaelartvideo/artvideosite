@@ -1,3 +1,4 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -11,7 +12,6 @@ import { DEFAULT_LABEL_LAYOUT, isValidOrderLabelLayout, readOrderLabelLayout, sa
 import { AdminCard, AdminDialog, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { EmptyState, LoadingState, StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { PRINT_TEMPLATE_TYPE_LABELS } from "../domain/print-template";
 import { useDocuments } from "../application/useDocuments";
 import type { AttachmentTypeRecord } from "../infrastructure/documents.repository";
@@ -119,10 +119,10 @@ export function TabDocuments({ onBack, routeResourceId, routeSubpage, onRouteCha
   const sortedAttachmentTypes = [...attachmentTypes].sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }));
   const templateTotalPages = Math.max(1, Math.ceil(sortedTemplates.length / templatePageSize));
   const safeTemplatePage = Math.min(templatePage, templateTotalPages);
-  const pagedTemplates = sortedTemplates.slice((safeTemplatePage - 1) * templatePageSize, safeTemplatePage * templatePageSize);
+  const pagedTemplates = sortedTemplates.slice(0, safeTemplatePage * templatePageSize);
   const attachmentTotalPages = Math.max(1, Math.ceil(sortedAttachmentTypes.length / attachmentPageSize));
   const safeAttachmentPage = Math.min(attachmentPage, attachmentTotalPages);
-  const pagedAttachmentTypes = sortedAttachmentTypes.slice((safeAttachmentPage - 1) * attachmentPageSize, safeAttachmentPage * attachmentPageSize);
+  const pagedAttachmentTypes = sortedAttachmentTypes.slice(0, safeAttachmentPage * attachmentPageSize);
   const editorRouteActive = Boolean(routeResourceId && !["printing", "attachments", "labels", "printers"].includes(routeResourceId));
 
   useEffect(() => { if (templatePage > templateTotalPages) setTemplatePage(templateTotalPages); }, [templatePage, templateTotalPages]);
@@ -214,19 +214,19 @@ export function TabDocuments({ onBack, routeResourceId, routeSubpage, onRouteCha
       </div>
 
       {canViewTable && (section === "printing" ? <>
-        <AdminCard>
+        <AdminProgressiveTable loadedCount={pagedTemplates.length} totalCount={filteredTemplates.length} countLabel="modelos" hasActiveFilters={filteredTemplates.length !== templates.length} hasMore={safeTemplatePage < templateTotalPages} loadingMore={false} onLoadMore={() => setTemplatePage(p => Math.min(p + 1, templateTotalPages))} onRetry={() => undefined}>
           {loading ? <AdminWorkspaceSkeleton columns={5} rows={templatePageSize} /> : filteredTemplates.length === 0 ? <div className="p-8"><EmptyState icon={FileText} title="Nenhum modelo configurado" /></div> : <>
             <div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[760px]"><thead><tr>{showModel && <th className="text-left">Modelo</th>}{showDocumentType && <th className="text-left">Tipo</th>}{showPaper && <th className="text-left">Papel</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedTemplates.map(template => <tr key={template.id}>{showModel && <td><p className="font-bold text-[#0d1b2e]">{template.name}</p><p className="text-xs text-[#5a6a82]">{template.description || "Sem descrição"}</p></td>}{showDocumentType && <td className="text-xs text-[#5a6a82]">{PRINT_TEMPLATE_TYPE_LABELS[template.document_type] || template.document_type}</td>}{showPaper && <td className="text-xs text-[#5a6a82]">{template.paper_size} · {template.orientation === "landscape" ? "Paisagem" : "Retrato"}</td>}{showStatus && <td><StatusBadge status={template.is_active ? "Ativo" : "Inativo"} /></td>}{showActions && <td><div className="flex items-center justify-end gap-1">{canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar modelo" title="Editar" disabled={openingEditor} onClick={() => openTemplateEditor(template)}><Edit2 size={14} /></AdminIconButton>}{canToggleActive && <AdminActiveStateButton active={template.is_active} entityLabel="modelo" onClick={() => { void toggleActive(template).then(() => notifyAdmin(template.is_active ? "Modelo desativado." : "Modelo ativado.", "success")).catch(error => notifyAdmin(systemErrorMessage(error, "Não foi possível alterar o modelo."), "error")); }} />}</div></td>}</tr>)}</tbody></table></div>
-            <PaginationBar page={safeTemplatePage} pageSize={templatePageSize} totalItems={filteredTemplates.length} onPageChange={setTemplatePage} onPageSizeChange={size => { setTemplatePageSize(size); setTemplatePage(1); }} />
+            
           </>}
-        </AdminCard>
+        </AdminProgressiveTable>
       </> : section === "labels" ? <OrderLabelPrintSettings canEdit={canEdit} /> : section === "printers" ? <PrinterSetupPanel /> : <>
-        <AdminCard>
+        <AdminProgressiveTable loadedCount={pagedAttachmentTypes.length} totalCount={attachmentTypes.length} countLabel="tipos" hasMore={safeAttachmentPage < attachmentTotalPages} loadingMore={false} onLoadMore={() => setAttachmentPage(p => Math.min(p + 1, attachmentTotalPages))} onRetry={() => undefined}>
           {attachmentTypesLoading ? <AdminWorkspaceSkeleton columns={4} rows={attachmentPageSize} /> : attachmentTypes.length === 0 ? <div className="p-8"><EmptyState icon={Tag} title="Nenhum tipo de anexo" /></div> : <>
             <div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[620px]"><thead><tr>{showAttachmentType && <th className="text-left">Tipo de anexo</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedAttachmentTypes.map(type => <tr key={type.id}>{showAttachmentType && <td className="font-bold text-[#0d1b2e]">{type.name}</td>}{showStatus && <td><StatusBadge status={type.is_active ? "Ativo" : "Inativo"} /></td>}{showActions && <td><div className="flex items-center justify-end gap-1">{canEditAttachment && <AdminIconButton ariaLabel="Editar tipo de anexo" title="Editar" onClick={() => openTypeModal(type)}><Edit2 size={14} /></AdminIconButton>}{canDeleteAttachment && <AdminIconButton ariaLabel="Excluir tipo de anexo" title="Excluir" variant="danger" onClick={() => deleteType(type)}><Trash2 size={14} /></AdminIconButton>}{canEditAttachment && <AdminActiveStateButton active={type.is_active} entityLabel="tipo de anexo" onClick={() => { void toggleAttachmentType(type.id, !type.is_active).then(() => notifyAdmin(type.is_active ? "Tipo de anexo desativado." : "Tipo de anexo ativado.", "success")).catch(error => notifyAdmin(systemErrorMessage(error, "Não foi possível alterar o tipo de anexo."), "error")); }} />}</div></td>}</tr>)}</tbody></table></div>
-            <PaginationBar page={safeAttachmentPage} pageSize={attachmentPageSize} totalItems={attachmentTypes.length} onPageChange={setAttachmentPage} onPageSizeChange={size => { setAttachmentPageSize(size); setAttachmentPage(1); }} />
+            
           </>}
-        </AdminCard>
+        </AdminProgressiveTable>
       </>)}
       <AdminStickyToolbar>
         {onBack && <BtnSecondary onClick={onBack}>Voltar</BtnSecondary>}

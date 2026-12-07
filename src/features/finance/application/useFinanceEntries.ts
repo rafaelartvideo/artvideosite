@@ -174,13 +174,14 @@ export function useFinancePendingApprovals(page = 1, pageSize = 10) {
   const { activeOrganizationId } = useAuth();
   const organizationId = activeOrganizationId || "";
   const organizationKey = activeOrganizationId || "none";
-  return useQuery({
+  return useProgressiveItemsQuery({
+    pageSize,
     queryKey: [
       ...queryKeys.finance.pendingApprovals(organizationKey),
       { page, pageSize },
     ] as const,
     enabled: Boolean(activeOrganizationId),
-    queryFn: () => listPendingFinancialApprovalsPage(organizationId, page, pageSize),
+    queryFn: (page) => listPendingFinancialApprovalsPage(organizationId, page, pageSize),
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === organizationKey ? previous : undefined,
   });
 }
