@@ -1,0 +1,92 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, Users } from "lucide-react";
+import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
+import { AdminPage, Section, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { systemErrorMessage } from "@/shared/domain/error-message";
+import { formatPhone, formatDateTime } from "@/shared/domain/formatters";
+import { listFutureOpportunities, FUTURE_STATUSES, futureOpportunityQueryKey } from "@/features/whatsapp-channels/infrastructure/future-opportunities.repository";
+
+const stages=[{value:"new",label:"Novo lead"},{value:"qualified",label:"Qualificação"},{value:"proposal",label:"Proposta"},{value:"negotiation",label:"Negociação"},{value:"won",label:"Ganho"},{value:"lost",label:"Perdido"}];
+const origins=[{value:"whatsapp",label:"WhatsApp"},{value:"phone",label:"Telefone"},{value:"site",label:"Site"},{value:"referral",label:"Indicação"},{value:"store",label:"Loja física"},{value:"other",label:"Outra"}];
+const label=(opts:{value:string;label:string}[],v:string)=>opts.find(o=>o.value===v)?.label||"—";
+type Lead={id:string;name:string;phone:string;interest:string;origin:string;stage:string;estimated_value:number|null;loss_reason:string;updated_at:string};
+const blank={name:"",phone:"",interest:"",origin:"other",value:""};
+const currency=(n:number|null)=>n==null?"—":Number(n).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const SIZE=30;
+export function CrmLeadsWorkspace({organizationId,onClose}:{organizationId:string;onClose:()=>void}){
+  const {user,activeOrganizationId,hasPermission}=useAuth();
+  const uid=user?.id||"";
+  const enabled=Boolean(uid&&activeOrganizationId===organizationId&&hasPermission("customers.view"));
+  const canWrite=enabled&&(hasPermission("customers.edit")||hasPermission("customers.update"));
+  const qc=useQueryClient();
+  const [source,setSource]=useState<"manual"|"whatsapp">("manual");
+  const [stage,setStage]=useState("all");
+  const [search,setSearch]=useState("");
+  const [page,setPage]=useState(0);
+  const [draft,setDraft]=useState(blank);
+  const [adding,setAdding]=useState(false);
+  const [editing,setEditing]=useState<Lead|null>(null);
+  const [nextStage,setNextStage]=useState("");
+  const [reason,setReason]=useState("");
+  const [busy,setBusy]=useState(false);
+  const base=["crm-manual-leads",organizationId,uid];
+  const q=useQuery({queryKey:[...base,stage,search,page],enabled:enabled&&source==="manual",staleTime:30_000,retry:false,queryFn:async()=>{
+    let request=supabase.from("crm_manual_leads").select("id,name,phone,interest,origin,stage,estimated_value,loss_reason,updated_at",{count:"exact"}).eq("organization_id",organizationId);
+    if(stage!=="all")request=request.eq("stage",stage);
+    const s=search.replace(/[%_,.():\\]/g," ").trim().slice(0,100);
+    if(s)request=request.or("name.ilike.%"+s+"%,interest.ilike.%"+s+"%");
+    const {data,error,count}=await request.order("updated_at",{ascending:false}).order("id",{ascending:false}).range(page*SIZE,(page+1)*SIZE-1);
+    if(error)throw error;return {items:(data||[]) as Lead[],total:count||0};
+  }});
+  const wa=useQuery({queryKey:[...futureOpportunityQueryKey(organizationId),"crm-leads",uid,search,page],enabled:enabled&&source==="whatsapp"&&hasPermission("whatsapp.inbox.view"),staleTime:30_000,retry:false,queryFn:()=>listFutureOpportunities(organizationId,{page,pageSize:SIZE,search})});
+  const refresh=()=>void qc.invalidateQueries({queryKey:base});
+  const save=async()=>{
+    if(!canWrite||busy||draft.name.trim().length<2||draft.interest.trim().length<2)return;
+    const value=draft.value.trim()?Number(draft.value.replace(",",".")):null;
+    if(value!==null&&(!Number.isFinite(value)||value<0||value>999999999999)){notifyAdmin("Informe um valor válido.","error");return;}
+    setBusy(true);
+    try{
+      const {error}=await supabase.from("crm_manual_leads").insert({organization_id:organizationId,name:draft.name.trim(),phone:draft.phone.trim(),interest:draft.interest.trim(),origin:draft.origin,estimated_value:value});
+      if(error)throw error;setDraft(blank);setAdding(false);setPage(0);setStage("all");setSearch("");refresh();notifyAdmin("Lead registrado.","success");
+    }catch(e){notifyAdmin(systemErrorMessage(e,"Não foi possível cadastrar o lead."),"error");}finally{setBusy(false);}
+  };
+  const changeStage=async()=>{
+    if(!canWrite||busy||!editing||!nextStage||nextStage===editing.stage||(nextStage==="lost"&&reason.trim().length<2))return;
+    setBusy(true);
+    try{
+      const {error}=await supabase.from("crm_manual_leads").update({stage:nextStage,loss_reason:nextStage==="lost"?reason.trim():""}).eq("organization_id",organizationId).eq("id",editing.id).eq("stage",editing.stage).select("id").single();
+      if(error)throw error;setEditing(null);refresh();notifyAdmin("Etapa atualizada.","success");
+    }catch(e){notifyAdmin(systemErrorMessage(e,"Não foi possível atualizar a etapa."),"error");}finally{setBusy(false);}
+  };
+  if(!enabled)return null;
+  const current=source==="manual"?q:wa;
+  const total=current.data?.total||0;
+  return <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb="CRM" title="Leads e oportunidades" subtitle="Acompanhe os contatos e as etapas comerciais" maxW="max-w-7xl">
+    <div className="space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center gap-2">{[{value:"manual",label:"Leads comerciais"},{value:"whatsapp",label:"Oportunidades do WhatsApp"}].filter(s=>s.value==="manual"||hasPermission("whatsapp.inbox.view")).map(s=><button key={s.value} type="button" aria-pressed={source===s.value} className={"rounded-lg border px-3 py-2 text-xs font-bold "+(source===s.value?"border-primary text-primary":"border-border text-muted-foreground")} onClick={()=>{setSource(s.value as "manual"|"whatsapp");setPage(0);setSearch("");setStage("all");setAdding(false);setEditing(null);}}>{s.label}</button>)}</div>
+      <Section title={source==="manual"?"Gestão de leads":"Oportunidades registradas no atendimento"} actions={source==="manual"&&canWrite&&!adding?<BtnPrimary onClick={()=>{setAdding(true);setEditing(null);}}><Plus size={15}/> Novo lead</BtnPrimary>:undefined}>
+        {source==="manual"&&<p className="mb-3 text-xs text-muted-foreground">Cadastre interessados sem criar automaticamente um cliente. A etapa Ganho registra o resultado comercial; ainda não converte em cadastro ou OS.</p>}
+        {source==="whatsapp"&&<p className="mb-3 text-xs text-muted-foreground">Consulta dos registros já existentes nos atendimentos, sem duplicação. A edição continua no módulo de atendimento.</p>}
+        {adding&&source==="manual"&&<div className="mb-4 space-y-3 rounded-lg border border-border p-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs font-bold text-muted-foreground">Nome<input className={INPUT+" mt-1 w-full"} maxLength={160} value={draft.name} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label>
+            <label className="block text-xs font-bold text-muted-foreground">Telefone<input className={INPUT+" mt-1 w-full"} inputMode="tel" maxLength={32} value={draft.phone} onChange={e=>setDraft(d=>({...d,phone:e.target.value}))}/></label>
+            <label className="block text-xs font-bold text-muted-foreground">Interesse<input className={INPUT+" mt-1 w-full"} maxLength={200} value={draft.interest} onChange={e=>setDraft(d=>({...d,interest:e.target.value}))}/></label>
+            <div><label className="mb-1 block text-xs font-bold text-muted-foreground">Origem</label><AdminSelect ariaLabel="Origem do lead" value={draft.origin} options={origins} onValueChange={origin=>setDraft(d=>({...d,origin}))}/></div>
+            <label className="block text-xs font-bold text-muted-foreground">Valor estimado (R$)<input className={INPUT+" mt-1 w-full"} inputMode="decimal" maxLength={16} value={draft.value} onChange={e=>setDraft(d=>({...d,value:e.target.value}))}/></label>
+          </div><div className="flex justify-end gap-2"><BtnSecondary disabled={busy} onClick={()=>setAdding(false)}>Cancelar</BtnSecondary><BtnPrimary disabled={draft.name.trim().length<2||draft.interest.trim().length<2} loading={busy} onClick={()=>void save()}>Cadastrar</BtnPrimary></div>
+        </div>}
+        {editing&&source==="manual"&&<div className="mb-4 space-y-3 rounded-lg border border-border p-3"><p className="text-sm font-bold">Alterar etapa · {editing.name}</p><AdminSelect ariaLabel="Nova etapa" value={nextStage} options={stages} onValueChange={setNextStage}/>{nextStage==="lost"&&<label className="block text-xs font-bold text-muted-foreground">Motivo da perda<input className={INPUT+" mt-1 w-full"} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>}<div className="flex justify-end gap-2"><BtnSecondary disabled={busy} onClick={()=>setEditing(null)}>Cancelar</BtnSecondary><BtnPrimary loading={busy} disabled={nextStage===editing.stage||(nextStage==="lost"&&reason.trim().length<2)} onClick={()=>void changeStage()}>Salvar</BtnPrimary></div></div>}
+        <div className="mb-3 grid gap-2 sm:grid-cols-2"><input type="search" aria-label="Buscar leads" placeholder="Buscar nome ou interesse" className={INPUT+" w-full"} value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}}/>{source==="manual"&&<AdminSelect ariaLabel="Filtrar etapa" value={stage} options={[{value:"all",label:"Todas as etapas"},...stages]} onValueChange={v=>{setStage(v);setPage(0)}}/>}</div>
+        {current.isError?<p className="text-sm text-destructive">Não foi possível consultar os registros.</p>:current.isPending?<p className="text-xs text-muted-foreground">Consultando registros…</p>:total===0?<div className="flex flex-col items-center gap-2 py-8 text-sm text-muted-foreground"><Users size={24}/> Nenhum registro encontrado.</div>:<div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs"><thead><tr className="border-b border-border text-muted-foreground"><th className="p-2">Nome / telefone</th><th className="p-2">Interesse</th><th className="p-2">Origem</th><th className="p-2">Etapa</th><th className="p-2">Valor</th><th className="p-2">Ações</th></tr></thead><tbody>
+          {source==="manual"?q.data?.items.map(l=><tr key={l.id} className="border-b border-border"><td className="p-2"><p className="font-bold text-foreground">{l.name}</p><p className="text-muted-foreground">{formatPhone(l.phone)||"—"}</p></td><td className="p-2">{l.interest}</td><td className="p-2">{label(origins,l.origin)}</td><td className="p-2"><span className="rounded-full bg-primary/10 px-2 py-1 font-semibold text-primary">{label(stages,l.stage)}</span>{l.loss_reason&&<p className="mt-1 text-muted-foreground">{l.loss_reason}</p>}</td><td className="p-2">{currency(l.estimated_value)}</td><td className="p-2">{canWrite&&<BtnSecondary onClick={()=>{setAdding(false);setEditing(l);setNextStage(l.stage);setReason(l.loss_reason);}}>Alterar etapa</BtnSecondary>}</td></tr>):wa.data?.items.map(l=><tr key={l.id} className="border-b border-border"><td className="p-2"><p className="font-bold">{l.contact_name}</p><p className="text-muted-foreground">{formatPhone(l.contact_phone||"")||"—"}</p></td><td className="p-2">{l.service_interest}</td><td className="p-2">WhatsApp</td><td className="p-2">{FUTURE_STATUSES[l.status]}</td><td className="p-2">—</td><td className="p-2 text-muted-foreground">{formatDateTime(l.updated_at,"—")}</td></tr>)}
+        </tbody></table></div>}
+        {total>0&&<div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{total} registros · Página {page+1}</span><div className="flex gap-2"><BtnSecondary disabled={page===0} onClick={()=>setPage(p=>Math.max(0,p-1))}>Anterior</BtnSecondary><BtnSecondary disabled={(page+1)*SIZE>=total} onClick={()=>setPage(p=>p+1)}>Próxima</BtnSecondary></div></div>}
+      </Section>
+    </div>
+  </AdminPage>;
+}
