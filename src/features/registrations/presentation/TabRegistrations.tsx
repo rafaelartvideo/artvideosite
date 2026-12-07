@@ -446,7 +446,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const clearFilters = () => {
     setNameSearch("");
     setDocumentSearch("");
-    setRoleFilter("all");
+    setRoleFilter(platformUsersOnly?"all":"customer");
     setStatusFilter("all");
     setCreatorFilter("all");
     setCreatedDate("");
@@ -884,9 +884,9 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     {testDialogOpen&&canCreateTest&&activeOrganizationId&&<TestEmployeeDialog key={activeOrganizationId} organizationId={activeOrganizationId} roles={testOptions.data!.roles} onClose={()=>setTestDialogOpen(false)} onCreated={()=>{setTestDialogOpen(false);setRoleFilter("employee");setStatusFilter("all");setNameSearch("");setDocumentSearch("");setPage(1);void queryClient.invalidateQueries({queryKey:listBaseKey});setToast({msg:"Funcionário de teste criado com sucesso.",type:"success"});}}/>}
     {loading ? <AdminWorkspaceSkeleton pageHeader searchFields={6} columns={8} rows={pageSize} /> : <>
     <PageHeader
-      title={platformUsersOnly ? "Usuários" : "Cadastros"}
-      subtitle={platformUsersOnly ? "Gerencie funcionários e acessos da Union World." : `${String(registrationsTotal)} cadastros realizados`}
-      actions={<div className="flex flex-wrap items-center gap-2">{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : "Novo cadastro"}</BtnPrimary>}</div>}
+      title={platformUsersOnly ? "Usuários" : roleFilter==="customer"?"Clientes":"Cadastros"}
+      subtitle={platformUsersOnly ? "Gerencie funcionários e acessos da Union World." : roleFilter==="customer"?`${totalItems.toLocaleString("pt-BR")} clientes encontrados`:`${String(registrationsTotal)} cadastros realizados`}
+      actions={<div className="flex flex-wrap items-center gap-2">{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : roleFilter==="customer"?"Novo cliente":"Novo cadastro"}</BtnPrimary>}</div>}
     />
 <AdminSearchPanel title={platformUsersOnly ? "Buscar usuário" : "Buscar cadastro"} headerActions={<>
       {hasActiveFilters && <AdminSearchClearButton onClick={clearFilters} />}
@@ -959,14 +959,14 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         </div>
     </AdminSearchPanel>
 
-    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...registrationsQuery.progressive} countLabel={!platformUsersOnly&&roleFilter==="customer"?"clientes":"cadastros"} hasActiveFilters={hasActiveFilters}>{items.length === 0 ? <EmptyState
+    <AdminProgressiveTable className={!platformUsersOnly&&roleFilter==="customer"?"!bg-transparent !border-0 !shadow-none":"[&_th]:md:py-2 [&_td]:md:py-2.5"} {...registrationsQuery.progressive} countLabel={!platformUsersOnly&&roleFilter==="customer"?"clientes":"cadastros"} hasActiveFilters={hasActiveFilters}>{items.length === 0 ? <EmptyState
       icon={Users}
       title={platformUsersOnly ? "Nenhum usuário encontrado" : "Nenhum cadastro encontrado"}
       message={platformUsersOnly ? "Crie um usuário para dar acesso à Union World." : "Crie um cadastro ou ajuste os filtros."}
       onAdd={canCreate ? openNew : undefined}
       addLabel={platformUsersOnly ? "Novo usuário" : "Novo cadastro"}
     /> : <>
-      {!platformUsersOnly && roleFilter === "customer" ? <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-2 2xl:grid-cols-3">{paged.map(item=><CustomerRegistrationCard key={item.id} item={item} onOpen={()=>openItem(item)} onEdit={canEdit&&item.registration_source!=="test"?()=>openEditItem(item):undefined}/>)}</div> : <>
+      {!platformUsersOnly && roleFilter === "customer" ? <div className="grid grid-cols-1 gap-3 py-3 lg:grid-cols-2 2xl:grid-cols-3">{paged.map(item=><CustomerRegistrationCard key={item.id} item={item} onOpen={()=>openItem(item)} onEdit={canEdit&&item.registration_source!=="test"?()=>openEditItem(item):undefined}/>)}</div> : <>
       <div className="divide-y divide-[#0d1b2e]/8 md:hidden">{paged.map(item => {
         const employeeAccessProfileId = item.legacy_employee?.profile_id || item.employee_details?.[0]?.profile_id || null;
         const employeeUserActive = item.legacy_employee?.is_active !== false;
