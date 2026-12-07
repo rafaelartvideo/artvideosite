@@ -28,7 +28,8 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes, editor e histórico s
   assert.match(table, /if \(loading\) return <OrdersTableSkeleton/);
   assert.doesNotMatch(table, /<div className="min-h-40" aria-busy="true" \/>/);
   assert.ok(table.indexOf("if (loading) return <OrdersTableSkeleton") < table.indexOf("<AdminProgressiveTable"));
-  assert.match(skeletons, /className="overflow-hidden bg-transparent"/);
+  assert.match(skeletons, /<AdminCard square/);
+  assert.match(skeletons, /<table className="min-w-\[1120px\]">/);
   assert.match(list, /<OrdersKanbanSkeleton/);
   assert.doesNotMatch(tab, /<OrderDetailsSkeleton/);
   assert.match(tab, /detailIsLoading && <AdminPage/);
@@ -49,15 +50,19 @@ test("primeira carga de OS troca Buscar OS e resultados juntos num único skelet
   const skeleton = read("src/features/orders/presentation/OrdersSkeletons.tsx");
   assert.match(list, /const resultsLoading = loading \|\| \(resolvedDisplayMode === "kanban" && workspace\.loading\);/);
   assert.match(list, /const visitScope = user\?\.id && workspace\.organizationId \?/);
-  assert.match(list, /const firstVisit = useWorkspaceFirstVisit\("orders-list", visitScope, visible && !resultsLoading\);/);
-  assert.match(list, /const screenLoading = firstVisit && resultsLoading;/);
-  assert.match(list, /<OrdersTable\s+loading=\{loading\}/);
+  assert.doesNotMatch(list, /useWorkspaceFirstVisit/);
+  assert.match(list, /readyScope !== visitScope && resultsLoading/);
+  assert.match(list, /if \(visible && visitScope && !resultsLoading\) setReadyScope\(visitScope\)/);
+  assert.match(list, /<OrdersTable\s+loading=\{false\}/);
   assert.doesNotMatch(list, /const screenLoading = loading/);
-  assert.match(list, /\{screenLoading \? <OrdersWorkspaceSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\} \/> : <>/);
-  assert.match(list, /<OrdersHeader total=\{generalTotalItems\} loading=\{screenLoading\}/);
+  assert.match(list, /if \(screenLoading\) return <OrdersWorkspaceSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
+  assert.match(list, /<OrdersHeader total=\{generalTotalItems\} loading=\{false\}/);
+  assert.ok(list.indexOf("if (screenLoading) return") < list.indexOf("<OrdersHeader"));
   assert.match(skeleton, /export function OrdersWorkspaceSkeleton/);
   // O loader deve cobrir os elementos, não exibir header azul, inputs com borda ou colunas reais.
-  assert.doesNotMatch(skeleton, /admin-primary-bar|border border-border bg-input-background|<thead>|<th>/);
+  assert.doesNotMatch(skeleton, /admin-primary-bar|border border-border bg-input-background/);
+  assert.match(skeleton, /<thead><tr>\{columns\.map/);
+  assert.match(skeleton, /<tbody>\{rows\.map\(index => <tr/);
   assert.match(skeleton, /<Skeleton className="h-11 w-full rounded-none"/);
   assert.match(skeleton, /<Skeleton className="h-9 w-full rounded-lg"/);
   assert.match(skeleton, /<OrdersTableSkeleton[^>]*standalone=\{false\}/);

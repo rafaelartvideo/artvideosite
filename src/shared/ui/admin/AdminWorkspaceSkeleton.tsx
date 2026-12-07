@@ -1,3 +1,4 @@
+import { AdminCard } from "./AdminLayout";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
 export type AdminWorkspaceSkeletonVariant = "table" | "cards" | "grid" | "details";
@@ -45,7 +46,6 @@ export function AdminWorkspaceSkeleton({
   const fieldIndices = Array.from({ length: fieldCount }, (_, index) => index);
   const columnIndices = Array.from({ length: columnCount }, (_, index) => index);
   const rowIndices = Array.from({ length: rowCount }, (_, index) => index);
-  const gridTemplateColumns = `repeat(${columnCount}, minmax(0, 1fr))`;
 
   return <section role="status" aria-label="Carregando conteúdo" aria-busy="true" className={`min-w-0 space-y-5 ${className}`}>
     <span className="sr-only">Carregando conteúdo do módulo...</span>
@@ -57,7 +57,7 @@ export function AdminWorkspaceSkeleton({
       {inlineSearch && <Skeleton className="h-10 w-full rounded-lg sm:w-64" />}
     </div>}
 
-    {fieldCount > 0 && <div className="min-w-0 overflow-hidden bg-card" aria-hidden="true">
+    {fieldCount > 0 && <div className="min-w-0 overflow-hidden border border-border bg-card shadow-[var(--admin-panel-shadow)]" aria-hidden="true">
       {/* O cabeçalho Buscar inteiro é um único bloco neutro, sem texto por fora. */}
       <Skeleton className="h-11 w-full rounded-none" />
       <div className="p-3 sm:p-4 md:p-3">
@@ -74,7 +74,7 @@ export function AdminWorkspaceSkeleton({
       </div>
     </div>}
 
-    {variant === "table" && <div className="min-w-0 overflow-hidden bg-card" aria-hidden="true">
+    {variant === "table" && <div className="min-w-0" aria-hidden="true"><AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
       <div className="divide-y divide-border md:hidden">
         {rowIndices.map(index => <div key={index} className="space-y-3 p-4">
           <div className="flex items-center justify-between gap-4">
@@ -91,30 +91,23 @@ export function AdminWorkspaceSkeleton({
         </div>)}
       </div>
       <div className="hidden overflow-x-auto md:block">
-        <div className="min-w-[960px] bg-muted/20 px-4 py-3">
-          <div className="grid items-center gap-3" style={{ gridTemplateColumns }}>
-            {columnIndices.map(index => <Skeleton key={index} className={`h-3 rounded-sm ${index % 3 === 0 ? "w-3/5" : "w-4/5"}`} />)}
-          </div>
-        </div>
-        <div className="min-w-[960px] divide-y divide-border">
-          {rowIndices.map(index => <div key={index} className="grid min-h-[57px] items-center gap-3 px-4 py-2" style={{ gridTemplateColumns }}>
-            {columnIndices.map(column => column === 1
-              ? <div key={column} className="space-y-2">
-                  <Skeleton className="h-3.5 w-4/5" />
-                  <Skeleton className="h-2.5 w-3/5" />
-                </div>
+        <table className="min-w-[960px] table-fixed">
+          <thead><tr>{columnIndices.map(index => <th key={index}><Skeleton className={`h-3 rounded-sm ${index % 3 === 0 ? "w-3/5" : "w-4/5"}`} /></th>)}</tr></thead>
+          <tbody>{rowIndices.map(index => <tr key={index} className="h-[57px]">
+            {columnIndices.map(column => <td key={column}>{column === 1
+              ? <div className="space-y-2"><Skeleton className="h-3.5 w-4/5" /><Skeleton className="h-2.5 w-3/5" /></div>
               : column === columnCount - 1
-                ? <div key={column} className="flex justify-end"><Skeleton className="h-9 w-9 rounded-lg" /></div>
-                : <Skeleton key={column} className={`h-3.5 ${(index + column) % 3 ? "w-4/5" : "w-2/3"}`} />
-            )}
-          </div>)}
-        </div>
+                ? <div className="flex justify-end"><Skeleton className="h-9 w-9 rounded-lg" /></div>
+                : <Skeleton className={`h-3.5 ${(index + column) % 3 ? "w-4/5" : "w-2/3"}`} />
+            }</td>)}
+          </tr>)}</tbody>
+        </table>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 bg-muted/15 px-4 py-3">
         <Skeleton className="h-8 w-28" />
         <div className="flex gap-2"><Skeleton className="h-8 w-20" /><Skeleton className="h-8 w-24" /></div>
       </div>
-    </div>}
+    </AdminCard></div>}
 
     {(variant === "cards" || variant === "grid") && <div aria-hidden="true"
       className={`grid min-w-0 gap-3 ${variant === "grid" ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"}`}>

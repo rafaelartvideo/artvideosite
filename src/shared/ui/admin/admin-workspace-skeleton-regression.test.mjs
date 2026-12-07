@@ -11,7 +11,10 @@ test("skeleton unificado é neutro e substitui integralmente filtros e tabela", 
   assert.match(source, /rowIndices\.map/);
   assert.match(source, /columnIndices\.map/);
   assert.match(source, /<Skeleton className="h-11 w-full rounded-none"/);
-  assert.doesNotMatch(source, /<thead>|<th>|<input|admin-primary-bar/);
+  assert.doesNotMatch(source, /<input|admin-primary-bar/);
+  assert.match(source, /<AdminCard square/);
+  assert.match(source, /<thead><tr>\{columnIndices\.map/);
+  assert.match(source, /<tbody>\{rowIndices\.map/);
   assert.match(read("src/shared/ui/primitives/skeleton.tsx"), /bg-neutral-200/);
   assert.ok((await transformWithEsbuild(source,"AdminWorkspaceSkeleton.tsx",{loader:"tsx"})).code.length>0);
 });

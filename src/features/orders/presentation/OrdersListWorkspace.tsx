@@ -1,10 +1,8 @@
 import { OrdersFilters } from "./OrdersFilters";
 import { OrdersHeader } from "./OrdersHeader";
-import { Skeleton } from "@/shared/ui/primitives/skeleton";
 import { OrderSettingsDialog } from "./OrderSettingsDialog";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { useWorkspaceFirstVisit } from "@/shared/ui/admin/useWorkspaceFirstVisit";
 import { OrdersKanban } from "./OrdersKanban";
 import { OrdersTable } from "./OrdersTable";
 import { PartnerOrdersFilters } from "./PartnerOrdersFilters";
@@ -41,7 +39,8 @@ type Props = {
 
 export function OrdersListWorkspace(props: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const [readyScope, setReadyScope] = useState("");
   const {
     visible, displayMode, workspace, filters, mutations, serviceAddress, canCreate, hasPermission,
     onDisplayModeChange: setViewMode, onCreate: openNew, onOpenDetail: openDetail, onOpenEdit: openEdit, onComplete: completeOrder,
@@ -69,12 +68,14 @@ export function OrdersListWorkspace(props: Props) {
   // A tabela depende apenas da consulta paginada. Os dados auxiliares (catálogos,
   // situações, funcionários) carregam em paralelo e não bloqueiam as OS já prontas.
   const loading = listLoading;
-  // O skeleton integral é exclusivo da primeira abertura por usuário e empresa.
-  // Uma nova chave de filtros pode não ter cache, mas nunca desmonta a busca já exibida.
+  // A primeira consulta de cada montagem/empresa usa um único skeleton integral.
+  // Não persistir a prontidão em sessionStorage: reabrir sem cache deve carregar o módulo inteiro.
   const resultsLoading = loading || (resolvedDisplayMode === "kanban" && workspace.loading);
   const visitScope = user?.id && workspace.organizationId ? `${user.id}:${workspace.organizationId}` : "";
-  const firstVisit = useWorkspaceFirstVisit("orders-list", visitScope, visible && !resultsLoading);
-  const screenLoading = firstVisit && resultsLoading;
+  const screenLoading = (!visitScope && authLoading) || (readyScope !== visitScope && resultsLoading);
+  useEffect(() => {
+    if (visible && visitScope && !resultsLoading) setReadyScope(visitScope);
+  }, [visible, visitScope, resultsLoading]);
   const changeKanbanServiceType = (serviceTypeId: string) => {
     // O quadro tem um único atendimento ativo; situações incompatíveis são limpas.
     setFilterSituation("");
@@ -90,17 +91,10 @@ export function OrdersListWorkspace(props: Props) {
   const canConfigure = !sharedView && Boolean(workspace.organizationId) &&
     (hasPermission("settings.update") || (hasPermission("settings.view") && hasPermission("settings.details.view")));
 
+  if (screenLoading) return <OrdersWorkspaceSkeleton displayMode={resolvedDisplayMode} sharedView={sharedView} hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} canCreate={canCreate} canConfigure={canConfigure} />;
+
   return <>
-    {screenLoading ? <div className="flex min-w-0 flex-wrap items-center justify-between gap-3" role="status" aria-label="Preparando ordens de serviço">
-      <div className="min-w-0 flex-1 space-y-2">
-        <Skeleton className="h-7 w-48 max-w-full" />
-        <Skeleton className="h-3.5 w-36 max-w-full" />
-      </div>
-      <div className="flex items-center gap-2">
-        <Skeleton className="h-9 w-20 rounded-lg" />
-        <Skeleton className="h-9 w-28 rounded-lg" />
-      </div>
-    </div> : <OrdersHeader total={generalTotalItems} loading={screenLoading} displayMode={resolvedDisplayMode} canCreate={canCreate} canConfigure={canConfigure} onConfigure={() => setSettingsOpen(true)} onDisplayModeChange={setViewMode} onCreate={openNew} showViewToggle={!sharedView} />}
+    <OrdersHeader total={generalTotalItems} loading={false} displayMode={resolvedDisplayMode} canCreate={canCreate} canConfigure={canConfigure} onConfigure={() => setSettingsOpen(true)} onDisplayModeChange={setViewMode} onCreate={openNew} showViewToggle={!sharedView} />
     {settingsOpen && workspace.organizationId && <OrderSettingsDialog
       open={settingsOpen}
       onClose={() => setSettingsOpen(false)}
@@ -108,7 +102,6 @@ export function OrdersListWorkspace(props: Props) {
       canEdit={hasPermission("settings.update")}
     />}
 
-    {screenLoading ? <OrdersWorkspaceSkeleton displayMode={resolvedDisplayMode} sharedView={sharedView} hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} /> : <>
     {sharedView ? <PartnerOrdersFilters
       numberSearch={osNumberSearch}
       documentSearch={documentSearch}
@@ -198,7 +191,7 @@ export function OrdersListWorkspace(props: Props) {
     </div>}
 
     {filters.error && !filteredOrders.length && !loading ? null : resolvedDisplayMode === "list" ? <OrdersTable
-      loading={loading}
+      loading={false}
       filteredOrders={filteredOrders}
       pagedOrders={pagedOrders}
       totalItems={totalItems}
@@ -264,7 +257,6 @@ export function OrdersListWorkspace(props: Props) {
         onPageChange={setPage}
         onPageSizeChange={nextPageSize => { setPageSize(nextPageSize); setPage(1); }}
       />}
-    </>}
     </>}
   </>;
 }

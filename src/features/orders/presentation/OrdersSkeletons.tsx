@@ -1,4 +1,4 @@
-import { AdminPage } from "@/shared/ui/admin/AdminLayout";
+import { AdminCard, AdminPage } from "@/shared/ui/admin/AdminLayout";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
 // Quantidade de placeholders acompanha o tamanho real da página (5, 10, 20, 30, 50 ou 100).
@@ -12,19 +12,31 @@ function Line({ className = "" }: { className?: string }) {
  * Carregamento inicial único: só existem blocos neutros. Sem barra azul,
  * textos de labels, bordas de inputs ou títulos de tabela fora do skeleton.
  */
-export function OrdersWorkspaceSkeleton({ displayMode, sharedView, hasPermission, hasActiveFilters, pageSize, totalItems }: {
+export function OrdersWorkspaceSkeleton({ displayMode, sharedView, hasPermission, hasActiveFilters, pageSize, totalItems, canCreate = true, canConfigure = false }: {
   displayMode: "list" | "kanban";
   sharedView: boolean;
   hasPermission: (permission: string) => boolean;
   hasActiveFilters: boolean;
   pageSize: number;
   totalItems: number;
+  canCreate?: boolean;
+  canConfigure?: boolean;
 }) {
   const fieldCount = sharedView ? 2 : displayMode === "kanban" ? 11 : 12;
   const fields = Array.from({ length: fieldCount }, (_, index) => index);
   return <section role="status" aria-label="Carregando busca e ordens de serviço" aria-busy="true" className="space-y-5">
     <span className="sr-only">Carregando busca e ordens de serviço...</span>
-    <div className="min-w-0 overflow-hidden bg-card" aria-hidden="true">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-3" aria-hidden="true">
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="flex items-center gap-2"><Skeleton className="h-7 w-48 max-w-full" />{canConfigure && <Skeleton className="h-[42px] w-[42px] rounded-lg" />}</div>
+        <Skeleton className="h-3.5 w-36 max-w-full" />
+      </div>
+      <div className="flex items-center gap-2">
+        {!sharedView && <Skeleton className="h-11 w-40 rounded-lg" />}
+        {canCreate && <Skeleton className="h-11 w-28 rounded-lg" />}
+      </div>
+    </div>
+    <div className="min-w-0 overflow-hidden border border-border bg-card shadow-[var(--admin-panel-shadow)]" aria-hidden="true">
       {/* A barra inteira é um skeleton: o cabeçalho real não aparece por trás. */}
       <Skeleton className="h-11 w-full rounded-none" />
       <div className="p-3 sm:p-4 md:p-3">
@@ -42,9 +54,7 @@ export function OrdersWorkspaceSkeleton({ displayMode, sharedView, hasPermission
       </div>
     </div>
     {displayMode === "list"
-      ? <div className="min-w-0 overflow-hidden bg-transparent">
-          <OrdersTableSkeleton hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} standalone={false} />
-        </div>
+      ? <OrdersTableSkeleton hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} standalone={false} />
       : <OrdersKanbanSkeleton standalone={false} />}
   </section>;
 }
@@ -60,20 +70,26 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
   const count = Math.max(1, Math.min(100, totalItems > 0 ? Math.min(pageSize, totalItems) : pageSize));
   const rows = Array.from({ length: count }, (_, index) => index);
   const columns = [
-    hasActiveFilters && { key: "index", width: "52px" },
-    hasPermission("orders.table.os") && { key: "order", width: "130px" },
-    hasPermission("orders.table.external_os") && { key: "external", width: "125px" },
-    hasPermission("orders.table.customer") && { key: "customer", width: "minmax(175px, 1fr)" },
-    hasPermission("orders.table.service_type") && { key: "service", width: "112px" },
-    hasPermission("orders.table.equipment") && { key: "equipment", width: "155px" },
-    { key: "created", width: "128px" },
-    hasPermission("orders.table.scheduled_at") && { key: "scheduled", width: "128px" },
-    hasPermission("orders.table.situation") && { key: "situation", width: "240px" },
-    hasPermission("orders.table.actions") && { key: "actions", width: "90px" },
+    hasActiveFilters && { key: "index", width: "w-14" },
+    hasPermission("orders.table.os") && { key: "order", width: "w-36" },
+    hasPermission("orders.table.external_os") && { key: "external", width: "w-32" },
+    hasPermission("orders.table.customer") && { key: "customer", width: "" },
+    hasPermission("orders.table.service_type") && { key: "service", width: "w-28" },
+    hasPermission("orders.table.equipment") && { key: "equipment", width: "w-40" },
+    { key: "created", width: "w-32" },
+    hasPermission("orders.table.scheduled_at") && { key: "scheduled", width: "w-32" },
+    hasPermission("orders.table.situation") && { key: "situation", width: "w-60 min-w-[235px]" },
+    hasPermission("orders.table.actions") && { key: "actions", width: "w-28" },
   ].filter((column): column is { key: string; width: string } => Boolean(column));
-  const template = columns.map(column => column.width).join(" ");
-  return <div role={standalone ? "status" : undefined} aria-label={standalone ? "Carregando ordens de serviço" : undefined} aria-busy={standalone ? "true" : undefined} className="overflow-hidden bg-transparent">
+  return <div role={standalone ? "status" : undefined} aria-label={standalone ? "Carregando ordens de serviço" : undefined} aria-busy={standalone ? "true" : undefined} className="min-w-0">
     {standalone && <span className="sr-only">Carregando ordens de serviço...</span>}
+    <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 md:py-2" aria-hidden="true">
+        <Skeleton className="h-3 w-12" />
+        {Array.from({ length: 4 }, (_, index) => <div key={index} className="flex items-center gap-1.5"><Skeleton className="h-3 w-3 rounded-full" /><Skeleton className="h-3 w-14" /></div>)}
+        {hasActiveFilters && <Skeleton className="h-3 w-28" />}
+        <Skeleton className="ml-auto h-3 w-24" />
+      </div>
     {/* Cada card mobile recebe placeholders em todos os campos, sem espaços vazios. */}
     <div className="divide-y divide-border md:hidden" aria-hidden="true">
       {rows.map(index => <div key={index} className="space-y-3 p-4">
@@ -97,31 +113,22 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
       </div>)}
     </div>
     <div className="hidden overflow-x-auto md:block" aria-hidden="true">
-      {/* Os cabeçalhos e todas as células têm skeleton, sem texto real. */}
-      <div className="min-w-[1120px] px-4 py-3">
-        <div className="grid items-center gap-3" style={{ gridTemplateColumns: template }}>
-          {columns.map((column, index) => <Skeleton key={column.key} className={`h-3 rounded-sm ${index % 3 === 0 ? "w-1/2" : "w-4/5"}`} />)}
-        </div>
-      </div>
-      <div className="min-w-[1120px] divide-y divide-border">
-        {rows.map(index => <div key={index} className="grid min-h-[57px] items-center gap-3 px-4 py-2" style={{ gridTemplateColumns: template }}>
+      <table className="min-w-[1120px]">
+        <thead><tr>{columns.map((column, index) => <th key={column.key} className={column.width}><Skeleton className={`h-3 rounded-sm ${column.key === "actions" ? "ml-auto w-12" : index % 3 === 0 ? "w-1/2" : "w-4/5"}`} /></th>)}</tr></thead>
+        <tbody>{rows.map(index => <tr key={index} className="h-[57px]">
           {columns.map(column => {
-            if (column.key === "order") return <div key={column.key} className="flex items-center gap-2">
-              <Skeleton className="h-8 w-1.5 shrink-0 rounded-full" />
-              <Skeleton className="h-5 w-16" />
-            </div>;
-            if (column.key === "customer") return <div key={column.key} className="space-y-2">
-              <Skeleton className="h-3.5 w-4/5" />
-              <Skeleton className="h-2.5 w-3/5" />
-            </div>;
-            if (column.key === "situation") return <Skeleton key={column.key} className="h-6 w-24 rounded-full" />;
-            if (column.key === "actions") return <div key={column.key} className="flex justify-end"><Skeleton className="h-9 w-9 rounded-lg" /></div>;
-            return <Skeleton key={column.key} className={`h-3.5 ${column.key === "index" ? "w-6" : column.key === "external" ? "w-20" : "w-4/5"}`} />;
+            if (column.key === "order") return <td key={column.key}><div className="flex items-center gap-2"><Skeleton className="h-8 w-1.5 shrink-0 rounded-full" /><Skeleton className="h-5 w-16" /></div></td>;
+            if (column.key === "customer") return <td key={column.key}><div className="space-y-2"><Skeleton className="h-3.5 w-4/5" /><Skeleton className="h-2.5 w-3/5" /></div></td>;
+            if (column.key === "situation") return <td key={column.key}><Skeleton className="h-6 w-24 rounded-full" /></td>;
+            if (column.key === "actions") return <td key={column.key}><div className="flex justify-end"><Skeleton className="h-9 w-9 rounded-lg" /></div></td>;
+            return <td key={column.key}><Skeleton className={`h-3.5 ${column.key === "index" ? "w-6" : column.key === "external" ? "w-20" : "w-4/5"}`} /></td>;
           })}
-        </div>)}
-      </div>
+        </tr>)}</tbody>
+      </table>
     </div>
+    </AdminCard>
   </div>;
+
 }
 
 /** Simula colunas e cartões do Kanban, sem criar situações ou OS artificiais. */
