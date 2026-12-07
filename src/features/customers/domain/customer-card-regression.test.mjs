@@ -210,3 +210,36 @@ test("central photo refresh is private, durable and limited to known connected W
  assert.match(worker,/crm_avatar_sync_finish/);
  assert.doesNotMatch(worker,/send_text|send_media/);
 });
+
+test("commercial portfolio includes unassigned customers and preserves company scope",()=>{
+ const sql=read("supabase/migrations/20261207150403_crm_portfolio_and_independent_deals.sql");
+ const ui=read("src/features/customers/presentation/CrmPortfolioWorkspace.tsx");
+ assert.match(sql,/with \(security_invoker=true\)/);
+ assert.match(sql,/left join public\.crm_customer_relationships/);
+ assert.match(sql,/e\.organization_id=new\.organization_id and e\.is_active/);
+ assert.match(ui,/\.eq\("organization_id",organizationId\)/);
+ assert.match(ui,/req\.is\("owner_employee_id",null\)/);
+});
+test("independent deals have tenant policies, audited changes and aggregate indicators",()=>{
+ const sql=read("supabase/migrations/20261207150403_crm_portfolio_and_independent_deals.sql");
+ const ui=read("src/features/customers/presentation/CrmDealsWorkspace.tsx");
+ const journey=read("src/features/customers/presentation/CustomerJourney.tsx");
+ assert.match(sql,/alter table public\.crm_deals enable row level security/);
+ assert.match(sql,/private\.crm_customer_relationship_allowed\(organization_id,entity_id,true\)/);
+ assert.match(sql,/after insert or update of stage/);
+ assert.match(sql,/grant select on public\.crm_deal_stage_events to authenticated/);
+ assert.match(ui,/onDragStart=/);
+ assert.match(ui,/onDrop=/);
+ assert.match(ui,/\.eq\("updated_at",moving.deal.updated_at\)/);
+ assert.match(ui,/crm_deal_summary/);
+ assert.match(journey,/from\("crm_deal_stage_events"\)/);
+ assert.match(list,/<CrmPortfolioWorkspace/);
+ assert.match(list,/<CrmDealsWorkspace/);
+});
+test("customer commercial summary does not treat estimated deals as actual receipts",()=>{
+ const ui=read("src/features/customers/presentation/CustomerCommercialSummary.tsx");
+ assert.match(ui,/hasPermission\("finance.receivables.view"\)/);
+ assert.match(ui,/crm_customer_receipts_summary/);
+ assert.match(ui,/Recebimentos baixados \(bruto\)/);
+ assert.match(ui,/Não representa todo o histórico de compras/);
+});
