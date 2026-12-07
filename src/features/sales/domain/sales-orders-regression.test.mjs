@@ -26,7 +26,7 @@ test("Vendas oferece Vitrine e Pedidos sem perder modo CRM da Union", async () =
   assert.match(tab,/salesModeSuffix/);
   assert.match(tab,/\?mode=crm/);
   assert.match(tab,/navigate\("\/admin\/sales\/orders" \+ salesModeSuffix\)/);
-  assert.match(list,/listSalesOrders\(organizationId,filters\)/);
+  assert.match(list,/listSalesOrders\(organizationId,\{\.\.\.filters,page\}\)/);
   assert.match(list,/Pedido, cliente, produto ou SKU/);
   assert.match(list,/Situação comercial/);
   assert.match(list,/Pagamento/);
