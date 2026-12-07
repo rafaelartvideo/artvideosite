@@ -272,3 +272,24 @@ test("recording history requires customer and PBX permissions and uses private p
  assert.match(os,/<CustomerRecordings organizationId=\{detail.organization_id\}/);
  assert.match(details,/<CustomerRecordings organizationId=\{selected.organization_id\}/);
 });
+
+
+test("customer photos reuse the existing media viewer without changing conversation selection",()=>{
+ const trigger=read("src/shared/ui/admin/ContactPhotoPreview.tsx");
+ const visuals=read("src/features/whatsapp-channels/presentation/WhatsAppInboxVisuals.tsx");
+ const details=read("src/features/whatsapp-channels/presentation/UnionWhatsAppContactDetails.tsx");
+ assert.ok(trigger.includes("module.UnionWhatsAppMediaViewer"));
+ assert.ok(trigger.includes('type="image"'));
+ assert.ok(trigger.includes("loaded === url"));
+ assert.ok(trigger.includes("event.stopPropagation()"));
+ assert.ok(trigger.includes("opened === url && createPortal"));
+ assert.ok(visuals.includes("onPhotoClick && imageUrl && readyToken===imageToken"));
+ assert.ok(details.includes('onPhotoClick={url=>setPreview({url,downloadUrl:null,type:"image"'));
+ for(const file of ["UnionWhatsAppInboxPage","UnionWhatsAppFloatingPanel","WhatsAppDraftConversation","UnionWhatsAppContactsDialog"]){
+  assert.doesNotMatch(read("src/features/whatsapp-channels/presentation/"+file+".tsx"),/onPhotoClick=/);
+ }
+ for(const file of ["CustomerRegistrationCard","../telephony/presentation/PbxContactDirectory","../telephony/presentation/UnionPbxOperatorWorkspace","../telephony/presentation/UnionPbxToolPage","../telephony/presentation/PbxMiniMissedCalls"]){
+  const path=file.startsWith("../")?"src/features/"+file.slice(3)+".tsx":"src/features/customers/presentation/"+file+".tsx";
+  assert.match(read(path),/<ContactPhotoPreview/);
+ }
+});
