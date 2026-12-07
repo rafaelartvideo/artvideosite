@@ -13,13 +13,15 @@ const lifecycleOptions=[{value:"unclassified",label:"Não classificado"},{value:
 const originOptions=[{value:"unknown",label:"Não informada"},{value:"whatsapp",label:"WhatsApp"},{value:"phone",label:"Telefone"},{value:"site",label:"Site"},{value:"referral",label:"Indicação"},{value:"store",label:"Loja física"},{value:"other",label:"Outra"}];
 const kinds=[{value:"task",label:"Tarefa"},{value:"call",label:"Ligação"},{value:"whatsapp",label:"WhatsApp"},{value:"follow_up",label:"Acompanhamento"},{value:"post_sale",label:"Pós-venda"}];
 const label=(options:{value:string;label:string}[],value:string)=>options.find(o=>o.value===value)?.label||"—";
-type Relationship={lifecycle:string;origin:string;tags:string[];notes:string};
+type Relationship={lifecycle:string;origin:string;tags:string[];notes:string;owner_employee_id:string|null;preferred_channel:string};
+const channels=[{value:"unspecified",label:"Não informado"},{value:"whatsapp",label:"WhatsApp"},{value:"phone",label:"Telefone"},{value:"email",label:"E-mail"},{value:"none",label:"Prefere não receber contatos"}];
+type Owner={id:string;full_name:string;is_active:boolean};
 type Activity={id:string;title:string;kind:string;due_at:string|null;status:string;created_at:string;updated_at:string};
-const blank:Relationship={lifecycle:"unclassified",origin:"unknown",tags:[],notes:""};
+const blank:Relationship={lifecycle:"unclassified",origin:"unknown",tags:[],notes:"",owner_employee_id:null,preferred_channel:"unspecified"};
 const relationshipKey=(org:string,entity:string,user:string)=>["crm-relationship",org,entity,user];
 const activitiesKey=(org:string,entity:string,user:string)=>["crm-activities",org,entity,user];
 const cleanTags=(value:string)=>[...new Set(value.split(",").map(t=>t.trim()).filter(Boolean))].slice(0,20);
-function RelationshipForm({data,exists,org,entity,onCancel,onSaved}:{data:Relationship;exists:boolean;org:string;entity:string;onCancel:()=>void;onSaved:()=>void}){
+function RelationshipForm({data,exists,org,entity,owners,onCancel,onSaved}:{data:Relationship;exists:boolean;org:string;entity:string;owners:Owner[];onCancel:()=>void;onSaved:()=>void}){
   const [draft,setDraft]=useState(data);
   const [tagText,setTagText]=useState(data.tags.join(", "));
   const [saving,setSaving]=useState(false);
@@ -42,6 +44,8 @@ function RelationshipForm({data,exists,org,entity,onCancel,onSaved}:{data:Relati
     <div className="grid gap-3 sm:grid-cols-2">
       <div><label className="mb-1 block text-xs font-bold text-muted-foreground">Classificação</label><AdminSelect ariaLabel="Classificação" value={draft.lifecycle} options={lifecycleOptions} onValueChange={lifecycle=>setDraft(d=>({...d,lifecycle}))}/></div>
       <div><label className="mb-1 block text-xs font-bold text-muted-foreground">Origem</label><AdminSelect ariaLabel="Origem" value={draft.origin} options={originOptions} onValueChange={origin=>setDraft(d=>({...d,origin}))}/></div>
+      <div><label className="mb-1 block text-xs font-bold text-muted-foreground">Responsável comercial</label><AdminSelect ariaLabel="Responsável comercial" value={draft.owner_employee_id||"none"} options={[{value:"none",label:"Sem responsável"},...owners.filter(o=>o.is_active||o.id===draft.owner_employee_id).map(o=>({value:o.id,label:o.full_name+(o.is_active?"":" (inativo)")})),...(!owners.some(o=>o.id===draft.owner_employee_id)&&draft.owner_employee_id?[{value:draft.owner_employee_id,label:"Responsável atual indisponível"}]:[])]} onValueChange={v=>setDraft(d=>({...d,owner_employee_id:v==="none"?null:v}))}/></div>
+      <div><label className="mb-1 block text-xs font-bold text-muted-foreground">Canal preferido</label><AdminSelect ariaLabel="Canal preferido" value={draft.preferred_channel} options={channels} onValueChange={preferred_channel=>setDraft(d=>({...d,preferred_channel}))}/></div>
     </div>
     <label className="block text-xs font-bold text-muted-foreground">Etiquetas (separadas por vírgula)<input className={INPUT+" mt-1 w-full"} maxLength={800} value={tagText} onChange={e=>setTagText(e.target.value)} placeholder="VIP, Empresa, Indicação..."/></label>
     <label className="block text-xs font-bold text-muted-foreground">Observações comerciais<textarea className={INPUT+" mt-1 min-h-24 w-full py-2"} maxLength={4000} value={draft.notes} onChange={e=>setDraft(d=>({...d,notes:e.target.value}))}/></label>
@@ -63,8 +67,9 @@ export function CustomerRelationshipSection({organizationId,entityId,canEdit}:{o
   const [statusFilter,setStatusFilter]=useState("pending");
   const relKey=relationshipKey(organizationId,entityId,uid);
   const actKey=activitiesKey(organizationId,entityId,uid);
+  const owners=useQuery({queryKey:["crm-commercial-owners",organizationId,uid],enabled,staleTime:60_000,retry:false,queryFn:async()=>{const {data,error}=await supabase.from("employees").select("id,full_name,is_active").eq("organization_id",organizationId).eq("is_test",false).order("full_name").limit(500);if(error)throw error;return (data||[]) as Owner[];}});
   const rel=useQuery({queryKey:relKey,enabled,staleTime:60_000,retry:false,queryFn:async()=>{
-    const {data,error}=await supabase.from("crm_customer_relationships").select("lifecycle,origin,tags,notes").eq("organization_id",organizationId).eq("entity_id",entityId).maybeSingle();
+    const {data,error}=await supabase.from("crm_customer_relationships").select("lifecycle,origin,tags,notes,owner_employee_id,preferred_channel").eq("organization_id",organizationId).eq("entity_id",entityId).maybeSingle();
     if(error)throw error;return data as Relationship|null;
   }});
   const act=useQuery({queryKey:[...actKey,statusFilter],enabled,staleTime:30_000,retry:false,queryFn:async()=>{
@@ -93,10 +98,12 @@ export function CustomerRelationshipSection({organizationId,entityId,canEdit}:{o
   return <>
     <Section title="Relacionamento comercial" actions={canWrite&&rel.isSuccess&&!editing?<BtnSecondary onClick={()=>setEditing(true)}>Editar relacionamento</BtnSecondary>:undefined}>
       {rel.isError?<p className="text-xs text-destructive">Não foi possível consultar o relacionamento.</p>:rel.isPending?<p className="text-xs text-muted-foreground">Consultando relacionamento…</p>:editing&&canWrite?
-        <RelationshipForm data={data} exists={!!rel.data} org={organizationId} entity={entityId} onCancel={()=>setEditing(false)} onSaved={()=>{setEditing(false);void qc.invalidateQueries({queryKey:relKey});}}/>:
+        <RelationshipForm data={data} exists={!!rel.data} org={organizationId} entity={entityId} owners={owners.data||[]} onCancel={()=>setEditing(false)} onSaved={()=>{setEditing(false);void qc.invalidateQueries({queryKey:relKey});void qc.invalidateQueries({queryKey:["crm-portfolio",organizationId]});}}/>:
         <div className="grid gap-3 sm:grid-cols-2">
           <div><p className="text-xs text-muted-foreground">Classificação</p><p className="text-sm font-bold">{label(lifecycleOptions,data.lifecycle)}</p></div>
           <div><p className="text-xs text-muted-foreground">Origem do cliente</p><p className="text-sm font-bold">{label(originOptions,data.origin)}</p></div>
+          <div><p className="text-xs text-muted-foreground">Responsável comercial</p><p className="text-sm font-bold">{data.owner_employee_id?owners.data?.find(o=>o.id===data.owner_employee_id)?.full_name||"Responsável indisponível":"Sem responsável"}</p></div>
+          <div><p className="text-xs text-muted-foreground">Canal preferido</p><p className="text-sm font-bold">{label(channels,data.preferred_channel)}</p></div>
           <div className="sm:col-span-2"><p className="mb-1 text-xs text-muted-foreground">Etiquetas</p><div className="flex flex-wrap gap-1">{data.tags.length?data.tags.map(t=><span key={t} className="rounded-full bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">{t}</span>):<span className="text-xs text-muted-foreground">Nenhuma etiqueta.</span>}</div></div>
           <div className="sm:col-span-2"><p className="text-xs text-muted-foreground">Observações comerciais</p><p className="whitespace-pre-wrap break-words text-sm">{data.notes||"—"}</p></div>
         </div>}
