@@ -42,7 +42,7 @@ export function OrdersWorkspaceSkeleton({ displayMode, sharedView, hasPermission
       </div>
     </div>
     {displayMode === "list"
-      ? <div className="min-w-0 overflow-hidden bg-card">
+      ? <div className="min-w-0 overflow-hidden bg-transparent">
           <OrdersTableSkeleton hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} standalone={false} />
         </div>
       : <OrdersKanbanSkeleton standalone={false} />}
@@ -72,7 +72,7 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
     hasPermission("orders.table.actions") && { key: "actions", width: "90px" },
   ].filter((column): column is { key: string; width: string } => Boolean(column));
   const template = columns.map(column => column.width).join(" ");
-  return <div role={standalone ? "status" : undefined} aria-label={standalone ? "Carregando ordens de serviço" : undefined} aria-busy={standalone ? "true" : undefined} className="overflow-hidden">
+  return <div role={standalone ? "status" : undefined} aria-label={standalone ? "Carregando ordens de serviço" : undefined} aria-busy={standalone ? "true" : undefined} className="overflow-hidden bg-transparent">
     {standalone && <span className="sr-only">Carregando ordens de serviço...</span>}
     {/* Cada card mobile recebe placeholders em todos os campos, sem espaços vazios. */}
     <div className="divide-y divide-border md:hidden" aria-hidden="true">
@@ -98,7 +98,7 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
     </div>
     <div className="hidden overflow-x-auto md:block" aria-hidden="true">
       {/* Os cabeçalhos e todas as células têm skeleton, sem texto real. */}
-      <div className="min-w-[1120px] bg-muted/20 px-4 py-3">
+      <div className="min-w-[1120px] px-4 py-3">
         <div className="grid items-center gap-3" style={{ gridTemplateColumns: template }}>
           {columns.map((column, index) => <Skeleton key={column.key} className={`h-3 rounded-sm ${index % 3 === 0 ? "w-1/2" : "w-4/5"}`} />)}
         </div>
@@ -120,10 +120,6 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
           })}
         </div>)}
       </div>
-    </div>
-    <div className="flex flex-wrap items-center justify-between gap-3 bg-muted/15 px-4 py-3" aria-hidden="true">
-      <Skeleton className="h-8 w-28" />
-      <div className="flex gap-2"><Skeleton className="h-8 w-20" /><Skeleton className="h-8 w-24" /></div>
     </div>
   </div>;
 }
