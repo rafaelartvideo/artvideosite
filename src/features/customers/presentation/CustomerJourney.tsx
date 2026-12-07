@@ -4,11 +4,11 @@ import { supabase } from "@/lib/supabase";
 import { Section } from "@/shared/ui/admin/AdminLayout";
 import { formatDateTime } from "@/shared/domain/formatters";
 
-type EventKind = "cadastro" | "os" | "orcamento" | "venda" | "financeiro" | "fiscal" | "whatsapp" | "solicitacao" | "agenda" | "equipamento";
+type EventKind = "cadastro" | "os" | "orcamento" | "venda" | "financeiro" | "fiscal" | "whatsapp" | "solicitacao" | "agenda" | "equipamento" | "atividade";
 type JourneyEvent = { key: string; kind: EventKind; at: string; label: string; detail?: string; orderId?: string };
 type Result = { data: any[] | null; error: unknown };
 type Source = { label: string; load: () => PromiseLike<Result>; map: (row: any) => JourneyEvent[] };
-const labels: Record<EventKind,string> = {cadastro:"Cadastro",os:"Ordens de serviço",orcamento:"Orçamentos",venda:"Vendas",financeiro:"Financeiro",fiscal:"Fiscal",whatsapp:"WhatsApp",solicitacao:"Solicitações",agenda:"Agendamentos",equipamento:"Equipamentos"};
+const labels: Record<EventKind,string> = {cadastro:"Cadastro",os:"Ordens de serviço",orcamento:"Orçamentos",venda:"Vendas",financeiro:"Financeiro",fiscal:"Fiscal",whatsapp:"WhatsApp",solicitacao:"Solicitações",agenda:"Agendamentos",equipamento:"Equipamentos",atividade:"Atividades comerciais"};
 const LIMIT = 50;
 function event(kind: EventKind, id: string, suffix: string, at: string | null, label: string, detail?: string, orderId?: string): JourneyEvent[] {
   return at && Number.isFinite(Date.parse(at)) ? [{key:kind+":"+id+":"+suffix,kind,at,label,detail,orderId}] : [];
@@ -18,6 +18,10 @@ function money(value: unknown) {
 }
 async function loadJourney(org: string, entityId: string, customerId: string | null) {
   const sources: Source[] = [
+    {label:"Atividades comerciais",load:()=>supabase.from("crm_customer_activities").select("id,title,created_at,updated_at,status").eq("organization_id",org).eq("entity_id",entityId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>[
+      ...event("atividade",r.id,"created",r.created_at,"Atividade registrada",r.title),
+      ...(r.status==="completed"||r.status==="cancelled"?event("atividade",r.id,r.status,r.updated_at,r.status==="completed"?"Atividade concluída":"Atividade cancelada",r.title):[])
+    ]},
     {label:"Financeiro",load:()=>supabase.from("financial_entries").select("id,created_at,entry_type,original_amount").eq("organization_id",org).eq("counterpart_entity_id",entityId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("financeiro",r.id,"created",r.created_at,"Lançamento financeiro registrado",money(r.original_amount))},
   ];
   if(customerId) sources.push(
