@@ -31,15 +31,16 @@ test("progressive table hides the count strip if no legend is provided",()=>{
   assert.match(table,/IntersectionObserver/);
   assert.match(table,/Voltar ao topo/);
 });
-test("row actions route through existing integrations and pass organization context",()=>{
+test("row actions open existing dialogs without navigating away",()=>{
   assert.match(card,/notifyPhoneCallIntegration\(phone,undefined,item.organization_id\)/);
   assert.match(card,/<WhatsAppContactAction/);
-  for(const route of ["/admin/orders/new","/admin/sales","/admin/agenda"])assert.ok(card.includes(route));
-  assert.ok(card.includes("organization:item.organization_id"));
-  assert.ok(card.includes("customer:customerId"));
+  for(const kind of ["order","sale","appointment"])assert.ok(card.includes('launch("'+kind+'")'));
+  assert.match(card,/<CustomerActionDialogs/);
+  assert.match(card,/organizationId=\{item.organization_id\} customerId=\{customerId\}/);
+  assert.doesNotMatch(card,/useNavigate|navigate\(/);
 });
 test("sales and appointment lookups validate customer within the selected company",()=>{
-  assert.ok(sales.includes('crmParams.get("organization")===organizationId'));
+  assert.ok(sales.includes('(embeddedCustomer?.organizationId||crmParams.get("organization"))===organizationId'));
   assert.ok(sales.includes('.eq("organization_id",organizationId).eq("id",crmCustomerId!)'));
   assert.ok(checkout.includes("proposal?.customer || initialCustomer || null"));
   assert.ok(agenda.includes('params.get("organization")!==organizationId'));
@@ -125,4 +126,23 @@ test("commercial Kanban uses the loaded progressive rows and the same stage edit
   assert.match(ui,/filter\(l=>l\.stage===s\.value\)/);
   assert.match(ui,/Os totais de cada coluna representam somente os registros carregados/);
   assert.match(ui,/setNextStage\(l\.stage\)/);
+});
+
+test("customer quick dialogs preserve the selected customer, company and separate sale cart",()=>{
+  const dialogs=read("src/features/customers/presentation/CustomerActionDialogs.tsx");
+  assert.match(dialogs,/activeOrganizationId!==context.organizationId/);
+  assert.match(dialogs,/initialCustomerId=\{context.customerId\}/);
+  assert.match(dialogs,/detailOnly embeddedCreate/);
+  assert.match(dialogs,/<NewAppointmentDialog/);
+  assert.match(dialogs,/\.eq\("organization_id",organizationId\)\.eq\("id",customerId\)/);
+  assert.match(dialogs,/<EmbeddedSales embeddedCustomer=/);
+  assert.match(sales,/const cartStorageKey = !embeddedCustomer/);
+  assert.match(sales,/if\(embeddedCustomer\)onEmbeddedComplete/);
+});
+test("manual registration photos are only editable for employee roles",()=>{
+  const editor=read("src/features/registrations/presentation/RegistrationEditor.tsx");
+  const supplier=read("src/features/registrations/presentation/SupplierQuickCreateDialog.tsx");
+  assert.match(editor,/form.roles.includes\("employee"\) && onPhotoChange && <RegistrationPhotoField/);
+  assert.match(list,/if\(photoFile&&form.roles.includes\("employee"\)\)/);
+  assert.doesNotMatch(supplier,/saveRegistrationPhoto|onPhotoChange/);
 });
