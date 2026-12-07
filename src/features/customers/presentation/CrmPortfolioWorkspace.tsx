@@ -1,0 +1,32 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
+import { AdminPage, Section, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
+import { formatPhone } from "@/shared/domain/formatters";
+const classes=[{value:"all",label:"Todas"},{value:"unclassified",label:"Não classificado"},{value:"new",label:"Novo"},{value:"active",label:"Ativo"},{value:"recurring",label:"Recorrente"},{value:"at_risk",label:"Em risco"},{value:"inactive",label:"Inativo"}];
+type Row={id:string;name:string;phone:string|null;whatsapp:string|null;is_active:boolean;lifecycle:string;owner_employee_id:string|null;owner_name:string|null;preferred_channel:string};
+const channelLabels:Record<string,string>={unspecified:"Não informado",whatsapp:"WhatsApp",phone:"Telefone",email:"E-mail",none:"Não deseja contato"};
+export function CrmPortfolioWorkspace({organizationId,onClose,onOpenCustomer}:{organizationId:string;onClose:()=>void;onOpenCustomer:(id:string)=>void}){
+ const {user,activeOrganizationId,hasPermission}=useAuth();
+ const enabled=!!user?.id&&activeOrganizationId===organizationId&&hasPermission("customers.view");
+ const [name,setName]=useState("");const [search,setSearch]=useState("");const [owner,setOwner]=useState("all");const [classification,setClassification]=useState("all");
+ useEffect(()=>{const t=window.setTimeout(()=>setSearch(name.trim().replace(/[%_,.():\\]/g," ")),300);return ()=>window.clearTimeout(t);},[name]);
+ const owners=useQuery({queryKey:["crm-portfolio-owners",organizationId,user?.id],enabled,staleTime:60000,queryFn:async()=>{const {data,error}=await supabase.from("employees").select("id,full_name,profile_id,is_active").eq("organization_id",organizationId).eq("is_test",false).order("full_name").limit(500);if(error)throw error;return data||[];}});
+ const mine=owners.data?.find(o=>o.profile_id===user?.id&&o.is_active);
+ const q=useProgressiveItemsQuery({queryKey:["crm-portfolio",organizationId,user?.id,search,owner,classification,1],pageSize:30,enabled,retry:false,queryFn:async(page)=>{
+  let req=supabase.from("crm_customer_portfolio").select("id,name,phone,whatsapp,is_active,lifecycle,owner_employee_id,owner_name,preferred_channel",{count:"exact"}).eq("organization_id",organizationId);
+  if(search)req=req.ilike("name","%"+search+"%");
+  if(owner==="none")req=req.is("owner_employee_id",null);else if(owner!=="all")req=req.eq("owner_employee_id",owner);
+  if(classification!=="all")req=req.eq("lifecycle",classification);
+  const {data,error,count}=await req.order("name").order("id").range((page-1)*30,page*30-1);if(error)throw error;return {items:(data||[]) as Row[],total:count||0};
+ }});
+ if(!enabled)return null;
+ return <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb="CRM" title="Carteira de clientes" subtitle="Acompanhe clientes e responsáveis comerciais" maxW="max-w-7xl">
+ <div className="space-y-4 p-4 sm:p-5"><Section title="Filtros" actions={mine?<BtnSecondary onClick={()=>setOwner(mine.id)}>Minha carteira</BtnSecondary>:undefined}>
+ <div className="grid gap-3 sm:grid-cols-3"><label className="text-xs font-semibold text-muted-foreground">Cliente<input className={INPUT+" mt-1 w-full"} value={name} onChange={e=>setName(e.target.value)} maxLength={100}/></label><div><p className="mb-1 text-xs font-semibold text-muted-foreground">Responsável</p><AdminSelect ariaLabel="Responsável" value={owner} onValueChange={setOwner} options={[{value:"all",label:"Todos"},{value:"none",label:"Sem responsável"},...(owners.data||[]).map(o=>({value:o.id,label:o.full_name+(o.is_active?"":" (inativo)")}))]}/></div><div><p className="mb-1 text-xs font-semibold text-muted-foreground">Classificação</p><AdminSelect ariaLabel="Classificação" value={classification} onValueChange={setClassification} options={classes}/></div></div>
+ </Section><Section title={(q.data?.total??0)+" clientes"}>{q.isError?<p className="text-sm text-destructive">Não foi possível consultar a carteira.</p>:q.isPending?<p className="text-xs text-muted-foreground">Consultando carteira…</p>:!q.data?.items.length?<p className="py-6 text-center text-sm text-muted-foreground">Nenhum cliente encontrado.</p>:<AdminProgressiveTable {...q.progressive}><div className="overflow-x-auto"><table className="min-w-[720px] text-left text-xs"><thead><tr><th>Cliente</th><th>Telefone</th><th>Classificação</th><th>Responsável</th><th>Canal preferido</th><th>Ações</th></tr></thead><tbody>{q.data.items.map(r=><tr key={r.id}><td className="font-semibold">{r.name}{!r.is_active&&<span className="block text-muted-foreground">Cadastro inativo</span>}</td><td>{formatPhone(r.whatsapp||r.phone)||"—"}</td><td>{classes.find(c=>c.value===r.lifecycle)?.label||"—"}</td><td>{r.owner_name||(r.owner_employee_id?"Indisponível":"Sem responsável")}</td><td>{channelLabels[r.preferred_channel]||"—"}</td><td><BtnSecondary onClick={()=>onOpenCustomer(r.id)}>Abrir ficha</BtnSecondary></td></tr>)}</tbody></table></div></AdminProgressiveTable>}</Section></div></AdminPage>;
+}
