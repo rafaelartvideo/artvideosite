@@ -663,7 +663,7 @@ export function AdminDashboard({
               : <TabOrders
                 onNavigate={tab => navigateAdmin(tab)}
                 initialOrderId={route.resourceId}
-                initialCustomerId={route.resourceId === "new"
+                initialCustomerId={route.resourceId === "new" && (!new URLSearchParams(location.search).has("organization") || new URLSearchParams(location.search).get("organization") === activeOrganizationId)
                   ? new URLSearchParams(location.search).get("customer")
                   : null}
                 routeSubpage={route.subpage}
@@ -671,7 +671,7 @@ export function AdminDashboard({
                 onOrderRouteClose={closeOrderRoute}
               />} />
             <Route path="technician-panel/*" element={<TechnicianPanel />} />
-            <Route path="agenda/*" element={<TabAgenda onOpenOrder={id => navigateAdmin("orders", id)} />} />
+            <Route path="agenda/*" element={<TabAgenda key={activeOrganizationId || "none"} onOpenOrder={id => navigateAdmin("orders", id)} />} />
             <Route path="work-items/*" element={<TabWorkItems />} />
             <Route path="field-map/*" element={<TabFieldTracking />} />
             <Route path="customer-requests/*" element={<TabCustomerRequests />} />

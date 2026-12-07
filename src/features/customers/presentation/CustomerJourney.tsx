@@ -1,0 +1,95 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/lib/supabase";
+import { Section } from "@/shared/ui/admin/AdminLayout";
+import { formatDateTime } from "@/shared/domain/formatters";
+
+type EventKind = "cadastro" | "os" | "orcamento" | "venda" | "financeiro" | "fiscal" | "whatsapp" | "solicitacao";
+type JourneyEvent = { key: string; kind: EventKind; at: string; label: string; detail?: string; orderId?: string };
+type Result = { data: any[] | null; error: unknown };
+type Source = { label: string; load: () => PromiseLike<Result>; map: (row: any) => JourneyEvent[] };
+const labels: Record<EventKind,string> = {cadastro:"Cadastro",os:"Ordens de serviço",orcamento:"Orçamentos",venda:"Vendas",financeiro:"Financeiro",fiscal:"Fiscal",whatsapp:"WhatsApp",solicitacao:"Solicitações"};
+const LIMIT = 50;
+function event(kind: EventKind, id: string, suffix: string, at: string | null, label: string, detail?: string, orderId?: string): JourneyEvent[] {
+  return at && Number.isFinite(Date.parse(at)) ? [{key:kind+":"+id+":"+suffix,kind,at,label,detail,orderId}] : [];
+}
+function money(value: unknown) {
+  return value == null || !Number.isFinite(Number(value)) ? undefined : Number(value).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+}
+async function loadJourney(org: string, entityId: string, customerId: string | null) {
+  const sources: Source[] = [
+    {label:"Financeiro",load:()=>supabase.from("financial_entries").select("id,created_at,entry_type,original_amount").eq("organization_id",org).eq("counterpart_entity_id",entityId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("financeiro",r.id,"created",r.created_at,"Lançamento financeiro registrado",money(r.original_amount))},
+  ];
+  if(customerId) sources.push(
+    {label:"Ordens de serviço",load:()=>supabase.from("service_orders").select("id,os_number,created_at,completed_at,cancelled_at").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>[
+      ...event("os",r.id,"created",r.created_at,"OS "+r.os_number+" aberta",undefined,r.id),
+      ...event("os",r.id,"completed",r.completed_at,"OS "+r.os_number+" concluída",undefined,r.id),
+      ...event("os",r.id,"cancelled",r.cancelled_at,"OS "+r.os_number+" cancelada",undefined,r.id)]},
+    {label:"Orçamentos de serviço",load:()=>supabase.from("quote_requests").select("id,protocol,created_at").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("orcamento",r.id,"service",r.created_at,"Orçamento de serviço "+(r.protocol||"registrado"))},
+    {label:"Propostas comerciais",load:()=>supabase.from("sales_proposals").select("id,proposal_number,created_at,total_amount,converted_at").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>[
+      ...event("orcamento",r.id,"proposal",r.created_at,"Proposta "+r.proposal_number+" criada",money(r.total_amount)),
+      ...event("orcamento",r.id,"converted",r.converted_at,"Proposta "+r.proposal_number+" convertida")]},
+    {label:"Pedidos de venda",load:()=>supabase.from("sales_orders").select("id,order_number,created_at,total_amount,cancelled_at,fulfilled_at").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>[
+      ...event("venda",r.id,"order",r.created_at,"Pedido "+r.order_number+" registrado",money(r.total_amount)),
+      ...event("venda",r.id,"cancelled",r.cancelled_at,"Pedido "+r.order_number+" cancelado"),
+      ...event("venda",r.id,"fulfilled",r.fulfilled_at,"Pedido "+r.order_number+" entregue")]},
+    {label:"PDV",load:()=>supabase.from("pdv_sales").select("id,sale_number,sold_at,total_amount,cancelled_at").eq("organization_id",org).eq("customer_id",customerId).order("sold_at",{ascending:false}).limit(LIMIT),map:r=>[
+      ...event("venda",r.id,"pdv",r.sold_at,"Venda PDV "+r.sale_number,money(r.total_amount)),
+      ...event("venda",r.id,"pdv_cancelled",r.cancelled_at,"Venda PDV "+r.sale_number+" cancelada")]},
+    {label:"Fiscal",load:()=>supabase.from("fiscal_documents").select("id,created_at,document_type").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("fiscal",r.id,"created",r.created_at,"Documento fiscal registrado")},
+    {label:"Solicitações",load:()=>supabase.from("customer_requests").select("id,created_at").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("solicitacao",r.id,"created",r.created_at,"Solicitação registrada")}
+  );
+  const results = await Promise.allSettled(sources.map(async source=>{
+    const result=await source.load();
+    if(result.error) throw result.error;
+    return {events:(result.data||[]).flatMap(source.map),truncated:(result.data||[]).length===LIMIT};
+  }));
+  const events: JourneyEvent[]=[];
+  const unavailable: string[]=[];
+  let limited=false;
+  results.forEach((result,i)=>{
+    if(result.status==="fulfilled"){events.push(...result.value.events);limited ||= result.value.truncated;}
+    else unavailable.push(sources[i].label);
+  });
+  // Use explicit OS links only; matching a phone number alone may reveal another person's history.
+  const orderIds=[...new Set(events.flatMap(e=>e.orderId?[e.orderId]:[]))];
+  if(orderIds.length){
+    try{
+      const {data,error}=await supabase.from("union_whatsapp_order_contacts").select("id,service_order_id,created_at").eq("organization_id",org).in("service_order_id",orderIds).order("created_at",{ascending:false}).limit(LIMIT);
+      if(error) throw error;
+      limited ||= (data||[]).length===LIMIT;
+      events.push(...(data||[]).flatMap(r=>event("whatsapp",r.id,"linked",r.created_at,"Contato de WhatsApp vinculado à OS",undefined,r.service_order_id)));
+    }catch{unavailable.push("WhatsApp");}
+  }
+  return {events,unavailable,limited};
+}
+export function CustomerJourney({organizationId,entityId,customerId,createdAt,onOpenOrder}:{organizationId:string;entityId:string;customerId:string|null;createdAt:string;onOpenOrder?:(id:string,customerId?:string)=>void}){
+  const [filter,setFilter]=useState<EventKind|"all">("all");
+  const [visible,setVisible]=useState(15);
+  const query=useQuery({queryKey:["crm-journey",organizationId,entityId,customerId],queryFn:()=>loadJourney(organizationId,entityId,customerId),enabled:!!organizationId&&!!entityId,staleTime:30_000,retry:false});
+  const events=[...event("cadastro",entityId,"created",createdAt,"Cadastro criado"),...(query.data?.events||[])].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)||a.key.localeCompare(b.key));
+  const filtered=events.filter(e=>filter==="all"||e.kind===filter);
+  return <Section title="Jornada do cliente">
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">Histórico vinculado ao cadastro, conforme as permissões dos módulos. Até 50 registros recentes por origem.</p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar jornada">
+        {(["all",...Object.keys(labels)] as (EventKind|"all")[]).map(k=><button key={k} type="button" aria-pressed={filter===k} onClick={()=>{setFilter(k);setVisible(15);}} className={"rounded-lg border px-3 py-1.5 text-xs font-semibold "+(filter===k?"border-primary text-primary":"border-border text-muted-foreground hover:text-foreground")}>{k==="all"?"Todos":labels[k]}</button>)}
+      </div>
+      {query.isPending&&<p className="text-xs text-muted-foreground" role="status">Consultando histórico vinculado…</p>}
+      {query.isError&&<p className="text-sm text-destructive" role="alert">Não foi possível consultar o histórico.</p>}
+      {!!query.data?.unavailable.length&&<p className="text-xs text-muted-foreground">Origens não consultadas: {query.data.unavailable.join(", ")}.</p>}
+      {query.data?.limited&&<p className="text-xs text-muted-foreground">Algumas origens atingiram o limite desta visualização.</p>}
+      {!query.isPending&&!filtered.length&&<p className="py-5 text-center text-sm text-muted-foreground">Nenhum evento disponível neste filtro.</p>}
+      <ol className="space-y-0 border-l border-border pl-4">
+        {filtered.slice(0,visible).map(e=><li key={e.key} className="relative border-b border-border/60 py-3 last:border-0">
+          <span className="absolute -left-[21px] top-5 size-2.5 rounded-full border border-background bg-primary" aria-hidden="true"/>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0"><p className="text-xs text-muted-foreground">{labels[e.kind]}</p><p className="text-sm font-semibold text-foreground">{e.label}</p>{e.detail&&<p className="text-xs text-muted-foreground">{e.detail}</p>}</div>
+            <div className="text-right"><p className="text-xs text-muted-foreground">{formatDateTime(e.at,"—")}</p>{e.orderId&&onOpenOrder&&<button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={()=>onOpenOrder(e.orderId!,customerId||undefined)}>Abrir OS</button>}</div>
+          </div>
+        </li>)}
+      </ol>
+      {visible<filtered.length&&<button type="button" className="mx-auto block rounded-lg border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={()=>setVisible(n=>n+15)}>Mostrar mais</button>}
+    </div>
+  </Section>;
+}
