@@ -6,6 +6,7 @@ import { WhatsAppContactAction } from "@/features/whatsapp-channels/presentation
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { CustomerAccessInviteSection } from "@/features/customers/presentation/CustomerAccessInviteSection";
 import { RegistrationRequestsSection } from "./RegistrationRequestsSection";
+import { CustomerJourney } from "@/features/customers/presentation/CustomerJourney";
 import { registrationAddressPayload, registrationAddressesFromRecord } from "../domain/registration-form";
 import { syncRegistrationAddresses } from "../infrastructure/registrations.repository";
 import { normalizeSharedMapUrl } from "@/lib/address";
@@ -192,6 +193,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
         {!preview && roles.includes("customer") && <>
           {activeOrganization?.is_artvideo_tenant === true && selected.person_type==="PF"&&selected.legacy_customer_id&&<CustomerAccessInviteSection
             customerId={selected.legacy_customer_id} whatsapp={selected.whatsapp} canManage={canEdit}/>}
+          {activeOrganizationId === selected.organization_id && <CustomerJourney key={selected.organization_id+":"+selected.id} organizationId={selected.organization_id} entityId={selected.id} customerId={selected.legacy_customer_id || null} createdAt={selected.created_at} onOpenOrder={onOpenOrder}/>}
           <RegistrationRequestsSection key={selected.id} entityId={selected.id}
             customerId={selected.legacy_customer_id} organizationId={selected.organization_id}
             onOpenOrder={onOpenOrder}/>
