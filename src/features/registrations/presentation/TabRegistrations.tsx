@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 import { hasCustomerAddressData, normalizeSharedMapUrl, validateCustomerAddress } from "@/lib/address";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
@@ -159,7 +160,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const organizationKey = activeOrganizationId || "";
   const [testDialogOpen,setTestDialogOpen]=useState(false);
   const [leadsOpen,setLeadsOpen]=useState(false);
-  useEffect(()=>{setLeadsOpen(false);},[activeOrganizationId,user?.id]);
+  const leadConversionRef=useRef<{id:string;name:string;phone:string;org:string;uid:string}|null>(null);
+  useEffect(()=>{setLeadsOpen(false);leadConversionRef.current=null;},[activeOrganizationId,user?.id]);
   const testOptions=useQuery({queryKey:["test-employee-options",organizationKey],queryFn:()=>getTestEmployeeOptions(organizationKey),enabled:Boolean(activeOrganizationId&&!platformUsersOnly&&!driverQuickCreate&&!routeResourceId&&canList&&canCreateAccess&&canEditAccess&&canToggleAccess&&hasPermission("roles.edit")),staleTime:0,retry:false});
   const canCreateTest=testOptions.data?.allowed===true&&testOptions.data.roles.length>0;
   useEffect(()=>{setTestDialogOpen(false);},[activeOrganizationId]);
@@ -374,7 +376,9 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       savedRegistrationId.current=null;
       setForm(driverQuickCreate ? {...emptyRegistrationForm(), person_type: "PF", roles: ["employee"], job_title:"Motorista"} : platformUsersOnly
         ? { ...emptyRegistrationForm(), person_type: "PF", roles: ["employee"] }
-        : emptyRegistrationForm());
+        : leadConversionRef.current?.org===activeOrganizationId&&leadConversionRef.current?.uid===user?.id
+          ? {...emptyRegistrationForm(),name:leadConversionRef.current.name,phone:formatPhone(leadConversionRef.current.phone)}
+          : emptyRegistrationForm());
       setAddresses([emptyRegistrationAddress(true)]);
       setAddressValidationAttempted(false);
       setSupplierItems([]);
@@ -679,6 +683,20 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       void queryClient.invalidateQueries({ queryKey: queryKeys.registrations.list(activeOrganizationId), refetchType: "none" });
       setSelected(refreshed);
       setToast({ msg: selected ? "Cadastro atualizado." : "Cadastro criado.", type: "success" });
+      const conversion=leadConversionRef.current;
+      if(creating&&conversion&&conversion.org===activeOrganizationId&&conversion.uid===user?.id){
+        leadConversionRef.current=null;
+        try {
+          if(!refreshed.legacy_customer_id||!activeRegistrationRoles(refreshed).includes("customer")) throw Error("O cadastro não possui vínculo de cliente.");
+          const result=await supabase.from("crm_manual_leads").update({customer_entity_id:savedId}).eq("organization_id",conversion.org).eq("id",conversion.id).is("customer_entity_id",null).select("id").single();
+          if(result.error)throw result.error;
+          void queryClient.invalidateQueries({queryKey:["crm-manual-leads",conversion.org]});
+          void queryClient.invalidateQueries({queryKey:["crm-journey",conversion.org,savedId]});
+          setToast({msg:"Cliente cadastrado e lead vinculado.",type:"success"});
+        }catch(error){
+          setToast({msg:"Cadastro salvo, mas o lead não foi vinculado. Retorne ao lead e selecione este cliente. "+systemErrorMessage(error),type:"error"});
+        }
+      }
       editorOriginRef.current = null;
       if(driverQuickCreate) {
         if(!refreshed.legacy_employee_id) throw new Error("Funcionário salvo, mas o vínculo operacional ainda não foi encontrado.");
@@ -753,6 +771,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     onRouteChange?.(item.id, "edit");
   };
   const closeEditor = () => {
+    leadConversionRef.current=null;
     setHoursOpen(false);
     setStagedAccessHours(null);
     if (driverQuickCreate || creating || editorOriginRef.current === "list") {
@@ -897,7 +916,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   }
 
   if (routeResourceId && !routeRegistration) return registrationPreparationPage(closeDetail);
-  if(leadsOpen&&!routeResourceId&&!platformUsersOnly&&activeOrganizationId&&canList&&!driverQuickCreate)return <CrmLeadsWorkspace key={activeOrganizationId+":"+user?.id} organizationId={activeOrganizationId} onClose={()=>setLeadsOpen(false)}/>;
+  if(leadsOpen&&!routeResourceId&&!platformUsersOnly&&activeOrganizationId&&canList&&!driverQuickCreate)return <CrmLeadsWorkspace key={activeOrganizationId+":"+user?.id} organizationId={activeOrganizationId} onClose={()=>setLeadsOpen(false)} onOpenCustomer={id=>onRouteChange?.(id,null)} onCreateCustomer={canCreate&&onRouteChange?lead=>{leadConversionRef.current={...lead,org:activeOrganizationId,uid:user?.id||""};openNew();}:undefined}/>;
 
   return <div className="space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
