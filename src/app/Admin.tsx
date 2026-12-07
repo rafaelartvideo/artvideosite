@@ -32,6 +32,7 @@ const TabWorkItems = lazy(() => import("@/features/work-items/presentation/TabWo
 const TabBrands = lazy(() => import("@/features/brands/presentation/TabBrands").then(({ TabBrands }) => ({ default: TabBrands })));
 const TabCategories = lazy(() => import("@/features/categories/presentation/TabCategories").then(({ TabCategories }) => ({ default: TabCategories })));
 const ChecklistAdminPanel = lazy(() => import("@/features/checklists/presentation/ChecklistAdminPanel").then(({ ChecklistAdminPanel }) => ({ default: ChecklistAdminPanel })));
+const CommercialCrmWorkspace = lazy(() => import("@/features/customers/presentation/CommercialCrmWorkspace").then(({ CommercialCrmWorkspace }) => ({default: CommercialCrmWorkspace})));
 const TabCustomers = lazy(() => import("@/features/customers/presentation/TabCustomers").then(({ TabCustomers }) => ({ default: TabCustomers })));
 const TabCustomerRequests = lazy(() => import("@/features/customer-requests/presentation/TabCustomerRequests").then(({ TabCustomerRequests }) => ({ default: TabCustomerRequests })));
 const AdminHomePage = lazy(() => import("@/features/admin-home/presentation/AdminHomePage").then(({ AdminHomePage }) => ({ default: AdminHomePage })));
@@ -202,7 +203,7 @@ export function AdminDashboard({
       (hasPermission("quotes.view") && isAdminModuleEnabled("quotes", hasModule)) ||
       (hasPermission("site_settings.view") && isAdminModuleEnabled("siteStoreOrders", hasModule))
     );
-    if (tab === "crm") return isPlatformOperatorOrganization;
+    if (tab === "crm") return isPlatformOperatorOrganization || (hasModule("customers") && hasPermission("customers.view") && hasPermission("customers.menu.view"));
     if (tab === "serviceProviders") return isPlatformOperatorOrganization && !crmMode && hasPermission("platform.providers.view");
     if (tab === "announcements") return isPlatformOperatorOrganization && !crmMode && hasPermission("platform.announcements.view");
     if (tab === "management") return isPlatformOperatorOrganization && !crmMode && (hasPermission("platform.management.view") || hasPermission("platform.management.manage"));
@@ -535,6 +536,8 @@ export function AdminDashboard({
 
   const sidebar = <AdminSidebar
     activeTab={activeMenuTab}
+    crmSection={activeTab==="crm"?route.resourceId||"overview":undefined}
+    onNavigateCrm={section=>navigateAdmin("crm",section==="overview"?null:section,null,{crmMode:false})}
     organizations={organizations}
     activeOrganizationId={activeOrganizationId}
     hasPermission={hasPermission}
@@ -599,7 +602,7 @@ export function AdminDashboard({
               }} />} />
             <Route path="announcements" element={<PlatformAnnouncementsPage />} />
             <Route path="management/*" element={<ManagementPage spaceId={route.resourceId} folderId={route.subpage} onRouteChange={routeChange("management")} />} />
-            <Route path="crm" element={crmHub} />
+            <Route path="crm/*" element={isPlatformOperatorOrganization?crmHub:<CommercialCrmWorkspace key={activeOrganizationId+":"+user?.id+":"+(route.resourceId||"overview")} section={route.resourceId} onSection={section=>navigateAdmin("crm",section==="overview"?null:section,null,{crmMode:false})} onOpenCustomer={id=>navigateAdmin("customers",id,null)} onOpenOrder={id=>navigateAdmin("orders",id,null)}/>} />
             <Route path="partner-companies/*" element={<TabPartnerCompanies onBack={() => navigateAdmin("home")} routeResourceId={route.resourceId} onRouteChange={routeChange("partnerCompanies")} />} />
             <Route path="service-providers/*" element={<PlatformProvidersPage />} />
             <Route path="audit/*" element={<Navigate to={adminPath("audit", route.resourceId, route.subpage)} replace />} />
