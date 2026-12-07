@@ -25,8 +25,10 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes, editor e histórico s
   const details = read("src/features/orders/application/useOrderDetails.ts");
   const compiled = await transformWithEsbuild(skeletons, "OrdersSkeletons.tsx", { loader: "tsx" });
   assert.ok(compiled.code.length > 0);
-  assert.doesNotMatch(table, /<OrdersTableSkeleton/);
-  assert.match(table, /<div className="min-h-40" aria-busy="true" \/>/);
+  assert.match(table, /if \(loading\) return <OrdersTableSkeleton/);
+  assert.doesNotMatch(table, /<div className="min-h-40" aria-busy="true" \/>/);
+  assert.ok(table.indexOf("if (loading) return <OrdersTableSkeleton") < table.indexOf("<AdminProgressiveTable"));
+  assert.match(skeletons, /className="overflow-hidden bg-transparent"/);
   assert.match(list, /<OrdersKanbanSkeleton/);
   assert.match(tab, /<OrderDetailsSkeleton/);
   assert.match(tab, /<OrderEditorSkeleton/);
