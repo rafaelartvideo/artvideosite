@@ -1637,3 +1637,11 @@ test("prévia local do anexo usa miniatura e visualizador existente",()=>{
   assert.match(inbox,/setMediaPreview\(previewUrls.create\(prepared\)\)/);
   assert.doesNotMatch(preview,/supabase|operateUnionWhatsAppInbox/);
 });
+
+
+test("mini atendimentos formata as prévias e notificações com a mesma UI da conversa",()=>{
+  const panel=read("src/features/whatsapp-channels/presentation/UnionWhatsAppFloatingPanel.tsx");
+  assert.ok(panel.includes('<WhatsAppFormattedText text={item.last_message||"Conversa recebida"}/>'));
+  assert.ok(panel.includes('<WhatsAppFormattedText text={alert.preview}/>'));
+  assert.ok(panel.includes('[&>span]:!whitespace-nowrap'));
+});
