@@ -8,7 +8,7 @@ const SIGNED_URL_SECONDS = 7200;
 type AvatarChannel = { id: string; phone: string };
 type AvatarContent = { bytes: Uint8Array; mime: string };
 
-async function bytesFromPhoto(photo: string): Promise<AvatarContent | null> {
+export async function bytesFromPhoto(photo: string): Promise<AvatarContent | null> {
   const encoded = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(photo);
   if (encoded) {
     if (encoded[2].length > Math.ceil(MAX_BYTES / 3) * 4) return null;
