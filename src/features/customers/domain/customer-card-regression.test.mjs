@@ -71,3 +71,29 @@ test("journey includes equipment, appointments and only explicitly linked WhatsA
   assert.match(journey,/in\("conversation_id",conversationIds\)/);
   assert.match(journey,/Date\.parse\(p\.opened_at\)<since/);
 });
+
+test("relationship metadata and manual tasks are scoped to the active company and existing customer",()=>{
+  const sql=read("supabase/migrations/20261207135608_crm_customer_relationship_and_manual_activities.sql");
+  const ui=read("src/features/customers/presentation/CustomerRelationshipSection.tsx");
+  const details=read("src/features/registrations/presentation/RegistrationDetails.tsx");
+  assert.match(sql,/alter table public\.crm_customer_relationships enable row level security/);
+  assert.match(sql,/alter table public\.crm_customer_activities enable row level security/);
+  assert.match(sql,/e\.id=p_entity and e\.organization_id=p_org and r\.role='customer'/);
+  assert.match(sql,/update\(title,kind,due_at,status\)/);
+  assert.match(ui,/activeOrganizationId===organizationId/);
+  assert.match(ui,/\.eq\("organization_id",organizationId\)\.eq\("entity_id",entityId\)/);
+  assert.match(details,/<CustomerRelationshipSection/);
+  assert.match(details,/<CustomerRegistrationActions item=\{selected\}/);
+});
+test("manual leads preserve existing WhatsApp opportunities and require a reason for loss",()=>{
+  const sql=read("supabase/migrations/20261207135801_crm_manual_leads_pipeline.sql");
+  const ui=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+  assert.match(sql,/enable row level security/);
+  assert.match(sql,/stage<>'lost' or char_length\(btrim\(loss_reason\)\)>=2/);
+  assert.match(ui,/listFutureOpportunities\(organizationId/);
+  assert.match(ui,/useProgressiveItemsQuery/);
+  assert.match(ui,/AdminProgressiveTable/);
+  assert.match(ui,/\.eq\("organization_id",organizationId\)\.eq\("id",editing.id\)\.eq\("stage",editing.stage\)/);
+  assert.doesNotMatch(ui,/\.from\("union_whatsapp_future_opportunities"\)\.insert/);
+  assert.match(list,/<CrmLeadsWorkspace/);
+});
