@@ -1,3 +1,4 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -30,7 +31,6 @@ import {
 } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { PermissionMatrix } from "./PermissionMatrix";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 
@@ -313,7 +313,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
   const totalPages = Math.max(1, Math.ceil(roles.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const pagedRoles = [...roles].sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "pt-BR", { sensitivity: "base" }))
-    .slice((safePage - 1) * pageSize, safePage * pageSize);
+    .slice(0, safePage * pageSize);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
   if (!canView) return null;
@@ -369,7 +369,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
       subtitle="Configure os perfis-base e os acessos herdados pelos funcionários."
     />
 
-    {canViewTable && <AdminCard>
+    {canViewTable && <AdminProgressiveTable loadedCount={pagedRoles.length} totalCount={roles.length} countLabel="perfis" hasActiveFilters={false} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>
       {loading ? <AdminWorkspaceSkeleton columns={5} rows={pageSize} /> : roles.length === 0 ? <EmptyState icon={ShieldCheck} title="Nenhuma função cadastrada" message="Cadastre a primeira função para definir permissões." /> : <>
         <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[720px]">
@@ -397,9 +397,9 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
             </tr>)}</tbody>
           </table>
         </div>
-        <PaginationBar page={safePage} pageSize={pageSize} totalItems={roles.length} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
+        
       </>}
-    </AdminCard>}
+    </AdminProgressiveTable>}
     <AdminDialog
       open={Boolean(selectedMembersRole)}
       onClose={() => setSelectedMembersRoleId(null)}
