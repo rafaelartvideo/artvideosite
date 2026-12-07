@@ -84,7 +84,7 @@ export function AdminProgressiveTable({
   return <div ref={surface} className="relative min-w-0">
     <AdminCard className={className} square={square}>
     {legend}
-    {countLabel && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros">
+    {Boolean(legend) && countLabel && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros">
       {hasActiveFilters && <span className="font-semibold text-[var(--admin-link-text,var(--primary))]">Total do filtro: {totalCount.toLocaleString("pt-BR")} {countLabel}</span>}
       <span className="ml-auto tabular-nums" aria-live="polite">{loadedCount.toLocaleString("pt-BR")} de {totalCount.toLocaleString("pt-BR")} {countLabel}</span>
     </div>}
