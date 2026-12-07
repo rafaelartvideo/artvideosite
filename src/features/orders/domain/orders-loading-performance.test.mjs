@@ -42,7 +42,12 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes, editor e histórico s
 test("primeira carga de OS troca Buscar OS e resultados juntos num único skeleton", async () => {
   const list = read("src/features/orders/presentation/OrdersListWorkspace.tsx");
   const skeleton = read("src/features/orders/presentation/OrdersSkeletons.tsx");
-  assert.match(list, /const screenLoading = loading \|\| \(resolvedDisplayMode === "kanban" && workspace\.loading\);/);
+  assert.match(list, /const resultsLoading = loading \|\| \(resolvedDisplayMode === "kanban" && workspace\.loading\);/);
+  assert.match(list, /const visitScope = user\?\.id && workspace\.organizationId \?/);
+  assert.match(list, /const firstVisit = useWorkspaceFirstVisit\("orders-list", visitScope, visible && !resultsLoading\);/);
+  assert.match(list, /const screenLoading = firstVisit && resultsLoading;/);
+  assert.match(list, /<OrdersTable\s+loading=\{loading\}/);
+  assert.doesNotMatch(list, /const screenLoading = loading/);
   assert.match(list, /\{screenLoading \? <OrdersWorkspaceSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\} \/> : <>/);
   assert.match(list, /<OrdersHeader total=\{generalTotalItems\} loading=\{screenLoading\}/);
   assert.match(skeleton, /export function OrdersWorkspaceSkeleton/);

@@ -3,6 +3,8 @@ import { OrdersHeader } from "./OrdersHeader";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
 import { OrderSettingsDialog } from "./OrderSettingsDialog";
 import { useState } from "react";
+import { useAuth } from "@/lib/auth";
+import { useWorkspaceFirstVisit } from "@/shared/ui/admin/useWorkspaceFirstVisit";
 import { OrdersKanban } from "./OrdersKanban";
 import { OrdersTable } from "./OrdersTable";
 import { PartnerOrdersFilters } from "./PartnerOrdersFilters";
@@ -39,6 +41,7 @@ type Props = {
 
 export function OrdersListWorkspace(props: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { user } = useAuth();
   const {
     visible, displayMode, workspace, filters, mutations, serviceAddress, canCreate, hasPermission,
     onDisplayModeChange: setViewMode, onCreate: openNew, onOpenDetail: openDetail, onOpenEdit: openEdit, onComplete: completeOrder,
@@ -66,8 +69,12 @@ export function OrdersListWorkspace(props: Props) {
   // A tabela depende apenas da consulta paginada. Os dados auxiliares (catálogos,
   // situações, funcionários) carregam em paralelo e não bloqueiam as OS já prontas.
   const loading = listLoading;
-  // Busca e resultados entram juntos na primeira carga; refetch com cache não desmonta filtros.
-  const screenLoading = loading || (resolvedDisplayMode === "kanban" && workspace.loading);
+  // O skeleton integral é exclusivo da primeira abertura por usuário e empresa.
+  // Uma nova chave de filtros pode não ter cache, mas nunca desmonta a busca já exibida.
+  const resultsLoading = loading || (resolvedDisplayMode === "kanban" && workspace.loading);
+  const visitScope = user?.id && workspace.organizationId ? `${user.id}:${workspace.organizationId}` : "";
+  const firstVisit = useWorkspaceFirstVisit("orders-list", visitScope, visible && !resultsLoading);
+  const screenLoading = firstVisit && resultsLoading;
   const changeKanbanServiceType = (serviceTypeId: string) => {
     // O quadro tem um único atendimento ativo; situações incompatíveis são limpas.
     setFilterSituation("");
