@@ -192,3 +192,21 @@ test("confirmed phone aliases share a saved avatar only for the same tenant, cha
  assert.match(sql,/from public.union_whatsapp_avatar_cache|join public.union_whatsapp_avatar_cache/);
  assert.match(sql,/revoke all on function public.crm_saved_avatar_paths_v1/);
 });
+
+test("central photo refresh is private, durable and limited to known connected WhatsApp identities",()=>{
+ const sql=read("supabase/migrations/20261207145135_crm_avatar_background_sync_queue.sql");
+ const worker=read("supabase/functions/union-whatsapp-avatar-worker/index.ts");
+ assert.match(sql,/private\.crm_avatar_sync_queue/);
+ assert.match(sql,/ch\.phone=d\.account_phone/);
+ assert.match(sql,/ch\.state='connected' and ch\.webhook_ready/);
+ assert.match(sql,/p_token is distinct from ctl.token/);
+ assert.match(sql,/limit 1 for update of q skip locked/);
+ assert.match(sql,/interval '110 seconds'/);
+ assert.match(sql,/interval '7 days'/);
+ assert.match(sql,/grant execute on function public\.crm_avatar_sync_claim\(text\) to service_role/);
+ assert.match(worker,/crm_avatar_sync_claim/);
+ assert.match(worker,/bytesFromPhoto\(photo\)/);
+ assert.match(worker,/job\.account_phone\+":"\+job\.chat_jid/);
+ assert.match(worker,/crm_avatar_sync_finish/);
+ assert.doesNotMatch(worker,/send_text|send_media/);
+});
