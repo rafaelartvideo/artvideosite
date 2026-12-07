@@ -89,7 +89,7 @@ function SalesProductPhoto({
 }
 
 /** Vitrine e venda comercial próprias: PDV não participa da conclusão. */
-export function TabSales({embeddedCustomer,onEmbeddedComplete}:{embeddedCustomer?:{organizationId:string;customerId:string};onEmbeddedComplete?:()=>void}={}) {
+export function TabSales({embeddedCustomer,onEmbeddedComplete,onEmbeddedSaleCreated}:{embeddedCustomer?:{organizationId:string;customerId:string};onEmbeddedComplete?:()=>void;onEmbeddedSaleCreated?:(saleId:string)=>void}={}) {
   const { activeOrganizationId, user, hasPermission, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   const location = useLocation();
@@ -418,6 +418,7 @@ export function TabSales({embeddedCustomer,onEmbeddedComplete}:{embeddedCustomer
         }
       }}
       onCompleted={sale => {
+        if(embeddedCustomer)onEmbeddedSaleCreated?.(sale.id);
         setCart([]);
         setLastSaleCompleted(true);
         setToast({ msg: "Pedido comercial #" + sale.order_number + " registrado com sucesso.", type: "success" });
