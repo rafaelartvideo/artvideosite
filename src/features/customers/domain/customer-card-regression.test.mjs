@@ -293,3 +293,42 @@ test("customer photos reuse the existing media viewer without changing conversat
   assert.match(read(path),/<ContactPhotoPreview/);
  }
 });
+
+test("custom pipelines preserve commercial categories, tenant scope and audited custom-stage moves",()=>{
+ const sql=read("supabase/migrations/20261207152044_crm_configurable_pipelines_and_lead_qualification.sql");
+ const ui=read("src/features/customers/presentation/CrmDealsWorkspace.tsx");
+ const config=read("src/features/customers/presentation/CrmPipelineSettings.tsx");
+ const journey=read("src/features/customers/presentation/CustomerJourney.tsx");
+ assert.match(sql,/foreign key\(organization_id,pipeline_id,pipeline_stage_id\)/);
+ assert.match(sql,/alter table public\.crm_pipeline_stages enable row level security/);
+ assert.match(sql,/new\.stage=selected\.category/);
+ assert.match(sql,/new\.pipeline_stage_id is distinct from old\.pipeline_stage_id/);
+ assert.match(sql,/sum\(d\.estimated_value\*s\.probability\/100\)/);
+ assert.match(ui,/req\.eq\("pipeline_id",pipeline.id\)/);
+ assert.match(ui,/crm_pipeline_summary/);
+ assert.match(ui,/<CrmPipelineSettings/);
+ assert.match(config,/crm_create_pipeline/);
+ assert.match(config,/\.eq\("organization_id",organizationId\)\.eq\("pipeline_id",pipeline.id\)/);
+ assert.match(journey,/r\.stage_label\|\|/);
+});
+test("qualified leads create at most one linked deal for the same customer",()=>{
+ const sql=read("supabase/migrations/20261207152044_crm_configurable_pipelines_and_lead_qualification.sql");
+ const ui=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+ assert.match(sql,/create unique index crm_deal_origin_lead_idx/);
+ assert.match(sql,/l\.organization_id=new\.organization_id and l\.customer_entity_id=new\.entity_id/);
+ assert.match(sql,/qualification in \('unrated','cold','warm','hot'\)/);
+ assert.match(ui,/origin_lead_id:lead.id/);
+ assert.match(ui,/\.eq\("qualification",qualification\)/);
+ assert.match(ui,/next_contact_at:next\?\.toISOString\(\)/);
+});
+test("operational documents are linked without duplicating or changing their original records",()=>{
+ const sql=read("supabase/migrations/20261207152346_crm_deal_operational_links.sql");
+ const ui=read("src/features/customers/presentation/CrmDealOperationalLinks.tsx");
+ assert.match(sql,/num_nonnulls\(service_order_id,proposal_id,sale_id\)=1/);
+ assert.match(sql,/alter table public\.crm_deal_operational_links enable row level security/);
+ assert.match(sql,/o\.organization_id=p_org and o\.customer_id=e\.legacy_customer_id/);
+ assert.match(sql,/security invoker/);
+ assert.match(ui,/\.from\("crm_deal_operational_links"\)\.insert/);
+ assert.match(ui,/\.from\("crm_deal_operational_links"\)\.delete/);
+ assert.doesNotMatch(ui,/\.from\("(service_orders|sales_orders|sales_proposals)"\)\.(insert|update|delete)/);
+});
