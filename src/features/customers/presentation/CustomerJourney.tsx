@@ -18,7 +18,7 @@ function money(value: unknown) {
 }
 async function loadJourney(org: string, entityId: string, customerId: string | null) {
   const sources: Source[] = [
-    {label:"Negócios comerciais",load:()=>supabase.from("crm_deal_stage_events").select("id,stage,previous_stage,created_at,deal:crm_deals(title)").eq("organization_id",org).eq("entity_id",entityId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("negocio",r.id,"stage",r.created_at,r.previous_stage?"Negócio: etapa alterada":"Negócio criado",[r.deal?.title,({qualified:"Qualificação",proposal:"Proposta",negotiation:"Negociação",won:"Ganho",lost:"Perdido"} as Record<string,string>)[r.stage]||r.stage].filter(Boolean).join(" · "))},
+    {label:"Negócios comerciais",load:()=>supabase.from("crm_deal_stage_events").select("id,stage,previous_stage,stage_label,created_at,deal:crm_deals(title)").eq("organization_id",org).eq("entity_id",entityId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("negocio",r.id,"stage",r.created_at,r.previous_stage?"Negócio: etapa alterada":"Negócio criado",[r.deal?.title,r.stage_label||({qualified:"Qualificação",proposal:"Proposta",negotiation:"Negociação",won:"Ganho",lost:"Perdido"} as Record<string,string>)[r.stage]||r.stage].filter(Boolean).join(" · "))},
     {label:"Leads comerciais",load:()=>supabase.from("crm_manual_leads").select("id,interest,created_at,converted_at").eq("organization_id",org).eq("customer_entity_id",entityId).order("converted_at",{ascending:false}).limit(LIMIT),map:r=>[
       ...event("lead",r.id,"created",r.created_at,"Lead registrado",r.interest),
       ...event("lead",r.id,"converted",r.converted_at,"Lead vinculado ao cliente",r.interest)
