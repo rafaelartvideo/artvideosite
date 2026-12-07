@@ -1,3 +1,4 @@
+import { CustomerSavedAvatar } from "@/features/customers/presentation/CustomerSavedAvatar";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { FilePenLine, MapPin } from "lucide-react";
 import { getAddressMapUrl, type Address } from "@/lib/address";
@@ -141,7 +142,7 @@ export function OrderCustomerDetailsSection({
           </>}
         >
           <div className="grid sm:grid-cols-2 gap-3">
-            <InfoRow label="Nome" value={(detail.customer as any)?.full_name} />
+            <div className="flex items-center gap-2"><CustomerSavedAvatar organizationId={detail.organization_id} customerId={detail.customer_id} name={String(customer?.full_name||customer?.trade_name||"")}/><InfoRow label="Nome" value={(detail.customer as any)?.full_name} /></div>
             {(detail.customer as any)?.customer_type === "PJ" ? <>
               <InfoRow label="Tipo" value="Pessoa Jurídica" />
               <InfoRow label="CNPJ" value={formatCnpj((detail.customer as any)?.cnpj || "")} />
