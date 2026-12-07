@@ -1,4 +1,4 @@
-import { ArrowLeft, Building2, Globe, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plug, Settings, Wrench } from "lucide-react";
+import { ArrowLeft, Building2, Globe, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plug, Settings, Wrench, ChevronDown, Users, UserRoundPlus, BriefcaseBusiness, Filter, ChartNoAxesCombined } from "lucide-react";
 import type { AdminTab } from "../domain/admin.types";
 import { cn } from "@/shared/domain/formatters";
 import { isAdminModuleEnabled, mainItems, operationItems, permissionForTab, siteItems, utilityItems } from "../navigation-config";
@@ -12,6 +12,8 @@ import { useCompanySettingsQuery } from "@/features/settings/presentation/useCom
 
 type AdminSidebarProps = {
   activeTab: AdminTab;
+  crmSection?:string;
+  onNavigateCrm?:(section:string)=>void;
   organizations: OrganizationAccess[];
   activeOrganizationId: string | null;
   hasPermission: (permission: string) => boolean;
@@ -22,6 +24,7 @@ type AdminSidebarProps = {
 
 export function AdminSidebar({
   activeTab,
+  crmSection,onNavigateCrm,
   organizations,
   activeOrganizationId,
   hasPermission,
@@ -44,7 +47,7 @@ export function AdminSidebar({
     if (tab === "agenda") return hasPermission("agenda.view") && hasPermission("agenda.menu.view")
       && isAdminModuleEnabled(tab, hasModule);
     if ((tab === "siteDelivery" || tab === "siteStoreOrders") && !isArtVideoOrganization) return false;
-    if (tab === "crm") return isPlatformOperatorOrganization;
+    if (tab === "crm") return isPlatformOperatorOrganization || (hasModule("customers") && hasPermission("customers.view") && hasPermission("customers.menu.view"));
     if (tab === "integrations") return isPlatformOperatorOrganization && (hasPermission("organizations.view") || hasPermission("organizations.modules.manage"));
     if (tab === "siteRequests") return isArtVideoOrganization && hasPermission("site.view") && (
       (hasPermission("quotes.view") && isAdminModuleEnabled("quotes", hasModule)) ||
@@ -124,7 +127,7 @@ export function AdminSidebar({
   );
   const principalSectionItems = sortUnionSection([
     ...dashboardItems,
-    ...(isPlatformOperatorOrganization ? [{ id: "crm", label: "CRM", icon: LayoutGrid }] : []),
+    ...(canAccessTab("crm") ? [{ id: "crm", label: "CRM", icon: LayoutGrid }] : []),
   ]);
   const administrationSectionItems = sortUnionSection([
     ...administrationItems,
@@ -134,7 +137,10 @@ export function AdminSidebar({
     ...(canAccessTools ? [{ id: "tools", label: "Ferramentas", icon: Wrench }] : []),
   ]);
 
-  const renderMainItem = (item: (typeof mainItems)[number]) => (
+  const renderMainItem = (item: (typeof mainItems)[number]) => item.id==="crm"&&!isPlatformOperatorOrganization ? (
+    <div key="crm"><button type="button" title="CRM" aria-expanded={selectedTab==="crm"} onClick={()=>onNavigateCrm?.("overview")} className={cn("flex w-full items-center border-l-[4px] py-2 text-[13px] font-semibold transition-colors",collapsed?"justify-center":"gap-2 px-6 text-left",selectedTab==="crm"?"border-[var(--admin-menu-active-marker)] bg-[#1c3153] text-white":"border-transparent text-white/70 hover:bg-white/8 hover:text-white")}><LayoutGrid size={collapsed?18:16}/>{!collapsed&&<><span className="flex-1">CRM</span><ChevronDown size={13} className={selectedTab==="crm"?"":"-rotate-90"}/></>}</button>
+    {selectedTab==="crm"&&!collapsed&&<div className="space-y-0.5 py-1">{[{id:"overview",label:"Visão geral",icon:ChartNoAxesCombined},{id:"portfolio",label:"Carteira de clientes",icon:Users},{id:"leads",label:"Leads e oportunidades",icon:UserRoundPlus},{id:"deals",label:"Negócios",icon:BriefcaseBusiness},{id:"segments",label:"Segmentos",icon:Filter}].map(s=><button type="button" key={s.id} aria-current={crmSection===s.id?"page":undefined} onClick={()=>onNavigateCrm?.(s.id)} className={cn("flex w-full items-center gap-2 py-2 pl-10 pr-3 text-left text-xs",crmSection===s.id?"bg-white/10 font-semibold text-white":"text-white/70 hover:bg-white/8 hover:text-white")}><s.icon size={14}/><span className="truncate">{s.label}</span></button>)}</div>}</div>
+  ) : (
     <SidebarItem
       key={item.id}
       item={isPlatformOperatorOrganization && item.id === "customers"
@@ -204,7 +210,7 @@ export function AdminSidebar({
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <nav className="py-3">
-          {(dashboardItems.length > 0 || isPlatformOperatorOrganization) && (
+          {(principalSectionItems.length > 0) && (
             <div className="space-y-1.5">
               {!collapsed && (
                 <div className="px-6 pb-1 pt-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white/55">
