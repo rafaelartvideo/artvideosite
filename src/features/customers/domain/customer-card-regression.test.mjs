@@ -163,3 +163,21 @@ test("segmentation reads only active customer relationships in the selected comp
   assert.match(ui,/\.contains\("tags",\[filters.tag\]\)/);
   assert.match(ui,/useProgressiveItemsQuery/);
 });
+
+test("persisted contact photos reuse verified number checks without guessing LID or crossing companies",()=>{
+  const sql=read("supabase/migrations/20261207143841_crm_saved_avatars_verified_number_aliases.sql");
+  assert.match(sql,/union_whatsapp_number_check_cache/);
+  assert.match(sql,/provider_result->>'status'='verified'/);
+  assert.match(sql,/customer_whatsapp_canonical_v1\(m->>'query'\)/);
+  assert.match(sql,/v2\.chat_jid<>v\.chat_jid/);
+  assert.match(sql,/union_whatsapp_order_contacts/);
+  assert.match(sql,/a\.account_phone=i\.account_phone and a\.chat_jid=i\.chat_jid/);
+  const cache=read("supabase/functions/union-whatsapp-inbox/avatar-cache.ts");
+  assert.match(cache,/MAX_BYTES = 1024 \* 1024/);
+  assert.match(cache,/redirect:"manual"/);
+  assert.match(cache,/if\(!trusted\(url\)\)return null/);
+  assert.match(cache,/cacheControl:"300"/);
+  const pbx=read("src/features/telephony/application/pbx-saved-contact-cards.ts");
+  assert.match(pbx,/window\.setInterval\(refresh,5\*60_000\)/);
+  assert.match(pbx,/keys, revision, refreshTick/);
+});
