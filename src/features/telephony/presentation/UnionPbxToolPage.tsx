@@ -1,3 +1,4 @@
+import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { myCallMode, boundCallMode, canOriginate, type BoundCallMode } from "../application/call-modes";
 import { FInput, AdminSelect, AdminFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { useEffect, useRef, useState } from "react";
@@ -1172,12 +1173,12 @@ setTestFlowError('');
               {callState === "incoming" ? "Chamada recebida" : callState === "dialing" ? "Chamando..." : held ? "Em espera" : "Em ligação"}
             </p>
             <div className="flex min-w-0 items-center justify-center gap-2.5">
-              {pbxContactPhoneKey(remoteParty) && <span className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary">
+              {pbxContactPhoneKey(remoteParty) && <ContactPhotoPreview url={currentCallerCard?.avatarUrl} name={currentCallerCard?.name||formatPbxNumber(remoteParty)} className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary">
                 {callerInitials}
                 {currentCallerCard?.avatarUrl && <img src={currentCallerCard.avatarUrl} alt="" referrerPolicy="no-referrer"
                   className="absolute inset-0 h-full w-full object-cover"
                   onError={event=>{event.currentTarget.hidden=true;}}/>}
-              </span>}
+              </ContactPhotoPreview>}
               <div className="min-w-0 text-left">
                 {currentCallerCard?.name && <p className="truncate text-sm font-semibold" title={currentCallerCard.name}>
                   {currentCallerCard.name}

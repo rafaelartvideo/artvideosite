@@ -1,3 +1,4 @@
+import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useState } from "react";
 import { CalendarPlus, ClipboardPlus, Phone, ShoppingCart } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -12,9 +13,9 @@ function initials(name:string){return name.trim().split(/\s+/).filter(Boolean).s
 
 export function CustomerRegistrationAvatar({name,photoUrl}:{name:string;photoUrl?:string}){
   const [failedUrl,setFailedUrl]=useState<string|null>(null);
-  return <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-xs font-bold text-foreground" aria-hidden="true">
+  return <ContactPhotoPreview url={photoUrl&&failedUrl!==photoUrl?photoUrl:null} name={name} className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-xs font-bold text-foreground">
     {photoUrl&&failedUrl!==photoUrl?<img src={photoUrl} alt="" loading="lazy" decoding="async" className="size-full object-cover" onError={()=>setFailedUrl(photoUrl)}/>:initials(name)}
-  </span>;
+  </ContactPhotoPreview>;
 }
 
 export function CustomerRegistrationActions({item}:{item:Registration}){

@@ -1,3 +1,4 @@
+import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ContactRound, LoaderCircle, Plus, Search } from "lucide-react";
@@ -36,16 +37,16 @@ function DirectoryRows({contacts,organizationId,active,revision,onSelect}:{
       const url=cards[key]?.avatarUrl;
       const photo=url&&broken[key]!==url?url:null;
       const initials=contact.name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase();
-      return <button type="button" key={contact.source+":"+contact.number} onClick={()=>onSelect(contact)}
+      return <div key={contact.source+":"+contact.number}
         className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-transparent p-2.5 text-left transition-colors hover:border-border hover:bg-muted/60">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
+        <ContactPhotoPreview url={photo} name={contact.name} className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
           {photo?<img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
             onError={()=>setBroken(old=>({...old,[key]:photo}))}/>:initials||<ContactRound size={17}/>}
-        </span>
-        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{contact.name}</span>
+        </ContactPhotoPreview>
+        <button type="button" onClick={()=>onSelect(contact)} className="flex min-w-0 flex-1 items-center gap-2 text-left"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{contact.name}</span>
           <span className="block text-xs text-muted-foreground">{formatPbxNumber(contact.number)}</span></span>
-        <span className="shrink-0 text-[10px] text-muted-foreground">{sourceText[contact.source]}</span>
-      </button>;
+        <span className="shrink-0 text-[10px] text-muted-foreground">{sourceText[contact.source]}</span></button>
+      </div>;
     })}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ChevronLeft, ChevronRight, ContactRound, Headphones, LoaderCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
@@ -411,12 +412,12 @@ export function UnionPbxOperatorWorkspace({
                   return <tr key={row.id} onClick={() => { setSelectedId(row.id); setSelectedExtension(null); setSelectedExternal(null); setDetailsOpen(true); }}
                     className={`cursor-pointer hover:bg-muted/50 ${active ? "bg-primary/5" : ""}`}>
                     <td className="border-b border-border/60 px-1.5 py-2"><div className="flex items-center gap-2">
-                      <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                      <ContactPhotoPreview url={avatar} name={name} className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
                         {avatar
                           ? <img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
                               onError={() => setBrokenAvatar(old => ({...old, [avatarKey + ":" + avatar]: true}))}/>
                           : initials(name)}
-                      </span>
+                      </ContactPhotoPreview>
                       <div className="min-w-0"><p className="max-w-[205px] truncate font-semibold" title={name}>{name}</p><p className="max-w-[205px] truncate text-[11px] text-muted-foreground">{extension ? formatPbxNumber(number) : (formatPbxNumber(row.source) || "Não identificado") + " → " + formatPbxNumber(row.destination)}</p></div>
                     </div></td>
                     <td className="border-b border-border/60 px-1.5 py-2"><span className="inline-flex items-center gap-1">{row.direction === "inbound" ? <ArrowDownLeft size={14} className="text-emerald-600"/> : <ArrowUpRight size={14} className="text-primary"/>}{directionLabels[row.direction] || row.direction}</span></td>
@@ -450,18 +451,18 @@ export function UnionPbxOperatorWorkspace({
                   const avatarKey=pbxContactPhoneKey(number);
                   const avatar=saved?.avatarUrl&&!brokenAvatar[avatarKey+":"+saved.avatarUrl]?saved.avatarUrl:null;
                   return <div key={row.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-border p-2.5 sm:p-3">
-                     <button type="button" className="min-w-0 text-left"
-                       onClick={() => {setSelectedId(row.id);setSelectedExtension(null);setSelectedExternal(null);setDetailsOpen(true);}}>
-                       <span className="flex min-w-0 items-center gap-2">
-                         <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                           {avatar?<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
-                             onError={()=>setBrokenAvatar(old=>({...old,[avatarKey+":"+avatar]:true}))}/>:initials(name)}
-                         </span>
-                         <span className="min-w-0 break-words text-sm font-semibold leading-tight">{name}</span>
-                       </span>
-                       <p className="mt-1.5 break-words text-xs text-muted-foreground">{formatPbxNumber(row.source) || "Não identificado"} → {formatPbxNumber(row.destination)}</p>
-                       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{directionLabels[row.direction] || row.direction} · {displayTime(row.started_at)} · {callDuration(row.duration_seconds || 0)}</p>
-                     </button>
+                     <div className="flex min-w-0 items-start gap-2">
+                       <ContactPhotoPreview url={avatar} name={name} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                         {avatar?<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
+                           onError={()=>setBrokenAvatar(old=>({...old,[avatarKey+":"+avatar]:true}))}/>:initials(name)}
+                       </ContactPhotoPreview>
+                       <button type="button" className="min-w-0 flex-1 text-left"
+                         onClick={() => {setSelectedId(row.id);setSelectedExtension(null);setSelectedExternal(null);setDetailsOpen(true);}}>
+                         <span className="block min-w-0 break-words text-sm font-semibold leading-tight">{name}</span>
+                         <p className="mt-1.5 break-words text-xs text-muted-foreground">{formatPbxNumber(row.source) || "Não identificado"} → {formatPbxNumber(row.destination)}</p>
+                         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{directionLabels[row.direction] || row.direction} · {displayTime(row.started_at)} · {callDuration(row.duration_seconds || 0)}</p>
+                       </button>
+                     </div>
                      <div className="flex shrink-0 flex-col items-center gap-1.5" aria-label="Estado e ação da chamada">
                        <span className="flex h-8 w-9 items-center justify-center"><CallOutcomeIcon row={row} size={17}/></span>
                        <button type="button" title="Ligar" aria-label={`Ligar para ${formatPbxNumber(number)}`} disabled={callState !== "idle" || !number} onClick={() => onReturnCall(number)}
@@ -499,12 +500,12 @@ export function UnionPbxOperatorWorkspace({
           {hasDetails ? <>
             <div className="flex flex-col items-stretch gap-3">
               <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-lg font-bold text-primary">
+                <ContactPhotoPreview url={selectedAvatar} name={selectedName||selectedNumber} className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-lg font-bold text-primary">
                   {selectedAvatar
                     ? <img src={selectedAvatar} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer"
                         onError={() => setBrokenAvatar(old => ({...old,[selectedAvatarKey + ":" + selectedAvatar]:true}))}/>
                     : initials(selectedName || selectedNumber)}
-                </div>
+                </ContactPhotoPreview>
                 <div className="min-w-0 flex-1 text-left">
                   <h3 className="break-words text-sm font-semibold leading-5">{selectedName}</h3>
                   <p className="mt-0.5 break-all text-xs text-muted-foreground">{formatPbxNumber(selectedNumber)}</p>

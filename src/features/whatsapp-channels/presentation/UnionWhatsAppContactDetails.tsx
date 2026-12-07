@@ -126,7 +126,7 @@ function ContactDetailsContent({conversation,archiveContact,organizationId,gende
   });
   const requests=useRef(new Set<UnionWhatsAppSharedTab>());
   const drawerRef=useRef<HTMLElement|null>(null);
-  const [preview,setPreview]=useState<{url:string;downloadUrl:string|null;type:string;name:string;item:UnionWhatsAppMessage}|null>(null);
+  const [preview,setPreview]=useState<{url:string;downloadUrl:string|null;type:string;name:string;item?:UnionWhatsAppMessage}|null>(null);
   const [previewError,setPreviewError]=useState("");
   const [previewLoading,setPreviewLoading]=useState(false);
   const name=conversation?.contact_name||archiveContact?.name||"Contato WhatsApp";
@@ -216,7 +216,8 @@ function ContactDetailsContent({conversation,archiveContact,organizationId,gende
           <div className="rounded-full ring-4 ring-primary/10">
             <WhatsAppContactAvatar name={name} size="detail"
               identity={{organizationId,accountPhone:conversation.account_phone,
-                chatJid:conversation.chat_jid,conversationId:conversation.id}} gender={gender}/>
+                chatJid:conversation.chat_jid,conversationId:conversation.id}} gender={gender}
+              onPhotoClick={url=>setPreview({url,downloadUrl:null,type:"image",name:"Foto - "+name})}/>
           </div>
           <h3 className="max-w-full break-words text-lg font-bold">{name}</h3>
           <p className="text-sm text-muted-foreground">{formatWhatsAppPhone(conversation.contact_phone)}</p>
@@ -307,6 +308,7 @@ function ContactDetailsContent({conversation,archiveContact,organizationId,gende
       name={preview.name} placement={inline?"viewport":"drawer"}
       onDocumentAction={preview.type==="file"?async(action,owner)=>{
         const item=preview.item;
+        if(!item)return;
         if(item.read_only){
           const asset=item.historical_attachments?.[0];if(!asset?.available)throw Error("Arquivo indisponível.");
           await actOnSharedDocument(action,owner,async()=>{const result=await getHistoricalWhatsAppMedia(item,asset.id,action==="download");return {url:result.url,downloadUrl:result.url};});
