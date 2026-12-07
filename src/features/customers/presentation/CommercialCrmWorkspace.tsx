@@ -1,17 +1,19 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BriefcaseBusiness, Users, UserRoundPlus, Filter, ChartNoAxesCombined } from "lucide-react";
+import { BriefcaseBusiness, Users, UserRoundPlus, Filter, ChartNoAxesCombined, ListTodo } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminHubPage } from "@/features/admin-shell/presentation/AdminNavigation";
 import { TabRegistrations } from "@/features/registrations/presentation/TabRegistrations";
 
-export const commercialSections=["overview","portfolio","leads","deals","segments"] as const;
+import { CrmActivitiesWorkspace } from "./CrmActivitiesWorkspace";
+export const commercialSections=["overview","portfolio","leads","deals","activities","segments"] as const;
 export type CommercialSection=typeof commercialSections[number];
 const items=[
  {id:"portfolio",label:"Carteira de clientes",icon:Users,description:"Responsáveis, classificações e carteira individual."},
  {id:"leads",label:"Leads e oportunidades",icon:UserRoundPlus,description:"Interessados, conversão e oportunidades dos atendimentos."},
  {id:"deals",label:"Negócios",icon:BriefcaseBusiness,description:"Negociações, Kanban e indicadores comerciais."},
+ {id:"activities",label:"Atividades",icon:ListTodo,description:"Tarefas pendentes, atrasadas e concluídas."},
  {id:"segments",label:"Segmentos",icon:Filter,description:"Públicos por classificação, origem e etiquetas."},
 ];
 export function CommercialCrmWorkspace({section,onSection,onOpenCustomer,onOpenOrder}:{section:string|null;onSection:(section:CommercialSection)=>void;onOpenCustomer:(id:string)=>void;onOpenOrder?:(id:string,customerId?:string)=>void}){
@@ -31,6 +33,7 @@ export function CommercialCrmWorkspace({section,onSection,onOpenCustomer,onOpenO
   return [portfolio.count,leads.count,deals.count,tasks.count];
  }});
  if(!enabled)return null;
+ if(current==="activities")return <CrmActivitiesWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")} onOpenCustomer={onOpenCustomer}/>;
  if(current!=="overview")return <TabRegistrations crmSection={current} onCloseCrm={()=>onSection("overview")} routeResourceId={editor?.id||null} routeSubpage={editor?.subpage||null} onRouteChange={(id,subpage)=>{
    if(id==="new")setEditor({id,subpage:subpage||null});
    else if(id){setEditor(null);onOpenCustomer(id);}
