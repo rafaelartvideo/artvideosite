@@ -66,6 +66,8 @@ import { RegistrationDetails } from "./RegistrationDetails";
 import { CustomerRegistrationAvatar, CustomerRegistrationActions } from "@/features/customers/presentation/CustomerRegistrationCard";
 import { CrmLeadsWorkspace } from "@/features/customers/presentation/CrmLeadsWorkspace";
 import { CrmSegmentsWorkspace } from "@/features/customers/presentation/CrmSegmentsWorkspace";
+import { CrmPortfolioWorkspace } from "@/features/customers/presentation/CrmPortfolioWorkspace";
+import { CrmDealsWorkspace } from "@/features/customers/presentation/CrmDealsWorkspace";
 import { RegistrationEditor } from "./RegistrationEditor";
 import { saveRegistrationPhoto, listCustomerPhotoUrls } from "../infrastructure/registration-photo.repository";
 import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
@@ -162,8 +164,9 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const [testDialogOpen,setTestDialogOpen]=useState(false);
   const [leadsOpen,setLeadsOpen]=useState(false);
   const [segmentsOpen,setSegmentsOpen]=useState(false);
+  const [commercialView,setCommercialView]=useState<"portfolio"|"deals"|null>(null);
   const leadConversionRef=useRef<{id:string;name:string;phone:string;org:string;uid:string}|null>(null);
-  useEffect(()=>{setLeadsOpen(false);setSegmentsOpen(false);leadConversionRef.current=null;},[activeOrganizationId,user?.id]);
+  useEffect(()=>{setLeadsOpen(false);setSegmentsOpen(false);setCommercialView(null);leadConversionRef.current=null;},[activeOrganizationId,user?.id]);
   const testOptions=useQuery({queryKey:["test-employee-options",organizationKey],queryFn:()=>getTestEmployeeOptions(organizationKey),enabled:Boolean(activeOrganizationId&&!platformUsersOnly&&!driverQuickCreate&&!routeResourceId&&canList&&canCreateAccess&&canEditAccess&&canToggleAccess&&hasPermission("roles.edit")),staleTime:0,retry:false});
   const canCreateTest=testOptions.data?.allowed===true&&testOptions.data.roles.length>0;
   useEffect(()=>{setTestDialogOpen(false);},[activeOrganizationId]);
@@ -920,6 +923,10 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   }
 
   if (routeResourceId && !routeRegistration) return registrationPreparationPage(closeDetail);
+  if(commercialView&&!routeResourceId&&!platformUsersOnly&&activeOrganizationId&&canList&&!driverQuickCreate){
+    const props={organizationId:activeOrganizationId,onClose:()=>setCommercialView(null),onOpenCustomer:(id:string)=>onRouteChange?.(id,null)};
+    return commercialView==="portfolio"?<CrmPortfolioWorkspace key={activeOrganizationId+":"+user?.id} {...props}/>:<CrmDealsWorkspace key={activeOrganizationId+":"+user?.id} {...props}/>;
+  }
   if(segmentsOpen&&!routeResourceId&&!platformUsersOnly&&activeOrganizationId&&canList&&!driverQuickCreate)return <CrmSegmentsWorkspace key={activeOrganizationId+":"+user?.id} organizationId={activeOrganizationId} onClose={()=>setSegmentsOpen(false)} onOpenCustomer={id=>onRouteChange?.(id,null)}/>;
   if(leadsOpen&&!routeResourceId&&!platformUsersOnly&&activeOrganizationId&&canList&&!driverQuickCreate)return <CrmLeadsWorkspace key={activeOrganizationId+":"+user?.id} organizationId={activeOrganizationId} onClose={()=>setLeadsOpen(false)} onOpenCustomer={id=>onRouteChange?.(id,null)} onCreateCustomer={canCreate&&onRouteChange?lead=>{leadConversionRef.current={...lead,org:activeOrganizationId,uid:user?.id||""};openNew();}:undefined}/>;
 
@@ -930,7 +937,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     <PageHeader
       title={platformUsersOnly ? "Usuários" : roleFilter==="customer"?"Clientes":"Cadastros"}
       subtitle={platformUsersOnly ? "Gerencie funcionários e acessos da Union World." : roleFilter==="customer"?`${totalItems.toLocaleString("pt-BR")} clientes encontrados`:`${String(registrationsTotal)} cadastros realizados`}
-      actions={<div className="flex flex-wrap items-center gap-2">{!platformUsersOnly&&!driverQuickCreate&&canList&&<AdminButton variant="secondary" onClick={()=>setLeadsOpen(true)}><Users size={16}/> Leads e oportunidades</AdminButton>}{!platformUsersOnly&&!driverQuickCreate&&canList&&roleFilter==="customer"&&<AdminButton variant="secondary" onClick={()=>setSegmentsOpen(true)}>Segmentação</AdminButton>}{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : roleFilter==="customer"?"Novo cliente":"Novo cadastro"}</BtnPrimary>}</div>}
+      actions={<div className="flex flex-wrap items-center gap-2">{!platformUsersOnly&&!driverQuickCreate&&canList&&<AdminButton variant="secondary" onClick={()=>setLeadsOpen(true)}><Users size={16}/> Leads e oportunidades</AdminButton>}{!platformUsersOnly&&!driverQuickCreate&&canList&&roleFilter==="customer"&&<AdminButton variant="secondary" onClick={()=>setSegmentsOpen(true)}>Segmentação</AdminButton>}{!platformUsersOnly&&!driverQuickCreate&&canList&&roleFilter==="customer"&&<><AdminButton variant="secondary" onClick={()=>setCommercialView("portfolio")}>Carteira</AdminButton><AdminButton variant="secondary" onClick={()=>setCommercialView("deals")}>Negócios</AdminButton></>}{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : roleFilter==="customer"?"Novo cliente":"Novo cadastro"}</BtnPrimary>}</div>}
     />
 <AdminSearchPanel title={platformUsersOnly ? "Buscar usuário" : "Buscar cadastro"} headerActions={<>
       {hasActiveFilters && <AdminSearchClearButton onClick={clearFilters} />}
