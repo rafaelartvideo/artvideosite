@@ -4,11 +4,11 @@ import { supabase } from "@/lib/supabase";
 import { Section } from "@/shared/ui/admin/AdminLayout";
 import { formatDateTime } from "@/shared/domain/formatters";
 
-type EventKind = "cadastro" | "os" | "orcamento" | "venda" | "financeiro" | "fiscal" | "whatsapp" | "solicitacao";
+type EventKind = "cadastro" | "os" | "orcamento" | "venda" | "financeiro" | "fiscal" | "whatsapp" | "solicitacao" | "agenda" | "equipamento";
 type JourneyEvent = { key: string; kind: EventKind; at: string; label: string; detail?: string; orderId?: string };
 type Result = { data: any[] | null; error: unknown };
 type Source = { label: string; load: () => PromiseLike<Result>; map: (row: any) => JourneyEvent[] };
-const labels: Record<EventKind,string> = {cadastro:"Cadastro",os:"Ordens de serviço",orcamento:"Orçamentos",venda:"Vendas",financeiro:"Financeiro",fiscal:"Fiscal",whatsapp:"WhatsApp",solicitacao:"Solicitações"};
+const labels: Record<EventKind,string> = {cadastro:"Cadastro",os:"Ordens de serviço",orcamento:"Orçamentos",venda:"Vendas",financeiro:"Financeiro",fiscal:"Fiscal",whatsapp:"WhatsApp",solicitacao:"Solicitações",agenda:"Agendamentos",equipamento:"Equipamentos"};
 const LIMIT = 50;
 function event(kind: EventKind, id: string, suffix: string, at: string | null, label: string, detail?: string, orderId?: string): JourneyEvent[] {
   return at && Number.isFinite(Date.parse(at)) ? [{key:kind+":"+id+":"+suffix,kind,at,label,detail,orderId}] : [];
@@ -37,6 +37,8 @@ async function loadJourney(org: string, entityId: string, customerId: string | n
       ...event("venda",r.id,"pdv",r.sold_at,"Venda PDV "+r.sale_number,money(r.total_amount)),
       ...event("venda",r.id,"pdv_cancelled",r.cancelled_at,"Venda PDV "+r.sale_number+" cancelada")]},
     {label:"Fiscal",load:()=>supabase.from("fiscal_documents").select("id,created_at,document_type").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("fiscal",r.id,"created",r.created_at,"Documento fiscal registrado")},
+    {label:"Agendamentos",load:()=>supabase.from("appointments").select("id,created_at,appointment_date,start_time,service_order_id").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("agenda",r.id,"created",r.created_at,"Agendamento registrado",r.appointment_date?String(r.appointment_date).split("-").reverse().join("/")+(r.start_time?" · "+String(r.start_time).slice(0,5):""):undefined,r.service_order_id||undefined)},
+    {label:"Equipamentos",load:()=>supabase.from("customer_equipments").select("id,created_at,equipment_type_name,equipment_brand_name,equipment_model_name").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("equipamento",r.id,"created",r.created_at,"Equipamento cadastrado",[r.equipment_type_name,r.equipment_brand_name,r.equipment_model_name].filter(Boolean).join(" · ")||undefined)},
     {label:"Solicitações",load:()=>supabase.from("customer_requests").select("id,created_at").eq("organization_id",org).eq("customer_id",customerId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("solicitacao",r.id,"created",r.created_at,"Solicitação registrada")}
   );
   const results = await Promise.allSettled(sources.map(async source=>{
@@ -52,13 +54,27 @@ async function loadJourney(org: string, entityId: string, customerId: string | n
     else unavailable.push(sources[i].label);
   });
   // Use explicit OS links only; matching a phone number alone may reveal another person's history.
-  const orderIds=[...new Set(events.flatMap(e=>e.orderId?[e.orderId]:[]))];
+  const orderIds=[...new Set(events.flatMap(e=>e.kind==="os"&&e.orderId?[e.orderId]:[]))];
   if(orderIds.length){
     try{
-      const {data,error}=await supabase.from("union_whatsapp_order_contacts").select("id,service_order_id,created_at").eq("organization_id",org).in("service_order_id",orderIds).order("created_at",{ascending:false}).limit(LIMIT);
+      const {data,error}=await supabase.from("union_whatsapp_order_contacts").select("id,service_order_id,conversation_id,created_at").eq("organization_id",org).in("service_order_id",orderIds).order("created_at",{ascending:false}).limit(LIMIT);
       if(error) throw error;
       limited ||= (data||[]).length===LIMIT;
       events.push(...(data||[]).flatMap(r=>event("whatsapp",r.id,"linked",r.created_at,"Contato de WhatsApp vinculado à OS",undefined,r.service_order_id)));
+      const conversationIds=[...new Set((data||[]).flatMap(r=>r.conversation_id?[r.conversation_id]:[]))];
+      if(conversationIds.length){
+        const protocols=await supabase.from("union_whatsapp_protocols").select("id,protocol_number,opened_at,closed_at,conversation_id").eq("organization_id",org).in("conversation_id",conversationIds).order("opened_at",{ascending:false}).limit(LIMIT);
+        if(protocols.error)throw protocols.error;
+        limited ||= (protocols.data||[]).length===LIMIT;
+        // Only events on the explicitly linked conversation, after the OS link exists.
+        const linkedAt=new Map<string,number>();
+        for(const link of data||[]){if(!link.conversation_id)continue;const at=Date.parse(link.created_at);if(Number.isFinite(at))linkedAt.set(link.conversation_id,Math.min(linkedAt.get(link.conversation_id)??at,at));}
+        for(const p of protocols.data||[]){
+          const since=linkedAt.get(p.conversation_id);
+          if(since===undefined||Date.parse(p.opened_at)<since)continue;
+          events.push(...event("whatsapp",p.id,"opened",p.opened_at,"Atendimento "+(p.protocol_number||"")+" iniciado"),...event("whatsapp",p.id,"closed",p.closed_at,"Atendimento "+(p.protocol_number||"")+" encerrado"));
+        }
+      }
     }catch{unavailable.push("WhatsApp");}
   }
   return {events,unavailable,limited};
