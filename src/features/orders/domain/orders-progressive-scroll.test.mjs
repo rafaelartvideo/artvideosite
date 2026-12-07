@@ -37,10 +37,11 @@ test("tabela progressiva acompanha o scroll externo e volta ao topo pela esquerd
   assert.match(ui, /target\.removeEventListener\("scroll", update\)/);
   assert.match(ui, /\(root \?\? window\)\.scrollTo\(\{ top: 0, behavior \}\)/);
   assert.match(ui, /prefers-reduced-motion/);
-  assert.match(ui, /sticky bottom-0 z-20 h-16/);
-  assert.match(ui, /flex justify-start bg-background pb-2 pt-3/);
-  assert.ok(ui.indexOf("</AdminCard>") < ui.indexOf("sticky bottom-0"));
-  assert.match(ui, /grid size-11/);
+  assert.match(ui, /sticky bottom-4 z-20 h-0/);
+  assert.ok(ui.indexOf("</AdminCard>") < ui.indexOf("sticky bottom-4"));
+  const overlay = ui.slice(ui.indexOf("</AdminCard>"));
+  assert.doesNotMatch(overlay, /bg-background|h-16|pb-2 pt-3/);
+  assert.match(overlay, /pointer-events-auto absolute bottom-0 left-3 grid size-9 place-items-center rounded-full/);
   assert.match(ui, /border-2 border-\[var\(--admin-menu-active-marker\)\]/);
   assert.match(ui, /text-\[var\(--admin-menu-active-marker\)\]/);
   const nav = read("src/features/admin-shell/presentation/AdminNavigation.tsx");
@@ -49,6 +50,6 @@ test("tabela progressiva acompanha o scroll externo e volta ao topo pela esquerd
   assert.match(css, /--admin-menu-active-marker: #7893ff;/);
   assert.match(css, /--admin-menu-active-marker: #91a5ff;/);
   assert.match(ui, /showBackToTop && loadedCount > 0/);
-  assert.match(ui, /<ChevronUp size=\{24\} strokeWidth=\{2.5\}\/>/);
+  assert.match(ui, /<ChevronUp size=\{20\} strokeWidth=\{2.5\}\/>/);
   assert.match(ui, /aria-label="Voltar ao topo"/);
 });

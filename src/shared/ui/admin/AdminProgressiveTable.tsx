@@ -90,11 +90,11 @@ export function AdminProgressiveTable({
         : <AdminButton variant="tertiary" size="sm" onClick={onLoadMore}>Carregar mais ({loadedCount} de {totalCount})</AdminButton>}
     </div>}
     </AdminCard>
-    <div className="pointer-events-none sticky bottom-0 z-20 h-16">
-      {showBackToTop && loadedCount > 0 && <div className="flex justify-start bg-background pb-2 pt-3"><button type="button" onClick={backToTop} title="Voltar ao topo" aria-label="Voltar ao topo"
-        className="pointer-events-auto grid size-11 place-items-center rounded-lg border-2 border-[var(--admin-menu-active-marker)] bg-card text-[var(--admin-menu-active-marker)] shadow-sm transition-colors hover:bg-primary-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-menu-active-marker)]">
-        <ChevronUp size={24} strokeWidth={2.5}/>
-      </button></div>}
+    <div className="pointer-events-none sticky bottom-4 z-20 h-0">
+      {showBackToTop && loadedCount > 0 && <button type="button" onClick={backToTop} title="Voltar ao topo" aria-label="Voltar ao topo"
+        className="pointer-events-auto absolute bottom-0 left-3 grid size-9 place-items-center rounded-full border-2 border-[var(--admin-menu-active-marker)] bg-card text-[var(--admin-menu-active-marker)] shadow-sm transition-colors hover:bg-primary-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-menu-active-marker)]">
+        <ChevronUp size={20} strokeWidth={2.5}/>
+      </button>}
     </div>
   </div>;
 }
