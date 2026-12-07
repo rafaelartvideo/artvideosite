@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
@@ -12,7 +14,6 @@ import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { AdminSearchPanel, AdminSearchTextField, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminFieldLabel, AdminSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, Toast } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { listSalesOrders, type SalesOrderFilters, type SalesOrderListRow } from "../infrastructure/sales-orders.repository";
 import { SalesOrderDetailDialog } from "./SalesOrderDetailDialog";
 import {
@@ -74,7 +75,7 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
   const [to,setTo]=useState("");
   const [page,setPage]=useState(1);
   const [sort,setSort]=useState<"newest"|"oldest"|"highest"|"lowest">("newest");
-  const [pageSize,setPageSize]=useState(() => initialPageSize([10,15,25,50], "union-sales-order-page-size", 15));
+  const [pageSize,setPageSize]=useState(() => Math.max(30, initialPageSize([10,15,25,50], "union-sales-order-page-size", 15)));
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [toast,setToast]=useState<string|null>(null);
 
@@ -89,9 +90,9 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
   } satisfies SalesOrderFilters),[debouncedSearch,status,payment,from,to,page,pageSize]);
 
   const badPeriod=Boolean(from && to && from>to);
-  const ordersQuery=useQuery({
+  const ordersQuery = useProgressiveItemsQuery({pageSize,
     queryKey:["sales",organizationId,"orders",filters],
-    queryFn:()=>listSalesOrders(organizationId,filters),
+    queryFn:(page)=>listSalesOrders(organizationId,{...filters,page}),
     enabled:Boolean(organizationId && canView && !badPeriod),
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === organizationId ? previous : undefined,
     staleTime:15_000,
@@ -218,7 +219,7 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
       : orders.length===0 ? <EmptyState icon={ShoppingBag} title="Nenhum pedido encontrado"
         message={data?.total===0 && !debouncedSearch && status==="all" && payment==="all" && !from && !to
           ? "As vendas confirmadas pela Vitrine aparecerão aqui." : "Tente alterar os filtros da busca."}/>
-      :<AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+      :<AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...ordersQuery.progressive} countLabel="pedidos" hasActiveFilters={Boolean(search || status!=="all" || payment!=="all" || from || to || sort!=="newest")}>
         <div className="divide-y divide-border md:hidden">
           {orders.map(order=><button type="button" key={order.id}
             onClick={()=>setSelectedId(order.id)}
@@ -286,13 +287,8 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
             </tbody>
           </table>
         </div>
-        <PaginationBar page={page} pageSize={pageSize} totalItems={data?.total||0}
-          pageSizeOptions={[10,15,25,50]} defaultPageSize={15}
-          storageKey="union-sales-order-page-size"
-          showFilteredTotal
-          onPageChange={setPage}
-          onPageSizeChange={size=>{setPageSize(size);setPage(1);}}/>
-      </AdminCard>}
+        
+      </AdminProgressiveTable>}
     </>}
 
     {selectedId && <SalesOrderDetailDialog

@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -14,7 +16,6 @@ import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwit
 import { formatCnpj,formatCpf,formatPhone,formatDateTime } from "@/shared/domain/formatters";
 import { EmptyState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { AdminFieldLabel,AdminSelect,INPUT } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/shared/ui/primitives/dropdown-menu";
@@ -54,7 +55,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
   const [status,setStatus]=useState("");
   const [sort,setSort]=useState<QuoteSort>("");
   const [page,setPage]=useState(1);
-  const [pageSize,setPageSize]=useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
+  const [pageSize,setPageSize]=useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10)));
   const readyCustomer=useDebounced(customer);
   const readyDocument=useDebounced(document);
   const readyProtocol=useDebounced(protocol);
@@ -67,9 +68,9 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
     enabled:Boolean(org&&canView),
     queryFn:async()=>{const r=await listRequestStatuses(org);if(r.error)throw r.error;return r.data||[];},
   });
-  const quotesQuery=useQuery({
+  const quotesQuery = useProgressiveItemsQuery({pageSize,
     queryKey:[...queryKeys.quotes.lists(),org,filters],
-    enabled:Boolean(org&&canView),queryFn:()=>listQuotesPage(org,filters),
+    enabled:Boolean(org&&canView),queryFn:(page)=>listQuotesPage(org,{...filters,page}),
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === org ? previous : undefined,
   });
   const rows=quotesQuery.data?.items||[];
@@ -128,7 +129,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
             ariaLabel="Filtrar por situação"/></div>
       </div>
     </AdminSearchPanel>
-    <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...quotesQuery.progressive} countLabel="orçamentos" hasActiveFilters={hasActiveFilters}>
       {quotesQuery.isError?
         <p role="alert" className="p-5 text-sm text-destructive">Não foi possível carregar os orçamentos.</p>:
        !rows.length?<EmptyState icon={FileText} title="Nenhum orçamento encontrado" message="Ajuste os filtros ou aguarde novas solicitações."/>:
@@ -190,9 +191,8 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
            })}</tbody></table>
          </div>
        </>}
-      <PaginationBar page={safePage} pageSize={pageSize} totalItems={total} showFilteredTotal={hasActiveFilters}
-        onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size);setPage(1);}}/>
-    </AdminCard></>}
+      
+    </AdminProgressiveTable></>}
     </>}
   </div>;
 }

@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCcw, TrendingDown } from "lucide-react";
@@ -8,7 +10,6 @@ import { AdminButton, AdminCard, AdminDialog, BtnSecondary } from "@/shared/ui/a
 import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
@@ -64,7 +65,7 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(30);
   const [selected, setSelected] = useState<Loss | null>(null);
   const [signedDocumentUrl,setSignedDocumentUrl]=useState("");
   const [signedDocumentError,setSignedDocumentError]=useState("");
@@ -84,6 +85,7 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   const key = ["finance","losses",organizationId] as const;
   const summaryQuery = useQuery({
     queryKey: [...key,"summary",start,end],
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === organizationId ? previous : undefined,
     enabled: Boolean(organizationId),
     staleTime: 60_000,
     queryFn: async (): Promise<LossSummary> => {
@@ -96,6 +98,7 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   });
   const terminalSummaryQuery=useQuery({
     queryKey:[...key,"terminal-summary",start,end],
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === organizationId ? previous : undefined,
     enabled:Boolean(organizationId),
     staleTime:60_000,
     queryFn:async():Promise<TerminalSummary>=>{
@@ -106,11 +109,12 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
       return data as TerminalSummary;
     },
   });
-  const listQuery = useQuery({
+  const listQuery = useProgressiveItemsQuery({pageSize,pageIndex:8,
     queryKey: [...key,"page",start,end,status,cleanedSearch,page,pageSize],
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === organizationId ? previous : undefined,
     enabled: Boolean(organizationId),
     staleTime: 30_000,
-    queryFn: async () => {
+    queryFn: async (page) => {
       let request = (supabase as any).from("finance_losses_unified_v1")
         .select("id,organization_id,service_order_id,quote_version,os_number,customer_name,amount,reason,items_snapshot,status,occurred_at,confirmed_at,source_type,signature_request_id,evidence_media_id",{ count:"exact" })
         .eq("organization_id",organizationId);
@@ -174,7 +178,7 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
         </div>
       </div>
     </AdminCard>
-    <AdminCard className="overflow-hidden">
+    <AdminProgressiveTable className="overflow-hidden" {...listQuery.progressive} countLabel="registros" hasActiveFilters={Boolean(from || to || status!=="all" || search)}>
       {busy ? <AdminWorkspaceSkeleton columns={5} rows={pageSize} />
       : error ? <div role="alert" className="p-5 text-sm text-destructive">
         {systemErrorMessage(error,"Não foi possível consultar as perdas.")}
@@ -204,10 +208,9 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
             </tr>)}</tbody>
           </table>
         </div>
-        <PaginationBar page={page} pageSize={pageSize} totalItems={total}
-          onPageChange={setPage} onPageSizeChange={value=>{setPageSize(value);setPage(1);}} />
+        
       </>}
-    </AdminCard>
+    </AdminProgressiveTable>
     {selected && <AdminDialog open onClose={()=>{setSelected(null);setSignedDocumentUrl("");setSignedDocumentError("");}} title={`${isTerminalLoss(selected)?terminalLabel(selected):"Orçamento reprovado"} · OS ${selected.os_number}` }
       description={isTerminalLoss(selected)?`Encerrado em ${formatDate(selected.occurred_at)}`:`Versão ${selected.quote_version} · ${formatDate(selected.occurred_at)}`}
       className="max-w-2xl"

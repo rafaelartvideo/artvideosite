@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -10,7 +12,6 @@ import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu } from "@
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { EmptyState, LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import {
   getAuditLogDetail,
   listAuditActors,
@@ -681,7 +682,7 @@ function entityLabel(entry: AuditLogEntry) {
 export function TabAuditLog({ onBack }: { onBack: () => void }) {
   const { activeOrganizationId } = useAuth();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize([20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 20));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize([20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 20)));
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [actorUserId, setActorUserId] = useState("");
   const [moduleKey, setModuleKey] = useState("");
@@ -705,10 +706,10 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
     sort,
   }), [page, pageSize, actorUserId, moduleKey, operation, debouncedContextId, dateFrom, dateTo, sort]);
 
-  const logsQuery = useQuery({
+  const logsQuery = useProgressiveItemsQuery({pageSize,
     queryKey: ["audit-logs", activeOrganizationId, filters],
     enabled: Boolean(activeOrganizationId),
-    queryFn: () => listAuditLogs(activeOrganizationId!, filters),
+    queryFn: (page) => listAuditLogs(activeOrganizationId!, {...filters,page}),
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === activeOrganizationId ? previous : undefined,
   });
 
@@ -830,7 +831,7 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
 
       </AdminSearchPanel>
 
-      <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+      <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...logsQuery.progressive} countLabel="registros" hasActiveFilters={hasFilters}>
         {logsQuery.error ? (
           <div className="p-4 text-sm font-semibold text-red-700">
             Não foi possível carregar o histórico de auditoria.
@@ -895,18 +896,10 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
                 </tbody>
               </table>
             </div>
-            <PaginationBar
-              page={page}
-              pageSize={pageSize}
-              totalItems={total}
-              defaultPageSize={20}
-              pageSizeOptions={[20, 50, 100]}
-              onPageChange={setPage}
-              onPageSizeChange={size => { setPageSize(size); setPage(1); }}
-            />
+            
           </>
         )}
-      </AdminCard>
+      </AdminProgressiveTable>
       </>}
 
       <AuditDetailsDialog

@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { getStatusBadgeClass } from "@/shared/domain/status-tone";
@@ -11,7 +13,6 @@ import { AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, initialPageSize } from "@/shared/domain/pagination-preferences";
 import { EmptyState, InlineLoading, LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { getCustomer } from "@/features/customers/infrastructure/customers.repository";
@@ -63,7 +64,7 @@ export function TabCustomerRequests() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [debouncedCustomerFilter, setDebouncedCustomerFilter] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE)));
   const [version, setVersion] = useState(0);
   // Uma só fonte de dados: o skeleton é exclusivo da primeira consulta sem cache.
   // Refetch, filtros, paginação e mutações preservam a lista até chegar a resposta.
@@ -71,10 +72,10 @@ export function TabCustomerRequests() {
     "customer-requests", "list", activeOrganizationId, status, kind, sort,
     page, pageSize, debouncedSearch, debouncedCustomerFilter, version,
   ] as const;
-  const listQuery = useQuery({
+  const listQuery = useProgressiveItemsQuery({pageSize,pageIndex:6,
     queryKey: listQueryKey,
     enabled: Boolean(activeOrganizationId),
-    queryFn: () => listCustomerRequests({
+    queryFn: (page) => listCustomerRequests({
       organizationId: activeOrganizationId!, status, kind, sort, page, pageSize,
       search: debouncedSearch, customerSearch: debouncedCustomerFilter,
     }),
@@ -327,7 +328,7 @@ export function TabCustomerRequests() {
       </div>
     </AdminSearchPanel>
 
-    <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...listQuery.progressive} countLabel="pedidos" hasActiveFilters={hasFilters}>
       {listQuery.isError && !listQuery.data
         ? <div role="alert" className="space-y-3 p-4 text-sm text-destructive">
             <p>Não foi possível carregar os pedidos.</p>
@@ -380,9 +381,8 @@ export function TabCustomerRequests() {
             </table>
           </div>
         </>}
-      <PaginationBar page={page} pageSize={pageSize} totalItems={total}
-        onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
-    </AdminCard>
+      
+    </AdminProgressiveTable>
     </>}
 
     <AdminDialog open={open} onClose={closeForm} title="Novo pedido" className="max-w-xl"
