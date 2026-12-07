@@ -243,7 +243,7 @@ test("Concluir OS usa o botão primário padrão, ícone de confirmação e load
 
 test("Demais listagens exibem header e resultados no primeiro skeleton", () => {
   const expected=[
-    ["src/features/orders/presentation/OrdersListWorkspace.tsx","screenLoading ? <div"],
+    ["src/features/orders/presentation/OrdersListWorkspace.tsx","if (screenLoading) return <OrdersWorkspaceSkeleton"],
     ["src/features/registrations/presentation/TabRegistrations.tsx","<AdminWorkspaceSkeleton pageHeader"],
     ["src/features/customers/presentation/CustomersList.tsx","<AdminWorkspaceSkeleton pageHeader"],
     ["src/features/customers/presentation/PartnerCustomersList.tsx","<AdminWorkspaceSkeleton pageHeader"],
