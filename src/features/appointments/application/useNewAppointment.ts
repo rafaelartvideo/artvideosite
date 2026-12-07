@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { fetchAddressByZipCode, formatZipCode, type Address } from "@/lib/address";
@@ -41,6 +41,9 @@ export function useNewAppointment({
   onToast,
 }: Options) {
   const queryClient = useQueryClient();
+  const selectionSequence=useRef(0);
+  const currentOrganization=useRef(organizationId);
+  currentOrganization.current=organizationId;
   const [open, setOpen] = useState(false);
   const [submodal, setSubmodal] = useState<AppointmentSubmodal>(null);
   const [saving, setSaving] = useState(false);
@@ -61,6 +64,7 @@ export function useNewAppointment({
   }, [open, situations, form.situation_id]);
 
   const openDialog = (date?: string, startTime?: string, technicianId?: string) => {
+    selectionSequence.current++;
     const defaultSituation = situations.find(item => String(item.name).trim().toLowerCase() === "agendado") ?? situations[0];
     const next = createAppointmentForm(date || dayKey(cursor), defaultSituation?.id ?? "");
     if (startTime) {
@@ -106,12 +110,8 @@ export function useNewAppointment({
     setChangingCustomer(false);
     setCustomers([]);
     setCustomerSearch("");
-    try {
-      setOrders(await listCustomerServiceOrders(organizationId, selectedCustomer.id));
-    } catch (error) {
-      setOrders([]);
-      onToast(`Erro ao carregar OS do cliente: ${supabaseErrorMessage(error)}`, "error");
-    }
+    const request=++selectionSequence.current;
+    setOrders([]);
     setForm(current => ({
       ...current,
       customer_id: selectedCustomer.id,
@@ -126,6 +126,14 @@ export function useNewAppointment({
       city: address?.city || "",
       state: address?.state || "",
     }));
+    try {
+      const rows=await listCustomerServiceOrders(organizationId, selectedCustomer.id);
+      if(selectionSequence.current===request&&currentOrganization.current===organizationId)setOrders(rows);
+    } catch (error) {
+      if(selectionSequence.current!==request||currentOrganization.current!==organizationId)return;
+      setOrders([]);
+      onToast(`Erro ao carregar OS do cliente: ${supabaseErrorMessage(error)}`, "error");
+    }
   };
 
   const lookupZip = async () => {
