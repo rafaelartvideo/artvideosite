@@ -22,7 +22,6 @@ import {
   type SupplierInventoryItem,
 } from "../infrastructure/registrations.repository";
 import { RegistrationEditor } from "./RegistrationEditor";
-import { saveRegistrationPhoto } from "../infrastructure/registration-photo.repository";
 
 /** Cadastro rápido, com o MESMO formulário e consultas do módulo Cadastros.
  * O vínculo Fornecedor é implícito; nenhum outro tipo de cadastro é selecionado. */
@@ -43,7 +42,6 @@ export function SupplierQuickCreateDialog({
   const [fieldErrors, setFieldErrors] = useState<RegistrationFieldErrors>({});
   const [addressValidationAttempted, setAddressValidationAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [photoFile,setPhotoFile]=useState<File|null>(null);
   const [error, setError] = useState("");
   const createdIdRef = useRef<string | null>(null);
 
@@ -100,7 +98,6 @@ export function SupplierQuickCreateDialog({
         if (linkedItems.error) throw linkedItems.error;
       }
 
-      if(photoFile){await saveRegistrationPhoto(organizationId,id,photoFile);setPhotoFile(null);}
       const refreshed = await getRegistration(organizationId, id);
       if (refreshed.error || !refreshed.data) {
         throw refreshed.error || new Error("O fornecedor foi salvo, mas não foi possível consultar seus dados.");
@@ -128,9 +125,6 @@ export function SupplierQuickCreateDialog({
     <RegistrationEditor
       creating
       supplierQuickCreate
-      photoFile={photoFile}
-      photoEntityId={createdIdRef.current}
-      onPhotoChange={setPhotoFile}
       inlineSupplier={inline}
       inlineFooterTarget={footerTarget}
       form={form}
