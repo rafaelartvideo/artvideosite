@@ -63,6 +63,7 @@ import {
 import { RegistrationContactsPage } from "./RegistrationContactsPage";
 import { RegistrationDetails } from "./RegistrationDetails";
 import { CustomerRegistrationAvatar, CustomerRegistrationActions } from "@/features/customers/presentation/CustomerRegistrationCard";
+import { CrmLeadsWorkspace } from "@/features/customers/presentation/CrmLeadsWorkspace";
 import { RegistrationEditor } from "./RegistrationEditor";
 import { saveRegistrationPhoto, listCustomerPhotoUrls } from "../infrastructure/registration-photo.repository";
 import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
@@ -157,6 +158,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const queryClient = useQueryClient();
   const organizationKey = activeOrganizationId || "";
   const [testDialogOpen,setTestDialogOpen]=useState(false);
+  const [leadsOpen,setLeadsOpen]=useState(false);
+  useEffect(()=>{setLeadsOpen(false);},[activeOrganizationId,user?.id]);
   const testOptions=useQuery({queryKey:["test-employee-options",organizationKey],queryFn:()=>getTestEmployeeOptions(organizationKey),enabled:Boolean(activeOrganizationId&&!platformUsersOnly&&!driverQuickCreate&&!routeResourceId&&canList&&canCreateAccess&&canEditAccess&&canToggleAccess&&hasPermission("roles.edit")),staleTime:0,retry:false});
   const canCreateTest=testOptions.data?.allowed===true&&testOptions.data.roles.length>0;
   useEffect(()=>{setTestDialogOpen(false);},[activeOrganizationId]);
@@ -894,6 +897,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   }
 
   if (routeResourceId && !routeRegistration) return registrationPreparationPage(closeDetail);
+  if(leadsOpen&&!routeResourceId&&!platformUsersOnly&&activeOrganizationId&&canList&&!driverQuickCreate)return <CrmLeadsWorkspace key={activeOrganizationId+":"+user?.id} organizationId={activeOrganizationId} onClose={()=>setLeadsOpen(false)}/>;
 
   return <div className="space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
@@ -902,7 +906,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     <PageHeader
       title={platformUsersOnly ? "Usuários" : roleFilter==="customer"?"Clientes":"Cadastros"}
       subtitle={platformUsersOnly ? "Gerencie funcionários e acessos da Union World." : roleFilter==="customer"?`${totalItems.toLocaleString("pt-BR")} clientes encontrados`:`${String(registrationsTotal)} cadastros realizados`}
-      actions={<div className="flex flex-wrap items-center gap-2">{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : roleFilter==="customer"?"Novo cliente":"Novo cadastro"}</BtnPrimary>}</div>}
+      actions={<div className="flex flex-wrap items-center gap-2">{!platformUsersOnly&&!driverQuickCreate&&canList&&<AdminButton variant="secondary" onClick={()=>setLeadsOpen(true)}><Users size={16}/> Leads e oportunidades</AdminButton>}{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : roleFilter==="customer"?"Novo cliente":"Novo cadastro"}</BtnPrimary>}</div>}
     />
 <AdminSearchPanel title={platformUsersOnly ? "Buscar usuário" : "Buscar cadastro"} headerActions={<>
       {hasActiveFilters && <AdminSearchClearButton onClick={clearFilters} />}
