@@ -62,6 +62,7 @@ import {
 } from "../infrastructure/registrations.repository";
 import { RegistrationContactsPage } from "./RegistrationContactsPage";
 import { RegistrationDetails } from "./RegistrationDetails";
+import { CustomerRegistrationCard } from "@/features/customers/presentation/CustomerRegistrationCard";
 import { RegistrationEditor } from "./RegistrationEditor";
 import { saveRegistrationPhoto } from "../infrastructure/registration-photo.repository";
 import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
@@ -163,7 +164,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const [nameSearch, setNameSearch] = useState("");
   const [documentSearch, setDocumentSearch] = useState("");
   const [mobileSearchField, setMobileSearchField] = useState<"name" | "document" | "role" | "status" | "creator" | "date">("name");
-  const [roleFilter, setRoleFilter] = useState<"all" | RegistrationRole>("all");
+  const [roleFilter, setRoleFilter] = useState<"all" | RegistrationRole>(()=>platformUsersOnly?"all":"customer");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [creatorFilter, setCreatorFilter] = useState("all");
   const [createdDate, setCreatedDate] = useState("");
@@ -958,13 +959,14 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         </div>
     </AdminSearchPanel>
 
-    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...registrationsQuery.progressive} countLabel="cadastros" hasActiveFilters={hasActiveFilters}>{items.length === 0 ? <EmptyState
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...registrationsQuery.progressive} countLabel={!platformUsersOnly&&roleFilter==="customer"?"clientes":"cadastros"} hasActiveFilters={hasActiveFilters}>{items.length === 0 ? <EmptyState
       icon={Users}
       title={platformUsersOnly ? "Nenhum usuário encontrado" : "Nenhum cadastro encontrado"}
       message={platformUsersOnly ? "Crie um usuário para dar acesso à Union World." : "Crie um cadastro ou ajuste os filtros."}
       onAdd={canCreate ? openNew : undefined}
       addLabel={platformUsersOnly ? "Novo usuário" : "Novo cadastro"}
     /> : <>
+      {!platformUsersOnly && roleFilter === "customer" ? <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-2 2xl:grid-cols-3">{paged.map(item=><CustomerRegistrationCard key={item.id} item={item} onOpen={()=>openItem(item)} onEdit={canEdit&&item.registration_source!=="test"?()=>openEditItem(item):undefined}/>)}</div> : <>
       <div className="divide-y divide-[#0d1b2e]/8 md:hidden">{paged.map(item => {
         const employeeAccessProfileId = item.legacy_employee?.profile_id || item.employee_details?.[0]?.profile_id || null;
         const employeeUserActive = item.legacy_employee?.is_active !== false;
@@ -996,6 +998,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         return <tr key={item.id} className="cursor-default" onClick={() => openItem(item)}><td className="font-bold text-foreground"><div className="flex flex-wrap items-center gap-2">{item.name}{item.registration_source === "test" && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Teste</span>}{item.registration_source === "site" && <span className="rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[10px] font-black text-[#0057e7]">Site</span>}</div></td><td className="text-xs text-muted-foreground">{item.person_type === "PJ" ? "Pessoa Jurídica" : "Pessoa Física"}</td><td><div className="flex flex-wrap gap-1">{activeRegistrationRoles(item).map(role => <span key={role} className="rounded-full bg-[#eaf2ff] px-2 py-1 text-[10px] font-black text-[#0057e7]">{roleLabels[role]}</span>)}</div></td><td className="font-mono text-xs text-muted-foreground">{item.document ? item.person_type === "PJ" ? formatCnpj(item.document) : formatCpf(item.document) : "—"}</td><td className="text-xs text-muted-foreground">{formatPhone(item.phone || item.whatsapp) || "—"}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end gap-1" onClick={event => event.stopPropagation()}>{canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div></td></tr>;
       })}</tbody></table></div>
       
+      </>}
     </>}</AdminProgressiveTable></>}
   </div>;
 }
