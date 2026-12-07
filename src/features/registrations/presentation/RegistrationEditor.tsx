@@ -182,7 +182,7 @@ export function RegistrationEditor({
         <label className="mt-4 flex items-center gap-2 text-sm font-bold text-foreground"><Checkbox checked={form.is_active} onCheckedChange={checked => setForm(current => ({ ...current, is_active: checked === true }))} /> Cadastro ativo</label>
       </Section>
 
-      {onPhotoChange && <RegistrationPhotoField org={organizationId} entityId={photoEntityId || registrationId} file={photoFile} onChange={onPhotoChange} disabled={!canModify || saving}/>}
+      {form.roles.includes("employee") && onPhotoChange && <RegistrationPhotoField org={organizationId} entityId={photoEntityId || registrationId} file={photoFile} onChange={onPhotoChange} disabled={!canModify || saving}/>}
       <RegistrationAddressesEditor value={addresses} onChange={setAddresses} disabled={!canModify} required={creating && form.roles.includes("customer")} errorsVisible={addressValidationAttempted && creating} />
 
       {form.roles.includes("employee") && <Section title="Geral">
