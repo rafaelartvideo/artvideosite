@@ -12,7 +12,7 @@ Deno.serve(async req=>{
     const base=Deno.env.get("SUPABASE_URL")||"",publicKey=envKey("SUPABASE_ANON_KEY","SUPABASE_PUBLISHABLE_KEYS"),serviceKey=envKey("SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEYS");
     if(!base||!publicKey||!serviceKey||!bearer.startsWith("Bearer "))return respond({success:false},401);
     const body=await req.json();
-    const org=body.organization_id,ids=body.entity_ids;
+    const org=body.organization_id,legacy=Array.isArray(body.customer_ids),ids=legacy?body.customer_ids:body.entity_ids;
     if(!uuid(org)||!Array.isArray(ids)||ids.length<1||ids.length>50||!ids.every(uuid))return respond({success:false},400);
     const scoped=createClient(base,publicKey,{global:{headers:{Authorization:bearer}},auth:{persistSession:false,autoRefreshToken:false}});
     const {data:auth,error:authError}=await scoped.auth.getUser();
@@ -20,7 +20,8 @@ Deno.serve(async req=>{
     const {data:permissions,error:permissionError}=await scoped.rpc("my_organization_permissions",{p_organization_id:org});
     if(permissionError||!Array.isArray(permissions)||!permissions.some(p=>p.permission_key==="customers.view"))return respond({success:false},403);
     // Only authorized entity IDs are accepted. Never accept arbitrary phone numbers from the browser.
-    const {data:entities,error}=await scoped.from("entities").select("id,phone,whatsapp,roles:entity_roles(role,is_active)").eq("organization_id",org).in("id",ids);
+    const query=scoped.from("entities").select("id,legacy_customer_id,phone,whatsapp,roles:entity_roles(role,is_active)");
+    const {data:entities,error}=await (legacy?query.eq("organization_id",org).in("legacy_customer_id",ids):query.eq("organization_id",org).in("id",ids));
     if(error)throw error;
     const rows=(entities||[]).filter(e=>e.roles?.some((r:{role:string;is_active:boolean})=>r.role==="customer"&&r.is_active));
     const numbers=[...new Set(rows.flatMap(e=>[phoneKey(e.whatsapp),phoneKey(e.phone)]).filter(Boolean))];
@@ -36,7 +37,7 @@ Deno.serve(async req=>{
     if(signError)throw signError;
     const urls=new Map((signed||[]).filter(u=>u.path&&u.signedUrl&&!u.error).map(u=>[u.path,u.signedUrl]));
     const photos:Record<string,string>={};
-    for(const e of rows){for(const phone of [phoneKey(e.whatsapp),phoneKey(e.phone)]){const url=urls.get(paths.get(phone)||"");if(url){photos[e.id]=url;break;}}}
+    for(const e of rows){for(const phone of [phoneKey(e.whatsapp),phoneKey(e.phone)]){const url=urls.get(paths.get(phone)||"");if(url){photos[legacy?String(e.legacy_customer_id):e.id]=url;break;}}}
     return respond({success:true,photos});
   }catch{return respond({success:false},503);}
 });
