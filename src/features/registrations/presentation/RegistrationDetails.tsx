@@ -1,3 +1,4 @@
+import { CustomerRecordings } from "@/features/customers/presentation/CustomerRecordings";
 import { CalendarClock, Link2, MapPin, Phone } from "lucide-react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -204,6 +205,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
             customerId={selected.legacy_customer_id} whatsapp={selected.whatsapp} canManage={canEdit}/>}
           {activeOrganizationId === selected.organization_id && <CustomerCommercialSummary key={selected.organization_id+":"+selected.id} organizationId={selected.organization_id} entityId={selected.id}/>}
           {activeOrganizationId === selected.organization_id && <CustomerRelationshipSection key={selected.organization_id+":"+selected.id+":"+user?.id} organizationId={selected.organization_id} entityId={selected.id} canEdit={canEdit}/>}
+          {activeOrganizationId === selected.organization_id && <CustomerRecordings organizationId={selected.organization_id} customerId={selected.legacy_customer_id}/>}
           {activeOrganizationId === selected.organization_id && <CustomerJourney key={selected.organization_id+":"+selected.id} organizationId={selected.organization_id} entityId={selected.id} customerId={selected.legacy_customer_id || null} createdAt={selected.created_at} onOpenOrder={onOpenOrder}/>}
           <RegistrationRequestsSection key={selected.id} entityId={selected.id}
             customerId={selected.legacy_customer_id} organizationId={selected.organization_id}
