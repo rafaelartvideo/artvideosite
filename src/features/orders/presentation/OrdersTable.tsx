@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth";
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { formatPhone } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
+import { OrdersTableSkeleton } from "./OrdersSkeletons";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminButton, AdminDialog, AdminRowActionsTrigger } from "@/shared/ui/admin/AdminLayout";
 import {
@@ -55,6 +56,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const [returnTarget, setReturnTarget] = useState<any | null>(null);
 
   if (!hasPermission("orders.table.view")) return null;
+  if (loading) return <OrdersTableSkeleton hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} />;
   const canOpenDetails = hasPermission("orders.details.view");
   const canChangeSituation = hasPermission("orders.situation.change");
   const canEditOrder = hasPermission("orders.edit");
@@ -271,9 +273,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       loadedCount={pagedOrders.length} totalCount={totalItems}
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
       loadMoreError={loadMoreError} onLoadMore={onLoadMore} onRetry={onRetryLoadMore}>
-      {loading ? (
-        <div className="min-h-40" aria-busy="true" />
-      ) : filtered.length === 0 ? (
+      {filtered.length === 0 ? (
         <EmptyState icon={ClipboardList} title="Nenhuma OS encontrada" message={hasActiveFilters ? "Tente ajustar os filtros." : "Crie a primeira OS com o botão Nova OS."} />
       ) : (
         <>
