@@ -38,7 +38,7 @@ test("Ambos os resultados levam à seção correta e a OS é recarregada do banc
   assert.match(page, /<OrderDetailsContent/);
 });
 
-test("Trocar OS preserva cabeçalho e subseções, mas usa skeleton somente abaixo delas", async () => {
+test("Trocar OS não exibe skeleton nem permite ações da OS anterior", async () => {
   const page = read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const tab = read("src/features/orders/presentation/TabOrders.tsx");
   const hook = read("src/features/orders/application/useOrderDetails.ts");
@@ -47,8 +47,8 @@ test("Trocar OS preserva cabeçalho e subseções, mas usa skeleton somente abai
     assert.ok((await transformWithEsbuild(source, name + ".tsx", { loader: "tsx" })).code);
   }
   assert.match(page, /!returnDiagnosisActive && <OrderDetailSectionTabs/);
-  assert.match(page, /showSwitchLoading\s*\? <OrderDetailsContentSkeleton/);
-  assert.match(page, /<OrderDetailsContentSkeleton section=\{detailSection\} returnDiagnosis=\{returnDiagnosisActive\}/);
+  assert.doesNotMatch(page, /showSwitchLoading|<OrderDetailsContentSkeleton/);
+  assert.match(page, /if \(visible && transitionPending\) return <AdminPage/);
   assert.doesNotMatch(page, /data-order-switch-overlay|<LoaderCircle/);
   assert.match(hook, /hadHydratedOrder: Boolean\(lastHydratedOrderId\)/);
   assert.match(tab, /detailsController\.hadHydratedOrder && !detailsController\.detailHydrated/);
