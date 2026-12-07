@@ -243,3 +243,32 @@ test("customer commercial summary does not treat estimated deals as actual recei
  assert.match(ui,/Recebimentos baixados \(bruto\)/);
  assert.match(ui,/Não representa todo o histórico de compras/);
 });
+
+test("tenant CRM has separate navigation and registration filters reset to all roles",()=>{
+ const admin=read("src/app/Admin.tsx");
+ const sidebar=read("src/features/admin-shell/presentation/AdminSidebar.tsx");
+ const workspace=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
+ assert.match(list,/useState<"all" \| RegistrationRole>\("all"\)/);
+ assert.match(list,/setRoleFilter\("all"\)/);
+ assert.match(list,/title=\{platformUsersOnly \? "Usuários" : "Cadastro"\}/);
+ assert.match(list,/platformUsersOnly \? "Novo usuário" : "Novo"/);
+ assert.match(admin,/<Route path="crm\/\*" element=\{isPlatformOperatorOrganization\?crmHub:/);
+ assert.match(sidebar,/onNavigateCrm\?\.\(s.id\)/);
+ assert.match(workspace,/<TabRegistrations crmSection=\{current\}/);
+ assert.match(workspace,/<CrmActivitiesWorkspace/);
+});
+test("recording history requires customer and PBX permissions and uses private playback",()=>{
+ const sql=read("supabase/migrations/20261207151134_crm_customer_recordings_exact_scope.sql");
+ const ui=read("src/features/customers/presentation/CustomerRecordings.tsx");
+ const os=read("src/features/orders/presentation/OrderDetailsContent.tsx");
+ const details=read("src/features/registrations/presentation/RegistrationDetails.tsx");
+ assert.match(sql,/auth.uid\(\) is null or not private\.pbx_recording_permission/);
+ assert.match(sql,/cu.id=p_customer_id and cu.organization_id=p_organization_id/);
+ assert.match(sql,/other.organization_id=cu.organization_id and other.id<>cu.id/);
+ assert.match(sql,/r.status='ready' and r.expires_at>now\(\)/);
+ assert.match(ui,/activeOrganizationId!==organizationId/);
+ assert.match(ui,/hasPermission\("pbx.recordings.view"\)/);
+ assert.match(ui,/\.playback\(row.id,supabaseUrl\)/);
+ assert.match(os,/<CustomerRecordings organizationId=\{detail.organization_id\}/);
+ assert.match(details,/<CustomerRecordings organizationId=\{selected.organization_id\}/);
+});
