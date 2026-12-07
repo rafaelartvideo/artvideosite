@@ -11,7 +11,7 @@ import { NewAppointmentDialog } from "@/features/appointments/presentation/NewAp
 const EmbeddedNewOrder=lazy(()=>import("@/features/orders/presentation/TabOrders").then(m=>({default:m.TabOrders})));
 const EmbeddedSales=lazy(()=>import("@/features/sales/presentation/TabSales").then(m=>({default:m.TabSales})));
 export type CustomerActionKind="order"|"sale"|"appointment";
-type Context={organizationId:string;entityId:string;customerId:string;name:string;onClose:()=>void};
+type Context={organizationId:string;entityId:string;customerId:string;name:string;onClose:()=>void;onCreated?:(id:string)=>void};
 function CustomerAppointment({organizationId,customerId,onClose,onCreated}:Context&{onCreated:()=>void}){
   const {user,hasPermission}=useAuth();
   const agenda=useAgendaCalendar({organizationId,userId:user?.id??null,canView:true,canViewOthers:hasPermission("agenda.view_others"),onToast:notifyAdmin});
@@ -40,12 +40,12 @@ export function CustomerActionDialogs({kind,...context}:Context&{kind:CustomerAc
   if(activeOrganizationId!==context.organizationId||!context.customerId)return null;
   const done=()=>{void qc.invalidateQueries({queryKey:["crm-journey",context.organizationId,context.entityId]});context.onClose();};
   if(kind==="order"&&hasPermission("orders.create"))return <Suspense fallback={<AdminDialog open onClose={context.onClose} title="Nova OS"><InlineLoading text="Preparando OS..."/></AdminDialog>}>
-    <EmbeddedNewOrder initialOrderId="new" initialCustomerId={context.customerId} organizationIdOverride={context.organizationId} detailOnly embeddedCreate onEmbeddedClose={context.onClose} onEmbeddedCreated={()=>{notifyAdmin("OS criada com sucesso.","success");done();}}/>
+    <EmbeddedNewOrder initialOrderId="new" initialCustomerId={context.customerId} organizationIdOverride={context.organizationId} detailOnly embeddedCreate onEmbeddedClose={context.onClose} onEmbeddedCreated={orderId=>{context.onCreated?.(orderId);notifyAdmin("OS criada com sucesso.","success");done();}}/>
   </Suspense>;
   if(kind==="appointment"&&hasPermission("agenda.view")&&hasPermission("agenda.create"))return <CustomerAppointment {...context} onCreated={done}/>;
   if(kind==="sale"&&hasPermission("sales.view")&&hasPermission("sales.create"))return <AdminDialog open onClose={context.onClose} title="Nova venda" description={context.name} className="max-w-[1440px]">
     <Suspense fallback={<div className="flex min-h-28 items-center justify-center"><InlineLoading text="Preparando venda..."/></div>}>
-      <EmbeddedSales embeddedCustomer={{organizationId:context.organizationId,customerId:context.customerId}} onEmbeddedComplete={done}/>
+      <EmbeddedSales embeddedCustomer={{organizationId:context.organizationId,customerId:context.customerId}} onEmbeddedComplete={done} onEmbeddedSaleCreated={context.onCreated}/>
     </Suspense>
   </AdminDialog>;
   return null;
