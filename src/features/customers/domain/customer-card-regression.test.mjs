@@ -346,3 +346,28 @@ test("monthly commercial goals count only won deals in the correct company and m
  assert.match(ui,/não faturamento ou recebimentos/);
  assert.match(workspace,/<CrmGoalsWorkspace/);
 });
+
+test("commercial intelligence uses existing data and preserves financial and operational permissions",()=>{
+ const sql=read("supabase/migrations/20261207153027_crm_customer_consumption_and_action_priority.sql");
+ const summary=read("src/features/customers/presentation/CustomerCommercialSummary.tsx");
+ const leads=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+ const home=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
+ assert.match(sql,/security invoker/);
+ assert.match(sql,/private\.crm_customer_relationship_allowed\(p_org,p_entity,false\)/);
+ assert.match(sql,/case when p.finance_allowed then receipts.total end/);
+ assert.match(sql,/with \(security_invoker=true\)/);
+ assert.match(sql,/when l.stage in \('won','lost'\) then 0/);
+ assert.match(summary,/crm_customer_consumption/);
+ assert.match(leads,/from\("crm_lead_priority"\)/);
+ assert.match(leads,/gte\("priority_score",50\)/);
+ assert.match(leads,/Mais informações \(opcional\)/);
+ assert.match(home,/O que precisa de atenção/);
+});
+test("new operational documents are linked only after the existing creation flow confirms the ID",()=>{
+ const links=read("src/features/customers/presentation/CrmDealOperationalLinks.tsx");
+ const dialogs=read("src/features/customers/presentation/CustomerActionDialogs.tsx");
+ assert.match(links,/onCreated=\{id=>void linkCreated\(id,creating\)\}/);
+ assert.match(links,/Registro criado, mas não vinculado/);
+ assert.match(dialogs,/context.onCreated\?\.\(orderId\)/);
+ assert.match(sales,/onEmbeddedSaleCreated\?\.\(sale.id\)/);
+});
