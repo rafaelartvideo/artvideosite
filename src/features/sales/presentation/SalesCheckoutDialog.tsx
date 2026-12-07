@@ -32,19 +32,20 @@ const MAX_PAYMENTS = 5;
 
 /** Fluxo comercial: recebimentos informados como já realizados; parcelas futuras vão para Contas a Receber. */
 export function SalesCheckoutDialog({
-  open, items, onClose, onCompleted, proposal,
+  open, items, onClose, onCompleted, proposal, initialCustomer,
 }: {
   open: boolean;
   items: CartLine[];
   onClose: () => void;
   onCompleted: (sale: CommercialSaleResult) => void;
   proposal?: { id: string; customer: PdvCustomer; discount: number };
+  initialCustomer?: PdvCustomer;
 }) {
   const { activeOrganizationId, hasPermission } = useAuth();
   const organizationId = activeOrganizationId || "";
   const [customerSearch, setCustomerSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [customer, setCustomer] = useState<PdvCustomer | null>(proposal?.customer || null);
+  const [customer, setCustomer] = useState<PdvCustomer | null>(proposal?.customer || initialCustomer || null);
   const [quickCustomerOpen,setQuickCustomerOpen]=useState(false);
   const [paymentTermsOpen,setPaymentTermsOpen]=useState(false);
   const [mode, setMode] = useState<CheckoutMode>("full");
