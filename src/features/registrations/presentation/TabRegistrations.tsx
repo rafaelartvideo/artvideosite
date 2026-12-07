@@ -5,7 +5,7 @@ import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_O
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Edit2,
   Eraser,
@@ -62,9 +62,9 @@ import {
 } from "../infrastructure/registrations.repository";
 import { RegistrationContactsPage } from "./RegistrationContactsPage";
 import { RegistrationDetails } from "./RegistrationDetails";
-import { CustomerRegistrationCard } from "@/features/customers/presentation/CustomerRegistrationCard";
+import { CustomerRegistrationAvatar, CustomerRegistrationActions } from "@/features/customers/presentation/CustomerRegistrationCard";
 import { RegistrationEditor } from "./RegistrationEditor";
-import { saveRegistrationPhoto } from "../infrastructure/registration-photo.repository";
+import { saveRegistrationPhoto, listRegistrationPhotoUrls } from "../infrastructure/registration-photo.repository";
 import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
 import { saveEmployeeAccessHours } from "../infrastructure/employee-access-hours.repository";
 import type { EmployeeAccessHours } from "../domain/employee-access-hours";
@@ -134,7 +134,7 @@ function useDebouncedValue<T>(value: T, delay = 350) {
 }
 
 export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange, onOpenOrder, driverQuickCreate = false, onDriverCreated }: Props) {
-  const { activeOrganizationId, activeOrganization, hasPermission, hasModule } = useAuth();
+  const { activeOrganizationId, activeOrganization, hasPermission, hasModule, user } = useAuth();
   const platformUsersOnly = activeOrganization?.is_platform_operator === true;
   const canView = platformUsersOnly
     ? hasPermission("customers.view") && hasPermission("employees.view")
@@ -434,6 +434,21 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(page, totalPages);
   const paged = items;
+  const customerTable = !platformUsersOnly && roleFilter === "customer";
+  const photoIds = !routeResourceId && canList && user?.id && activeOrganizationId
+    ? paged.filter(item => item.organization_id === activeOrganizationId && activeRegistrationRoles(item).includes("customer")).map(item => item.id)
+    : [];
+  const photoBatches: string[][] = [];
+  for (let index = 0; index < photoIds.length; index += 50) photoBatches.push(photoIds.slice(index,index+50));
+  const photoQueries = useQueries({queries: photoBatches.map(ids => ({
+    queryKey: ["registration-photo-list", activeOrganizationId, user?.id, ids],
+    queryFn: () => listRegistrationPhotoUrls(activeOrganizationId!, ids),
+    staleTime: 15 * 60 * 1000,
+    gcTime: 20 * 60 * 1000,
+    refetchInterval: 30 * 60 * 1000,
+    retry: false,
+  }))});
+  const customerPhotoUrls: Record<string,string> = Object.assign({}, ...photoQueries.map(query => query.data || {}));
   const hasActiveFilters = Boolean(
     nameSearch
     || documentSearch
@@ -654,6 +669,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         await saveRegistrationPhoto(activeOrganizationId,savedId,photoFile);
         setPhotoFile(null);
         void queryClient.invalidateQueries({queryKey:["registration-photo",activeOrganizationId,savedId]});
+        void queryClient.invalidateQueries({queryKey:["registration-photo-list",activeOrganizationId]});
         void queryClient.invalidateQueries({queryKey:["fleet-driver-avatars",activeOrganizationId]});
       }
       queryClient.setQueryData(queryKeys.registrations.detail(activeOrganizationId, savedId), refreshed);
@@ -959,15 +975,14 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         </div>
     </AdminSearchPanel>
 
-    <AdminProgressiveTable className={!platformUsersOnly&&roleFilter==="customer"?"!bg-transparent !border-0 !shadow-none":"[&_th]:md:py-2 [&_td]:md:py-2.5"} {...registrationsQuery.progressive} countLabel={!platformUsersOnly&&roleFilter==="customer"?"clientes":"cadastros"} hasActiveFilters={hasActiveFilters}>{items.length === 0 ? <EmptyState
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...registrationsQuery.progressive} countLabel={!platformUsersOnly&&roleFilter==="customer"?"clientes":"cadastros"} hasActiveFilters={hasActiveFilters}>{items.length === 0 ? <EmptyState
       icon={Users}
       title={platformUsersOnly ? "Nenhum usuário encontrado" : "Nenhum cadastro encontrado"}
       message={platformUsersOnly ? "Crie um usuário para dar acesso à Union World." : "Crie um cadastro ou ajuste os filtros."}
       onAdd={canCreate ? openNew : undefined}
       addLabel={platformUsersOnly ? "Novo usuário" : "Novo cadastro"}
     /> : <>
-      {!platformUsersOnly && roleFilter === "customer" ? <div className="grid grid-cols-1 gap-3 py-3 lg:grid-cols-2 2xl:grid-cols-3">{paged.map(item=><CustomerRegistrationCard key={item.id} item={item} onOpen={()=>openItem(item)} onEdit={canEdit&&item.registration_source!=="test"?()=>openEditItem(item):undefined}/>)}</div> : <>
-      <div className="divide-y divide-[#0d1b2e]/8 md:hidden">{paged.map(item => {
+      {!customerTable && <div className="divide-y divide-[#0d1b2e]/8 md:hidden">{paged.map(item => {
         const employeeAccessProfileId = item.legacy_employee?.profile_id || item.employee_details?.[0]?.profile_id || null;
         const employeeUserActive = item.legacy_employee?.is_active !== false;
         const canToggleEmployee = canToggleAccess && activeRegistrationRoles(item).includes("employee") && Boolean(item.legacy_employee_id && employeeAccessProfileId);
@@ -989,16 +1004,15 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
             <div className="flex items-center gap-1">{canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div>
           </div>
         </article>;
-      })}</div>
+      })}</div>}
 
-      <div className="hidden overflow-x-auto md:block"><TopTableScrollbar /><table className="min-w-[820px]"><thead><tr><th className="text-left">Nome / Razão social</th><th className="text-left">Tipo</th><th className="text-left">Vínculos</th><th className="text-left">CPF/CNPJ</th><th className="text-left">Telefone</th><th className="text-left">Status</th><th className="text-right">Ações</th></tr></thead><tbody>{paged.map(item => {
+      <div className={customerTable?"overflow-x-auto":"hidden overflow-x-auto md:block"}><TopTableScrollbar /><table className={customerTable?"min-w-[1020px]":"min-w-[820px]"}><thead><tr><th className="text-left">Nome / Razão social</th><th className="text-left">Tipo</th><th className="text-left">Vínculos</th><th className="text-left">CPF/CNPJ</th><th className="text-left">Telefone</th><th className="text-left">Status</th><th className="text-right">Ações</th></tr></thead><tbody>{paged.map(item => {
         const employeeAccessProfileId = item.legacy_employee?.profile_id || item.employee_details?.[0]?.profile_id || null;
         const employeeUserActive = item.legacy_employee?.is_active !== false;
         const canToggleEmployee = canToggleAccess && activeRegistrationRoles(item).includes("employee") && Boolean(item.legacy_employee_id && employeeAccessProfileId);
-        return <tr key={item.id} className="cursor-default" onClick={() => openItem(item)}><td className="font-bold text-foreground"><div className="flex flex-wrap items-center gap-2">{item.name}{item.registration_source === "test" && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Teste</span>}{item.registration_source === "site" && <span className="rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[10px] font-black text-[#0057e7]">Site</span>}</div></td><td className="text-xs text-muted-foreground">{item.person_type === "PJ" ? "Pessoa Jurídica" : "Pessoa Física"}</td><td><div className="flex flex-wrap gap-1">{activeRegistrationRoles(item).map(role => <span key={role} className="rounded-full bg-[#eaf2ff] px-2 py-1 text-[10px] font-black text-[#0057e7]">{roleLabels[role]}</span>)}</div></td><td className="font-mono text-xs text-muted-foreground">{item.document ? item.person_type === "PJ" ? formatCnpj(item.document) : formatCpf(item.document) : "—"}</td><td className="text-xs text-muted-foreground">{formatPhone(item.phone || item.whatsapp) || "—"}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end gap-1" onClick={event => event.stopPropagation()}>{canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div></td></tr>;
+        const isCustomer = !platformUsersOnly && activeRegistrationRoles(item).includes("customer");
+        return <tr key={item.id} className="cursor-default" onClick={() => openItem(item)}><td className="font-bold text-foreground"><div className="flex items-center gap-2">{isCustomer && <CustomerRegistrationAvatar name={item.name} photoUrl={customerPhotoUrls[item.id]}/>}<div className="flex flex-wrap items-center gap-2">{item.name}{item.registration_source === "test" && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Teste</span>}{item.registration_source === "site" && <span className="rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[10px] font-black text-[#0057e7]">Site</span>}</div></div></td><td className="text-xs text-muted-foreground">{item.person_type === "PJ" ? "Pessoa Jurídica" : "Pessoa Física"}</td><td><div className="flex flex-wrap gap-1">{activeRegistrationRoles(item).map(role => <span key={role} className="rounded-full bg-[#eaf2ff] px-2 py-1 text-[10px] font-black text-[#0057e7]">{roleLabels[role]}</span>)}</div></td><td className="font-mono text-xs text-muted-foreground">{item.document ? item.person_type === "PJ" ? formatCnpj(item.document) : formatCpf(item.document) : "—"}</td><td className="text-xs text-muted-foreground">{formatPhone(item.phone || item.whatsapp) || "—"}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end items-center gap-1" onClick={event => event.stopPropagation()}>{isCustomer && <CustomerRegistrationActions item={item}/>} {canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div></td></tr>;
       })}</tbody></table></div>
-      
-      </>}
     </>}</AdminProgressiveTable></>}
   </div>;
 }
