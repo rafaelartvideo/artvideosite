@@ -1,7 +1,7 @@
 // Tenant-scoped persistent avatar cache. No public bucket or WuzAPI tokens.
 // Image bytes are kept in private Supabase Storage, never in Postgres rows.
 const BUCKET = "union-whatsapp-media";
-const MAX_BYTES = 200 * 1024;
+const MAX_BYTES = 1024 * 1024;
 const IMAGE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const EMPTY_TTL_MS = 24 * 60 * 60 * 1000;
 const SIGNED_URL_SECONDS = 7200;
@@ -11,7 +11,7 @@ type AvatarContent = { bytes: Uint8Array; mime: string };
 async function bytesFromPhoto(photo: string): Promise<AvatarContent | null> {
   const encoded = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(photo);
   if (encoded) {
-    if (encoded[2].length > 270000) return null;
+    if (encoded[2].length > Math.ceil(MAX_BYTES / 3) * 4) return null;
     const decoded = atob(encoded[2]);
     if (!decoded.length || decoded.length > MAX_BYTES) return null;
     const bytes = new Uint8Array(decoded.length);
@@ -19,12 +19,22 @@ async function bytesFromPhoto(photo: string): Promise<AvatarContent | null> {
     return { bytes, mime: encoded[1] };
   }
   try {
-    const url = new URL(photo);
-    const host = url.hostname;
-    if (url.protocol !== "https:" || url.username || url.password || url.port ||
-      !(host === "pps.whatsapp.net" || host.endsWith(".whatsapp.net") ||
-        host === "fbcdn.net" || host.endsWith(".fbcdn.net"))) return null;
-    const response = await fetch(url, {redirect: "error", signal: AbortSignal.timeout(7000)});
+    const trusted = (url:URL) => url.protocol==="https:" && !url.username && !url.password && !url.port &&
+      (url.hostname==="pps.whatsapp.net" || url.hostname.endsWith(".whatsapp.net") ||
+       url.hostname==="fbcdn.net" || url.hostname.endsWith(".fbcdn.net"));
+    let url = new URL(photo);
+    const signal=AbortSignal.timeout(7000);
+    let response:Response|null=null;
+    for(let redirects=0;redirects<5;redirects++){
+      if(!trusted(url))return null;
+      response=await fetch(url,{redirect:"manual",signal});
+      if(![301,302,303,307,308].includes(response.status))break;
+      const location=response.headers.get("location");
+      await response.body?.cancel();
+      if(!location)return null;
+      url=new URL(location,url);
+    }
+    if(!response)return null;
     const mime = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
     if (!response.ok || !["image/jpeg","image/png","image/webp"].includes(mime) ||
       Number(response.headers.get("content-length") || "0") > MAX_BYTES || !response.body) return null;
@@ -98,7 +108,7 @@ export async function cachedWhatsAppAvatar(
       .map(byte=>byte.toString(16).padStart(2,"0")).join("");
     const path=prefix+hash;
     const {error:uploadError}=await admin.storage.from(BUCKET).upload(path,image.bytes,{
-      contentType:image.mime,upsert:true,cacheControl:"86400",
+      contentType:image.mime,upsert:true,cacheControl:"300",
     });
     if (!uploadError) {
       await remember(path);
@@ -106,6 +116,8 @@ export async function cachedWhatsAppAvatar(
     }
     console.warn("whatsapp_avatar_cache_upload_failed");
   }
-  // The fallback stays ephemeral; no expiring WhatsApp CDN URL is stored.
+  // Keep existing saved bytes. A transient download/upload failure must not be
+  // mistaken for an absent profile or persist an expiring provider URL.
+  console.warn("whatsapp_avatar_not_persisted");
   return await signed(oldPath) || photo;
 }
