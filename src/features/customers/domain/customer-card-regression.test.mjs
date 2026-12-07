@@ -181,3 +181,14 @@ test("persisted contact photos reuse verified number checks without guessing LID
   assert.match(pbx,/window\.setInterval\(refresh,5\*60_000\)/);
   assert.match(pbx,/keys, revision, refreshTick/);
 });
+
+test("confirmed phone aliases share a saved avatar only for the same tenant, channel, account and JID",()=>{
+ const sql=read("supabase/migrations/20261207144645_crm_avatar_confirmed_ninth_digit_aliases.sql");
+ assert.match(sql,/provider_result->>'status'='verified'/);
+ assert.match(sql,/verified_unique as materialized/);
+ assert.match(sql,/x.phone=v.phone and x.chat_jid<>v.chat_jid/);
+ assert.match(sql,/y.organization_id=x.organization_id and y.channel_id=x.channel_id and y.account_phone=x.account_phone and y.chat_jid=x.chat_jid/);
+ assert.match(sql,/x.phone=i.phone and y.phone=d.phone/);
+ assert.match(sql,/from public.union_whatsapp_avatar_cache|join public.union_whatsapp_avatar_cache/);
+ assert.match(sql,/revoke all on function public.crm_saved_avatar_paths_v1/);
+});
