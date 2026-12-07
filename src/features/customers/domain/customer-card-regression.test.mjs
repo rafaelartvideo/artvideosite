@@ -146,3 +146,20 @@ test("manual registration photos are only editable for employee roles",()=>{
   assert.match(list,/if\(photoFile&&form.roles.includes\("employee"\)\)/);
   assert.doesNotMatch(supplier,/saveRegistrationPhoto|onPhotoChange/);
 });
+
+test("manual employee photo uploads are enforced by the existing storage write gate",()=>{
+  const sql=read("supabase/migrations/20261207141951_registration_manual_photos_employee_only.sql");
+  assert.match(sql,/r\.role='employee' and r\.is_active/);
+  assert.match(sql,/private\.can_write_registration_photo\(e\.organization_id,e\.id\)/);
+  assert.match(sql,/storage\.foldername\(objects\.name\)/);
+});
+test("segmentation reads only active customer relationships in the selected company",()=>{
+  const ui=read("src/features/customers/presentation/CrmSegmentsWorkspace.tsx");
+  assert.match(list,/<CrmSegmentsWorkspace/);
+  assert.match(ui,/activeOrganizationId===organizationId/);
+  assert.match(ui,/\.eq\("organization_id",organizationId\)\.eq\("entity.organization_id",organizationId\)\.eq\("entity.is_active",true\)/);
+  assert.match(ui,/\.eq\("lifecycle",lifecycle\)/);
+  assert.match(ui,/\.eq\("origin",origin\)/);
+  assert.match(ui,/\.contains\("tags",\[filters.tag\]\)/);
+  assert.match(ui,/useProgressiveItemsQuery/);
+});
