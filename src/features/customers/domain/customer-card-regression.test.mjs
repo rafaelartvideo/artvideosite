@@ -46,3 +46,28 @@ test("sales and appointment lookups validate customer within the selected compan
   assert.ok(agenda.includes('.eq("organization_id",organizationId).eq("id",customerId)'));
   assert.ok(agenda.includes("newAppointmentRef.current.selectCustomer(data)"));
 });
+
+test("customer links and WhatsApp photos reuse existing authorized data without querying the engine",()=>{
+  const sql=read("supabase/migrations/20261207135011_crm_customer_links_and_saved_contact_avatars.sql");
+  const edge=read("supabase/functions/union-crm-customer-avatars/index.ts");
+  const photos=read("src/features/registrations/infrastructure/registration-photo.repository.ts");
+  assert.match(sql,/'legacy_customer_id', entity\.legacy_customer_id/);
+  assert.match(sql,/union_whatsapp_conversations c/);
+  assert.match(sql,/a\.account_phone=i\.account_phone and a\.chat_jid=i\.chat_jid/);
+  assert.match(sql,/revoke all on function public\.crm_saved_avatar_paths_v1\(uuid,text\[\]\) from public,anon,authenticated/);
+  assert.match(sql,/left join public\.crm_saved_avatar_paths_v1/);
+  assert.match(edge,/scoped\.auth\.getUser/);
+  assert.match(edge,/p\.permission_key==="customers\.view"/);
+  assert.match(edge,/\.eq\("organization_id",org\)\.in\("id",ids\)/);
+  assert.match(edge,/createSignedUrls\(files,3600\)/);
+  assert.doesNotMatch(edge,/signedBridge|cachedWhatsAppAvatar|fetch\(/);
+  assert.match(photos,/return \{\.\.\.data\.photos,\.\.\.manual\}/);
+  assert.match(card,/!text-primary/);
+  assert.match(card,/text-emerald-700/);
+});
+test("journey includes equipment, appointments and only explicitly linked WhatsApp conversations",()=>{
+  const journey=read("src/features/customers/presentation/CustomerJourney.tsx");
+  for(const table of ["appointments","customer_equipments","union_whatsapp_protocols"])assert.ok(journey.includes('from("'+table+'")'));
+  assert.match(journey,/in\("conversation_id",conversationIds\)/);
+  assert.match(journey,/Date\.parse\(p\.opened_at\)<since/);
+});
