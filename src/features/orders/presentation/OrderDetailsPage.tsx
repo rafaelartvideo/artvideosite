@@ -23,7 +23,6 @@ import { OrderChecklistToolbarButton } from "@/features/checklists/presentation/
 import { OrderDetailsActions } from "./OrderDetailsActions";
 import { OrderCustomerDetailsSection, OrderDetailsContent, OrderEquipmentDetailsSection } from "./OrderDetailsContent";
 import { OrderDetailSectionTabs } from "./OrderDetailSectionTabs";
-import { OrderDetailsContentSkeleton } from "./OrdersSkeletons";
 import { OrderHistoryPage } from "./OrderHistoryPage";
 import { OrderDocumentsPage } from "./OrderDocumentsPage";
 import { OrderSignatureRequestDialog } from "./OrderSignatureRequestDialog";
@@ -150,18 +149,6 @@ export function OrderDetailsPage(props: Props) {
   },[visible,detail?.id]);
   const [signaturePreferredDocType,setSignaturePreferredDocType] = useState<string|null>(null);
   const [detailSection, setDetailSection] = useState<"products-services" | "details">(initialSection);
-  const [showDelayedSwitchLoading, setShowDelayedSwitchLoading] = useState(false);
-  // Trocas rápidas em cache não exibem spinner/overlay: evita uma piscada
-  // desnecessária antes de os detalhes da próxima OS estarem prontos.
-  useEffect(() => {
-    if (!transitionPending) {
-      setShowDelayedSwitchLoading(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setShowDelayedSwitchLoading(true), 180);
-    return () => window.clearTimeout(timer);
-  }, [transitionPending]);
-  const showSwitchLoading = transitionPending && showDelayedSwitchLoading;
   const [itemsOverview, setItemsOverview] = useState<{ total: number; pending: number; inProgress: number; completed: number } | null>(null);
   // Identidade estável: ao atualizar o badge, a aba Produtos e Serviços não
   // deve interpretar o callback como uma nova solicitação de carregamento.
@@ -754,6 +741,9 @@ export function OrderDetailsPage(props: Props) {
     else closeDetail();
   };
 
+  // Não exibir dados ou ações da OS anterior durante a troca de rota.
+  if (visible && transitionPending) return <AdminPage open onClose={closePage} smoothMotion={false} breadcrumb="Ordens de Serviço" title="Detalhes da OS" maxW="max-w-[1440px]"><div className="sr-only" role="status">Consultando dados da ordem de serviço.</div></AdminPage>;
+
   if (routedSubpageDenied && detail) {
     return <AdminPage open onClose={onCloseSubpage} breadcrumb={`Ordens de Serviço > ${detail.os_number || "OS"}`} title="Acesso restrito" subtitle="Você não possui permissão para acessar esta seção da OS." maxW="max-w-2xl"><div className="p-5"><BtnSecondary onClick={onCloseSubpage}>Voltar para a OS</BtnSecondary></div></AdminPage>;
   }
@@ -932,9 +922,7 @@ export function OrderDetailsPage(props: Props) {
           commercialLabel={quoteWorkflowEnabled ? "Orçamento" : "Produtos e Serviços"}
           commercialActionsHostId={quoteWorkflowEnabled && detailSection === "products-services" ? "os-quote-actions-" + detail.id : undefined}
         />}
-        {showSwitchLoading
-          ? <OrderDetailsContentSkeleton section={detailSection} returnDiagnosis={returnDiagnosisActive} />
-          : returnDiagnosisActive
+        {returnDiagnosisActive
           ? <>
               <OrderCustomerDetailsSection
                 detail={detail}
