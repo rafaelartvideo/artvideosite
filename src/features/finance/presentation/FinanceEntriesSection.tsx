@@ -1,7 +1,6 @@
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
-import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -42,14 +41,14 @@ const operationLabels: Record<string, string> = { open: "Pendente", overdue: "Ve
 
 function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "warning" | "danger" | "success" | "blue" | "orange" }) {
   const tones = {
-    neutral: STATUS_TONE_CLASSES.neutral.badge,
-    warning: STATUS_TONE_CLASSES.pending.badge,
-    danger: STATUS_TONE_CLASSES.danger.badge,
-    success: STATUS_TONE_CLASSES.success.badge,
-    blue: STATUS_TONE_CLASSES.progress.badge,
-    orange: STATUS_TONE_CLASSES.waiting.badge,
+    neutral: "bg-muted text-muted-foreground ring-border",
+    warning: "bg-[#fefce8] text-[#854d0e] ring-[#fde68a] dark:bg-[#332b14] dark:text-[#fde047] dark:ring-[#66521f]",
+    danger: "bg-[#fef2f2] text-[#b91c1c] ring-[#fecaca] dark:bg-[#351b20] dark:text-[#fca5a5] dark:ring-[#713038]",
+    success: "bg-[#ecfdf5] text-[#047857] ring-[#a7f3d0] dark:bg-[#12362e] dark:text-[#6ee7b7] dark:ring-[#245a49]",
+    blue: "bg-[#eff6ff] text-[#1d4ed8] ring-[#bfdbfe] dark:bg-[#192d4b] dark:text-[#93c5fd] dark:ring-[#345584]",
+    orange: "bg-[#fff7ed] text-[#c2410c] ring-[#fed7aa] dark:bg-[#39291b] dark:text-[#fdba74] dark:ring-[#754b2c]",
   };
-  return <span className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-black uppercase tracking-wide ${tones[tone]}`}>{children}</span>;
+  return <span className={`inline-flex items-center rounded-full px-2 py-1 text-[10px] font-semibold leading-none uppercase tracking-wide ring-1 ring-inset ${tones[tone]}`}>{children}</span>;
 }
 
 function operationalTone(status?: string) { return ["overdue","cancelled"].includes(status || "") ? "danger" as const : status === "settled" ? "success" as const : status === "partial" ? "orange" as const : status === "open" ? "warning" as const : "neutral" as const; }
@@ -457,7 +456,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
         <FInput label="Vencimento até" type="date" value={dateTo} onChange={(event: any) => setDateTo(event.target.value)} />
       </div>
     </AdminSearchPanel>
-      <AdminProgressiveTable {...finance.entriesQuery.progressive} square countLabel="lançamentos" hasActiveFilters={hasFilters}>
+      <AdminProgressiveTable {...finance.entriesQuery.progressive} square countLabel="lançamentos" hasActiveFilters={hasFilters} className="[&_th]:md:py-2 [&_td]:md:py-2.5">
       {finance.entriesQuery.error ? <div className="m-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{finance.entriesQuery.error instanceof Error ? finance.entriesQuery.error.message : "Não foi possível carregar os lançamentos."}</div> : entries.length === 0 ? <div className="p-10"><EmptyState icon={Icon} title={`Nenhum lançamento ${isReceivable ? "a receber" : "a pagar"}`} /></div> : <>
         <div className="md:hidden">
           <div className="divide-y divide-border">
@@ -467,9 +466,9 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelectEntry(entry.id); } }}
               className="block w-full cursor-pointer p-4 text-left transition-colors hover:bg-muted/50">
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0"><p className="truncate text-sm font-bold text-foreground">{entry.origin_type === "manual" || entry.origin_type === "recurring" ? entry.description : entry.origin_type === "service_order" ? <FinanceServiceOrderLink orderId={entry.origin_reference} number={sourceValue(entry, "os_number")} label={originText(entry)} /> : originText(entry)}</p>
+                <div className="min-w-0"><p className="truncate text-xs font-semibold text-foreground">{entry.origin_type === "manual" || entry.origin_type === "recurring" ? entry.description : entry.origin_type === "service_order" ? <FinanceServiceOrderLink orderId={entry.origin_reference} number={sourceValue(entry, "os_number")} label={originText(entry)} /> : originText(entry)}</p>
                   <p className="mt-1 truncate text-xs text-muted-foreground">{entry.counterpart_name_snapshot || "Sem contraparte"} · {formatFinancialDocument(entry.counterpart_document_snapshot)}</p></div>
-                <p className="shrink-0 text-sm font-bold tabular-nums text-foreground">{warrantyNeedsDetails(entry) ? "A definir" : formatCurrency(entry.original_amount)}</p>
+                <p className="shrink-0 text-xs font-semibold tabular-nums text-foreground">{warrantyNeedsDetails(entry) ? "A definir" : formatCurrency(entry.original_amount)}</p>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
                 <span>Vencimento: <strong className="text-foreground">{formatDate(entry.next_due_date)}</strong></span>
@@ -509,13 +508,13 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
             </tr></thead>
             <tbody>{entries.map((entry: FinancialEntry) =>
               <FinanceTableRow key={entry.id} label={`Abrir ${entry.description}`} onOpen={() => onSelectEntry(entry.id)}>
-                <td><p className="font-bold text-foreground">{entry.origin_type === "manual" || entry.origin_type === "recurring" ? entry.description : entry.origin_type === "service_order" ? <FinanceServiceOrderLink orderId={entry.origin_reference} number={sourceValue(entry, "os_number")} label={originText(entry)} /> : originText(entry)}</p>{entry.origin_type === "recurring" && <p className="mt-1 text-[11px] text-muted-foreground">Assinatura / recorrência</p>}</td>
+                <td><p className="text-xs font-semibold text-foreground">{entry.origin_type === "manual" || entry.origin_type === "recurring" ? entry.description : entry.origin_type === "service_order" ? <FinanceServiceOrderLink orderId={entry.origin_reference} number={sourceValue(entry, "os_number")} label={originText(entry)} /> : originText(entry)}</p>{entry.origin_type === "recurring" && <p className="mt-1 text-[11px] text-muted-foreground">Assinatura / recorrência</p>}</td>
                 <td><p className="text-xs font-semibold text-foreground">{entry.counterpart_name_snapshot || "—"}</p><p className="mt-1 text-[11px] text-muted-foreground">{formatFinancialDocument(entry.counterpart_document_snapshot)}</p></td>
                 <td className="text-xs text-muted-foreground">{displayPaymentMethods(entry)}</td>
                 <td className="text-xs font-semibold">{formatDate(entry.next_due_date)}</td>
-                <td className="text-right font-bold tabular-nums text-foreground">{warrantyNeedsDetails(entry) ? "A definir" : formatCurrency(entry.original_amount)}</td>
-                <td className="text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{receiptValue(entry)}</td>
-                 {!isReceivable && <td className={`text-right font-semibold tabular-nums ${["cancelled", "reversed"].includes(entry.approval_status) ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>{["cancelled", "reversed"].includes(entry.approval_status) ? "—" : formatCurrency(entry.remaining_amount ?? entry.original_amount)}</td>}
+                <td className="text-right text-xs font-semibold tabular-nums text-foreground">{warrantyNeedsDetails(entry) ? "A definir" : formatCurrency(entry.original_amount)}</td>
+                <td className="text-right text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{receiptValue(entry)}</td>
+                 {!isReceivable && <td className={`text-right text-xs font-semibold tabular-nums ${["cancelled", "reversed"].includes(entry.approval_status) ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>{["cancelled", "reversed"].includes(entry.approval_status) ? "—" : formatCurrency(entry.remaining_amount ?? entry.original_amount)}</td>}
                 <td><div className="flex flex-wrap gap-1">{entryStatusBadge(entry)}{warrantyNeedsDetails(entry) ? <Badge tone="warning">Dados pendentes</Badge> : sourceValue(entry,"billing_model")==="partner_warranty" ? <Badge tone="blue">Garantia · Fabricante</Badge> : null}{recurringBadge(entry)}</div></td>
                 <td><div className="flex justify-end"><DropdownMenu>
                      <DropdownMenuTrigger asChild><button type="button" aria-label={`Ações de ${entry.description}`} className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" onClick={event => event.stopPropagation()}><MoreVertical size={18} /></button></DropdownMenuTrigger>
