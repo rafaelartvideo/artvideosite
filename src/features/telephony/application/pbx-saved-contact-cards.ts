@@ -28,7 +28,18 @@ export function usePbxSavedContactCards(
   const cacheOrg = useRef(organizationId);
   const cacheRevision = useRef(revision);
   const [cards, setCards] = useState<Record<string, PbxSavedContactCard>>({});
+  const [refreshTick,setRefreshTick]=useState(0);
   const keys = Array.from(new Set(numbers.map(pbxContactPhoneKey).filter(Boolean))).slice(0, 12).sort().join("|");
+
+  // A contact that stays selected must not retain a missing/expired avatar forever.
+  // Only refresh stored contact cards while the workspace is visible, never WuzAPI.
+  useEffect(()=>{
+    if(!organizationId||!enabled||!keys)return;
+    const refresh=()=>{if(document.visibilityState==="visible")setRefreshTick(t=>t+1);};
+    const timer=window.setInterval(refresh,5*60_000);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};
+  },[organizationId,enabled,keys]);
 
   useEffect(() => {
     if (cacheOrg.current !== organizationId || cacheRevision.current !== revision) {
@@ -70,6 +81,6 @@ export function usePbxSavedContactCards(
       for (const key of fresh) cache.current.set(key, { value: { name: null, avatarUrl: null, source: null }, expiresAt: Date.now() + 60_000 });
     });
     return () => controller.abort();
-  }, [organizationId, enabled, keys, revision]);
+  }, [organizationId, enabled, keys, revision, refreshTick]);
   return cacheOrg.current === organizationId && cacheRevision.current === revision ? cards : {};
 }
