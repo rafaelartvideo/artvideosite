@@ -1,3 +1,4 @@
+import { CustomerRecordings } from "@/features/customers/presentation/CustomerRecordings";
 import { CustomerSavedAvatar } from "@/features/customers/presentation/CustomerSavedAvatar";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { FilePenLine, MapPin } from "lucide-react";
@@ -109,6 +110,7 @@ export function OrderCustomerDetailsSection({
                 <MapPin size={14} /><span className={actionLabelClass}>Mapa</span>
               </a>
             )}
+            <CustomerRecordings organizationId={detail.organization_id} customerId={detail.customer_id} asButton className={`${contactActionClass} border-primary/25 bg-card text-primary hover:bg-primary-soft`} labelClassName={actionLabelClass}/>
             <OrderCallAction customer={customer} orderId={detail.id} organizationId={detail.organization_id}
               className={`${contactActionClass} border-[#0057e7]/20 bg-white text-[#0057e7] hover:bg-[#eef5ff] dark:border-primary/25 dark:bg-card dark:text-primary dark:hover:bg-primary-soft`} labelClassName={actionLabelClass}/>
             {whatsappContact.whatsapp ? (
