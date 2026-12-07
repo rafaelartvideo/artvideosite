@@ -47,6 +47,18 @@ test("tabela progressiva acompanha o scroll externo e volta ao topo pela esquerd
   assert.match(overlay, /focus-visible:outline-\[var\(--primary\)\]/);
   assert.doesNotMatch(overlay, /admin-menu-active-marker/);
   assert.match(ui, /showBackToTop && loadedCount > 0/);
-  assert.match(ui, /<ChevronUp size=\{20\} strokeWidth=\{2.5\}\/>/);
+  assert.match(ui, /<ChevronUp size=\{20\} strokeWidth=\{2.5\} className="admin-back-to-top-arrow" aria-hidden="true"\/>/);
   assert.match(ui, /aria-label="Voltar ao topo"/);
+});
+
+
+test("seta de retorno ao topo salta discretamente sem mover o botão", () => {
+  const css = read("src/styles/index.css");
+  const ui = read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  assert.match(css, /@keyframes admin-back-to-top-hop/);
+  assert.match(css, /translateY\(-3px\)/);
+  assert.match(css, /animation: admin-back-to-top-hop 3\.2s ease-in-out 3;/);
+  assert.match(css, /button:is\(:hover, :focus-visible, :active\) > \.admin-back-to-top-arrow \{\s*animation: none;/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.admin-back-to-top-arrow \{ animation: none; \}/);
+  assert.doesNotMatch(ui, /className="pointer-events-auto[^"]*admin-back-to-top-arrow/);
 });

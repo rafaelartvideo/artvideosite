@@ -1509,3 +1509,21 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin
 @media (prefers-reduced-motion: reduce) {
   .pbx-incoming-ring-icon { animation: none; }
 }
+
+
+/* Small directional cue; keep the floating button and its hit area stationary. */
+@keyframes admin-back-to-top-hop {
+  0%, 24%, 100% { transform: translateY(0); }
+  10% { transform: translateY(-3px); }
+  17% { transform: translateY(0); }
+  20% { transform: translateY(-1.5px); }
+}
+.admin-back-to-top-arrow {
+  animation: admin-back-to-top-hop 3.2s ease-in-out 3;
+}
+button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-back-to-top-arrow { animation: none; }
+}
