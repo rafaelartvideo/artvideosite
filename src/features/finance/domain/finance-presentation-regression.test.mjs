@@ -468,3 +468,16 @@ test("referências de OS no Financeiro abrem detalhes em nova aba sem interferir
   assert.match(repo, /origin_order_id: orderIdBySettlement.get\(item.source_id\)/);
   assert.match(repo, /\.select\("id,origin_type,origin_reference,source_details"\)/);
 });
+
+test("receivables and payables use compact table typography and single-tone status pills", () => {
+  const entries = source("FinanceEntriesSection.tsx");
+  const badge = entries.slice(entries.indexOf("function Badge("), entries.indexOf("function operationalTone"));
+  assert.match(badge, /ring-1 ring-inset/);
+  assert.match(badge, /blue: "bg-\[#eff6ff\] text-\[#1d4ed8\] ring-\[#bfdbfe\] dark:bg-\[#192d4b\]/);
+  assert.doesNotMatch(badge, /rounded-full border|border-blue-500\/30/);
+  assert.match(entries, /className="text-right text-xs font-semibold tabular-nums text-foreground"/);
+  assert.match(entries, /className="text-right text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400"/);
+  assert.match(entries, /!isReceivable && <td className=\{\x60text-right text-xs font-semibold tabular-nums/);
+  assert.match(entries, /<td><p className="text-xs font-semibold text-foreground">\{entry.origin_type/);
+  assert.match(entries, /\[&_td\]:md:py-2\.5/);
+});
