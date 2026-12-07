@@ -104,3 +104,25 @@ test("manual lead edits preserve the existing record and reject stale updates",(
   assert.match(ui,/\.eq\("organization_id",organizationId\)\.eq\("id",editingDetails.id\)\.eq\("updated_at",editingDetails.updated_at\)/);
   assert.match(ui,/editingDetails\?"Lead atualizado\."/);
 });
+
+test("lead conversion links the same company customer, preserves lead history and prevents reassignment",()=>{
+  const sql=read("supabase/migrations/20261207141136_crm_manual_lead_customer_conversion.sql");
+  const ui=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+  const journey=read("src/features/customers/presentation/CustomerJourney.tsx");
+  assert.match(sql,/private\.crm_customer_relationship_allowed\(new\.organization_id,new\.customer_entity_id,true\)/);
+  assert.match(sql,/e\.organization_id=new\.organization_id/);
+  assert.match(sql,/new\.customer_entity_id is distinct from old\.customer_entity_id/);
+  assert.match(sql,/new\.converted_by=auth\.uid\(\)/);
+  assert.match(ui,/\.eq\("organization_id",organizationId\)\.eq\("id",converting.id\)\.is\("customer_entity_id",null\)/);
+  assert.match(ui,/listRegistrationsPage\(\{organizationId,page:1,pageSize:15,role:"customer"/);
+  assert.match(list,/onCreateCustomer=\{canCreate&&onRouteChange/);
+  assert.match(list,/\.eq\("organization_id",conversion.org\)\.eq\("id",conversion.id\)\.is\("customer_entity_id",null\)/);
+  assert.match(journey,/\.eq\("organization_id",org\)\.eq\("customer_entity_id",entityId\)/);
+});
+test("commercial Kanban uses the loaded progressive rows and the same stage editor",()=>{
+  const ui=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+  assert.match(ui,/view==="kanban"\?<AdminProgressiveTable/);
+  assert.match(ui,/filter\(l=>l\.stage===s\.value\)/);
+  assert.match(ui,/Os totais de cada coluna representam somente os registros carregados/);
+  assert.match(ui,/setNextStage\(l\.stage\)/);
+});
