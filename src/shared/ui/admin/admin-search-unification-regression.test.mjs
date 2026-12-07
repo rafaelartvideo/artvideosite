@@ -230,3 +230,40 @@ test("estoque usa cores semânticas na tabela, detalhes e prévia da loja",async
   assert.ok(settings.includes('text-[var(--admin-success-text)]'));
   for(const [name,source] of [["TabProducts.tsx",page],["InventoryProductDetailsDialog.tsx",details],["InventoryCatalogSettingsDialog.tsx",settings]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code);
 });
+
+
+test("dropdowns administrativos mantêm contraste no tema escuro inclusive em portais", async () => {
+  const css = read("src/styles/index.css");
+  const multi = read("src/shared/ui/admin/AdminFilterMultiSelect.tsx");
+  const root = css.slice(css.indexOf('html[data-admin-theme="dark"] {'), css.indexOf(".admin-crm.dark,"));
+  const token = name => root.match(new RegExp("--" + name + ": (#[0-9a-f]{6});", "i"))?.[1];
+  const luminance = hex => {
+    assert.match(hex, /^#[0-9a-f]{6}$/i);
+    const [r,g,b] = hex.slice(1).match(/../g).map(pair => {
+      const v = parseInt(pair,16) / 255;
+      return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    });
+    return .2126*r + .7152*g + .0722*b;
+  };
+  const contrast = (a,b) => {
+    const [lo,hi] = [luminance(a),luminance(b)].sort((x,y)=>x-y);
+    return (hi + .05)/(lo + .05);
+  };
+  for (const bg of ["popover", "primary-soft", "primary-soft-strong"])
+    assert.ok(contrast(token("admin-link-text"),token(bg)) >= 4.5, bg);
+  assert.equal(token("primary"),"#0131cd");
+  assert.match(multi,/hover:text-\[var\(--admin-link-text,var\(--primary\)\)\]/);
+  assert.match(multi,/focus-visible:text-\[var\(--admin-link-text,var\(--primary\)\)\]/);
+  assert.match(multi,/selected && "bg-primary-soft font-semibold text-\[var\(--admin-link-text,var\(--primary\)\)\]"/);
+  assert.match(multi,/aria-pressed=\{selected\}/);
+  const rules = css.slice(css.indexOf("/* The brand blue is for solid actions"),css.indexOf('.admin-crm.dark [data-slot="select-content"],'));
+  for (const slot of ["popover-content","select-content","dropdown-menu-content","dropdown-menu-sub-content","command"])
+    assert.ok(rules.includes('[data-slot="'+slot+'"]'),slot);
+  for (const state of ["hover:text-primary","focus:text-primary","focus-visible:text-primary"])
+    assert.ok(rules.includes(state),state);
+  assert.match(rules,/html\[data-admin-theme="dark"\]/);
+  assert.match(rules,/color: var\(--admin-link-text\) !important/);
+  assert.match(rules,/:not\(\[data-variant="destructive"\]\)/);
+  assert.match(rules,/\[data-slot="command-item"\]\[data-selected="true"\]/);
+  assert.ok((await transformWithEsbuild(multi,"AdminFilterMultiSelect.tsx",{loader:"tsx"})).code);
+});

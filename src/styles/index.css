@@ -681,6 +681,26 @@ html[data-admin-theme="dark"] [data-slot="dropdown-menu-item"][class~="bg-[#eef5
 	color: var(--primary-light) !important;
 }
 
+/* The brand blue is for solid actions, not text on dark dropdown surfaces.
+ * Include portaled popovers (searchable selects), menus and keyboard highlights. */
+html[data-admin-theme="dark"] :is([data-slot="popover-content"], [data-slot="select-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="command"]) :is(
+	[class~="text-primary"],
+	[class~="text-[#0057e7]"],
+	[class~="hover:text-primary"]:hover,
+	[class~="focus:text-primary"]:focus,
+	[class~="focus-visible:text-primary"]:focus-visible,
+	[class~="data-[highlighted]:text-primary"][data-highlighted],
+	[class~="data-[selected=true]:text-primary"][data-selected="true"],
+	[class~="data-[state=open]:text-primary"][data-state="open"]
+):not([data-variant="destructive"]) {
+	color: var(--admin-link-text) !important;
+}
+
+html[data-admin-theme="dark"] [data-slot="command-item"][data-selected="true"]:not([data-disabled="true"]) {
+	background-color: var(--primary-soft) !important;
+	color: var(--admin-link-text) !important;
+}
+
 .admin-crm.dark [data-slot="select-content"],
 .admin-crm.dark [data-radix-popper-content-wrapper] [role="listbox"],
 .dark .admin-crm [data-slot="select-content"],

@@ -84,10 +84,11 @@ export function AdminFilterMultiSelect({
             return <button
               key={option.value}
               type="button"
+              aria-pressed={selected}
               onClick={() => onToggle(option.value)}
               className={cn(
-                "relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-left text-sm outline-none transition-colors hover:bg-primary-soft hover:text-primary focus-visible:bg-primary-soft focus-visible:text-primary",
-                selected && "bg-primary-soft font-semibold text-primary",
+                "relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-left text-sm outline-none transition-colors hover:bg-primary-soft hover:text-[var(--admin-link-text,var(--primary))] focus-visible:bg-primary-soft focus-visible:text-[var(--admin-link-text,var(--primary))]",
+                selected && "bg-primary-soft font-semibold text-[var(--admin-link-text,var(--primary))]",
               )}
             >
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
