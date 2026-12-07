@@ -362,6 +362,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
 
   useEffect(() => {
     if (!editorOpen) {
+      leadConversionRef.current=null;
       editorBaseHydratedRef.current = null;
       editorSupplierHydratedRef.current = null;
       editorAccessHydratedRef.current = null;
@@ -374,10 +375,11 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       setSelected(null);
       setPhotoFile(null);
       savedRegistrationId.current=null;
+      const lead=leadConversionRef.current;
       setForm(driverQuickCreate ? {...emptyRegistrationForm(), person_type: "PF", roles: ["employee"], job_title:"Motorista"} : platformUsersOnly
         ? { ...emptyRegistrationForm(), person_type: "PF", roles: ["employee"] }
-        : leadConversionRef.current?.org===activeOrganizationId&&leadConversionRef.current?.uid===user?.id
-          ? {...emptyRegistrationForm(),name:leadConversionRef.current.name,phone:formatPhone(leadConversionRef.current.phone)}
+        : lead&&lead.org===activeOrganizationId&&lead.uid===user?.id
+          ? {...emptyRegistrationForm(),name:lead.name,phone:formatPhone(lead.phone)}
           : emptyRegistrationForm());
       setAddresses([emptyRegistrationAddress(true)]);
       setAddressValidationAttempted(false);
