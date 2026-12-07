@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { useQueries, useQuery, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueries, useQuery, useQueryClient, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query";
 
 type QueryOptions<T> = Omit<UseQueryOptions<T, Error, T, QueryKey>, "queryKey" | "queryFn" | "enabled"> & {
   queryKey: QueryKey;
@@ -20,6 +20,7 @@ export function progressivePageKey(key: QueryKey, page: number, index = key.leng
  * Only the first page can be a placeholder. Never append stale rows to a new filter. */
 export function useProgressivePageQuery<T, R>(options: QueryOptions<T>, adapter: Adapter<T, R>): UseQueryResult<T, Error> & { progressive: ProgressiveTableState } {
   const { queryKey, queryFn, pageSize, pageIndex, enabled = true, placeholderData, ...rest } = options;
+  const client = useQueryClient();
   const firstKey = progressivePageKey(queryKey, 1, pageIndex);
   const scope = JSON.stringify(firstKey);
   const [progress, setProgress] = useState({ scope, count: 1 });
@@ -35,7 +36,7 @@ export function useProgressivePageQuery<T, R>(options: QueryOptions<T>, adapter:
     queryFn: () => queryFn(i + 2), enabled: enabled && !first.isPlaceholderData,
     refetchOnWindowFocus: false, refetchInterval: false, placeholderData: undefined,
   }));
-  const extra = useQueries({ queries, combine: (results) => {
+  const combine = useCallback((results: UseQueryResult<T, Error>[]) => {
     const pages: T[] = [];
     for (const query of results) {
       if (!query.data) break;
@@ -45,9 +46,10 @@ export function useProgressivePageQuery<T, R>(options: QueryOptions<T>, adapter:
       pages,
       loadingMore: results.some(query => query.isPending || query.isFetching),
       loadMoreError: results.some(query => query.isError),
-      retry: () => { for (const query of results) if (query.isError) void query.refetch(); },
+      failedIndexes: results.flatMap((query, i) => query.isError ? [i] : []),
     };
-  } });
+  }, []);
+  const extra = useQueries({ queries, combine });
   // useQueries combine structurally shares unchanged page data. Keep the merged
   // data stable for module effects that depend on arrays returned by queries.
   const merged = useMemo(() => {
@@ -68,7 +70,7 @@ export function useProgressivePageQuery<T, R>(options: QueryOptions<T>, adapter:
   };
   return { ...first, data: merged.data, progressive: {
     loadedCount: merged.loadedCount, totalCount: total, hasMore, loadingMore, loadMoreError,
-    onLoadMore, onRetry: extra.retry,
+    onLoadMore, onRetry: () => { for (const i of extra.failedIndexes) void client.refetchQueries({ queryKey: progressivePageKey(queryKey, i + 2, pageIndex), exact: true }); },
   }} as UseQueryResult<T, Error> & { progressive: ProgressiveTableState };
 }
 

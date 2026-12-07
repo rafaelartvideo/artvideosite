@@ -1,3 +1,4 @@
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,7 +33,7 @@ export function useCustomersList({ organizationId, onToast }: Options) {
   const [selectedCities, setSelectedCities] = useState<string[]>([]);
   const [orderSort, setOrderSort] = useState<CustomerSort>("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5)));
   const debouncedNameSearch = useDebouncedValue(nameSearch);
   const debouncedDocumentSearch = useDebouncedValue(documentSearch);
 
@@ -73,12 +74,13 @@ export function useCustomersList({ organizationId, onToast }: Options) {
     sort: orderSort,
   }), [organizationId, page, pageSize, debouncedNameSearch, debouncedDocumentSearch, selectedStates, selectedCities, orderSort]);
 
-  const query = useQuery({
+  const query = useProgressiveItemsQuery({
+    pageSize,
     queryKey: [...queryKeys.customers.lists(), organizationId, queryFilters],
     enabled: Boolean(organizationId),
     // Não desmonta a lista durante refetch nem reaproveita clientes de outra empresa.
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === organizationId ? previous : undefined,
-    queryFn: () => listExactCustomersPage({
+    queryFn: (page) => listExactCustomersPage({
       organizationId: organizationId!,
       page,
       pageSize,
@@ -171,5 +173,6 @@ export function useCustomersList({ organizationId, onToast }: Options) {
     totalPages,
     safePage,
     pagedCustomers: customers,
+    progressive: query.progressive,
   };
 }

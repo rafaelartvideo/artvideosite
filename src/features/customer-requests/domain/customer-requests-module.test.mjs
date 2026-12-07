@@ -33,7 +33,7 @@ test("Cadastro rapido de clientes autorizado pelo modulo especifico", () => {
 
 test("Skeleton de Pedidos Avulsos só existe na carga inicial sem dados; atualizações não remontam filtros/tabela", async () => {
   const source = read("src/features/customer-requests/presentation/TabCustomerRequests.tsx");
-  assert.match(source, /const listQuery = useQuery\(\{/);
+  assert.match(source, /const listQuery = useProgressiveItemsQuery\(\{/);
   assert.match(source, /placeholderData: \(previousData, previousQuery\) =>/);
   assert.match(source, /previousQuery\?\.queryKey\[2\] === activeOrganizationId/);
   assert.match(source, /\(!activeOrganizationId && authLoading\)/);

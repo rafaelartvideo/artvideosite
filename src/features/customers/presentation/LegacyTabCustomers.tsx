@@ -94,6 +94,7 @@ export function LegacyTabCustomers({
       customers={list.customers}
       filtered={list.filtered}
       pagedCustomers={list.pagedCustomers}
+      progressive={list.progressive}
       totalItems={list.totalItems}
       loading={list.loading}
       nameSearch={list.nameSearch}
@@ -113,6 +114,7 @@ export function LegacyTabCustomers({
       customers={list.customers}
       filtered={list.filtered}
       pagedCustomers={list.pagedCustomers}
+      progressive={list.progressive}
       totalItems={list.totalItems}
       loading={list.loading}
       nameSearch={list.nameSearch}

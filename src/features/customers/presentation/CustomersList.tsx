@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import type { ProgressiveTableState } from "@/shared/application/useProgressivePageQuery";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useState } from "react";
 import { Plus, Search, Trash2, Users } from "lucide-react";
@@ -10,7 +12,6 @@ import { AdminFilterMultiSelect, type AdminFilterOption } from "@/shared/ui/admi
 import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import type { CustomerSort } from "../application/useCustomersList";
 
 type MobileFilterKey = "name" | "document" | "states" | "cities";
@@ -26,6 +27,7 @@ type Props = {
   customers: any[];
   filtered: any[];
   pagedCustomers: any[];
+  progressive: ProgressiveTableState;
   totalItems: number;
   loading: boolean;
   nameSearch: string;
@@ -109,7 +111,7 @@ export function CustomersList(props: Props) {
       </div>
     </AdminSearchPanel>
 
-    <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...props.progressive} countLabel="clientes" hasActiveFilters={hasFilters}>
       {filtered.length === 0 ? <EmptyState icon={Users} title="Nenhum cliente encontrado" message="Ajuste os filtros para localizar o cliente desejado." onAdd={canCreate && totalItems === 0 ? onCreate : undefined} addLabel="Cadastrar Cliente" /> : <>
         <div className="divide-y divide-[#0d1b2e]/8 md:hidden">{pagedCustomers.map(customer => <article key={customer.id} role="button" tabIndex={0} onClick={() => onOpenDetail(customer)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenDetail(customer); } }} className="min-w-0 p-4 transition-colors active:bg-[#f5f7fa]">
           <div className="flex min-w-0 items-start justify-between gap-3"><div className="min-w-0 flex-1">{showName && <p className="truncate text-sm font-bold text-[#0d1b2e]">{customer.full_name || "—"}</p>}{showDocument && <p className="mt-1 font-mono text-[11px] text-[#5a6a82]"><span className="font-bold text-[#0057e7]">{customer.customer_type === "PJ" ? "PJ" : "PF"}</span> · {customerDocument(customer)}</p>}</div>{showCreatedAt && <span className="shrink-0 text-[10px] font-medium text-[#8a96a8]">{formatDateOnly(customer.created_at, "—")}</span>}</div>
@@ -118,8 +120,8 @@ export function CustomersList(props: Props) {
         </article>)}</div>
         <div className="hidden overflow-x-auto md:block"><TopTableScrollbar /><table className="min-w-[700px]"><thead><tr>{showName && <th className="text-left">Nome</th>}{showDocument && <th className="text-left">Tipo / documento</th>}{showWhatsapp && <th className="text-left">WhatsApp</th>}{showEmail && <th className="text-left">E-mail</th>}{showCreatedAt && <th className="text-left">Cadastrado em</th>}{showActions && <th className="text-right">Ação</th>}</tr></thead><tbody>{pagedCustomers.map(c => <tr key={c.id} onClick={() => onOpenDetail(c)} className="cursor-default">{showName && <td className="font-bold text-[#0d1b2e]">{c.full_name}</td>}{showDocument && <td className="font-mono text-xs text-[#5a6a82]"><span className="font-bold text-[#0057e7]">{c.customer_type === "PJ" ? "PJ" : "PF"}</span> · {customerDocument(c)}</td>}{showWhatsapp && <td className="text-xs text-[#5a6a82]">{formatPhone(c.whatsapp) || "—"}</td>}{showEmail && <td className="max-w-[160px] truncate text-xs text-[#5a6a82]">{c.email || "—"}</td>}{showCreatedAt && <td className="text-xs text-[#5a6a82]">{formatDateOnly(c.created_at, "—")}</td>}{showActions && <td onClick={event => event.stopPropagation()}><div className="flex items-center justify-end gap-2"><AdminButton variant="ghost" size="sm" onClick={() => onOpenDetail(c)} className="ml-auto px-0 py-1 hover:bg-transparent hover:underline">Ver detalhes</AdminButton>{canDelete && <AdminIconButton ariaLabel="Excluir cliente" title="Excluir cliente" variant="danger" onClick={() => onDelete(c.id)} className="h-7 w-7"><Trash2 size={14} /></AdminIconButton>}</div></td>}</tr>)}</tbody></table></div>
       </>}
-      <PaginationBar page={safePage} pageSize={pageSize} totalItems={totalItems} onPageChange={nextPage => onPageChange(Math.max(1, Math.min(nextPage, totalPages)))} onPageSizeChange={nextPageSize => { onPageSizeChange(nextPageSize); onPageChange(1); }} />
-    </AdminCard>
+      
+    </AdminProgressiveTable>
     </>}
   </>;
 }

@@ -30,7 +30,7 @@ test("Vendas oferece Vitrine e Pedidos sem perder modo CRM da Union", async () =
   assert.match(list,/Pedido, cliente, produto ou SKU/);
   assert.match(list,/Situação comercial/);
   assert.match(list,/Pagamento/);
-  assert.match(list,/PaginationBar/);
+  assert.match(list,/AdminProgressiveTable/);
   assert.match(details,/getSalesOrderDetail\(organizationId, orderId\)/);
   assert.match(details,/Separação e entrega/);
   assert.match(details,/Histórico/);
