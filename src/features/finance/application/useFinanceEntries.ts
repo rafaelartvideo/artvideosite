@@ -1,3 +1,4 @@
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { useAuth } from "@/lib/auth";
@@ -49,7 +50,8 @@ export function useFinanceEntries(
   const organizationId = activeOrganizationId || "";
   const organizationKey = activeOrganizationId || "none";
 
-  const entriesQuery = useQuery({
+  const entriesQuery = useProgressiveItemsQuery({
+    pageSize: filters.pageSize,
     queryKey: [
       ...queryKeys.finance.entries(organizationKey, entryType),
       {
@@ -69,10 +71,10 @@ export function useFinanceEntries(
     ] as const,
     // Keep the paginated table mounted behind the receivable details modal.
     enabled: Boolean(activeOrganizationId),
-    queryFn: () => listFinancialEntriesPage({
+    queryFn: (page) => listFinancialEntriesPage({
       organizationId,
       entryType,
-      page: filters.page,
+      page,
       pageSize: filters.pageSize,
       search: filters.search,
       approvalStatus: filters.approvalStatus,

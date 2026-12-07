@@ -1,3 +1,4 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
@@ -14,7 +15,6 @@ import { EmptyState, LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFe
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { FinanceTableRow } from "./FinanceTableRow";
 import { FinanceTableSurface } from "./FinanceTableSurface";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { useFinanceEntries } from "../application/useFinanceEntries";
 import { listFinancialReceivableCreators } from "../infrastructure/finance-entries.repository";
 import { getFinancialEntryProofUrl, uploadFinancialAttachment } from "../infrastructure/finance-documents.repository";
@@ -113,7 +113,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
   };
   const [page, setPage] = useState(1);
   const receivableScrollRef = useRef<HTMLDivElement>(null);
-  const [pageSize, setPageSize] = useState(() => initialPageSize([10, 20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize([10, 20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 10)));
   const [editorOpen, setEditorOpen] = useState(false);
   const [cancelRecurringEntry, setCancelRecurringEntry] = useState<{ ruleId: string; title: string } | null>(null);
   const [cancellationReason, setCancellationReason] = useState("");
@@ -331,11 +331,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
     if (!finance.entriesQuery.isPending && !foundation.accountsQuery.isPending && (entryType !== "receivable" || !creatorsQuery.isPending) && (entryType === "receivable" || !recurring.rulesQuery.isFetching)) onInitialReady?.();
   }, [onInitialReady, finance.entriesQuery.isPending, foundation.accountsQuery.isPending, creatorsQuery.isPending, recurring.rulesQuery.isFetching, entryType]);
 
-  const pagination = <PaginationBar
-    page={page} pageSize={pageSize} totalItems={totalItems}
-    onPageChange={setPage} onPageSizeChange={setPageSize}
-    defaultPageSize={10} pageSizeOptions={[10, 20, 50, 100]}
-  />;
+
 
   const hasFilters = Boolean(operationalFilter !== "pending" || name || documentSearch || os || originSearch || creatorId || creatorSearch || dateFrom || dateTo || sort !== "newest");
   const resetFilters = () => {
@@ -461,8 +457,9 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
         <FInput label="Vencimento até" type="date" value={dateTo} onChange={(event: any) => setDateTo(event.target.value)} />
       </div>
     </AdminSearchPanel>
+      <AdminProgressiveTable {...finance.entriesQuery.progressive} square countLabel="lançamentos" hasActiveFilters={hasFilters}>
       {finance.entriesQuery.error ? <div className="m-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{finance.entriesQuery.error instanceof Error ? finance.entriesQuery.error.message : "Não foi possível carregar os lançamentos."}</div> : entries.length === 0 ? <div className="p-10"><EmptyState icon={Icon} title={`Nenhum lançamento ${isReceivable ? "a receber" : "a pagar"}`} /></div> : <>
-        <div className="overflow-hidden rounded-xl border border-border bg-card md:hidden">
+        <div className="md:hidden">
           <div className="divide-y divide-border">
             {entries.map(entry => <div key={entry.id}><div role="button" tabIndex={0}
               aria-label={`Abrir ${entry.description}`}
@@ -496,9 +493,8 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
             </div>
           </div>)}
           </div>
-          {pagination}
         </div>
-        <FinanceTableSurface className="hidden md:block" pagination={pagination}>
+        <FinanceTableSurface className="hidden md:block" embedded>
           <table className="w-full min-w-[1160px]">
             <thead><tr>
               <th className="text-left">Origem</th>
@@ -535,6 +531,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           </table>
         </FinanceTableSurface>
       </>}
+      </AdminProgressiveTable>
       </>}
 
 

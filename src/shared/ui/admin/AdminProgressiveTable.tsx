@@ -6,6 +6,9 @@ type Props = {
   children: ReactNode;
   className?: string;
   legend?: ReactNode;
+  countLabel?: string;
+  hasActiveFilters?: boolean;
+  square?: boolean;
   loadedCount: number;
   totalCount: number;
   hasMore: boolean;
@@ -25,7 +28,7 @@ function findScrollRoot(node: HTMLElement) {
  * A camada de dados do módulo controla cursor/páginas, cache e permissões.
  */
 export function AdminProgressiveTable({
-  children, className, legend, loadedCount, totalCount, hasMore, loadingMore,
+  children, className, legend, countLabel, hasActiveFilters, square, loadedCount, totalCount, hasMore, loadingMore,
   loadMoreError, onLoadMore, onRetry,
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
@@ -79,8 +82,12 @@ export function AdminProgressiveTable({
   }, [hasMore, loadingMore, loadMoreError, loadedCount]);
 
   return <div ref={surface} className="relative min-w-0">
-    <AdminCard className={className}>
+    <AdminCard className={className} square={square}>
     {legend}
+    {countLabel && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros">
+      {hasActiveFilters && <span className="font-semibold text-[var(--admin-link-text,var(--primary))]">Total do filtro: {totalCount.toLocaleString("pt-BR")} {countLabel}</span>}
+      <span className="ml-auto tabular-nums" aria-live="polite">{loadedCount.toLocaleString("pt-BR")} de {totalCount.toLocaleString("pt-BR")} {countLabel}</span>
+    </div>}
     {children}
     {(hasMore || loadMoreError || (loadingMore && loadedCount > 0)) && <div
       ref={sentinel} className="flex min-h-12 items-center justify-center border-t border-border px-4 py-2"

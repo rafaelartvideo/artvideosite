@@ -1,3 +1,4 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { FiscalClassificationField } from "@/features/fiscal/presentation/FiscalClassificationField";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
@@ -68,7 +69,6 @@ import { generateUniqueSlug } from "@/shared/infrastructure/unique-slug.reposito
 import { ProductAdminThumb } from "@/shared/ui/admin/AdminMedia";
 import { uploadMediaFile } from "@/shared/infrastructure/media.repository";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/primitives/tabs";
 import { Popover, PopoverTrigger, PopoverContent } from "@/shared/ui/primitives/popover";
 import {
@@ -463,7 +463,7 @@ export function TabProducts({
   const [inventorySort, setInventorySort] = useState<"name_asc" | "name_desc" | "newest">("name_asc");
   const [mobileSearchField, setMobileSearchField] = useState<"name" | "gtin" | "category" | "location">("name");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5)));
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const [form, setForm] = useState<ProductForm>(() => emptyForm());
   const [fieldErrors, setFieldErrors] = useState<ProductFieldErrors>({});
@@ -1376,7 +1376,7 @@ export function TabProducts({
   const hasInventoryFilters = Boolean(nameSearch.trim() || gtinSearch.trim() || categoryFilter || locationSearch.trim());
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pagedProducts = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const pagedProducts = filtered.slice(0, safePage * pageSize);
 
   useEffect(() => { setPage(1); }, [nameSearch, gtinSearch, categoryFilter, locationSearch, inventorySort, activeOrganizationId]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
@@ -1486,7 +1486,7 @@ export function TabProducts({
         </div>
       </AdminSearchPanel>
 
-      <AdminCard>
+      <AdminProgressiveTable loadedCount={pagedProducts.length} totalCount={filtered.length} countLabel="produtos" hasActiveFilters={hasInventoryFilters} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>
         {filtered.length === 0 ? (
           <EmptyState
             icon={Package}
@@ -1604,14 +1604,7 @@ export function TabProducts({
           </div>
         )}
 
-        <PaginationBar
-          page={safePage}
-          pageSize={pageSize}
-          totalItems={filtered.length}
-          onPageChange={nextPage => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
-          onPageSizeChange={nextPageSize => { setPageSize(nextPageSize); setPage(1); }}
-        />
-      </AdminCard></>}
+        </AdminProgressiveTable></>}
     </>)}
 
     {routeResourceId && routeSubpage !== "move" && routeSubpage !== "history" && !drawerOpen && !closingEditorRouteRef.current && (

@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { registrationPageHasGlobalTotal } from "../domain/registration-page-total.mjs";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -20,7 +22,6 @@ import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwit
 import { AdminButton, AdminCard, AdminIconButton, AdminPage, BtnPrimary, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { cn, formatCnpj, formatCpf, formatPhone, isValidEmail } from "@/shared/domain/formatters";
 import {
@@ -168,7 +169,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const [createdDate, setCreatedDate] = useState("");
   const [sortOrder, setSortOrder] = useState<RegistrationSort>("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10)));
   const debouncedNameSearch = useDebouncedValue(nameSearch);
   const debouncedDocumentSearch = useDebouncedValue(documentSearch);
 
@@ -200,9 +201,10 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     },
   ] as const;
 
-  const registrationsQuery = useQuery({
+  const registrationsQuery = useProgressiveItemsQuery({
     queryKey: listKey,
-    queryFn: () => listRegistrationsPage({
+    pageSize,
+    queryFn: (page) => listRegistrationsPage({
       organizationId: activeOrganizationId!,
       page,
       pageSize,
@@ -956,7 +958,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         </div>
     </AdminSearchPanel>
 
-    <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">{items.length === 0 ? <EmptyState
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...registrationsQuery.progressive} countLabel="cadastros" hasActiveFilters={hasActiveFilters}>{items.length === 0 ? <EmptyState
       icon={Users}
       title={platformUsersOnly ? "Nenhum usuário encontrado" : "Nenhum cadastro encontrado"}
       message={platformUsersOnly ? "Crie um usuário para dar acesso à Union World." : "Crie um cadastro ou ajuste os filtros."}
@@ -993,7 +995,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         const canToggleEmployee = canToggleAccess && activeRegistrationRoles(item).includes("employee") && Boolean(item.legacy_employee_id && employeeAccessProfileId);
         return <tr key={item.id} className="cursor-default" onClick={() => openItem(item)}><td className="font-bold text-foreground"><div className="flex flex-wrap items-center gap-2">{item.name}{item.registration_source === "test" && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Teste</span>}{item.registration_source === "site" && <span className="rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[10px] font-black text-[#0057e7]">Site</span>}</div></td><td className="text-xs text-muted-foreground">{item.person_type === "PJ" ? "Pessoa Jurídica" : "Pessoa Física"}</td><td><div className="flex flex-wrap gap-1">{activeRegistrationRoles(item).map(role => <span key={role} className="rounded-full bg-[#eaf2ff] px-2 py-1 text-[10px] font-black text-[#0057e7]">{roleLabels[role]}</span>)}</div></td><td className="font-mono text-xs text-muted-foreground">{item.document ? item.person_type === "PJ" ? formatCnpj(item.document) : formatCpf(item.document) : "—"}</td><td className="text-xs text-muted-foreground">{formatPhone(item.phone || item.whatsapp) || "—"}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end gap-1" onClick={event => event.stopPropagation()}>{canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div></td></tr>;
       })}</tbody></table></div>
-      <PaginationBar page={safePage} pageSize={pageSize} totalItems={totalItems} onPageChange={setPage} onPageSizeChange={setPageSize} />
-    </>}</AdminCard></>}
+      
+    </>}</AdminProgressiveTable></>}
   </div>;
 }

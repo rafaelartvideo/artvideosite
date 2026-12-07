@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressivePageQuery } from "@/shared/application/useProgressivePageQuery";
 import { FiscalManifestationDialog, ManifestationBadge, ManifestationMenu, canManifestKind, type ManifestationKind, type ManifestationRecord, type ManifestationTarget } from "./FiscalManifestationDialog";
 import {FiscalRemoteDraftEditor} from "./FiscalRemoteDraftEditor";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +10,6 @@ import { supabase } from "@/lib/supabase";
 import { AdminButton, AdminCard, AdminCardHeader, AdminDialog, AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminSearchPanel, AdminSearchTextField, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminSelect, AdminFieldLabel, FInput } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
@@ -61,12 +62,12 @@ function PendingOrders({organizationId,onSale,canUseOrders,canUseSales,canStanda
  const [standalone,setStandalone]=useState<StandaloneDraft|null>(null);const [rowError,setRowError]=useState("");const [openingStandalone,setOpeningStandalone]=useState<PendingRow|null>(null);
  const [source,setSource]=useState("all");const [status,setStatus]=useState("open");
  const [page,setPage]=useState(1);const [search,setSearch]=useState("");const [dateFrom,setDateFrom]=useState("");const [dateTo,setDateTo]=useState("");
- const [pageSize,setPageSize]=useState(()=>initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS,ADMIN_PAGE_SIZE_STORAGE_KEY,DEFAULT_ADMIN_PAGE_SIZE));
+ const [pageSize,setPageSize]=useState(()=>Math.max(30,initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS,ADMIN_PAGE_SIZE_STORAGE_KEY,DEFAULT_ADMIN_PAGE_SIZE)));
  const [localDraft,setLocalDraft]=useState<Draft|null>(null);const [openingRow,setOpeningRow]=useState<PendingRow|null>(null);const [openingError,setOpeningError]=useState("");const openingLock=useRef(false);const [review,setReview]=useState<PendingRow|null>(null);const [saleDetails,setSaleDetails]=useState<string|null>(null);
  const [remoteEdit,setRemoteEdit]=useState<string|null>(null);const [eventTarget,setEventTarget]=useState<string|null>(null);const [discardTarget,setDiscardTarget]=useState<PendingRow|null>(null);const [discardBusy,setDiscardBusy]=useState(false);const [discardError,setDiscardError]=useState("");const discardLock=useRef(false);
  const invalidPeriod=!!dateFrom&&!!dateTo&&dateFrom>dateTo;
  const active=!!(search||dateFrom||dateTo||source!=="all"||status!=="open");
- const q=useQuery({queryKey:["fiscal-workspace",organizationId,"pending-orders","unified",page,pageSize,search,source,status,dateFrom,dateTo],queryFn:()=>fiscalWorkspaceCall<PendingPage>("fiscal_pending_queue",organizationId,{page,limit:pageSize,filters:{source,status},...(search?{search}:{}),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})}),enabled:!invalidPeriod,retry:false,staleTime:15000,refetchOnWindowFocus:true});
+ const q=useProgressivePageQuery<PendingPage,PendingRow>({pageSize,pageIndex:4,queryKey:["fiscal-workspace",organizationId,"pending-orders","unified",page,pageSize,search,source,status,dateFrom,dateTo],queryFn:(page)=>fiscalWorkspaceCall<PendingPage>("fiscal_pending_queue",organizationId,{page,limit:pageSize,filters:{source,status},...(search?{search}:{}),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})}),enabled:!invalidPeriod,retry:false,staleTime:15000,refetchOnWindowFocus:true,placeholderData:(previous,previousQuery)=>previousQuery?.queryKey[1]===organizationId?previous:undefined},{rows:data=>data.rows,total:data=>data.total,rowKey:row=>row.sourceType+":"+row.id+":"+row.document.model,merge:(first,rows)=>({...first,rows})});
  useEffect(()=>{if(q.data&&page>Math.max(1,Math.ceil(q.data.total/pageSize)))setPage(Math.max(1,Math.ceil(q.data.total/pageSize)));},[q.data,page,pageSize]);
  const brl=(n:number|null)=>n==null?"—":(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
  const close=()=>{setLocalDraft(null);void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});};
@@ -113,7 +114,7 @@ function PendingOrders({organizationId,onSale,canUseOrders,canUseSales,canStanda
  ]} headerActions={active?<AdminSearchClearButton onClick={()=>{setSearch("");setDateFrom("");setDateTo("");setSource("all");setStatus("open");setPage(1);}}/>:undefined}/>
  {rowError&&<p role="alert" className="text-sm text-destructive">{rowError}</p>}
 
- {invalidPeriod?<p role="alert" className="text-sm text-destructive">A data final deve ser igual ou posterior à inicial.</p>:q.isPending?<AdminWorkspaceSkeleton searchFields={0} rows={5} columns={8} variant="table"/>:q.isError?<p role="alert" className="text-sm text-destructive">{q.error.message}</p>:<AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+ {invalidPeriod?<p role="alert" className="text-sm text-destructive">A data final deve ser igual ou posterior à inicial.</p>:q.isPending?<AdminWorkspaceSkeleton searchFields={0} rows={5} columns={8} variant="table"/>:q.isError?<p role="alert" className="text-sm text-destructive">{q.error.message}</p>:<AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...q.progressive} countLabel="documentos" hasActiveFilters={active}>
  {!q.data.rows.length?<p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento encontrado.</p>:<><div className="hidden overflow-x-auto md:block"><TopTableScrollbar/><table className="w-full border-collapse text-left text-xs"><thead><tr className="border-b border-border bg-muted/45 text-muted-foreground">{["Tipo","Número","Tomador","Modelo","Data","Valor previsto","Status","Ações"].map(h=><th key={h} className={"whitespace-nowrap px-4 py-3 text-[10px] font-bold uppercase tracking-wide "+(["Ações","Valor previsto"].includes(h)?"text-right":"")}>{h}</th>)}</tr></thead><tbody className="divide-y divide-border">{q.data.rows.map(o=><tr key={o.sourceType+o.id+o.document.model} role="button" tabIndex={0} aria-label={"Conferir "+o.osNumber+" "+(o.document.model==="55"?"Nota de produto":o.document.model==="NFSE"?"Nota de serviço":"")} onClick={()=>openRow(o)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openRow(o);}}} className="cursor-pointer outline-none transition-colors hover:bg-muted/25 focus-visible:bg-primary/10">
  <td className="px-4 py-3"><span className="inline-flex rounded-full border border-border bg-muted/35 px-2 py-1 text-[10px] font-semibold">{typeLabel(o)}</span></td>
  <td className="px-4 py-3 font-bold">{o.sourceType==="os"?<a href={originUrl(o)} onClick={e=>e.stopPropagation()} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{o.osNumber}</a>:o.osNumber}</td>
@@ -124,7 +125,7 @@ function PendingOrders({organizationId,onSale,canUseOrders,canUseSales,canStanda
  <td className="px-4 py-3"><PendingStatus row={o}/></td>
  <td className="px-4 py-3"><div className="flex justify-end gap-1" onClick={e=>e.stopPropagation()}>{rowActions(o)}</div></td></tr>)}</tbody></table></div>
  <div className="divide-y divide-border md:hidden">{q.data.rows.map(o=><div key={o.sourceType+o.id+o.document.model} className="space-y-2 p-3"><button type="button" className="w-full text-left" onClick={()=>openRow(o)}><div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{typeLabel(o)} {o.osNumber} · {o.document.model==="55"?"Nota de produto":o.document.model==="NFSE"?"Nota de serviço":"—"}</span><PendingStatus row={o}/></div><p className="mt-1 text-xs">{o.customerName||"Não informado"}</p><p className="text-xs text-muted-foreground">{new Date(o.completedAt).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"})} · {brl(o.document.net)}</p></button><div className="flex justify-end gap-1">{rowActions(o)}</div></div>)}</div></>}
- <PaginationBar page={page} pageSize={pageSize} totalItems={q.data.total} onPageChange={setPage} onPageSizeChange={v=>{setPageSize(v);setPage(1);}} showFilteredTotal={active}/></AdminCard>}
+ </AdminProgressiveTable>}
  {remoteEdit&&<FiscalRemoteDraftEditor key={remoteEdit} organizationId={organizationId} operationId={remoteEdit} onClose={()=>{setRemoteEdit(null);void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}}/>}
  {eventTarget&&<FiscalDocumentEventsDialog key={eventTarget} organizationId={organizationId} operationId={eventTarget} onClose={()=>{setEventTarget(null);void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}}/>}
  {discardTarget&&<AdminDialog open title="Descartar rascunho fiscal" description={typeLabel(discardTarget)+" "+discardTarget.osNumber} className="max-w-md" minimizable={false} closable={!discardBusy} onClose={()=>{if(!discardBusy)setDiscardTarget(null);}} footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={discardBusy} onClick={()=>setDiscardTarget(null)}>Voltar</AdminButton><AdminButton variant="danger" disabled={discardBusy} loading={discardBusy} onClick={()=>void discard()}>Confirmar descarte</AdminButton></div>}><p className="text-sm">{discardTarget.document.canChangeRemote?"O rascunho remoto será excluído somente se a Fiscontrole confirmar que não foi numerado nem transmitido.":"O rascunho local sairá das emissões pendentes."} A OS, venda, financeiro e histórico serão preservados.</p>{discardError&&<p role="alert" className="mt-3 text-sm text-destructive">{discardError}</p>}</AdminDialog>}
@@ -160,7 +161,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const [notice,setNotice]=useState("");
   const [error,setError]=useState("");
   const [page,setPage]=useState(1);
-  const [pageSize,setPageSize]=useState(()=>initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS,ADMIN_PAGE_SIZE_STORAGE_KEY,DEFAULT_ADMIN_PAGE_SIZE));
+  const [pageSize,setPageSize]=useState(()=>Math.max(30,initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS,ADMIN_PAGE_SIZE_STORAGE_KEY,DEFAULT_ADMIN_PAGE_SIZE)));
   const [downloading,setDownloading]=useState<string|null>(null);
   const [eventOperation,setEventOperation]=useState<string|null>(null);
   const [eventMode,setEventMode]=useState<"events"|"cancel">("events");
@@ -183,11 +184,13 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const activeTab=tabs.some(t=>t.id===tab)?tab:"issued";
   const isDocuments=activeTab==="issued"||activeTab==="received"||activeTab==="other";
   const documentTitle=activeTab==="issued"?"Notas emitidas":activeTab==="received"?"Notas recebidas":"Outros documentos";
-  const documents=useQuery({
+  const documents=useProgressivePageQuery<DocumentPage,DocumentRow>({
+    pageSize,pageIndex:4,
     queryKey:["fiscal-documents",organizationId,activeTab,type,page,pageSize,fiscalKey,order,dateFrom,dateTo],
-    queryFn:()=>invoke<DocumentPage>({action:"list",organizationId,direction:activeTab,...(type?{type}:{}),...(fiscalKey?{fiscalKey}:{}),order,page,limit:pageSize,...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})}),
+    queryFn:(page)=>invoke<DocumentPage>({action:"list",organizationId,direction:activeTab,...(type?{type}:{}),...(fiscalKey?{fiscalKey}:{}),order,page,limit:pageSize,...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})}),
     enabled:status.isSuccess&&isDocuments&&!invalidPeriod,retry:false,staleTime:15000,refetchOnWindowFocus:true,
-  });
+    placeholderData:(previous,previousQuery)=>previousQuery?.queryKey[1]===organizationId&&previousQuery?.queryKey[2]===activeTab?previous:undefined,
+  },{rows:data=>data.data,total:data=>data.pagination.totalItems,rowKey:row=>row.id,merge:(first,data,pages)=>({...first,data,manifestationAvailable:pages.every(p=>p.manifestationAvailable===true)})});
   useEffect(()=>{
     if(!status.isSuccess)return;
     let timer:ReturnType<typeof setTimeout>|undefined;
@@ -208,13 +211,13 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const manifestationConfigured=documents.data?.manifestationConfigured===true;
   const manifestationTarget=(doc:DocumentRow):ManifestationTarget=>({id:doc.id,number:doc.document_number||doc.fiscal_key.slice(25,34),issuer:doc.issuer_name||"Fornecedor não informado",key:doc.fiscal_key,history:doc.manifestationHistory??null});
   const isManifestable=(doc:DocumentRow)=>showManifestation&&doc.document_type==="nfe"&&["received","both"].includes(doc.fiscal_direction);
-  const selectable=(doc:DocumentRow)=>isManifestable(doc)&&manifestationConfigured&&documents.data?.manifestationAvailable===true&&([210210,210200,210220,210240] as const).some(k=>canManifestKind(doc.manifestationHistory??null,k));
+  const selectable=(doc:DocumentRow)=>!documents.isPlaceholderData&&isManifestable(doc)&&manifestationConfigured&&documents.data?.manifestationAvailable===true&&([210210,210200,210220,210240] as const).some(k=>canManifestKind(doc.manifestationHistory??null,k));
   const selectedManifestations=(documents.data?.data??[]).filter(doc=>manifestationSelection.includes(doc.id)&&selectable(doc));
   const availableManifestations=(documents.data?.data??[]).filter(selectable);
   const showManifestationSelection=showManifestation&&manifestationConfigured&&documents.data?.manifestationAvailable===true&&availableManifestations.length>0;
   const toggleManifestation=(id:string)=>setManifestationSelection(prev=>prev.includes(id)?prev.filter(x=>x!==id):prev.length<10?[...prev,id]:prev);
   const selectedCheck=(doc:DocumentRow)=>showManifestationSelection&&selectable(doc)?<input type="checkbox" aria-label={"Selecionar NF-e "+(doc.document_number||doc.id)} className="h-4 w-4 accent-primary" checked={selectedManifestations.some(x=>x.id===doc.id)} disabled={!selectable(doc)||(!manifestationSelection.includes(doc.id)&&manifestationSelection.length>=10)} onChange={()=>toggleManifestation(doc.id)}/>:null;
-  const manifestationAction=(doc:DocumentRow)=>isManifestable(doc)?<ManifestationMenu target={manifestationTarget(doc)} configured={manifestationConfigured} onOpen={kind=>setManifestationDialog({targets:[manifestationTarget(doc)],kind})}/>:null;
+  const manifestationAction=(doc:DocumentRow)=>!documents.isPlaceholderData&&isManifestable(doc)?<ManifestationMenu target={manifestationTarget(doc)} configured={manifestationConfigured} onOpen={kind=>setManifestationDialog({targets:[manifestationTarget(doc)],kind})}/>:null;
   useEffect(()=>{const total=documents.data?.pagination.totalItems;if(total!==undefined&&page>Math.max(1,Math.ceil(total/pageSize)))setPage(Math.max(1,Math.ceil(total/pageSize)));},[documents.data?.pagination.totalItems,page,pageSize]);
   async function sync(){
     const control=syncControl.current;
@@ -319,7 +322,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
           {showManifestation&&documents.isSuccess&&documents.data.manifestationAvailable===false&&<p className="text-xs text-muted-foreground">A situação das manifestações não pôde ser confirmada. Consulte o histórico antes de enviar.</p>}
           {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
         {invalidPeriod&&<p role="alert" className="text-sm text-destructive">A data final deve ser igual ou posterior à inicial.</p>}
-        <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+        <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...documents.progressive} countLabel="documentos" hasActiveFilters={hasActiveFilters}>
         {invalidPeriod?null:documents.isPending?<AdminWorkspaceSkeleton searchFields={0} rows={5} columns={6} variant="table"/>:documents.isError?<p role="alert" className="p-4 text-sm text-destructive">Não foi possível carregar os documentos.</p>:documents.data?.data.length===0?<p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento encontrado.</p>:<>
           <div className="hidden overflow-x-auto md:block"><TopTableScrollbar/>
           <table className="w-full border-collapse text-left text-xs"><thead><tr className="border-b border-border bg-muted/45 text-muted-foreground">{showManifestationSelection&&<th className="px-4 py-3"><input type="checkbox" title="Selecionar até 10 NF-e para manifestação em lote" aria-label="Selecionar até 10 NF-e desta página" className="h-4 w-4 accent-primary" disabled={!availableManifestations.length} checked={selectedManifestations.length>0&&selectedManifestations.length===Math.min(10,availableManifestations.length)} onChange={()=>setManifestationSelection(selectedManifestations.length===Math.min(10,availableManifestations.length)?[]:availableManifestations.slice(0,10).map(x=>x.id))}/></th>}<th className="px-4 py-3">Modelo</th><th className="px-4 py-3">Número</th><th className="px-4 py-3">{activeTab==="issued"?"Cliente / tomador":activeTab==="received"?"Fornecedor / prestador":"Emissor"}</th><th className="px-4 py-3 text-right">Valor (R$)</th><th className="px-4 py-3">Emissão</th><th className="px-4 py-3">Origem</th>{showManifestation&&<th className="px-4 py-3">Manifestação</th>}<th className="px-4 py-3">Chave / identificador</th>{(hasPermission("fiscal.documents.download")||canEvents||showManifestation)&&<th className="px-4 py-3 text-right">Ações</th>}</tr></thead><tbody>
@@ -327,8 +330,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
           </tbody></table></div>
           <div className="divide-y divide-border md:hidden">{documents.data?.data.map(doc=>{const info=documentKeyInfo(doc,status.data.data.cnpj);return <div key={doc.id} className="space-y-2 p-3"><div className="flex items-center justify-between gap-2">{selectedCheck(doc)}<span className="text-sm font-bold">{modelLabel(doc.document_type)} {(doc.document_number||info.number)!=="—"?"· "+(doc.document_number||info.number):""}</span>{(hasPermission("fiscal.documents.download")||canEvents||showManifestation)&&<div className="flex gap-1">{eventAction(doc)}{manifestationAction(doc)}{hasPermission("fiscal.documents.download")&&fileActions(doc)}</div>}</div><p className="text-xs text-muted-foreground">{dateLabel(doc)} · {originLabel(doc)}</p>{(activeTab==="issued"?doc.recipient_name:doc.issuer_name)&&<p className="text-xs font-medium">{activeTab==="issued"?doc.recipient_name:doc.issuer_name}</p>}{doc.document_total!=null&&<p className="text-xs">{Number(doc.document_total).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</p>}{isManifestable(doc)&&<ManifestationBadge history={doc.manifestationHistory}/>}<p className="break-all font-mono text-[11px]">{doc.fiscal_key}</p></div>})}</div>
         </>}
-        {documents.data&&<PaginationBar page={page} pageSize={pageSize} totalItems={documents.data.pagination.totalItems??0} onPageChange={setPage} onPageSizeChange={v=>{setPageSize(v);setPage(1);}} showFilteredTotal={hasActiveFilters}/>}
-        </AdminCard>
+        </AdminProgressiveTable>
       </div>}
     </>}
   </div>;
