@@ -97,3 +97,10 @@ test("manual leads preserve existing WhatsApp opportunities and require a reason
   assert.doesNotMatch(ui,/\.from\("union_whatsapp_future_opportunities"\)\.insert/);
   assert.match(list,/<CrmLeadsWorkspace/);
 });
+
+test("manual lead edits preserve the existing record and reject stale updates",()=>{
+  const ui=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+  assert.match(ui,/editingDetails\?await supabase\.from\("crm_manual_leads"\)\.update\(values\)/);
+  assert.match(ui,/\.eq\("organization_id",organizationId\)\.eq\("id",editingDetails.id\)\.eq\("updated_at",editingDetails.updated_at\)/);
+  assert.match(ui,/editingDetails\?"Lead atualizado\."/);
+});
