@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { buildAgendaDays, dayKey, type AppointmentWithRelations } from "../application/agenda-calendar";
 import { useAgendaCalendar } from "../application/useAgendaCalendar";
@@ -17,6 +18,7 @@ import { EmployeeAgendaSection } from "@/features/registrations/presentation/Emp
 export function TabAgenda({ onOpenOrder, onOpenTechnicianOrder, embedded = false }: { onOpenOrder: (id: string) => void; onOpenTechnicianOrder?: (id: string) => void; embedded?: boolean }) {
   const { user, hasPermission, activeOrganizationId } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const canViewAgenda = hasPermission("agenda.view");
   const canViewList = hasPermission("agenda.table.view");
   const canViewCalendar = hasPermission("agenda.calendar.view");
@@ -34,6 +36,32 @@ export function TabAgenda({ onOpenOrder, onOpenTechnicianOrder, embedded = false
   const organizationId = activeOrganizationId || "";
   const agenda = useAgendaCalendar({ organizationId, userId: user?.id ?? null, canView: Boolean(organizationId) && canViewAgenda && (canViewList || canViewCalendar), canViewOthers: canViewOtherAgendas, onToast: (msg, type) => setToast({ msg, type }) });
   const newAppointment = useNewAppointment({ organizationId, userId: user?.id ?? null, cursor: agenda.cursor, situations: agenda.appointmentSituations, situationsLoading: agenda.loading, technicians: agenda.technicians, onCreated: agenda.addAppointment, onToast: (msg, type) => setToast({ msg, type }) });
+
+  const newAppointmentRef=useRef(newAppointment);
+  newAppointmentRef.current=newAppointment;
+  const consumedCustomerIntent=useRef("");
+  useEffect(()=>{
+    if(embedded||!organizationId||!canViewAgenda||!canCreate)return;
+    const params=new URLSearchParams(location.search);
+    const customerId=params.get("customer");
+    if(!customerId)return;
+    if(params.get("organization")!==organizationId||!/^[0-9a-f-]{36}$/i.test(customerId)){
+      setToast({msg:"Cliente não disponível nesta empresa.",type:"error"});
+      return;
+    }
+    const key=organizationId+":"+location.key+":"+customerId;
+    if(consumedCustomerIntent.current===key)return;
+    let active=true;
+    void (async()=>{
+      const {data,error}=await supabase.from("customers").select("id,customer_type,full_name,trade_name,document,cnpj,phone,whatsapp,addresses:customer_addresses(*)").eq("organization_id",organizationId).eq("id",customerId).single();
+      if(!active)return;
+      consumedCustomerIntent.current=key;
+      if(error||!data){setToast({msg:"Não foi possível localizar o cliente para agendamento.",type:"error"});return;}
+      newAppointmentRef.current.openDialog();
+      void newAppointmentRef.current.selectCustomer(data);
+    })();
+    return ()=>{active=false};
+  },[embedded,organizationId,canViewAgenda,canCreate,location.key,location.search]);
 
   useEffect(() => {
     if (!canViewCalendar && canViewList && agenda.view !== "agenda") agenda.setView("agenda");
