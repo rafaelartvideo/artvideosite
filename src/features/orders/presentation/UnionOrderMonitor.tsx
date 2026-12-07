@@ -12,7 +12,8 @@ import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu, AdminSea
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { AdminSelect, FSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, LoadingState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,7 +62,7 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
   const [serviceTypeId, setServiceTypeId] = useState("");
   const [situationId, setSituationId] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10)));
   const [mobileFilter, setMobileFilter] = useState<MobileFilterKey>("order");
   const [orderSort, setOrderSort] = useState<OrderSort>("");
 
@@ -103,9 +104,10 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
     [options?.situations, organizationId],
   );
 
-  const listQuery = useQuery({
+  const listQuery = useProgressiveItemsQuery({
+    pageSize,
     queryKey: ["union-order-monitor", "list", { search, organizationId, serviceTypeId, situationId, page, pageSize }],
-    queryFn: () => listUnionMonitoredOrders({
+    queryFn: (page) => listUnionMonitoredOrders({
       search,
       organizationId,
       serviceTypeId,
@@ -351,7 +353,15 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
         message="Não há ordens correspondentes aos tipos de atendimento e filtros selecionados."
       />
     ) : (
-      <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+      <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...listQuery.progressive} countLabel="OS" hasActiveFilters={hasActiveFilters} legend={
+<div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 text-[11px] font-semibold text-muted-foreground md:py-2" aria-label="Legenda dos indicadores da ordem de serviço">
+          <span className="font-bold text-foreground">Legenda:</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-[#16a34a]" aria-hidden="true" />Aberta</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-[#0057e7]" aria-hidden="true" />Fechada</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-[#dc2626]" aria-hidden="true" />Cancelada</span>
+          <span className="inline-flex items-center border-l border-border pl-4 font-normal text-primary">OS Externa: número informado pela empresa parceira.</span>
+        </div>
+      }>
         <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
           <table className="min-w-[980px]">
             <thead><tr>
@@ -394,22 +404,9 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
           </button>)}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-[11px] font-semibold text-muted-foreground md:py-2" aria-label="Legenda dos indicadores da ordem de serviço">
-          <span className="font-bold text-foreground">Legenda:</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-[#16a34a]" aria-hidden="true" />Aberta</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-[#0057e7]" aria-hidden="true" />Fechada</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-[#dc2626]" aria-hidden="true" />Cancelada</span>
-          <span className="inline-flex items-center border-l border-border pl-4 font-normal text-primary">OS Externa: número informado pela empresa parceira.</span>
-        </div>
 
-        <PaginationBar
-          page={page}
-          pageSize={pageSize}
-          totalItems={total}
-          onPageChange={setPage}
-          onPageSizeChange={size => { setPageSize(size); setPage(1); }}
-        />
-      </AdminCard>
+
+      </AdminProgressiveTable>
     )}
     </>}
   </div>;
