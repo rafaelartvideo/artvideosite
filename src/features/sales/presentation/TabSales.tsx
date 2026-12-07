@@ -10,6 +10,8 @@ import {
   List, Minus, Package, Plus, ShoppingBag, ShoppingCart, Trash2,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
+import type { PdvCustomer } from "@/features/pdv/infrastructure/pdv.repository";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { formatCurrency, formatNumber } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -99,6 +101,21 @@ export function TabSales() {
   const organizationId = activeOrganizationId || "";
   const canView = hasPermission("sales.view");
   const canSell = hasPermission("sales.create");
+  const crmParams=new URLSearchParams(location.search);
+  const requestedCustomerId=crmParams.get("customer");
+  const crmCustomerId=crmParams.get("organization")===organizationId&&requestedCustomerId&&/^[0-9a-f-]{36}$/i.test(requestedCustomerId)?requestedCustomerId:null;
+  const crmCustomerQuery=useQuery({
+    queryKey:["sales",organizationId,"crm-customer",crmCustomerId],
+    enabled:!!crmCustomerId&&canView&&canSell,
+    retry:false,
+    queryFn:async():Promise<PdvCustomer>=>{
+      const {data,error}=await supabase.from("customers").select("id,full_name,trade_name,document,cnpj,phone,whatsapp").eq("organization_id",organizationId).eq("id",crmCustomerId!).single();
+      if(error||!data)throw new Error("Cliente não disponível nesta empresa.");
+      return {id:data.id,name:data.trade_name||data.full_name,document:data.cnpj||data.document,phone:data.phone,whatsapp:data.whatsapp};
+    }
+  });
+  const crmCustomerBlocked=!!requestedCustomerId&&(!crmCustomerId||!crmCustomerQuery.data);
+
   const cartStorageKey = organizationId && user?.id ? "union-sales-cart:v1:" + organizationId + ":" + user.id : "";
   const favoritesStorageKey = organizationId && user?.id ? "union-sales-favorites:v1:" + organizationId + ":" + user.id : "";
   const cartRef = useRef<HTMLDivElement>(null);
@@ -140,7 +157,7 @@ export function TabSales() {
   const [proposalFor,setProposalFor]=useState<string|null>(null);
   const checkoutIntent=Boolean(organizationId&&checkoutFor===organizationId);
   const proposalIntent=Boolean(organizationId&&proposalFor===organizationId);
-  const setCheckoutIntent=(open:boolean)=>setCheckoutFor(open?organizationId:null);
+  const setCheckoutIntent=(open:boolean)=>{if(open&&crmCustomerBlocked)return;setCheckoutFor(open?organizationId:null);};
   const setProposalIntent=(open:boolean)=>setProposalFor(open?organizationId:null);
   const [lastSaleCompleted, setLastSaleCompleted] = useState(false);
   const [mobileCartOpen,setMobileCartOpen] = useState(false);
@@ -388,9 +405,10 @@ export function TabSales() {
         navigate("/admin/sales/proposals" + salesModeSuffix);
       }}
     />}
-    {checkoutIntent && <SalesCheckoutDialog
-      key={organizationId + ":" + (user?.id || "")}
+    {checkoutIntent && !crmCustomerBlocked && <SalesCheckoutDialog
+      key={organizationId + ":" + (user?.id || "") + ":" + (crmCustomerId||"")}
       open
+      initialCustomer={crmCustomerQuery.data}
       items={cart}
       onClose={() => {
         setCheckoutIntent(false);
@@ -409,6 +427,10 @@ export function TabSales() {
       }}
     />}
 
+    {requestedCustomerId&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+      <span>{crmCustomerQuery.data?"Venda para "+crmCustomerQuery.data.name:crmCustomerQuery.isPending&&crmCustomerId?"Consultando cliente vinculado…":"Cliente não disponível. Verifique o cadastro antes de concluir."}</span>
+      <button type="button" className="text-xs font-semibold text-primary" onClick={()=>{setCheckoutIntent(false);navigate("/admin/sales"+salesModeSuffix,{replace:true});}}>Remover vínculo</button>
+    </div>}
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(300px,350px)]">
       <section className="min-w-0 space-y-3">
         {/* Keep the search, category chips and cart mounted when product results change. */}
@@ -722,7 +744,7 @@ export function TabSales() {
             <span className="text-sm font-semibold text-muted-foreground">Total estimado</span>
             <strong className="text-xl tabular-nums text-emerald-700 dark:text-emerald-400">{formatCurrency(cartTotal)}</strong>
           </div>
-          <AdminButton className="w-full justify-center" disabled={!canSell || cart.length === 0}
+          <AdminButton className="w-full justify-center" disabled={!canSell || cart.length === 0 || crmCustomerBlocked}
             onClick={() => setCheckoutIntent(true)}><CheckCircle2 size={16} /> Finalizar venda</AdminButton>
           {hasPermission("sales.proposals.manage") && <AdminButton
             variant="secondary" className="w-full justify-center" disabled={cart.length===0}
@@ -761,7 +783,7 @@ export function TabSales() {
             <ShoppingBag size={15}/> Criar proposta
           </AdminButton>}
           <AdminButton size="sm" className="w-full justify-center"
-            disabled={!canSell||cart.length===0}
+            disabled={!canSell||cart.length===0||crmCustomerBlocked}
             onClick={()=>{setMobileCartOpen(false);setCheckoutIntent(true);}}>
             <CheckCircle2 size={15}/> Finalizar venda
           </AdminButton>
