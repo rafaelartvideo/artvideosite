@@ -4,11 +4,11 @@ import { supabase } from "@/lib/supabase";
 import { Section } from "@/shared/ui/admin/AdminLayout";
 import { formatDateTime } from "@/shared/domain/formatters";
 
-type EventKind = "cadastro" | "os" | "orcamento" | "venda" | "financeiro" | "fiscal" | "whatsapp" | "solicitacao" | "agenda" | "equipamento" | "atividade";
+type EventKind = "cadastro" | "os" | "orcamento" | "venda" | "financeiro" | "fiscal" | "whatsapp" | "solicitacao" | "agenda" | "equipamento" | "atividade" | "lead";
 type JourneyEvent = { key: string; kind: EventKind; at: string; label: string; detail?: string; orderId?: string };
 type Result = { data: any[] | null; error: unknown };
 type Source = { label: string; load: () => PromiseLike<Result>; map: (row: any) => JourneyEvent[] };
-const labels: Record<EventKind,string> = {cadastro:"Cadastro",os:"Ordens de serviço",orcamento:"Orçamentos",venda:"Vendas",financeiro:"Financeiro",fiscal:"Fiscal",whatsapp:"WhatsApp",solicitacao:"Solicitações",agenda:"Agendamentos",equipamento:"Equipamentos",atividade:"Atividades comerciais"};
+const labels: Record<EventKind,string> = {cadastro:"Cadastro",os:"Ordens de serviço",orcamento:"Orçamentos",venda:"Vendas",financeiro:"Financeiro",fiscal:"Fiscal",whatsapp:"WhatsApp",solicitacao:"Solicitações",agenda:"Agendamentos",equipamento:"Equipamentos",atividade:"Atividades comerciais",lead:"Leads comerciais"};
 const LIMIT = 50;
 function event(kind: EventKind, id: string, suffix: string, at: string | null, label: string, detail?: string, orderId?: string): JourneyEvent[] {
   return at && Number.isFinite(Date.parse(at)) ? [{key:kind+":"+id+":"+suffix,kind,at,label,detail,orderId}] : [];
@@ -18,6 +18,10 @@ function money(value: unknown) {
 }
 async function loadJourney(org: string, entityId: string, customerId: string | null) {
   const sources: Source[] = [
+    {label:"Leads comerciais",load:()=>supabase.from("crm_manual_leads").select("id,interest,created_at,converted_at").eq("organization_id",org).eq("customer_entity_id",entityId).order("converted_at",{ascending:false}).limit(LIMIT),map:r=>[
+      ...event("lead",r.id,"created",r.created_at,"Lead registrado",r.interest),
+      ...event("lead",r.id,"converted",r.converted_at,"Lead vinculado ao cliente",r.interest)
+    ]},
     {label:"Atividades comerciais",load:()=>supabase.from("crm_customer_activities").select("id,title,created_at,updated_at,status").eq("organization_id",org).eq("entity_id",entityId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>[
       ...event("atividade",r.id,"created",r.created_at,"Atividade registrada",r.title),
       ...(r.status==="completed"||r.status==="cancelled"?event("atividade",r.id,r.status,r.updated_at,r.status==="completed"?"Atividade concluída":"Atividade cancelada",r.title):[])
