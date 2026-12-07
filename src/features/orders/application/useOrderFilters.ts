@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { initialPageSize } from "@/shared/domain/pagination-preferences";
 import {
@@ -222,8 +222,11 @@ export function useOrderFilters({
   const ordersQuery = useQuery({
     queryKey: listKey,
     enabled: listEnabled,
-    // Não misturar linhas de filtros/empresas distintos na lista progressiva.
-    placeholderData: kanbanMode ? keepPreviousData : undefined,
+    // Mantém a última primeira página visível enquanto o novo filtro consulta o servidor.
+    // Nunca reutiliza resultados de outra empresa nem grava placeholder no cache novo.
+    placeholderData: (previousData, previousQuery) =>
+      listEnabled && previousQuery?.queryKey[2]?.organizationId === queryFilters.organizationId
+        ? previousData : undefined,
     retry: false,
     queryFn: () => fetchPage(kanbanMode ? page : 1),
   });
@@ -255,7 +258,7 @@ export function useOrderFilters({
   const orders = invalidPeriod || (kanbanMode && !selectedServiceTypeId) ? [] :
     Array.from(new Map([...firstItems, ...additionalQueries.flatMap(query => query.data?.items ?? [])]
       .map(item => [item.id, item] as const)).values());
-  const hasMore = listEnabled && !kanbanMode && Boolean(ordersQuery.data) && pageCount < totalPages;
+  const hasMore = listEnabled && !kanbanMode && !ordersQuery.isPlaceholderData && !ordersQuery.isFetching && Boolean(ordersQuery.data) && pageCount < totalPages;
   const loadMore = () => {
     if (!hasMore || loadingMore || ordersQuery.isFetching || extraError) return;
     setProgress(current => {
@@ -322,10 +325,11 @@ export function useOrderFilters({
     totalItems,
     generalTotalItems: hasActiveServerFilters ? (generalTotalQuery.data ?? totalItems) : totalItems,
     // Mantém as linhas em cache ao atualizar filtros/página, sem flash de loading.
-    loading: enabled && Boolean(organizationId) && (!kanbanMode || Boolean(selectedServiceTypeId)) && ordersQuery.isPending && !ordersQuery.data,
+    loading: listEnabled && ordersQuery.isPending && !ordersQuery.data,
     isFetching: ordersQuery.isFetching,
+    isPlaceholderData: ordersQuery.isPlaceholderData,
     hasMore,
-    loadingMore: loadingMore || ordersQuery.isFetching,
+    loadingMore,
     loadMore,
     loadMoreError: Boolean(extraError),
     retryLoadMore: () => { for (const query of additionalQueries) if (query.isError) void query.refetch(); },

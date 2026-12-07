@@ -51,11 +51,12 @@ test("preferência inválida, bloqueada ou ausente usa fallback sem quebrar a li
 test("skeleton de OS é cinza e usa a quantidade de linhas da página selecionada", async () => {
   const primitive = read("src/shared/ui/primitives/skeleton.tsx");
   const skeletons = read("src/features/orders/presentation/OrdersSkeletons.tsx");
-  const table = read("src/features/orders/presentation/OrdersTable.tsx");
+  const workspace = read("src/features/orders/presentation/OrdersListWorkspace.tsx");
   assert.match(primitive, /bg-neutral-200/);
   assert.match(primitive, /dark:bg-neutral-700/);
   assert.doesNotMatch(primitive, /bg-accent/);
-  assert.match(table, /<OrdersTableSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
+  assert.match(workspace, /<OrdersWorkspaceSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
+  assert.match(skeletons, /<OrdersTableSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
   assert.match(skeletons, /const rows = Array\.from\(\{ length: count \}/);
   assert.match(skeletons, /Math\.min\(100, totalItems > 0 \? Math\.min\(pageSize, totalItems\) : pageSize\)/);
   assert.match(skeletons, /rows\.map\(index => <div key=\{index\}/);

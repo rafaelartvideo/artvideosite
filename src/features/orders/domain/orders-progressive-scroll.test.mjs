@@ -28,3 +28,18 @@ test("scroll progressivo compartilhado preserva cache por página e filtros do s
     assert.ok((await transformWithEsbuild(source, name, { loader: name.endsWith(".tsx") ? "tsx" : "ts" })).code);
   }
 });
+
+
+test("tabela progressiva acompanha o scroll externo e volta ao topo pela esquerda", () => {
+  const ui = read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  assert.match(ui, /findScrollRoot\(node\)/);
+  assert.match(ui, /target\.addEventListener\("scroll", update, \{ passive: true \}\)/);
+  assert.match(ui, /target\.removeEventListener\("scroll", update\)/);
+  assert.match(ui, /\(root \?\? window\)\.scrollTo\(\{ top: 0, behavior \}\)/);
+  assert.match(ui, /prefers-reduced-motion/);
+  assert.match(ui, /sticky bottom-4/);
+  assert.match(ui, /absolute bottom-0 left-0/);
+  assert.match(ui, /showBackToTop && loadedCount > 0/);
+  assert.match(ui, /<ChevronUp size=\{18\}\/>/);
+  assert.match(ui, /aria-label="Voltar ao topo"/);
+});

@@ -25,7 +25,8 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes, editor e histórico s
   const details = read("src/features/orders/application/useOrderDetails.ts");
   const compiled = await transformWithEsbuild(skeletons, "OrdersSkeletons.tsx", { loader: "tsx" });
   assert.ok(compiled.code.length > 0);
-  assert.match(table, /<OrdersTableSkeleton/);
+  assert.doesNotMatch(table, /<OrdersTableSkeleton/);
+  assert.match(table, /<div className="min-h-40" aria-busy="true" \/>/);
   assert.match(list, /<OrdersKanbanSkeleton/);
   assert.match(tab, /<OrderDetailsSkeleton/);
   assert.match(tab, /<OrderEditorSkeleton/);
@@ -93,7 +94,11 @@ test("filtros e paginação continuam consultando dados completos sem descartar 
   assert.match(filters, /documentSearch: debouncedDocumentSearch/);
   assert.match(filters, /sort: orderSort/);
   assert.match(filters, /matchOrderNumberOrExternal/);
-  assert.match(filters, /placeholderData: kanbanMode \? keepPreviousData : undefined/);
+  assert.match(filters, /placeholderData: \(previousData, previousQuery\) =>/);
+  assert.match(filters, /listEnabled && previousQuery\?\.queryKey\[2\]\?\.organizationId === queryFilters\.organizationId/);
+  assert.match(filters, /\? previousData : undefined/);
+  assert.match(filters, /!ordersQuery\.isPlaceholderData && !ordersQuery\.isFetching/);
+  assert.doesNotMatch(filters, /loadingMore: loadingMore \|\| ordersQuery\.isFetching/);
 });
 
 test("fechar uma OS troca lista e detalhe na mesma rota sem flash ou reset do scroll", () => {

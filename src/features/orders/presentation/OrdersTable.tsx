@@ -1,6 +1,5 @@
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { OrderLogisticsSection, canUseOrderLogistics } from "@/features/field-tracking/presentation/LogisticsJobsWorkspace";
-import { OrdersTableSkeleton } from "./OrdersSkeletons";
 import { OrderConclusionButton } from "./OrderConclusionButton";
 import { OrderReturnStartDialog } from "./OrderReturnStartDialog";
 import { isOrderSituationLocked } from "../domain/order-situation-lock";
@@ -273,7 +272,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
       loadMoreError={loadMoreError} onLoadMore={onLoadMore} onRetry={onRetryLoadMore}>
       {loading ? (
-        <OrdersTableSkeleton hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} />
+        <div className="min-h-40" aria-busy="true" />
       ) : filtered.length === 0 ? (
         <EmptyState icon={ClipboardList} title="Nenhuma OS encontrada" message={hasActiveFilters ? "Tente ajustar os filtros." : "Crie a primeira OS com o botão Nova OS."} />
       ) : (

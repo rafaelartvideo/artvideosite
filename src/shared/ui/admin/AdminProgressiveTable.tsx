@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { Loader2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronUp, Loader2 } from "lucide-react";
 import { AdminButton, AdminCard } from "./AdminLayout";
 
 type Props = {
@@ -15,6 +15,12 @@ type Props = {
   onRetry: () => void;
 };
 
+function findScrollRoot(node: HTMLElement) {
+  let root = node.parentElement;
+  while (root && !/auto|scroll/.test(window.getComputedStyle(root).overflowY)) root = root.parentElement;
+  return root;
+}
+
 /** Tabela de fluxo contínuo: a página é o único scroll vertical.
  * A camada de dados do módulo controla cursor/páginas, cache e permissões.
  */
@@ -22,15 +28,46 @@ export function AdminProgressiveTable({
   children, className, legend, loadedCount, totalCount, hasMore, loadingMore,
   loadMoreError, onLoadMore, onRetry,
 }: Props) {
+  const surface = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  useEffect(() => {
+    const node = surface.current;
+    if (!node) return;
+    const root = findScrollRoot(node);
+    const target = root ?? window;
+    const update = () => {
+      const rect = node.getBoundingClientRect();
+      const bounds = root?.getBoundingClientRect();
+      const scrolled = (root?.scrollTop ?? window.scrollY) > 120;
+      setShowBackToTop(scrolled && rect.bottom > (bounds?.top ?? 0) && rect.top < (bounds?.bottom ?? window.innerHeight));
+    };
+    update();
+    target.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(node);
+    if (root) observer?.observe(root);
+    return () => {
+      target.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      observer?.disconnect();
+    };
+  }, []);
+  const backToTop = () => {
+    const node = surface.current;
+    if (!node) return;
+    const root = findScrollRoot(node);
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    (root ?? window).scrollTo({ top: 0, behavior });
+  };
   const loadRef = useRef(onLoadMore);
   useEffect(() => { loadRef.current = onLoadMore; }, [onLoadMore]);
   useEffect(() => {
     const node = sentinel.current;
     if (!node || !hasMore || loadingMore || loadMoreError || typeof IntersectionObserver === "undefined") return;
     // O CRM usa um contêiner de conteúdo rolável; não usar um segundo scroll na tabela.
-    let root = node.parentElement;
-    while (root && !/auto|scroll/.test(window.getComputedStyle(root).overflowY)) root = root.parentElement;
+    const root = findScrollRoot(node);
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) {
         observer.disconnect();
@@ -41,7 +78,8 @@ export function AdminProgressiveTable({
     return () => observer.disconnect();
   }, [hasMore, loadingMore, loadMoreError, loadedCount]);
 
-  return <AdminCard className={className}>
+  return <div ref={surface} className="relative min-w-0">
+    <AdminCard className={className}>
     {legend}
     {children}
     {(hasMore || loadMoreError || (loadingMore && loadedCount > 0)) && <div
@@ -51,5 +89,12 @@ export function AdminProgressiveTable({
         : loadMoreError ? <AdminButton variant="tertiary" size="sm" onClick={onRetry}>Tentar carregar novamente</AdminButton>
         : <AdminButton variant="tertiary" size="sm" onClick={onLoadMore}>Carregar mais ({loadedCount} de {totalCount})</AdminButton>}
     </div>}
-  </AdminCard>;
+    </AdminCard>
+    <div className="pointer-events-none sticky bottom-4 z-20 h-0">
+      {showBackToTop && loadedCount > 0 && <button type="button" onClick={backToTop} title="Voltar ao topo" aria-label="Voltar ao topo"
+        className="pointer-events-auto absolute bottom-0 left-0 grid size-7 place-items-center rounded-md border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-primary">
+        <ChevronUp size={18}/>
+      </button>}
+    </div>
+  </div>;
 }
