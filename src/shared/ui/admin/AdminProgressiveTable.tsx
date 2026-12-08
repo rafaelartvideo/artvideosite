@@ -99,7 +99,7 @@ export function AdminProgressiveTable({
     </AdminCard>
     <div className="pointer-events-none sticky bottom-4 z-20 h-0">
       {showBackToTop && loadedCount > 0 && <button type="button" onClick={backToTop} title="Voltar ao topo" aria-label="Voltar ao topo"
-        className="pointer-events-auto absolute bottom-0 left-3 grid size-9 place-items-center rounded-full border-2 border-[var(--primary)] bg-card text-[var(--primary)] shadow-sm transition-colors hover:bg-primary-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
+        className="pointer-events-auto absolute bottom-0 left-3 grid size-9 place-items-center rounded-full border border-current bg-card text-[var(--admin-button-border)] shadow-sm transition-colors hover:bg-muted hover:text-[var(--admin-button-border-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">
         <ChevronUp size={20} strokeWidth={2.5} className="admin-back-to-top-arrow" aria-hidden="true"/>
       </button>}
     </div>
