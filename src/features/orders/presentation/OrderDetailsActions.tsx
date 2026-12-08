@@ -59,6 +59,8 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
   const canComplete = !awaitingReturn && !quoteMode && hasPermission("orders.complete") && quoteExecutionAllowed && !returnAwaitingDiagnosis && (isDisposal || detail.is_solved) && returnReady && !detail.completed_at && !cancelled;
   const canTerminalExit = hasPermission("orders.complete") && !detail.completed_at && !cancelled;
   const canStartReturn = canTerminalExit && !awaitingReturn && !isDisposal && returnQuoteForwarded;
+  // A reprovação impede executar o reparo, mas não impede o descarte documentado.
+  const canStartDisposal = canTerminalExit && !awaitingReturn && !isDisposal && (quoteExecutionAllowed || returnQuoteForwarded);
   const canEditOrder = !awaitingReturn && !quoteMode && !detail.return_root_id && !returnAwaitingDiagnosis && canEdit && !detail.is_solved && !detail.completed_at && !cancelled;
   const canCancel = !awaitingReturn && !quoteMode && hasPermission("orders.cancel") && !detail.completed_at && !cancelled;
   const busyCancelling = cancelling || localCancelling;
@@ -100,7 +102,7 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
           {canComplete && (isDisposal ? <BtnPrimary onClick={onComplete} className="h-10 px-3 text-xs sm:text-sm">Finalizar descarte</BtnPrimary> : <OrderConclusionButton onClick={() => onComplete()} mobileIconOnly aria-label="Concluir OS" />)}
           {canTerminalExit && awaitingReturn && <BtnPrimary onClick={()=>onTerminalExit("returned_unrepaired")} className="h-10 px-3 text-xs sm:text-sm"><PackageCheck size={16}/> Confirmar devolução</BtnPrimary>}
           {canStartReturn && <AdminButton variant="secondary" onClick={()=>onTerminalExit("returned_unrepaired")} className="h-10 shrink-0 px-3 text-xs sm:text-sm"><PackageCheck size={16}/> Iniciar devolução</AdminButton>}
-          {canTerminalExit && !awaitingReturn && !isDisposal && quoteExecutionAllowed && <AdminButton variant="secondary" onClick={()=>onTerminalExit("disposal_confirmed")} aria-label="Confirmar descarte" title="Confirmar descarte" className="h-10 shrink-0 px-3 text-xs"><Recycle size={16}/><span className="hidden md:inline">Descarte</span></AdminButton>}
+          {canStartDisposal && <AdminButton variant="secondary" onClick={()=>onTerminalExit("disposal_confirmed")} aria-label="Iniciar descarte" title="Iniciar descarte" className="h-10 shrink-0 px-3 text-xs"><Recycle size={16}/><span className="hidden md:inline">Iniciar descarte</span></AdminButton>}
           {canEditOrder && <BtnPrimary onClick={onEdit} className="h-11 w-11 min-w-0 !px-0 md:h-10 md:w-auto md:!px-4"><Pencil className="h-5 w-5 shrink-0 md:h-4 md:w-4" /><span className="sr-only md:not-sr-only">Editar OS</span></BtnPrimary>}
           {canCancel && <AdminButton variant="quaternary" onClick={() => setCancelOpen(true)} className="h-10 w-10 min-w-0 shrink-0 !px-0 md:h-10 md:w-auto md:!px-4" aria-label="Cancelar OS" title="Cancelar OS"><Ban className="h-5 w-5 shrink-0 md:h-4 md:w-4" /><span className="sr-only md:not-sr-only">Cancelar</span></AdminButton>}
           {returnAwaitingDiagnosis && <div id={"os-return-diagnosis-toolbar-" + detail.id}
