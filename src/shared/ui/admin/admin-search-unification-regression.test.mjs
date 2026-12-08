@@ -267,3 +267,20 @@ test("dropdowns administrativos mantêm contraste no tema escuro inclusive em po
   assert.match(rules,/\[data-slot="command-item"\]\[data-selected="true"\]/);
   assert.ok((await transformWithEsbuild(multi,"AdminFilterMultiSelect.tsx",{loader:"tsx"})).code);
 });
+
+
+test("dropdowns and multiselects share the neutral input outline instead of legacy action blue",()=>{
+ const css=read("src/styles/index.css");
+ const multi=read("src/shared/ui/admin/AdminFilterMultiSelect.tsx");
+ const form=read("src/shared/ui/admin/AdminFormControls.tsx");
+ const legacy=css.slice(css.indexOf("/* Legacy action compatibility"),css.indexOf("/* Explicit actions win"));
+ assert.equal((legacy.match(/:not\([^\n]*\.admin-input[^\n]*\):is\(/g)||[]).length,10);
+ assert.match(multi,/className=\{cn\(\s*INPUT,/);
+ assert.match(form,/<SelectTrigger className=\{cn\(INPUT,/);
+ const fields=css.slice(css.indexOf("/* Field controls are not outline action buttons"));
+ assert.match(fields,/--admin-field-border: rgba\(148, 163, 184, 0\.22\)/);
+ for(const marker of ["button.admin-input",'button[role="combobox"]','[data-slot="select-trigger"]','button[aria-haspopup="listbox"]','[aria-invalid="true"]'])assert.ok(fields.includes(marker),marker);
+ assert.match(fields,/border-color: var\(--admin-field-border\) !important/);
+ assert.match(fields,/border-color: var\(--admin-field-border-hover\) !important/);
+ assert.doesNotMatch(fields,/--admin-button-blue-border/);
+});
