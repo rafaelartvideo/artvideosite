@@ -1,13 +1,20 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createHash } from "node:crypto";
 
+type AgentAdmin = ReturnType<typeof createClient<any>>;
+
 const respond = (data: Record<string, unknown>, status=200) =>
   new Response(JSON.stringify(data), {status, headers: {"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const decode=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 
 type Recording = {id:string;organization_id:string;agent_id:string;event_id:string;scope:string;storage_path:string;status:string;expires_at:string;size_bytes:number;sha256:string;duration_seconds:number};
-const ownRecording=(r:Recording,a:{id:string;organization_id:string})=>r&&uuid.test(r.id)&&r.organization_id===a.organization_id&&r.agent_id===a.id&&r.storage_path===`${a.organization_id}/${r.id}.wav`;
+const ownRecording=(r:Recording|null|undefined,a:{id:string;organization_id:string}):r is Recording=>r!=null&&uuid.test(r.id)&&r.organization_id===a.organization_id&&r.agent_id===a.id&&r.storage_path===`${a.organization_id}/${r.id}.wav`;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isCallMode = (value: unknown) => value === 'both' || value === 'receive_only' || value === 'make_only';
+const isRevision = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 // Bounded prefix parsing and incremental hashing keep a long call out of memory.
 async function verifyRecording(response:Response,r:Recording):Promise<boolean>{
   if(!response.ok||!response.body)throw Error('Recording unavailable');
@@ -36,7 +43,7 @@ async function verifyRecording(response:Response,r:Recording):Promise<boolean>{
   return false;
 }
 
-async function recordingTransfer(admin:ReturnType<typeof createClient>,agent:{id:string;organization_id:string},transfer:Record<string,unknown>,url:string,key:string,isPlatform=false){
+async function recordingTransfer(admin:AgentAdmin,agent:{id:string;organization_id:string},transfer:Record<string,unknown>,url:string,key:string,isPlatform=false){
   const reject=()=>respond({error:'Gravação não confirmada'},400);
   if(transfer.kind==='prepare'){
     const record=transfer.record as Record<string,unknown>;
@@ -87,7 +94,7 @@ async function recordingTransfer(admin:ReturnType<typeof createClient>,agent:{id
 // Called only for pending queue jobs after signed agent admission. No URLs
 // or prompt IDs accepted from the agent. Old agents must not acknowledge a
 // managed preference that they cannot apply.
-async function attachQueueReception(admin:ReturnType<typeof createClient>,org:string,jobs:Record<string,unknown>[],supported:boolean,periodicSupported=false,routingSupported=false){
+async function attachQueueReception(admin:AgentAdmin,org:string,jobs:Record<string,unknown>[],supported:boolean,periodicSupported=false,routingSupported=false){
  if(!jobs.length)return jobs;
  const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,voice,welcome_id,interval_seconds,periodic_enabled,periodic_sequence,timeout_action,timeout_target_id').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
  if(error)throw Error('Queue reception lookup failed');
@@ -132,7 +139,7 @@ function isFlowCandidate(value: unknown, organizationId: string): value is FlowC
     !!flow.config && Array.isArray(flow.config.options);
 }
 
-async function loadFlowJobs(admin:ReturnType<typeof createClient>,organizationId:string,nativeSupported=false,candidates?:FlowCandidate[]){
+async function loadFlowJobs(admin:AgentAdmin,organizationId:string,nativeSupported=false,candidates?:FlowCandidate[]){
   let flows = candidates;
   if (!flows) {
     const {data,error}=await admin.from('pbx_call_flows')
@@ -433,14 +440,14 @@ Deno.serve(async request=>{
             const report=body.universal_report;
             let expiredReportProof=false;
             const hashValid=(hash:unknown)=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash);
-            const integer=(value:unknown)=>Number.isSafeInteger(value)&&Number(value)>=0&&Number(value)<=1000000;
+            const integer=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=1000000;
             if(report!==undefined){
-              if(!report||!Number.isSafeInteger(report.revision)||report.revision<1||!['applied','failed'].includes(report.status)||!(hashValid(report.hash)||(report.status==='failed'&&report.hash===null)))throw Error('Invalid universal report');
+              if(!isRecord(report)||!isRevision(report.revision)||(report.status!=='applied'&&report.status!=='failed')||!(hashValid(report.hash)||(report.status==='failed'&&report.hash===null)))throw Error('Invalid universal report');
               const obs=report.observed;
-              if(!obs||typeof obs.ready!=='boolean'||typeof obs.legacy_coverage!=='boolean'||!integer(obs.active_legs)||!Array.isArray(obs.connections)||obs.connections.length>100)throw Error('Invalid observation');
+              if(!isRecord(obs)||typeof obs.ready!=='boolean'||typeof obs.legacy_coverage!=='boolean'||!integer(obs.active_legs)||!Array.isArray(obs.connections)||obs.connections.length>100)throw Error('Invalid observation');
               const seen=new Set<string>();
-              const connections=obs.connections.map(row=>{
-                if(!row||!uuid.test(String(row.connection_id))||seen.has(row.connection_id)||!['registered','registering','unregistered','authentication_failed','network_failed','disabled','divergent','unknown','available'].includes(row.state)||!integer(row.used)||!integer(row.inbound_used)||!integer(row.outbound_used)||row.used!==row.inbound_used+row.outbound_used||!(row.available===null||integer(row.available))||typeof row.checked_at!=='string'||!Number.isFinite(Date.parse(row.checked_at)))throw Error('Invalid observation');
+              const connections=obs.connections.map((row:unknown)=>{
+                if(!isRecord(row)||typeof row.connection_id!=='string'||!uuid.test(row.connection_id)||seen.has(row.connection_id)||typeof row.state!=='string'||!['registered','registering','unregistered','authentication_failed','network_failed','disabled','divergent','unknown','available'].includes(row.state)||!integer(row.used)||!integer(row.inbound_used)||!integer(row.outbound_used)||row.used!==row.inbound_used+row.outbound_used||!(row.available===null||integer(row.available))||typeof row.checked_at!=='string'||!Number.isFinite(Date.parse(row.checked_at)))throw Error('Invalid observation');
                 seen.add(row.connection_id);
                 return {connection_id:row.connection_id,state:row.state,used:row.used,inbound_used:row.inbound_used,outbound_used:row.outbound_used,available:row.available,checked_at:row.checked_at};
               });
@@ -451,7 +458,7 @@ Deno.serve(async request=>{
                 if(!expiredReportProof)throw Error('Report unavailable');
               }
             }
-            const revision=!expiredReportProof&&Number.isSafeInteger(body.universal_revision)&&body.universal_revision>0?body.universal_revision:null;
+            const revision=!expiredReportProof&&isRevision(body.universal_revision)?body.universal_revision:null;
             const hash=!expiredReportProof&&hashValid(body.universal_hash)?body.universal_hash:null;
             const result=await admin.rpc('pbx_poll_universal_telephony',{p_agent_id:agent.id,p_applied_revision:revision,p_applied_hash:hash});
             const snapshot=result.data,now=Date.now()/1000;
@@ -462,12 +469,12 @@ Deno.serve(async request=>{
               universalTelephony={...envelope,unchanged:true};
             }else{
               if(snapshot.hash!==null&&!hashValid(snapshot.hash)||!snapshot.document||typeof snapshot.document!=='object'||Array.isArray(snapshot.document)||JSON.stringify(snapshot.document).length>1500000||!Array.isArray(snapshot.extensions)||snapshot.extensions.length>1000||!Array.isArray(snapshot.credentials)||snapshot.credentials.length>100)throw Error('Invalid universal catalog');
-              const extensions=snapshot.extensions.map(row=>{
-                if(!row||!uuid.test(String(row.id))||!Number.isInteger(row.number)||typeof row.endpoint_name!=='string'||!(/^uw-[a-f0-9]{32}$/.test(row.endpoint_name)||(isPlatform&&row.endpoint_name==='union-301'&&row.number===301))||typeof row.enabled!=='boolean'||!['both','make_only','receive_only'].includes(row.external_mode))throw Error('Invalid extension');
+              const extensions=snapshot.extensions.map((row:unknown)=>{
+                if(!isRecord(row)||!uuid.test(String(row.id))||!Number.isInteger(row.number)||typeof row.endpoint_name!=='string'||!(/^uw-[a-f0-9]{32}$/.test(row.endpoint_name)||(isPlatform&&row.endpoint_name==='union-301'&&row.number===301))||typeof row.enabled!=='boolean'||!isCallMode(row.external_mode))throw Error('Invalid extension');
                 return {id:row.id,number:row.number,endpoint_name:row.endpoint_name,enabled:row.enabled,external_mode:row.external_mode};
               });
-              const credentials=snapshot.credentials.map(row=>{
-                if(!row||!uuid.test(String(row.connection_id))||typeof row.password!=='string'||row.password.length<1||row.password.length>256||/[\r\n\0]/.test(row.password))throw Error('Invalid credentials');
+              const credentials=snapshot.credentials.map((row:unknown)=>{
+                if(!isRecord(row)||!uuid.test(String(row.connection_id))||typeof row.password!=='string'||row.password.length<1||row.password.length>256||/[\r\n\0]/.test(row.password))throw Error('Invalid credentials');
                 return {connection_id:row.connection_id,password:row.password};
               });
               universalTelephony={...envelope,document:snapshot.document,extensions,credentials};
@@ -482,15 +489,15 @@ Deno.serve(async request=>{
           if(!admitted.error&&admitted.data===true){
             const report=body.call_modes_report;
             if(report!==undefined){
-              if(!report||!Number.isSafeInteger(report.revision)||report.revision<1||!['applied','failed'].includes(report.status))throw Error('Invalid report');
+              if(!isRecord(report)||!isRevision(report.revision)||(report.status!=='applied'&&report.status!=='failed'))throw Error('Invalid report');
               const acknowledged=await admin.rpc('pbx_report_call_modes_v2',{p_agent_id:agent.id,p_revision:report.revision,p_status:report.status});
               if(acknowledged.error)throw Error('Report unavailable');
             }
             const result=await admin.rpc('pbx_poll_call_modes_v2',{p_agent_id:agent.id});
             const snapshot=result.data;
             if(result.error||!snapshot||snapshot.organization_id!==agent.organization_id||!Number.isSafeInteger(snapshot.revision)||snapshot.revision<1||!Array.isArray(snapshot.extensions)||snapshot.extensions.length>1000)throw Error('Invalid catalog');
-            const extensions=snapshot.extensions.map(row=>{
-              if(!row||!uuid.test(String(row.id))||typeof row.endpoint_name!=='string'||row.endpoint_name.length>80||!Number.isInteger(row.number)||!['mode','internal_mode','external_mode'].every(key=>['both','receive_only','make_only'].includes(row[key]))||typeof row.enabled!=='boolean'||typeof row.is_managed!=='boolean')throw Error('Invalid extension');
+            const extensions=snapshot.extensions.map((row:unknown)=>{
+              if(!isRecord(row)||!uuid.test(String(row.id))||typeof row.endpoint_name!=='string'||row.endpoint_name.length>80||!Number.isInteger(row.number)||!['mode','internal_mode','external_mode'].every(key=>isCallMode(row[key]))||typeof row.enabled!=='boolean'||typeof row.is_managed!=='boolean')throw Error('Invalid extension');
               return {id:row.id,endpoint_name:row.endpoint_name,number:row.number,mode:row.mode,internal_mode:row.internal_mode,external_mode:row.external_mode,enabled:row.enabled,is_managed:row.is_managed};
             });
             callModes={organization_id:agent.organization_id,revision:snapshot.revision,extensions};

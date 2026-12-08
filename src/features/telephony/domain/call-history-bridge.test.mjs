@@ -365,6 +365,21 @@ test('universal incremental sync forwards only revision and hash and redacts rep
  assert.equal(JSON.stringify(b.calls).includes('not-forwarded'),false);
 });
 
+test('malformed status reports cannot change configuration or discard the signed bootstrap', async () => {
+ const b = await bridge({ bootstrap: { jobs: [], login_requests: [], queue_jobs: [],
+   availability_jobs: [], history_endpoints: ['union-301'] } });
+ const response = await b.send({ action:'poll', protocol_version:2,
+   features:['universal_telephony_v1','call_modes_v2'],
+   universal_report:{ revision:'1', status:'applied', hash:'a'.repeat(64) },
+   call_modes_report:[{ revision:1, status:'applied' }] });
+ assert.equal(response.status, 200);
+ const body = await response.json();
+ assert.deepEqual(body.history_endpoints, ['union-301']);
+ assert.equal('universal_telephony' in body, false);
+ assert.equal('call_modes' in body, false);
+ assert.equal(b.calls.some(call=>['pbx_report_universal_telephony','pbx_report_call_modes_v2'].includes(call.name)), false);
+});
+
 
 test('expired universal report proof permits one fresh full delivery without replaying the report',async()=>{
  const now=Date.now()/1000,hash='a'.repeat(64);

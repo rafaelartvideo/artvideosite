@@ -10,6 +10,18 @@ Registrar `temp_files` e `temp_bytes` antes, durante e depois. Amostrar os logs 
 
 Ao final, remover somente a sobreposição temporária, ou repor o valor explícito anterior caso ele já existisse. Confirmar em nova conexão o valor original, a ausência de reinício pendente e o horário de inicialização. Registrar o intervalo real, o volume observado e os limites da atribuição. Se o observador principal parar, a tarefa independente de reversão deve executar no limite da janela.
 
+### Coleta de 8 de dezembro
+
+A tarefa independente do Windows executou o comando real de restauração em um ensaio com a configuração padrão já ativa, sem criar sobreposição. Depois do ensaio, a tarefa de produção foi armada com prazo de 12 minutos e um disparo próprio como contingência. O limiar de 1 MB foi confirmado às 18h49 no horário de Brasília. A configuração original, `-1` com origem padrão, foi confirmada às 18h51 e o horário de inicialização do Postgres se manteve.
+
+Os três temporários registrados somaram 12.243.824 bytes. Todos foram atribuídos ao `postgres_exporter`, papel gerenciado `supabase_admin`, em duas consultas a `pg_stat_statements`. O contador do banco subiu exatamente a mesma quantidade na janela medida. A coleta foi encerrada ao detectar texto SQL no campo de log. A análise retornou apenas contadores, rótulos e identificadores normalizados, sem copiar o texto. A confirmação da restauração encerrou a tarefa independente.
+
+A janela identifica a fonte desses três arquivos. A causa de todo o acumulado histórico exige evidência adicional. Os IDs normalizados são `-8285757822602875730` e `5197431765113000632`. Em uma comparação de leitura com o mesmo agregado, a visão `pg_stat_statements` escreveu 570 blocos temporários e executou em 31,35 ms. A chamada `pg_stat_statements(false)` escreveu zero e executou em 10,75 ms, com 18 leituras compartilhadas em cache em ambos os casos. A comparação mede o diagnóstico da Union, uma vez por variante. O coletor gerenciado deve ser investigado com o Supabase antes de mudar a observabilidade ou a configuração de memória.
+
+### Carga de madrugada
+
+Em 8 de dezembro, das 00h às 05h no horário de Brasília, a Edge Function do agente PABX recebeu 1.771 requisições, o worker de avatares do WhatsApp recebeu 150 e o worker de captura fiscal recebeu 58. No gateway, a tabela de agentes teve 5.153 operações e a leitura separada de fluxos teve 1.594. Essa janela antecedeu a implantação do bootstrap consolidado. O pg_cron registrou 300 disparos de captura fiscal, 300 de lembretes, 150 de cada rotina periódica de WhatsApp, status fiscal e expiração de login PABX, 30 de manutenção de lixeira e cinco rotinas diárias. Um disparo de cron, uma requisição à Edge e uma chamada interna são medidas distintas.
+
 ## Hospedagem compartilhada
 
 O diretório inicial contém um arquivo `cpmove` de 42,14 GB. O gerenciador mostra o arquivo e o assistente de backup não o lista. Tratar a integridade e a possibilidade de restauração como pendentes. Antes de copiar, confirmar propriedade, capacidade e orçamento do destino, retenção, criptografia em repouso e acesso limitado ao operador responsável.

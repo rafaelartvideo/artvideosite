@@ -253,7 +253,15 @@ test("ações do CRM usam bordas legíveis por tema e a mesma altura na barra da
  assert.match(css,/--admin-button-blue-border: #53669d/);
  assert.match(css,/--admin-button-green-border: #3c7865/);
  assert.match(css,/border-color: var\(--admin-button-border\) !important/);
- assert.match(css,/\[role="combobox"\],\[role="tab"\],\[role="switch"\],\[aria-pressed\]/);
+ const actionExclusions = [...css.matchAll(/:not\(([^()]*\[data-admin-button-variant\][^()]*)\)/g)]
+   .map(match => match[1].split(",").map(selector => selector.trim()))
+   .filter(selectors => selectors.includes('[role="combobox"]'));
+ assert.ok(actionExclusions.length > 0);
+ for (const selectors of actionExclusions) {
+  for (const selector of ['[data-slot="select-trigger"]', '.admin-input', '[aria-haspopup="listbox"]', '[role="tab"]', '[role="switch"]', '[aria-pressed]']) {
+   assert.ok(selectors.includes(selector), `ação legada deve excluir ${selector}`);
+  }
+ }
  assert.match(css,/html\[data-admin-theme="dark"\] \.admin-crm/);
  assert.equal((contact.match(/\$\{contactActionClass\} admin-action-blue-outline/g)||[]).length,4);
  assert.equal((contact.match(/\$\{contactActionClass\} admin-action-success/g)||[]).length,2);
