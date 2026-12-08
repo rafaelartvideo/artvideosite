@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { OrderImageLightbox } from "./OrderImages";
+import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import { AlertTriangle, ArrowRight, Ban, CheckCircle2, CircleHelp, FileSignature, FileText, ImagePlus, LoaderCircle, PackageCheck } from "lucide-react";
@@ -56,6 +58,7 @@ function TerminalEvidencePreview({ mediaId, name, mimeType }: {
   mediaId: string; name: string; mimeType?: string | null;
 }) {
   const { url, loading, error } = useMediaUrl(mediaId);
+  const rotation=useCrmMediaRotation(mediaId);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [viewerHost, setViewerHost] = useState<HTMLElement | null>(null);
@@ -65,10 +68,10 @@ function TerminalEvidencePreview({ mediaId, name, mimeType }: {
     <button type="button" aria-label="Visualizar evidência" disabled={!url}
       onClick={() => setViewerHost(previewRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || document.body)}
       className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default">
-      {isImage ? <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted/60">
+      {isImage ? <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted/60" style={{containerType:"size"}}>
         {(loading || (url && loadedUrl !== url && failedUrl !== url)) && <span role="status" aria-label="Carregando miniatura" className="absolute inset-0 flex items-center justify-center"><LoaderCircle size={18} className="animate-spin text-muted-foreground"/></span>}
         {url && failedUrl !== url && <img src={url} alt="Prévia da evidência" onLoad={() => setLoadedUrl(url)} onError={() => setFailedUrl(url)}
-          className={`h-full w-full object-cover transition-opacity ${loadedUrl === url ? "opacity-100" : "opacity-0"}`}/>}
+          style={rotatedThumbnailStyle(rotation.degrees)} className={`object-cover transition-opacity ${loadedUrl === url ? "opacity-100" : "opacity-0"}`}/>}
         {!loading && (!url || failedUrl === url) && <span className="absolute inset-0 flex items-center justify-center"><ImagePlus size={20} className="text-muted-foreground"/></span>}
       </div> : <FileText size={22} className="shrink-0 text-primary"/>}
       <div className="min-w-0 flex-1">
@@ -77,7 +80,7 @@ function TerminalEvidencePreview({ mediaId, name, mimeType }: {
         {(error || (url && failedUrl === url)) && <p className="mt-0.5 text-[11px] text-muted-foreground">Prévia indisponível.</p>}
       </div>
     </button>
-    {viewerHost && url && createPortal(<UnionWhatsAppMediaViewer url={url} name={name} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)}/>, viewerHost)}
+    {viewerHost && url && (isImage ? <OrderImageLightbox image={{key:mediaId,mediaId,url,name}} onClose={()=>setViewerHost(null)} description="Evidência da OS."/> : createPortal(<UnionWhatsAppMediaViewer url={url} name={name} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)}/>, viewerHost))}
   </div>;
 }
 
