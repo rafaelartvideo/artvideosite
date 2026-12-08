@@ -616,6 +616,10 @@ export function AdminDialog({
       overlayClassName={cn("admin-dialog-overlay", disableAnimation && "admin-dialog-no-animation", coverShell && "admin-dialog-cover-shell")}
       onPointerDownOutside={preventAdminDialogOutsideInteraction}
       onInteractOutside={preventAdminDialogOutsideInteraction}
+      onEscapeKeyDown={event => {
+        // An inline media layer owns Escape until it closes; do not also close its parent.
+        if (contentRef.current?.querySelector('[data-crm-media-overlay="true"]')) event.preventDefault();
+      }}
       data-admin-dialog-content="true"
       data-admin-dialog-state={showPreparation ? "preparing" : "ready"}
       data-admin-dialog-draggable={draggable ? "true" : undefined}
@@ -627,7 +631,7 @@ export function AdminDialog({
         "--admin-browser-bottom-half-inset": `${Math.round(browserBottomInset / 2)}px`,
       } as React.CSSProperties}
       className={cn(
-        "admin-crm z-[150] flex max-h-[calc(100dvh-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl [&:has([data-crm-media-overlay])]:!border-transparent [&:has([data-crm-media-overlay])]:!outline-none [&:has([data-crm-media-overlay])]:!ring-0",
+        "admin-crm z-[150] flex max-h-[calc(100dvh-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl [&:has([data-crm-media-overlay])]:!outline-none [&:has([data-crm-media-overlay])]:!ring-0",
         showPreparation ? "w-[min(32rem,calc(100vw-1.5rem))] max-w-xl" : className,
         disableAnimation && "admin-dialog-no-animation",
       )}

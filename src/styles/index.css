@@ -95,6 +95,25 @@ html[data-admin-theme] :is([data-slot="select-content"], [data-slot="dropdown-me
   box-shadow: none !important;
 }
 
+/* A drawer preview is an out-of-flow layer inside the existing dialog.
+   Match the dimmed card at its one-pixel edge; never change border width,
+   padding or modal height to hide the outline. */
+[data-admin-dialog-content="true"]:has(> [data-crm-media-overlay="true"][data-crm-media-placement="drawer"]) {
+  border-color: color-mix(in srgb, var(--card) 45%, #000) !important;
+  background-clip: padding-box !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+[data-admin-dialog-content="true"] > [data-crm-media-overlay="true"][data-crm-media-placement="drawer"] {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  min-width: 0;
+  contain: strict;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 /* Janelas arrastáveis fazem override inline com !important no próprio
    DialogContent; nenhuma classe Tailwind/posição do modal controla o drag. */
 

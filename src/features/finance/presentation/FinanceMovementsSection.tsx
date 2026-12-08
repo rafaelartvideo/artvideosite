@@ -175,7 +175,7 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
 
     {canTransfer && transfers.length > 0 && <section className="space-y-2 border-t border-border pt-5"><h3 className="text-sm font-bold text-foreground">Transferências</h3>{transfers.slice(0, 20).map(transfer => <div key={transfer.id} className="flex flex-col gap-3 rounded-xl border border-[#0d1b2e]/8 p-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="text-sm font-bold text-[#0d1b2e]">{accountById.get(transfer.from_account_id)?.name || "Conta"} → {accountById.get(transfer.to_account_id)?.name || "Conta"}</p><p className="mt-1 text-xs text-[#5a6a82]">{formatDateTime(transfer.occurred_at)} · {formatCurrency(transfer.amount)}{transfer.note ? ` · ${transfer.note}` : ""}</p>{transfer.reversal_reason && <p className="mt-1 text-xs font-semibold text-red-700">Estornada: {transfer.reversal_reason}</p>}</div>{transfer.transfer_status === "posted" && <AdminButton size="sm" variant="danger" onClick={() => { setReverseTransferId(transfer.id); setReverseReason(""); setReverseReasonError(""); }}><RotateCcw size={14} /> Estornar</AdminButton>}</div>)}</section>}
 
-    <AdminDialog open={Boolean(selectedMovement)} onClose={() => setSelectedMovement(null)} title="Detalhes da movimentação" className="max-w-5xl"
+    {selectedMovement && <AdminDialog key={selectedMovement.id} open onClose={() => setSelectedMovement(null)} title="Detalhes da movimentação" className="max-w-5xl"
       preparing={preparingStatement} preparingKey={selectedMovement?.id} preparingText="Preparando extrato..." preparingError={statementError?systemErrorMessage(statementError,"Não foi possível preparar o extrato."):null} onRetryPreparing={()=>{if(settlementId)void settlementDetails.refetch();if(canViewEvidence&&evidenceEntryId)void evidenceQuery.refetch();}}
       footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={() => setSelectedMovement(null)}>Fechar</AdminButton></div>}>
       {selectedMovement && <div className="space-y-4"><dl className="grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -208,7 +208,7 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
             <FinanceOrderEvidenceGallery entryId={selectedMovement.origin_entry_id} kind="delivery_evidence" statement />
           </div>}
       </div>}
-    </AdminDialog>
+    </AdminDialog>}
 
     <FinanceTransferDialog open={transferOpen} accounts={accounts} saving={finance.transferMutation.isPending} onClose={() => { if (!finance.transferMutation.isPending) setTransferOpen(false); }} onSave={saveTransfer} />
 

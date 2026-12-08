@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FileText, Image as ImageIcon, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
@@ -60,13 +60,14 @@ export function FinanceEvidenceViewer({ document, organizationId, onClose }: { d
   const canRotate=hasPermission("finance.documents.manage");
   const anchorRef=useRef<HTMLSpanElement>(null);
   const [host,setHost]=useState<HTMLElement|null>(null);
-  useEffect(()=>{
-    setHost(anchorRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || window.document.body);
+  useLayoutEffect(()=>{
+    const anchor=anchorRef.current;
+    if(anchor)setHost(anchor.closest<HTMLElement>('[data-admin-dialog-content="true"]') || anchor.ownerDocument.body);
   },[]);
   return <><span ref={anchorRef} hidden />{host && (query.data && !query.isError
     ? createPortal(<UnionWhatsAppMediaViewer url={query.data} name={document.file_name}
       type={isFinancialEvidenceImage(document)?"image":"file"} onClose={onClose}
-      placement={host===window.document.body?"viewport":"drawer"} initialRotation={degrees}
+      placement={host===host.ownerDocument.body?"viewport":"drawer"} initialRotation={degrees}
       onSaveRotation={canRotate&&isFinancialEvidenceImage(document)?async angle=>{
         await saveCrmImageRotation(organizationId,angle,{attachmentId:document.id});
         setDegrees(angle);

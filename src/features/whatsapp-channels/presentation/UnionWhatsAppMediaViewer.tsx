@@ -118,7 +118,7 @@ export function UnionWhatsAppMediaViewer({
 
   useEffect(()=>{
     const onEscape=(event:KeyboardEvent)=>{
-      if(event.key==="Escape"){event.stopPropagation();onClose();}
+      if(event.key==="Escape"){event.preventDefault();event.stopPropagation();onClose();}
     };
     const ownerDocument=detached?.host.ownerDocument||viewportRef.current?.ownerDocument||document;
     ownerDocument.addEventListener("keydown",onEscape,true);
@@ -275,8 +275,8 @@ export function UnionWhatsAppMediaViewer({
   };
   const canSaveRotation=Boolean(isPhoto&&onSaveRotation);
   const rotationDirty=isPhoto&&onSaveRotation&&rotation!==normalizeMediaRotation(initialRotation);
-  const viewer=<div data-crm-media-overlay="true" role="dialog" aria-modal={!detached} aria-label="Visualizar arquivo"
-    onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}
+  const viewer=<div data-crm-media-overlay="true" data-crm-media-placement={detached?"detached":placement} role="dialog" aria-modal={!detached} aria-label="Visualizar arquivo"
+    onClick={event=>{event.stopPropagation();if(!detached&&event.target===event.currentTarget)onClose();}}
     className={`${detached?"relative h-dvh w-full bg-background":placement==="drawer"?"pointer-events-auto absolute inset-0 z-50 bg-black/55":"fixed inset-0 z-[200] bg-black/55"} pointer-events-auto flex flex-col items-center gap-3 p-4`}>
 
     <button type="button" onClick={onClose} aria-label="Fechar visualização"

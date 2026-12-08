@@ -106,3 +106,25 @@ test("visualizador sobreposto não revela o fundo branco na borda do modal",()=>
  assert.doesNotMatch(rule,/border-width|border:\s*0/);
  assert.match(viewer,/data-crm-media-overlay="true"/);
 });
+
+
+test("finance evidence overlay is isolated from the parent geometry and statement closes without an empty exit frame",async()=>{
+ const css=read("src/styles/index.css");
+ const viewer=read("src/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer.tsx");
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const gallery=read("src/features/finance/presentation/FinanceOrderEvidenceGallery.tsx");
+ const view=read("src/features/finance/presentation/FinanceMovementsSection.tsx");
+ const edge=css.match(/:has\(> \[data-crm-media-overlay="true"\]\[data-crm-media-placement="drawer"\]\)\s*\{([^}]+)\}/)?.[1]||"";
+ assert.match(edge,/border-color: color-mix/);
+ assert.doesNotMatch(edge,/border-width|padding:|height:|width:/);
+ const layer=css.match(/\[data-admin-dialog-content="true"\] > \[data-crm-media-overlay="true"\]\[data-crm-media-placement="drawer"\]\s*\{([^}]+)\}/)?.[1]||"";
+ assert.match(layer,/position: absolute/);
+ assert.match(layer,/contain: strict/);
+ assert.match(layer,/inset: 0/);
+ assert.match(viewer,/data-crm-media-placement=\{detached\?"detached":placement\}/);
+ assert.match(gallery,/useLayoutEffect\(\(\)=>\{\s*const anchor=anchorRef.current/);
+ assert.match(layout,/onEscapeKeyDown=\{event =>/);
+ assert.match(view,/\{selectedMovement && <AdminDialog key=\{selectedMovement.id\} open onClose=/);
+ assert.doesNotMatch(view,/open=\{Boolean\(selectedMovement\)\}/);
+ for(const [name,source] of Object.entries({viewer,layout,gallery,view}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
