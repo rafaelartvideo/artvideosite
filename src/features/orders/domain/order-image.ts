@@ -3,7 +3,7 @@ export type OrderImageKind = "equipment" | "label" | "solution";
 export type OrderImage = {
   key: string;
   mediaId?: string;
-  storageImage?: {bucket:"logistics-evidence"|"logistics-vehicle-files";path:string};
+  storageImage?: {bucket:"logistics-evidence"|"logistics-vehicle-files"|"quote-images";path:string};
   media?: { id: string; bucket_id?: string | null; storage_path: string } | null;
   url?: string;
   file?: File;
