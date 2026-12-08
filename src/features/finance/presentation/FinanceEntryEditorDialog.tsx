@@ -1,7 +1,7 @@
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Camera, ChevronDown, FileText, ScanLine, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, Camera, ChevronDown, LoaderCircle, FileText, ScanLine, Plus, Search, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { buildMonthlyInstallments } from "../domain/finance-entry.mjs";
 import type {
@@ -397,15 +397,15 @@ export function FinanceEntryEditorDialog({
             <AdminFieldLabel label={counterpartLabel + " (opcional)"} />
             <div className="relative">
               <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input className={INPUT + " w-full pl-9 pr-9"} role="combobox" aria-autocomplete="list"
+              <input className={INPUT + " w-full pl-9 pr-9"} role="combobox" aria-busy={counterpartyLoading || undefined} aria-autocomplete="list"
                 aria-expanded={counterpartDropdownOpen} aria-controls="finance-counterparty-options"
                 placeholder="Busque pelo nome ou CPF/CNPJ"
                 value={counterpartId ? selectedCounterpart?.name || counterpartName : counterpartySearch}
                 onFocus={() => setCounterpartDropdownOpen(true)}
                 onChange={event => { if (counterpartId) selectCounterpart(""); onCounterpartySearchChange(event.target.value); setCounterpartDropdownOpen(true); }}
                 onKeyDown={event => { if (event.key === "Escape") setCounterpartDropdownOpen(false); }} />
-              <button type="button" aria-label="Mostrar cadastros" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-                onClick={() => setCounterpartDropdownOpen(current => !current)}><ChevronDown size={16} /></button>
+              {counterpartyLoading ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span> : <button type="button" aria-label="Mostrar cadastros" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                onClick={() => setCounterpartDropdownOpen(current => !current)}><ChevronDown size={16} /></button>}
             </div>
             <FinanceModalDropdown open={counterpartDropdownOpen} anchorRef={counterpartyContainerRef} id="finance-counterparty-options">
               <button type="button" role="option" aria-selected={!counterpartId}
@@ -413,13 +413,12 @@ export function FinanceEntryEditorDialog({
                 onClick={() => { selectCounterpart(""); onCounterpartySearchChange(""); setCounterpartDropdownOpen(false); }}>
                 Sem vínculo
               </button>
-              {visibleCounterparties.map(item => <button type="button" role="option" aria-selected={counterpartId === item.id} key={item.id}
+              {!counterpartyLoading && visibleCounterparties.map(item => <button type="button" role="option" aria-selected={counterpartId === item.id} key={item.id}
                 className="flex h-[48px] w-full flex-col justify-center overflow-hidden rounded-md px-3 text-left text-sm hover:bg-muted"
                 onClick={() => { selectCounterpart(item.id); onCounterpartySearchChange(item.name); setCounterpartDropdownOpen(false); }}>
                 <span className="w-full truncate font-semibold">{item.name}</span>
                 {item.document && <span className="block text-xs text-muted-foreground">{formatFinancialDocument(item.document)}</span>}
               </button>)}
-              {counterpartyLoading && <p className="px-3 py-2 text-xs text-muted-foreground">Buscando cadastros...</p>}
               {!counterpartyLoading && visibleCounterparties.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">Nenhum cadastro encontrado. Você pode informar um nome sem vínculo.</p>}
             </FinanceModalDropdown>
           </div>
