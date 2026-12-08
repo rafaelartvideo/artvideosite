@@ -87,7 +87,7 @@ function TerminalEvidencePreview({ mediaId, name, mimeType }: {
 }
 
 export function OrderTerminalExitDialog({
-  order,outcome,initialReason,initialAttempt,templates,templatesLoading=false,usedItems,partRequests,history,printedBy,onClose,onDone,onReturnChanged,onNotifyCustomer,notificationConversationOpen=false,
+  order,outcome,initialReason,initialAttempt,templates,templatesLoading=false,usedItems,partRequests,history,printedBy,onClose,onDone,onReturnChanged,onNotifyCustomer,onSignatureDraft,notificationConversationOpen=false,
 }:{
   order:any;
   outcome:OrderTerminalOutcome;
@@ -101,6 +101,7 @@ export function OrderTerminalExitDialog({
   printedBy?:string|null;
   onClose:()=>void;
   onReturnChanged?:(attempt:UnrepairedReturnAttempt|null,previousSituationId?:string)=>void|Promise<void>;
+  onSignatureDraft?:(draft:{phone:string;name:string;message:string},link:string)=>void;
   onNotifyCustomer?:(message:string,onSent:(conversationId:string,providerMessageId:string)=>Promise<void>)=>void;
   notificationConversationOpen?:boolean;
   onDone:(result:{id:string;outcome:OrderTerminalOutcome;completed_at:string;returned_to_stock:number})=>void;
@@ -370,6 +371,7 @@ export function OrderTerminalExitDialog({
     </div> : null}>
     {step==="signature" ? <OrderSignatureRequestDialog
       embedded open order={order} templates={templates}
+       prepareWhatsAppDraft
       preferredDocumentType={cfg.docType}
       existingRequests={requests}
       returnAttemptStartedAt={attempt?.started_at}
@@ -381,7 +383,8 @@ export function OrderTerminalExitDialog({
         const feedback=signatureRequestCreationFeedback(result);
         if(!result.reused||feedback.type==="error")notifyAdmin(feedback.message,feedback.type);
         void refreshSignatures();
-        if(result.link){setQrLink(result.link);setStep("qr");}
+        if(result.link&&result.whatsapp_draft&&onSignatureDraft){setStep("form");onSignatureDraft(result.whatsapp_draft,result.link);}
+         else if(result.link){setQrLink(result.link);setStep("qr");}
         else setStep("form");
       }}
     /> : step==="qr" ? <SignatureQrDialog embedded link={qrLink}
