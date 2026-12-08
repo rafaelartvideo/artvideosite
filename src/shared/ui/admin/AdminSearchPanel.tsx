@@ -34,7 +34,7 @@ function showExpandedSearch(node: ReactNode): ReactNode {
 
 export type AdminSearchField = { value: string; label: string; content: ReactNode };
 
-export function AdminSearchPanel({ title, children, fields, headerActions, allowOverflow = false, fieldColumns = 3 }: { title: string; children?: ReactNode; fields?: AdminSearchField[]; headerActions?: ReactNode; allowOverflow?: boolean; fieldColumns?: 3 | 4 | 5 }) {
+export function AdminSearchPanel({ title, hideTitle = false, children, fields, headerActions, allowOverflow = false, fieldColumns = 3 }: { title: string; hideTitle?: boolean; children?: ReactNode; fields?: AdminSearchField[]; headerActions?: ReactNode; allowOverflow?: boolean; fieldColumns?: 3 | 4 | 5 }) {
   const panelId = useId();
   const compactViewport = useSyncExternalStore(subscribeCompactSearch, getCompactSearch, getServerCompactSearch);
   const expanded = useSyncExternalStore(
@@ -58,8 +58,8 @@ export function AdminSearchPanel({ title, children, fields, headerActions, allow
   return <AdminCard square className={cn("admin-search-panel p-0", allowOverflow ? "overflow-visible" : "overflow-hidden")}>
     <div className="flex h-12 items-center justify-between gap-3 border-b border-primary-active/35 admin-primary-bar px-4 text-white md:h-11">
       <div className="flex min-w-0 items-center gap-2.5">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.08]"><Search size={14} className="shrink-0 text-white/90" /></span>
-        <span className="min-w-0 truncate text-xs font-bold uppercase tracking-[0.08em]">{title}</span>
+        {!hideTitle&&<><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.08]"><Search size={14} className="shrink-0 text-white/90" /></span>
+        <span className="min-w-0 truncate text-xs font-bold uppercase tracking-[0.08em]">{title}</span></>}
         <button type="button" aria-label={toggleLabel} title={toggleLabel} aria-expanded={isExpanded} aria-controls={panelId}
           className="inline-flex h-7 w-5 shrink-0 items-center justify-center self-center border-0 bg-transparent p-0 leading-none text-white shadow-none hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
           onClick={toggleExpanded}>
