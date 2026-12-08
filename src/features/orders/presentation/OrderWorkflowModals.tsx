@@ -25,6 +25,7 @@ type Props = {
   initialIntake?: import("../intake/order-intake.repository").IntakePrefill | null;
   detail: any;
   saving: boolean;
+  canRotateOrderImages?: boolean;
   workspace: ReturnType<typeof useOrdersWorkspace>;
   formState: ReturnType<typeof useOrderFormState>;
   customers: ReturnType<typeof useOrderCustomerSelection>;
@@ -47,7 +48,7 @@ function appendUniqueById(current: any[], item?: any | null) {
 }
 
 export function OrderWorkflowModals({
-  initialIntake, detail, saving, workspace, formState, customers, images, resolution, completion, completionPreparing = false,
+  initialIntake, detail, saving, canRotateOrderImages = false, workspace, formState, customers, images, resolution, completion, completionPreparing = false,
   completionPrepareError = "", onRetryCompletionPreparation, onCancelCompletionPreparation,
   partRequests, onSelectCustomer: selectCustomer, setToast, formatCurrency,
 }: Props) {
@@ -60,7 +61,7 @@ export function OrderWorkflowModals({
   } = formState;
   const {
     orderImages, solutionImages, viewImage, setViewImage, addSolutionImages,
-    removeSolutionImage,
+    removeSolutionImage, saveDraftImageRotation,
   } = images;
   const {
     inventoryItems, solveOpen, setSolveOpen, solveDraft, setSolveDraft,
@@ -157,7 +158,9 @@ export function OrderWorkflowModals({
         preparing={completionPreparing} preparingError={completionPrepareError}
         onRetryPreparing={onRetryCompletionPreparation} onCancelPreparing={onCancelCompletionPreparation}
         formatCurrency={formatCurrency} />
-      {viewImage && <OrderImageLightbox image={viewImage} onClose={() => setViewImage(null)} />}
+      {viewImage && <OrderImageLightbox image={viewImage} onClose={() => setViewImage(null)}
+        onSaveRotation={!saving && viewImage.file && !viewImage.mediaId && (viewImage.kind === "solution" ? solveOpen : canRotateOrderImages)
+          ? file => saveDraftImageRotation(viewImage.key, file) : undefined} />}
       {partRequestOpen && detail && (
         <PartRequestModal orderId={detail.id} orderNumber={detail.os_number} inventoryItems={partRequestInventory} inventoryLoading={partRequestInventoryLoading} inventoryError={partRequestInventoryError} selectedItems={selectedPartRequestItems} search={partRequestSearch} notes={partRequestNotes} purpose={partRequestPurpose} submitting={partRequestSubmitting} onPurposeChange={setPartRequestPurpose} onSearchChange={setPartRequestSearch} onNotesChange={setPartRequestNotes} onSelect={selectPartRequestItem} onQuantityChange={updatePartRequestQuantity} onRemove={removePartRequestItem} onClose={closePartRequestModal} onSubmit={() => void submitPartRequest(detail.id)} />
       )}
