@@ -8,7 +8,7 @@ const agentId = '86aa884f-02c0-4ddd-af77-99391b177287';
 const organizationId = 'ffec0c6c-c18e-4f01-83e8-88dcdac82a8b';
 const managedEndpoint = `uwt-${organizationId.replaceAll('-', '')}-${agentId.replaceAll('-', '')}-ep`;
 
-async function bridge({ fail = false, enabled = true, admitted = true, platform = true, admissionError = false, sipAdmitted = true, sipHistory = [managedEndpoint], recordingAdmitted=true, policy=null, recording=null, purge=[], callModesAdmitted=true, callModes=null, bootstrap=null, universalAdmitted=true, universalSnapshot=null, universalReportError=null, universalPollError=null } = {}) {
+async function bridge({ fail = false, enabled = true, admitted = true, platform = true, admissionError = false, sipAdmitted = true, sipHistory = [managedEndpoint], recordingAdmitted=true, policy=null, recording=null, purge=[], callModesAdmitted=true, callModes=null, bootstrap=null, bootstrapWithFlows=null, universalAdmitted=true, universalSnapshot=null, universalReportError=null, universalPollError=null } = {}) {
   const pair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
   const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', pair.publicKey)).toString('base64');
   let handler;
@@ -44,6 +44,7 @@ async function bridge({ fail = false, enabled = true, admitted = true, platform 
       if(name==='pbx_poll_universal_telephony')return {data:universalSnapshot,error:universalPollError};
       if(name==='pbx_report_universal_telephony')return universalReportError?{error:universalReportError}:{data:true};
       if(name==='pbx_poll_bootstrap_v1')return bootstrap===null ? {error:{code:'PGRST202'}} : {data:bootstrap};
+      if(name==='pbx_poll_bootstrap_v2')return bootstrapWithFlows===null ? {error:{code:'PGRST202'}} : {data:bootstrapWithFlows};
       if(name==='pbx_write_queue_telemetry_v1')return {error:{code:'PGRST202'}};
       if(name==='pbx_admit_call_modes_poll_v2')return {data:callModesAdmitted};
       if(name==='pbx_poll_call_modes_v2')return {data:callModes};
@@ -317,6 +318,29 @@ test('optimized signed PBX bootstrap avoids redundant tenant GET requests',async
   assert.ok(b.calls.some(call=>call.name==='pbx_poll_bootstrap_v1'
     &&call.args.p_agent_id===agentId&&call.args.p_protocol_version===2));
   assert.equal(b.filters.some(item=>['pbx_extensions','pbx_queues','pbx_browser_login_requests'].includes(item[0])),false);
+});
+
+test('signed flow bootstrap eliminates the extra GET for empty and pending snapshots', async () => {
+  const job = { id: agentId, organization_id: organizationId, name: 'Fila de teste', test_extension: 910,
+    enabled: false, updated_at: '2026-12-08T20:00:00Z', config: { version: 1, options: [] } };
+  const snapshot = { jobs: [], login_requests: [], queue_jobs: [], availability_jobs: [], history_endpoints: ['union-301'] };
+  for (const candidates of [[], [job]]) {
+    const b = await bridge({ bootstrap: snapshot, bootstrapWithFlows: { ...snapshot, flow_candidates: candidates } });
+    const response = await b.send({ action: 'poll', protocol_version: 2, features: ['flows-v1'] });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.deepEqual(body.flow_jobs.map(candidate => candidate.flow.id), candidates.map(candidate => candidate.id));
+    assert.deepEqual(body.history_endpoints, ['union-301']);
+    assert.equal(b.calls.filter(call => call.name.startsWith('pbx_poll_bootstrap')).length, 1);
+    assert.equal(b.filters.some(item => item[0] === 'pbx_call_flows'), false);
+  }
+  for (const candidates of [null, [{ ...job, organization_id: agentId }], Array(3).fill(job)]) {
+    const b = await bridge({ bootstrap: snapshot, bootstrapWithFlows: { ...snapshot, flow_candidates: candidates } });
+    const response = await b.send({ action: 'poll', protocol_version: 2, features: ['flows-v1'] });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).flow_jobs, []);
+    assert.ok(b.filters.some(item => item[0] === 'pbx_call_flows' && item[1] === 'organization_id' && item[2] === organizationId));
+  }
 });
 
 

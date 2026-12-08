@@ -117,16 +117,35 @@ async function attachQueueReception(admin:ReturnType<typeof createClient>,org:st
  return result;
 }
 
-async function loadFlowJobs(admin:ReturnType<typeof createClient>,organizationId:string,nativeSupported=false){
-  const {data:flows,error}=await admin.from('pbx_call_flows')
-    .select('id,organization_id,name,test_extension,enabled,updated_at,config')
-    .eq('organization_id',organizationId).eq('provisioning_status','pending').order('updated_at').limit(2);
-  if(error) throw Error('Flow lookup failed');
+type FlowTarget = { kind: string; id: string };
+type FlowCandidate = {
+  id: string; organization_id: string; enabled: boolean;
+  config: { version: number; fallback: FlowTarget; closed_target: FlowTarget;
+    options: { target: FlowTarget }[]; welcome_id?: string; prompt_id?: string; closed_prompt_id?: string };
+};
+
+function isFlowCandidate(value: unknown, organizationId: string): value is FlowCandidate {
+  if (!value || typeof value !== 'object') return false;
+  const flow = value as Partial<FlowCandidate>;
+  return typeof flow.id === 'string' && uuid.test(flow.id) &&
+    flow.organization_id === organizationId && typeof flow.enabled === 'boolean' &&
+    !!flow.config && Array.isArray(flow.config.options);
+}
+
+async function loadFlowJobs(admin:ReturnType<typeof createClient>,organizationId:string,nativeSupported=false,candidates?:FlowCandidate[]){
+  let flows = candidates;
+  if (!flows) {
+    const {data,error}=await admin.from('pbx_call_flows')
+      .select('id,organization_id,name,test_extension,enabled,updated_at,config')
+      .eq('organization_id',organizationId).eq('provisioning_status','pending').order('updated_at').limit(2);
+    if(error) throw Error('Flow lookup failed');
+    flows = data || [];
+  }
   const result=[];
   for(const flow of flows||[]){
     if(flow.config.version===2&&!nativeSupported)continue;
     if(!flow.enabled){result.push({flow,extensions:[],queues:[],prompts:[]});continue;}
-    const targets=[flow.config.fallback,flow.config.closed_target,...flow.config.options.map((option:{target:unknown})=>option.target)];
+    const targets=[flow.config.fallback,flow.config.closed_target,...flow.config.options.map(option=>option.target)];
     const extensionIds=[...new Set(targets.filter(target=>target.kind==='extension').map(target=>target.id))];
     const queueIds=[...new Set(targets.filter(target=>target.kind==='queue').map(target=>target.id))];
     if(flow.config.version===2&&flow.config.welcome_id){
@@ -272,9 +291,13 @@ Deno.serve(async request=>{
       let queueJobs:Record<string,unknown>[]=[];
       let availabilityJobs:unknown[]=[];
       const historyEndpoints=new Set<string>();
-      const boot=await admin.rpc("pbx_poll_bootstrap_v1",{
+      const supportsFlows=Array.isArray(body.features)&&body.features.length<=32&&body.features.includes('flows-v1');
+      const bootstrapArgs={
         p_agent_id:agent.id,p_protocol_version:body.protocol_version===2||body.protocol_version===3?body.protocol_version:1
-      });
+      };
+      let boot = await admin.rpc(supportsFlows ? "pbx_poll_bootstrap_v2" : "pbx_poll_bootstrap_v1",bootstrapArgs);
+      if (supportsFlows && boot.error) boot = await admin.rpc("pbx_poll_bootstrap_v1", bootstrapArgs);
+      let flowCandidates:FlowCandidate[]|undefined;
       const snapshot=boot.data as Record<string,unknown>|null;
       if(!boot.error&&snapshot&&
          Array.isArray(snapshot.jobs)&&snapshot.jobs.length<=10&&
@@ -288,6 +311,10 @@ Deno.serve(async request=>{
         queueJobs=snapshot.queue_jobs as Record<string,unknown>[];
         availabilityJobs=snapshot.availability_jobs;
         for(const endpoint of snapshot.history_endpoints as string[])historyEndpoints.add(endpoint);
+        if (Array.isArray(snapshot.flow_candidates)&&snapshot.flow_candidates.length<=2&&
+            snapshot.flow_candidates.every(row=>isFlowCandidate(row,agent.organization_id))) {
+          flowCandidates=snapshot.flow_candidates;
+        }
       }else{
         // Compatibilidade entre deploys: preservar as consultas individuais
         // em caso de migration ausente/erro, sem bloquear login ou filas.
@@ -351,10 +378,10 @@ Deno.serve(async request=>{
       try{queueJobs=await attachQueueReception(admin,agent.organization_id,queueJobs,Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1"),periodicReady,routingReady);}
       catch{queueJobs=[];console.error("PBX queue reception unavailable");}
       let flowJobs:unknown[]=[];
-      if(Array.isArray(body.features)&&body.features.length<=32&&body.features.includes('flows-v1')){
+      if(supportsFlows){
         // A legacy agent never receives commands for uninstalled media support.
         // Failure here must not block phone login, queue control or call history.
-        try{flowJobs=await loadFlowJobs(admin,agent.organization_id,body.features.includes('queue-reception-v1'));}
+        try{flowJobs=await loadFlowJobs(admin,agent.organization_id,body.features.includes('queue-reception-v1'),flowCandidates);}
         catch{console.error('PBX flow resources unavailable');}
       }
       let sipTrunks:unknown[]|undefined;
