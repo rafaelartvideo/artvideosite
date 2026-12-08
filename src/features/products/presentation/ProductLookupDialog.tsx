@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CloudDownload, PackageSearch, Search, Star } from "lucide-react";
+import { LoaderCircle, ArrowLeft, CloudDownload, PackageSearch, Search, Star } from "lucide-react";
 import { cn, formatCurrency } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
@@ -220,13 +220,14 @@ export function ProductLookupDialog({
         <div className="relative min-w-0 flex-1">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5a6a82]" />
           <input
-            value={query}
+            value={query} aria-busy={loading || undefined}
             onChange={event => setQuery(event.target.value)}
             placeholder="Ex.: controle remoto, 789..., EAN/GTIN/UPC"
-            className={cn(INPUT, "pl-9")}
+            className={cn(INPUT, "pl-9 pr-10")}
           />
+          {loading && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
         </div>
-        <AdminButton type="submit" loading={loading} loadingText="Buscando...">
+        <AdminButton type="submit" disabled={loading}>
           <Search size={14} /> Buscar
         </AdminButton>
       </form>
@@ -234,7 +235,7 @@ export function ProductLookupDialog({
       {warning && <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{warning}</div>}
       {error && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</div>}
 
-      {loading ? <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground" role="status">Buscando produtos...</div>
+      {loading ? <div className="min-h-40" aria-busy="true"/>
         : results.length === 0 ? <div className="flex min-h-40 flex-col items-center justify-center py-6 text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary-soft text-primary"><PackageSearch size={22} /></div>
         <p className="mt-3 text-sm font-black text-[#0d1b2e]">{query ? "Nenhum resultado carregado" : "Busque um produto"}</p>
