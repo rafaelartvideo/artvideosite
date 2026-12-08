@@ -517,7 +517,7 @@ export function useWhatsAppConversationModal() {
   const openWhatsAppConversation=useCallback((next:WhatsAppModalContext)=>{
     // If the detached popup is alive, the OS toolbar always routes its
     // WhatsApp button to that same popup, even across OS route unmounts.
-    if(next.source.kind==="order" && !next.source.onNotificationSent && reuseDetachedWhatsAppWindow(next)){
+    if(next.source.kind==="order" && !next.source.onNotificationSent && !next.source.signatureLink && reuseDetachedWhatsAppWindow(next)){
       setContext(null);
       return;
     }
@@ -540,7 +540,7 @@ export function useWhatsAppConversationModal() {
     closeWhatsAppConversation,
     whatsAppModal:context ? <WhatsAppConversationModal
       key={context.source.kind==="conversation" ? context.source.conversationId
-        : context.source.kind==="order" ? context.source.orderId
+        : context.source.kind==="order" ? context.source.orderId+(context.source.signatureLink?":signature:"+context.source.signatureLink:"")
         : context.source.entityContactId || context.source.entityId || context.source.customerId}
       open context={context} onClose={closeWhatsAppConversation}
       onDetach={context.source.kind==="order" ? detachWhatsAppConversation : undefined}/> : null,
