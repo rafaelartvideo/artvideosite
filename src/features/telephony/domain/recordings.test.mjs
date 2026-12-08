@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { transformWithEsbuild } from 'vite';
+test('only the recordings policy display uses foreground polling', () => {
+ const source = readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx', 'utf8');
+ assert.match(source, /policy\?\.status !== 'pending'[^;]*;\s*return startForegroundPolling\(15_000,/);
+ assert.match(source, /createRecordingsApi\(supabase, organizationId, signal\)\.policy\(\)/);
+});
 async function load() {
  const request = await transformWithEsbuild(readFileSync('src/features/telephony/application/pbx-request.ts','utf8'),'pbx-request.ts',{loader:'ts'});
  const source = readFileSync('src/features/telephony/application/recordings.ts','utf8').replace("'./pbx-request'",JSON.stringify('data:text/javascript;base64,'+Buffer.from(request.code).toString('base64')));

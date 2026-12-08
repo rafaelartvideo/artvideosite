@@ -186,7 +186,7 @@ test('shared polling skips hidden ticks, coalesces requests and cancels on teard
   setInterval(callback, delay) { assert.equal(delay, 5000); tick = callback; return 1; },
   clearInterval(id) { assert.equal(id, 1); tick = undefined; },
  });
- tick();
+ assert.equal(tick, undefined, 'a hidden document should not have an active timer');
  assert.equal(calls, 0);
  doc.visibilityState = 'visible';
  visibilityListener();
@@ -194,12 +194,20 @@ test('shared polling skips hidden ticks, coalesces requests and cancels on teard
  assert.equal(calls, 1);
  request.resolve();
  await new Promise(setImmediate);
+ doc.visibilityState = 'hidden';
+ visibilityListener();
+ assert.equal(tick, undefined);
+ doc.visibilityState = 'visible';
+ visibilityListener();
+ assert.equal(calls, 2);
+ request.resolve();
+ await new Promise(setImmediate);
  blocked = true;
  tick();
- assert.equal(calls, 1);
+ assert.equal(calls, 2);
  blocked = false;
  tick();
- assert.equal(calls, 2);
+ assert.equal(calls, 3);
  stop();
  assert.equal(request.signal.aborted, true);
  request.resolve();

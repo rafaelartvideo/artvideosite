@@ -6,6 +6,8 @@ import "./site-organization-context.test.mjs";
 test("Store order refresh uses scoped complete snapshots instead of an unrelated historical item window", () => {
   const source = readFileSync("src/features/settings/presentation/SiteStoreOrdersPage.tsx", "utf8");
   assert.match(source, /loadStoreOrdersSnapshot/);
+  assert.match(source, /startForegroundPolling\(60_000,/);
+  assert.doesNotMatch(source, /window\.setInterval|addEventListener\("visibilitychange"/);
   assert.doesNotMatch(source, /ascending: true \}\)\.limit\(2000\)/);
 });
 

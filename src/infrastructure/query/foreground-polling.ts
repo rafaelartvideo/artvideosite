@@ -29,11 +29,26 @@ export function startForegroundPolling(
     }
   };
 
-  const timer = startTimer(tick, intervalMs);
-  page.addEventListener('visibilitychange', tick);
+  let timer: ReturnType<typeof globalThis.setInterval> | undefined;
+  const pause = () => {
+    if (timer === undefined) return;
+    stopTimer(timer);
+    timer = undefined;
+  };
+  const synchronizeVisibility = () => {
+    if (controller.signal.aborted) return;
+    if (page.visibilityState !== 'visible') {
+      pause();
+    } else if (timer === undefined) {
+      timer = startTimer(tick, intervalMs);
+      void tick();
+    }
+  };
+  if (page.visibilityState === 'visible') timer = startTimer(tick, intervalMs);
+  page.addEventListener('visibilitychange', synchronizeVisibility);
   return () => {
     controller.abort();
-    stopTimer(timer);
-    page.removeEventListener('visibilitychange', tick);
+    pause();
+    page.removeEventListener('visibilitychange', synchronizeVisibility);
   };
 }

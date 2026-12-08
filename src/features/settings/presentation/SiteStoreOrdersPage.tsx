@@ -25,6 +25,7 @@ import {
 } from "@/shared/ui/primitives/dropdown-menu";
 import { StoreAfterSalesStaff } from "./StoreAfterSalesStaff";
 import { createStoreOrdersRefresh, loadStoreOrdersSnapshot } from "../application/store-orders-refresh.mjs";
+import { startForegroundPolling } from "@/infrastructure/query/foreground-polling";
 
 type StoreOrder = {
   id: string; order_number: number; inventory_item_id: string | null; created_at: string; status: string; quantity: number;
@@ -236,18 +237,13 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
     return () => { void supabase.removeChannel(channel); };
   }, [organizationId, scheduleRefresh]);
   useEffect(() => {
-    const onVisible = () => { if (!document.hidden) scheduleRefresh(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [scheduleRefresh]);
+    if (!organizationId) return;
+    return startForegroundPolling(60_000, async () => { scheduleRefresh(); });
+  }, [organizationId, scheduleRefresh]);
   useEffect(() => { dialogBodyRef.current?.scrollTo(0, 0); }, [modalView]);
   useEffect(() => {
     if (!selectedId) { setModalView("order"); setPickupHelp(false); setStockLine(null); }
   }, [selectedId]);
-  useEffect(() => {
-    const id = window.setInterval(() => { if (!document.hidden) scheduleRefresh(); }, 60000);
-    return () => window.clearInterval(id);
-  }, [scheduleRefresh]);
   useEffect(() => {
     if (!selectedId) { setEvents([]); return; }
     setActionMode("advance"); setNote(""); setRecipient("");

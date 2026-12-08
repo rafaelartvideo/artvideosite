@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { startForegroundPolling } from '@/infrastructure/query/foreground-polling';
 import { Download, Play, Search, Mic, Settings2, ArrowDownLeft, ArrowUpRight, Phone, Upload, Filter, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase, supabaseUrl } from '@/lib/supabase';
@@ -70,10 +71,11 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
  }, [organizationId, manage, reload]);
  useLayoutEffect(()=>()=>{mediaScope.current?.abort();const media=audio.current;if(media){media.pause();media.removeAttribute('src');media.load();}},[]);
  useEffect(()=>{
-   if(!manage||policy?.status!=='pending')return;
-   const controller=new AbortController();
-   const timer=setInterval(()=>{void createRecordingsApi(supabase,organizationId,controller.signal).policy().then(next=>{if(!controller.signal.aborted&&next)setPolicy(next);}).catch(()=>{});},15_000);
-   return()=>{controller.abort();clearInterval(timer);};
+   if (!manage || policy?.status !== 'pending') return;
+   return startForegroundPolling(15_000, async signal => {
+     const next = await createRecordingsApi(supabase, organizationId, signal).policy();
+     if (!signal.aborted && !operation.current && next) setPolicy(next);
+   }, { canRun: () => !operation.current });
  },[organizationId,manage,policy?.status]);
  const update = <K extends keyof RecordingPolicyDraft>(key: K, value: RecordingPolicyDraft[K]) => { setDraft(d => ({ ...d, [key]: value })); setAcknowledged(false); };
  async function save() {
