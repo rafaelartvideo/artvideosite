@@ -998,13 +998,13 @@ export function PdvSaleWorkspace({
       title="Pagamento"
       minimizedDescription={`${selectedCustomer?.name || buyerName.trim() || "Sem cliente"} · ${formatCurrency(total)}`}
       className="!max-w-6xl"
-      footer={<div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="alert" className="min-w-0 text-sm font-semibold text-amber-700">
+      footer={<div className="flex w-full flex-wrap items-center justify-end gap-3">
+        <div role="alert" className="mr-auto min-w-0 text-sm font-semibold text-amber-700">
           {checkoutAttempted && checkoutInvalidReason
             && checkoutInvalidReason !== "payment_amount" && checkoutInvalidReason !== "cash_amount"
             ? checkoutInvalidReason : ""}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           <AdminButton variant="secondary" onClick={closeCheckout} disabled={finalizeMutation.isPending}><ArrowLeft size={16} /> Voltar</AdminButton>
           <AdminButton onClick={tryFinalizeSale}
             loading={finalizeMutation.isPending}
