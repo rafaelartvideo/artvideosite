@@ -129,6 +129,23 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
       }
     }
 
+    // A OS e os demais fluxos devem mostrar a causa real da duplicidade:
+    // o CPF é independente por empresa; um WhatsApp ocupado nesta empresa não é um CPF duplicado.
+    // Fluxos limitados a customer_requests.create dependem do trigger do banco,
+    // porque a RPC de pré-validação exige permissão de Cadastros.
+    if (hasPermission("customers.create") || hasPermission("customers.edit") || hasPermission("customers.update")) {
+      try {
+        const conflict = await findCustomerWhatsappConflict(activeOrganizationId, form.whatsapp, createdCustomer?.id || null);
+        if (conflict) {
+          setFieldError("whatsapp", duplicateWhatsappMessage(conflict));
+          return;
+        }
+      } catch (error) {
+        notifyAdmin("Não foi possível verificar o WhatsApp: " + quickCustomerErrorMessage(error, "Tente novamente."), "error");
+        return;
+      }
+    }
+
     setSaving(true);
     let savePhase: "customer" | "address" = "customer";
 
