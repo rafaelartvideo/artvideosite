@@ -41,9 +41,14 @@ test("salvar rotação não desloca botões de giro e documentos abrem pelo nome
  const modal=read("src/features/orders/presentation/OrderImages.tsx");
  const panel=read("src/features/finance/presentation/FinanceDocumentsPanel.tsx");
  const gallery=read("src/features/finance/presentation/FinanceOrderEvidenceGallery.tsx");
- assert.match(viewer,/aria-label="Salvar rotação" className="absolute left-4 top-4/);
- const controls=viewer.slice(viewer.indexOf('aria-label="Controles da imagem"'),viewer.indexOf('className="flex max-w-full shrink-0 flex-wrap'));
+ const controls=viewer.slice(viewer.indexOf('aria-label="Controles da imagem"'),viewer.indexOf('data-media-rotation-save-slot="true"'));
+ assert.match(controls,/<RotateCw size=\{17\}/);
  assert.doesNotMatch(controls,/Salvar rotação/);
+ assert.match(viewer,/data-media-rotation-save-slot="true"/);
+ assert.match(viewer,/rotationDirty\|\|savingRotation\?"":"invisible"/);
+ assert.match(viewer,/grid-cols-\[minmax\(0,1fr\)_auto_minmax\(0,1fr\)\]/);
+ assert.match(viewer,/disabled=\{!rotationDirty\|\|savingRotation\}/);
+ assert.doesNotMatch(viewer,/Salvar rotação" className="absolute left-4 top-4/);
  assert.doesNotMatch(modal.slice(modal.indexOf("const rotationActions"),modal.indexOf("const saveRotationAction")),/Salvar rotação/);
  assert.match(modal,/footer=\{saveRotationAction\}/);
  assert.match(modal,/deltaRotation === 0 && !savingRotation \? "invisible"/);
