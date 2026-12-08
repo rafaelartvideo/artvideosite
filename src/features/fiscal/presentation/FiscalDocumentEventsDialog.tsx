@@ -1,20 +1,21 @@
 import {useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {LoaderCircle,RefreshCw} from "lucide-react";
-import {AdminDialog,AdminButton} from "@/shared/ui/admin/AdminLayout";
+import {AdminDialog,AdminButton,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
 import {AdminFieldLabel,AdminSelect,INPUT} from "@/shared/ui/admin/AdminFormControls";
 import {useAuth} from "@/lib/auth";
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
 import {NfeEventPanel} from "./NfeEventPanel";
 type Context={operationId:string;model:"55"|"NFSE";state:string;number:string;cancelState:string|null};
 type ServiceStatus={state:string;cancel_state?:string|null;cancelOptions?:{code:string;label:string;restriction?:string}[]};
+const activeCancellationStates=["sending","queued","processing","awaiting_confirmation","uncertain"];
 const states:Record<string,string>={sending:"Registrando solicitação",queued:"Aguardando transmissão",processing:"Processando",awaiting_confirmation:"Aguardando confirmação",uncertain:"Resultado inconclusivo",rejected:"Rejeitado",authorized:"Cancelamento autorizado"};
 export function FiscalDocumentEventsDialog({organizationId,documentId,operationId,mode="events",modelHint,numberHint,onClose}:{organizationId:string;documentId?:string;operationId?:string;mode?:"events"|"cancel";modelHint?:"55"|"NFSE";numberHint?:string|null;onClose:()=>void}){
  const target=documentId?{documentId}:{operationId};const reference=documentId??operationId;
  const qc=useQueryClient();const {hasPermission}=useAuth();const lock=useRef(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[reason,setReason]=useState(""),[justification,setJustification]=useState(""),[confirmed,setConfirmed]=useState(false);
  const context=useQuery({queryKey:["fiscal-workspace",organizationId,"document-event-context",reference],queryFn:()=>fiscalWorkspaceCall<Context>("document_event_context",organizationId,target),retry:false,staleTime:0});
- const service=useQuery({queryKey:["fiscal-workspace",organizationId,"document-cancel-status",reference],queryFn:()=>fiscalWorkspaceCall<ServiceStatus>("document_cancel_status",organizationId,target),enabled:context.data?.model==="NFSE",retry:false,staleTime:0,refetchInterval:query=>!busy&&query.state.data?.state!=="cancelled"&&["sending","queued","processing","awaiting_confirmation","uncertain"].includes(query.state.data?.cancel_state??"")?15000:false});
+ const service=useQuery({queryKey:["fiscal-workspace",organizationId,"document-cancel-status",reference],queryFn:()=>fiscalWorkspaceCall<ServiceStatus>("document_cancel_status",organizationId,target),enabled:context.data?.model==="NFSE",retry:false,staleTime:0,refetchInterval:query=>!busy&&query.state.data?.state!=="cancelled"&&activeCancellationStates.includes(query.state.data?.cancel_state??"")?15000:false});
  async function action(name:"send"|"process"|"download"){
    if(lock.current||busy||name!=="download"&&(!confirmed||!hasPermission("fiscal.events.cancel")))return;
    lock.current=true;setBusy(true);setError("");
@@ -40,6 +41,7 @@ export function FiscalDocumentEventsDialog({organizationId,documentId,operationI
  const contextVerified=context.isSuccess&&context.data.model==="NFSE";
  const canSend=contextVerified&&canCancel&&!busy&&!loadingReasons&&!service.isError&&!state&&!cancelled&&confirmed&&!!selectedReason&&justificationBytes>=15&&justificationBytes<=255;
  const showRequest=isService&&!context.isError&&!state&&!cancelled;
+ const showRefresh=isService&&!cancelled&&activeCancellationStates.includes((st?state:context.data?.cancelState)??"");
  const refresh=async()=>{
    setConfirmed(false);setError("");
    const checked=await context.refetch();
@@ -50,7 +52,7 @@ export function FiscalDocumentEventsDialog({organizationId,documentId,operationI
    title={mode==="cancel"?"Cancelar nota fiscal":"Eventos fiscais"}
    description={model?(model==="55"?"Nota de produto":"Nota de serviço")+(number?" · Nº "+number:""):"Consulta de documento emitido"}
    className="max-w-2xl" minimizable={false} onClose={busy?()=>{}:onClose} closable={!busy}
-   headerActions={isService&&<AdminButton variant="secondary" size="sm" ariaLabel="Consultar situação" title="Consultar situação" disabled={busy||context.isFetching||service.isFetching} onClick={()=>void refresh()}><RefreshCw size={15} aria-hidden="true"/><span className="hidden sm:inline">Consultar situação</span></AdminButton>}
+   headerActions={showRefresh&&<AdminIconButton variant="secondary" ariaLabel="Consultar situação" title="Consultar situação" disabled={busy||context.isFetching||service.isFetching} loading={context.isFetching||service.isFetching} onClick={refresh}><RefreshCw size={16} aria-hidden="true"/></AdminIconButton>}
    footer={<div className="flex flex-wrap justify-end gap-2">
      <AdminButton variant="secondary" disabled={busy} onClick={onClose}>Fechar</AdminButton>
      {isService&&state==="queued"&&!cancelled&&<AdminButton disabled={!contextVerified||!canCancel||busy||loadingReasons||service.isError||!confirmed} onClick={()=>void action("process")}>Transmitir cancelamento</AdminButton>}
