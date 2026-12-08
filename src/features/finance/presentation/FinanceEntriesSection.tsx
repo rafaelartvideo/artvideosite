@@ -556,7 +556,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
         : "h-[calc(100dvh-1.5rem)] max-w-5xl transition-[max-width,max-height,height] duration-300 ease-out sm:h-[min(820px,calc(100dvh-2rem))]"}
       bodyClassName={settlementDialogOpen || editingSelectedEntry ? "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-6 sm:px-5 sm:py-5" : "overscroll-contain"}
       bodyRef={receivableScrollRef}
-      footer={settlementDialogOpen || editingSelectedEntry ? null : <div className="flex flex-wrap items-center justify-between gap-3">
+      footer={settlementDialogOpen || editingSelectedEntry ? null : <div className="flex flex-wrap items-center justify-end gap-2">
         <AdminButton variant="secondary" onClick={closeSelectedEntry}>Fechar</AdminButton>
         {finance.detailQuery.data?.id === selectedEntryId && canCancelRecurring(finance.detailQuery.data)
           && <AdminButton variant="danger" onClick={() => askCancelRecurring(finance.detailQuery.data!)}><CircleX size={16} /> Cancelar recorrência</AdminButton>}
