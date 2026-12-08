@@ -336,3 +336,11 @@ test("mini-PABX missed calls keep dialer height and append results on internal s
  assert.doesNotMatch(history,/Página anterior|Próxima página/);
  assert.match(history,/shrink-0 text-xs text-muted-foreground/);
 });
+
+test("conectar ramal usa a borda neutra compartilhada e pulsa somente desconectado",()=>{
+ const button=read("src/features/telephony/presentation/PbxConnectionButton.tsx");
+ assert.match(button,/offline: "border-\[var\(--admin-button-border\)\] bg-card text-muted-foreground/);
+ assert.match(button,/error: "border-\[var\(--admin-button-border\)\]/);
+ assert.match(button,/status!=="registered"&&<span className="absolute inset-0 rounded-full bg-red-500\/70 motion-safe:animate-ping"/);
+ assert.match(button,/rounded-lg border px-2.5/);
+});
