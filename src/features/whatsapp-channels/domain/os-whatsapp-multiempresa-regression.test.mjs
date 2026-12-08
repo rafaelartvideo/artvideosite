@@ -177,7 +177,7 @@ test("Em atendimento prioriza a conversa com a mensagem mais recente inclusive n
   assert.match(inbox,/row.direction==="incoming"/);
   assert.match(inbox,/last_message_at:sentAt/);
   assert.match(inbox,/updated.sort\(latestMessageFirst\)/);
-  assert.match(inbox,/const visible=filter==="in_att"/);
+  assert.match(inbox,/const visibleBeforeFinish=filter==="in_att"/);
   assert.match(inbox,/schedule\(threadId,true\)/);
 });
 
