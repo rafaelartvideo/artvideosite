@@ -148,3 +148,23 @@ test("visão geral fiscal mostra indicadores operacionais e tabelas herdam tipog
  assert.match(api,/manifestOverview\(\).catch\(\(\)=>null\)/);
  for(const [name,source] of [["FiscalPage.tsx",page],["FiscalTenantWorkspace.tsx",workspace]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code);
 });
+
+test("nota de serviço sugere opções fiscais únicas e adiciona itens pelo último cabeçalho",async()=>{
+ const standalone=read("StandaloneFiscalWizard.tsx");
+ const linked=read("FiscalTenantWorkspace.tsx");
+ const additional=read("FiscalAdditionalInformation.tsx");
+ const review=read("FiscalReviewDetails.tsx");
+ assert.match(standalone,/profileChoice\?\?\(model==="NFSE"&&uniqueProfiles.length===1\?keyOf\(uniqueProfiles\[0\]\)/);
+ assert.match(standalone,/seriesChoice\?\?\(available\?\.ready&&available.series.length===1\?available.series\[0\]/);
+ assert.match(standalone,/setProfileKey\(v\);if\(model==="55"\)setItems/);
+ assert.match(standalone,/ariaLabel="Cadastrar tomador \/ destinatário"[^>]*><Plus size=\{19\}/);
+ assert.match(standalone,/index===items.length-1&&<AdminIconButton/);
+ assert.match(standalone,/prev.length<10\?\[\.\.\.prev,blankItem\(\)\]:prev/);
+ assert.doesNotMatch(standalone,/> Adicionar item<\/AdminButton>/);
+ assert.match(standalone,/<Section title="Informações complementares"><FiscalAdditionalInformation/);
+ assert.match(linked,/unique.length===1/);
+ assert.match(linked,/<Section title="Informações complementares"><FiscalAdditionalInformation showLabel=\{false\}/);
+ assert.match(additional,/showLabel\?:boolean/);
+ assert.match(review,/<Section title="Informações complementares">/);
+ for(const name of ["StandaloneFiscalWizard.tsx","FiscalTenantWorkspace.tsx","FiscalAdditionalInformation.tsx","FiscalReviewDetails.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
+});
