@@ -58,10 +58,10 @@ export function FinanceSectionTabs({
   return <AdminSubsectionTabs
     value={section} items={primary.map(id => ({
       id, label: LABELS[id], Icon: ICONS[id],
-      count: counts?.[id], countUnavailable: countErrors.includes(id),
-      countTone: id === "receivables" || id === "payables" ? "pending" as const : undefined,
+      count: id==="accounts"?undefined:counts?.[id], countUnavailable: id!=="accounts"&&countErrors.includes(id),
+      countTone: id === "receivables" || id === "payables" ? "pending" as const : id==="movements"?"progress" as const:id==="losses"?"danger" as const:undefined,
     }))}
-    onChange={onSelect} ariaLabel="Áreas do financeiro"
+    onChange={onSelect} ariaLabel="Áreas do financeiro" countSize="md"
     trailing={hasRegistryMenu ? <>
       {primary.length > 0 && <span className="h-6 w-px shrink-0 bg-border" aria-hidden="true" />}
       <DropdownMenu>
