@@ -74,6 +74,7 @@ export function RegistrationEditor({
   onToggleRole,
   employeeOnly = false,
   supplierQuickCreate = false,
+  quickCreateRole = "supplier",
   driverQuickCreate = false,
   photoFile = null,
   photoEntityId = null,
@@ -107,6 +108,7 @@ export function RegistrationEditor({
   onToggleRole: (role: RegistrationRole) => void;
   employeeOnly?: boolean;
   supplierQuickCreate?: boolean;
+  quickCreateRole?: "supplier" | "partner";
   driverQuickCreate?: boolean;
   photoFile?: File | null;
   photoEntityId?: string | null;
@@ -251,7 +253,7 @@ export function RegistrationEditor({
     <BtnPrimary disabled={!canModify} onClick={onSave} loading={saving} loadingText="Salvando...">{creating ? "Criar" : "Salvar alterações"}</BtnPrimary>
   </>;
 
-  if (supplierQuickCreate && inlineSupplier) return <div className="space-y-1" aria-label="Cadastro de fornecedor no modal atual">
+  if (supplierQuickCreate && inlineSupplier) return <div className="space-y-1" aria-label={quickCreateRole === "partner" ? "Cadastro de parceiro no modal atual" : "Cadastro de fornecedor no modal atual"}>
     {editorBody}
     {inlineFooterTarget && createPortal(<div className="flex w-full justify-end gap-2">{editorActions}</div>, inlineFooterTarget)}
   </div>;
@@ -265,7 +267,7 @@ export function RegistrationEditor({
   if (supplierQuickCreate) return <AdminDialog
     open
     onClose={onClose}
-    title="Novo fornecedor"
+    title={quickCreateRole === "partner" ? "Novo parceiro" : "Novo fornecedor"}
     description="Preencha CPF ou CNPJ, consulte os dados e conclua o cadastro."
     className="w-[min(96vw,960px)] !max-w-[960px]"
     bodyClassName="min-h-0 overflow-y-auto"
