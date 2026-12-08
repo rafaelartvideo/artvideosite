@@ -8,6 +8,7 @@ import { AdminSubsectionTabs } from '@/shared/ui/admin/AdminSubsectionTabs';
 import { formatPhone } from '@/shared/domain/formatters';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
+import { startForegroundPolling } from '@/infrastructure/query/foreground-polling';
 import { PageHeader, AdminButton, AdminCard, AdminSectionEmpty } from '@/shared/ui/admin/AdminLayout';
 import { AdminSelect, FInput, FToggle, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
 import { AdminWorkspaceSkeleton } from '@/shared/ui/admin/AdminWorkspaceSkeleton';
@@ -257,36 +258,24 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
   const beginNewFlow=()=>{const draft=nativeCallFlow(newCallFlow());const used=new Set([...flows.map(flow=>flow.test_extension),...destinations.filter(item=>item.kind==='extension').map(item=>Number(item.label.match(/^Ramal (\d+)/)?.[1]))]);while(used.has(draft.test_extension)&&draft.test_extension<9999)draft.test_extension++;const queues=destinations.filter(item=>item.kind==='queue'&&item.ready);if(queues.length===1)draft.config.fallback={kind:'queue',id:queues[0].id};setForm(draft);setEditorAction('edit');setMaintenanceNumbers([]);setEntryNumber('');setReturnTarget('');setNotice('');setHolidays('');setHolidayDate('');setEditorOpen(true);};
   const targetOptions = [{ value: 'hangup', label: 'Encerrar chamada' }, ...destinations.map(item => ({ value: `${item.kind}:${item.id}`, label: item.label + (item.ready ? '' : ' · indisponível para ativação') }))];
   const greetingOptions=[{value:'',label:'Saudação padrão'},...prompts.filter(item=>item.status==='uploaded'&&receptionGrants.includes(item.id)).map(item=>({value:item.id,label:item.label+' · Personalizado Union'}))];
+  const hasPendingFlows = flows.some(flow => flow.provisioning_status === 'pending');
   useEffect(() => {
-    if (!activeOrganizationId || loadedOrg !== activeOrganizationId || !flows.some(flow => flow.provisioning_status === 'pending')) return;
+    if (!activeOrganizationId || loadedOrg !== activeOrganizationId || !hasPendingFlows) return;
     const scope = requestScope.current;
-    const timer = setInterval(() => { void createPbxCallFlowsApi(supabase, activeOrganizationId, scope.signal).listFlows().then(rows => { if (!scope.signal.aborted && !operationLock.current) setFlows(rows || []); }).catch(() => {}); }, 5000);
-    return () => clearInterval(timer);
-  }, [activeOrganizationId, loadedOrg, flows]);
+    const canRun = () => !scope.signal.aborted && !operationLock.current;
+    return startForegroundPolling(5000, async signal => {
+      const rows = await createPbxCallFlowsApi(supabase, activeOrganizationId, signal).listFlows();
+      if (!signal.aborted && canRun()) setFlows(rows || []);
+    }, { canRun });
+  }, [activeOrganizationId, loadedOrg, hasPendingFlows]);
   useEffect(() => {
     if (!activeOrganizationId || !canManage || loadedOrg !== activeOrganizationId) return;
     const scope = requestScope.current;
-    let disposed = false;
-    let pending = false;
-    const refresh = async () => {
-      if (disposed || pending || operationLock.current || scope.signal.aborted || document.visibilityState !== 'visible') return;
-      pending = true;
-      try {
-        const value = await listUniversalTelephony(supabase, activeOrganizationId, scope.signal);
-        if (!disposed && !scope.signal.aborted && !operationLock.current) setTelephony(value);
-      } catch {
-        // Keep the last configuration visible until a refresh succeeds.
-      } finally {
-        pending = false;
-      }
-    };
-    const timer = setInterval(refresh, 10000);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      disposed = true;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
+    const canRun = () => !scope.signal.aborted && !operationLock.current;
+    return startForegroundPolling(10000, async signal => {
+      const value = await listUniversalTelephony(supabase, activeOrganizationId, signal);
+      if (!signal.aborted && canRun()) setTelephony(value);
+    }, { canRun });
   }, [activeOrganizationId, canManage, loadedOrg]);
   const detach = () => void operate(async(api,current)=>{
     if(!activeOrganizationId||!telephony||!form.id||!linked.length)throw new Error('Nenhum número vinculado confirmado.');

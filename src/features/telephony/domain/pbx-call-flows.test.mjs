@@ -160,47 +160,50 @@ test('URA stages linked edits, keeps original numbers and separates activation f
  assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
 });
 
-test('URA configuration refresh waits for visibility and the previous request', async () => {
- const path = 'src/features/telephony/presentation/UnionPbxFlowsPage.tsx';
- const source = readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
- const effect = source.match(/useEffect\(\(\)\s*=>\s*\{\s*if\s*\(!activeOrganizationId\s*\|\|\s*!canManage\s*\|\|\s*loadedOrg\s*!==\s*activeOrganizationId\)\s*return;[\s\S]*?\},\s*\[activeOrganizationId,\s*canManage,\s*loadedOrg\]\);/);
- assert.ok(effect, 'the configuration refresh effect must exist');
- let tick, onVisibility, cleanup, resolveRequest;
+test('URA uses the shared foreground scheduler for both recurring reads', () => {
+ const source = readFileSync('src/features/telephony/presentation/UnionPbxFlowsPage.tsx', 'utf8');
+ assert.match(source, /hasPendingFlows[\s\S]*?startForegroundPolling\(5000,/);
+ assert.match(source, /startForegroundPolling\(10000,/);
+ assert.doesNotMatch(source, /setInterval\(/);
+});
+
+test('shared polling skips hidden ticks, coalesces requests and cancels on teardown', async () => {
+ const { startForegroundPolling } = await import(await moduleUrl('src/infrastructure/query/foreground-polling.ts'));
+ let tick, request, visibilityListener;
  let calls = 0;
- let updates = 0;
+ let blocked = false;
  const doc = {
   visibilityState: 'hidden',
-  addEventListener(event, listener) { assert.equal(event, 'visibilitychange'); onVisibility = listener; },
-  removeEventListener(event, listener) { assert.equal(event, 'visibilitychange'); assert.equal(listener, onVisibility); onVisibility = undefined; },
+  addEventListener(event, listener) { assert.equal(event, 'visibilitychange'); visibilityListener = listener; },
+  removeEventListener(event, listener) { assert.equal(event, 'visibilitychange'); assert.equal(listener, visibilityListener); visibilityListener = undefined; },
  };
- const operations = { current: false };
- const execute = new Function('useEffect', 'activeOrganizationId', 'canManage', 'loadedOrg',
-  'requestScope', 'document', 'operationLock', 'listUniversalTelephony', 'supabase',
-  'setTelephony', 'setInterval', 'clearInterval', effect[0]);
- execute(callback => { cleanup = callback(); }, 'org', true, 'org',
-  { current: new AbortController() }, doc, operations,
-  () => { calls++; return new Promise(resolve => { resolveRequest = resolve; }); },
-  {}, () => { updates++; }, callback => { tick = callback; return 1; },
-  id => { assert.equal(id, 1); tick = undefined; });
+ const stop = startForegroundPolling(5000, signal => {
+  calls++;
+  return new Promise(resolve => { request = { signal, resolve }; });
+ }, {
+  canRun: () => !blocked,
+  document: doc,
+  setInterval(callback, delay) { assert.equal(delay, 5000); tick = callback; return 1; },
+  clearInterval(id) { assert.equal(id, 1); tick = undefined; },
+ });
  tick();
  assert.equal(calls, 0);
  doc.visibilityState = 'visible';
- onVisibility();
+ visibilityListener();
  tick();
  assert.equal(calls, 1);
- resolveRequest({});
+ request.resolve();
  await new Promise(setImmediate);
- assert.equal(updates, 1);
- operations.current = true;
+ blocked = true;
  tick();
  assert.equal(calls, 1);
- operations.current = false;
+ blocked = false;
  tick();
  assert.equal(calls, 2);
- cleanup();
- resolveRequest({});
+ stop();
+ assert.equal(request.signal.aborted, true);
+ request.resolve();
  await new Promise(setImmediate);
- assert.equal(updates, 1);
  assert.equal(tick, undefined);
- assert.equal(onVisibility, undefined);
+ assert.equal(visibilityListener, undefined);
 });

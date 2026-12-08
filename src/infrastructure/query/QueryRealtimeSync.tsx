@@ -435,6 +435,7 @@ export function QueryRealtimeSync() {
     if (subscribedConfigs.length === 0) return;
 
     const pending = new Map<string, QueryKey>();
+    let disposed = false;
     let flushTimer: ReturnType<typeof window.setTimeout> | undefined;
     let channel = supabase.channel(
       `query-cache-sync:${activeOrganizationId}:${isPlatformOperator ? "platform" : "tenant"}:${scope.replace(/[^a-z0-9/-]/gi, "-")}`,
@@ -450,7 +451,7 @@ export function QueryRealtimeSync() {
         const keys = [...pending.values()];
         pending.clear();
         void invalidateRealtimeBatch(queryClient, keys,
-          key => isForegroundQuery(key, pathnameRef.current));
+          key => !disposed && isForegroundQuery(key, pathnameRef.current));
       }, 900);
     };
 
@@ -490,6 +491,7 @@ export function QueryRealtimeSync() {
     channel.subscribe();
 
     return () => {
+      disposed = true;
       if (flushTimer !== undefined) window.clearTimeout(flushTimer);
       pending.clear();
       void supabase.removeChannel(channel);
