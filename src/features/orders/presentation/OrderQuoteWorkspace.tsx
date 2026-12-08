@@ -90,7 +90,7 @@ function canReuseQuoteExecution(execution: OrderCommercialItem[], proposed: Orde
   }
   return matched.size === execution.length;
 }
-export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhotos,onPricingChange,onOverviewChange,footerHostId,actionsHostId,onStatusChange,canStartReturn=false,onReturnStarted}:{
+export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhotos,onPricingChange,onOverviewChange,footerHostId,actionsHostId,onStatusChange,canStartReturn=false,onReturnStarted,onDisposalStarted}:{
   order:any;canEdit:boolean;canManagePhotos:boolean;canRemovePhotos:boolean;onPricingChange:(pricing:any)=>void;
   onOverviewChange?: (overview:{total:number;pending:number;inProgress:number;completed:number})=>void;
   footerHostId:string;
@@ -98,6 +98,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
   onStatusChange?:(status:OrderQuoteProposal["status"])=>void;
   canStartReturn?:boolean;
   onReturnStarted?:(attempt:UnrepairedReturnAttempt)=>void;
+  onDisposalStarted?:(reason:string)=>void;
 }) {
   const queryClient = useQueryClient();
   const org=String(order?.organization_id||"");
@@ -111,6 +112,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
   });
   const [reason,setReason]=useState("");
   const [startReturnOnReject,setStartReturnOnReject]=useState(false);
+  const [startDisposalOnReject,setStartDisposalOnReject]=useState(false);
   const [loading,setLoading]=useState(() =>
     !queryClient.getQueryState(["orders", "quote", org, orderId])?.dataUpdatedAt);
   const [busy,setBusy]=useState(false);
@@ -197,7 +199,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     if(busy || submissionLocked.current || awaitingReturn)return;
     setModalFeedback(null);
     setConfirmationAction(action);
-    if(action==="reject"){setReason("");setStartReturnOnReject(false);}
+    if(action==="reject"){setReason("");setStartReturnOnReject(false);setStartDisposalOnReject(false);}
     if(action==="approve") {
       // Confere a execução em paralelo, mantendo o resumo da proposta visível.
       // A confirmação fica bloqueada até a validação terminar.
@@ -291,6 +293,13 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
         setModalFeedback(null);
         setStartReturnOnReject(false);
         onReturnStarted?.(startedReturn);
+        return;
+      }
+      if(action==="reject" && result.status==="rejected" && startDisposalOnReject && canStartReturn && onDisposalStarted){
+        setConfirmationAction(null);
+        setModalFeedback(null);
+        setStartDisposalOnReject(false);
+        onDisposalStarted(result.rejection_reason || reason.trim());
         return;
       }
       setModalFeedback({type:"success",message:action==="approve" && executionItems.length===0 ? "Orçamento aprovado. Os itens foram adicionados à execução da OS." : action==="approve" && revisingApprovedQuote ? "Nova versão aprovada. Os itens anteriores foram substituídos e o histórico preservado." : ACTION_SUCCESS[action]});
@@ -514,7 +523,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
               loading={busy}
               loadingText="Processando..."
               onClick={()=>{if(confirmationAction)void act(confirmationAction);}}>
-              {confirmationAction==="reject" && startReturnOnReject && canStartReturn ? "Confirmar" : confirmationAction ? ACTION_BUTTON_LABELS[confirmationAction] : "Confirmar"}
+              {confirmationAction==="reject" && (startReturnOnReject || startDisposalOnReject) && canStartReturn ? "Confirmar" : confirmationAction ? ACTION_BUTTON_LABELS[confirmationAction] : "Confirmar"}
             </BtnPrimary>}
           </>}
       </div>}>
@@ -589,11 +598,22 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                           <p className="mt-1 text-xs text-muted-foreground">Coloca o equipamento em aguardando retirada.</p>
                         </div>
                         <button id="reject-start-return" type="button" role="switch" aria-checked={startReturnOnReject} aria-label="Iniciar devolução sem reparo" disabled={busy}
-                          onClick={()=>setStartReturnOnReject(value=>!value)}
+                          onClick={()=>{setStartReturnOnReject(value=>!value);setStartDisposalOnReject(false);}}
                           className={`relative h-6 w-11 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${startReturnOnReject?"bg-primary":"bg-muted-foreground/35"}`}>
                           <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm ${startReturnOnReject?"translate-x-5":"translate-x-0"}`}/>
                         </button>
                       </div>
+                      {onDisposalStarted && <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+                        <div className="min-w-0">
+                          <label htmlFor="reject-start-disposal" className="text-sm font-semibold text-foreground">Iniciar descarte</label>
+                          <p className="mt-1 text-xs text-muted-foreground">Abre o fluxo de descarte com termo e evidência após a reprovação.</p>
+                        </div>
+                        <button id="reject-start-disposal" type="button" role="switch" aria-checked={startDisposalOnReject} aria-label="Iniciar descarte" disabled={busy}
+                          onClick={()=>{setStartDisposalOnReject(value=>!value);setStartReturnOnReject(false);}}
+                          className={`relative h-6 w-11 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${startDisposalOnReject?"bg-primary":"bg-muted-foreground/35"}`}>
+                          <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm ${startDisposalOnReject?"translate-x-5":"translate-x-0"}`}/>
+                        </button>
+                      </div>}
                       {startReturnOnReject&&<div className="space-y-1 rounded-lg bg-muted/40 p-3">
                         <p className="text-xs text-muted-foreground">Motivo da devolução</p>
                         <p className="text-sm font-semibold">Orçamento reprovado</p>
@@ -630,7 +650,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                     {confirmationAction==="approve"
                       ? "Após a confirmação, os itens serão aplicados à mesma OS."
                       : confirmationAction==="reject"
-                        ? (startReturnOnReject&&canStartReturn?"A OS continuará aberta até a entrega do equipamento.":"O motivo da rejeição ficará registrado.")
+                        ? (startReturnOnReject&&canStartReturn?"A OS continuará aberta até a entrega do equipamento.":startDisposalOnReject&&canStartReturn?"O descarte será aberto após a reprovação. A OS só será fechada após a confirmação do descarte.":"O motivo da rejeição ficará registrado.")
                         : confirmationAction==="reopen"
                           ? "A justificativa ficará no histórico e a nova versão deverá ser encaminhada para aprovação."
                           : "A proposta anterior será preservada no histórico de renegociações."}
