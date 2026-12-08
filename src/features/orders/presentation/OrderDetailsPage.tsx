@@ -29,7 +29,7 @@ import { OrderHistoryPage } from "./OrderHistoryPage";
 import { OrderDocumentsPage } from "./OrderDocumentsPage";
 import { OrderSignatureRequestDialog } from "./OrderSignatureRequestDialog";
 import { OrderTerminalExitDialog } from "./OrderTerminalExitDialog";
-import { isAwaitingUnrepairedReturn, type OrderTerminalOutcome, type UnrepairedReturnAttempt } from "../infrastructure/order-terminal-exit.repository";
+import { isAwaitingDisposal, isAwaitingUnrepairedReturn, type OrderTerminalOutcome, type UnrepairedReturnAttempt } from "../infrastructure/order-terminal-exit.repository";
 import { isLegacyRejectedQuoteReturn, isOrderTerminalDocumentVisible } from "../domain/order-terminal-document-visibility";
 import { getSignedSignatureDocument, listOrderSignatureRequests } from "@/features/documents/infrastructure/document-signatures.repository";
 import { signatureRequestCreationFeedback } from "@/features/documents/domain/document-signature-feedback.mjs";
@@ -296,6 +296,8 @@ export function OrderDetailsPage(props: Props) {
     return () => { active = false; };
   }, [quoteWorkflowEnabled, detail?.id, detail?.organization_id, visible, queryClient]);
   const awaitingUnrepairedReturn = isAwaitingUnrepairedReturn(detail);
+  const awaitingDisposal = isAwaitingDisposal(detail);
+  const awaitingTerminalExit = awaitingUnrepairedReturn || awaitingDisposal;
   // A devolução em OS com orçamento começa pela rejeição da versão atual.
   const returnQuoteForwarded = !quoteWorkflowEnabled || Boolean(quoteState?.orderId === detail?.id && quoteState.status === "rejected");
   const quoteExecutionAllowed = !quoteWorkflowEnabled ||
@@ -790,7 +792,7 @@ export function OrderDetailsPage(props: Props) {
         const situationId=attempt?.waiting_situation_id||previousSituationId;
         if(!situationId){void details.retryDetailLoad();return;}
         const situation=attempt
-          ? {id:situationId,name:"Aguardando retirada sem reparo",slug:"aguardando-retirada-sem-reparo",color:"#d97706"}
+          ? {id:situationId,name:terminalOutcome==="disposal_confirmed"?"Aguardando descarte":"Aguardando retirada sem reparo",slug:terminalOutcome==="disposal_confirmed"?"aguardando-descarte":"aguardando-retirada-sem-reparo",color:"#d97706"}
           : getSituationsForType(detail.service_type_id,situationId,undefined).find((item:any)=>item.id===situationId);
         await details.syncConfirmedOrderPatch(detail.id,{
           situation_id:situationId,
@@ -806,8 +808,8 @@ export function OrderDetailsPage(props: Props) {
             order_status:{...(current.order_status||{}),name:"Fechada"}}
           :current);
         notifyAdmin(result.outcome==="disposal_confirmed"
-          ? "Descarte confirmado. OS fechada com termo e evidência."
-          : "Devolução sem reparo confirmada. OS fechada com termo e evidência.","success");
+          ? "Descarte confirmado. OS fechada com evidência."
+          : "Devolução sem reparo confirmada. OS fechada com evidência.","success");
         void queryClient.invalidateQueries({queryKey:["orders"]});
         void queryClient.invalidateQueries({queryKey:["finance","losses",detail.organization_id]});
         void queryClient.invalidateQueries({queryKey:["inventory"]});
@@ -965,7 +967,7 @@ export function OrderDetailsPage(props: Props) {
 
         {detailSection === "products-services" && !isDisposal && quoteWorkflowEnabled ? <OrderQuoteWorkspace
           order={detail}
-          canEdit={!monitorView && !awaitingUnrepairedReturn && (hasPermission("orders.edit") || hasPermission("orders.update"))}
+          canEdit={!monitorView && !awaitingTerminalExit && (hasPermission("orders.edit") || hasPermission("orders.update"))}
           canManagePhotos={!monitorView && hasPermission("orders.section.images")}
           canRemovePhotos={!monitorView && hasPermission("orders.documents.remove")}
           onPricingChange={pricing => details.setDetail((current: any) => current ? { ...current, ...pricing } : current)}
@@ -973,7 +975,7 @@ export function OrderDetailsPage(props: Props) {
           footerHostId={"os-quote-toolbar-" + detail.id}
           actionsHostId={"os-quote-actions-" + detail.id}
           onStatusChange={status => setQuoteState({ orderId: detail.id, status })}
-           canStartReturn={!monitorView && hasPermission("orders.complete") && !detail.completed_at && !detail.cancelled_at}
+           canStartReturn={!monitorView && !awaitingTerminalExit && hasPermission("orders.complete") && !detail.completed_at && !detail.cancelled_at}
            onDisposalStarted={reason=>{
               if(terminalOrderIdRef.current!==detail.id || !hasPermission("orders.complete") || detail.completed_at || detail.cancelled_at)return;
               setTerminalInitialAttempt(null);
@@ -994,7 +996,7 @@ export function OrderDetailsPage(props: Props) {
 
         /> : detailSection === "products-services" && !isDisposal ? <OrderProductsServicesSection
           order={detail}
-          canEdit={!monitorView && !awaitingUnrepairedReturn && !detail.completed_at && !detail.cancelled_at && (hasPermission("orders.edit") || hasPermission("orders.update"))}
+          canEdit={!monitorView && !awaitingTerminalExit && !detail.completed_at && !detail.cancelled_at && (hasPermission("orders.edit") || hasPermission("orders.update"))}
           formatCurrency={formatCurrency}
           onPricingChange={pricing => details.setDetail((current: any) => current ? { ...current, ...pricing } : current)}
           onOverviewChange={handleItemsOverviewChange}
@@ -1050,11 +1052,13 @@ export function OrderDetailsPage(props: Props) {
         onResolve={() => openSolveOrder(detail)}
         onComplete={isDisposal ? () => setTerminalOutcome("disposal_confirmed") : openCompletion}
         onTerminalExit={outcome => {
+           if(awaitingDisposal && outcome!=="disposal_confirmed")return;
+           if(awaitingUnrepairedReturn && outcome!=="returned_unrepaired")return;
            if(outcome==="returned_unrepaired" && !awaitingUnrepairedReturn && !returnQuoteForwarded)return;
            const rejected=outcome==="returned_unrepaired" && quoteState?.orderId===detail.id && quoteState.status==="rejected";
            const quote=queryClient.getQueryData<{rejection_reason?:string}>(["orders","quote",detail.organization_id,detail.id]);
            setTerminalInitialAttempt(null);
-            setTerminalInitialReason(rejected?(quote?.rejection_reason||"Devolução após reprovação do orçamento."):"");
+            setTerminalInitialReason(rejected?(quote?.rejection_reason||"Devolução após reprovação do orçamento."):outcome==="disposal_confirmed"&&quoteState?.status==="rejected"?"Descarte após reprovação do orçamento: "+(quote?.rejection_reason||""):"");
            setTerminalOutcome(outcome);
          }}
         onEdit={() => { void openEdit(detail); }}
