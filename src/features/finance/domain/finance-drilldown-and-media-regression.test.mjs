@@ -35,3 +35,23 @@ test("foto da verificação e comprovante usam visualizador, com rotação apena
  assert.match(viewer,/Salvar rotação/);
  assert.match(viewer,/data-crm-media-overlay/);
 });
+
+test("salvar rotação não desloca botões de giro e documentos abrem pelo nome ou miniatura",async()=>{
+ const viewer=read("src/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer.tsx");
+ const modal=read("src/features/orders/presentation/OrderImages.tsx");
+ const panel=read("src/features/finance/presentation/FinanceDocumentsPanel.tsx");
+ const gallery=read("src/features/finance/presentation/FinanceOrderEvidenceGallery.tsx");
+ assert.match(viewer,/aria-label="Salvar rotação" className="absolute left-4 top-4/);
+ const controls=viewer.slice(viewer.indexOf('aria-label="Controles da imagem"'),viewer.indexOf('className="flex max-w-full shrink-0 flex-wrap'));
+ assert.doesNotMatch(controls,/Salvar rotação/);
+ assert.doesNotMatch(modal.slice(modal.indexOf("const rotationActions"),modal.indexOf("const saveRotationAction")),/Salvar rotação/);
+ assert.match(modal,/footer=\{saveRotationAction\}/);
+ assert.match(modal,/deltaRotation === 0 && !savingRotation \? "invisible"/);
+ assert.match(modal,/<footer[^>]*>\{saveRotationAction\}/);
+ assert.match(panel,/<EvidencePhoto document=\{item\} organizationId=\{organizationId\} label=\{item.file_name\} compact/);
+ assert.equal((panel.match(/onClick=\{\(\) => void view\(item\)\}/g)||[]).length,2);
+ assert.doesNotMatch(panel,/<Eye size=|> Abrir<\/AdminButton>/);
+ assert.match(panel,/showActions && <th/);
+ assert.match(gallery,/compact \? "h-10"/);
+ for(const [name,source] of Object.entries({viewer,modal,panel,gallery}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});

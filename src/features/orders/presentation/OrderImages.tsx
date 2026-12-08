@@ -789,11 +789,17 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
       className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-primary">
       <RotateCw size={16}/>
     </button>
-    {(onSaveRotation || saveOrientation) && deltaRotation !== 0 && <AdminButton variant="primary" size="sm" loading={savingRotation}
+  </> : null;
+
+  // Reserve a separate footer slot so rotating never shifts the header controls.
+  const saveRotationAction = url && (onSaveRotation || saveOrientation) ? <div className="flex shrink-0 items-center justify-end">
+    <AdminButton variant="primary" size="sm" loading={savingRotation}
+      disabled={deltaRotation === 0 || savingRotation}
+      className={deltaRotation === 0 && !savingRotation ? "invisible" : undefined}
       onClick={() => void saveRotation()} aria-label="Salvar rotação" title="Salvar rotação">
       Salvar rotação
-    </AdminButton>}
-  </> : null;
+    </AdminButton>
+  </div> : null;
 
   const zoomActions = url ? <div role="group" aria-label="Controles de zoom" className="flex shrink-0 items-center justify-center gap-1 pt-2 text-white">
     <button type="button" aria-label="Reduzir zoom" title="Reduzir zoom" disabled={zoom <= 1}
@@ -899,6 +905,7 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
         </div>
         {zoomActions}
       </main>
+      {saveRotationAction && <footer className="shrink-0 border-t border-border px-4 py-2">{saveRotationAction}</footer>}
     </section>, detached.host,
   );
 
@@ -909,6 +916,8 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
     description={description}
     minimizedDescription={image.name || "Imagem da OS"}
     className="max-w-6xl"
+    footer={saveRotationAction}
+    footerClassName="!py-2"
     headerActions={<>
       {(image.kind === "equipment" || image.kind === "label") && <AdminButton
         variant="secondary" size="sm" aria-label="Destacar janela" title="Abrir a foto em uma janela independente"

@@ -274,6 +274,7 @@ export function UnionWhatsAppMediaViewer({
   const viewer=<div data-crm-media-overlay="true" role="dialog" aria-modal={!detached} aria-label="Visualizar arquivo"
     onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}
     className={`${detached?"relative h-dvh w-full bg-background":placement==="drawer"?"pointer-events-auto absolute inset-0 z-50 bg-black/55":"fixed inset-0 z-[200] bg-black/55"} flex flex-col items-center gap-3 p-4`}>
+    {isPhoto&&onSaveRotation&&rotation!==normalizeMediaRotation(initialRotation)&&<button type="button" disabled={savingRotation} onClick={()=>void saveRotation()} aria-label="Salvar rotação" className="absolute left-4 top-4 z-20 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground shadow-sm disabled:opacity-60">{savingRotation?"Salvando...":"Salvar rotação"}</button>}
     <button type="button" onClick={onClose} aria-label="Fechar visualização"
       className="absolute right-4 top-4 z-10 rounded-full bg-black/65 p-2 text-white hover:bg-black/80">
       <X size={23}/>
@@ -336,7 +337,6 @@ export function UnionWhatsAppMediaViewer({
         className="rounded-md p-2 hover:bg-white/15">
         <RotateCw size={17}/>
       </button>
-      {isPhoto&&onSaveRotation&&rotation!==normalizeMediaRotation(initialRotation)&&<button type="button" disabled={savingRotation} onClick={()=>void saveRotation()} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-60">{savingRotation?"Salvando...":"Salvar rotação"}</button>}
     </div>}
     <div className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-3 rounded-lg bg-black/65 px-3 py-2">
       <span className="min-w-0 max-w-[60vw] truncate text-sm font-semibold text-white">{name}</span>

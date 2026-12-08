@@ -20,7 +20,7 @@ export function isFinancialEvidenceImage(document: FinancialAttachment) {
   return Boolean(document.mime_type?.startsWith("image/") || /\.(?:jpe?g|png|webp|gif)$/i.test(document.file_name));
 }
 
-function EvidencePhoto({ document, organizationId, label, large = false }: { document: FinancialAttachment; organizationId: string; label: string; large?: boolean }) {
+export function EvidencePhoto({ document, organizationId, label, large = false, compact = false }: { document: FinancialAttachment; organizationId: string; label: string; large?: boolean; compact?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible,setVisible] = useState(false);
   const [loaded,setLoaded] = useState(false);
@@ -38,11 +38,11 @@ function EvidencePhoto({ document, organizationId, label, large = false }: { doc
     queryFn:()=>createFinancialAttachmentSignedUrl(document.storage_path,document.storage_bucket||"financial-documents",true),
   });
   const url=query.data;
-  return <div ref={ref} style={{containerType:"size"}} className={`relative w-full overflow-hidden rounded-md bg-muted/30 ${large ? "h-48" : "h-24"}`}>
+  return <div ref={ref} style={{containerType:"size"}} className={`relative w-full overflow-hidden rounded-md bg-muted/30 ${compact ? "h-10" : large ? "h-48" : "h-24"}`}>
     {!loaded && !failed && !query.isError && <div role="status" aria-label="Carregando miniatura" className="absolute inset-0 flex items-center justify-center text-muted-foreground">
       {visible ? <LoaderCircle size={18} className="animate-spin"/> : <ImageIcon size={20}/>}
     </div>}
-    {failed || query.isError ? <div className="flex h-full flex-col items-center justify-center gap-1 text-[10px] text-muted-foreground"><ImageIcon size={20}/> Abrir imagem</div> : url && <img src={url} alt={label} crossOrigin="anonymous" loading="lazy" decoding="async" onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)} style={rotatedThumbnailStyle(document.rotation_degrees||0)} className={`object-contain transition-opacity ${loaded?"opacity-100":"opacity-0"}`}/>}
+    {failed || query.isError ? <div className="flex h-full flex-col items-center justify-center gap-1 text-[10px] text-muted-foreground"><ImageIcon size={20}/>{!compact && " Abrir imagem"}</div> : url && <img src={url} alt={label} crossOrigin="anonymous" loading="lazy" decoding="async" onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)} style={rotatedThumbnailStyle(document.rotation_degrees||0)} className={`object-contain transition-opacity ${loaded?"opacity-100":"opacity-0"}`}/>}
   </div>;
 }
 
