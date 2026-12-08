@@ -41,6 +41,7 @@ import { PdfPreviewDialog } from "@/shared/ui/admin/PdfPreviewDialog";
 import { OrderSignatureRequestDialog } from "./OrderSignatureRequestDialog";
 import { signatureRequestCreationFeedback } from "@/features/documents/domain/document-signature-feedback.mjs";
 import { SignatureQrDialog } from "./SignatureQrDialog";
+import { useWhatsAppConversationModal } from "@/features/whatsapp-channels/presentation/WhatsAppConversationModal";
 
 type PermissionCheck = (permission: string) => boolean;
 
@@ -105,6 +106,7 @@ export function OrderSignatureRequestsSection({
   const [requestsError, setRequestsError] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [createdQrLink, setCreatedQrLink] = useState<string | null>(null);
+  const {openWhatsAppConversation,whatsAppModal}=useWhatsAppConversationModal();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [auditRequest, setAuditRequest] = useState<DocumentSignatureRequestSummary | null>(null);
@@ -342,9 +344,11 @@ export function OrderSignatureRequestsSection({
       })}</div>}
     </div>
 
+    {whatsAppModal}
     <SignatureQrDialog link={createdQrLink} onClose={() => setCreatedQrLink(null)} />
     {createOpen && <OrderSignatureRequestDialog
       open={createOpen}
+      prepareWhatsAppDraft
       order={order}
       templates={onlineTemplates}
       usedItems={usedItems}
@@ -357,7 +361,10 @@ export function OrderSignatureRequestsSection({
       onRefreshRequests={() => void load()}
       onClose={() => setCreateOpen(false)}
       onCreated={result => {
-        if (result.link) setCreatedQrLink(result.link);
+        if(result.link&&result.whatsapp_draft&&hasPermission("whatsapp.inbox.view")&&hasPermission("whatsapp.inbox.send")){
+          const draft=result.whatsapp_draft;
+          openWhatsAppConversation({organizationId:order.organization_id,source:{kind:"order",orderId:order.id,customerId:order.customer_id||undefined,phone:draft.phone,customerName:draft.name,initialMessage:draft.message,signatureLink:result.link,signatureRecipientPhone:draft.phone}});
+        }else if (result.link) setCreatedQrLink(result.link);
         const feedback = signatureRequestCreationFeedback(result);
         setMessage({ text: feedback.message, type: feedback.type });
         void load();
