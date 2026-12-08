@@ -249,13 +249,7 @@ export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticke
   const mediaRequestInFlight=useRef(false);
   const [stickerZoom,setStickerZoom]=useState(false);
   const [imageZoom,setImageZoom]=useState(false);
-  useEffect(()=>setImageZoom(false),[message.id]);
-  useEffect(()=>{
-    if(!stickerZoom)return;
-    const onEscape=(event:KeyboardEvent)=>{if(event.key==="Escape")setStickerZoom(false);};
-    window.addEventListener("keydown",onEscape);
-    return()=>window.removeEventListener("keydown",onEscape);
-  },[stickerZoom]);
+  useEffect(()=>{setImageZoom(false);setStickerZoom(false);},[message.id]);
   const hasStoredMedia = Boolean(message.media_path || message.media_available);
   const loadMedia = useCallback(async (force=false) => {
     if (!hasStoredMedia || mediaRequestInFlight.current || !organizationId) return;
@@ -397,16 +391,7 @@ export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticke
         </div>}
       {mediaError && <span role="alert" className="text-[10px] text-red-600">{mediaError}</span>}
       </div>
-      {stickerZoom && mediaUrl && <div role="dialog" aria-modal="true" aria-label="Figurinha ampliada"
-        className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 p-6"
-        onClick={()=>setStickerZoom(false)}>
-        <button type="button" aria-label="Fechar figurinha ampliada" onClick={()=>setStickerZoom(false)}
-          className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25">
-          <X size={22}/>
-        </button>
-        <img src={mediaUrl} alt="Figurinha ampliada" onClick={event=>event.stopPropagation()}
-          className="max-h-[80vh] max-w-[80vw] object-contain"/>
-      </div>}
+      {stickerZoom && mediaUrl && <UnionWhatsAppMediaViewer url={mediaUrl} name="Figurinha do WhatsApp" type="sticker" onClose={()=>setStickerZoom(false)}/>}
     </>;
   }
   const mediaIcons = { image:ImageIcon, video:FileText, audio:Volume2, file:FileText,
