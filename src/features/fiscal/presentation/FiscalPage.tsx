@@ -330,8 +330,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
       {selectedSale&&<PrepareProductionNfe organizationId={organizationId} draft={selectedSale} sourceType="sale" onClose={()=>{setSelectedSale(null);void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}}/>}
       {manifestationDialog&&<FiscalManifestationDialog organizationId={organizationId} targets={manifestationDialog.targets} initialKind={manifestationDialog.kind} configured={manifestationConfigured} onClose={()=>{setManifestationDialog(null);setManifestationSelection([]);}} onChanged={()=>{void queryClient.invalidateQueries({queryKey:["fiscal-documents",organizationId]});void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId,"dashboard-overview"]});}}/>}
       {isDocuments&&<div className="space-y-4">
-        {activeTab==="other"&&<p className="text-xs text-muted-foreground">CT-e, eventos e documentos cujo papel fiscal ainda não pôde ser confirmado.</p>}
-        <AdminSearchPanel title={"Buscar "+documentTitle.toLowerCase()} fieldColumns={4} fields={[
+        <AdminSearchPanel title={"Buscar "+documentTitle.toLowerCase()} hideTitle={activeTab==="other"} fieldColumns={4} fields={[
           {value:"key",label:"Chave de acesso",content:<AdminSearchTextField label="Chave / identificador" value={keyInput} onChange={setKeyInput} placeholder="Buscar pela chave ou identificador"/>},
           {value:"model",label:"Tipo",content:<div><AdminFieldLabel label="Modelo fiscal"/><AdminSelect ariaLabel="Modelo fiscal" className={fiscalSearchControlClass} value={type} disabled={busy} onValueChange={v=>{setType(v);setPage(1);}} options={models.map(([value,label])=>({value,label}))}/></div>},
           {value:"dateFrom",label:"Data inicial",content:<FiscalSearchDate label="Data inicial" value={dateFrom} onChange={v=>{setDateFrom(v);setPage(1);}}/>},
