@@ -603,6 +603,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     return()=>window.clearTimeout(timeout);
   },[highlightQuotedId]);
   const [runningAction, setRunningAction] = useState<UnionWhatsAppInboxAction | null>(null);
+  const [optimisticFinish,setOptimisticFinish]=useState<{id:string;organizationId:string;account:string|null}|null>(null);
+  const attendanceActionGate=useRef(false);
   const finishedSendRef=useRef<{key:string;id:string}|null>(null);
   const finishedSendGate=useRef<object|null>(null);
   const [finishedFirstMessage,setFinishedFirstMessage] = useState("");
@@ -1764,11 +1766,13 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   // Nunca mostrar registros da aba anterior enquanto uma mudança de filtro
   // aguarda a resposta do Supabase. Assim "Em atendimento" não exibe
   // clientes com etiqueta/tempo da fila "Aguardando" por um frame.
-  const visible=filter==="in_att"
+  const visibleBeforeFinish=filter==="in_att"
     ? scopedConversations.filter(item=>item.status==="in_att" && !hasForwarding(item)).sort(latestMessageFirst)
     : filter==="waiting"
       ? scopedConversations.filter(queueOnly)
       : scopedConversations;
+  const visible=optimisticFinish && optimisticFinish.organizationId===activeOrganizationId && optimisticFinish.account===activeChannelPhone
+    ? visibleBeforeFinish.filter(item=>item.id!==optimisticFinish.id || item.status==="finished") : visibleBeforeFinish;
   const updateConversationFade=useCallback(()=>{
     const area=conversationListRef.current;
     if(area)setConversationFade(area.scrollHeight-area.scrollTop-area.clientHeight>2);
@@ -2138,12 +2142,21 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   };
 
   const operate = async (action: Exclude<UnionWhatsAppInboxAction, "send_text" | "mark_read">) => {
-    if (!selected || !activeOrganizationId || runningAction) return;
+    if (!selected || !activeOrganizationId || runningAction || attendanceActionGate.current) return;
+    const original=selected;
     const org = activeOrganizationId, channel = activeChannelId, account = activeChannelPhone, conversationId = selected.id;
     const sameScope = () => organizationRef.current === org && accountRef.current === account;
+    attendanceActionGate.current=true;
     setRunningAction(action);
+    if(action==="finish"){
+      setOptimisticFinish({id:conversationId,organizationId:org,account:account||null});
+      setSelectedId(null);
+      setSelectedFallback(null);
+    }
+    let confirmed=false;
     try {
       await operateUnionWhatsAppInbox(activeOrganizationId, selected.id, action);
+      confirmed=true;
       if (action === "assume") {
         // Only mark messages read after successfully claiming the conversation.
         if(attendancePreferences?.markReadWhenAssuming)
@@ -2158,6 +2171,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       }
       conversationTotalCacheRef.current.clear();
       conversationPageCacheRef.current.clear();
+      if(action==="finish")setConversations(current=>current.filter(item=>item.id!==conversationId || item.status==="finished"));
       await refresh(true);
       if (action === "assume" && channel && account && sameScope() && selectedIdRef.current === conversationId) {
         const updated = await getUnionWhatsAppConversation(org, conversationId, channel, account).catch(() => null);
@@ -2181,8 +2195,16 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       };
       if (successMessages[action]) notifyAdmin(successMessages[action],"success");
     } catch (reason) {
-      reportError(systemErrorMessage(reason, "Não foi possível atualizar o atendimento."));
+      if(sameScope()){
+        if(action==="finish"&&!confirmed&&selectedIdRef.current===null){
+          setSelectedFallback(original);
+          setSelectedId(conversationId);
+        }
+        reportError(systemErrorMessage(reason, "Não foi possível atualizar o atendimento."));
+      }
     } finally {
+      if(action==="finish")setOptimisticFinish(null);
+      attendanceActionGate.current=false;
       setRunningAction(null);
     }
   };
@@ -3619,9 +3641,9 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
               </div>}
               </div>
               </div>
-              {(runningAction==="assume" || runningAction==="finish") && <div
+              {runningAction==="assume" && <div
                 className="absolute inset-0 z-30 flex items-center justify-center bg-card/75 backdrop-blur-[1px]">
-                <LoadingState text={runningAction==="assume"?"Assumindo atendimento...":"Finalizando atendimento..."}/>
+                <LoadingState text="Assumindo atendimento..."/>
               </div>}
               {showJumpToLatest && <button type="button" onClick={() => scrollToLatest("smooth")}
                 className="absolute bottom-4 right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-lg transition hover:bg-muted"
