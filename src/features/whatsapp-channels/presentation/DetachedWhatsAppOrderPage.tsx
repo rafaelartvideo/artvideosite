@@ -24,6 +24,8 @@ export function DetachedWhatsAppOrderPage({
   const [currentOrderId,setCurrentOrderId]=useState(orderId);
   const currentOrderIdRef=useRef(orderId);
   const [documentOptions,setDocumentOptions]=useState<Array<{id:string;label:string}>>([]);
+  const signatureExpected=new URLSearchParams(window.location.search).get("signature")==="1";
+  const [signatureContext,setSignatureContext]=useState<{signatureLink:string;signatureRecipientPhone:string;initialMessage:string}|null>(null);
   const requests=useRef(new Map<string,DocumentRequest>());
   const valid=uuid.test(currentOrderId)&&uuid.test(expectedOrganizationId) &&
     activeOrganizationId===expectedOrganizationId && hasPermission("whatsapp.inbox.view");
@@ -69,6 +71,7 @@ export function DetachedWhatsAppOrderPage({
           requests.current.clear();
           currentOrderIdRef.current=nextId;
           setDocumentOptions([]);
+          setSignatureContext(null);
           setCurrentOrderId(nextId);
           const nextUrl=new URL("/admin/whatsapp-destacado/"+encodeURIComponent(nextId),
             window.location.origin);
@@ -80,6 +83,7 @@ export function DetachedWhatsAppOrderPage({
       }
       if(message.orderId!==currentOrderIdRef.current)return;
       if(message.type==="union-whatsapp-detached-context"){
+        if(signatureExpected&&typeof message.signatureLink==="string"&&/^https?:\/\//i.test(message.signatureLink)&&typeof message.signatureRecipientPhone==="string")setSignatureContext({signatureLink:message.signatureLink,signatureRecipientPhone:message.signatureRecipientPhone,initialMessage:typeof message.initialMessage==="string"?message.initialMessage.slice(0,4000):""});
         const options=Array.isArray(message.documentOptions)?message.documentOptions:[];
         setDocumentOptions(options.filter((item:unknown)=>{
           if(!item||typeof item!=="object")return false;
@@ -110,7 +114,7 @@ export function DetachedWhatsAppOrderPage({
       }
       requests.current.clear();
     };
-  },[valid,expectedOrganizationId,navigate]);
+  },[valid,expectedOrganizationId,navigate,signatureExpected]);
 
   const prepareDocument=useCallback((templateId:string):Promise<File>=>{
     const opener=window.opener;
@@ -129,14 +133,14 @@ export function DetachedWhatsAppOrderPage({
     });
   },[valid,expectedOrganizationId,currentOrderId,documentOptions]);
 
-  const reintegrate=useCallback((recipient:Recipient|null)=>{
+  const reintegrate=useCallback((recipient:Recipient|null,draft?:string)=>{
     const opener=window.opener;
     if(!opener || opener.closed){
       navigate("/admin/orders/"+currentOrderId,{replace:true});
       return;
     }
     opener.postMessage({type:"union-whatsapp-detached-reintegrate",
-      organizationId:expectedOrganizationId,orderId:currentOrderId,
+      organizationId:expectedOrganizationId,orderId:currentOrderId,draft,
       recipient:recipient ? {
         kind:recipient.kind,phone:recipient.phone,field:recipient.field,
         conversation_id:recipient.conversation_id,entity_contact_id:recipient.entity_contact_id,
@@ -162,6 +166,7 @@ export function DetachedWhatsAppOrderPage({
     organizationId:expectedOrganizationId,
     source:{
       kind:"order",orderId:currentOrderId,phone:"",customerName:"",
+      ...(signatureContext||{}),
       documentOptions,
       prepareDocument:documentOptions.length>0?prepareDocument:undefined,
     },
@@ -172,12 +177,12 @@ export function DetachedWhatsAppOrderPage({
     onOpenFull={()=>navigate("/admin/tools/union-whatsapp")}
   >
     <div className={`admin-crm ${darkTheme ? "dark" : ""} h-dvh overflow-hidden bg-background text-foreground`}>
-      <WhatsAppConversationModal
-        key={currentOrderId}
+      {signatureExpected&&!signatureContext?<div className="flex h-full items-center justify-center text-sm text-muted-foreground">Aguardando os dados da assinatura na janela principal...</div>:<WhatsAppConversationModal
+        key={currentOrderId+(signatureContext?":signature":"")}
         open detached context={context}
         onClose={()=>window.close()}
         onReintegrate={reintegrate}
-      />
+      />}
     </div>
   </UnionWhatsAppActivityProvider>;
 }
