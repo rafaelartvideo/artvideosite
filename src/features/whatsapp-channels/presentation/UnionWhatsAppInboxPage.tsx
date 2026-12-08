@@ -2139,6 +2139,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
 
   const operate = async (action: Exclude<UnionWhatsAppInboxAction, "send_text" | "mark_read">) => {
     if (!selected || !activeOrganizationId || runningAction) return;
+    const org = activeOrganizationId, channel = activeChannelId, account = activeChannelPhone, conversationId = selected.id;
+    const sameScope = () => organizationRef.current === org && accountRef.current === account;
     setRunningAction(action);
     try {
       await operateUnionWhatsAppInbox(activeOrganizationId, selected.id, action);
@@ -2147,21 +2149,29 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         if(attendancePreferences?.markReadWhenAssuming)
           await operateUnionWhatsAppInbox(activeOrganizationId, selected.id, "mark_read").catch(() => null);
       }
-      // Finalizar encerra o protocolo sem mudar a aba atual do operador.
-// A conversa passa para Finalizados, mas a lista permanece no filtro escolhido.
-      const nextFilter:Filter = action==="assume"
-        ? (hasForwarding(selected) ? "forwarded" : "in_att")
-        : action==="finish" ? filter : "waiting";
-      if (action!=="assume") setSelectedId(null);
-      if (filter!==nextFilter) {
-        // Changing tabs triggers one background list query; do not block the chat
-        // waiting for an unnecessary refresh using the previous filter.
-        setConversationPage(0);
-        setFilter(nextFilter);
-      } else {
-        void refresh(true);
+      // O status da conversa muda, mas a aba escolhida pelo operador não muda.
+      // Atualizar o filtro atual e manter a conversa assumida aberta, mesmo fora da lista.
+      if (!sameScope()) return;
+      if (action !== "assume" && selectedIdRef.current === conversationId) {
+        setSelectedId(null);
+        setSelectedFallback(null);
       }
-      if (action==="assume" && attendancePreferences?.focusComposerOnOpen)
+      conversationTotalCacheRef.current.clear();
+      conversationPageCacheRef.current.clear();
+      await refresh(true);
+      if (action === "assume" && channel && account && sameScope() && selectedIdRef.current === conversationId) {
+        const updated = await getUnionWhatsAppConversation(org, conversationId, channel, account).catch(() => null);
+        if (sameScope() && selectedIdRef.current === conversationId) {
+          if (updated) {
+            setSelectedFallback(updated);
+            setConversations(current => current.map(item => item.id === updated.id ? updated : item));
+          } else {
+            // Não manter o status anterior se a conversa já saiu da fila.
+            setSelectedFallback(null);
+          }
+        }
+      }
+      if (action==="assume" && sameScope() && selectedIdRef.current === conversationId && attendancePreferences?.focusComposerOnOpen)
         window.setTimeout(() => inputRef.current?.focus(), 100);
       const successMessages:Partial<Record<typeof action,string>> = {
         assume:"Atendimento assumido com sucesso.",
