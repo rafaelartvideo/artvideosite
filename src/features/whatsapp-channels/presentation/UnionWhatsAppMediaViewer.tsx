@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Download, ExternalLink, FileText, LoaderCircle, PanelTop, Play, Video, Save, RotateCcw, RotateCw, Scan, X, ZoomIn, ZoomOut } from "lucide-react";
 import { createPortal } from "react-dom";
 import { PdfInlineViewer } from "@/shared/ui/admin/PdfInlineViewer";
@@ -17,6 +17,8 @@ type WhatsAppMediaViewerProps = {
   placement?:"drawer"|"viewport";
   initialRotation?: number;
   onSaveRotation?: (degrees:number)=>Promise<void>;
+  navigation?: ReactNode;
+  imageDownloads?: ReactNode;
   onDocumentAction?:(action:"open"|"download",owner:Window)=>Promise<void>;
 };
 
@@ -46,7 +48,7 @@ const clampZoom=(value:number)=>Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,value));
 // A mesma visualização para imagens da conversa e arquivos do perfil do contato.
 // Tocar na imagem nunca abre outra guia: zoom, movimento e abertura do arquivo são ações separadas.
 export function UnionWhatsAppMediaViewer({
-  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,pdfSource,initialRotation=0,onSaveRotation,
+  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,pdfSource,initialRotation=0,onSaveRotation,navigation,imageDownloads,
 }:WhatsAppMediaViewerProps){
   const isImage=type==="image"||type==="sticker";
   const isPhoto=type==="image";
@@ -231,7 +233,7 @@ export function UnionWhatsAppMediaViewer({
     pointersRef.current.delete(event.pointerId);
     if(dragRef.current?.pointerId===event.pointerId)dragRef.current=null;
     if(pointersRef.current.size<2)pinchRef.current=null;
-    if(event.currentTarget.hasPointerCapture(event.pointerId)){
+    if(event.type!=="lostpointercapture"&&event.currentTarget.hasPointerCapture(event.pointerId)){
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
   };
@@ -275,7 +277,7 @@ export function UnionWhatsAppMediaViewer({
   const rotationDirty=isPhoto&&onSaveRotation&&rotation!==normalizeMediaRotation(initialRotation);
   const viewer=<div data-crm-media-overlay="true" role="dialog" aria-modal={!detached} aria-label="Visualizar arquivo"
     onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}
-    className={`${detached?"relative h-dvh w-full bg-background":placement==="drawer"?"pointer-events-auto absolute inset-0 z-50 bg-black/55":"fixed inset-0 z-[200] bg-black/55"} flex flex-col items-center gap-3 p-4`}>
+    className={`${detached?"relative h-dvh w-full bg-background":placement==="drawer"?"pointer-events-auto absolute inset-0 z-50 bg-black/55":"fixed inset-0 z-[200] bg-black/55"} pointer-events-auto flex flex-col items-center gap-3 p-4`}>
 
     <button type="button" onClick={onClose} aria-label="Fechar visualização"
       className="absolute right-4 top-4 z-10 rounded-full bg-black/65 p-2 text-white hover:bg-black/80">
@@ -289,7 +291,7 @@ export function UnionWhatsAppMediaViewer({
           onError={()=>{if(isPhoto&&corsFailedUrl!==url)setCorsFailedUrl(url);}}
           onDragStart={event=>event.preventDefault()}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-          onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}
+          onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd}
           onDoubleClick={()=>zoom>1?resetZoom():changeZoom(2)}
           style={{transform:"translate3d("+pan.x+"px,"+pan.y+"px,0) rotate("+rotation+"deg) scale("+(zoom*fitScale)+")",
             touchAction:"none",cursor:zoom>1?"grab":"zoom-in"}}
@@ -355,17 +357,18 @@ export function UnionWhatsAppMediaViewer({
     <div className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-3 rounded-lg bg-black/65 px-3 py-2">
       <span className="min-w-0 max-w-[60vw] truncate text-sm font-semibold text-white">{name}</span>
       {isPhoto ? <>
+        {navigation}
         <button type="button" onClick={detached?reintegrate:detach} title={detached?"Reintegrar ao CRM":"Abrir arquivo em janela destacada"}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground">
           {detached?<PanelTop size={14}/>:<ExternalLink size={14}/>}
           {detached?"Reintegrar ao CRM":"Destacar janela"}
         </button>
-        <button type="button" onClick={()=>void downloadPhoto()} disabled={downloadBusy}
+        {imageDownloads||<button type="button" onClick={()=>void downloadPhoto()} disabled={downloadBusy}
           aria-label="Baixar imagem em WebP" title="Baixar imagem em WebP"
           className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50">
           {downloadBusy?<LoaderCircle size={14} className="animate-spin"/>:<Download size={14}/>}
           {downloadBusy?"Baixando...":"Baixar"}
-        </button>
+        </button>}
       </> : isVideo ? null : onDocumentAction&&type==="file"?<button type="button" disabled={downloadBusy} onClick={event=>void documentAction("open",event.currentTarget.ownerDocument.defaultView||window)} className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground">Abrir arquivo</button> : <a href={url} target="_blank" rel="noopener noreferrer"
         className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground">
         Abrir arquivo
