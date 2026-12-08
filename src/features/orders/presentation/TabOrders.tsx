@@ -356,13 +356,13 @@ export function TabOrders({
     if (!completionFromListId || !completionFromListStarted || completionFromListReady || !completionController.open) return;
     if (completionController.billingPreparing || completionController.billingError) return;
     if (completionController.commercialItemsLoading || completionController.financeOptionsLoading
-      || completionController.warrantyLoading || completionController.paymentProofRequirementLoading) return;
+      || completionController.paymentProofRequirementLoading) return;
     setCompletionFromListReady(true);
   }, [
     completionFromListId, completionFromListStarted, completionFromListReady, completionController.open,
     completionController.billingPreparing, completionController.billingError,
     completionController.commercialItemsLoading, completionController.financeOptionsLoading,
-    completionController.warrantyLoading, completionController.paymentProofRequirementLoading,
+    completionController.paymentProofRequirementLoading,
   ]);
 
   useEffect(() => {
