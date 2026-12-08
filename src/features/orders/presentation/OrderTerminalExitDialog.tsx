@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { OrderImageLightbox } from "./OrderImages";
 import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
@@ -69,7 +68,7 @@ function TerminalEvidencePreview({ mediaId, name, mimeType }: {
   const isImage = Boolean(mimeType?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(name));
   return <div ref={previewRef} className="flex min-w-0 items-center gap-3 rounded-lg border border-primary/20 bg-card p-2.5">
     <button type="button" aria-label="Visualizar evidência" disabled={!url}
-      onClick={() => setViewerHost(previewRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || document.body)}
+      onClick={() => setViewerHost(previewRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || previewRef.current?.ownerDocument.body || document.body)}
       className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default">
       {isImage ? <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted/60" style={{containerType:"size"}}>
         {(loading || (url && loadedUrl !== url && failedUrl !== url)) && <span role="status" aria-label="Carregando miniatura" className="absolute inset-0 flex items-center justify-center"><LoaderCircle size={18} className="animate-spin text-muted-foreground"/></span>}
@@ -83,7 +82,7 @@ function TerminalEvidencePreview({ mediaId, name, mimeType }: {
         {(error || (url && failedUrl === url)) && <p className="mt-0.5 text-[11px] text-muted-foreground">Prévia indisponível.</p>}
       </div>
     </button>
-    {viewerHost && url && (isImage ? <OrderImageLightbox image={{key:mediaId,mediaId,url,name}} onClose={()=>setViewerHost(null)} description="Evidência da OS."/> : createPortal(<UnionWhatsAppMediaViewer url={url} name={name} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)}/>, viewerHost))}
+    {viewerHost && url && createPortal(<UnionWhatsAppMediaViewer url={url} name={name} type={isImage?"image":"file"} placement={viewerHost===viewerHost.ownerDocument.body?"viewport":"drawer"} onClose={()=>setViewerHost(null)} initialRotation={isImage?rotation.degrees:0} onSaveRotation={isImage&&rotation.canSave?rotation.save:undefined}/>,viewerHost)}
   </div>;
 }
 
@@ -130,7 +129,6 @@ export function OrderTerminalExitDialog({
   const [attachments,setAttachments]=useState<Array<{media_id:string;created_at?:string;attachment_type?:{name:string}|null;media?:{file_name?:string;mime_type?:string|null}|null}>>([]);
   const [attachmentTypeId,setAttachmentTypeId]=useState("");
   const [evidenceId,setEvidenceId]=useState("");
-  const [evidenceFile,setEvidenceFile]=useState<File|null>(null);
   const [uploading,setUploading]=useState(false);
   const uploadGate=useRef(false);
   const [stock,setStock]=useState<OrderTerminalStockItem[]>([]);
@@ -285,7 +283,7 @@ export function OrderTerminalExitDialog({
     finally{setSubmitting(false);setCancelConfirm(false);}
   };
 
-  const upload=async(file:File|null=evidenceFile)=>{
+  const upload=async(file:File)=>{
     if(!file||uploadGate.current||uploading||submitting||!attachmentTypeId)return;
     if(file.size<=0||file.size>25*1024*1024){
       setError("O arquivo deve ter até 25 MB e não pode estar vazio.");return;
@@ -300,7 +298,7 @@ export function OrderTerminalExitDialog({
         organizationId:org,serviceOrderId:orderId,
         attachmentTypeId,file,optimizePhoto:true,
       });
-      setEvidenceFile(null);setEvidenceId(mediaId);
+      setEvidenceId(mediaId);
       // Não recarregar estoque, parceiros e todas as assinaturas após um anexo.
       const updatedDocuments=await listOrderSituationDocuments(orderId,org);
       if(updatedDocuments.error)throw updatedDocuments.error;
@@ -346,8 +344,8 @@ export function OrderTerminalExitDialog({
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" side="bottom" className="z-[170] w-[min(22rem,calc(100vw-2rem))] p-4 text-xs leading-relaxed">
-        <p className="mb-2 font-bold text-foreground">{isReturn?"Devolução em duas etapas":"Encerramento sem cobrança"}</p>
-        <p>{isReturn?"A OS ficará aberta até a entrega efetiva do equipamento. Confirme a devolução para fechar a OS e registrar a perda, quando aplicável. A notificação e a assinatura do recebimento são opcionais. Solicite a assinatura, se desejar, somente na entrega física.":"A OS será fechada na situação correspondente. O registro ficará em Financeiro → Perdas, sem pagamento nem baixa de caixa."}</p>
+        <p className="mb-2 font-bold text-foreground">{isReturn?"Devolução em duas etapas":"Descarte em duas etapas"}</p>
+        <p>{isReturn?"A OS ficará aberta até a entrega efetiva do equipamento. Confirme a devolução para fechar a OS e registrar a perda, quando aplicável. A notificação e a assinatura do recebimento são opcionais. Solicite a assinatura, se desejar, somente na entrega física.":"A OS ficará aberta aguardando a destinação efetiva do equipamento. A assinatura do termo e a instituição destinatária são opcionais; a autorização do proprietário continua necessária. Ao confirmar o descarte, o registro ficará em Financeiro → Perdas, sem pagamento nem baixa de caixa."}</p>
         <p className="mt-2">Só as peças recuperadas e conferidas fisicamente voltarão ao estoque.</p>
       </PopoverContent>
     </Popover>
@@ -360,7 +358,7 @@ export function OrderTerminalExitDialog({
     closable={!submitting&&!uploading&&!signatureBusy}
     disableAnimation={step==="form"}
     transitionKey={step==="form"?(initiating?"start":"confirm"):step}
-    preparing={!initialAttempt&&(loading||(!isReturn&&templatesLoading))&&step==="form"}
+    preparing={!initialAttempt&&loading&&step==="form"}
     preparingKey={orderId+":"+outcome}
     preparingText={outcome==="disposal_confirmed"?"Preparando descarte...":"Preparando devolução..."}
     footer={step==="form" ? <div className="flex flex-wrap justify-end gap-2">
@@ -388,19 +386,20 @@ export function OrderTerminalExitDialog({
       }}
     /> : step==="qr" ? <SignatureQrDialog embedded link={qrLink}
       onClose={()=>{setQrLink(null);setStep("form");void refreshSignatures();}}/> : <div className="space-y-4">
-        {isReturn?<section className="space-y-3">
-          {!initiating&&<div className="flex items-center"><span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">Aguardando retirada sem reparo</span></div>}
-          {initiating?<><FSelect label="Motivo da devolução" required value={category}
+        <section className="space-y-3">
+          {initiating?(isReturn?<><FSelect label="Motivo da devolução" required value={category}
             onChange={(e:any)=>setCategory(e.target.value)} disabled={submitting}
             options={[{value:"",label:"Selecione o motivo"},...returnCategories.map(value=>({value,label:value}))]}/>
           <FTextarea label="Observações" required={category==="Outros"} rows={3} value={observations}
             onChange={(e:any)=>setObservations(e.target.value)} placeholder="Descreva as condições do equipamento..." disabled={submitting}/>
-          </>:<>
+          </>:<FTextarea label="Motivo do descarte" required rows={3} value={reason}
+            onChange={(e:any)=>setReason(e.target.value)} placeholder="Descreva o motivo do descarte..." disabled={submitting}/>):<>
+          <div className="flex items-center"><span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">{isReturn?"Aguardando retirada sem reparo":"Aguardando descarte"}</span></div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div><p className="text-xs text-muted-foreground">Motivo</p><p className="text-sm font-semibold">{attempt?.reason_category}</p></div>
+            <div><p className="text-xs text-muted-foreground">Motivo</p><p className="whitespace-pre-wrap break-words text-sm font-semibold">{isReturn?attempt?.reason_category:attempt?.reason}</p></div>
             <div><p className="text-xs text-muted-foreground">Aguardando desde</p><p className="text-sm font-semibold">{attempt&&new Date(attempt.started_at).toLocaleString("pt-BR")}</p></div>
           </div>
-          {attempt?.observations&&<p className="whitespace-pre-wrap text-sm">{attempt.observations}</p>}
+          {isReturn&&attempt?.observations&&<p className="whitespace-pre-wrap text-sm">{attempt.observations}</p>}
           <div className="space-y-3 border-t border-border pt-3">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
               <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] sm:gap-3">
@@ -408,40 +407,39 @@ export function OrderTerminalExitDialog({
                 <div><p className="text-xs text-muted-foreground">{customerCompany?"CNPJ":"CPF"}</p><p className="text-sm font-semibold tabular-nums">{customerDocument}</p></div>
                 <div><p className="text-xs text-muted-foreground">Telefone</p><p className="text-sm font-semibold tabular-nums">{customerPhone}</p></div>
               </div>
-              {onNotifyCustomer&&<AdminButton variant="secondary" className="shrink-0 border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300" disabled={submitting||loading||uploading||notificationConversationOpen} onClick={notifyCustomer}><WhatsAppBrandIcon size={16}/> {attempt?.notified_at?"Notificar novamente":"Notificar cliente (opcional)"}</AdminButton>}
+              {isReturn&&onNotifyCustomer&&<AdminButton variant="secondary" className="shrink-0 border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300" disabled={submitting||loading||uploading||notificationConversationOpen} onClick={notifyCustomer}><WhatsAppBrandIcon size={16}/> {attempt?.notified_at?"Notificar novamente":"Notificar cliente (opcional)"}</AdminButton>}
             </div>
-            <div className="space-y-1.5" aria-live="polite">
+            {isReturn&&<div className="space-y-1.5" aria-live="polite">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <p className={`flex items-center gap-1.5 text-xs font-semibold ${attempt?.notified_at?"text-emerald-700 dark:text-emerald-300":"text-muted-foreground"}`}>
                   {attempt?.notified_at?<><CheckCircle2 size={14}/> Cliente notificado</>:<>Notificação não enviada (opcional)</>}
                 </p>
                 {attempt?.notified_at&&<span className="text-xs text-muted-foreground">{new Date(attempt.notified_at).toLocaleString("pt-BR")}</span>}
               </div>
-
-            </div>
+            </div>}
           </div>
+          {!isReturn&&<div className="border-t border-border pt-3"><div className="flex items-end gap-2"><div className="min-w-0 flex-1"><FSelect label="Instituição destinatária (opcional)" value={partnerId}
+            onChange={(e:any)=>setPartnerId(e.target.value)} disabled={submitting}
+            options={[{value:"",label:"Nenhuma"},...partners.map(item=>({value:item.id,label:item.name}))]}/></div>
+            {canCreatePartner&&<AdminIconButton ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0" onClick={()=>setCreatingPartner(true)} disabled={submitting}><Plus size={18}/></AdminIconButton>}</div></div>}
           {cancelConfirm&&<div className="space-y-2 rounded-lg border border-border p-3">
-            <p className="text-sm">Cancelar a devolução e restaurar a situação anterior da OS?</p>
+            <p className="text-sm">{isReturn?"Cancelar a devolução e restaurar a situação anterior da OS?":"Cancelar o descarte e restaurar a situação anterior da OS?"}</p>
             <div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={submitting} onClick={()=>setCancelConfirm(false)}>Voltar</AdminButton><AdminButton variant="danger" disabled={submitting} loading={submitting} onClick={()=>void cancelReturn()}><Ban size={15}/> Confirmar cancelamento</AdminButton></div>
           </div>}
           </>}
-        </section>:<section className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <h3 className="text-sm font-bold text-foreground">{outcome==="disposal_confirmed"?"Motivo e instituição":"Motivo da devolução"}</h3>
-          <FTextarea label={outcome==="disposal_confirmed"?"Motivo do descarte":"Motivo da devolução"} required
-            rows={2} value={reason} onChange={(e:any)=>setReason(e.target.value)} readOnly={!initiating}
-            placeholder="Registre o motivo técnico e as condições verificadas..." disabled={submitting}/>
-          {!initiating&&<><div className="text-xs font-semibold text-amber-700">Aguardando descarte</div><div className="flex items-end gap-2"><div className="min-w-0 flex-1"><FSelect label="Instituição destinatária (opcional)" value={partnerId}
+        </section>
+        {!initiating&&<><div className="text-xs font-semibold text-amber-700">Aguardando descarte</div><div className="flex items-end gap-2"><div className="min-w-0 flex-1"><FSelect label="Instituição destinatária (opcional)" value={partnerId}
             onChange={(e:any)=>setPartnerId(e.target.value)} disabled={submitting}
             options={[{value:"",label:"Nenhuma"},...partners.map(item=>({value:item.id,label:item.name}))]}/></div>
             {canCreatePartner&&<AdminIconButton ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0" onClick={()=>setCreatingPartner(true)} disabled={submitting}><Plus size={18}/></AdminIconButton>}</div>
             {cancelConfirm&&<div className="space-y-2 rounded-lg border border-border p-3"><p className="text-sm">Cancelar o descarte e restaurar a situação anterior?</p><div className="flex justify-end gap-2"><AdminButton variant="secondary" onClick={()=>setCancelConfirm(false)}>Voltar</AdminButton><AdminButton variant="danger" loading={submitting} disabled={submitting} onClick={()=>void cancelReturn()}>Confirmar cancelamento</AdminButton></div></div>}</>}
         </section>}
         {!initiating&&<>
-        {isReturn?<><section className="space-y-2 border-t border-border pt-3">
+        <section className="space-y-2 border-t border-border pt-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1">
               <h3 className="text-sm font-bold text-foreground">Termo e assinaturas (opcional)</h3>
-              <p className="text-xs text-muted-foreground">{template?.name||"Termo de devolução"}</p>
+              <p className="text-xs text-muted-foreground">{template?.name||(isReturn?"Termo de devolução":"Termo de descarte")}</p>
               
             </div>
             <AdminButton variant="secondary" className="shrink-0" onClick={()=>setStep("signature")} disabled={!template||loading||templatesLoading||submitting||uploading}><FileSignature size={16}/> {activeTermRequest?"Consultar assinatura":signedRequests.length?"Solicitar outro termo":"Solicitar assinatura do termo"}</AdminButton>
@@ -456,13 +454,13 @@ export function OrderTerminalExitDialog({
 
           </div>
           {signedRequests.length>1&&<FSelect label="Termo assinado" value={signatureId} onChange={(e:any)=>setSignatureId(e.target.value)} options={signedRequests.map(r=>({value:r.id,label:`Assinado em ${new Date(r.signed_at||r.created_at).toLocaleString("pt-BR")} · ${r.external_signer_name||"Cliente"}`}))}/>}
-          {!template&&!templatesLoading&&<p className="text-xs text-muted-foreground">Modelo indisponível. A devolução pode ser confirmada sem assinatura.</p>}
+          {!template&&!templatesLoading&&<p className="text-xs text-muted-foreground">{isReturn?"Modelo indisponível. A devolução pode ser confirmada sem assinatura.":"Modelo indisponível. O descarte pode ser confirmado sem assinatura."}</p>}
         </section>
         <section className="space-y-2 border-t border-border pt-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1">
-              <h3 className="text-sm font-bold text-foreground">Evidência de devolução <span className="text-destructive">*</span></h3>
-              {!evidenceId&&<p className="text-xs text-muted-foreground">Foto ou PDF que comprova a entrega.</p>}
+              <h3 className="text-sm font-bold text-foreground">Evidência de {isReturn?"devolução":"descarte"} <span className="text-destructive">*</span></h3>
+              {!evidenceId&&<p className="text-xs text-muted-foreground">{isReturn?"Foto ou PDF que comprova a entrega.":"Foto ou PDF que comprova a destinação."}</p>}
             </div>
             <label className={`inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-dashed border-border px-5 py-2 text-sm font-semibold ${submitting||uploading||!attachmentTypeId?"cursor-not-allowed opacity-50":"cursor-pointer hover:bg-muted"}`}>
               {uploading?<LoaderCircle size={16} className="animate-spin"/>:<ImagePlus size={16}/>} {uploading?"Anexando...":evidenceId?"Trocar":"Adicionar"}
@@ -473,49 +471,8 @@ export function OrderTerminalExitDialog({
           {evidencePreview}
           {evidenceOptions.length>1&&<FSelect label="Evidência anexada" value={evidenceId} onChange={(e:any)=>setEvidenceId(e.target.value)} options={evidenceOptions.map((item,i)=>({value:item.media_id,label:item.media?.file_name||`Evidência ${i+1}`}))}/>}
           {!loading&&!attachmentTypeId&&<p role="alert" className="text-xs text-destructive">O tipo de evidência não está disponível nesta empresa.</p>}
-        </section></>:<>
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <h3 className="text-sm font-bold text-foreground">Termo e assinaturas (opcional)</h3>
-          <p className="text-xs text-muted-foreground">{template?.name||"Termo de encerramento"}</p>
-          {signedRequests.length>0?<div className="space-y-2">
-            <FSelect label="Termo assinado" value={signatureId} onChange={(e:any)=>setSignatureId(e.target.value)}
-              options={signedRequests.map(r=>({value:r.id,label:`Assinado em ${new Date(r.signed_at||r.created_at).toLocaleString("pt-BR")} · ${r.external_signer_name||"Cliente"}`}))}/>
-            <p className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-              <CheckCircle2 size={15}/> Assinatura registrada
-            </p>
-          </div>:<p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-            Sem assinatura (opcional).
-          </p>}
-          <AdminButton variant="secondary" onClick={()=>setStep("signature")} disabled={!template||submitting}>
-            <FileSignature size={16}/> {signedRequests.length?"Solicitar outro termo":"Solicitar assinatura do termo"}
-          </AdminButton>
-          {!template&&!templatesLoading&&<p className="text-xs text-destructive">Modelo não carregado. O descarte pode ser confirmado sem assinatura.</p>}
         </section>
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <h3 className="text-sm font-bold text-foreground">Evidência de {outcome==="disposal_confirmed"?"descarte":"devolução"}</h3>
-          <p className="text-xs text-muted-foreground">Anexe uma foto ou PDF para registrar a {outcome==="disposal_confirmed"?"destinação":"entrega"}.</p>
-          {evidenceOptions.length>0&&<FSelect label="Evidência anexada" value={evidenceId}
-            onChange={(e:any)=>setEvidenceId(e.target.value)}
-            options={evidenceOptions.map((a,i)=>({
-              value:a.media_id,label:a.media?.file_name||`Evidência ${i+1}`
-            }))}/>}
-          {evidencePreview}
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold hover:bg-muted">
-              <ImagePlus size={16}/> Selecionar foto ou PDF
-              <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,application/pdf"
-                onChange={e=>setEvidenceFile(e.currentTarget.files?.[0]||null)} disabled={submitting||uploading}/>
-            </label>
-            {evidenceFile&&<span className="min-w-0 max-w-44 truncate text-xs text-muted-foreground">{evidenceFile.name}</span>}
-            <AdminButton size="sm" disabled={!evidenceFile||!attachmentTypeId||uploading||submitting}
-              loading={uploading} onClick={()=>void upload()}>Anexar evidência</AdminButton>
-          </div>
-          {!loading&&!attachmentTypeId&&<p role="alert" className="text-xs text-destructive">
-            O tipo de evidência não está disponível nesta empresa.
-          </p>}
-        </section>
-        </>}
-        {stock.length>0 && <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+        {stock.length>0 && <section className="space-y-3 border-t border-border pt-3">
           <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
             <PackageCheck size={17}/> Conferência das peças
           </h3>
