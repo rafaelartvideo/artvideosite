@@ -75,6 +75,9 @@ html[data-admin-theme] :is([data-slot="select-content"], [data-slot="dropdown-me
 .admin-dialog-overlay {
 	top: var(--admin-shell-header-height, 4rem) !important;
 }
+.admin-dialog-overlay.admin-dialog-cover-shell {
+  top: 0 !important;
+}
 
 [data-admin-dialog-content="true"] {
 	top: calc(50dvh + 2rem - var(--admin-browser-bottom-half-inset, 0px)) !important;
