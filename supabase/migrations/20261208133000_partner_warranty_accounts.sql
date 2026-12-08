@@ -42,6 +42,10 @@ begin
     private.has_effective_organization_permission(v_partner.organization_id,'customers.edit') or
     private.has_effective_organization_permission(v_partner.organization_id,'customers.update')
   ) then return new; end if;
+  -- Ordinary non-partner changes must not serialize unrelated registration writes.
+  if not ('warranty'=any(v_partner.partner_modalities)) and not exists(
+    select 1 from public.financial_accounts a where a.organization_id=v_partner.organization_id and a.warranty_partner_id=v_id
+  ) then return new; end if;
   select exists(select 1 from public.entity_roles where entity_id=v_id and role='partner' and is_active)
     into v_active_partner;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('warranty-account:'||v_partner.organization_id::text,0));
@@ -50,7 +54,11 @@ begin
   if v_account.id is null and not (
     v_partner.is_active and v_active_partner and 'warranty'=any(v_partner.partner_modalities)
     and v_partner.warranty_auto_account
-    and private.is_organization_module_enabled(v_partner.organization_id,'finance')
+    and exists(select 1 from public.organizations o
+      join public.organization_modules om on om.organization_id=o.id
+      join public.system_modules sm on sm.key=om.module_key
+      where o.id=v_partner.organization_id and o.status='active' and om.module_key='finance'
+        and om.is_enabled and sm.is_active)
     and coalesce(v_partner.registration_source,'crm')<>'test'
   ) then return new; end if;
   v_name:=btrim(v_partner.name);
