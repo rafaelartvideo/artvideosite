@@ -384,3 +384,29 @@ test("descarte e devolução compartilham seções, anexo automático e visualiz
   assert.match(viewer,/Girar imagem 90 graus à direita/);
   assert.ok((await transformWithEsbuild(dialog,"OrderTerminalExitDialog.tsx",{loader:"tsx"})).code.length>100);
 });
+
+test("assinatura de OS e encerramentos prepara rascunho no atendimento, com QR e destinatário restrito",async()=>{
+ const signature=read("src/features/orders/presentation/OrderSignatureRequestDialog.tsx");
+ const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+ const terminal=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
+ const documents=read("src/features/orders/presentation/OrderSignatureRequestsSection.tsx");
+ const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
+ assert.equal((signature.match(/if \(prepareWhatsAppDraft\) \{/g)||[]).length,2);
+ assert.equal((signature.match(/whatsapp_draft:whatsappDraft/g)||[]).length,2);
+ assert.match(signature,/!prepareWhatsAppDraft && canSendInvite/);
+ assert.match(signature,/!prepareWhatsAppDraft && unionEnabled/);
+ assert.match(terminal,/onSignatureDraft\(result.whatsapp_draft,result.link\)/);
+ for(const source of [page,documents]) {
+   assert.match(source,/initialMessage:draft.message/);
+   assert.match(source,/signatureRecipientPhone:draft.phone/);
+   assert.match(source,/prepareWhatsAppDraft/);
+ }
+ assert.match(modal,/allRecipients.filter/);
+ assert.match(modal,/signaturePhones.includes\(phone\)/);
+ assert.match(modal,/useState\(Boolean\(signatureLink\)\)/);
+ assert.match(modal,/<QRCodeSVG value=\{signatureLink\}/);
+ assert.match(modal,/Ocultar QR/);
+ assert.match(modal,/Mostrar QR/);
+ assert.match(modal,/!source.signatureLink/);
+ for(const [name,source] of [["signature",signature],["page",page],["terminal",terminal],["documents",documents],["modal",modal]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
