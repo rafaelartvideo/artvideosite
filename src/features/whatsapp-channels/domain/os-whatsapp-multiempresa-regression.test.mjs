@@ -1645,3 +1645,19 @@ test("mini atendimentos formata as prévias e notificações com a mesma UI da c
   assert.ok(panel.includes('<WhatsAppFormattedText text={alert.preview}/>'));
   assert.ok(panel.includes('[&>span]:!whitespace-nowrap'));
 });
+
+test("ações de atendimento preservam a aba e finalização retira a conversa de forma otimista",()=>{
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const action=inbox.slice(inbox.indexOf("  const operate = async"),inbox.indexOf("  // Visualizar ou digitar"));
+  assert.doesNotMatch(action,/setFilter\(|setConversationPage\(/);
+  assert.match(action,/await refresh\(true\)/);
+  assert.match(action,/attendanceActionGate.current=true/);
+  const optimistic=action.indexOf("setOptimisticFinish({id:conversationId");
+  const request=action.indexOf("await operateUnionWhatsAppInbox");
+  assert.ok(optimistic>=0&&optimistic<request);
+  assert.match(action,/if\(action==="finish"&&!confirmed&&selectedIdRef.current===null\)/);
+  assert.match(action,/setSelectedFallback\(original\)/);
+  assert.match(action,/setOptimisticFinish\(null\)/);
+  assert.match(inbox,/visibleBeforeFinish.filter\(item=>item.id!==optimisticFinish.id \|\| item.status==="finished"\)/);
+  assert.doesNotMatch(inbox,/Finalizando atendimento\.\.\./);
+});
