@@ -5,12 +5,14 @@ import { salesHomologationImage } from "@/shared/domain/catalog-homologation-ima
 import { supabaseErrorMessage, uploadMediaFile, type MediaBucket } from "@/shared/infrastructure/media.repository";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { OrderImageLightbox } from "@/features/orders/presentation/OrderImages";
 
 export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem", canUpload = true, organizationId, photoActions = false, onRemove, removeIconOnly = false, coverFill = false }: {
   bucket: MediaBucket; currentMediaId?: string | null; onUpload: (mediaId: string) => void; onRemove?: () => void; label?: string; canUpload?: boolean; organizationId?: string | null; photoActions?: boolean; removeIconOnly?: boolean; coverFill?: boolean;
 }) {
   const [uploading, setUploading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [viewing, setViewing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const { url: currentUrl } = useMediaUrl(currentMediaId);
@@ -42,6 +44,15 @@ export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem"
   };
 
   const displayUrl = previewUrl || (currentMediaId ? currentUrl : null);
+  const saveRotation = async (file: File) => {
+    if (!canUpload || uploading || !currentMediaId) throw new Error("Imagem não disponível para edição.");
+    setUploading(true);
+    try {
+      const mediaId = await uploadMediaFile(bucket, file, organizationId);
+      onUpload(mediaId);
+      setViewing(false);
+    } finally { setUploading(false); }
+  };
   const handleRemove = () => {
     if (uploading || !canUpload || !onRemove || !currentMediaId) return;
     setPreviewUrl(null);
@@ -53,10 +64,10 @@ export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem"
     {coverFill
       ? <div className="mb-2 flex h-32 max-h-32 w-full min-w-0 flex-none items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/40 p-1.5 sm:h-36 sm:max-h-36">
           {displayUrl
-            ? <img src={displayUrl} alt="Foto de capa do produto" className="block h-full max-h-full w-full max-w-full object-contain" />
+            ? <button type="button" onClick={() => setViewing(true)} className="h-full w-full" aria-label="Visualizar imagem"><img src={displayUrl} alt="Foto de capa do produto" className="block h-full max-h-full w-full max-w-full object-contain" /></button>
             : <ImageIcon size={23} aria-label="Sem foto de capa" className="text-muted-foreground/60" />}
         </div>
-      : displayUrl && <div className="mb-3 flex h-28 w-full max-w-44 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted p-2"><img src={displayUrl} alt="" className="max-h-full max-w-full object-contain" /></div>}
+      : displayUrl && <div className="mb-3 flex h-28 w-full max-w-44 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted p-2"><button type="button" onClick={() => setViewing(true)} className="flex h-full w-full items-center justify-center" aria-label="Visualizar imagem"><img src={displayUrl} alt="" className="max-h-full max-w-full object-contain" /></button></div>}
     <input ref={inputRef} type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onChange={handleFile} className="hidden" />
     <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleFile} className="hidden" />
     {canUpload && (removeIconOnly
@@ -105,6 +116,7 @@ export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem"
           ><Trash2 size={16} /> Remover imagem</AdminButton>}
         </div>
     )}
+    {viewing && displayUrl && <OrderImageLightbox image={{ key: currentMediaId || displayUrl, url: displayUrl, name: label }} description="Imagem do cadastro." onClose={() => setViewing(false)} onSaveRotation={canUpload && currentMediaId && !uploading ? saveRotation : undefined} />}
     {!coverFill && canUpload && onRemove && !currentMediaId && <p className="mt-2 text-[11px] text-muted-foreground">Sem imagem. Você pode deixar este campo vazio.</p>}
   </div>;
 }
