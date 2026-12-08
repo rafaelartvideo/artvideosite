@@ -758,6 +758,7 @@ export function PdvSaleWorkspace({
             <Barcode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-primary" />
             <input
               ref={searchInputRef}
+              aria-busy={productsQuery.isFetching || undefined}
               value={search}
               onChange={event => setSearch(event.target.value)}
               onKeyDown={event => {
@@ -769,7 +770,7 @@ export function PdvSaleWorkspace({
               placeholder="Leia o código ou digite nome / SKU"
               className={cn(INPUT, "h-[48px] w-full border-primary/20 pl-10 pr-12 text-sm font-bold focus:border-primary")}
             />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 bg-white px-1.5 py-0.5 text-xs font-black text-[#7a8aa0]">F2</span>
+            {productsQuery.isFetching ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span> : <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 bg-white px-1.5 py-0.5 text-xs font-black text-[#7a8aa0]">F2</span>}
           </div>
           <p className="mt-1.5 text-xs leading-4 text-muted-foreground">O leitor continua pronto mesmo depois de mexer no carrinho. Código exato + Enter adiciona direto.</p>
         </AdminSearchPanel>
@@ -782,7 +783,7 @@ export function PdvSaleWorkspace({
         </div>
 
         <Section title="Produtos encontrados" flush>
-          {productsQuery.isPending ? <LoadingState text="Buscando produtos..." /> : products.length === 0 ? (
+          {productsQuery.isFetching ? <div className="min-h-32" aria-busy="true"/> : products.length === 0 ? (
             <EmptyState
               icon={Search}
               title={search ? "Nenhum produto encontrado" : "Nenhum produto disponível"}
