@@ -140,7 +140,11 @@ export function useFinanceEntries(
 
   const settlementMutation = useMutation({
     mutationFn: (draft: FinancialSettlementDraft) => registerFinancialSettlement(organizationId, draft),
-    onSuccess: (_result, draft) => invalidateEntry(draft.entry_id),
+    onSuccess: async (_result, draft) => {
+      invalidateEntry(draft.entry_id);
+      // Só liberar a transição para o resumo depois de obter o estado atualizado da baixa.
+      await queryClient.refetchQueries({queryKey:queryKeys.finance.entry(organizationKey,draft.entry_id),exact:true});
+    },
   });
 
   const adjustInstallmentMutation = useMutation({
