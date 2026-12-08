@@ -458,9 +458,9 @@ function WhatsAppIcon({size=19}:{size?:number}={}) {
     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.149-.67.149-.198.297-.768.966-.94 1.164-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.76-1.653-2.057-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.173.198-.298.297-.496.099-.198.05-.372-.025-.52-.074-.15-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.01-.372-.012-.57-.012s-.52.074-.793.372-1.04 1.016-1.04 2.479 1.065 2.875 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.71.306 1.263.489 1.695.625.712.226 1.36.194 1.872.118.571-.085 1.758-.718 2.006-1.412.248-.694.248-1.289.173-1.412-.074-.124-.272-.198-.57-.347zm-5.43 7.287h-.003a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.999-3.648-.236-.374a9.86 9.86 0 01-1.51-5.262c.002-5.442 4.429-9.87 9.874-9.87a9.81 9.81 0 016.986 2.895 9.81 9.81 0 012.89 6.99c-.002 5.444-4.43 9.87-9.866 9.87zm8.405-18.284A11.8 11.8 0 0012.04 0C5.495 0 .169 5.325.166 11.87a11.8 11.8 0 001.586 5.925L.064 23.968l6.318-1.657a11.86 11.86 0 005.653 1.44h.005c6.545 0 11.872-5.325 11.875-11.87a11.81 11.81 0 00-3.468-8.396z"/>
   </svg>;
 }
-export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, onPrepareOrderDocument, initialMessage, onNotificationSent }: {
+export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, onPrepareOrderDocument, initialMessage, onNotificationSent }: {
   onBack: () => void; onConfigure: () => void; onOpenCustomer?: (customerId:string) => void; onOpenOrder?: (orderId:string) => void;
-  embedded?: boolean; embeddedFullControls?: boolean; initialConversationId?: string | null;
+  embedded?: boolean; embeddedFullControls?: boolean; compactSignatureControls?:boolean; initialConversationId?: string | null;
   onEmbeddedReady?: (ready: boolean) => void;
   onChangeRecipient?: () => void;
   initialMessage?:string;
@@ -3426,13 +3426,13 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                 {embedded && onChangeRecipient && <AdminButton variant="secondary" size="sm"
                   title="Escolher outro número desta OS" aria-label="Trocar número"
                   onClick={onChangeRecipient} className="!h-8 !px-2.5">Trocar número</AdminButton>}
-                {(!embedded || embeddedFullControls) && canSend && !protocolFilter &&
+                {!compactSignatureControls && (!embedded || embeddedFullControls) && canSend && !protocolFilter &&
                   <AdminButton variant="secondary" size="sm" title="Registrar oportunidade futura"
                     onClick={()=>setOpportunityCreateOpen(true)} className="!h-8 !gap-1.5 !px-2">
                     <BookmarkPlus size={15}/><span className="hidden xl:inline">Oportunidade</span>
                   </AdminButton>}
-                {(!embedded || embeddedFullControls) && canAction("view_history") && <AdminButton variant="secondary" size="sm" title="Histórico de atendimentos" onClick={()=>void viewProtocols()} className="!h-8 !gap-1.5 !px-2"><History size={15}/><span className="hidden xl:inline">Protocolos</span></AdminButton>}
-                {(!embedded || embeddedFullControls) && canAction("manage_contacts") && <AdminButton
+                {!compactSignatureControls && (!embedded || embeddedFullControls) && canAction("view_history") && <AdminButton variant="secondary" size="sm" title="Histórico de atendimentos" onClick={()=>void viewProtocols()} className="!h-8 !gap-1.5 !px-2"><History size={15}/><span className="hidden xl:inline">Protocolos</span></AdminButton>}
+                {!compactSignatureControls && (!embedded || embeddedFullControls) && canAction("manage_contacts") && <AdminButton
                   variant="tertiary" size="sm" title="Editar contato" aria-label="Editar contato"
                   onClick={()=>{setContactsOpen(false);setEditContactId(selected.id);}}
                   className="!h-8 !gap-1.5 !px-2">
@@ -3447,10 +3447,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                         {participants.filter(item=>item.status==="requested").length}
                       </span>}
                   </AdminButton>}
-                {(!embedded || embeddedFullControls) && !protocolFilter && selected.status === "waiting" && canAction("assume") &&
+                {!compactSignatureControls && (!embedded || embeddedFullControls) && !protocolFilter && selected.status === "waiting" && canAction("assume") &&
                   <AdminButton size="sm" disabled={Boolean(runningAction)} onClick={() => void operate("assume")}><UserCheck size={15}/> Assumir</AdminButton>}
                 {(!embedded || embeddedFullControls) && !protocolFilter && selected.status === "in_att" && canOperateSelected && <>
-                  {onOpenOrder && hasPermission("orders.details.view") && canAction("link_orders") && <AdminButton
+                  {!compactSignatureControls && onOpenOrder && hasPermission("orders.details.view") && canAction("link_orders") && <AdminButton
                     variant="secondary" size="sm" title="Vincular OS deste cliente"
                     onClick={()=>void showOrders()} disabled={savingOrder}>
                     Vincular OS
@@ -3459,7 +3459,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                   {canAction("transfer") && <AdminButton variant="tertiary" size="sm" disabled={Boolean(runningAction)} onClick={() => void showRouting()}>
                     <ArrowRightLeft size={15}/> <span className="hidden sm:inline">Encaminhar</span>
                   </AdminButton>}
-                  {canAction("return_queue") && <AdminButton variant="warning" size="sm" disabled={Boolean(runningAction)} onClick={() => void operate("return_queue")}><RotateCcw size={15}/> <span className="hidden sm:inline">Devolver</span></AdminButton>}
+                  {!compactSignatureControls && canAction("return_queue") && <AdminButton variant="warning" size="sm" disabled={Boolean(runningAction)} onClick={() => void operate("return_queue")}><RotateCcw size={15}/> <span className="hidden sm:inline">Devolver</span></AdminButton>}
                   {canAction("finish") && <AdminButton size="sm" disabled={Boolean(runningAction)} onClick={() => void operate("finish")}>
                      {runningAction==="finish" ? <LoaderCircle size={15} className="animate-spin"/> : <CheckCircle2 size={15}/>}
                      {runningAction==="finish" ? "Finalizando..." : "Finalizar"}
@@ -3476,7 +3476,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
               onEdit={canAction("manage_contacts")?()=>{
                 setContactDetailsOpen(false);setEditContactId(selected.id);
               }:undefined}/>}
-            {hasPermission("customers.view") && <UnionWhatsAppCrmMenu key={`crm-menu:${selected.id}`}
+            {!compactSignatureControls && hasPermission("customers.view") && <UnionWhatsAppCrmMenu key={`crm-menu:${selected.id}`}
               context={linkedCustomers[selected.id]}
               open={crmDetailsOpen}
               onToggle={()=>setCrmDetailsOpen(open=>!open)}
