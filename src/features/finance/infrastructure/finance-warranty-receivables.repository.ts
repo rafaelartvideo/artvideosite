@@ -45,3 +45,9 @@ export async function prepareFinanceWarrantyReceivable(draft: PrepareWarrantyRec
   if(error)throw error;
   return data;
 }
+
+export async function getWarrantyDefaultPartner(organizationId:string,entryId:string):Promise<string|null> {
+  const {data,error}=await supabase.rpc("get_warranty_default_partner_v1",{p_organization_id:organizationId,p_entry_id:entryId});
+  if(error)throw error;
+  return data ? String(data) : null;
+}
