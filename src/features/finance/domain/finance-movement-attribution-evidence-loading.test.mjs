@@ -22,7 +22,7 @@ test("extrato identifica responsável pela OS e autor da baixa sem deduzir nomes
   assert.ok((await transformWithEsbuild(movements, "finance-movements.repository.ts", { loader: "ts" })).code);
   assert.ok((await transformWithEsbuild(view, "FinanceMovementsSection.tsx", { loader: "tsx" })).code);
   assert.match(movements, /select\("id,financial_entry_id,created_by"\)/);
-  assert.match(movements, /select\("id,completed_by"\)/);
+  assert.match(movements, /select\("id,completed_by,completed_at"\)/);
   assert.match(movements, /\.eq\("organization_id", org\)/);
   assert.match(movements, /actorNames\.get\(completedActorByOrder/);
   assert.match(movements, /actorNames\.get\(settlementActorById/);
