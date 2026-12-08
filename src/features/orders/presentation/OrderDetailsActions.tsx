@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ban, PackageCheck, PackagePlus, Pencil, Recycle, Wrench, X } from "lucide-react";
-import { isAwaitingUnrepairedReturn, type OrderTerminalOutcome } from "../infrastructure/order-terminal-exit.repository";
+import { isAwaitingDisposal, isAwaitingUnrepairedReturn, type OrderTerminalOutcome } from "../infrastructure/order-terminal-exit.repository";
 import { AdminButton, AdminIconButton, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { AdminSelect } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -51,18 +51,20 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
   const returnAwaitingDiagnosis = Boolean(detail.return_root_id && detail.return_classification === "analysis");
   const isDisposal = detail.service_type?.is_disposal === true;
   const awaitingReturn = isAwaitingUnrepairedReturn(detail);
-  const canChangeSituation = !cancelled && !awaitingReturn && !quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis && hasPermission("orders.situation.change") && !isOrderSituationLocked(detail, quoteExecutionAllowed);
+  const awaitingDisposal = isAwaitingDisposal(detail);
+  const awaitingExit = awaitingReturn || awaitingDisposal;
+  const canChangeSituation = !cancelled && !awaitingExit && !quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis && hasPermission("orders.situation.change") && !isOrderSituationLocked(detail, quoteExecutionAllowed);
   const canEdit = hasPermission("orders.edit");
-  const canRequestParts = partsRequestEnabled && !awaitingReturn && !isDisposal && !quoteMode && !returnAwaitingDiagnosis && quoteExecutionAllowed && hasPermission("orders.request_parts") && detail.is_solved !== true && !detail.completed_at && !cancelled;
-  const canResolve = !awaitingReturn && !isDisposal && !quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis && hasPermission("orders.solve") && !detail.is_solved && !detail.cannot_be_solved && !cancelled;
+  const canRequestParts = partsRequestEnabled && !awaitingExit && !isDisposal && !quoteMode && !returnAwaitingDiagnosis && quoteExecutionAllowed && hasPermission("orders.request_parts") && detail.is_solved !== true && !detail.completed_at && !cancelled;
+  const canResolve = !awaitingExit && !isDisposal && !quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis && hasPermission("orders.solve") && !detail.is_solved && !detail.cannot_be_solved && !cancelled;
   const returnReady = !detail.return_root_id || (detail.return_classification && detail.return_classification !== "analysis");
-  const canComplete = !awaitingReturn && !quoteMode && hasPermission("orders.complete") && quoteExecutionAllowed && !returnAwaitingDiagnosis && (isDisposal || detail.is_solved) && returnReady && !detail.completed_at && !cancelled;
+  const canComplete = !awaitingExit && !quoteMode && hasPermission("orders.complete") && quoteExecutionAllowed && !returnAwaitingDiagnosis && (isDisposal || detail.is_solved) && returnReady && !detail.completed_at && !cancelled;
   const canTerminalExit = hasPermission("orders.complete") && !detail.completed_at && !cancelled;
-  const canStartReturn = canTerminalExit && !awaitingReturn && !isDisposal && returnQuoteForwarded;
+  const canStartReturn = canTerminalExit && !awaitingExit && !isDisposal && returnQuoteForwarded;
   // A reprovação impede executar o reparo, mas não impede o descarte documentado.
-  const canStartDisposal = canTerminalExit && !awaitingReturn && !isDisposal && (quoteExecutionAllowed || returnQuoteForwarded);
-  const canEditOrder = !awaitingReturn && !quoteMode && !detail.return_root_id && !returnAwaitingDiagnosis && canEdit && !detail.is_solved && !detail.completed_at && !cancelled;
-  const canCancel = !awaitingReturn && !quoteMode && hasPermission("orders.cancel") && !detail.completed_at && !cancelled;
+  const canStartDisposal = canTerminalExit && !awaitingExit && !isDisposal && !returnAwaitingDiagnosis && (quoteExecutionAllowed || returnQuoteForwarded);
+  const canEditOrder = !awaitingExit && !quoteMode && !detail.return_root_id && !returnAwaitingDiagnosis && canEdit && !detail.is_solved && !detail.completed_at && !cancelled;
+  const canCancel = !awaitingExit && !quoteMode && hasPermission("orders.cancel") && !detail.completed_at && !cancelled;
   const busyCancelling = cancelling || localCancelling;
 
   const confirmCancellation = async (reason: string) => {
@@ -99,7 +101,8 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
           {quoteMode && quoteFooterHostId && <div id={quoteFooterHostId} className="flex w-full min-w-0 flex-nowrap items-center justify-end gap-1.5 md:w-auto md:flex-wrap md:gap-2" />}
           {canRequestParts && <AdminButton variant="tertiary" onClick={onRequestParts} aria-label="Pedir peças" title="Pedir peças" className="h-10 w-10 min-w-0 !px-0 md:h-10 md:w-auto md:!px-4"><PackagePlus className="h-5 w-5 shrink-0 md:h-4 md:w-4" /><span className="sr-only md:not-sr-only">Pedir peças</span></AdminButton>}
           {canResolve && <BtnPrimary onClick={onResolve} aria-label="Solucionar OS" title="Solucionar OS" className="h-10 w-10 min-w-0 shrink-0 !px-0 md:w-auto md:!px-4 md:text-sm"><Wrench className="h-5 w-5 shrink-0 md:h-4 md:w-4" /><span className="sr-only md:not-sr-only">Solucionar</span></BtnPrimary>}
-          {canComplete && (isDisposal ? <BtnPrimary onClick={onComplete} className="h-10 px-3 text-xs sm:text-sm">Finalizar descarte</BtnPrimary> : <OrderConclusionButton onClick={() => onComplete()} mobileIconOnly aria-label="Concluir OS" />)}
+          {canComplete && (isDisposal ? <BtnPrimary onClick={onComplete} className="h-10 px-3 text-xs sm:text-sm">Iniciar descarte</BtnPrimary> : <OrderConclusionButton onClick={() => onComplete()} mobileIconOnly aria-label="Concluir OS" />)}
+          {canTerminalExit && awaitingDisposal && <BtnPrimary onClick={()=>onTerminalExit("disposal_confirmed")} className="h-10 px-3 text-xs sm:text-sm"><Recycle size={16}/> Confirmar descarte</BtnPrimary>}
           {canTerminalExit && awaitingReturn && <BtnPrimary onClick={()=>onTerminalExit("returned_unrepaired")} className="h-10 px-3 text-xs sm:text-sm"><PackageCheck size={16}/> Confirmar devolução</BtnPrimary>}
           {canStartReturn && <AdminButton variant="secondary" onClick={()=>onTerminalExit("returned_unrepaired")} className="h-10 shrink-0 px-3 text-xs sm:text-sm"><PackageCheck size={16}/> Iniciar devolução</AdminButton>}
           {canStartDisposal && <AdminButton variant="secondary" onClick={()=>onTerminalExit("disposal_confirmed")} aria-label="Iniciar descarte" title="Iniciar descarte" className="h-10 shrink-0 px-3 text-xs"><Recycle size={16}/><span className="hidden md:inline">Iniciar descarte</span></AdminButton>}
