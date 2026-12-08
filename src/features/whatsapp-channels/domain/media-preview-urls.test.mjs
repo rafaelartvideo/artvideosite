@@ -196,7 +196,9 @@ test("visualizador do WhatsApp gira imagens nos dois sentidos, sem alterar mídi
   assert.match(viewer,/rotateImage\(90\)/);
   assert.match(viewer,/rotate\("\+rotation\+"deg\)/);
   assert.match(viewer,/rotationRef\.current=normalizeMediaRotation\(initialRotation\);/);
-  assert.match(viewer,/setRotation\(0\);/);
+  assert.match(viewer,/setRotation\(rotationRef\.current\);/);
+  assert.match(viewer,/initialRotation=0,onSaveRotation/);
+  assert.match(viewer,/isPhoto&&onSaveRotation&&rotation!==normalizeMediaRotation/);
   assert.match(viewer,/useLayoutEffect/);
   assert.match(viewer,/ResizeObserver\(syncDimensions\)/);
   assert.match(viewer,/aria-label="Restaurar zoom"/);
