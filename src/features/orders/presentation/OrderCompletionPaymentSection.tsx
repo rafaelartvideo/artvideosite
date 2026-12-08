@@ -271,12 +271,6 @@ export function OrderCompletionPaymentSection({
           </div>
         </div>
 
-        {completion.financeOptionsLoading && (
-          <div className="border-y border-border py-4 text-sm text-muted-foreground">
-            <InlineLoading text="Carregando formas de recebimento..." />
-          </div>
-        )}
-
         {completion.financeOptionsError && (
           <div className="border-y border-red-200 py-4 text-sm font-semibold text-red-700">
             Não foi possível carregar as opções financeiras: {completion.financeOptionsError}
@@ -315,7 +309,7 @@ export function OrderCompletionPaymentSection({
                       required
                       className={missingMethod(installment.payment_method_id) ? "border-red-500 focus:ring-red-500/40" : undefined}
                       value={installment.payment_method_id}
-                      disabled={saving || completion.financeOptionsLoading}
+                      disabled={saving} loading={completion.financeOptionsLoading}
                       options={[{ value: "", label: "Selecione" }, ...methods.map(item => ({ value: item.id, label: item.name }))]}
                       onChange={(event: any) => completion.updateInstallment(installment.id, { payment_method_id: event.target.value })}
                     />
