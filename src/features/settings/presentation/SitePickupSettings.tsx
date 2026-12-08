@@ -205,7 +205,8 @@ export function SitePickupSettings({ canUpdate, onBack }: { canUpdate: boolean; 
           </div>
           <FInput label="CEP" required inputMode="numeric" placeholder="00000-000"
             maxLength={9} disabled={fieldDisabled} value={formatZipCode(form.postal_code)}
-            hint={lookupLoading ? "Buscando endereço pelo CEP..." : "Rua, bairro, cidade e UF são preenchidos automaticamente."}
+            loading={lookupLoading}
+            hint="Rua, bairro, cidade e UF são preenchidos automaticamente."
             onChange={(event: any) => changeZip(event.target.value)} />
           <FInput label="UF" required value={form.state} maxLength={2} disabled={fieldDisabled}
             onChange={(event: any) => patch("state", event.target.value.replace(/[^a-z]/ig, "").toUpperCase())}
