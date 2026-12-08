@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type DragEvent as ReactDragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { Camera, Download, ExternalLink, MoreVertical, PanelTop, RotateCcw, RotateCw, Scan, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
@@ -522,8 +522,8 @@ function openOrderImageWindow(): DetachedOrderImageWindow | null {
   }
 }
 
-export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrientation, initialRotation, description = "Imagem vinculada à ordem de serviço." }: {
-  image: OrderImage; onClose: () => void; onSaveRotation?: (file: File) => Promise<void> | void; onSaveOrientation?: (degrees: number) => Promise<void>; initialRotation?: number; description?: string;
+export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrientation, initialRotation, navigation, description = "Imagem vinculada à ordem de serviço." }: {
+  image: OrderImage; onClose: () => void; onSaveRotation?: (file: File) => Promise<void> | void; onSaveOrientation?: (degrees: number) => Promise<void>; initialRotation?: number; navigation?: ReactNode; description?: string;
 }) {
   const { url: mediaUrl } = useMediaUrl(image.url ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
@@ -870,6 +870,7 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
           <AdminButton variant="secondary" size="sm" onClick={reintegrateImage} title="Reintegrar a imagem ao modal da OS">
             <PanelTop size={15}/> Reintegrar ao CRM
           </AdminButton>
+          {navigation}
           {rotationActions}
           {downloadActions}
           <button type="button" aria-label="Fechar janela destacada" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><X size={17}/></button>
@@ -898,6 +899,7 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
         className="hidden md:inline-flex" onClick={detachImage}>
         <ExternalLink size={15}/> <span>Destacar janela</span>
       </AdminButton>}
+      {navigation}
       {rotationActions}
       {downloadActions}
     </>}
