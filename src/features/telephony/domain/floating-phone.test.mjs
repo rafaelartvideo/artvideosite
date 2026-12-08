@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read=path=>readFileSync(path,"utf8");
+const read=path=>readFileSync(path,"utf8").replaceAll("\r\n","\n");
 
 test("mini-PABX uses the real dialer and never disconnects the SIP session from a quick control",async()=>{
   const floatingPath="src/features/telephony/presentation/UnionPbxFloatingPhone.tsx";
