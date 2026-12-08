@@ -53,3 +53,27 @@ test("extrato e contas a receber mostram carregamento de anexo e prévia de imag
   assert.match(section, /Carregando prévia de/);
   assert.match(section, /Salvando as evidências da OS/);
 });
+
+test("extrato prepara dados antes de expandir, usa totais filtrados e três colunas",async()=>{
+ const view=read("src/features/finance/presentation/FinanceMovementsSection.tsx");
+ const accounts=read("src/features/finance/presentation/FinanceAccountsSection.tsx");
+ const sql=read("supabase/migrations/20261208204202_finance_statement_filtered_totals.sql");
+ assert.doesNotMatch(view,/movimentações registradas|accounts.slice\(0, 2\)/);
+ assert.match(view,/get_financial_movement_totals_v1/);
+ assert.match(view,/label:"Entradas"/);
+ assert.match(view,/label:"Saídas"/);
+ assert.match(view,/preparing=\{preparingStatement\}/);
+ assert.match(view,/preparingText="Preparando extrato\.\.\."/);
+ assert.match(view,/lg:grid-cols-3/);
+ assert.match(view,/grid items-start gap-3 sm:grid-cols-2/);
+ assert.match(view,/queryKeys.finance.attachments/);
+ assert.match(sql,/access.user_id is not null/);
+ assert.match(sql,/access.can_view/);
+ assert.match(sql,/movement.organization_id = p_organization_id/);
+ assert.match(sql,/sum\(amount\) filter\(where direction='credit'\)/);
+ assert.match(sql,/sum\(amount\) filter\(where direction='debit'\)/);
+ assert.match(accounts,/!editingWarrantyAccount&&<>/);
+ assert.match(accounts,/>Salvar<\/AdminButton>/);
+ assert.match(accounts,/\[&_th\]:uppercase/);
+ for(const [name,source] of Object.entries({view,accounts}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
