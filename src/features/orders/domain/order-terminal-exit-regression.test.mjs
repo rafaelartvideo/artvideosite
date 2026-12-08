@@ -407,7 +407,7 @@ test("assinatura de OS e encerramentos prepara rascunho no atendimento, com QR e
  assert.match(modal,/<QRCodeSVG value=\{signatureLink\}/);
  assert.match(modal,/Ocultar QR/);
  assert.match(modal,/Mostrar QR/);
- assert.match(modal,/!source.signatureLink/);
+ assert.match(modal,/!next\.source\.signatureLink && reuseDetachedWhatsAppWindow\(next\)/);
  for(const [name,source] of [["signature",signature],["page",page],["terminal",terminal],["documents",documents],["modal",modal]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
 });
 
