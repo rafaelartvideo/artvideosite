@@ -362,3 +362,25 @@ test("descarte em duas etapas persiste tentativa, valida evidência atual e acei
   for(const required of ["drop constraint if exists terminal_disposal_requires_signature","if p_signature_request_id is not null then","if v_partner is not null and not exists(","trg_guard_order_disposal_transition","trg_guard_quote_during_disposal","m.created_at>=a.started_at","set situation_id=a.prior_situation_id","set completed_at=new.completed_at","physical_confirmed' is distinct from 'true'"]) assert.ok(sql.includes(required),required);
   assert.ok((await transformWithEsbuild(dialog,"OrderTerminalExitDialog.tsx",{loader:"tsx"})).code.length>100);
 });
+
+test("descarte e devolução compartilham seções, anexo automático e visualizador dos atendimentos",async()=>{
+  const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
+  const viewer=read("src/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer.tsx");
+  assert.equal((dialog.match(/<h3[^>]*>Termo e assinaturas/g)||[]).length,1);
+  assert.equal((dialog.match(/type="file"/g)||[]).length,1);
+  assert.match(dialog,/Evidência de \{isReturn\?"devolução":"descarte"\}/);
+  assert.match(dialog,/if\(file\)void upload\(file\)/);
+  assert.match(dialog,/evidenceId\?"Trocar":"Adicionar"/);
+  assert.doesNotMatch(dialog,/setEvidenceFile|Anexar evidência|OrderImageLightbox/);
+  assert.match(dialog,/<UnionWhatsAppMediaViewer\b/);
+  assert.match(dialog,/initialRotation=\{isImage\?rotation.degrees:0\}/);
+  assert.match(dialog,/onSaveRotation=\{isImage&&rotation.canSave\?rotation.save:undefined\}/);
+  assert.match(dialog,/rotatedThumbnailStyle\(rotation.degrees\)/);
+  assert.match(dialog,/data-admin-dialog-content/);
+  assert.match(dialog,/Instituição destinatária \(opcional\)/);
+  assert.match(dialog,/isReturn&&onNotifyCustomer/);
+  assert.match(viewer,/Salvar rotação/);
+  assert.match(viewer,/Girar imagem 90 graus à esquerda/);
+  assert.match(viewer,/Girar imagem 90 graus à direita/);
+  assert.ok((await transformWithEsbuild(dialog,"OrderTerminalExitDialog.tsx",{loader:"tsx"})).code.length>100);
+});
