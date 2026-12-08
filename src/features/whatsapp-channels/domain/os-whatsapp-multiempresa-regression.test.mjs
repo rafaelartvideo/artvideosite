@@ -1231,7 +1231,7 @@ test("WhatsApp da nova OS reutiliza a mesma janela destacada sem abrir vários p
   assert.match(popup,/message\.type==="union-whatsapp-detached-switch"/);
   assert.match(popup,/setCurrentOrderId\(nextId\)/);
   assert.match(popup,/window\.history\.replaceState/);
-  assert.match(popup,/key=\{currentOrderId\}/);
+  assert.match(popup,/key=\{currentOrderId\+\(signatureContext\?":signature":""\)\}/);
   assert.match(manager,/message\.type==="union-whatsapp-detached-document"/);
   assert.match(manager,/message\.type==="union-whatsapp-detached-reintegrate"/);
 });
