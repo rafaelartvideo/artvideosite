@@ -6,10 +6,14 @@ import { RefreshCcw, TrendingDown } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { formatCurrency } from "@/shared/domain/formatters";
-import { AdminButton, AdminCard, AdminDialog, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminDialog, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
-import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
+import { AdminSearchPanel, AdminSearchTextField, AdminSearchClearButton } from "@/shared/ui/admin/AdminSearchPanel";
+import { FinanceTableRow } from "./FinanceTableRow";
+import { FinanceTableSurface } from "./FinanceTableSurface";
+import { STATUS_TONE_CLASSES, type StatusTone } from "@/shared/domain/status-tone";
+import { useDebouncedValue } from "@/shared/application/useDebouncedValue";
 import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
@@ -24,6 +28,10 @@ type Loss = {
   source_type: string;
   signature_request_id: string | null;
   evidence_media_id: string | null;
+  quote_items_snapshot?: Array<Record<string,unknown>>;
+  quote_reason?:string|null;
+  rejected_at?:string|null;
+  quote_loss_id?:string|null;
 };
 type LossSummary = {
   events: number; potential: number; confirmed: number; recovered: number;
@@ -33,7 +41,7 @@ type TerminalSummary = { disposal_count:number; unrepaired_return_count:number; 
 const isTerminalLoss=(item:Loss)=>item.source_type==="disposal_confirmed"||item.source_type==="returned_unrepaired";
 const terminalLabel=(item:Loss)=>item.source_type==="disposal_confirmed"?"Descarte confirmado":"Devolução sem reparo";
 const STATUS: Record<LossStatus, { label: string; className: string }> = {
-  pending_return: { label: "Aguardando devolução", className: "text-amber-700 dark:text-amber-400" },
+  pending_return: { label: "Aguardando encerramento", className: "text-amber-700 dark:text-amber-400" },
   confirmed: { label: "Perda confirmada", className: "text-red-700 dark:text-red-400" },
   renegotiated: { label: "Em renegociação", className: "text-blue-700 dark:text-blue-400" },
   superseded: { label: "Substituída por nova reprovação", className: "text-muted-foreground" },
@@ -41,12 +49,15 @@ const STATUS: Record<LossStatus, { label: string; className: string }> = {
 };
 const STATUS_OPTIONS = [
   { value: "all", label: "Todas as situações" },
-  { value: "pending_return", label: "Aguardando devolução" },
+  { value: "pending_return", label: "Aguardando encerramento" },
   { value: "confirmed", label: "Perda confirmada" },
   { value: "renegotiated", label: "Em renegociação" },
   { value: "superseded", label: "Substituída" },
   { value: "recovered", label: "Recuperada" },
 ];
+const LOSS_TONES:Record<LossStatus,StatusTone>={pending_return:"waiting",confirmed:"danger",renegotiated:"progress",superseded:"neutral",recovered:"success"};
+function lossStatusLabel(item:Loss){return isTerminalLoss(item)?(item.source_type==="disposal_confirmed"?"Descarte confirmado":"Devolução confirmada"):STATUS[item.status]?.label||item.status;}
+function LossBadge({item}:{item:Loss}){return <span className={`inline-flex items-center rounded-full border px-2 py-1 text-[10px] font-semibold leading-none ${STATUS_TONE_CLASSES[LOSS_TONES[item.status]||"neutral"].badge}`}>{lossStatusLabel(item)}</span>}
 function dateBoundary(value: string, nextDay = false) {
   if (!value) return "";
   const [y,m,d] = value.split("-").map(Number);
@@ -64,6 +75,8 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   const [to, setTo] = useState("");
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
+  const [metricFilter,setMetricFilter]=useState("all");
+  const debouncedSearch=useDebouncedValue(search,300);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(30);
   const [selected, setSelected] = useState<Loss | null>(null);
@@ -81,7 +94,7 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   };
   const start = dateBoundary(from);
   const end = dateBoundary(to,true);
-  const cleanedSearch = search.trim().replace(/[^\p{L}\p{N}\s-]/gu,"").slice(0,70);
+  const cleanedSearch = debouncedSearch.trim().replace(/[^\p{L}\p{N}\s-]/gu,"").slice(0,70);
   const key = ["finance","losses",organizationId] as const;
   const summaryQuery = useQuery({
     queryKey: [...key,"summary",start,end],
@@ -109,18 +122,22 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
       return data as TerminalSummary;
     },
   });
-  const listQuery = useProgressiveItemsQuery({pageSize,pageIndex:8,
-    queryKey: [...key,"page",start,end,status,cleanedSearch,page,pageSize],
+  const listQuery = useProgressiveItemsQuery({pageSize,pageIndex:9,
+    queryKey: [...key,"page",start,end,status,cleanedSearch,metricFilter,page,pageSize],
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === organizationId ? previous : undefined,
     enabled: Boolean(organizationId),
     staleTime: 30_000,
     queryFn: async (page) => {
       let request = (supabase as any).from("finance_losses_unified_v1")
-        .select("id,organization_id,service_order_id,quote_version,os_number,customer_name,amount,reason,items_snapshot,status,occurred_at,confirmed_at,source_type,signature_request_id,evidence_media_id",{ count:"exact" })
+        .select("id,organization_id,service_order_id,quote_version,os_number,customer_name,amount,reason,items_snapshot,status,occurred_at,confirmed_at,source_type,signature_request_id,evidence_media_id,quote_items_snapshot,quote_reason,rejected_at,quote_loss_id",{ count:"exact" })
         .eq("organization_id",organizationId);
       if (start) request=request.gte("occurred_at",start);
       if (end) request=request.lt("occurred_at",end);
       if (status!=="all") request=request.eq("status",status);
+      if(metricFilter==="terminal")request=request.in("source_type",["disposal_confirmed","returned_unrepaired"]);
+      if(metricFilter==="quote")request=request.not("quote_loss_id","is",null);
+      if(metricFilter==="confirmed")request=request.eq("status","confirmed").not("quote_loss_id","is",null);
+      if(metricFilter==="pending_return"||metricFilter==="recovered")request=request.eq("status",metricFilter);
       if (cleanedSearch) request=request.or(
         `os_number.ilike.%${cleanedSearch}%,customer_name.ilike.%${cleanedSearch}%,reason.ilike.%${cleanedSearch}%`);
       const { data, count, error } = await request.order("occurred_at",{ascending:false})
@@ -132,10 +149,14 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   useEffect(() => {
     if (!summaryQuery.isPending && !listQuery.isPending) onInitialReady?.();
   }, [summaryQuery.isPending, listQuery.isPending, onInitialReady]);
-  useEffect(() => { setPage(1); }, [from,to,status,search,pageSize]);
+  useEffect(() => { setPage(1); }, [from,to,status,cleanedSearch,metricFilter,pageSize]);
   const summary = summaryQuery.data;
   const items = listQuery.data?.items || [];
   const total = listQuery.data?.total || 0;
+  const hasFilters=Boolean(from||to||status!=="all"||search||metricFilter!=="all");
+  const clearFilters=()=>{setFrom("");setTo("");setStatus("all");setSearch("");setMetricFilter("all");setPage(1);};
+  const selectMetric=(id:string)=>{setStatus("all");setMetricFilter(current=>current===id?"all":id);setPage(1);};
+  const closeDetail=()=>{setSelected(null);setSignedDocumentUrl("");setSignedDocumentError("");};
   const busy = summaryQuery.isPending || listQuery.isPending || terminalSummaryQuery.isPending;
   const error = listQuery.error || summaryQuery.error || terminalSummaryQuery.error;
 
@@ -149,81 +170,71 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
     </div>
     {summary && <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       {[
-        { label:"Descarte e devolução", value:String(Number(terminalSummaryQuery.data?.disposal_count||0)+Number(terminalSummaryQuery.data?.unrepaired_return_count||0)), detail:`${terminalSummaryQuery.data?.disposal_count||0} descartes · ${terminalSummaryQuery.data?.unrepaired_return_count||0} devoluções` },
-        { label:"Perda confirmada", value:formatCurrency(Number(summary.confirmed || 0)), detail:`${summary.confirmed_count || 0} equipamentos devolvidos` },
-        { label:"Aguardando devolução", value:formatCurrency(Number(summary.potential || 0)), detail:`${summary.pending_count || 0} orçamentos reprovados` },
-        { label:"Valores recuperados", value:formatCurrency(Number(summary.recovered || 0)), detail:"Orçamentos posteriormente aprovados" },
-        { label:"Eventos de reprovação", value:String(summary.events || 0), detail:"Inclui versões e renegociações" },
-      ].map(metric => <AdminCard key={metric.label} className="p-3 sm:p-4">
+        { id:"terminal",label:"Descarte e devolução", value:String(Number(terminalSummaryQuery.data?.disposal_count||0)+Number(terminalSummaryQuery.data?.unrepaired_return_count||0)), detail:`${terminalSummaryQuery.data?.disposal_count||0} descartes · ${terminalSummaryQuery.data?.unrepaired_return_count||0} devoluções` },
+        { id:"confirmed",label:"Perda confirmada", value:formatCurrency(Number(summary.confirmed || 0)), detail:`${summary.confirmed_count || 0} perdas confirmadas` },
+        { id:"pending_return",label:"Aguardando encerramento", value:formatCurrency(Number(summary.potential || 0)), detail:`${summary.pending_count || 0} orçamentos reprovados` },
+        { id:"recovered",label:"Valores recuperados", value:formatCurrency(Number(summary.recovered || 0)), detail:"Orçamentos posteriormente aprovados" },
+        { id:"quote",label:"Eventos de reprovação", value:String(summary.events || 0), detail:"Inclui versões e renegociações" },
+      ].map(metric => <button type="button" key={metric.id} aria-pressed={metricFilter===metric.id} onClick={()=>selectMetric(metric.id)} className={`relative rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-primary/40 sm:p-4 ${metricFilter===metric.id?"border-primary ring-1 ring-primary":"border-border"}`}>
+        {(summaryQuery.isFetching||terminalSummaryQuery.isFetching||metricFilter===metric.id&&listQuery.isFetching)&&<RefreshCcw size={14} className="absolute right-3 top-3 animate-spin text-muted-foreground" aria-label="Atualizando"/>}
         <p className="text-xs font-bold text-muted-foreground">{metric.label}</p>
-        <p className="mt-1 text-lg font-black tabular-nums text-foreground sm:text-xl">{metric.value}</p>
+        <p className={`mt-1 text-lg font-black tabular-nums ${metric.id==="confirmed"?"text-red-700 dark:text-red-300":metric.id==="recovered"?"text-emerald-700 dark:text-emerald-300":"text-foreground"} sm:text-xl`}>{metric.value}</p>
         <p className="mt-1 text-[11px] text-muted-foreground">{metric.detail}</p>
-      </AdminCard>)}
+      </button>)}
     </div>}
-    <AdminCard className="p-3 sm:p-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1fr_1fr_1.1fr_1.8fr_auto] lg:items-end">
-        <FInput label="De" type="date" value={from} onChange={(e: any)=>setFrom(e.target.value)} />
-        <FInput label="Até" type="date" value={to} onChange={(e: any)=>setTo(e.target.value)} />
-        <div className="col-span-2 lg:col-span-1">
-          <FSelect label="Situação" value={status} onChange={(e: any)=>setStatus(e.target.value)}
-            options={STATUS_OPTIONS} />
-        </div>
-        <div className="col-span-2 lg:col-span-1">
-          <FInput label="Buscar" placeholder="OS, cliente ou motivo" value={search}
-            onChange={(e:any)=>setSearch(e.target.value)} />
-        </div>
-        <div className="col-span-2 lg:col-span-1">
-          <AdminButton variant="secondary" onClick={()=>{ void queryClient.invalidateQueries({queryKey:key}); }}
-            className="w-full justify-center lg:w-auto"><RefreshCcw size={15}/> Atualizar</AdminButton>
-        </div>
-      </div>
-    </AdminCard>
-    <AdminProgressiveTable className="overflow-hidden" {...listQuery.progressive} countLabel="registros" hasActiveFilters={Boolean(from || to || status!=="all" || search)}>
-      {busy ? <AdminWorkspaceSkeleton columns={5} rows={pageSize} />
+    <AdminSearchPanel title="Buscar perdas" fieldColumns={4} fields={[
+      {value:"search",label:"OS, cliente ou motivo",content:<AdminSearchTextField label="Buscar" value={search} onChange={setSearch} placeholder="OS, cliente ou motivo"/>},
+      {value:"status",label:"Situação",content:<FSelect label="Situação" value={status} onChange={(e:any)=>{setStatus(e.target.value);setMetricFilter("all");}} options={STATUS_OPTIONS}/>},
+      {value:"from",label:"Data inicial",content:<FInput label="De" type="date" value={from} onChange={(e:any)=>{setFrom(e.target.value);if(to&&e.target.value>to)setTo(e.target.value);}}/>},
+      {value:"to",label:"Data final",content:<FInput label="Até" type="date" value={to} onChange={(e:any)=>{setTo(e.target.value);if(from&&e.target.value<from)setFrom(e.target.value);}}/>}
+    ]} headerActions={<div className="flex items-center gap-2">{hasFilters&&<AdminSearchClearButton onClick={clearFilters}/>}<AdminButton variant="secondary" size="sm" loading={listQuery.isFetching} onClick={()=>queryClient.invalidateQueries({queryKey:key})}><RefreshCcw size={15}/> Atualizar</AdminButton></div>}/>
+    <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...listQuery.progressive} countLabel="registros" hasActiveFilters={hasFilters}>
+      {busy ? <AdminWorkspaceSkeleton columns={6} rows={Math.min(pageSize,10)} />
       : error ? <div role="alert" className="p-5 text-sm text-destructive">
         {systemErrorMessage(error,"Não foi possível consultar as perdas.")}
       </div>
       : items.length===0 ? <div className="p-5">
         <EmptyState icon={TrendingDown} title="Nenhum registro encontrado" description="Reprovações, descartes e devoluções sem reparo aparecerão automaticamente aqui." />
       </div> : <>
-        <div className="overflow-x-auto">
-          <TopTableScrollbar />
-          <table className="min-w-[790px] w-full">
+        <div className="divide-y divide-border md:hidden">{items.map(item=><div role="button" tabIndex={0} key={item.id} aria-label={"Abrir perda da OS "+item.os_number} onClick={event=>{if(!(event.target instanceof Element&&event.target.closest("a,button")))setSelected(item);}} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){event.preventDefault();setSelected(item);}}} className="cursor-pointer space-y-2 p-4 text-xs hover:bg-muted/40">
+          <div className="flex items-start justify-between gap-2"><FinanceServiceOrderLink orderId={item.service_order_id} number={item.os_number}/><span className="font-semibold tabular-nums text-red-700 dark:text-red-300">{Number(item.amount)>0?formatCurrency(Number(item.amount)):"—"}</span></div>
+          <p className="font-semibold">{item.customer_name||"Cliente não informado"}</p><p>{item.reason}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-muted-foreground">{formatDate(item.occurred_at)}</span><LossBadge item={item}/></div>
+        </div>)}</div>
+        <FinanceTableSurface className="hidden md:block" embedded>
+          <table className="min-w-[880px] w-full">
             <thead><tr>
-              <th className="text-left">OS / Cliente</th><th className="text-left">Motivo</th>
+              <th className="text-left">OS</th><th className="text-left">Cliente</th><th className="text-left">Motivo</th>
               <th className="text-left">Data</th><th className="text-right">Valor</th><th className="text-left">Situação</th>
-              <th className="text-right">Ações</th>
             </tr></thead>
-            <tbody>{items.map(item=><tr key={item.id}>
-              <td><FinanceServiceOrderLink orderId={item.service_order_id} number={item.os_number} />
-                <p className="max-w-48 truncate text-xs text-muted-foreground">{item.customer_name || "Cliente não informado"}</p>
-                <p className="text-[10px] text-muted-foreground">{isTerminalLoss(item)?terminalLabel(item):`Orçamento v${item.quote_version}`}</p>
-              </td>
-              <td className="max-w-64"><p className="line-clamp-2 text-xs">{item.reason}</p></td>
+            <tbody>{items.map(item=><FinanceTableRow key={item.id} label={"Abrir perda da OS "+item.os_number} onOpen={()=>setSelected(item)}>
+              <td><FinanceServiceOrderLink orderId={item.service_order_id} number={item.os_number}/>
+                <p className="mt-1 text-[11px] text-muted-foreground">{isTerminalLoss(item)?terminalLabel(item):`Orçamento v${item.quote_version}`}</p></td>
+              <td className="max-w-56"><p className="truncate text-xs font-semibold" title={item.customer_name}>{item.customer_name||"Cliente não informado"}</p></td>
+              <td className="max-w-64"><p className="line-clamp-2 text-xs" title={item.reason}>{item.reason}</p></td>
               <td className="whitespace-nowrap text-xs">{formatDate(item.occurred_at)}</td>
-              <td className="whitespace-nowrap text-right font-bold tabular-nums">{isTerminalLoss(item)?"Sem baixa":formatCurrency(Number(item.amount||0))}</td>
-              <td><span className={`text-xs font-semibold ${STATUS[item.status]?.className || ""}`}>
-                {isTerminalLoss(item)?"Encerramento confirmado":STATUS[item.status]?.label || item.status}</span></td>
-              <td className="text-right"><AdminButton variant="quaternary" onClick={()=>setSelected(item)}>Visualizar</AdminButton></td>
-            </tr>)}</tbody>
+              <td className="whitespace-nowrap text-right text-xs font-semibold tabular-nums text-red-700 dark:text-red-300">{Number(item.amount)>0?formatCurrency(Number(item.amount)):"—"}</td>
+              <td><LossBadge item={item}/></td>
+            </FinanceTableRow>)}</tbody>
           </table>
-        </div>
+        </FinanceTableSurface>
         
       </>}
     </AdminProgressiveTable>
-    {selected && <AdminDialog open onClose={()=>{setSelected(null);setSignedDocumentUrl("");setSignedDocumentError("");}} title={`${isTerminalLoss(selected)?terminalLabel(selected):"Orçamento reprovado"} · OS ${selected.os_number}` }
+    {selected && <AdminDialog open onClose={closeDetail} title={`${isTerminalLoss(selected)?terminalLabel(selected):"Orçamento reprovado"} · OS ${selected.os_number}` }
       description={isTerminalLoss(selected)?`Encerrado em ${formatDate(selected.occurred_at)}`:`Versão ${selected.quote_version} · ${formatDate(selected.occurred_at)}`}
       className="max-w-2xl"
-      footer={<div className="flex justify-end"><BtnSecondary onClick={()=>setSelected(null)}>Fechar</BtnSecondary></div>}>
+      footer={<div className="flex justify-end"><BtnSecondary onClick={closeDetail}>Fechar</BtnSecondary></div>}>
       <div className="space-y-3 text-sm">
         <p><strong>Cliente:</strong> {selected.customer_name || "Não informado"}</p>
         <p><strong>Motivo:</strong> {selected.reason}</p>
-        <p><strong>Situação:</strong> {isTerminalLoss(selected)?"Encerramento confirmado":STATUS[selected.status]?.label || selected.status}</p>
+        <p><strong>Situação:</strong> <LossBadge item={selected}/></p>
         {isTerminalLoss(selected) ? <>
           <p className="text-xs text-muted-foreground">
-            Este encerramento não gerou conta a receber, pagamento ou movimentação de caixa.
+            Este encerramento não gerou conta a receber, pagamento ou movimentação de caixa. O valor indicado é a perda comercial do orçamento, não uma baixa financeira.
             Quantidades de peças só foram reintegradas ao estoque após conferência.
           </p>
+          {selected.quote_loss_id&&<div className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">Orçamento v{selected.quote_version} · {selected.rejected_at?formatDate(selected.rejected_at):""}</p><p className="text-xs">{selected.quote_reason}</p><div className="mt-2 flex justify-between font-semibold"><span>Valor não aprovado</span><span className="text-red-700 dark:text-red-300">{formatCurrency(Number(selected.amount||0))}</span></div></div>}
           <div className="rounded-lg border border-border">
             {(Array.isArray(selected.items_snapshot)?selected.items_snapshot:[]).length===0
               ?<p className="p-3 text-xs text-muted-foreground">Nenhuma peça com saída rastreada nesta OS.</p>
