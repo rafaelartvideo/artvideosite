@@ -92,7 +92,7 @@ test("financial tab badges count only pending balances, retain statement totals 
   assert.match(tab, /financial_movements/);
   assert.match(tab, /movements: movementsCount.data/);
   assert.match(tabs, /countTone: id === "receivables" \|\| id === "payables"/);
-  assert.match(shared, /STATUS_TONE_CLASSES.pending.badge/);
+  assert.match(shared, /STATUS_TONE_CLASSES\[countTone\]\.badge/);
 });
 
 test("financial detail subsection tabs are centered without altering report tabs", () => {
