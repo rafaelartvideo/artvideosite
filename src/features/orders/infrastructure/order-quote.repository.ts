@@ -280,3 +280,12 @@ export async function readOrderPricingAfterApproval(organizationId: string, orde
   if(error) throw error;
   return data;
 }
+
+export async function rejectQuoteAndStartDisposal(organizationId:string,serviceOrderId:string,version:number,reason:string):Promise<{quote:OrderQuoteProposal;attempt:UnrepairedReturnAttempt}> {
+  const {data,error}=await (supabase as any).rpc("reject_quote_and_start_disposal_v1",{
+    p_organization_id:organizationId,p_order_id:serviceOrderId,p_version:version,p_reason:reason.trim(),
+  });
+  if(error)throw error;
+  if(!data?.quote?.id||!data?.attempt?.id)throw new Error("Reprovação e início do descarte não confirmados.");
+  return {quote:data.quote,attempt:{...data.attempt,reason_category:"Descarte",observations:data.attempt.reason}};
+}
