@@ -33,6 +33,10 @@ import { getEntryReceiptDisplay, getOrderPaymentMethodNames } from "../domain/fi
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 
+function formatCreationDate(entry: FinancialEntry) {
+  return entry.created_at ? new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Maceio" }).format(new Date(entry.created_at)) : formatDate(entry.issue_date);
+}
+
 function formatDate(value?: string | null) {
   if (!value) return "—";
   const [year, month, day] = value.slice(0, 10).split("-");
@@ -348,8 +352,8 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           { value: "origin" as const, label: "Origem" },
           { value: "status", label: "Situação" },
           ...(isReceivable ? [{ value: "creator" as const, label: "Responsável" }] : []),
-          { value: "dueFrom", label: "Vencimento de" },
-          { value: "dueTo", label: "Vencimento até" },
+          { value: "dueFrom", label: isReceivable ? "Criação de" : "Vencimento de" },
+          { value: "dueTo", label: isReceivable ? "Criação até" : "Vencimento até" },
         ]}
         onChange={value => { setMobileCriterion(value); setCreatorOpen(false); }}
       >
@@ -368,7 +372,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
                 }} />
             : mobileCriterion === "dueFrom" || mobileCriterion === "dueTo"
               ? <input type="date" className={INPUT + " h-[42px] w-full min-w-0 text-sm"}
-                  aria-label={mobileCriterion === "dueFrom" ? "Vencimento de" : "Vencimento até"}
+                  aria-label={mobileCriterion === "dueFrom" ? (isReceivable ? "Criação de" : "Vencimento de") : (isReceivable ? "Criação até" : "Vencimento até")}
                   value={mobileCriterion === "dueFrom" ? dateFrom : dateTo}
                   onChange={event => {
                     if (mobileCriterion === "dueFrom") setDateFrom(event.target.value);
@@ -439,8 +443,8 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               <p className="px-3 py-2 text-xs text-muted-foreground">Nenhum responsável encontrado.</p>}
           </div>}
         </div>}
-        <FInput label="Vencimento de" type="date" value={dateFrom} onChange={(event: any) => setDateFrom(event.target.value)} />
-        <FInput label="Vencimento até" type="date" value={dateTo} onChange={(event: any) => setDateTo(event.target.value)} />
+        <FInput label={isReceivable ? "Criação de" : "Vencimento de"} type="date" value={dateFrom} onChange={(event: any) => setDateFrom(event.target.value)} />
+        <FInput label={isReceivable ? "Criação até" : "Vencimento até"} type="date" value={dateTo} onChange={(event: any) => setDateTo(event.target.value)} />
       </div>
     </AdminSearchPanel>
       <AdminProgressiveTable {...finance.entriesQuery.progressive} square countLabel="lançamentos" hasActiveFilters={hasFilters} className="[&_th]:md:py-2 [&_td]:md:py-2.5">
@@ -458,7 +462,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
                 <p className="shrink-0 text-xs font-semibold tabular-nums text-foreground">{warrantyNeedsDetails(entry) ? "A definir" : formatCurrency(entry.original_amount)}</p>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
-                <span>Vencimento: <strong className="text-foreground">{formatDate(entry.next_due_date)}</strong></span>
+                <span>{isReceivable ? "Criação" : "Vencimento"}: <strong className="text-foreground">{isReceivable ? formatCreationDate(entry) : formatDate(entry.next_due_date)}</strong></span>
                 <span>Pagamento: <strong className="text-foreground">{displayPaymentMethods(entry)}</strong></span>
                 <span>{isReceivable ? "Recebido" : "Pago"}: <strong className="text-emerald-600 dark:text-emerald-400">{receiptValue(entry)}</strong></span>
                 <span>Saldo: <strong className={["cancelled", "reversed"].includes(entry.approval_status) ? "text-muted-foreground" : isReceivable ? "text-foreground" : "text-amber-600 dark:text-amber-400"}>{["cancelled", "reversed"].includes(entry.approval_status) ? "—" : formatCurrency(isReceivable && !getEntryReceiptDisplay(entry).ambiguous ? getEntryReceiptDisplay(entry).open : entry.remaining_amount ?? entry.original_amount)}</strong></span>
@@ -486,7 +490,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               <th className="text-left">Origem</th>
               <th className="text-left">Cliente / Parceiro / Fornecedor</th>
               <th className="text-left">Formas de pagamento</th>
-              <th className="text-left">Vencimento</th>
+              <th className="text-left">{isReceivable ? "Criação" : "Vencimento"}</th>
               <th className="text-right">Valor</th>
               <th className="text-right">{isReceivable ? "Recebido" : "Pago"}</th>
                {!isReceivable && <th className="text-right">Pendente</th>}
@@ -498,7 +502,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
                 <td><p className="text-xs font-semibold text-foreground">{entry.origin_type === "manual" || entry.origin_type === "recurring" ? entry.description : entry.origin_type === "service_order" ? <FinanceServiceOrderLink orderId={entry.origin_reference} number={sourceValue(entry, "os_number")} label={originText(entry)} /> : originText(entry)}</p>{entry.origin_type === "recurring" && <p className="mt-1 text-[11px] text-muted-foreground">Assinatura / recorrência</p>}</td>
                 <td><p className="text-xs font-semibold text-foreground">{entry.counterpart_name_snapshot || "—"}</p><p className="mt-1 text-[11px] text-muted-foreground">{formatFinancialDocument(entry.counterpart_document_snapshot)}</p></td>
                 <td className="text-xs text-muted-foreground">{displayPaymentMethods(entry)}</td>
-                <td className="text-xs font-semibold">{formatDate(entry.next_due_date)}</td>
+                <td className="text-xs font-semibold">{isReceivable ? formatCreationDate(entry) : formatDate(entry.next_due_date)}</td>
                 <td className="text-right text-xs font-semibold tabular-nums text-foreground">{warrantyNeedsDetails(entry) ? "A definir" : formatCurrency(entry.original_amount)}</td>
                 <td className="text-right text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{receiptValue(entry)}</td>
                  {!isReceivable && <td className={`text-right text-xs font-semibold tabular-nums ${["cancelled", "reversed"].includes(entry.approval_status) ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>{["cancelled", "reversed"].includes(entry.approval_status) ? "—" : formatCurrency(entry.remaining_amount ?? entry.original_amount)}</td>}
@@ -588,6 +592,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               key={selectedEntryId}
               organizationId={finance.organizationId}
               entryId={selectedEntryId}
+              completionDate={finance.detailQuery.data.issue_date}
               defaultPartnerId={String(finance.detailQuery.data.source_details?.default_partner_id || "")}
               onClose={()=>setSettlementDialogOpen(false)}
               onPrepared={async()=>{
