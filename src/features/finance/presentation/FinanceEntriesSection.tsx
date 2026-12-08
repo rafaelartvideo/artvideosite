@@ -328,8 +328,8 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
   };
 
   useEffect(() => {
-    if (!finance.entriesQuery.isPending && !foundation.accountsQuery.isPending && (entryType !== "receivable" || !creatorsQuery.isPending) && (entryType === "receivable" || !recurring.rulesQuery.isFetching)) onInitialReady?.();
-  }, [onInitialReady, finance.entriesQuery.isPending, foundation.accountsQuery.isPending, creatorsQuery.isPending, recurring.rulesQuery.isFetching, entryType]);
+    if (!finance.entriesQuery.isPending && !foundation.accountsQuery.isPending && (entryType === "receivable" || !recurring.rulesQuery.isFetching)) onInitialReady?.();
+  }, [onInitialReady, finance.entriesQuery.isPending, foundation.accountsQuery.isPending, recurring.rulesQuery.isFetching, entryType]);
 
 
 
