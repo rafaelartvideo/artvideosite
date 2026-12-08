@@ -15,7 +15,7 @@ export type { OrderImage } from "../domain/order-image";
 export type OrderImageDownloadFormat = "original" | "png" | "jpeg" | "pdf";
 
 export const ORDER_IMAGE_DOWNLOAD_OPTIONS: ReadonlyArray<readonly [OrderImageDownloadFormat, string]> = [
-  ["original", "Baixar original"],
+  ["original", "Baixar formato original"],
   ["png", "Baixar em PNG"],
   ["jpeg", "Baixar em JPEG"],
   ["pdf", "Baixar em PDF"],
@@ -258,7 +258,7 @@ async function buildImagesPdf(images: OrderImage[], fileName: string) {
   triggerImageDownload(pdfBlob, fileName);
 }
 export async function downloadOrderImage(image: OrderImage, format: OrderImageDownloadFormat, index: number, degrees = 0) {
-  if (degrees && format !== "original") {
+  if (degrees) {
     const source = await loadOrderImageBlob(image);
     const file = await rotatePhotoFile(new File([source.blob], source.fileName, { type: source.blob.type }), degrees);
     return downloadOrderImage({ ...image, file }, format, index);
@@ -754,7 +754,7 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
     setBusyFormat(format);
     setDownloadError("");
     try {
-      if (format !== "original" && baseRotation !== 0) {
+      if (baseRotation !== 0) {
         const source = await loadOrderImageBlob(image);
         const corrected = await rotatePhotoFile(new File([source.blob], source.fileName, {type:source.blob.type}), baseRotation);
         await downloadOrderImage({...image,file:corrected}, format, 0);
