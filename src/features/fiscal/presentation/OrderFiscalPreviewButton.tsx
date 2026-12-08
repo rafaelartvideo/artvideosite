@@ -41,7 +41,7 @@ export function OrderFiscalPreviewButton({organizationId,orderId,orderNumber}:{o
   if(!allowed)return null;
   const prefetch=()=>{void queryClient.prefetchQuery(previewQuery(organizationId,orderId));};
   return <>
-    <div className="min-w-0 flex-1 md:flex-none"><AdminButton type="button" size="sm" variant="secondary" onPointerEnter={prefetch} onFocus={prefetch} onClick={()=>setOpen(true)}><FileText size={15}/> Fiscal</AdminButton></div>
+    <div className="min-w-0 flex-1 md:flex-none"><AdminButton type="button" size="sm" variant="secondary" className="admin-action-neutral-outline min-h-10 w-full md:w-auto" onPointerEnter={prefetch} onFocus={prefetch} onClick={()=>setOpen(true)}><FileText size={15}/> Fiscal</AdminButton></div>
     {open&&<OrderFiscalPreviewDialog organizationId={organizationId} orderId={orderId} orderNumber={orderNumber} onClose={()=>setOpen(false)}/>}
   </>;
 }
