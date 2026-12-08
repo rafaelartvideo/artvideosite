@@ -236,7 +236,6 @@ export function OrderCompletionModal({
     completion.open && !completion.completedSuccessfully && (
       completion.commercialItemsLoading
       || completion.financeOptionsLoading
-      || completion.warrantyLoading
       || completion.paymentProofRequirementLoading
     )
   );
@@ -467,10 +466,10 @@ export function OrderCompletionModal({
               Escolha a garantia que será aplicada nesta OS. O certificado ficará disponível para imprimir novamente após a conclusão.
             </p>
             <FSelect label="Prazo da garantia" value={completion.warrantyOptionId}
-              disabled={saving || completion.warrantyLoading}
+              disabled={saving} loading={completion.warrantyLoading}
               options={completion.warrantyOptions.length ? completion.warrantyOptions.map(option => ({
                 value: option.id, label: option.label + " · " + option.warranty_days + " dias" + (option.is_default ? " (padrão)" : ""),
-              })) : [{ value: "", label: completion.warrantyLoading ? "Carregando..." : "Garantia padrão · 90 dias" }]}
+              })) : [{ value: "", label: completion.warrantyLoading ? "Selecionar garantia..." : "Garantia padrão · 90 dias" }]}
               onChange={(event: any) => completion.setWarrantyOptionId(event.target.value)} />
             {completion.warrantyError && <p role="alert" className="text-sm font-semibold text-red-600">{completion.warrantyError}</p>}
           </div>
