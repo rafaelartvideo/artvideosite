@@ -396,11 +396,11 @@ test("assinatura de OS e encerramentos prepara rascunho no atendimento, com QR e
  assert.match(signature,/!prepareWhatsAppDraft && canSendInvite/);
  assert.match(signature,/!prepareWhatsAppDraft && unionEnabled/);
  assert.match(terminal,/onSignatureDraft\(result.whatsapp_draft,result.link\)/);
- for(const source of [page,documents]) {
-   assert.match(source,/initialMessage:draft.message/);
-   assert.match(source,/signatureRecipientPhone:draft.phone/);
-   assert.match(source,/prepareWhatsAppDraft/);
- }
+ assert.match(page,/initialMessage:draft.message/);
+ assert.match(page,/signatureRecipientPhone:draft.phone/);
+ assert.match(page,/prepareWhatsAppDraft/);
+ assert.match(documents,/prepareWhatsAppDraft/);
+ assert.match(documents,/onSignatureDraft\(result.whatsapp_draft,result.link\)/);
  assert.match(modal,/allRecipients.filter/);
  assert.match(modal,/signaturePhones.includes\(phone\)/);
  assert.match(modal,/useState\(Boolean\(signatureLink\)\)/);
@@ -409,4 +409,40 @@ test("assinatura de OS e encerramentos prepara rascunho no atendimento, com QR e
  assert.match(modal,/Mostrar QR/);
  assert.match(modal,/!source.signatureLink/);
  for(const [name,source] of [["signature",signature],["page",page],["terminal",terminal],["documents",documents],["modal",modal]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
+
+test("atendimento de assinatura mantém somente ações necessárias, documentos, QR e destacamento seguro",async()=>{
+ const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+ const docs=read("src/features/orders/presentation/OrderDocumentsPage.tsx");
+ const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ const manager=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppWindowManager.ts");
+ const popup=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppOrderPage.tsx");
+ assert.match(modal,/compactSignatureControls=\{Boolean\(signatureLink\)\}/);
+ assert.match(modal,/!signatureLink && canCreateOrder/);
+ assert.match(modal,/signature_invite:true/);
+ assert.match(modal,/found.signature_next_action==="assume".*operateUnionWhatsAppInbox/);
+ assert.match(modal,/const canDetach=source.kind==="order" && !source.onNotificationSent && !detached/);
+ assert.match(modal,/currentSignatureDraft/);
+ assert.match(modal,/const conversationBody=signatureLink\?/);
+ assert.match(modal,/showSignatureQr&&<aside/);
+ assert.match(modal,/Copiar link/);
+ assert.match(inbox,/!compactSignatureControls && .*canAction\("return_queue"\)/);
+ assert.match(inbox,/!compactSignatureControls && .*canAction\("view_history"\)/);
+ assert.match(inbox,/!compactSignatureControls && .*canAction\("manage_contacts"\)/);
+ assert.match(inbox,/!compactSignatureControls && .*selected.status === "waiting"/);
+ assert.match(inbox,/!compactSignatureControls && .*canSend && !protocolFilter/);
+ assert.match(inbox,/canAction\("transfer"\)/);
+ assert.match(inbox,/canAction\("finish"\)/);
+ assert.match(inbox,/Participantes/);
+ assert.match(inbox,/Ver detalhes do contato/);
+ assert.match(inbox,/Enviar documento da OS/);
+ assert.match(page,/loadWhatsAppDocumentOptions/);
+ assert.match(page,/signatureRecipientPhone:draft.phone,documentOptions,prepareDocument:/);
+ assert.match(docs,/onSignatureDraft=\{onSignatureDraft\}/);
+ assert.match(manager,/signatureLink:context.source.signatureLink/);
+ assert.match(manager,/signatureRecipientPhone:context.source.signatureRecipientPhone/);
+ assert.match(popup,/signatureExpected&&!signatureContext/);
+ assert.match(popup,/event.source!==opener/);
+ for(const [name,source,loader] of [["modal",modal,"tsx"],["inbox",inbox,"tsx"],["page",page,"tsx"],["docs",docs,"tsx"],["manager",manager,"ts"],["popup",popup,"tsx"]])assert.ok((await transformWithEsbuild(source,name+"."+loader,{loader})).code);
 });
