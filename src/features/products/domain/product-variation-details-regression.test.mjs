@@ -96,7 +96,8 @@ test("Estoque mostra atributos reais e permite ampliar fotos sem abrir o item", 
   assert.ok(lightbox.includes('ariaLabel="Foto anterior"'));
   assert.ok(lightbox.includes('ariaLabel="Próxima foto"'));
   assert.ok(lightbox.includes("OrderImageLightbox"));
-  assert.ok(read("src/features/orders/presentation/OrderImages.tsx").includes("object-contain"));
+  assert.ok(read("src/features/orders/presentation/OrderImages.tsx").includes("<UnionWhatsAppMediaViewer"));
+  assert.ok(read("src/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer.tsx").includes("object-contain"));
 });
 
 test("detalhes de estoque usam seções compartilhadas, resumo sem cards e modelos ordenados",async()=>{
