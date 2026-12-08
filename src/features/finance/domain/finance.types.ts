@@ -17,6 +17,7 @@ export type FinancialTransferStatus = "posted" | "reversed";
 
 export interface FinancialAccount {
   id: string;
+  warranty_partner_id?: string | null;
   organization_id: string;
   name: string;
   account_type: FinancialAccountType;
