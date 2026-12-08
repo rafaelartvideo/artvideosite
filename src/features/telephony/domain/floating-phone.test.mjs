@@ -147,7 +147,7 @@ test("Mini-PABX e mini-Atendimentos usam a mesma borda de destaque da toolbar fi
     assert.match(floating,/data-admin-floating-panel="true"/);
     assert.match(floating,/rounded-2xl border border-border bg-card/);
   }
-  assert.match(css,/\.admin-crm\[data-admin-floating-panel="true"\] \{/);
+  assert.match(css,/\.admin-crm\[data-admin-floating-panel="true"\],\s*\.admin-crm \.admin-back-to-top-button \{/);
   assert.match(css,/border-color: var\(--primary\) !important/);
   assert.match(css,/\.dark \.admin-crm\[data-admin-floating-panel="true"\]/);
   assert.match(css,/border-color: var\(--primary-light\) !important/);
