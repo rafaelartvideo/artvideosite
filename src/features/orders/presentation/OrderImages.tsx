@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { Camera, Download, ExternalLink, MoreVertical, PanelTop, RotateCcw, RotateCw, Scan, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { getMediaById, resolveMediaStorageUrl } from "@/shared/infrastructure/media.repository";
 import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { generatedFileName } from "@/shared/domain/generated-file-name";
 import { AdminButton, AdminDialog, Section } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
-import { useCrmMediaRotation, useCrmStorageRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
+import { useCrmMediaRotation, useCrmStorageRotation, readCrmMediaRotations, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
 import type { OrderImage } from "../domain/order-image";
 export type { OrderImage } from "../domain/order-image";
@@ -290,6 +291,7 @@ export function OrderImageDownloadMenu({
   images: OrderImage[];
   label: string;
 }) {
+  const {activeOrganizationId}=useAuth();
   const [busyFormat, setBusyFormat] = useState<OrderImageDownloadFormat | null>(null);
   const [error, setError] = useState("");
 
@@ -301,15 +303,22 @@ export function OrderImageDownloadMenu({
     setError("");
 
     try {
+      const rotations=await readCrmMediaRotations(activeOrganizationId||"",images.flatMap(image=>image.mediaId?[image.mediaId]:[]));
       if (format === "pdf") {
-        await buildImagesPdf(images, generatedFileName(label || "Imagens"));
+        const corrected=await Promise.all(images.map(async image=>{
+          const degrees=rotations[image.mediaId||""]||0;
+          if(!degrees)return image;
+          const source=await loadOrderImageBlob(image);
+          return {...image,file:await rotatePhotoFile(new File([source.blob],source.fileName,{type:source.blob.type}),degrees)};
+        }));
+        await buildImagesPdf(corrected, generatedFileName(label || "Imagens"));
         return;
       }
 
       let failed = 0;
       for (let index = 0; index < images.length; index += 1) {
         try {
-          await downloadOrderImage(images[index], format, index);
+          await downloadOrderImage(images[index], format, index, rotations[images[index].mediaId||""]||0);
         } catch (downloadError) {
           console.error("[ORDER_IMAGES] download failed", downloadError);
           failed += 1;
