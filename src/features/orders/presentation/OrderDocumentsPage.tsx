@@ -326,6 +326,7 @@ export function OrderDocumentsPage({
   solutionImages,
   signatureTemplates,
   signatureContext,
+  onSignatureDraft,
   hasPermission,
   onClose,
   onView,
@@ -338,6 +339,7 @@ export function OrderDocumentsPage({
   solutionImages: OrderImage[];
   signatureTemplates: PrintTemplate[];
   signatureContext: SignatureContext;
+  onSignatureDraft?:(draft:{phone:string;name:string;message:string},link:string)=>void;
   hasPermission: PermissionCheck;
   onClose: () => void;
   onView: (image: OrderImage) => void;
@@ -450,6 +452,7 @@ export function OrderDocumentsPage({
               partRequests={signatureContext.partRequests}
               history={signatureContext.history}
               printedBy={signatureContext.printedBy}
+              onSignatureDraft={onSignatureDraft}
               hasPermission={hasPermission}
               sendRequestNonce={signatureSendRequestNonce}
               onSendRequestHandled={() => setSignatureSendRequestNonce(0)}
