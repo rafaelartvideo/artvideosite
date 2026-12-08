@@ -49,7 +49,7 @@ test("Edge Function mantém autorização, tipo de comprovante e contexto na ses
   assert.match(sql,/mobile_flow in \('','payment_proof'\)/);
   assert.match(edge,/authenticatedUser\(request, supabaseUrl, anonKey\)/);
   assert.match(edge,/memberHasPermission\(admin, organizationId, user\.id, "orders\.section\.images"\)/);
-  assert.match(edge,/session\.mobile_flow === "payment_proof" && kind !== "attachment"/);
+  assert.match(edge,/\(session\.mobile_flow === "payment_proof" \|\| terminalEvidenceType\(session\.mobile_flow\)\) && kind !== "attachment"/);
   assert.match(edge,/const normalizedType = data\.name\.trim/);
   assert.match(edge,/Evidências devem ser JPG, PNG, WebP ou PDF/);
   assert.match(edge,/mode: data\.mobile_flow === "payment_proof"/);
@@ -92,4 +92,29 @@ test("evidências salvas pelo celular usam miniatura e visualizador nas duas tel
   assert.match(edge, /createSignedUrl\(media\.storage_path, Math\.min\(remainingSeconds, 300\)\)/);
   const refresh = hook.slice(hook.indexOf("const refreshPaymentProofFromMobile"), hook.indexOf("const choosePaymentProof"));
   assert.doesNotMatch(refresh, /setPaymentProofFile\(null\)|setDeliveryEvidenceFile\(null\)/);
+});
+
+test("captura móvel de encerramento tem escopo exclusivo, valida tentativa pendente e atualiza evidência",async()=>{
+ const edge=read("supabase/functions/order-mobile-checklist/index.ts");
+ const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
+ const bridge=read("src/features/checklists/presentation/OrderChecklistMobileBridge.tsx");
+ const page=read("src/features/checklists/presentation/MobileOrderChecklistPage.tsx");
+ const docs=read("src/features/checklists/presentation/MobileOrderDocumentsSection.tsx");
+ const sql=read("supabase/migrations/20261208191437_terminal_evidence_mobile_capture_scopes.sql");
+ assert.match(dialog,/scope=\{isReturn\?"terminal-return":"terminal-disposal"\}/);
+ assert.match(dialog,/onDocumentsUpdated=\{refreshMobileEvidence\}/);
+ assert.match(dialog,/Date.parse\(a.created_at\|\|""\)>=Date.parse\(attempt.started_at\)/);
+ assert.match(bridge,/scope === "payment-proof" \|\| terminalEvidence/);
+ assert.match(bridge,/onDocumentsUpdated\?\.\(\)/);
+ assert.match(edge,/requireTerminalEvidenceAccess/);
+ assert.match(edge,/orders.complete/);
+ assert.match(edge,/situation\?\.slug!==expected/);
+ assert.match(edge,/permissionKey!=="orders.section.images"/);
+ assert.match(edge,/Tipo de evidência não autorizado para esta conexão/);
+ assert.match(edge,/if\(terminalType\)return name===terminalType/);
+ assert.match(page,/Boolean\(data.documents.terminal_evidence\)/);
+ assert.match(docs,/if\(documents.terminal_evidence\)return normalized===documents.terminal_evidence/);
+ assert.match(sql,/'terminal_return','terminal_disposal'/);
+ assert.ok((await transformWithEsbuild(dialog,"OrderTerminalExitDialog.tsx",{loader:"tsx"})).code);
+ assert.ok((await transformWithEsbuild(edge,"index.ts",{loader:"ts"})).code);
 });
