@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { transformWithEsbuild } from "vite";
+const read=path=>readFileSync(path,"utf8");
+test("rotação de imagens operacionais reutiliza o visualizador, sem editar avatares e assinaturas",async()=>{
+ const viewer=read("src/features/orders/presentation/OrderImages.tsx");
+ const store=read("src/shared/application/useCrmImageRotation.ts");
+ const profile=read("src/features/registrations/presentation/RegistrationPhotoField.tsx");
+ const evidence=read("src/features/field-tracking/presentation/LogisticsEvidence.tsx");
+ const vehicle=read("src/features/field-tracking/presentation/VehicleWorkspace.tsx");
+ const quotes=read("src/features/orders/presentation/OrderQuotePhotosSection.tsx");
+ const comments=read("src/features/orders/presentation/OrderQuoteComments.tsx");
+ const checklist=read("src/features/checklists/presentation/OrderChecklistsPage.tsx");
+ const sales=read("src/features/sales/presentation/SalesProductDetailsDialog.tsx");
+ const migration=read("supabase/migrations/20261208144244_crm_logistics_image_rotation.sql");
+ assert.match(viewer,/useCrmStorageRotation\(image.storageImage\)/);
+ assert.match(store,/crm_storage_image_rotations/);
+ assert.match(store,/field_tracking.manage/);
+ assert.match(evidence,/row.kind!=="signature"\?/);
+ assert.match(vehicle,/onSaveRotation=\{rotation.canSave\?rotation.save/);
+ assert.match(quotes,/onSaveRotation=\{onReplace\?/);
+ assert.match(comments,/mediaId:viewing.mediaId/);
+ assert.match(checklist,/<OrderImageLightbox image=\{image\}/);
+ assert.match(sales,/<OrderImageLightbox image=\{\{key:visibleMediaId/);
+ assert.doesNotMatch(profile,/onSaveRotation=|onSaveOrientation=/);
+ assert.match(migration,/enable row level security/);
+ assert.match(migration,/not like 'signature-%'/);
+ for(const [name,source] of Object.entries({viewer,profile,evidence,vehicle,quotes,comments,checklist,sales}))
+   assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code.length>100,name);
+});

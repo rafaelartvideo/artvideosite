@@ -4,7 +4,6 @@ import { FileText, Image as ImageIcon, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { createPortal } from "react-dom";
-import { OrderImageLightbox } from "@/features/orders/presentation/OrderImages";
 import { saveCrmImageRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import {
@@ -65,16 +64,15 @@ export function FinanceEvidenceViewer({ document, organizationId, onClose }: { d
     setHost(anchorRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || window.document.body);
   },[]);
   return <><span ref={anchorRef} hidden />{host && (query.data && !query.isError
-    ? (isFinancialEvidenceImage(document) ? <OrderImageLightbox
-      image={{key:document.id,url:query.data,name:document.file_name}}
-      description="Documento financeiro. O arquivo original permanece preservado."
-      initialRotation={degrees} onClose={onClose}
-      onSaveOrientation={canRotate?async angle=>{
+    ? createPortal(<UnionWhatsAppMediaViewer url={query.data} name={document.file_name}
+      type={isFinancialEvidenceImage(document)?"image":"file"} onClose={onClose}
+      placement={host===window.document.body?"viewport":"drawer"} initialRotation={degrees}
+      onSaveRotation={canRotate&&isFinancialEvidenceImage(document)?async angle=>{
         await saveCrmImageRotation(organizationId,angle,{attachmentId:document.id});
         setDegrees(angle);
         if(document.source_media_id)void client.invalidateQueries({queryKey:["crm-image-rotation",organizationId,document.source_media_id]});
         await client.invalidateQueries({queryKey:["finance"]});
-      }:undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={query.data} name={document.file_name} type={isFinancialEvidenceImage(document)?"image":"file"} onClose={onClose} placement={host===window.document.body?"viewport":"drawer"}/>,host))
+      }:undefined}/>,host)
     : createPortal(<div className="absolute right-4 top-16 z-[60] flex items-center gap-2 rounded-lg border border-border bg-card p-3 text-xs shadow-lg" role="status">
       {query.isError ? <button type="button" onClick={()=>void query.refetch()}>Tentar novamente</button> : <LoaderCircle size={16} className="animate-spin" aria-label="Carregando arquivo"/>}
       <button type="button" className="text-muted-foreground" onClick={onClose}>Fechar</button>

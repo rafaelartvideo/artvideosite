@@ -464,7 +464,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
                 <span>Saldo: <strong className={["cancelled", "reversed"].includes(entry.approval_status) ? "text-muted-foreground" : isReceivable ? "text-foreground" : "text-amber-600 dark:text-amber-400"}>{["cancelled", "reversed"].includes(entry.approval_status) ? "—" : formatCurrency(isReceivable && !getEntryReceiptDisplay(entry).ambiguous ? getEntryReceiptDisplay(entry).open : entry.remaining_amount ?? entry.original_amount)}</strong></span>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {entryStatusBadge(entry)}{warrantyNeedsDetails(entry) ? <Badge tone="warning">Dados pendentes</Badge> : sourceValue(entry,"billing_model")==="partner_warranty" ? <Badge tone="blue">Garantia · Fabricante</Badge> : null}{recurringBadge(entry)}
+                {entryStatusBadge(entry)}{sourceValue(entry,"billing_model")==="partner_warranty" && <Badge tone="blue">Garantia</Badge>}{warrantyNeedsDetails(entry) && <Badge tone="warning">Dados pendentes</Badge>}{recurringBadge(entry)}
               </div>
             </div>
             <div className="flex justify-end border-t border-border/60 px-4 pb-2 pt-2">
@@ -502,7 +502,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
                 <td className="text-right text-xs font-semibold tabular-nums text-foreground">{warrantyNeedsDetails(entry) ? "A definir" : formatCurrency(entry.original_amount)}</td>
                 <td className="text-right text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{receiptValue(entry)}</td>
                  {!isReceivable && <td className={`text-right text-xs font-semibold tabular-nums ${["cancelled", "reversed"].includes(entry.approval_status) ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>{["cancelled", "reversed"].includes(entry.approval_status) ? "—" : formatCurrency(entry.remaining_amount ?? entry.original_amount)}</td>}
-                <td><div className="flex flex-wrap gap-1">{entryStatusBadge(entry)}{warrantyNeedsDetails(entry) ? <Badge tone="warning">Dados pendentes</Badge> : sourceValue(entry,"billing_model")==="partner_warranty" ? <Badge tone="blue">Garantia · Fabricante</Badge> : null}{recurringBadge(entry)}</div></td>
+                <td><div className="flex flex-wrap gap-1">{entryStatusBadge(entry)}{sourceValue(entry,"billing_model")==="partner_warranty" && <Badge tone="blue">Garantia</Badge>}{warrantyNeedsDetails(entry) && <Badge tone="warning">Dados pendentes</Badge>}{recurringBadge(entry)}</div></td>
                 <td><div className="flex justify-end"><DropdownMenu>
                      <DropdownMenuTrigger asChild><button type="button" aria-label={`Ações de ${entry.description}`} className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" onClick={event => event.stopPropagation()}><MoreVertical size={18} /></button></DropdownMenuTrigger>
                      <DropdownMenuContent align="end">
@@ -608,6 +608,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           onSave={async (draft: FinancialSettlementDraft) => {
             await finance.settlementMutation.mutateAsync(draft);
             setLastSettledEntryId(selectedEntryId);
+            setSettlementDialogOpen(false);
             notifyAdmin("Baixa de " + formatCurrency(draft.principal_amount) + " registrada com sucesso.", "success");
           }}
         />

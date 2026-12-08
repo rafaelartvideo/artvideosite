@@ -92,7 +92,7 @@ function AttachmentCard({
     if (!url || downloading) return;
     setDownloading(true);
     try {
-      if (isImage && format !== "original") {
+      if (isImage) {
         await downloadOrderImage({ key: document.id, mediaId: document.media_id, url, name }, format, 0, rotation.degrees);
       } else {
         await downloadRemoteFile(url, name);

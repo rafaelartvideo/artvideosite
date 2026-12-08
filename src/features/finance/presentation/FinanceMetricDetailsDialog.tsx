@@ -1,3 +1,4 @@
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -11,11 +12,11 @@ import { getFinancialAccountBalances } from "../infrastructure/finance-movements
 import { listFinancialEntriesPage } from "../infrastructure/finance-entries.repository";
 
 export type FinanceMetricKind = "balance" | "receivables" | "payables" | "result";
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 20;
 const ENTRY_FILTERS = [
-  { value: "open", label: "Em aberto" },
-  { value: "partial", label: "Parciais" },
-  { value: "overdue", label: "Vencidas" },
+  { value: "pending", label: "Pendentes / parciais" },
+  { value: "all", label: "Todas" },
+  { value: "settled", label: "Baixadas" },
 ] as const;
 
 export function FinanceMetricDetailsDialog({
@@ -30,8 +31,7 @@ export function FinanceMetricDetailsDialog({
 }) {
   const { activeOrganizationId, hasPermission } = useAuth();
   const organizationId = activeOrganizationId || "";
-  const [page, setPage] = useState(1);
-  const [status, setStatus] = useState<"open" | "partial" | "overdue">("open");
+  const [status, setStatus] = useState<"pending" | "all" | "settled">("pending");
   const isBalance = kind === "balance";
   const entryType: FinancialEntryType = kind === "payables" ? "payable" : "receivable";
   const isEntries = kind === "receivables" || kind === "payables";
@@ -52,9 +52,10 @@ export function FinanceMetricDetailsDialog({
     enabled: Boolean(isBalance && canRead && organizationId),
     staleTime: 30_000,
   });
-  const entriesQuery = useQuery({
-    queryKey: [...queryKeys.finance.entries(organizationId || "none", entryType), "metric-detail", status, page],
-    queryFn: () => listFinancialEntriesPage({
+  const entriesQuery = useProgressiveItemsQuery({
+    pageSize: PAGE_SIZE,
+    queryKey: [...queryKeys.finance.entries(organizationId || "none", entryType), "metric-detail", status, {page:1}],
+    queryFn: (page) => listFinancialEntriesPage({
       organizationId, entryType, page, pageSize: PAGE_SIZE, operationalStatus: status,
     }),
     enabled: Boolean(isEntries && canRead && organizationId),
@@ -68,7 +69,6 @@ export function FinanceMetricDetailsDialog({
   }[kind]);
 
   let rows: AdminMetricDetailRow[] = [];
-  let totalRows: number | undefined;
   let loading = false;
   let error: string | null = null;
   if (isBalance) {
@@ -85,12 +85,11 @@ export function FinanceMetricDetailsDialog({
   } else if (isEntries) {
     loading = entriesQuery.isPending;
     if (entriesQuery.error) error = systemErrorMessage(entriesQuery.error);
-    totalRows = entriesQuery.data?.total;
     rows = (entriesQuery.data?.items || []).map(entry => ({
       id: entry.id,
       title: entry.description,
       subtitle: [entry.counterpart_name_snapshot, entry.next_due_date ? `Vence: ${formatDateOnly(entry.next_due_date)}` : null].filter(Boolean).join(" · "),
-      amount: formatCurrency(Number(entry.remaining_amount || 0)),
+      amount: entry.source_details?.billing_model==="partner_warranty"&&entry.source_details?.receivable_status==="pending_details" ? "A definir" : formatCurrency(Number(entry.remaining_amount || 0)),
       onClick: () => onSelectEntry(entryType, entry.id),
     }));
   } else if (kind === "result") {
@@ -110,15 +109,14 @@ export function FinanceMetricDetailsDialog({
       toolbar={isEntries && canRead ? <label className="block space-y-1.5 text-xs font-semibold text-muted-foreground">
         Situação dos lançamentos
         <select aria-label="Filtrar situação dos lançamentos"
-          value={status} onChange={event => { setStatus(event.target.value as typeof status); setPage(1); }}
+          value={status} onChange={event => { setStatus(event.target.value as typeof status); }}
           className="block min-h-10 w-full rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
           {ENTRY_FILTERS.map(filter => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
         </select>
       </label> : undefined}
       loading={canRead && loading}
       error={!canRead ? "Você não possui permissão para consultar esses detalhes." : error}
-      page={isEntries ? page : undefined} pageSize={PAGE_SIZE} totalRows={isEntries ? totalRows : undefined}
-      onPageChange={isEntries ? setPage : undefined}
+      progressive={isEntries && canRead ? entriesQuery.progressive : undefined}
       emptyText="Nenhum lançamento nesta situação."
       onViewAll={canRead && canNavigate ? () => onNavigateTo(section) : undefined}
     />;

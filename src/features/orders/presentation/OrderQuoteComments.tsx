@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Heart, Image as ImageIcon, MessageCircle, Paperclip, Send, Smile, X } from "lucide-react";
+import { OrderImageLightbox } from "./OrderImages";
+import { useCrmMediaRotation,rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -31,8 +33,18 @@ function CommentAvatar({ name, url, small = false }: { name: string; url: string
   </div>;
 }
 
+function CommentPhotoThumb({file}:{file:OrderQuoteCommentAttachment}){
+ const rotation=useCrmMediaRotation(file.mediaId);
+ return <div className="relative h-24 w-28 max-w-full shrink-0 overflow-hidden" style={{containerType:"size"}}><img src={file.url||""} loading="lazy" alt={file.fileName} style={rotatedThumbnailStyle(rotation.degrees)} className="object-cover"/></div>;
+}
 function CommentAttachments({ files }: { files: OrderQuoteCommentAttachment[] }) {
+  const [viewing,setViewing]=useState<OrderQuoteCommentAttachment|null>(null);
   const openFile = async (file: OrderQuoteCommentAttachment) => {
+    if(file.mimeType.startsWith("image/")){
+      try{const url=await getOrderQuoteCommentAttachmentUrl(file.storagePath);setViewing({...file,url});}
+      catch(error){notifyAdmin(systemErrorMessage(error,"Não foi possível abrir a foto."),"error");}
+      return;
+    }
     // Assina novamente sob demanda caso a URL temporária tenha expirado.
     const popup = window.open("", "_blank");
     if (popup) popup.opener = null;
@@ -60,13 +72,14 @@ function CommentAttachments({ files }: { files: OrderQuoteCommentAttachment[] })
         title={"Abrir " + file.fileName} aria-label={"Abrir anexo: " + file.fileName}
         className="flex max-w-full items-center gap-2 overflow-hidden rounded-xl border border-border bg-card text-left transition-colors hover:border-primary/35 hover:bg-primary/5">
         {image && file.url
-          ? <img src={file.url} loading="lazy" alt={file.fileName} className="h-24 w-28 max-w-full object-cover" />
+          ? <CommentPhotoThumb file={file}/>
           : <span className="flex h-11 w-11 shrink-0 items-center justify-center text-primary">
               {image ? <ImageIcon size={20} /> : <FileText size={20} />}
             </span>}
         <span className="max-w-44 truncate pr-2 text-xs font-semibold text-foreground">{file.fileName}</span>
       </button>;
     })}
+    {viewing&&<OrderImageLightbox image={{key:viewing.id,mediaId:viewing.mediaId,url:viewing.url||undefined,name:viewing.fileName}} onClose={()=>setViewing(null)} description="Anexo do orçamento"/>}
   </div>;
 }
 

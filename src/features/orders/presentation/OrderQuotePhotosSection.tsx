@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, ImagePlus, Trash2, X } from "lucide-react";
 import { AdminDialog, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { OrderImageLightbox } from "./OrderImages";
+import { useCrmMediaRotation,rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { OrderPhotosSkeleton } from "./OrdersSkeletons";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import {
@@ -12,14 +14,20 @@ import {
 
 const MAX_PHOTOS = 20;
 
-function PendingPhotoPreview({ file }: { file: File }) {
+function PendingPhotoPreview({ file,onReplace }: { file: File;onReplace?:(file:File)=>void }) {
+  const [viewing,setViewing]=useState(false);
   const [url, setUrl] = useState("");
   useEffect(() => {
     const next = URL.createObjectURL(file);
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [file]);
-  return url ? <img src={url} alt={file.name} className="h-32 w-full object-contain"/> : <div className="h-32 bg-muted"/>;
+  return url ? <><button type="button" className="block w-full cursor-zoom-in" onClick={()=>setViewing(true)}><img src={url} alt={file.name} className="h-32 w-full object-contain"/></button>{viewing&&<OrderImageLightbox image={{key:url,url,file,name:file.name}} onClose={()=>setViewing(false)} onSaveRotation={onReplace?rotated=>{onReplace(rotated);setViewing(false);}:undefined}/>}</> : <div className="h-32 bg-muted"/>;
+}
+
+function QuotePhotoThumb({photo,index}:{photo:OrderQuotePhoto;index:number}){
+ const rotation=useCrmMediaRotation(photo.mediaId);
+ return <div className="relative h-36 w-full overflow-hidden" style={{containerType:"size"}}><img src={photo.url} alt={`Foto ${index+1} do orçamento`} style={rotatedThumbnailStyle(rotation.degrees)} className="object-contain" loading="lazy"/></div>;
 }
 
 export function OrderQuotePhotosSection({
@@ -126,7 +134,7 @@ export function OrderQuotePhotosSection({
           <p className="text-xs font-semibold">Prévia antes de enviar ({selected.length})</p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {selected.map((file, index) => <div key={file.name + "-" + file.lastModified + "-" + index} className="relative min-w-0 overflow-hidden rounded-lg border border-border bg-card">
-              <PendingPhotoPreview file={file}/>
+              <PendingPhotoPreview file={file} onReplace={!uploading&&canUpload?rotated=>setSelected(old=>old.map((item,i)=>i===index?rotated:item)):undefined}/>
               <p className="truncate px-2 py-1.5 text-[11px] text-muted-foreground" title={file.name}>{file.name}</p>
               <button type="button" disabled={uploading} aria-label={`Retirar ${file.name} da seleção`}
                 onClick={() => setSelected(files => files.filter((_, i) => i !== index))}
@@ -152,8 +160,7 @@ export function OrderQuotePhotosSection({
           {photos.map((photo, index) => <div key={photo.id} className="relative min-w-0 overflow-hidden rounded-lg border border-border bg-card">
             <button type="button" onClick={() => setViewing(photo)} className="block w-full"
               aria-label={`Visualizar foto ${index + 1} do orçamento`}>
-              <img src={photo.url} alt={`Foto ${index + 1} do orçamento`}
-                className="h-36 w-full object-contain" loading="lazy"/>
+              <QuotePhotoThumb photo={photo} index={index}/>
             </button>
             <div className="flex items-center justify-between gap-2 px-2 py-2">
               <span className="truncate text-[11px] text-muted-foreground" title={photo.fileName}>Foto {index + 1}</span>
@@ -166,11 +173,7 @@ export function OrderQuotePhotosSection({
         </div>}
       </div>
     </Section>
-    <AdminDialog open={Boolean(viewing)} onClose={() => setViewing(null)} title="Foto do orçamento"
-      className="max-w-4xl" footer={<div className="flex justify-end"><BtnSecondary onClick={() => setViewing(null)}>Fechar</BtnSecondary></div>}>
-      {viewing && <img src={viewing.url} alt={viewing.fileName}
-        className="max-h-[70vh] w-full rounded-lg bg-muted object-contain"/>}
-    </AdminDialog>
+    {viewing&&<OrderImageLightbox image={{key:viewing.id,mediaId:viewing.mediaId,url:viewing.url,name:viewing.fileName}} description="Foto do orçamento" onClose={()=>setViewing(null)}/>}
     <AdminDialog open={Boolean(removeTarget)} onClose={() => { if (!removing) setRemoveTarget(null); }}
       title="Remover foto" description="A foto será retirada deste orçamento."
       footer={<div className="flex justify-end gap-2">

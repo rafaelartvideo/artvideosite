@@ -199,6 +199,8 @@ export interface FinancialMovement {
   origin_entry_id?: string | null;
   /** Funcionário que concluiu a OS vinculada, se identificável. */
   completed_by_name?: string | null;
+  completed_at?: string | null;
+  is_warranty?: boolean;
   /** Funcionário que registrou a baixa financeira. */
   settlement_by_name?: string | null;
   reversal_of_movement_id: string | null;

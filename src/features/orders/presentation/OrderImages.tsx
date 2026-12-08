@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { Camera, Download, ExternalLink, MoreVertical, PanelTop, RotateCcw, RotateCw, Scan, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { getMediaById, resolveMediaStorageUrl } from "@/shared/infrastructure/media.repository";
 import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { generatedFileName } from "@/shared/domain/generated-file-name";
 import { AdminButton, AdminDialog, Section } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
-import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
+import { useCrmMediaRotation, useCrmStorageRotation, readCrmMediaRotations, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
 import type { OrderImage } from "../domain/order-image";
 export type { OrderImage } from "../domain/order-image";
@@ -15,7 +16,7 @@ export type { OrderImage } from "../domain/order-image";
 export type OrderImageDownloadFormat = "original" | "png" | "jpeg" | "pdf";
 
 export const ORDER_IMAGE_DOWNLOAD_OPTIONS: ReadonlyArray<readonly [OrderImageDownloadFormat, string]> = [
-  ["original", "Baixar original"],
+  ["original", "Baixar formato original"],
   ["png", "Baixar em PNG"],
   ["jpeg", "Baixar em JPEG"],
   ["pdf", "Baixar em PDF"],
@@ -258,7 +259,7 @@ async function buildImagesPdf(images: OrderImage[], fileName: string) {
   triggerImageDownload(pdfBlob, fileName);
 }
 export async function downloadOrderImage(image: OrderImage, format: OrderImageDownloadFormat, index: number, degrees = 0) {
-  if (degrees && format !== "original") {
+  if (degrees) {
     const source = await loadOrderImageBlob(image);
     const file = await rotatePhotoFile(new File([source.blob], source.fileName, { type: source.blob.type }), degrees);
     return downloadOrderImage({ ...image, file }, format, index);
@@ -290,6 +291,7 @@ export function OrderImageDownloadMenu({
   images: OrderImage[];
   label: string;
 }) {
+  const {activeOrganizationId}=useAuth();
   const [busyFormat, setBusyFormat] = useState<OrderImageDownloadFormat | null>(null);
   const [error, setError] = useState("");
 
@@ -301,15 +303,22 @@ export function OrderImageDownloadMenu({
     setError("");
 
     try {
+      const rotations=await readCrmMediaRotations(activeOrganizationId||"",images.flatMap(image=>image.mediaId?[image.mediaId]:[]));
       if (format === "pdf") {
-        await buildImagesPdf(images, generatedFileName(label || "Imagens"));
+        const corrected=await Promise.all(images.map(async image=>{
+          const degrees=rotations[image.mediaId||""]||0;
+          if(!degrees)return image;
+          const source=await loadOrderImageBlob(image);
+          return {...image,file:await rotatePhotoFile(new File([source.blob],source.fileName,{type:source.blob.type}),degrees)};
+        }));
+        await buildImagesPdf(corrected, generatedFileName(label || "Imagens"));
         return;
       }
 
       let failed = 0;
       for (let index = 0; index < images.length; index += 1) {
         try {
-          await downloadOrderImage(images[index], format, index);
+          await downloadOrderImage(images[index], format, index, rotations[images[index].mediaId||""]||0);
         } catch (downloadError) {
           console.error("[ORDER_IMAGES] download failed", downloadError);
           failed += 1;
@@ -387,13 +396,14 @@ export function OrderImageThumb({ image, onRemove, onView }: { image: OrderImage
   const { url: mediaUrl, loading, error } = useMediaUrl(image.url ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
   const savedRotation = useCrmMediaRotation(image.mediaId);
+  const storageRotation = useCrmStorageRotation(image.storageImage);
 
   return (
     <div className="relative group w-24 h-20 rounded-lg overflow-hidden border border-[#0d1b2e]/12 bg-[#f5f7fa]">
       {loading ? (
         <div className="flex h-full w-full items-center justify-center"><LoadingSpinner size="sm" /></div>
       ) : url ? (
-        <button type="button" className="relative w-full h-full overflow-hidden" style={{containerType:"size"}} onClick={onView}><img src={url} alt={image.name} style={rotatedThumbnailStyle(savedRotation.degrees)} className="object-cover" /></button>
+        <button type="button" className="relative w-full h-full overflow-hidden" style={{containerType:"size"}} onClick={onView}><img src={url} alt={image.name} style={rotatedThumbnailStyle(image.storageImage ? storageRotation.degrees : savedRotation.degrees)} className="object-cover" /></button>
       ) : (
         <div className="w-full h-full flex items-center justify-center text-[10px] text-[#5a6a82] bg-[#f5f7fa]">{error ? "Imagem indisponível" : "Sem imagem"}</div>
       )}
@@ -538,10 +548,11 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
   const [detached, setDetached] = useState<DetachedOrderImageWindow | null>(null);
   const [orientation, setOrientation] = useState({ key: image.key, degrees: 0 });
   const stored = useCrmMediaRotation(onSaveOrientation ? null : image.mediaId);
-  const baseRotation = initialRotation ?? stored.degrees;
+  const storageRotation=useCrmStorageRotation(image.storageImage);
+  const baseRotation = initialRotation ?? (image.storageImage ? storageRotation.degrees : stored.degrees);
   const deltaRotation = orientation.key === image.key ? orientation.degrees : 0;
   const rotation = (baseRotation + deltaRotation + 360) % 360;
-  const saveOrientation = onSaveOrientation || (!onSaveRotation && stored.canSave ? stored.save : undefined);
+  const saveOrientation = onSaveOrientation || (!onSaveRotation ? (image.storageImage ? (storageRotation.canSave ? storageRotation.save : undefined) : (stored.canSave ? stored.save : undefined)) : undefined);
   const [savingRotation, setSavingRotation] = useState(false);
   const saveRotation = async () => {
     if ((!onSaveRotation && !saveOrientation) || !deltaRotation || savingRotation) return;
@@ -754,7 +765,7 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
     setBusyFormat(format);
     setDownloadError("");
     try {
-      if (format !== "original" && baseRotation !== 0) {
+      if (baseRotation !== 0) {
         const source = await loadOrderImageBlob(image);
         const corrected = await rotatePhotoFile(new File([source.blob], source.fileName, {type:source.blob.type}), baseRotation);
         await downloadOrderImage({...image,file:corrected}, format, 0);
