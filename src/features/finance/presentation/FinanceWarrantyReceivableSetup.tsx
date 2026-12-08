@@ -19,10 +19,11 @@ function todayDate() {
 
 // Etapa inicial da própria ação Dar baixa. A OS não solicita dados de cobrança.
 export function FinanceWarrantyReceivableSetup({
-  organizationId, entryId, onClose, onPrepared,
+  organizationId, entryId, defaultPartnerId, onClose, onPrepared,
 }:{
   organizationId:string;
   entryId:string;
+  defaultPartnerId?: string | null;
   onClose:()=>void;
   onPrepared:()=>Promise<void>;
 }){
@@ -44,11 +45,11 @@ export function FinanceWarrantyReceivableSetup({
     let cancelled=false;
     setLoading(true);setLoadError("");
     void listFinanceWarrantyPartners(organizationId)
-      .then(items=>{if(!cancelled)setPartners(items);})
+      .then(items=>{if(!cancelled){setPartners(items);setPartnerId(current=>current||items.find(item=>item.id===defaultPartnerId)?.id||"");}})
       .catch(reason=>{if(!cancelled)setLoadError(systemErrorMessage(reason,"Não foi possível consultar os parceiros."));})
       .finally(()=>{if(!cancelled)setLoading(false);});
     return()=>{cancelled=true;};
-  },[organizationId,retry]);
+  },[organizationId,retry,defaultPartnerId]);
 
   const save=async()=>{
     if(saving||creatingPartner||loading||loadError)return;
