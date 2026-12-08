@@ -65,3 +65,31 @@ test("perdas preservam valor, motivo e versão sem criar título financeiro", ()
   assert.doesNotMatch(closure, /insert into public\.financial_entries/i);
   assert.match(details, /'closure_outcome', so\.closure_outcome/);
 });
+
+test("perdas consolida reprovação com encerramento antes de filtrar e mantém registros originais",async()=>{
+ const sql=read("supabase/migrations/20261208203531_finance_loss_merge_terminal_quote.sql");
+ const view=read("src/features/finance/presentation/FinanceLossesSection.tsx");
+ const tabs=read("src/features/finance/presentation/FinanceSectionTabs.tsx");
+ const tab=read("src/features/finance/presentation/TabFinance.tsx");
+ assert.match(sql,/security_invoker=true/);
+ assert.match(sql,/q.organization_id=e.organization_id and q.service_order_id=e.service_order_id/);
+ assert.match(sql,/q.occurred_at<=e.confirmed_at/);
+ assert.match(sql,/where not exists\(select 1 from paired/);
+ assert.match(sql,/coalesce\(l.amount,0::numeric\(14,2\)\)/);
+ assert.match(sql,/from public.finance_losses_unified_v1/);
+ assert.doesNotMatch(sql,/delete from public\.financial_losses|insert into public\.financial_movements/i);
+ assert.match(view,/<AdminSearchPanel title="Buscar perdas"/);
+ assert.match(view,/<FinanceTableRow/);
+ assert.match(view,/<th className="text-left">OS<\/th><th className="text-left">Cliente<\/th>/);
+ assert.doesNotMatch(view,/>Visualizar<\/AdminButton>|Sem baixa/);
+ assert.match(view,/STATUS_TONE_CLASSES\[LOSS_TONES/);
+ assert.match(view,/aria-pressed=\{metricFilter===metric.id\}/);
+ assert.match(view,/listQuery.isPlaceholderData/);
+ assert.match(view,/quote_loss_id/);
+ assert.match(tabs,/countSize="md"/);
+ assert.match(tabs,/id==="accounts"\?undefined/);
+ assert.match(tabs,/id==="movements"\?"progress"/);
+ assert.match(tabs,/id==="losses"\?"danger"/);
+ assert.match(tab,/lossesCount/);
+ for(const [name,source] of Object.entries({view,tabs,tab}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
