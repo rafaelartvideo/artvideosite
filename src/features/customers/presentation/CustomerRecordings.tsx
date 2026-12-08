@@ -11,7 +11,7 @@ import { formatPbxNumber } from "@/features/telephony/domain/pbx-display";
 
 const PAGE_SIZE=20;
 const directions={inbound:"Recebida",outbound:"Realizada",internal:"Interna"};
-function RecordingsList({organizationId,customerId}:{organizationId:string;customerId:string}){
+function RecordingsList({organizationId,customerId,inModal}:{organizationId:string;customerId:string;inModal:boolean}){
  const {user}=useAuth();
  const [url,setUrl]=useState(""),[selected,setSelected]=useState<RecordingRow|null>(null),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(""),[error,setError]=useState("");
  const [fade,setFade]=useState(false);
@@ -40,7 +40,7 @@ function RecordingsList({organizationId,customerId}:{organizationId:string;custo
  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
   <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>Gravações dos números vinculados exclusivamente ao cliente.</span><span className="tabular-nums" aria-live="polite">{q.isPending?"—":rows.length+" de "+total+" gravações"}</span></div>
   <div className="relative min-h-0 flex-1">
-   <div ref={scroll} onScroll={updateFade} className="max-h-[380px] min-h-[140px] overflow-y-auto" aria-busy={q.isPending}>
+   <div ref={scroll} onScroll={updateFade} className={(inModal?"h-full":"max-h-[380px]")+" overflow-y-auto"} aria-busy={q.isPending}>
     <AdminProgressiveTable square loadedCount={rows.length} totalCount={total} hasMore={!!q.hasNextPage} loadingMore={q.isFetchingNextPage} loadMoreError={q.isFetchNextPageError} onLoadMore={loadMore} onRetry={()=>void q.fetchNextPage()}>
      <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs">
       <thead className="border-b border-border bg-muted/40 text-muted-foreground"><tr>{["Data / hora","Tipo","Número","Duração","Funcionário","Ações"].map(label=><th key={label} scope="col" className={"whitespace-nowrap px-3 py-3 font-semibold "+(label==="Ações"?"text-right":"")}>{label}</th>)}</tr></thead>
@@ -67,7 +67,7 @@ function RecordingsList({organizationId,customerId}:{organizationId:string;custo
 export function CustomerRecordings({organizationId,customerId,asButton=false,className,labelClassName}:{organizationId:string;customerId?:string|null;asButton?:boolean;className?:string;labelClassName?:string}){
  const {activeOrganizationId,hasPermission,user}=useAuth();const [open,setOpen]=useState(false);
  if(!customerId||!user?.id||activeOrganizationId!==organizationId||!hasPermission("customers.view")||!hasPermission("pbx.recordings.view"))return null;
- const list=<RecordingsList key={organizationId+":"+customerId+":"+user.id} organizationId={organizationId} customerId={customerId}/>;
+ const list=<RecordingsList key={organizationId+":"+customerId+":"+user.id} organizationId={organizationId} customerId={customerId} inModal={asButton}/>;
  if(!asButton)return <Section title="Gravações de ligações" actions={<BtnSecondary onClick={()=>setOpen(v=>!v)}>{open?"Recolher":"Ver gravações"}</BtnSecondary>}>{open?list:<p className="text-xs text-muted-foreground">Consulte as chamadas gravadas deste cliente.</p>}</Section>;
- return <><button type="button" title="Gravações do cliente" aria-label="Gravações do cliente" className={className||"inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs text-primary"} onClick={()=>setOpen(true)}><Mic size={14}/><span className={labelClassName}>Gravações</span></button>{open&&<AdminDialog open onClose={()=>setOpen(false)} title="Gravações do cliente" className="max-w-5xl h-[min(560px,calc(100dvh_-_1.5rem))]" bodyClassName="flex flex-col !overflow-hidden">{list}</AdminDialog>}</>;
+ return <><button type="button" title="Gravações do cliente" aria-label="Gravações do cliente" className={className||"inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs text-primary"} onClick={()=>setOpen(true)}><Mic size={14}/><span className={labelClassName}>Gravações</span></button>{open&&<AdminDialog open onClose={()=>setOpen(false)} title="Gravações do cliente" className="max-w-5xl h-[min(560px,calc(100dvh_-_1.5rem))]" bodyClassName="flex min-h-0 flex-col !overflow-hidden">{list}</AdminDialog>}</>;
 }
