@@ -49,10 +49,9 @@ test("salvar rotação não desloca botões de giro e documentos abrem pelo nome
  assert.match(viewer,/grid-cols-\[minmax\(0,1fr\)_auto_minmax\(0,1fr\)\]/);
  assert.match(viewer,/disabled=\{!rotationDirty\|\|savingRotation\}/);
  assert.doesNotMatch(viewer,/Salvar rotação" className="absolute left-4 top-4/);
- assert.doesNotMatch(modal.slice(modal.indexOf("const rotationActions"),modal.indexOf("const saveRotationAction")),/Salvar rotação/);
- assert.match(modal,/footer=\{saveRotationAction\}/);
- assert.match(modal,/deltaRotation === 0 && !savingRotation \? "invisible"/);
- assert.match(modal,/<footer[^>]*>\{saveRotationAction\}/);
+ assert.match(modal,/<UnionWhatsAppMediaViewer/);
+ assert.match(modal,/onSaveRotation=\{saveRotation\}/);
+ assert.doesNotMatch(modal,/const rotationActions|const saveRotationAction/);
  assert.match(panel,/<EvidencePhoto document=\{item\} organizationId=\{organizationId\} label=\{item.file_name\} compact/);
  assert.equal((panel.match(/onClick=\{\(\) => void view\(item\)\}/g)||[]).length,2);
  assert.doesNotMatch(panel,/<Eye size=|> Abrir<\/AdminButton>/);
