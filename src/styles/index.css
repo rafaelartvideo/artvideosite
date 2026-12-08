@@ -489,15 +489,28 @@ html[data-admin-theme="dark"] {
 
 /* Mini-PABX e mini-Atendimentos: o mesmo contorno azul das toolbars
  * fixas, envolvendo toda a janela e adaptado ao tema escuro. */
-.admin-crm[data-admin-floating-panel="true"] {
+/* Shared accent for floating panels and the back-to-top action. */
+.admin-crm[data-admin-floating-panel="true"],
+.admin-crm .admin-back-to-top-button {
 	border-width: 1px;
 	border-style: solid;
 	border-color: var(--primary) !important;
 }
 
 .admin-crm.dark[data-admin-floating-panel="true"],
-.dark .admin-crm[data-admin-floating-panel="true"] {
+.dark .admin-crm[data-admin-floating-panel="true"],
+.admin-crm.dark .admin-back-to-top-button,
+.dark .admin-crm .admin-back-to-top-button {
 	border-color: var(--primary-light) !important;
+}
+
+.admin-crm .admin-back-to-top-button {
+	color: var(--primary) !important;
+}
+
+.admin-crm.dark .admin-back-to-top-button,
+.dark .admin-crm .admin-back-to-top-button {
+	color: var(--primary-light) !important;
 }
 
 /* Mini-PABX: fit real available height, including when another floating
