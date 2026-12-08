@@ -54,6 +54,7 @@ export function useOrderServiceAddress({
   const ibgeStatesLoading = false;
   const [ibgeCities, setIbgeCities] = useState<IbgeCity[]>([]);
   const [ibgeCitiesLoading, setIbgeCitiesLoading] = useState(false);
+  const [serviceZipLoading, setServiceZipLoading] = useState(false);
   const citiesCacheRef = useRef<Record<string, IbgeCity[]>>({});
   const citiesRequestRef = useRef(0);
   const zipRequestRef = useRef(0);
@@ -200,15 +201,16 @@ export function useOrderServiceAddress({
   }, []);
 
   useEffect(() => {
-    if (form.order_type !== "external" || serviceUseCustomerAddress || normalizeDigits(form.service_zip_code).length !== 8) return;
+    if (form.order_type !== "external" || serviceUseCustomerAddress || normalizeDigits(form.service_zip_code).length !== 8) { setServiceZipLoading(false); return; }
 
     const requestId = ++zipRequestRef.current;
     setServiceAddressMessage("");
     const zipCode = formatZipCode(form.service_zip_code);
-    setIbgeCitiesLoading(true);
+    setServiceZipLoading(true);
     fetchAddressByZipCode(zipCode)
       .then(async address => {
         if (requestId !== zipRequestRef.current) return;
+        setServiceZipLoading(false);
         if (!address) {
           setServiceAddressMessage("CEP não encontrado. Verifique ou preencha o endereço manualmente.");
           return;
@@ -236,7 +238,7 @@ export function useOrderServiceAddress({
       .catch(() => {
         if (requestId === zipRequestRef.current) setServiceAddressMessage("Não foi possível consultar o CEP agora. Preencha o endereço manualmente.");
       })
-      .finally(() => { if (requestId === zipRequestRef.current) setIbgeCitiesLoading(false); });
+      .finally(() => { if (requestId === zipRequestRef.current) setServiceZipLoading(false); });
 
     return () => { zipRequestRef.current += 1; };
   }, [form.order_type, form.service_zip_code, serviceUseCustomerAddress]);
@@ -252,6 +254,7 @@ export function useOrderServiceAddress({
     ibgeStatesLoading,
     ibgeCities,
     ibgeCitiesLoading,
+    serviceZipLoading,
     customerAddresses,
     selectedServiceAddress,
     serviceAddressPreview,

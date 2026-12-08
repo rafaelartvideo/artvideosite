@@ -3,7 +3,7 @@ import { NumberStepper, CatalogResults } from "./OrderCommercialControls";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getStoragePreviewUrl } from "@/infrastructure/query/storage-preview-cache";
-import { CalendarDays, Camera, MapPin, Pencil, Pin, Plus, Search, Trash2, Wrench } from "lucide-react";
+import { CalendarDays, Camera, LoaderCircle, MapPin, Pencil, Pin, Plus, Search, Trash2, Wrench } from "lucide-react";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { InlineLoading, LoadingSpinner } from "@/shared/ui/admin/AdminFeedback";
@@ -1014,7 +1014,7 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
             <div className="relative">
               <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
-                value={productSearch}
+                value={productSearch} aria-busy={productSearching || undefined}
                 onFocus={() => { setProductSearchOpen(true); if (!selectedProduct) setProductSearching(true); }}
                 onBlur={() => window.setTimeout(() => { setProductSearchOpen(false); setProductSearching(false); }, 120)}
                 onChange={event => {
@@ -1025,8 +1025,9 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
                   setProductOptions([]);
                 }}
                 placeholder="Busque no estoque por nome ou SKU"
-                className={cn(INPUT, "pl-9")}
+                className={cn(INPUT, "pl-9 pr-10")}
               />
+              {productSearchOpen && !selectedProduct && productSearching && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
               <CatalogResults
               open={productSearchOpen && !selectedProduct}
               loading={productSearching}
@@ -1097,7 +1098,7 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
             <div className="relative">
               <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
-                value={serviceSearch}
+                value={serviceSearch} aria-busy={serviceSearching || undefined}
                 onFocus={() => { setServiceSearchOpen(true); if (!selectedService) setServiceSearching(true); }}
                 onBlur={() => window.setTimeout(() => { setServiceSearchOpen(false); setServiceSearching(false); }, 120)}
                 onChange={event => {
@@ -1108,10 +1109,11 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
                   setServiceOptions([]);
                 }}
                 placeholder={order?.equipment_type_id ? "Buscar serviços deste equipamento" : "Busque no catálogo de serviços"}
-                className={cn(INPUT, "pl-9")}
+                className={cn(INPUT, "pl-9 pr-10")}
                 aria-label="Buscar serviço"
                 aria-expanded={serviceSearchOpen && !selectedService}
               />
+              {serviceSearchOpen && !selectedService && serviceSearching && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
               <CatalogResults
               open={serviceSearchOpen && !selectedService}
               fourRows
@@ -1155,12 +1157,11 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
                     (!workflowReady || techniciansLoading) && "cursor-not-allowed opacity-70",
                   )}>
                   <span className="min-w-0 flex-1 truncate">
-                    {techniciansLoading ? <InlineLoading text="Carregando técnicos..." />
-                      : serviceScheduleDraft
+                    {serviceScheduleDraft
                         ? technicians.filter(person => serviceScheduleDraft.technicianIds.includes(person.id)).map(person => person.name).join(", ")
                         : "Selecionar técnicos e horário"}
                   </span>
-                  <CalendarDays size={17} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  {techniciansLoading ? <LoaderCircle size={16} className="shrink-0 animate-spin text-primary" aria-label="Consultando"/> : <CalendarDays size={17} className="shrink-0 text-muted-foreground" aria-hidden="true" />}
                 </button>
               </> : <TechnicianMultiPicker
                 label="Técnicos responsáveis"

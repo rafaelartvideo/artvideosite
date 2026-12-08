@@ -4,7 +4,7 @@ import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BanknoteArrowDown, BanknoteArrowUp, CheckCircle2, CircleHelp, CircleX, FileCheck2, MoreVertical, Search, X } from "lucide-react";
+import { BanknoteArrowDown, BanknoteArrowUp, CheckCircle2, CircleHelp, CircleX, FileCheck2, LoaderCircle, MoreVertical, Search, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { AdminFieldLabel, FInput, FSelect, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
@@ -328,8 +328,8 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
   };
 
   useEffect(() => {
-    if (!finance.entriesQuery.isPending && !foundation.accountsQuery.isPending && (entryType !== "receivable" || !creatorsQuery.isPending) && (entryType === "receivable" || !recurring.rulesQuery.isFetching)) onInitialReady?.();
-  }, [onInitialReady, finance.entriesQuery.isPending, foundation.accountsQuery.isPending, creatorsQuery.isPending, recurring.rulesQuery.isFetching, entryType]);
+    if (!finance.entriesQuery.isPending && !foundation.accountsQuery.isPending && (entryType === "receivable" || !recurring.rulesQuery.isFetching)) onInitialReady?.();
+  }, [onInitialReady, finance.entriesQuery.isPending, foundation.accountsQuery.isPending, recurring.rulesQuery.isFetching, entryType]);
 
 
 
@@ -371,7 +371,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               options={[{ value: "pending", label: "Pendentes / parciais" }, { value: "all", label: "Todas" }, { value: "settled", label: "Baixadas" }]}
               onChange={(event: any) => { setOperationalFilter(event.target.value); setPage(1); }} />
           : mobileCriterion === "creator" && isReceivable
-            ? <FSelect value={creatorId}
+            ? <FSelect value={creatorId} loading={creatorsQuery.isFetching}
                 options={[{ value: "", label: "Todos os responsáveis" }, ...(creatorsQuery.data || []).map(person => ({ value: person.id, label: person.name }))]}
                 onChange={(event: any) => {
                   const id = event.target.value;
@@ -420,7 +420,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           <AdminFieldLabel label="Responsável" />
           <div className="relative">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input className={INPUT + " w-full pl-9 pr-9"} value={creatorSearch}
+            <input className={INPUT + " w-full pl-9 pr-9"} value={creatorSearch} aria-busy={creatorsQuery.isFetching || undefined}
               role="combobox" aria-expanded={creatorOpen} aria-controls="finance-creator-options"
               aria-autocomplete="list"
               placeholder="Buscar ou selecionar responsável"
@@ -429,7 +429,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               onKeyDown={event => { if (event.key === "Escape") setCreatorOpen(false); }}
               onChange={event => { setCreatorSearch(event.target.value); setCreatorId(""); setCreatorOpen(true); }}
               aria-label="Filtrar pelo responsável que cadastrou o lançamento" />
-            {creatorSearch && <button type="button" aria-label="Limpar responsável" title="Limpar responsável"
+            {creatorsQuery.isFetching ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span> : creatorSearch && <button type="button" aria-label="Limpar responsável" title="Limpar responsável"
               className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
               onClick={() => { setCreatorSearch(""); setCreatorId(""); setCreatorOpen(false); }}>
               <X size={15} />
@@ -442,14 +442,13 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               onClick={() => { setCreatorSearch(""); setCreatorId(""); setCreatorOpen(false); }}>
               Todos os responsáveis
             </button>
-            {filteredCreators.map(person => <button type="button" role="option" aria-selected={creatorId === person.id} key={person.id}
+            {!creatorsQuery.isFetching && filteredCreators.map(person => <button type="button" role="option" aria-selected={creatorId === person.id} key={person.id}
               className="flex h-[42px] w-full items-center rounded-md px-3 text-left text-xs font-semibold hover:bg-muted"
               onClick={() => { setCreatorId(person.id); setCreatorSearch(person.name); setCreatorOpen(false); }}>
               {person.name}
             </button>)}
-            {creatorsQuery.isLoading && <p className="px-3 py-2 text-xs text-muted-foreground">Carregando responsáveis...</p>}
             {creatorsQuery.isError && <p className="px-3 py-2 text-xs text-red-600">Não foi possível carregar os responsáveis.</p>}
-            {!creatorsQuery.isLoading && !creatorsQuery.isError && filteredCreators.length === 0 &&
+            {!creatorsQuery.isFetching && !creatorsQuery.isError && filteredCreators.length === 0 &&
               <p className="px-3 py-2 text-xs text-muted-foreground">Nenhum responsável encontrado.</p>}
           </div>}
         </div>}

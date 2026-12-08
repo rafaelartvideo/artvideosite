@@ -339,7 +339,7 @@ export function SalesCheckoutDialog({
                   <span className="block text-[11px] font-semibold text-muted-foreground">
                     {index === 0 ? "Forma de pagamento" : "Outra forma"}
                   </span>
-                  <AdminSelect value={line.paymentMethodId}
+                  <AdminSelect value={line.paymentMethodId} loading={optionsQuery.isFetching}
                     onValueChange={value=>updatePayment(line.key,{paymentMethodId:value})}
                     options={[{value:"",label:"Selecione..."},...paymentMethods.map(method=>({
                       value:method.id,label:method.name+" · "+method.account_name,
@@ -505,7 +505,7 @@ export function SalesCheckoutDialog({
         <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 lg:col-span-2">
           Configure a categoria padrão de recebimentos em Financeiro antes de vender.
         </p>}
-      {invalidReason && !errorText && !optionsQuery.isPending && <p role="status"
+      {invalidReason && !errorText && !optionsQuery.isFetching && <p role="status"
         className="rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground lg:col-span-2">
         {invalidReason}
       </p>}

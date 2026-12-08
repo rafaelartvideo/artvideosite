@@ -78,7 +78,8 @@ test("um único diálogo mantém Preparando conclusão sem remount ou segunda te
   assert.doesNotMatch(list, /completionFromListId && !completionFromListStarted && <AdminDialog/);
   assert.match(list, /const \[completionFromListReady, setCompletionFromListReady\] = useState\(false\)/);
   assert.match(list, /completionController\.commercialItemsLoading \|\| completionController\.financeOptionsLoading/);
-  assert.match(list, /completionController\.warrantyLoading \|\| completionController\.paymentProofRequirementLoading/);
+  assert.match(list, /\|\| completionController\.paymentProofRequirementLoading\) return/);
+  assert.doesNotMatch(list, /completionController\.warrantyLoading \|\| completionController\.paymentProofRequirementLoading/);
   assert.match(list, /setCompletionFromListReady\(true\)/);
   assert.match(list, /completionPrepareError=/);
   assert.match(list, /onRetryCompletionPreparation=/);

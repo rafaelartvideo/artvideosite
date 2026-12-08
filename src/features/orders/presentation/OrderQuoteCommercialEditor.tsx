@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Pencil, Pin, Plus, Search, Trash2 } from "lucide-react";
+import { LoaderCircle, Pencil, Pin, Plus, Search, Trash2 } from "lucide-react";
 import { AdminButton, AdminDialog, AdminIconButton, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { AdminSelect, FCurrencyInput, FInput, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { cn, formatCurrency } from "@/shared/domain/formatters";
@@ -101,15 +101,16 @@ function QuoteItemPicker({ orderId, category, onAdd, disabled, onCustomClick }: 
         </label>
         <div className="relative">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
-          <input value={search}
+          <input value={search} aria-busy={searching || undefined}
             disabled={disabled}
             onFocus={() => { setSearchOpen(true); if (!selected) setSearching(true); }}
             onBlur={() => window.setTimeout(() => { setSearchOpen(false); setSearching(false); }, 120)}
             onChange={event => { setSearch(event.target.value); setSelected(null); setSearchOpen(true); setSearching(true); setOptions([]); }}
             placeholder={isService ? "Busque no catálogo de serviços" : "Busque no estoque por nome ou SKU"}
-            className={cn(INPUT,"pl-9")}
+            className={cn(INPUT,"pl-9 pr-10")}
             aria-label={isService ? "Buscar serviço" : "Buscar produto"}
             aria-expanded={searchOpen && !selected}/>
+          {searchOpen && !selected && searching && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
           <CatalogResults
             open={searchOpen && !selected}
             fourRows={isService}

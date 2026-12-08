@@ -187,12 +187,12 @@ export function SalesProposalEditorDialog({
         <h3 className="flex items-center gap-2 text-sm font-semibold"><FileText size={16}/> Produtos</h3>
         <div className="relative">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
-          <input value={productSearch} onChange={event=>setProductSearch(event.target.value)}
+          <input value={productSearch} aria-busy={productQuery.isFetching || undefined} onChange={event=>setProductSearch(event.target.value)}
             placeholder="Adicionar produto por nome, SKU ou código"
-            className={INPUT+" h-[42px] pl-9 md:h-9 md:py-1.5 md:text-xs"}/>
+            className={INPUT+" h-[42px] pl-9 pr-10 md:h-9 md:py-1.5 md:text-xs"}/>{productQuery.isFetching && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
         </div>
-        {productDebounced.trim().length>=2 && <div className="max-h-36 overflow-y-auto rounded-lg border border-border">
-          {productQuery.isPending?<LoadingState text="Buscando produtos..."/>:productQuery.isError
+        {productDebounced.trim().length>=2 && !productQuery.isFetching && <div className="max-h-36 overflow-y-auto rounded-lg border border-border">
+          {productQuery.isError
             ?<p className="p-3 text-xs text-destructive">Não foi possível carregar produtos.</p>
             :(productQuery.data||[]).length?(productQuery.data||[]).map(product=>
               <button type="button" key={product.product_id} onClick={()=>addProduct(product)}

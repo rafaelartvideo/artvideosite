@@ -1,5 +1,5 @@
 import { Children, cloneElement, isValidElement, useId, useState, useSyncExternalStore, type HTMLInputTypeAttribute, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, Search } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -82,7 +82,7 @@ export function AdminSearchPanel({ title, children, fields, headerActions, allow
 }
 
 /** Campo de busca compacto padronizado para painéis administrativos. */
-export function AdminSearchTextField({ label, value, onChange, placeholder, inputMode, id, className, inputClassName, type = "search", ariaLabel, onKeyDown }: {
+export function AdminSearchTextField({ label, value, onChange, placeholder, inputMode, id, className, inputClassName, type = "search", ariaLabel, onKeyDown, loading = false }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -94,6 +94,7 @@ export function AdminSearchTextField({ label, value, onChange, placeholder, inpu
   type?: HTMLInputTypeAttribute;
   ariaLabel?: string;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  loading?: boolean;
 }) {
   const generatedId = useId();
   const inputId = id || generatedId;
@@ -102,9 +103,10 @@ export function AdminSearchTextField({ label, value, onChange, placeholder, inpu
     <div className="relative min-w-0">
       <Search size={15} aria-hidden="true"
         className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-      <input id={inputId} type={type} inputMode={inputMode} value={value} onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown}
+      <input id={inputId} aria-busy={loading || undefined} type={type} inputMode={inputMode} value={value} onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown}
         placeholder={placeholder} aria-label={ariaLabel || (label ? `Buscar por ${label.toLowerCase()}` : "Pesquisar")}
-        className={cn(INPUT, "h-[42px] min-h-[42px] w-full min-w-0 pl-9 pr-2 text-sm md:h-9 md:min-h-9 md:py-1.5 md:text-xs", inputClassName)} />
+        className={cn(INPUT, "h-[42px] min-h-[42px] w-full min-w-0 pl-9 pr-2 text-sm md:h-9 md:min-h-9 md:py-1.5 md:text-xs", inputClassName, loading && "pr-10 [&::-webkit-search-cancel-button]:hidden")} />
+      {loading && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
     </div>
   </div>;
 }

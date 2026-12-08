@@ -352,14 +352,14 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
                 <div className="min-w-0">
                   <AdminFieldLabel label="CPF" required />
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                    <FCpfInput error={fieldErrors.document} value={form.document} onChange={(e: any) => { clearFieldError("document"); setForm({ ...form, document: e.target.value }); }} />
-                    {canLookupCpf && <AdminButton variant="secondary" size="sm" loading={cpfLoading} loadingText="Consultar" onClick={() => void lookupCpfName()} disabled={saving || !isValidCpf(form.document)} className="h-[42px] shrink-0 border-primary/30 px-4 text-primary hover:bg-primary/5" aria-label="Consultar CPF" title="Consultar CPF">Consultar</AdminButton>}
+                    <FCpfInput loading={cpfLoading} error={fieldErrors.document} value={form.document} onChange={(e: any) => { clearFieldError("document"); setForm({ ...form, document: e.target.value }); }} />
+                    {canLookupCpf && <AdminButton variant="secondary" size="sm" onClick={() => void lookupCpfName()} disabled={saving || cpfLoading || !isValidCpf(form.document)} className="h-[42px] shrink-0 border-primary/30 px-4 text-primary hover:bg-primary/5" aria-label="Consultar CPF" title="Consultar CPF">Consultar</AdminButton>}
                   </div>
                 </div>
                 <FInput label="Nome completo" required error={fieldErrors.full_name} value={form.full_name} onChange={(e: any) => { clearFieldError("full_name"); setForm({ ...form, full_name: e.target.value }); }} />
                 <FInput label="Data de nascimento" type="date" required error={fieldErrors.birth_date} value={form.birth_date} max={todayDateOnly()} onChange={(e: any) => { clearFieldError("birth_date"); setForm({ ...form, birth_date: e.target.value }); }} />
               </> : <>
-                <FCnpjInput label="CNPJ" required error={fieldErrors.cnpj} value={form.cnpj} onBlur={(e: any) => void lookupCnpj(e.target.value)} onChange={(e: any) => { const nextCnpj = e.target.value; clearFieldError("cnpj"); setForm({ ...form, cnpj: nextCnpj }); if (nextCnpj.replace(/\D/g, "").length === 14) void lookupCnpj(nextCnpj, { ...form, cnpj: nextCnpj }); }} hint={cnpjLoading ? "Consultando CNPJ..." : undefined} />
+                <FCnpjInput label="CNPJ" required error={fieldErrors.cnpj} value={form.cnpj} onBlur={(e: any) => void lookupCnpj(e.target.value)} onChange={(e: any) => { const nextCnpj = e.target.value; clearFieldError("cnpj"); setForm({ ...form, cnpj: nextCnpj }); if (nextCnpj.replace(/\D/g, "").length === 14) void lookupCnpj(nextCnpj, { ...form, cnpj: nextCnpj }); }} loading={cnpjLoading} />
                 <FInput label="Nome fantasia" required error={fieldErrors.trade_name} value={form.trade_name} onChange={(e: any) => { clearFieldError("trade_name"); setForm({ ...form, trade_name: e.target.value }); }} />
                 <FInput label="Razão social" value={form.legal_name} onChange={(e: any) => setForm({ ...form, legal_name: e.target.value })} />
                 <FInput label="Inscrição estadual" value={form.state_registration} hint="Deixe em branco se não for contribuinte · ISENTO se isento" onChange={(e: any) => setForm({ ...form, state_registration: e.target.value })} />

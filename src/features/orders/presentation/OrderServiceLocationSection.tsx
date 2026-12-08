@@ -4,7 +4,6 @@ import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { Section } from "@/shared/ui/admin/AdminLayout";
 import { OrderAddressSelect } from "./OrderFormControls";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
-import { InlineLoading } from "@/shared/ui/admin/AdminFeedback";
 
 type OrderType = "internal" | "external";
 
@@ -22,6 +21,7 @@ export function OrderServiceLocationSection({
   ibgeCities,
   ibgeStatesLoading,
   ibgeCitiesLoading,
+  serviceZipLoading,
   onFieldChange,
   clearServiceAddress,
   copyCustomerAddressToForm,
@@ -40,6 +40,7 @@ export function OrderServiceLocationSection({
   ibgeCities: Array<{ nome: string }>;
   ibgeStatesLoading: boolean;
   ibgeCitiesLoading: boolean;
+  serviceZipLoading: boolean;
   onFieldChange: (field: string, value: any) => void;
   clearServiceAddress: () => void;
   copyCustomerAddressToForm: (address: any) => void;
@@ -72,19 +73,18 @@ export function OrderServiceLocationSection({
                     <p>{[serviceAddressPreview.zip_code, [serviceAddressPreview.street, serviceAddressPreview.number].filter(Boolean).join(", "), serviceAddressPreview.complement, serviceAddressPreview.neighborhood, [serviceAddressPreview.city, serviceAddressPreview.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ")}</p>
                   </div> : <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <FInput label="CEP" required value={form.service_zip_code} onChange={(e: any) => { const value = formatZipCode(String(e?.target?.value ?? "")); setForm(current => ({ ...current, service_zip_code: value })); }} />
-                      {ibgeCitiesLoading && <InlineLoading className="mt-1 text-[10px]" text="Consultando endereço..." />}
+                      <FInput label="CEP" required loading={serviceZipLoading} value={form.service_zip_code} onChange={(e: any) => { const value = formatZipCode(String(e?.target?.value ?? "")); setForm(current => ({ ...current, service_zip_code: value })); }} />
                       {serviceAddressMessage && <p className="mt-1 text-xs text-red-600">{serviceAddressMessage}</p>}
                       {!form.service_zip_code.trim() && <p className="mt-1 text-xs text-red-600">Informe o CEP.</p>}
                     </div>
                     <div>
-                      <OrderAddressSelect label="Estado" value={form.service_state} disabled={ibgeStatesLoading} onChange={value => { upF("service_state", value); upF("service_city", ""); void loadIbgeCities(value); }} placeholder={ibgeStatesLoading ? "Carregando estados..." : "Selecionar estado..."} options={ibgeStates.map(state => ({ value: state.sigla, label: `${state.sigla} — ${state.nome}` }))} />
+                      <OrderAddressSelect label="Estado" value={form.service_state} loading={ibgeStatesLoading} onChange={value => { upF("service_state", value); upF("service_city", ""); void loadIbgeCities(value); }} placeholder="Selecionar estado..." options={ibgeStates.map(state => ({ value: state.sigla, label: `${state.sigla} — ${state.nome}` }))} />
                       {!form.service_state.trim() && <p className="mt-1 text-xs text-red-600">Informe o estado.</p>}
                     </div>
                     <div>
                       {form.service_state && !ibgeCitiesLoading && ibgeCities.length===0
                         ? <FInput label="Cidade" required value={form.service_city} onChange={(e:any)=>upF("service_city",e.target.value)} />
-                        : <OrderAddressSelect label="Cidade" value={form.service_city} disabled={!form.service_state || (ibgeCitiesLoading && !form.service_city)} onChange={value => upF("service_city", value)} placeholder={!form.service_state ? "Selecione o estado primeiro" : ibgeCitiesLoading ? "Carregando cidades..." : "Selecionar cidade..."} options={[
+                        : <OrderAddressSelect label="Cidade" value={form.service_city} loading={ibgeCitiesLoading} disabled={!form.service_state} onChange={value => upF("service_city", value)} placeholder={!form.service_state ? "Selecione o estado primeiro" : "Selecionar cidade..."} options={[
                           ...(form.service_city&&!ibgeCities.some(city=>city.nome===form.service_city)?[{value:form.service_city,label:form.service_city}]:[]),
                           ...ibgeCities.map(city => ({ value: city.nome, label: city.nome })),
                         ]} />}

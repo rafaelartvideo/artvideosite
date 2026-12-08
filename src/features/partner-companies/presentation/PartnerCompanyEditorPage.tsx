@@ -445,7 +445,8 @@ export function PartnerCompanyEditorPage({
                 label="CNPJ"
                 required
                 error={errors.document}
-                hint={consultingCnpj ? "Consultando CNPJ..." : "A consulta é feita automaticamente ao completar o CNPJ."}
+                loading={consultingCnpj}
+                hint="A consulta é feita automaticamente ao completar o CNPJ."
                 value={form.document}
                 onChange={(event: any) => setField("document", event.target.value)}
               />
