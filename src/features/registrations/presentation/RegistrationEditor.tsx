@@ -23,6 +23,7 @@ import {
 import { useRegistrationLookups } from "../application/useRegistrationLookups";
 import {
   registrationDisplayName,
+  PARTNER_MODALITIES,
   type RegistrationAddressForm,
   type RegistrationFieldErrors,
   type RegistrationFormState,
@@ -148,6 +149,28 @@ export function RegistrationEditor({
           {fieldErrors.roles && <p className="mt-2 text-[10px] font-semibold leading-relaxed text-red-600">{fieldErrors.roles}</p>}
         </Section>
       )}
+
+      {form.roles.includes("partner") && <Section title="Modalidades de parceria">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {PARTNER_MODALITIES.map(item => <label key={item.value} className="flex items-center gap-2 text-sm font-medium">
+            <Checkbox disabled={!canModify} checked={(form.partner_modalities || []).includes(item.value)}
+              onCheckedChange={checked => setForm(current => ({ ...current, partner_modalities: checked === true
+                ? [...new Set([...(current.partner_modalities || []), item.value])]
+                : (current.partner_modalities || []).filter(value => value !== item.value) }))}/>
+            {item.label}
+          </label>)}
+        </div>
+        {(form.partner_modalities || []).includes("warranty") && <div className="mt-4 space-y-2 border-t border-border pt-3">
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <Checkbox disabled={!canModify} checked={form.warranty_auto_account !== false}
+              onCheckedChange={checked => setForm(current => ({ ...current, warranty_auto_account: checked === true }))}/>
+            Criar conta financeira automaticamente
+          </label>
+          {form.warranty_auto_account !== false && <p className="text-xs text-muted-foreground">
+            Conta: {registrationDisplayName(form) || "Nome do parceiro"} · Garantia. Saldo inicial de R$ 0,00; o saldo só muda com movimentações financeiras.
+          </p>}
+        </div>}
+      </Section>}
 
       <Section title="Dados Pessoais">
         {form.person_type === "PF" ? <div className="grid gap-4 sm:grid-cols-2">

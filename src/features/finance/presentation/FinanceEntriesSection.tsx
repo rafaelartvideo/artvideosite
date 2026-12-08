@@ -597,6 +597,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               entryId={selectedEntryId}
               onClose={()=>setSettlementDialogOpen(false)}
               onPrepared={async()=>{
+                await foundation.accountsQuery.refetch();
                 await Promise.all([finance.detailQuery.refetch(),finance.entriesQuery.refetch()]);
                 notifyAdmin("Dados da garantia salvos. Confira e confirme a baixa financeira.", "success");
               }}/>

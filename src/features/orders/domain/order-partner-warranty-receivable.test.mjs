@@ -84,3 +84,31 @@ test("Cadastro rápido de garantia mantém apenas o vínculo parceiro e selecion
     assert.ok((await transformWithEsbuild(content,name,{loader:"tsx"})).code.length>200);
   }
 });
+
+test("modalidades de garantia e conta financeira automática são isoladas por parceiro e empresa",async()=>{
+  const form=read("src/features/registrations/domain/registration-form.ts");
+  const editor=read("src/features/registrations/presentation/RegistrationEditor.tsx");
+  const quick=read("src/features/registrations/presentation/SupplierQuickCreateDialog.tsx");
+  const repo=read("src/features/finance/infrastructure/finance-warranty-receivables.repository.ts");
+  const settlement=read("src/features/finance/presentation/FinanceSettlementDialog.tsx");
+  const listing=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+  const accounts=read("src/features/finance/presentation/FinanceAccountsSection.tsx");
+  const migration=read("supabase/migrations/20261208133904_partner_warranty_accounts.sql");
+  assert.match(form,/partner_modalities/);
+  assert.match(editor,/Modalidades de parceria/);
+  assert.match(quick,/partner_modalities: role === "partner" \? \["warranty"\]/);
+  assert.match(repo,/\.contains\("partner_modalities",\["warranty"\]\)/);
+  assert.match(settlement,/item\.warranty_partner_id === detail\.counterpart_entity_id/);
+  assert.match(settlement,/activeAccounts\.find\(a => a.id === warrantyAccountId\)/);
+  assert.match(listing,/await foundation\.accountsQuery\.refetch\(\)/);
+  assert.match(accounts,/account.warranty_partner_id \? "Garantia"/);
+  assert.match(migration,/foreign key \(organization_id,warranty_partner_id\)/);
+  assert.match(migration,/unique index if not exists financial_accounts_warranty_partner_uidx/);
+  assert.match(migration,/and 'warranty'=any\(e.partner_modalities\)/);
+  assert.match(migration,/revoke all on function private.sync_warranty_partner_account\(\) from public,anon,authenticated/);
+  assert.doesNotMatch(migration,/insert into public\.financial_movements/i);
+  assert.match(migration,/f.counterpart_entity_id=e.id and f.source_details->>'billing_model'='partner_warranty'/);
+  for(const [name,code] of [["RegistrationEditor.tsx",editor],["SupplierQuickCreateDialog.tsx",quick],["FinanceSettlementDialog.tsx",settlement],["FinanceAccountsSection.tsx",accounts]]){
+    assert.ok((await transformWithEsbuild(code,name,{loader:"tsx"})).code.length>200);
+  }
+});

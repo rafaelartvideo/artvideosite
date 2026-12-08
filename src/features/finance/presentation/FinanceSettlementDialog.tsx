@@ -61,6 +61,9 @@ export function FinanceSettlementDialog({
   );
   const activeMethods = paymentMethods.filter(item => item.is_active);
   const activeAccounts = accounts.filter(item => item.is_active);
+  const isWarranty = detail.entry_type === "receivable" && detail.source_details?.billing_model === "partner_warranty";
+  const warrantyAccountId = isWarranty && detail.counterpart_entity_id
+    ? activeAccounts.find(item => item.warranty_partner_id === detail.counterpart_entity_id)?.id || "" : "";
   const reportedReceipts = useMemo(() => getOrderReportedReceipts(detail.source_details), [detail.source_details]);
   const [installmentId, setInstallmentId] = useState("");
   const [parts, setParts] = useState<Array<{key:string; installment_id:string; principal:string; methodId:string; accountId:string; occurredAt:string}>>([]);
@@ -96,6 +99,7 @@ export function FinanceSettlementDialog({
     const method = activeMethods.find(m => m.id === (preference.payment_method_id || plannedMethod));
     // Never carry the previous installment's method/account into an unrelated one.
     const account = activeAccounts.find(a => a.id === preference.financial_account_id)
+      || activeAccounts.find(a => a.id === warrantyAccountId)
       || activeAccounts.find(a => a.id === method?.default_financial_account_id);
     return { methodId: method?.id || "", accountId: account?.id || "", occurredAt: localDateTimeFromIso(preference.occurred_at) || localDateTimeInput() };
   };
@@ -152,6 +156,10 @@ export function FinanceSettlementDialog({
     setMethodId(id);
     const method = activeMethods.find(item => item.id === id);
     const pref = selectedInstallment ? getInstallmentPaymentPreference(detail.source_details, selectedInstallment.installment_number) : null;
+    if (isWarranty) {
+      setAccountId(current => activeAccounts.some(a => a.id === current) ? current : warrantyAccountId || activeAccounts.find(a => a.id === method?.default_financial_account_id)?.id || "");
+      return;
+    }
     setAccountId(activeAccounts.find(a => a.id === (pref?.payment_method_id === id ? pref?.financial_account_id : ""))?.id
       || activeAccounts.find(a => a.id === method?.default_financial_account_id)?.id || "");
   };
@@ -300,7 +308,7 @@ export function FinanceSettlementDialog({
           {parts.map((part,index)=>part.installment_id===item.id && <div key={part.key} className="space-y-2 rounded-lg border border-border p-2">
             <div className="grid gap-2 sm:grid-cols-2">
               <FCurrencyInput label="Valor" value={part.principal} onChange={(event:any)=>patchPart(part.key,{principal:event.target.value})}/>
-              <FSelect label="Forma de pagamento" value={part.methodId} required options={[{value:"",label:"Selecionar..."},...activeMethods.map(m=>({value:m.id,label:m.name}))]} onChange={(event:any)=>{const id=event.target.value;patchPart(part.key,{methodId:id,accountId:activeAccounts.find(a=>a.id===activeMethods.find(m=>m.id===id)?.default_financial_account_id)?.id||""});}}/>
+              <FSelect label="Forma de pagamento" value={part.methodId} required options={[{value:"",label:"Selecionar..."},...activeMethods.map(m=>({value:m.id,label:m.name}))]} onChange={(event:any)=>{const id=event.target.value;patchPart(part.key,{methodId:id,accountId:(isWarranty && (part.accountId || warrantyAccountId)) || activeAccounts.find(a=>a.id===activeMethods.find(m=>m.id===id)?.default_financial_account_id)?.id||""});}}/>
               <FSelect label="Conta financeira" value={part.accountId} required options={[{value:"",label:"Selecionar..."},...activeAccounts.map(a=>({value:a.id,label:a.name}))]} onChange={(event:any)=>patchPart(part.key,{accountId:event.target.value})}/>
               <FInput label="Data e hora" type="datetime-local" value={part.occurredAt} onChange={(event:any)=>patchPart(part.key,{occurredAt:event.target.value})}/>
             </div>

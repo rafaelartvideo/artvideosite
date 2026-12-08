@@ -280,7 +280,7 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
                 aria-label={`Ver detalhes e extrato de ${account.name}`}>
                 <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${theme.icon}`}><AccountTypeIcon type={account.account_type} /></span>
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${theme.tag}`}>{typeLabel(account.account_type)}</span>
+                  <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${theme.tag}`}>{account.warranty_partner_id ? "Garantia" : typeLabel(account.account_type)}</span>
                   <span className="min-w-0 break-words text-sm font-bold leading-snug text-foreground">{account.name}</span>
                 </span>
               </button>
@@ -337,7 +337,7 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
       onRetryPreparing={() => { void money.movementsQuery.refetch(); }}
       onClose={() => setSelectedAccountId(null)}
       title="Detalhes da conta"
-      description={selectedAccount.name + " · " + typeLabel(selectedAccount.account_type)}
+      description={selectedAccount.name + " · " + (selectedAccount.warranty_partner_id ? "Garantia" : typeLabel(selectedAccount.account_type))}
       className="max-w-4xl"
       footer={<div className="flex justify-end gap-2">
         {canManage && <AdminButton variant="tertiary" onClick={() => { setSelectedAccountId(null); openEdit(selectedAccount); }}><Pencil size={16} /> Editar conta</AdminButton>}
@@ -402,8 +402,8 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
       footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AdminButton variant="secondary" onClick={closeForm} disabled={finance.saveAccount.isPending}>Cancelar</AdminButton><AdminButton onClick={submit} loading={finance.saveAccount.isPending} loadingText="Salvando...">Salvar conta</AdminButton></div>}
     ><div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <FInput label="Nome" required error={nameError} value={form.name} onChange={(event: any) => { setNameError(""); setForm(current => ({ ...current, name: event.target.value })); }} placeholder="Ex.: Banco principal" />
-            <FSelect label="Tipo" required value={form.account_type} onChange={(event: any) => {
+            <FInput label="Nome" required disabled={accounts.some(account=>account.id===form.id && Boolean(account.warranty_partner_id))} error={nameError} value={form.name} onChange={(event: any) => { setNameError(""); setForm(current => ({ ...current, name: event.target.value })); }} placeholder="Ex.: Banco principal" />
+            <FSelect label="Tipo" required disabled={accounts.some(account=>account.id===form.id && Boolean(account.warranty_partner_id))} value={form.account_type} onChange={(event: any) => {
               const accountType = event.target.value as FinancialAccountType;
               setForm(current => ({ ...current, account_type: accountType, bank_name: accountType === "bank" ? current.bank_name : "", agency: accountType === "bank" ? current.agency : "", account_number: accountType === "bank" ? current.account_number : "", pix_key: accountType === "pix" ? current.pix_key : "", allows_cash_session: accountType === "cash" ? current.allows_cash_session : false }));
             }} options={ACCOUNT_TYPES} />
