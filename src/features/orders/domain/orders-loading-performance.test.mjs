@@ -31,8 +31,8 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes, editor e histórico s
   assert.match(skeletons, /<AdminCard square/);
   assert.match(skeletons, /<table className="min-w-\[1120px\]">/);
   assert.match(list, /<OrdersKanbanSkeleton/);
-  assert.doesNotMatch(tab, /<OrderDetailsSkeleton/);
-  assert.match(tab, /detailIsLoading && <AdminPage/);
+  assert.match(tab, /<OrderDetailsSkeleton/);
+  assert.match(tab, /detailIsLoading && <OrderDetailsSkeleton/);
   assert.match(tab, /<OrderEditorSkeleton/);
   assert.match(history, /<OrderHistorySkeleton/);
   assert.match(details, /detailHydrated:/);
@@ -239,7 +239,7 @@ test("OS original e retorno trocam sem remontar página ou piscar o skeleton", a
   assert.match(tab, /transitionPending=\{switchingRoutedOrder\}/);
   assert.doesNotMatch(page, /data-order-switch-overlay/);
   assert.doesNotMatch(page, /<OrderDetailsContentSkeleton/);
-  assert.match(page, /if \(visible && transitionPending\) return <AdminPage/);
+  assert.match(page, /if \(visible && transitionPending\) return <OrderDetailsSkeleton/);
   assert.match(page, /!returnDiagnosisActive && !isDisposal && <OrderDetailSectionTabs/);
   assert.doesNotMatch(page, /showSwitchLoading/);
   assert.match(skeleton, /export function OrderDetailsContentSkeleton/);
