@@ -138,7 +138,20 @@ async function moduleEnabled(admin: AdminClient, organizationId: string, moduleK
   return data?.is_enabled === true;
 }
 
+function terminalEvidenceType(flow:string){return flow==="terminal_return"?"evidencia de devolucao":flow==="terminal_disposal"?"evidencia de descarte":null;}
+function terminalScope(flow:string){return flow==="terminal_return"?"terminal-return":flow==="terminal_disposal"?"terminal-disposal":undefined;}
+async function requireTerminalEvidenceAccess(admin:AdminClient,session:MobileSession){
+  if(!terminalEvidenceType(session.mobile_flow))return;
+  if(!(await memberHasPermission(admin,session.organization_id,session.created_by,"orders.complete")))throw Object.assign(new Error("Sem permissão para confirmar encerramento."),{status:403});
+  const {data,error}=await admin.from("service_orders").select("completed_at,cancelled_at,situation:os_situations(slug)").eq("organization_id",session.organization_id).eq("id",session.service_order_id!).maybeSingle();
+  if(error)throw error;
+  const situation=Array.isArray(data?.situation)?data.situation[0]:data?.situation;
+  const expected=session.mobile_flow==="terminal_return"?"aguardando-retirada-sem-reparo":"aguardando-descarte";
+  if(!data||data.completed_at||data.cancelled_at||situation?.slug!==expected)throw Object.assign(new Error("O encerramento não está mais pendente."),{status:409});
+}
 async function requireSessionPermission(admin: AdminClient, session: MobileSession, permissionKey: string, message: string) {
+  if(terminalEvidenceType(session.mobile_flow)&&permissionKey!=="orders.section.images")throw Object.assign(new Error("Esta conexão é exclusiva para evidência do encerramento."),{status:403});
+  await requireTerminalEvidenceAccess(admin,session);
   if (!(await moduleEnabled(admin, session.organization_id, "orders"))) {
     throw Object.assign(new Error("O módulo de Ordens de Serviço não está disponível para esta empresa."), { status: 403 });
   }
@@ -357,6 +370,7 @@ async function requireDocumentsOrChecklistPermission(admin: AdminClient, session
   if (!(await moduleEnabled(admin, session.organization_id, "orders"))) {
     throw Object.assign(new Error("O módulo de Ordens de Serviço não está disponível."), { status: 403 });
   }
+  await requireTerminalEvidenceAccess(admin,session);
   const [canChecklist, canDocuments] = await Promise.all([
     memberHasPermission(admin, session.organization_id, session.created_by, "orders.checklists.manage"),
     memberHasPermission(admin, session.organization_id, session.created_by, "orders.section.images"),
@@ -364,7 +378,8 @@ async function requireDocumentsOrChecklistPermission(admin: AdminClient, session
   if (!canChecklist && !canDocuments) {
     throw Object.assign(new Error("Seu acesso aos documentos e checklists da OS foi removido."), { status: 403 });
   }
-  return { canChecklist, canDocuments };
+  if(terminalEvidenceType(session.mobile_flow)&&!canDocuments)throw Object.assign(new Error("Seu acesso aos anexos foi removido."),{status:403});
+  return { canChecklist:terminalEvidenceType(session.mobile_flow)?false:canChecklist, canDocuments };
 }
 
 async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
@@ -418,9 +433,11 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
   // Only the latest enabled completion attachment per type, scoped to this paired OS.
   // The caller has already revalidated the session and document permission.
   const completionPreviews: { attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[] = [];
-  if (session.mobile_flow === "payment_proof") {
+  const terminalType=terminalEvidenceType(session.mobile_flow);
+  if (session.mobile_flow === "payment_proof" || terminalType) {
     const evidenceTypeIds = (attachmentTypesResult.data || []).filter((type: any) => {
       const name = type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+      if(terminalType)return name===terminalType;
       return (name === "comprovante de pagamento" && completionEvidence.payment_enabled)
         || (name === "evidencia de entrega" && completionEvidence.delivery_enabled);
     }).map((type: any) => String(type.id));
@@ -447,10 +464,11 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
     }
   }
   return {
-    attachment_types: attachmentTypesResult.data || [],
+    attachment_types: terminalType?(attachmentTypesResult.data||[]).filter((type:any)=>type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR")===terminalType):attachmentTypesResult.data || [],
+    terminal_evidence:terminalType||undefined,
     completion_previews: completionPreviews,
     attachment_count: attachmentCount,
-    situations: permittedSituations,
+    situations: terminalType?[]:permittedSituations,
     completion_evidence: completionEvidence,
   };
 }
@@ -462,7 +480,7 @@ async function uploadMobileDocument(context: any) {
   await requireSessionPermission(admin, session, "orders.section.images", "Seu acesso aos anexos foi removido.");
   const order = await orderById(admin, session.organization_id, session.service_order_id!);
   const kind = text(input.kind, 20);
-  if (session.mobile_flow === "payment_proof" && kind !== "attachment") {
+  if ((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow)) && kind !== "attachment") {
     throw Object.assign(new Error("Esta sessão aceita somente as evidências de conclusão."), { status: 403 });
   }
   if (kind !== "attachment" && kind !== "situation") {
@@ -475,7 +493,7 @@ async function uploadMobileDocument(context: any) {
   if (kind === "situation" && (!ACCEPTED_IMAGE_TYPES.has(file.type) || file.size > MAX_IMAGE_BYTES)) {
     throw Object.assign(new Error("Use JPG, PNG ou WebP com até 10 MB para situações."), { status: 400 });
   }
-  if (session.mobile_flow === "payment_proof" && !ACCEPTED_IMAGE_TYPES.has(file.type) && file.type !== "application/pdf") {
+  if ((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow)) && !ACCEPTED_IMAGE_TYPES.has(file.type) && file.type !== "application/pdf") {
     throw Object.assign(new Error("Evidências devem ser JPG, PNG, WebP ou PDF."), { status: 422 });
   }
   if (kind === "attachment" && (!ACCEPTED_ATTACHMENT_TYPES.has(file.type) || file.size > MAX_ATTACHMENT_BYTES
@@ -492,6 +510,8 @@ async function uploadMobileDocument(context: any) {
       .eq("is_active", true).maybeSingle();
     if (error) throw error;
     if (!data) throw Object.assign(new Error("Tipo de anexo inválido."), { status: 422 });
+    const terminalType=terminalEvidenceType(session.mobile_flow);
+    if(terminalType&&data.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR")!==terminalType)throw Object.assign(new Error("Tipo de evidência não autorizado para esta conexão."),{status:403});
     if (session.mobile_flow === "payment_proof") {
       const normalizedType = data.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
       const proof = normalizedType === "comprovante de pagamento";
@@ -571,7 +591,8 @@ async function createSession(context: any) {
   const organizationId = requireUuid(input.organization_id, "Empresa");
   const orderId = requireUuid(input.service_order_id, "OS");
 
-  const documentsMode = input.scope === "documents" || input.scope === "payment-proof";
+  const terminalFlow=input.scope==="terminal-return"?"terminal_return":input.scope==="terminal-disposal"?"terminal_disposal":"";
+  const documentsMode = input.scope === "documents" || input.scope === "payment-proof" || Boolean(terminalFlow);
   const [canChecklist, canDocuments] = await Promise.all([
     memberHasPermission(admin, organizationId, user.id, "orders.checklists.manage"),
     memberHasPermission(admin, organizationId, user.id, "orders.section.images"),
@@ -582,6 +603,10 @@ async function createSession(context: any) {
   }
 
   const order = await orderById(admin, organizationId, orderId);
+  if(terminalFlow){
+    if(!canDocuments)throw Object.assign(new Error("Sem permissão para anexar evidências."),{status:403});
+    await requireTerminalEvidenceAccess(admin,{organization_id:organizationId,service_order_id:orderId,created_by:user.id,mobile_flow:terminalFlow} as MobileSession);
+  }
   if (!documentsMode) {
     const { data: checklist, error: checklistError } = await admin.from("service_order_checklists")
       .select("id").eq("organization_id", organizationId).eq("service_order_id", orderId).neq("status", "superseded").maybeSingle();
@@ -612,7 +637,7 @@ async function createSession(context: any) {
       purpose: "order_checklist",
       service_order_id: orderId,
       equipment_type_id: order.equipment_type_id || null,
-      mobile_flow: input.scope === "payment-proof" ? "payment_proof" : "",
+      mobile_flow: input.scope === "payment-proof" ? "payment_proof" : terminalFlow,
       expires_at: expiresAt,
     }).select(SESSION_SELECT).single();
 
@@ -656,7 +681,7 @@ async function pairCode(context: any) {
       token: `code:${code}`,
       expires_at: data.expires_at,
       service_order_id: data.service_order_id,
-      mode: data.mobile_flow === "payment_proof" ? "payment-proof" : undefined,
+      mode: data.mobile_flow === "payment_proof" ? "payment-proof" : terminalScope(data.mobile_flow),
     },
   };
 }
@@ -734,7 +759,7 @@ async function getChecklist(context: any) {
     ...payload,
     can_reopen: canReopen,
     can_manage_checklist: canChecklist,
-    mobile_flow: session.mobile_flow === "payment_proof" ? "payment-proof" : undefined,
+    mobile_flow: session.mobile_flow === "payment_proof" ? "payment-proof" : terminalScope(session.mobile_flow),
     documents: canDocuments ? await loadMobileDocuments(admin, session) : null,
   };
 }
