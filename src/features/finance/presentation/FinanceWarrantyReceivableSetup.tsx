@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, LoaderCircle, Plus } from "lucide-react";
 import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { systemErrorMessage } from "@/shared/domain/error-message";
+import { useAuth } from "@/lib/auth";
+import { SupplierQuickCreateDialog } from "@/features/registrations/presentation/SupplierQuickCreateDialog";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import {
   listFinanceWarrantyPartners,
   prepareFinanceWarrantyReceivable,
@@ -23,6 +26,9 @@ export function FinanceWarrantyReceivableSetup({
   onClose:()=>void;
   onPrepared:()=>Promise<void>;
 }){
+  const { hasPermission } = useAuth();
+  const canCreatePartner = hasPermission("customers.create");
+  const [creatingPartner,setCreatingPartner]=useState(false);
   const [partners,setPartners]=useState<FinanceWarrantyPartner[]>([]);
   const [loading,setLoading]=useState(true);
   const [loadError,setLoadError]=useState("");
@@ -45,7 +51,7 @@ export function FinanceWarrantyReceivableSetup({
   },[organizationId,retry]);
 
   const save=async()=>{
-    if(saving)return;
+    if(saving||creatingPartner)return;
     const value=Number(amount);
     if(!partnerId){setError("Selecione o fabricante ou parceiro responsável pelo pagamento.");return;}
     if(!Number.isFinite(value)||value<=0){setError("Informe o valor a receber, maior que zero.");return;}
@@ -72,13 +78,18 @@ export function FinanceWarrantyReceivableSetup({
     {loading?<p role="status" className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
       <LoaderCircle size={16} className="animate-spin"/> Consultando parceiros...
     </p>:<div className="space-y-4">
-      <FSelect label="Fabricante / parceiro responsável" required value={partnerId}
-        disabled={saving||Boolean(loadError)}
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1"><FSelect label="Fabricante / parceiro responsável" required value={partnerId}
+        disabled={saving||creatingPartner||Boolean(loadError)}
         onChange={(event:any)=>{setPartnerId(event.target.value);setError("");}}
         options={[{value:"",label:"Selecionar parceiro..."},
-          ...partners.map(item=>({value:item.id,label:item.name}))]}/>
+          ...partners.map(item=>({value:item.id,label:item.name}))]}/></div>
+        {canCreatePartner && <AdminButton variant="primary" size="sm" type="button"
+          ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0 !p-0"
+          disabled={saving||creatingPartner} onClick={()=>setCreatingPartner(true)}><Plus size={18}/></AdminButton>}
+      </div>
       {!partners.length&&!loadError&&<p className="text-xs text-muted-foreground">
-        Nenhum parceiro cadastrado. Cadastre o fabricante em Cadastros → Parceiros para continuar.
+        Nenhum parceiro cadastrado. {canCreatePartner ? "Use o botão + para cadastrar um parceiro." : "Solicite o cadastro do fabricante a um usuário autorizado."}
       </p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <FCurrencyInput label="Valor a receber" required value={amount} disabled={saving}
@@ -105,10 +116,17 @@ export function FinanceWarrantyReceivableSetup({
     {error&&<p role="alert" className="text-xs font-semibold text-destructive">{error}</p>}
     <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
       <AdminButton variant="secondary" disabled={saving} onClick={onClose}><ArrowLeft size={15}/> Voltar</AdminButton>
-      <AdminButton disabled={loading||Boolean(loadError)||saving||partners.length===0}
+      <AdminButton disabled={loading||Boolean(loadError)||saving||creatingPartner||partners.length===0}
         loading={saving} onClick={()=>void save()}>
         Continuar para baixa <ArrowRight size={16}/>
       </AdminButton>
     </div>
+    {creatingPartner && canCreatePartner && <SupplierQuickCreateDialog role="partner" organizationId={organizationId}
+      onClose={()=>setCreatingPartner(false)} onCreated={partner=>{
+        if(!partner.is_active){notifyAdmin("Parceiro cadastrado como inativo. Ative-o para vincular à garantia.", "success");return;}
+        setPartners(current=>[...current.filter(item=>item.id!==partner.id),{id:partner.id,name:partner.name,document:partner.document}].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR")));
+        setPartnerId(partner.id);setError("");
+        notifyAdmin("Parceiro cadastrado e selecionado.", "success");
+      }}/>} 
   </section>;
 }
