@@ -1174,7 +1174,7 @@ test("OS pode destacar Atendimento WhatsApp sem criar novo protocolo ou expor te
   assert.match(manager,/admin\/whatsapp-destacado/);
   assert.match(modal,/aria-label="Destacar janela"/);
   assert.match(modal,/data-whatsapp-detached-order=\{orderId\}/);
-  assert.match(modal,/onReintegrate\(chosenRecipient\)/);
+  assert.match(modal,/onReintegrate\(chosenRecipient,signatureLink\?currentSignatureDraft\(\):undefined\)/);
   assert.match(popout,/UnionWhatsAppActivityProvider/);
   assert.match(popout,/WhatsAppConversationModal/);
   assert.match(app,/detachedOrderMatch=location\.pathname\.match/);
@@ -1219,7 +1219,7 @@ test("WhatsApp da nova OS reutiliza a mesma janela destacada sem abrir vários p
   const manager=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppWindowManager.ts");
   const popup=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppOrderPage.tsx");
   assert.match(modal,/reuseDetachedWhatsAppWindow\(next\)/);
-  assert.match(modal,/registerDetachedWhatsAppWindow\(popup,context\)/);
+  assert.match(modal,/registerDetachedWhatsAppWindow\(popup,context.source.signatureLink\?/);
   assert.match(modal,/detachedWhatsAppPopupName\(\)/);
   assert.match(modal,/resizable=no/);
   assert.match(manager,/let session:Session\|null=null/);
