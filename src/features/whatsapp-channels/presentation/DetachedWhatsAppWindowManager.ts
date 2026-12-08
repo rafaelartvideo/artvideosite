@@ -40,6 +40,7 @@ export function detachedWhatsAppOrderUrl(context:OrderContext):string {
   const url=new URL("/admin/whatsapp-destacado/"+encodeURIComponent(context.source.orderId),
     window.location.origin);
   url.searchParams.set("org",context.organizationId);
+  if(context.source.signatureLink)url.searchParams.set("signature","1");
   return url.toString();
 }
 
@@ -82,7 +83,7 @@ function handleMessage(event:MessageEvent){
 
   if(message.type==="union-whatsapp-detached-ready"){
     sendMessage(popup,context,{type:"union-whatsapp-detached-context",
-      documentOptions:context.source.documentOptions||[]});
+      documentOptions:context.source.documentOptions||[],signatureLink:context.source.signatureLink,signatureRecipientPhone:context.source.signatureRecipientPhone,initialMessage:context.source.signatureLink?context.source.initialMessage:undefined});
   }else if(message.type==="union-whatsapp-detached-document"){
     if(typeof message.requestId!=="string" ||
        !/^[0-9a-f-]{36}$/i.test(message.requestId) ||
@@ -107,7 +108,7 @@ function handleMessage(event:MessageEvent){
   }else if(message.type==="union-whatsapp-detached-reintegrate"){
     const preferredRecipient=sanitizeRecipient(message.recipient);
     const toReattach:OrderContext={
-      ...context,source:{...context.source,preferredRecipient},
+      ...context,source:{...context.source,preferredRecipient,...(context.source.signatureLink&&typeof message.draft==="string"?{initialMessage:message.draft.slice(0,4000)}:{})},
     };
     session=null;
     // Any currently mounted OS modal hook can consume the event. We do not
@@ -132,7 +133,7 @@ export function registerDetachedWhatsAppWindow(popup:Window,context:WhatsAppModa
 export function reuseDetachedWhatsAppWindow(context:WhatsAppModalContext):boolean {
   if(!isOrderContext(context))return false;
   const current=activeSession();
-  if(!current)return false;
+  if(!current || current.context.source.signatureLink)return false;
   ensureListening();
   const previousOrganization=current.context.organizationId;
   current.context=context;
