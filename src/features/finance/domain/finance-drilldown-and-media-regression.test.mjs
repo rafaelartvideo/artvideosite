@@ -80,3 +80,18 @@ test("rodapés administrativos alinham ações à direita, inclusive Fechar isol
    assert.ok((await transformWithEsbuild(source,path,{loader:"tsx"})).code);
  }
 });
+
+test("contas a receber usam criação e garantias sugerem vencimento a partir da conclusão da OS",async()=>{
+ const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+ const setup=read("src/features/finance/presentation/FinanceWarrantyReceivableSetup.tsx");
+ const migration=read("supabase/migrations/20261208172406_finance_receivables_creation_date.sql");
+ assert.match(entries,/completionDate=\{finance.detailQuery.data.issue_date\}/);
+ assert.match(setup,/useState\(\(\)=>completionDate \|\| todayDate\(\)\)/);
+ assert.match(entries,/isReceivable \? "Criação" : "Vencimento"/);
+ assert.match(entries,/isReceivable \? formatCreationDate\(entry\) : formatDate\(entry.next_due_date\)/);
+ assert.match(entries,/timeZone: "America\/Maceio"/);
+ assert.match(migration,/entry.created_at >= \(p_date_from::timestamp at time zone 'America\/Maceio'\)/);
+ assert.match(migration,/entry.created_at < \(\(p_date_to\+1\)::timestamp at time zone 'America\/Maceio'\)/);
+ assert.doesNotMatch(migration,/update public.financial_entries|update public.financial_installments/i);
+ for(const [name,source] of Object.entries({entries,setup}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
