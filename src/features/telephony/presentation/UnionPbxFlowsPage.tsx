@@ -263,7 +263,31 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
     const timer = setInterval(() => { void createPbxCallFlowsApi(supabase, activeOrganizationId, scope.signal).listFlows().then(rows => { if (!scope.signal.aborted && !operationLock.current) setFlows(rows || []); }).catch(() => {}); }, 5000);
     return () => clearInterval(timer);
   }, [activeOrganizationId, loadedOrg, flows]);
-  useEffect(()=>{if(!activeOrganizationId||!canManage||loadedOrg!==activeOrganizationId)return;const scope=requestScope.current;const timer=setInterval(()=>{if(!operationLock.current&&!scope.signal.aborted)void listUniversalTelephony(supabase,activeOrganizationId,scope.signal).then(value=>{if(!scope.signal.aborted&&!operationLock.current)setTelephony(value);}).catch(()=>{});},10000);return()=>clearInterval(timer);},[activeOrganizationId,canManage,loadedOrg]);
+  useEffect(() => {
+    if (!activeOrganizationId || !canManage || loadedOrg !== activeOrganizationId) return;
+    const scope = requestScope.current;
+    let disposed = false;
+    let pending = false;
+    const refresh = async () => {
+      if (disposed || pending || operationLock.current || scope.signal.aborted || document.visibilityState !== 'visible') return;
+      pending = true;
+      try {
+        const value = await listUniversalTelephony(supabase, activeOrganizationId, scope.signal);
+        if (!disposed && !scope.signal.aborted && !operationLock.current) setTelephony(value);
+      } catch {
+        // Keep the last configuration visible until a refresh succeeds.
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = setInterval(refresh, 10000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [activeOrganizationId, canManage, loadedOrg]);
   const detach = () => void operate(async(api,current)=>{
     if(!activeOrganizationId||!telephony||!form.id||!linked.length)throw new Error('Nenhum número vinculado confirmado.');
     const target=selectedTarget(returnTarget);

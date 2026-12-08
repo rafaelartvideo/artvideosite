@@ -159,3 +159,48 @@ test('URA stages linked edits, keeps original numbers and separates activation f
  assert.match(source,/syncSteps.map/);
  assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
 });
+
+test('URA configuration refresh waits for visibility and the previous request', async () => {
+ const path = 'src/features/telephony/presentation/UnionPbxFlowsPage.tsx';
+ const source = readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
+ const effect = source.match(/useEffect\(\(\)\s*=>\s*\{\s*if\s*\(!activeOrganizationId\s*\|\|\s*!canManage\s*\|\|\s*loadedOrg\s*!==\s*activeOrganizationId\)\s*return;[\s\S]*?\},\s*\[activeOrganizationId,\s*canManage,\s*loadedOrg\]\);/);
+ assert.ok(effect, 'the configuration refresh effect must exist');
+ let tick, onVisibility, cleanup, resolveRequest;
+ let calls = 0;
+ let updates = 0;
+ const doc = {
+  visibilityState: 'hidden',
+  addEventListener(event, listener) { assert.equal(event, 'visibilitychange'); onVisibility = listener; },
+  removeEventListener(event, listener) { assert.equal(event, 'visibilitychange'); assert.equal(listener, onVisibility); onVisibility = undefined; },
+ };
+ const operations = { current: false };
+ const execute = new Function('useEffect', 'activeOrganizationId', 'canManage', 'loadedOrg',
+  'requestScope', 'document', 'operationLock', 'listUniversalTelephony', 'supabase',
+  'setTelephony', 'setInterval', 'clearInterval', effect[0]);
+ execute(callback => { cleanup = callback(); }, 'org', true, 'org',
+  { current: new AbortController() }, doc, operations,
+  () => { calls++; return new Promise(resolve => { resolveRequest = resolve; }); },
+  {}, () => { updates++; }, callback => { tick = callback; return 1; },
+  id => { assert.equal(id, 1); tick = undefined; });
+ tick();
+ assert.equal(calls, 0);
+ doc.visibilityState = 'visible';
+ onVisibility();
+ tick();
+ assert.equal(calls, 1);
+ resolveRequest({});
+ await new Promise(setImmediate);
+ assert.equal(updates, 1);
+ operations.current = true;
+ tick();
+ assert.equal(calls, 1);
+ operations.current = false;
+ tick();
+ assert.equal(calls, 2);
+ cleanup();
+ resolveRequest({});
+ await new Promise(setImmediate);
+ assert.equal(updates, 1);
+ assert.equal(tick, undefined);
+ assert.equal(onVisibility, undefined);
+});
