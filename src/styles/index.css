@@ -1106,7 +1106,7 @@ html[data-admin-theme="dark"] [data-slot="command-item"][data-selected="true"]:n
 .dark .admin-crm [data-admin-button-variant="secondary"],
 .admin-crm.dark [data-admin-icon-button-variant="secondary"],
 .dark .admin-crm [data-admin-icon-button-variant="secondary"] {
-  border-color: rgba(180, 196, 222, 0.36);
+  border-color: var(--admin-button-border);
   background-color: #172238;
   color: #edf2fa;
 }
@@ -1114,7 +1114,7 @@ html[data-admin-theme="dark"] [data-slot="command-item"][data-selected="true"]:n
 .dark .admin-crm [data-admin-button-variant="secondary"]:hover:not(:disabled),
 .admin-crm.dark [data-admin-icon-button-variant="secondary"]:hover:not(:disabled),
 .dark .admin-crm [data-admin-icon-button-variant="secondary"]:hover:not(:disabled) {
-  border-color: rgba(180, 196, 222, 0.55);
+  border-color: var(--admin-button-border-hover);
   background-color: #23314b;
 }
 .admin-crm.dark :is([data-admin-button-variant="secondary"],[data-admin-button-variant="tertiary"],[data-admin-icon-button-variant="secondary"]):focus-visible,
@@ -1136,12 +1136,12 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] button:is([aria
   color: #e1e6ff;
 }
 html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin-button-variant="secondary"],[data-admin-icon-button-variant="secondary"]) {
-  border-color: rgba(180, 196, 222, 0.36);
+  border-color: var(--admin-button-border);
   background-color: #172238;
   color: #edf2fa;
 }
 html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin-button-variant="secondary"],[data-admin-icon-button-variant="secondary"]):hover:not(:disabled) {
-  border-color: rgba(180, 196, 222, 0.55);
+  border-color: var(--admin-button-border-hover);
   background-color: #23314b;
 }
 html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin-button-variant="ghost"],[data-admin-button-variant="icon"]):hover:not(:disabled) {
@@ -1152,24 +1152,24 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin
 
 /* Ação azul suave compartilhada: Detalhes da OS e Meus horários da Agenda. */
 .admin-crm .admin-action-blue-outline {
-	border-color: rgba(1, 49, 205, 0.25);
+	border-color: var(--admin-button-blue-border);
 	background-color: #f0f6ff;
 	color: var(--primary);
 }
 .admin-crm .admin-action-blue-outline:hover {
-	border-color: rgba(1, 49, 205, 0.4);
+	border-color: var(--admin-button-blue-border-hover);
 	background-color: #e2edff;
 	color: var(--primary);
 }
 .admin-crm.dark .admin-action-blue-outline,
 .dark .admin-crm .admin-action-blue-outline {
-	border-color: rgba(113, 133, 245, 0.4);
+	border-color: var(--admin-button-blue-border);
 	background-color: rgba(93, 115, 239, 0.14);
 	color: #a9b6ff;
 }
 .admin-crm.dark .admin-action-blue-outline:hover,
 .dark .admin-crm .admin-action-blue-outline:hover {
-	border-color: rgba(113, 133, 245, 0.6);
+	border-color: var(--admin-button-blue-border-hover);
 	background-color: rgba(93, 115, 239, 0.25);
 	color: #c6d0ff;
 }
@@ -1177,24 +1177,24 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin
 /* Estilo 4 do CRM: mesmo contorno suave do Estilo 3, em vermelho.
    Diferente de danger, que continua sendo o botão vermelho preenchido. */
 .admin-crm .admin-action-red-outline {
-	border-color: rgba(220, 38, 38, 0.28);
+	border-color: var(--admin-button-red-border);
 	background-color: #fff1f2;
 	color: #b91c1c;
 }
 .admin-crm .admin-action-red-outline:hover {
-	border-color: rgba(220, 38, 38, 0.46);
+	border-color: var(--admin-button-red-border-hover);
 	background-color: #ffe4e6;
 	color: #991b1b;
 }
 .admin-crm.dark .admin-action-red-outline,
 .dark .admin-crm .admin-action-red-outline {
-	border-color: rgba(251, 113, 133, 0.42);
+	border-color: var(--admin-button-red-border);
 	background-color: rgba(244, 63, 94, 0.13);
 	color: #fda4af;
 }
 .admin-crm.dark .admin-action-red-outline:hover,
 .dark .admin-crm .admin-action-red-outline:hover {
-	border-color: rgba(251, 113, 133, 0.64);
+	border-color: var(--admin-button-red-border-hover);
 	background-color: rgba(244, 63, 94, 0.23);
 	color: #fecdd3;
 }
@@ -1540,4 +1540,102 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
 }
 @media (prefers-reduced-motion: reduce) {
   .admin-back-to-top-arrow { animation: none; }
+}
+
+
+/* CRM action borders — independent of panel/input borders.
+   A single palette covers shared buttons, link actions and legacy outlined
+   buttons, including Radix portals. Keep semantic colors and borderless
+   navigation/ghost controls; do not modify cards, inputs, uploads or tables. */
+.admin-crm, html[data-admin-theme] {
+  --admin-button-border: #8796ab;
+  --admin-button-border-hover: #65758e;
+  --admin-button-blue-border: #6782d9;
+  --admin-button-blue-border-hover: #395cc4;
+  --admin-button-green-border: #439c79;
+  --admin-button-green-border-hover: #22785a;
+  --admin-button-red-border: #d46b78;
+  --admin-button-red-border-hover: #b43c4d;
+  --admin-button-warning-border: #b88a32;
+  --admin-button-warning-border-hover: #926517;
+}
+.admin-crm.dark, .dark .admin-crm, html[data-admin-theme="dark"], html[data-admin-theme="dark"] .admin-crm {
+  --admin-button-border: #63738d;
+  --admin-button-border-hover: #91a1ba;
+  --admin-button-blue-border: #788ce4;
+  --admin-button-blue-border-hover: #a6b5ff;
+  --admin-button-green-border: #499b83;
+  --admin-button-green-border-hover: #76d6b5;
+  --admin-button-red-border: #cb7180;
+  --admin-button-red-border-hover: #f5a0ad;
+  --admin-button-warning-border: #c39a51;
+  --admin-button-warning-border-hover: #f3ce82;
+}
+
+/* Shared border variants: native buttons and anchors deliberately marked
+   with the same action classes can participate without reimplementing UI. */
+:is(.admin-crm, html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="popover-content"]) :is(button,a):is(
+  [data-admin-button-variant="secondary"], [data-admin-button-variant="icon"],
+  [data-admin-icon-button-variant="secondary"], .admin-action-neutral-outline
+) {
+  border-color: var(--admin-button-border);
+}
+:is(.admin-crm, html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="popover-content"]) :is(button,a):is(
+  [data-admin-button-variant="tertiary"], [data-admin-icon-button-variant="tertiary"],
+  .admin-action-blue-outline
+) {
+  border-color: var(--admin-button-blue-border);
+}
+:is(.admin-crm, html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="popover-content"]) :is(button,a):is(
+  [data-admin-button-variant="success"], [data-admin-icon-button-variant="success"], .admin-action-success
+) {
+  border-color: var(--admin-button-green-border);
+}
+:is(.admin-crm, html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="popover-content"]) :is(button,a):is(
+  [data-admin-button-variant="quaternary"], [data-admin-icon-button-variant="quaternary"], .admin-action-red-outline, .admin-semantic-error
+) {
+  border-color: var(--admin-button-red-border);
+}
+:is(.admin-crm, html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="popover-content"]) :is(button,a):is(
+  [data-admin-button-variant="warning"], [data-admin-icon-button-variant="warning"], .admin-action-warning
+) {
+  border-color: var(--admin-button-warning-border);
+}
+
+/* Compatibility for older outlined action buttons, not thumbnails, inputs,
+   toggles, tabs, dashed upload areas or intentionally transparent controls. */
+.admin-crm :is(button,a)[class~="border"][class~="inline-flex"]:is([class~="rounded-lg"],[class~="rounded-md"]):not([data-admin-button-variant],[data-admin-icon-button-variant],[class*="admin-action-"],[class~="border-dashed"],[class~="border-transparent"],[role="combobox"],[role="tab"],[role="switch"],[aria-pressed]):is([class~="border-border"],[class*="border-[#0d1b2e]/"]) {
+  border-color: var(--admin-button-border);
+}
+.admin-crm :is(button,a)[class~="border"][class~="inline-flex"]:is([class~="rounded-lg"],[class~="rounded-md"]):not([data-admin-button-variant],[data-admin-icon-button-variant],[class*="admin-action-"],[class~="border-dashed"],[class~="border-transparent"],[role="combobox"],[role="tab"],[role="switch"],[aria-pressed]):is([class*="border-primary/"],[class*="border-[#0057e7]/"]) {
+  border-color: var(--admin-button-blue-border);
+}
+.admin-crm :is(button,a)[class~="border"][class~="inline-flex"]:is([class~="rounded-lg"],[class~="rounded-md"]):not([data-admin-button-variant],[data-admin-icon-button-variant],[class*="admin-action-"],[class~="border-dashed"],[class~="border-transparent"],[role="combobox"],[role="tab"],[role="switch"],[aria-pressed]):is([class~="border-emerald-200"],[class~="border-green-200"]) {
+  border-color: var(--admin-button-green-border);
+}
+
+/* Explicit actions win against the historical dark-mode remapping rules. */
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) :is(button,a).admin-action-neutral-outline {
+  background-color: var(--card);
+  color: var(--card-foreground);
+  border-color: var(--admin-button-border);
+}
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) :is(button,a).admin-action-neutral-outline:hover:not(:disabled) {
+  background-color: var(--muted);
+  border-color: var(--admin-button-border-hover);
+}
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) :is(button,a):is(.admin-action-blue-outline,[data-admin-button-variant="tertiary"],[data-admin-icon-button-variant="tertiary"]):hover:not(:disabled) {
+  border-color: var(--admin-button-blue-border-hover);
+}
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) :is(button,a):is([data-admin-button-variant="secondary"],[data-admin-button-variant="icon"],[data-admin-icon-button-variant="secondary"]):hover:not(:disabled) {
+  border-color: var(--admin-button-border-hover);
+}
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) :is(button,a):is(.admin-action-success,[data-admin-button-variant="success"],[data-admin-icon-button-variant="success"]):hover:not(:disabled) {
+  border-color: var(--admin-button-green-border-hover);
+}
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) :is(button,a):is(.admin-action-red-outline,[data-admin-button-variant="quaternary"],[data-admin-icon-button-variant="quaternary"],.admin-semantic-error):hover:not(:disabled) {
+  border-color: var(--admin-button-red-border-hover);
+}
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) :is(button,a):is(.admin-action-warning,[data-admin-button-variant="warning"],[data-admin-icon-button-variant="warning"]):hover:not(:disabled) {
+  border-color: var(--admin-button-warning-border-hover);
 }
