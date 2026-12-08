@@ -219,7 +219,8 @@ test("a rolagem assistida dos modais não intercepta o zoom dos visualizadores",
   const assist = layout.split("const scrollNestedDialog =")[1].split("const preparedSizeRef")[0];
   assert.ok(assist.indexOf('closest("[data-wheel-zoom]")') >= 0);
   assert.ok(assist.indexOf('closest("[data-wheel-zoom]")') < assist.indexOf("event.stopPropagation()"));
-  for (const source of [orders, whatsapp, pdf]) {
+  assert.match(orders, /<UnionWhatsAppMediaViewer/);
+  for (const source of [whatsapp, pdf]) {
     assert.match(source, /data-wheel-zoom/);
     assert.match(source, /addEventListener\("wheel",\s*onWheel,\s*\{\s*passive:\s*false\s*\}\)/);
     assert.match(source, /removeEventListener\("wheel",\s*onWheel\)/);
