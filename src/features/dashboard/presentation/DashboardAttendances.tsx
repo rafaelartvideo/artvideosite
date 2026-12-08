@@ -3,6 +3,7 @@ import {useQuery} from "@tanstack/react-query";
 import {Activity,AlertCircle,ArrowLeftRight,CheckCircle2,Clock3,MessageSquare,RefreshCw,Users} from "lucide-react";
 import {CartesianGrid,Legend,Line,LineChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from "recharts";
 import {AdminButton,AdminCard} from "@/shared/ui/admin/AdminLayout";
+import {TeamDailyNotesButton} from "@/features/whatsapp-channels/presentation/AttendanceDailyNotes";
 import {futureOpportunitiesSummary} from "@/features/whatsapp-channels/infrastructure/future-opportunities.repository";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 import {loadDashboardAttendances,loadDashboardAttendanceFollowups,type AttendanceDashboardData,type AttendanceAlert}
@@ -285,7 +286,7 @@ export function DashboardAttendances({organizationId,periodDays,visible,onRestor
         :<div className="max-h-[520px] overflow-auto">
           <table className="w-full min-w-[730px] border-collapse text-left text-xs">
             <thead className="sticky top-0 bg-card text-muted-foreground"><tr>
-              {["Operador","Ativos","Recebidos","Finalizados","1ª resposta","Em escala","SLA"].map(h=><th key={h} className="border-b border-border px-3 py-3 font-semibold">{h}</th>)}
+              {["Operador","Ativos","Recebidos","Finalizados","1ª resposta","Em escala","SLA","Notas"].map(h=><th key={h} className="border-b border-border px-3 py-3 font-semibold">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-border">{data.operators.map(o=><tr key={o.id} className="hover:bg-muted/30">
               <td className="px-3 py-3"><button type="button" onClick={()=>onOpenInbox?.("in_att",undefined,o.id)} className="font-semibold text-primary hover:underline">{o.name}</button></td>
@@ -295,6 +296,7 @@ export function DashboardAttendances({organizationId,periodDays,visible,onRestor
               <td className="px-3 py-3 tabular-nums">{duration(clockMode==="useful"?o.avg_first_reply_minutes:o.avg_first_reply_elapsed_minutes)}</td>
               <td className="px-3 py-3 tabular-nums">{duration(o.avg_personal_schedule_minutes)}</td>
               <td className="px-3 py-3 tabular-nums">{ratio(o.within_sla,o.answered)}</td>
+            <td className="px-3 py-3 text-right"><TeamDailyNotesButton organizationId={organizationId} operatorId={o.id} operatorName={o.name} compact/></td>
             </tr>)}</tbody>
           </table>
         </div>}

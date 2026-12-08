@@ -1681,3 +1681,26 @@ test("Notas do Dia usa registros originais, datas e posição persistida sem dup
  assert.match(schema,/owner_id=\(select auth.uid\(\)\)/);
  assert.ok((await transformWithEsbuild(ui,"AttendanceDailyNotes.tsx",{loader:"tsx"})).code);
 });
+
+test("gestores consultam notas de trabalho da equipe sem alterar os registros dos operadores",async()=>{
+ const ui=read("src/features/whatsapp-channels/presentation/AttendanceDailyNotes.tsx");
+ const schema=read("supabase/migrations/20261208154517_crm_daily_notes_manager_read.sql");
+ const settings=read("src/features/whatsapp-channels/presentation/WhatsAppOperationsSettings.tsx");
+ const registration=read("src/features/registrations/presentation/RegistrationDetails.tsx");
+ const dashboard=read("src/features/dashboard/presentation/DashboardAttendances.tsx");
+ assert.match(schema,/create policy daily_notes_manager_read[\s\S]*?for select to authenticated/);
+ assert.match(schema,/private.is_organization_member\(p_org\)/);
+ assert.match(schema,/private.union_whatsapp_staff_role\(p_org\) in \('manager','both'\)/);
+ assert.match(schema,/r.capability='view_all'/);
+ assert.doesNotMatch(schema,/for update|for delete|grant update|grant delete/i);
+ const team=ui.slice(ui.indexOf("function TeamDailyNotesDialog"));
+ assert.match(ui,/can_view_team_daily_notes_v1/);
+ assert.match(team,/eq\("note_date",day\)/);
+ assert.match(team,/eq\("owner_id",author\)/);
+ assert.match(team,/note.owner_id/);
+ assert.doesNotMatch(team,/\.update\(|\.delete\(|\.insert\(/);
+ assert.match(settings,/operatorId=\{person.id\}/);
+ assert.match(registration,/notesAction=.*TeamDailyNotesButton/);
+ assert.match(dashboard,/operatorId=\{o.id\}/);
+ for(const [name,source] of Object.entries({ui,settings,registration,dashboard}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code.length>100);
+});

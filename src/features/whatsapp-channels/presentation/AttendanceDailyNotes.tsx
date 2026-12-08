@@ -13,9 +13,9 @@ import { queryKeys } from "@/infrastructure/query/query-keys";
 const COLORS={yellow:"#fff3b0",blue:"#dbeafe",green:"#dcfce7",pink:"#fce7f3",purple:"#ede9fe",gray:"#e5e7eb"} as const;
 type Color=keyof typeof COLORS;
 type Target={id:string;label:string};
-type Note={id:string;note_date:string;content:string|null;color:Color;pinned:boolean;completed:boolean;x:number|null;y:number|null;width:number;height:number;entity_record_id:string|null;order_history_note_id:string|null;entity_record:{content:string;entity_id:string;entity:{name:string}|null}|null;order_note:{content:string;service_order_id:string;order:{os_number:string}|null}|null};
+type Note={id:string;owner_id:string;note_date:string;content:string|null;color:Color;pinned:boolean;completed:boolean;x:number|null;y:number|null;width:number;height:number;entity_record_id:string|null;order_history_note_id:string|null;entity_record:{content:string;entity_id:string;entity:{name:string}|null}|null;order_note:{content:string;service_order_id:string;order:{os_number:string}|null}|null};
 type Patch=Partial<Pick<Note,"content"|"color"|"pinned"|"completed"|"x"|"y"|"width"|"height"|"note_date">>;
-const SELECT="id,note_date,content,color,pinned,completed,x,y,width,height,entity_record_id,order_history_note_id,entity_record:entity_records!crm_daily_notes_entity_record_id_fkey(content,entity_id,entity:entities!entity_records_entity_organization_fkey(name)),order_note:service_order_history_notes!crm_daily_notes_order_history_note_id_fkey(content,service_order_id,order:service_orders!service_order_history_notes_service_order_id_fkey(os_number))";
+const SELECT="id,owner_id,note_date,content,color,pinned,completed,x,y,width,height,entity_record_id,order_history_note_id,entity_record:entity_records!crm_daily_notes_entity_record_id_fkey(content,entity_id,entity:entities!entity_records_entity_organization_fkey(name)),order_note:service_order_history_notes!crm_daily_notes_order_history_note_id_fkey(content,service_order_id,order:service_orders!service_order_history_notes_service_order_id_fkey(os_number))";
 const localDay=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Maceio",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const shiftDay=(day:string,offset:number)=>{const d=new Date(day+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
 const dayLabel=(day:string)=>day===localDay()?"Hoje":new Intl.DateTimeFormat("pt-BR",{weekday:"long",day:"2-digit",month:"long",timeZone:"UTC"}).format(new Date(day+"T12:00:00Z"));
@@ -129,7 +129,8 @@ export function AttendanceDailyNotes({organizationId}:{organizationId:string}){
  return <>
   <AdminButton variant="secondary" onClick={()=>{setDay(localDay());setOpen(true);}} title="Notas do dia"><StickyNote size={17}/><span className="hidden sm:inline">Notas</span>{pinned.length>0&&<span className="rounded-full bg-primary/10 px-1.5 text-xs text-primary">{pinned.length}</span>}</AdminButton>
   {pinned.map((note,i)=><FloatingNote key={note.id} note={note} index={i} onPatch={patch} onEdit={()=>begin(note)}/>)}
-  {open&&<AdminDialog open onClose={()=>{if(!busy){setOpen(false);setEditor(null);}}} title="Notas do dia" description="Organize suas pendências por data" className="max-w-3xl" bodyClassName="min-h-[320px]" footer={<div className="flex flex-wrap justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>{if(editor)setEditor(null);else setOpen(false);}}>{editor?"Voltar":"Fechar"}</AdminButton>{editor?<AdminButton loading={busy} disabled={busy||!text.trim()||(kind!=="personal"&&!target)} onClick={()=>void save()}>Salvar nota</AdminButton>:<AdminButton onClick={()=>begin()}><Plus size={16}/> Nova nota</AdminButton>}</div>}>
+  {open&&<AdminDialog open onClose={()=>{if(!busy){setOpen(false);setEditor(null);}}} title="Notas do dia" description="Suas notas de trabalho por data. Gestores autorizados podem consultá-las." className="max-w-3xl" bodyClassName="min-h-[320px]" footer={<div className="flex flex-wrap justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>{if(editor)setEditor(null);else setOpen(false);}}>{editor?"Voltar":"Fechar"}</AdminButton>{editor?<AdminButton loading={busy} disabled={busy||!text.trim()||(kind!=="personal"&&!target)} onClick={()=>void save()}>Salvar nota</AdminButton>:<AdminButton onClick={()=>begin()}><Plus size={16}/> Nova nota</AdminButton>}</div>}>
+   {!editor&&<div className="mb-3 flex justify-end"><TeamDailyNotesButton organizationId={organizationId}/></div>}
    <div className="mb-4 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-border bg-muted/30 p-2">
     <AdminIconButton ariaLabel="Dia anterior" disabled={Boolean(editor)} onClick={()=>setDay(d=>shiftDay(d,-1))}><ChevronLeft size={17}/></AdminIconButton>
     <div className="min-w-[150px] text-center"><div className="text-sm font-semibold capitalize">{dayLabel(day)}</div><input aria-label="Data das notas" className="max-w-full bg-transparent text-center text-xs text-muted-foreground" type="date" disabled={Boolean(editor)} value={day} onChange={e=>{if(e.target.value)setDay(e.target.value);}}/></div>
@@ -154,4 +155,60 @@ export function AttendanceDailyNotes({organizationId}:{organizationId:string}){
   </AdminDialog>}
   {confirm&&<AdminDialog open title="Remover nota" className="max-w-sm" onClose={()=>{if(!busy)setConfirm(null);}} footer={<><AdminButton variant="secondary" disabled={busy} onClick={()=>setConfirm(null)}>Cancelar</AdminButton><AdminButton variant="danger" loading={busy} onClick={()=>void remove()}>Remover</AdminButton></>}><p className="text-sm">{linked(confirm)?"A nota será removida apenas da agenda. O registro original continuará no cadastro ou na OS.":"Remover esta nota pessoal da agenda?"}</p></AdminDialog>}
  </>;
+}
+
+/** A mesma agenda em modo de consulta. A autorização real é verificada no banco. */
+export function TeamDailyNotesButton({organizationId,operatorId,operatorName,compact=false}:{organizationId:string;operatorId?:string|null;operatorName?:string;compact?:boolean}){
+ const {user,activeOrganizationId}=useAuth();
+ const [open,setOpen]=useState(false);
+ const access=useQuery({queryKey:["crm-daily-notes-manager-access",organizationId,user?.id],enabled:Boolean(user?.id&&organizationId&&organizationId===activeOrganizationId),staleTime:30_000,retry:false,queryFn:async()=>{
+  const {data,error}=await supabase.rpc("can_view_team_daily_notes_v1",{p_organization_id:organizationId});if(error)throw error;return data===true;
+ }});
+ if(!access.data||organizationId!==activeOrganizationId)return null;
+ return <>
+  <AdminButton size="sm" variant="secondary" title={operatorId?"Consultar notas do operador":"Consultar notas da equipe"} aria-label={operatorId?"Notas de "+(operatorName||"operador"):"Notas da equipe"} onClick={()=>setOpen(true)}><StickyNote size={15}/>{!compact&&(operatorId?"Notas":"Notas da equipe")}</AdminButton>
+  {open&&<TeamDailyNotesDialog key={organizationId+":"+(operatorId||"all")} organizationId={organizationId} operatorId={operatorId||undefined} operatorName={operatorName} onClose={()=>setOpen(false)}/>}
+ </>;
+}
+const TEAM_PAGE_SIZE=50;
+function TeamDailyNotesDialog({organizationId,operatorId,operatorName,onClose}:{organizationId:string;operatorId?:string;operatorName?:string;onClose:()=>void}){
+ const {user}=useAuth();
+ const [day,setDay]=useState(localDay);
+ const [author,setAuthor]=useState(operatorId||"");
+ const [page,setPage]=useState(0);
+ const [status,setStatus]=useState<"all"|"pending"|"completed">("all");
+ const authors=useQuery({queryKey:["crm-daily-note-authors",organizationId,user?.id],staleTime:30_000,queryFn:async()=>{
+  const {data,error}=await supabase.rpc("list_crm_daily_note_authors_v1",{p_organization_id:organizationId});if(error)throw error;return (data||[]) as {id:string;name:string}[];
+ }});
+ const entries=useQuery({queryKey:["crm-daily-notes-team",organizationId,user?.id,day,author,status,page],staleTime:15_000,queryFn:async()=>{
+  let request=supabase.from("crm_daily_notes").select(SELECT,{count:"exact"}).eq("organization_id",organizationId).eq("note_date",day);
+  if(author)request=request.eq("owner_id",author);
+  if(status!=="all")request=request.eq("completed",status==="completed");
+  const {data,error,count}=await request.order("created_at",{ascending:false}).order("id",{ascending:false}).range(page*TEAM_PAGE_SIZE,(page+1)*TEAM_PAGE_SIZE-1);
+  if(error)throw error;return {notes:(data||[]) as unknown as Note[],total:count||0};
+ }});
+ const names=new Map((authors.data||[]).map(item=>[item.id,item.name]));
+ const changeDay=(value:string)=>{if(value){setDay(value);setPage(0);}};
+ return <AdminDialog open onClose={onClose} title={operatorId?"Notas do dia · "+(operatorName||"Operador"):"Notas do dia · Equipe"} description="Consulta gerencial, somente leitura." className="max-w-3xl" bodyClassName="min-h-[320px]" footer={<AdminButton variant="secondary" onClick={onClose}>Fechar</AdminButton>}>
+  <div className="mb-3 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-border bg-muted/30 p-2">
+   <AdminIconButton ariaLabel="Dia anterior" onClick={()=>changeDay(shiftDay(day,-1))}><ChevronLeft size={17}/></AdminIconButton>
+   <div className="min-w-[150px] text-center"><div className="text-sm font-semibold capitalize">{dayLabel(day)}</div><input aria-label="Data das notas da equipe" className="max-w-full bg-transparent text-center text-xs text-muted-foreground" type="date" value={day} onChange={e=>changeDay(e.target.value)}/></div>
+   <AdminIconButton ariaLabel="Próximo dia" onClick={()=>changeDay(shiftDay(day,1))}><ChevronRight size={17}/></AdminIconButton>
+   <AdminButton size="sm" variant="secondary" onClick={()=>changeDay(localDay())}>Hoje</AdminButton>
+  </div>
+  <div className="mb-3 grid gap-2 sm:grid-cols-2">
+   {!operatorId&&<label className="text-xs font-semibold">Operador<select className={INPUT+" mt-1 w-full"} aria-label="Filtrar por operador" value={author} disabled={authors.isPending} onChange={e=>{setAuthor(e.target.value);setPage(0);}}><option value="">Todos os operadores</option>{(authors.data||[]).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
+   <label className="text-xs font-semibold">Situação<select className={INPUT+" mt-1 w-full"} value={status} onChange={e=>{setStatus(e.target.value as typeof status);setPage(0);}}><option value="all">Todas as notas</option><option value="pending">Pendentes</option><option value="completed">Concluídas</option></select></label>
+  </div>
+  {authors.isError&&<p className="mb-2 text-xs text-destructive">Não foi possível consultar os autores. <button onClick={()=>void authors.refetch()} className="underline">Tentar novamente</button></p>}
+  {entries.isPending?<div role="status" className="py-12 text-center text-sm text-muted-foreground">Carregando notas...</div>:entries.isError?<div className="py-8 text-center text-sm text-destructive">Não foi possível consultar as notas. <button onClick={()=>void entries.refetch()} className="underline">Tentar novamente</button></div>:!entries.data?.notes.length?<div className="grid min-h-48 place-items-center text-sm text-muted-foreground">Nenhuma nota nesta data.</div>:<>
+   <div className="mb-2 text-xs text-muted-foreground">{entries.data.total} {entries.data.total===1?"nota":"notas"}</div>
+   <div className="grid gap-3 sm:grid-cols-2">{entries.data.notes.map(note=><article key={note.id} className="flex min-h-36 flex-col rounded-lg border border-black/10 p-3 text-slate-800" style={{backgroundColor:COLORS[note.color]}}>
+    <div className="flex items-start gap-2 text-xs font-semibold"><span className="min-w-0 flex-1 break-words">{names.get(note.owner_id)||(note.owner_id===operatorId?operatorName:undefined)||"Operador"}</span><span>{note.completed?"Concluída":"Pendente"}</span></div>
+    <p className="mt-1 text-xs opacity-75">{linkLabel(note)}</p><p className="my-2 flex-1 whitespace-pre-wrap break-words text-sm">{body(note)}</p>
+    {note.pinned&&<span className="flex items-center gap-1 text-xs opacity-75"><Pin size={13}/> Fixada pelo autor</span>}
+   </article>)}</div>
+   {entries.data.total>TEAM_PAGE_SIZE&&<div className="mt-3 flex items-center justify-end gap-2 text-xs"><AdminButton size="sm" variant="secondary" disabled={!page} onClick={()=>setPage(p=>p-1)}>Anterior</AdminButton><span>{page+1} de {Math.ceil(entries.data.total/TEAM_PAGE_SIZE)}</span><AdminButton size="sm" variant="secondary" disabled={(page+1)*TEAM_PAGE_SIZE>=entries.data.total} onClick={()=>setPage(p=>p+1)}>Próxima</AdminButton></div>}
+  </>}
+ </AdminDialog>;
 }

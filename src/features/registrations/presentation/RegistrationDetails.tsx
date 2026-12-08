@@ -27,6 +27,7 @@ import type { Registration, RegistrationRole, SupplierInventoryItem } from "../i
 import type { EmployeeAccessFormState } from "@/features/access/presentation/UserAccessSection";
 import { SupplierItemsTable } from "./SupplierItemsTable";
 import { RegistrationDetailsToolbar } from "./RegistrationDetailsToolbar";
+import { TeamDailyNotesButton } from "@/features/whatsapp-channels/presentation/AttendanceDailyNotes";
 import { EmployeeAgendaSection } from "./EmployeeAgendaDialog";
 import { RegistrationLoginHistory } from "./RegistrationLoginHistory";
 
@@ -138,6 +139,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
           canViewRecords={Boolean(activeOrganizationId && canViewRecords)}
           canViewPermissions={canOpenPermissions}
           agendaAction={!preview && roles.includes("employee") && canEdit ? <EmployeeAgendaSection organizationId={activeOrganizationId} employeeId={selected.legacy_employee_id} canManage /> : undefined}
+          notesAction={!preview && roles.includes("employee") && activeOrganizationId===selected.organization_id && (permissionUserId||selected.legacy_employee?.profile_id||selected.employee_details?.[0]?.profile_id) ? <TeamDailyNotesButton organizationId={selected.organization_id} operatorId={permissionUserId||selected.legacy_employee?.profile_id||selected.employee_details?.[0]?.profile_id} operatorName={selected.name}/> : undefined}
           onOpenContacts={onOpenContacts}
           onOpenRecords={onOpenRecords}
           onOpenPermissions={onOpenPermissions}
