@@ -5,7 +5,7 @@ import { transformWithEsbuild } from "vite";
 
 const read = (path)=>readFileSync(path,"utf8");
 
-test("Encerramentos especiais exigem evidência e destino de peças; descarte exige termo assinado",async()=>{
+test("Encerramentos especiais exigem evidência e destino de peças, com assinatura opcional",async()=>{
   const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
   const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
@@ -30,7 +30,8 @@ test("Encerramentos especiais exigem evidência e destino de peças; descarte ex
   assert.match(dialog,/attachOrderSituationDocument/);
   assert.match(dialog,/physical_confirmed:choice\.decision==="reusable"&&choice\.physical/);
   assert.match(dialog,/reason\.trim\(\)\.length>=8/);
-  assert.match(dialog,/acknowledged&&!invalidStock/);
+  assert.match(dialog,/reason\.trim\(\)\.length>=8&&!invalidStock/);
+  assert.doesNotMatch(dialog,/acknowledged|setAcknowledged/);
   assert.match(dialog,/completeOrderTerminalExit/);
   assert.match(repo,/complete_order_terminal_exit_v1/);
   assert.match(repo,/get_order_exit_stock_v1/);
@@ -42,7 +43,7 @@ test("Encerramentos especiais exigem evidência e destino de peças; descarte ex
   }
 });
 
-test("Banco impede descarte sem assinatura dupla, evidência, decisão física e protege situação",()=>{
+test("Migrações originais protegem termo, evidência, decisão física e situação",()=>{
   const setup=read("supabase/migrations/20261117214500_order_exit_terms_situations_custody.sql");
   const rpc=read("supabase/migrations/20261117215500_service_order_terminal_exit_secure_rpc.sql");
   const guards=read("supabase/migrations/20261117215800_guard_special_terminal_situations.sql");
@@ -147,7 +148,7 @@ test("notificação abre conversa com rascunho e registra somente envio confirma
   const sql=read("supabase/migrations/20261127111200_order_unrepaired_return_stages.sql");
   assert.match(dialog,/Cliente notificado/);
   assert.match(dialog,/markUnrepairedReturnNotified/);
-  assert.match(dialog,/open=\{!notificationConversationOpen\}/);
+  assert.match(dialog,/open=\{!notificationConversationOpen&&!creatingPartner\}/);
   assert.match(page,/initialMessage:message,onNotificationSent:onSent/);
   assert.match(modal,/firstSendIdRef.current.id,confirmNotification/);
   assert.match(inbox,/result.provider_message_id&&threadId===initialConversationId/);
@@ -200,7 +201,7 @@ test("devolução tem uma única ação em qualquer fase do orçamento e mantém
   const documents=read("src/features/orders/presentation/OrderSignatureRequestsSection.tsx");
   assert.doesNotMatch(quote,/Finalizar devolução|onRequestReturn|canCompleteReturn/);
   assert.match(quote,/footerHost && !awaitingReturn && proposal/);
-  assert.match(actions,/const canStartReturn = canTerminalExit && !awaitingReturn && !isDisposal/);
+  assert.match(actions,/const canStartReturn = canTerminalExit && !awaitingExit && !isDisposal/);
   assert.match(page,/quoteState\.status==="rejected"/);
   assert.match(documents,/const visibleRequests = requests;/);
   assert.match(modal,/existingRequests=\{requests\}/);
@@ -220,7 +221,7 @@ test("devolução exige encaminhamento da versão atual do orçamento, mas prese
   assert.match(page,/const returnQuoteForwarded = !quoteWorkflowEnabled \|\| Boolean\(quoteState\?\.orderId === detail\?\.id && quoteState\.status === "rejected"\)/);
   assert.match(page,/returnQuoteForwarded=\{returnQuoteForwarded\}/);
   assert.match(page,/!awaitingUnrepairedReturn && !returnQuoteForwarded\)return/);
-  assert.match(actions,/const canStartReturn = canTerminalExit && !awaitingReturn && !isDisposal && returnQuoteForwarded/);
+  assert.match(actions,/const canStartReturn = canTerminalExit && !awaitingExit && !isDisposal && returnQuoteForwarded/);
   assert.match(actions,/canTerminalExit && awaitingReturn && <BtnPrimary/);
 });
 
@@ -254,11 +255,13 @@ test("reprovação com devolução abre confirmação diretamente com tentativa 
   assert.ok(dialog.includes("className=\"w-[calc(100vw-1.5rem)] max-w-3xl\""));
 });
 
-test("devolução permite ausência de assinatura e notificação sem relaxar evidência ou descarte",()=>{
+test("devolução e descarte permitem ausência de assinatura sem relaxar evidência",()=>{
   const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
   const repo=read("src/features/orders/infrastructure/order-terminal-exit.repository.ts");
   const sql=read("supabase/migrations/20261202184216_optional_unrepaired_return_signature.sql");
-  assert.ok(dialog.includes("(isReturn||(template&&signatureId))&&evidenceId"));
+  assert.ok(dialog.includes("&&attempt&&evidenceId"));
+  assert.ok(dialog.includes("evidenceOptions.some(a=>a.media_id===evidenceId)"));
+  assert.doesNotMatch(dialog,/acknowledged|setAcknowledged/);
   assert.ok(dialog.includes("signatureRequestId:signatureId||null"));
   assert.ok(repo.includes("signatureRequestId:string|null"));
   assert.ok(sql.includes("alter column signature_request_id drop not null"));
@@ -273,13 +276,14 @@ test("orçamento reprovado oferece descarte sem liberar reparo ou ignorar permis
   const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const rule=actions.match(/const canStartDisposal = ([^;]+);/)?.[1];
   assert.ok(rule);
-  const canStartDisposal=new Function("canTerminalExit","awaitingReturn","isDisposal","quoteExecutionAllowed","returnQuoteForwarded","return "+rule);
+  const canStartDisposal=new Function("canTerminalExit","awaitingExit","isDisposal","quoteExecutionAllowed","returnQuoteForwarded","returnAwaitingDiagnosis","return "+rule);
   assert.equal(canStartDisposal(true,false,false,false,true),true,"orçamento reprovado");
   assert.equal(canStartDisposal(true,false,false,false,false),false,"orçamento pendente ou em renegociação");
   assert.equal(canStartDisposal(true,false,false,true,false),true,"orçamento aprovado");
   assert.equal(canStartDisposal(false,false,false,false,true),false,"sem permissão ou OS encerrada");
   assert.equal(canStartDisposal(true,true,false,false,true),false,"devolução já iniciada");
   assert.equal(canStartDisposal(true,false,true,false,true),false,"OS de descarte tem fluxo próprio");
+  assert.equal(canStartDisposal(true,false,false,true,false,true),false,"retorno em análise");
   assert.match(actions,/canStartDisposal && <AdminButton[^>]+onClick=\{\(\)=>onTerminalExit\("disposal_confirmed"\)\}/);
   assert.match(page,/const returnQuoteForwarded = !quoteWorkflowEnabled \|\| Boolean\(quoteState\?\.orderId === detail\?\.id && quoteState.status === "rejected"\)/);
   assert.match(actions,/const canResolve = [^;]+quoteExecutionAllowed/);
@@ -315,6 +319,7 @@ test("situações automáticas não podem ser movimentadas na lista, detalhes ou
   assert.equal(locked({completed_at:"now"}),true);
   assert.equal(locked({cancelled_at:"now"}),true);
   assert.equal(locked({situation:{slug:"aguardando-retirada-sem-reparo"}}),true);
+  assert.equal(locked({situation:{slug:"aguardando-descarte"}}),true);
   assert.equal(locked({return_root_id:"r",return_classification:"analysis"}),true);
   assert.equal(locked({return_root_id:"r",return_classification:"unrelated"}),true);
   assert.equal(locked({return_root_id:"r",return_classification:"not_covered",quote_proposal:{status:"approved"}}),false);
@@ -326,4 +331,27 @@ test("situações automáticas não podem ser movimentadas na lista, detalhes ou
     assert.ok(read("src/features/orders/presentation/"+p).includes("!isOrderSituationLocked(order)"));
   for(const p of ["orders-list.repository.ts","orders-filtered-page.repository.ts"])
     assert.ok(read("src/features/orders/infrastructure/"+p).includes("quote_proposal:service_order_quote_proposals(status)"));
+});
+
+test("descarte em duas etapas persiste tentativa, valida evidência atual e aceita parceiro e assinatura nulos",async()=>{
+  const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
+  const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
+  const repo=read("src/features/orders/infrastructure/order-terminal-exit.repository.ts");
+  const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+  const sql=read("supabase/migrations/20261208182020_order_disposal_stages_optional_signature_partner.sql");
+  assert.ok(dialog.includes("const initiating=!attempt"));
+  assert.ok(dialog.includes("await startDisposal(org,orderId,reason)"));
+  assert.ok(dialog.includes("getDisposal(org,orderId)"));
+  assert.ok(dialog.includes("await cancelDisposal(org,orderId)"));
+  assert.ok(dialog.includes('label:"Nenhuma"'));
+  assert.ok(dialog.includes('role="partner" defaultWarranty={false}'));
+  assert.ok(dialog.includes("setPartnerId(partner.id)"));
+  assert.ok(dialog.includes("disposalPartnerId:outcome==="));
+  assert.ok(dialog.includes("!invalidStock"));
+  assert.doesNotMatch(dialog,/acknowledged|setAcknowledged/);
+  assert.ok(actions.includes("awaitingDisposal && <BtnPrimary"));
+  assert.ok(page.includes('slug:terminalOutcome==="disposal_confirmed"?"aguardando-descarte"'));
+  for(const name of ["get_order_disposal_v1","start_order_disposal_v1","cancel_order_disposal_v1"])assert.ok(repo.includes(name));
+  for(const required of ["drop constraint if exists terminal_disposal_requires_signature","if p_signature_request_id is not null then","if v_partner is not null and not exists(","trg_guard_order_disposal_transition","trg_guard_quote_during_disposal","m.created_at>=a.started_at","set situation_id=a.prior_situation_id","set completed_at=new.completed_at","physical_confirmed' is distinct from 'true'"]) assert.ok(sql.includes(required),required);
+  assert.ok((await transformWithEsbuild(dialog,"OrderTerminalExitDialog.tsx",{loader:"tsx"})).code.length>100);
 });
