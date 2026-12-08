@@ -267,3 +267,20 @@ test("devolução permite ausência de assinatura e notificação sem relaxar ev
   assert.ok(sql.includes("c.signature_request_id is null or (r.created_at>=a.started_at and r.signed_at>=a.started_at)"));
   assert.ok(sql.includes("m.created_at>=a.started_at"));
 });
+
+test("orçamento reprovado oferece descarte sem liberar reparo ou ignorar permissões",()=>{
+  const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
+  const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+  const rule=actions.match(/const canStartDisposal = ([^;]+);/)?.[1];
+  assert.ok(rule);
+  const canStartDisposal=new Function("canTerminalExit","awaitingReturn","isDisposal","quoteExecutionAllowed","returnQuoteForwarded","return "+rule);
+  assert.equal(canStartDisposal(true,false,false,false,true),true,"orçamento reprovado");
+  assert.equal(canStartDisposal(true,false,false,false,false),false,"orçamento pendente ou em renegociação");
+  assert.equal(canStartDisposal(true,false,false,true,false),true,"orçamento aprovado");
+  assert.equal(canStartDisposal(false,false,false,false,true),false,"sem permissão ou OS encerrada");
+  assert.equal(canStartDisposal(true,true,false,false,true),false,"devolução já iniciada");
+  assert.equal(canStartDisposal(true,false,true,false,true),false,"OS de descarte tem fluxo próprio");
+  assert.match(actions,/canStartDisposal && <AdminButton[^>]+onClick=\{\(\)=>onTerminalExit\("disposal_confirmed"\)\}/);
+  assert.match(page,/const returnQuoteForwarded = !quoteWorkflowEnabled \|\| Boolean\(quoteState\?\.orderId === detail\?\.id && quoteState.status === "rejected"\)/);
+  assert.match(actions,/const canResolve = [^;]+quoteExecutionAllowed/);
+});
