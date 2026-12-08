@@ -51,3 +51,11 @@ export async function getWarrantyDefaultPartner(organizationId:string,entryId:st
   if(error)throw error;
   return data ? String(data) : null;
 }
+
+/** Valor dos serviços gravado na conclusão, sem peças nem desconto de cobertura. */
+export async function getWarrantyServiceAmount(organizationId:string,entryId:string):Promise<number|null> {
+  const {data,error}=await supabase.rpc("get_warranty_service_amount_v1",{p_organization_id:organizationId,p_entry_id:entryId});
+  if(error)throw error;
+  const value=Number(data);
+  return Number.isFinite(value)&&value>0?value:null;
+}
