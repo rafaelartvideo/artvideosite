@@ -298,6 +298,7 @@ export function TabOrders({
   const resolutionController = useOrderResolution({
     detail,
     setDetail,
+    syncConfirmedOrderPatch:detailsController.syncConfirmedOrderPatch,
     setOrders,
     detailPartRequests,
     getTestPendingQuantity,
@@ -318,6 +319,7 @@ export function TabOrders({
     detail,
     usedItems: detailUsedItems,
     setDetail,
+    syncConfirmedOrderPatch:detailsController.syncConfirmedOrderPatch,
     setOrders,
     reloadOrders: reloadWorkspace,
     hasPermission: effectiveHasPermission,
@@ -441,6 +443,7 @@ export function TabOrders({
     situations,
     detail,
     setDetail,
+    syncConfirmedOrderPatch:detailsController.syncConfirmedOrderPatch,
     userId: user?.id,
     hasPermission: effectiveHasPermission,
     showToast: setToast,
