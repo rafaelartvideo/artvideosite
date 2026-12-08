@@ -124,9 +124,15 @@ export function FinanceWarrantyReceivableSetup({
     {creatingPartner && canCreatePartner && <SupplierQuickCreateDialog role="partner" organizationId={organizationId}
       onClose={()=>setCreatingPartner(false)} onCreated={partner=>{
         if(!partner.is_active){notifyAdmin("Parceiro cadastrado como inativo. Ative-o para vincular à garantia.", "success");return;}
-        setPartners(current=>[...current.filter(item=>item.id!==partner.id),{id:partner.id,name:partner.name,document:partner.document}].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR")));
-        setPartnerId(partner.id);setError("");
-        notifyAdmin("Parceiro cadastrado e selecionado.", "success");
+        setLoading(true);
+        void listFinanceWarrantyPartners(organizationId).then(items=>{
+          setPartners(items);
+          if(items.some(item=>item.id===partner.id)){
+            setPartnerId(partner.id);setError("");
+            notifyAdmin("Parceiro cadastrado e selecionado.", "success");
+          }else notifyAdmin("Parceiro cadastrado. Ative a modalidade Garantia para vinculá-lo a este título.", "success");
+        }).catch(reason=>setLoadError(systemErrorMessage(reason,"Parceiro salvo, mas não foi possível atualizar a lista.")))
+          .finally(()=>setLoading(false));
       }}/>} 
   </section>;
 }
