@@ -30,6 +30,7 @@ import { OrderDocumentsSkeleton } from "./OrdersSkeletons";
 import { downloadRemoteFile } from "@/shared/application/download-file";
 import { PdfPreviewDialog } from "@/shared/ui/admin/PdfPreviewDialog";
 import { PdfInlineViewer } from "@/shared/ui/admin/PdfInlineViewer";
+import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { OrderImageThumb, downloadOrderImage, ORDER_IMAGE_DOWNLOAD_OPTIONS, type OrderImage, type OrderImageDownloadFormat } from "./OrderImages";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
@@ -76,6 +77,7 @@ function AttachmentCard({
   const type = situationDocumentType(document);
   const name = media?.file_name || "Arquivo anexado";
   const isImage = Boolean(media?.mime_type?.startsWith("image/"));
+  const rotation = useCrmMediaRotation(isImage ? document.media_id : null);
   const isPdf = media?.mime_type === "application/pdf" || /\.pdf$/i.test(name);
   const classification = type?.name || (document.situation_id ? "Imagem da situação" : "Sem tipo");
 
@@ -91,7 +93,7 @@ function AttachmentCard({
     setDownloading(true);
     try {
       if (isImage && format !== "original") {
-        await downloadOrderImage({ key: document.id, mediaId: document.media_id, url, name }, format, 0);
+        await downloadOrderImage({ key: document.id, mediaId: document.media_id, url, name }, format, 0, rotation.degrees);
       } else {
         await downloadRemoteFile(url, name);
       }
@@ -115,12 +117,13 @@ function AttachmentCard({
           onClick={openAttachment}
           disabled={loading || !url}
           className="relative block h-40 w-full overflow-hidden bg-[#eef2f7] text-left disabled:cursor-not-allowed"
+          style={{ containerType: "size" }}
           aria-label={`Visualizar ${name}`}
         >
           {loading ? (
             <span className="flex h-full w-full items-center justify-center"><LoadingSpinner size="sm" /></span>
           ) : url ? (
-            <img src={url} alt={name} className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]" />
+            <img src={url} alt={name} style={rotatedThumbnailStyle(rotation.degrees)} className="object-cover" />
           ) : (
             <span className="flex h-full w-full flex-col items-center justify-center gap-2 text-xs text-[#7c899c]"><ImageIcon size={22} />{error ? "Imagem indisponível" : "Sem preview"}</span>
           )}

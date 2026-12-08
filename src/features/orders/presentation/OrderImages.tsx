@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type DragEvent as ReactDragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { Camera, Download, ExternalLink, MoreVertical, PanelTop, RotateCcw, RotateCw, Scan, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
@@ -7,6 +7,7 @@ import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { generatedFileName } from "@/shared/domain/generated-file-name";
 import { AdminButton, AdminDialog, Section } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
+import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
 import type { OrderImage } from "../domain/order-image";
 export type { OrderImage } from "../domain/order-image";
@@ -256,7 +257,12 @@ async function buildImagesPdf(images: OrderImage[], fileName: string) {
   const pdfBlob = await createImagesPdfBlob(images);
   triggerImageDownload(pdfBlob, fileName);
 }
-export async function downloadOrderImage(image: OrderImage, format: OrderImageDownloadFormat, index: number) {
+export async function downloadOrderImage(image: OrderImage, format: OrderImageDownloadFormat, index: number, degrees = 0) {
+  if (degrees && format !== "original") {
+    const source = await loadOrderImageBlob(image);
+    const file = await rotatePhotoFile(new File([source.blob], source.fileName, { type: source.blob.type }), degrees);
+    return downloadOrderImage({ ...image, file }, format, index);
+  }
   if (format === "pdf") {
     await buildImagesPdf([image], generatedFileName(image.name || `Imagem ${index + 1}`));
     return;
@@ -380,13 +386,14 @@ export function OrderImageDownloadMenu({
 export function OrderImageThumb({ image, onRemove, onView }: { image: OrderImage; onRemove?: () => void; onView?: () => void }) {
   const { url: mediaUrl, loading, error } = useMediaUrl(image.url ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
+  const savedRotation = useCrmMediaRotation(image.mediaId);
 
   return (
     <div className="relative group w-24 h-20 rounded-lg overflow-hidden border border-[#0d1b2e]/12 bg-[#f5f7fa]">
       {loading ? (
         <div className="flex h-full w-full items-center justify-center"><LoadingSpinner size="sm" /></div>
       ) : url ? (
-        <button type="button" className="w-full h-full" onClick={onView}><img src={url} alt={image.name} className="w-full h-full object-cover" /></button>
+        <button type="button" className="relative w-full h-full overflow-hidden" style={{containerType:"size"}} onClick={onView}><img src={url} alt={image.name} style={rotatedThumbnailStyle(savedRotation.degrees)} className="object-cover" /></button>
       ) : (
         <div className="w-full h-full flex items-center justify-center text-[10px] text-[#5a6a82] bg-[#f5f7fa]">{error ? "Imagem indisponível" : "Sem imagem"}</div>
       )}
@@ -520,8 +527,8 @@ function openOrderImageWindow(): DetachedOrderImageWindow | null {
   }
 }
 
-export function OrderImageLightbox({ image, onClose, onSaveRotation, description = "Imagem vinculada à ordem de serviço." }: {
-  image: OrderImage; onClose: () => void; onSaveRotation?: (file: File) => Promise<void> | void; description?: string;
+export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrientation, initialRotation, navigation, description = "Imagem vinculada à ordem de serviço." }: {
+  image: OrderImage; onClose: () => void; onSaveRotation?: (file: File) => Promise<void> | void; onSaveOrientation?: (degrees: number) => Promise<void>; initialRotation?: number; navigation?: ReactNode; description?: string;
 }) {
   const { url: mediaUrl } = useMediaUrl(image.url ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
@@ -530,16 +537,23 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, description
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const [detached, setDetached] = useState<DetachedOrderImageWindow | null>(null);
   const [orientation, setOrientation] = useState({ key: image.key, degrees: 0 });
-  const rotation = orientation.key === image.key ? orientation.degrees : 0;
+  const stored = useCrmMediaRotation(onSaveOrientation ? null : image.mediaId);
+  const baseRotation = initialRotation ?? stored.degrees;
+  const deltaRotation = orientation.key === image.key ? orientation.degrees : 0;
+  const rotation = (baseRotation + deltaRotation + 360) % 360;
+  const saveOrientation = onSaveOrientation || (!onSaveRotation && stored.canSave ? stored.save : undefined);
   const [savingRotation, setSavingRotation] = useState(false);
   const saveRotation = async () => {
-    if (!onSaveRotation || !rotation || savingRotation) return;
+    if ((!onSaveRotation && !saveOrientation) || !deltaRotation || savingRotation) return;
     setSavingRotation(true);
     setDownloadError("");
     try {
-      const source = await loadOrderImageBlob(image);
-      const file = image.file || new File([source.blob], source.fileName, { type: source.blob.type });
-      await onSaveRotation(await rotatePhotoFile(file, rotation));
+      if (saveOrientation) await saveOrientation(rotation);
+      else if (onSaveRotation) {
+        const source = await loadOrderImageBlob(image);
+        const file = image.file || new File([source.blob], source.fileName, { type: source.blob.type });
+        await onSaveRotation(await rotatePhotoFile(file, rotation));
+      }
       setOrientation({ key: image.key, degrees: 0 });
       notifyAdmin("Rotação salva.", "success");
     } catch (error) {
@@ -740,7 +754,11 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, description
     setBusyFormat(format);
     setDownloadError("");
     try {
-      await downloadOrderImage(image, format, 0);
+      if (format !== "original" && baseRotation !== 0) {
+        const source = await loadOrderImageBlob(image);
+        const corrected = await rotatePhotoFile(new File([source.blob], source.fileName, {type:source.blob.type}), baseRotation);
+        await downloadOrderImage({...image,file:corrected}, format, 0);
+      } else await downloadOrderImage(image, format, 0);
     } catch (error) {
       console.error("[ORDER_IMAGES] individual download failed", error);
       setDownloadError("Não foi possível baixar esta imagem.");
@@ -760,7 +778,7 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, description
       className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-primary">
       <RotateCw size={16}/>
     </button>
-    {onSaveRotation && rotation !== 0 && <AdminButton variant="primary" size="sm" loading={savingRotation}
+    {(onSaveRotation || saveOrientation) && deltaRotation !== 0 && <AdminButton variant="primary" size="sm" loading={savingRotation}
       onClick={() => void saveRotation()} aria-label="Salvar rotação" title="Salvar rotação">
       Salvar rotação
     </AdminButton>}
@@ -857,6 +875,7 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, description
           <AdminButton variant="secondary" size="sm" onClick={reintegrateImage} title="Reintegrar a imagem ao modal da OS">
             <PanelTop size={15}/> Reintegrar ao CRM
           </AdminButton>
+          {navigation}
           {rotationActions}
           {downloadActions}
           <button type="button" aria-label="Fechar janela destacada" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><X size={17}/></button>
@@ -885,6 +904,7 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, description
         className="hidden md:inline-flex" onClick={detachImage}>
         <ExternalLink size={15}/> <span>Destacar janela</span>
       </AdminButton>}
+      {navigation}
       {rotationActions}
       {downloadActions}
     </>}

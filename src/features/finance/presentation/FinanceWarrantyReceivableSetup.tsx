@@ -7,7 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { SupplierQuickCreateDialog } from "@/features/registrations/presentation/SupplierQuickCreateDialog";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import {
-  listFinanceWarrantyPartners,
+  listFinanceWarrantyPartners, getWarrantyDefaultPartner,
   prepareFinanceWarrantyReceivable,
   type FinanceWarrantyPartner,
 } from "../infrastructure/finance-warranty-receivables.repository";
@@ -19,10 +19,11 @@ function todayDate() {
 
 // Etapa inicial da própria ação Dar baixa. A OS não solicita dados de cobrança.
 export function FinanceWarrantyReceivableSetup({
-  organizationId, entryId, onClose, onPrepared,
+  organizationId, entryId, defaultPartnerId, onClose, onPrepared,
 }:{
   organizationId:string;
   entryId:string;
+  defaultPartnerId?: string | null;
   onClose:()=>void;
   onPrepared:()=>Promise<void>;
 }){
@@ -43,12 +44,12 @@ export function FinanceWarrantyReceivableSetup({
   useEffect(()=>{
     let cancelled=false;
     setLoading(true);setLoadError("");
-    void listFinanceWarrantyPartners(organizationId)
-      .then(items=>{if(!cancelled)setPartners(items);})
+    void Promise.all([listFinanceWarrantyPartners(organizationId), defaultPartnerId ? Promise.resolve(defaultPartnerId) : getWarrantyDefaultPartner(organizationId,entryId)])
+      .then(([items,suggested])=>{if(!cancelled){setPartners(items);setPartnerId(current=>current||items.find(item=>item.id===suggested)?.id||"");}})
       .catch(reason=>{if(!cancelled)setLoadError(systemErrorMessage(reason,"Não foi possível consultar os parceiros."));})
       .finally(()=>{if(!cancelled)setLoading(false);});
     return()=>{cancelled=true;};
-  },[organizationId,retry]);
+  },[organizationId,entryId,retry,defaultPartnerId]);
 
   const save=async()=>{
     if(saving||creatingPartner||loading||loadError)return;

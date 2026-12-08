@@ -26,10 +26,11 @@ import { RegistrationEditor } from "./RegistrationEditor";
 /** Cadastro rápido, com o MESMO formulário e consultas do módulo Cadastros.
  * O vínculo Fornecedor ou Parceiro é fixo; nenhum outro tipo de cadastro é selecionado. */
 export function SupplierQuickCreateDialog({
-  organizationId, onClose, onCreated, inline = false, footerTarget = null, role = "supplier",
+  organizationId, onClose, onCreated, inline = false, footerTarget = null, role = "supplier", defaultWarranty = true,
 }: {
   organizationId: string;
   role?: "supplier" | "partner";
+  defaultWarranty?: boolean;
   onClose: () => void;
   onCreated: (supplier: InventorySupplier) => void;
   inline?: boolean;
@@ -39,7 +40,7 @@ export function SupplierQuickCreateDialog({
   const roleLabel = role === "partner" ? "parceiro" : "fornecedor";
   const [form, setForm] = useState<RegistrationFormState>(() => ({
     ...emptyRegistrationForm(), ...fixedRole, person_type: "PJ",
-    partner_modalities: role === "partner" ? ["warranty"] : [],
+    partner_modalities: role === "partner" && defaultWarranty ? ["warranty"] : [],
   }));
   const [addresses, setAddresses] = useState<RegistrationAddressForm[]>([emptyRegistrationAddress(true)]);
   const [supplierItems, setSupplierItems] = useState<SupplierInventoryItem[]>([]);

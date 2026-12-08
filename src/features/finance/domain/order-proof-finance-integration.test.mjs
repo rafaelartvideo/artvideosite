@@ -48,8 +48,8 @@ test("ação rápida Comprovante está somente no Financeiro desktop e mobile", 
   assert.ok((await transformWithEsbuild(entries, "FinanceEntriesSection.tsx", { loader: "tsx" })).code.length > 0);
   assert.equal(entries.split("<FileCheck2 size={15} /> Comprovante").length - 1, 2);
   assert.match(entries, /canViewFinancialDocuments/);
-  assert.match(entries, /getFinancialEntryProofUrl\(activeOrganizationId, entry\.id\)/);
-  assert.match(entries, /window\.open\("", "_blank"\)/);
+  assert.match(entries, /getFinancialEntryProofAttachment\(activeOrganizationId, entry\.id\)/);
+  assert.match(entries, /<FinanceEvidenceViewer document=\{proofViewer\}/);
   assert.match(repo, /listFinancialAttachments\(organizationId, entryId\)/);
   assert.match(repo, /attachment\.attachment_type === "proof"/);
 });

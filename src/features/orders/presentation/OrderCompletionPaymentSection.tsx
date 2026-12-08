@@ -7,6 +7,8 @@ import { situationDocumentMedia, type OrderSituationDocument } from "../domain/o
 import { Camera, Check, CheckCircle2, ChevronDown, CircleHelp, FileText, LoaderCircle, Plus, Trash2, Upload, X } from "lucide-react";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
+import { OrderImageLightbox } from "./OrderImages";
+import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import { FCurrencyInput, FDecimalInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { cn, formatNumber } from "@/shared/domain/formatters";
@@ -43,6 +45,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
   const savedMedia = saved ? situationDocumentMedia(saved) : null;
   const savedPreview = useMediaUrl(!file ? saved?.media_id : null);
   const displayUrl = file ? previewUrl : savedPreview.url;
+  const savedRotation = useCrmMediaRotation(!file ? saved?.media_id : null);
   const displayName = file?.name || savedMedia?.file_name || "Arquivo anexado";
   const isImage = (file?.type || savedMedia?.mime_type || "").startsWith("image/");
 
@@ -108,13 +111,13 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
       </>}
       {(file || saved) && <div className="flex min-w-0 items-center gap-3 rounded-lg border border-primary/20 bg-card p-2.5">
         <button type="button" aria-label={`Visualizar ${title.toLowerCase()}`} disabled={!displayUrl} onClick={() => setViewerHost(pickerRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || document.body)} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default">
-        {isImage ? <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted/60">
+        {isImage ? <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted/60" style={{containerType:"size"}}>
           {!previewLoaded && (file || savedPreview.loading || displayUrl) && <span role="status" aria-label={`Carregando prévia de ${title.toLowerCase()}`}
             className="absolute inset-0 flex items-center justify-center">
             <LoaderCircle size={18} className="animate-spin text-muted-foreground" aria-hidden="true" />
           </span>}
           {displayUrl ? <img src={displayUrl} alt={`Prévia: ${title}`} onLoad={() => setPreviewLoaded(true)} onError={() => setPreviewLoaded(true)}
-            className={`h-full w-full object-cover transition-opacity ${previewLoaded ? "opacity-100" : "opacity-0"}`} /> : !savedPreview.loading && !file ? <FileText size={22} className="m-auto h-full text-muted-foreground" /> : null}
+            style={rotatedThumbnailStyle(savedRotation.degrees)} className={`object-cover transition-opacity ${previewLoaded ? "opacity-100" : "opacity-0"}`} /> : !savedPreview.loading && !file ? <FileText size={22} className="m-auto h-full text-muted-foreground" /> : null}
         </div> : <FileText size={22} className="shrink-0 text-primary" />}
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-bold text-foreground" title={displayName}>{displayName}</p>
@@ -130,7 +133,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
           <X size={16} />
         </button>}
       </div>}
-      {viewerHost && displayUrl && createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost)}
+      {viewerHost && displayUrl && (isImage ? <OrderImageLightbox image={{key:file?displayUrl:saved?.media_id||displayUrl,url:displayUrl,mediaId:file?undefined:saved?.media_id,file:file||undefined,name:displayName}} onClose={()=>setViewerHost(null)} description={title} onSaveRotation={file&&!saving?rotated=>choose(rotated):undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost))}
       {payment && completion.paymentProofTypeLoading && <p role="status" className="text-xs text-muted-foreground">Preparando anexo...</p>}
       {payment && file && completion.paymentProofTypeError && <p role="alert" className="text-xs font-semibold text-destructive">{completion.paymentProofTypeError}</p>}
     </>}

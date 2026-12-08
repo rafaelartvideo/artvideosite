@@ -16,15 +16,15 @@ export type PrepareWarrantyReceivableDraft = {
 };
 
 // Consultar parceiros somente quando o operador abrir a baixa de uma garantia.
-export async function listFinanceWarrantyPartners(organizationId: string): Promise<FinanceWarrantyPartner[]> {
-  const { data, error } = await supabase.from("entities")
+export async function listFinanceWarrantyPartners(organizationId: string, warrantyOnly = true): Promise<FinanceWarrantyPartner[]> {
+  const query = supabase.from("entities")
     .select("id,name,document,roles:entity_roles!inner(role,is_active)")
     .eq("organization_id",organizationId)
     .eq("is_active",true)
-    .contains("partner_modalities",["warranty"])
     .eq("roles.role","partner")
     .eq("roles.is_active",true)
     .order("name");
+  const {data,error}=await (warrantyOnly ? query.contains("partner_modalities",["warranty"]) : query);
   if(error) throw error;
   return (data||[]).map(item=>({
     id: String(item.id), name: String(item.name||"Parceiro"), document: item.document||null,
@@ -44,4 +44,10 @@ export async function prepareFinanceWarrantyReceivable(draft: PrepareWarrantyRec
   });
   if(error)throw error;
   return data;
+}
+
+export async function getWarrantyDefaultPartner(organizationId:string,entryId:string):Promise<string|null> {
+  const {data,error}=await supabase.rpc("get_warranty_default_partner_v1",{p_organization_id:organizationId,p_entry_id:entryId});
+  if(error)throw error;
+  return data ? String(data) : null;
 }

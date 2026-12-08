@@ -5,17 +5,19 @@ import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit2, List, Trash2 } from "lucide-react";
+import { Edit2, List, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { REFERENCE_DATA_CACHE_TIME } from "@/infrastructure/query/query-client";
 import { deleteServiceType, loadServiceTypesConfiguration, saveServiceType, setServiceTypeActive } from "../infrastructure/service-types.repository";
-import { AdminCard, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { EmptyState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { LinkedOrdersDeleteDialog } from "@/shared/ui/admin/LinkedOrdersDeleteDialog";
-import { FHoursInput, FInput, FIntegerInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { FHoursInput, FInput, FIntegerInput, FSelect, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { formatDurationHours, formatNumber } from "@/shared/domain/formatters";
+import { SupplierQuickCreateDialog } from "@/features/registrations/presentation/SupplierQuickCreateDialog";
+import { listFinanceWarrantyPartners } from "@/features/finance/infrastructure/finance-warranty-receivables.repository";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/shared/ui/primitives/radio-group";
 import { listOrdersUsingServiceType, type LinkedServiceOrder } from "@/features/orders/infrastructure/linked-orders.repository";
@@ -32,7 +34,7 @@ export function ServiceTypesAdminPanel(props: ServiceTypesAdminPanelProps) {
 }
 
 function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, onRouteChange }: ServiceTypesAdminPanelProps) {
-  const { hasPermission } = useAuth();
+  const { hasPermission, activeOrganizationId } = useAuth();
   const canView = hasPermission("service_types.view");
   const canViewTable = hasPermission("service_types.table.view");
   const canViewDetails = hasPermission("service_types.details.view");
@@ -59,7 +61,10 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
   const loading = configurationQuery.isPending;
   const [formOpen, setFormOpen] = useState(false);
   const [editItem, setEditItem] = useState<any>(null);
-  const [form, setForm] = useState({ title: "", description: "", forecast_days: "", is_active: true, quote_workflow_enabled: false, is_disposal: false, generates_warranty: false, charge_customer: true, enable_payment_proof_on_completion: true, enable_delivery_evidence_on_completion: false, selectedSituations: [] as Array<{ situation_id: string; use_default_hours: boolean; sla_hours: string }> });
+  const [form, setForm] = useState({ title: "", description: "", forecast_days: "", is_active: true, quote_workflow_enabled: false, is_disposal: false, generates_warranty: false, charge_customer: true, default_partner_id: "", enable_payment_proof_on_completion: true, enable_delivery_evidence_on_completion: false, selectedSituations: [] as Array<{ situation_id: string; use_default_hours: boolean; sla_hours: string }> });
+  const [creatingPartner, setCreatingPartner] = useState(false);
+  const warrantyOnly = !form.charge_customer && !form.is_disposal;
+  const partnersQuery = useQuery({queryKey:["service-types","partners",activeOrganizationId,warrantyOnly],queryFn:()=>listFinanceWarrantyPartners(activeOrganizationId!,warrantyOnly),enabled:Boolean(formOpen&&activeOrganizationId),staleTime:60000});
   const [fieldErrors, setFieldErrors] = useState<{ title?: string; forecast_days?: string; situations?: string; sla?: Record<string, string> }>({});
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
@@ -77,13 +82,13 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.serviceTypes.all });
 
-  const openNew = () => { if (!canCreate) return; setEditItem(null); setFieldErrors({}); setForm({ title: "", description: "", forecast_days: "", is_active: true, quote_workflow_enabled: false, is_disposal: false, generates_warranty: false, charge_customer: true, enable_payment_proof_on_completion: true, enable_delivery_evidence_on_completion: false, selectedSituations: [] }); setFormOpen(true); };
+  const openNew = () => { if (!canCreate) return; setEditItem(null); setFieldErrors({}); setForm({ title: "", description: "", forecast_days: "", is_active: true, quote_workflow_enabled: false, is_disposal: false, generates_warranty: false, charge_customer: true, default_partner_id: "", enable_payment_proof_on_completion: true, enable_delivery_evidence_on_completion: false, selectedSituations: [] }); setFormOpen(true); };
   const openEdit = (item: any) => {
     if (!(canViewDetails && canEdit)) return;
     setEditItem(item);
     setFieldErrors({});
     const links = situationLinks.filter(link => link.service_type_id === item.id);
-    setForm({ title: item.title || "", description: item.description || "", forecast_days: item.forecast_days == null ? "" : String(item.forecast_days), is_active: item.is_active !== false, quote_workflow_enabled: item.quote_workflow_enabled === true, is_disposal: item.is_disposal === true, generates_warranty: item.quote_workflow_enabled === true && item.generates_warranty === true, charge_customer: item.charge_customer !== false, enable_payment_proof_on_completion: item.enable_payment_proof_on_completion !== false, enable_delivery_evidence_on_completion: item.enable_delivery_evidence_on_completion === true, selectedSituations: links.map(link => ({ situation_id: link.situation_id, use_default_hours: link.use_default_hours !== false, sla_hours: link.sla_hours == null ? "" : String(link.sla_hours) })) });
+    setForm({ title: item.title || "", description: item.description || "", forecast_days: item.forecast_days == null ? "" : String(item.forecast_days), is_active: item.is_active !== false, quote_workflow_enabled: item.quote_workflow_enabled === true, is_disposal: item.is_disposal === true, generates_warranty: item.quote_workflow_enabled === true && item.generates_warranty === true, charge_customer: item.charge_customer !== false, default_partner_id: item.default_partner_id || "", enable_payment_proof_on_completion: item.enable_payment_proof_on_completion !== false, enable_delivery_evidence_on_completion: item.enable_delivery_evidence_on_completion === true, selectedSituations: links.map(link => ({ situation_id: link.situation_id, use_default_hours: link.use_default_hours !== false, sla_hours: link.sla_hours == null ? "" : String(link.sla_hours) })) });
     setFormOpen(true);
   };
   const closeForm = () => { if (saving) return; setFormOpen(false); onRouteChange?.(null, null); };
@@ -99,7 +104,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
   }, [routeResourceId, routeSubpage, items, formOpen, editItem?.id, canCreate, canViewDetails, canEdit, situationLinks]);
 
   const save = async () => {
-    if (!(editItem ? canEdit : canCreate)) return;
+    if (!(editItem ? canEdit : canCreate) || creatingPartner || (Boolean(form.default_partner_id)&&partnersQuery.isFetching)) return;
 
     const nextErrors: typeof fieldErrors = {};
     const monitoredEdit = Boolean(editItem?.id && monitoredServiceTypeIds.has(editItem.id));
@@ -130,6 +135,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
     if (Object.keys(slaErrors).length) nextErrors.sla = slaErrors;
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;
+    if (form.default_partner_id && (partnersQuery.isError || !partnersQuery.data?.some(p=>p.id===form.default_partner_id))) { setToast({msg:"Selecione um parceiro ativo compatível com o tipo de atendimento.",type:"error"}); return; }
     setSaving(true);
     try {
       const payload = monitoredEdit
@@ -142,6 +148,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
             is_disposal: form.is_disposal,
             generates_warranty: !form.is_disposal && form.quote_workflow_enabled && form.generates_warranty,
             charge_customer: form.is_disposal || form.charge_customer,
+            default_partner_id: form.default_partner_id || null,
             enable_payment_proof_on_completion: !form.is_disposal && form.charge_customer && form.enable_payment_proof_on_completion,
             enable_delivery_evidence_on_completion: form.enable_delivery_evidence_on_completion,
           }
@@ -154,6 +161,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
             is_disposal: form.is_disposal,
             generates_warranty: !form.is_disposal && form.quote_workflow_enabled && form.generates_warranty,
             charge_customer: form.is_disposal || form.charge_customer,
+            default_partner_id: form.default_partner_id || null,
             enable_payment_proof_on_completion: !form.is_disposal && form.charge_customer && form.enable_payment_proof_on_completion,
             enable_delivery_evidence_on_completion: form.enable_delivery_evidence_on_completion,
           };
@@ -239,7 +247,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
           </div>}
           <div className="border-t border-border pt-4">
             <FToggle label="Cobrar pagamento do cliente"
-              description="Desative para garantia de fabricante: cliente paga R$ 0,00, sem parcelas ou comprovante. Na conclusão, informe o valor que o parceiro deverá pagar para gerar Contas a Receber."
+              description="Desative para garantia de fabricante: cliente paga R$ 0,00, sem parcelas ou comprovante. No Financeiro, informe o valor que o parceiro deverá pagar antes de dar baixa."
               checked={form.charge_customer} disabled={saving}
               onChange={charge_customer => setForm(current => ({
                 ...current, charge_customer,
@@ -255,6 +263,19 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
             checked={form.enable_delivery_evidence_on_completion} disabled={saving}
             onChange={value => setForm(current => ({ ...current, enable_delivery_evidence_on_completion: value }))} /></div>
           </>}
+          <div className="border-t border-border pt-4">
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1"><FSelect label="Parceiro padrão (opcional)" value={form.default_partner_id} loading={partnersQuery.isFetching} disabled={saving||creatingPartner}
+                options={[{value:"",label:"Sem parceiro padrão"},...(form.default_partner_id&&!partnersQuery.data?.some(p=>p.id===form.default_partner_id)?[{value:form.default_partner_id,label:"Parceiro vinculado (indisponível)"}]:[]),...(partnersQuery.data||[]).map(p=>({value:p.id,label:p.name}))]}
+                onChange={(e:any)=>setForm(current=>({...current,default_partner_id:e.target.value}))}/></div>
+              {hasPermission("customers.create")&&activeOrganizationId&&<AdminButton type="button" ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0 !p-0" disabled={saving||creatingPartner} onClick={()=>setCreatingPartner(true)}><Plus size={18}/></AdminButton>}
+            </div>
+            {partnersQuery.isError&&<p className="mt-1 text-xs text-destructive">Não foi possível consultar parceiros. <button type="button" className="underline" onClick={()=>void partnersQuery.refetch()}>Tentar novamente</button></p>}
+            <p className="mt-1 text-xs text-muted-foreground">{form.is_disposal ? "A instituição será sugerida automaticamente na nova OS de descarte." : "Nas garantias sem cobrança do cliente, o parceiro será sugerido automaticamente em Contas a Receber."}</p>
+          </div>
+          {creatingPartner&&activeOrganizationId&&<SupplierQuickCreateDialog role="partner" defaultWarranty={warrantyOnly} organizationId={activeOrganizationId} onClose={()=>setCreatingPartner(false)} onCreated={partner=>{
+            void partnersQuery.refetch().then(result=>{if(result.data?.some(p=>p.id===partner.id))setForm(current=>({...current,default_partner_id:partner.id}));else setToast({msg:"Parceiro criado. Verifique se está ativo e possui a modalidade necessária.",type:"error"});});
+          }}/>}
         </AdminCard>
         <AdminCard className={canManageSla ? "p-5 shadow-none" : "p-5 opacity-60 shadow-none"}><div className="mb-4"><p className="text-sm font-bold text-[#0d1b2e]">Situações e SLA</p><p className="mt-1 break-words text-xs leading-relaxed text-[#5a6a82]">Selecione as situações permitidas e configure o prazo máximo de cada etapa.</p>{!canManageSla && <p className="mt-1 text-xs font-semibold text-amber-700">Sem permissão para alterar o SLA.</p>}{fieldErrors.situations && <p className="mt-2 text-[11px] font-semibold text-red-600">{fieldErrors.situations}</p>}</div><div className="columns-1 gap-3 sm:columns-2">{situations.map(situation => { const selected = form.selectedSituations.find(item => item.situation_id === situation.id); const defaultHours = Number(situation.hours); const hasDefaultHours = Number.isFinite(defaultHours) && defaultHours > 0; return <AdminCard key={situation.id} className="mb-3 w-full break-inside-avoid bg-[#f8fafc] p-3 shadow-none"><label className="flex cursor-default items-center gap-2 text-sm font-semibold text-[#0d1b2e]"><Checkbox disabled={!canManageSla || saving} checked={Boolean(selected)} onCheckedChange={checked => canManageSla && !saving && setForm(current => ({ ...current, selectedSituations: checked === true ? [...current.selectedSituations, { situation_id: situation.id, use_default_hours: hasDefaultHours, sla_hours: "" }] : current.selectedSituations.filter(item => item.situation_id !== situation.id) }))} /><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: situation.color || "#0057e7" }} /><span className="min-w-0 break-words">{situation.name}</span>{hasDefaultHours && <span className="text-xs font-normal text-[#5a6a82]">({formatDurationHours(defaultHours)})</span>}</label>{!hasDefaultHours && <p className="ml-6 mt-1 break-words text-xs text-amber-700">Esta situação não possui horas padrão</p>}{selected && <div className="ml-6 mt-3 space-y-2 text-xs text-[#0d1b2e]"><p className="font-bold">Horas:</p><RadioGroup disabled={!canManageSla || saving} value={selected.use_default_hours ? "default" : "custom"} onValueChange={value => canManageSla && !saving && setForm(current => ({ ...current, selectedSituations: current.selectedSituations.map(item => item.situation_id === situation.id ? { ...item, use_default_hours: value === "default", ...(value === "default" ? { sla_hours: "" } : {}) } : item) }))} className="gap-2"><label className="flex cursor-default items-center gap-2"><RadioGroupItem value="default" disabled={!hasDefaultHours || !canManageSla || saving} /> Manter padrão ({hasDefaultHours ? formatDurationHours(defaultHours) : "—"})</label><label className="flex cursor-default items-center gap-2"><RadioGroupItem value="custom" disabled={!canManageSla || saving} /> Definir novo prazo</label></RadioGroup>{!selected.use_default_hours && <FHoursInput label="Prazo em horas" placeholder="00:00" disabled={!canManageSla || saving} error={fieldErrors.sla?.[situation.id]} value={selected.sla_hours} onChange={(e: any) => canManageSla && !saving && setForm(current => ({ ...current, selectedSituations: current.selectedSituations.map(item => item.situation_id === situation.id ? { ...item, sla_hours: e.target.value } : item) }))} />}</div>}</AdminCard>; })}</div></AdminCard>
         <FToggle label="Tipo ativo" checked={form.is_active} disabled={saving || Boolean(editItem?.id && monitoredServiceTypeIds.has(editItem.id))} onChange={is_active => setForm({ ...form, is_active })} />
