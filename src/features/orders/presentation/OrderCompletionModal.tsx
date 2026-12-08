@@ -264,7 +264,7 @@ export function OrderCompletionModal({
       title="Conclusão da OS"
       minimizable={false}
       className="max-w-lg"
-      footer={<div className="flex w-full min-w-0 flex-wrap justify-center gap-3">
+      footer={<div className="flex w-full min-w-0 flex-wrap justify-end gap-2">
         <BtnSecondary onClick={close} disabled={saving || completion.certificateBusy}>Fechar</BtnSecondary>
         {completion.generatesWarranty && (completion.issuedCertificate ? <BtnPrimary onClick={() => void completion.printCertificate()}
           disabled={completion.certificateBusy} loading={completion.certificateBusy} loadingText="Preparando...">

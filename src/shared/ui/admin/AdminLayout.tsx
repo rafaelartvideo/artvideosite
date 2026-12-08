@@ -686,7 +686,7 @@ export function AdminDialog({
           {children}
         </div>
       </div>
-      {!showPreparation && footer && <div className={cn("shrink-0 border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}>{footer}</div>}
+      {!showPreparation && footer && <div data-admin-dialog-footer="true" className={cn("flex shrink-0 flex-wrap items-center justify-end gap-2 [&>div]:max-w-full [&>div.flex:not(.flex-col):not(.flex-col-reverse)]:justify-end border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}>{footer}</div>}
     </DialogContent>
   </Dialog>;
 }

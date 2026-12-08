@@ -120,11 +120,11 @@ export function FinanceCategoriesSection({ createSignal = 0, modalOpen = false, 
       </div>
     </details>
   </div>;
-  const editorFooter = <div className="flex flex-wrap items-center justify-between gap-2">
+  const editorFooter = <div className="flex flex-wrap items-center justify-end gap-2">
     <AdminButton variant="secondary" onClick={close} disabled={finance.saveCategory.isPending}><ArrowLeft size={16} /> Voltar</AdminButton>
     <AdminButton onClick={() => void save()} loading={finance.saveCategory.isPending} loadingText="Salvando...">Salvar categoria</AdminButton>
   </div>;
-  const listingFooter = <div className="flex flex-wrap items-center justify-between gap-2">
+  const listingFooter = <div className="flex flex-wrap items-center justify-end gap-2">
     <AdminButton variant="secondary" onClick={closeModal}>Fechar</AdminButton>
     <AdminButton onClick={openNew}><Plus size={16} /> Novo</AdminButton>
   </div>;

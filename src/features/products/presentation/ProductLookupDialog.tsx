@@ -195,7 +195,7 @@ export function ProductLookupDialog({
       : query.trim() ? `Busca: ${query.trim()}` : "Aguardando busca"}
     minimizable={!applying && !loading}
     className="max-w-4xl"
-    footer={selected ? <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+    footer={selected ? <div className="flex flex-wrap justify-end gap-2">
       <AdminButton variant="secondary" disabled={applying} onClick={() => setSelected(null)}>
         <ArrowLeft size={14} /> Voltar aos resultados
       </AdminButton>

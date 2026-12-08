@@ -5,7 +5,7 @@ import { transformWithEsbuild } from "vite";
 
 const read = path => readFileSync(path, "utf8");
 
-test("Nova OS e Editar OS alinham retorno à esquerda e ações à direita", async () => {
+test("Nova OS e Editar OS alinham todas as ações à direita nos modais", async () => {
   const actions = read("src/features/orders/presentation/OrderFormActions.tsx");
   const editor = read("src/features/orders/presentation/OrderEditorPage.tsx");
   const bridge = read("src/features/orders/presentation/OrderMobileEditBridge.tsx");
@@ -19,11 +19,12 @@ test("Nova OS e Editar OS alinham retorno à esquerda e ações à direita", asy
   }
 
   const backIndex = actions.indexOf("<BtnSecondary");
-  const rightGroupIndex = actions.indexOf('className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2"');
+  const rightGroupIndex = actions.indexOf('className={`${inDialog ? "" : "ml-auto "}flex min-w-0 flex-wrap items-center justify-end gap-2`}');
   const mobileIndex = actions.indexOf("{rightActions}");
   const saveIndex = actions.indexOf("<BtnPrimary");
   assert.ok(backIndex >= 0 && backIndex < rightGroupIndex && rightGroupIndex < mobileIndex && mobileIndex < saveIndex,
-    "Voltar deve ficar à esquerda e Usar celular imediatamente antes de Salvar");
+    "Voltar deve preceder Usar celular e Salvar, com grupo alinhado à direita no modal");
+  assert.ok(actions.includes('if (inDialog) return <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2">'));
   assert.ok(actions.includes('className="!justify-between gap-2 sm:gap-3"'));
   assert.ok(editor.includes("editing={Boolean(editingOS)}"));
   assert.ok(editor.includes("rightActions={editingOS && hasPermission(\"orders.edit\")"));

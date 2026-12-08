@@ -295,11 +295,11 @@ export function PdvSalesHistory({
       title={detail ? "Venda #" + detail.sale_number : "Detalhes da venda"}
       description={detail ? formatDateTime(detail.sold_at) : "Carregando informações da venda..."}
       className="max-w-4xl"
-      footer={detail ? <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      footer={detail ? <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <div className="mr-auto">
           {detail.status === "cancelled" && <span className="text-sm font-bold text-red-700">Venda cancelada em {formatDateTime(detail.cancelled_at)}</span>}
         </div>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           {canCancel && detail.status === "completed" && <AdminButton variant="danger" onClick={openCancel}><Ban size={14} /> Cancelar venda</AdminButton>}
           {detail.status === "completed" && <AdminButton variant="secondary" onClick={() => handlePrint("a4")}><ReceiptText size={14} /> Recibo A4 / PDF</AdminButton>}
           <AdminButton variant="secondary" onClick={() => handlePrint("80mm")}><Printer size={14} /> Comprovante 80mm</AdminButton>

@@ -106,7 +106,7 @@ export function ManagementTrashDialog({
     preparingError={loadError} onRetryPreparing={() => setRevision(value => value + 1)}
     description="Itens são excluídos definitivamente após 7 dias, caso não sejam restaurados."
     onClose={() => { if (!busy) onClose(); }}
-    footer={<div className="flex flex-wrap justify-between gap-2">
+    footer={<div className="flex flex-wrap justify-end gap-2">
       {canManage && <AdminButton variant="danger" size="sm" loading={busy} disabled={loading || count === 0}
         onClick={() => void permanentlyRemove()}><Trash2 size={15}/>Esvaziar lixeira</AdminButton>}
       <AdminButton variant="secondary" size="sm" disabled={busy} onClick={onClose}>Fechar</AdminButton>

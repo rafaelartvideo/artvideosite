@@ -23,7 +23,7 @@ export function OrderFormActions({
       <BtnSecondary onClick={onCancel} disabled={saving} className="shrink-0">
         Voltar
       </BtnSecondary>
-      <div className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2">
+      <div className={`${inDialog ? "" : "ml-auto "}flex min-w-0 flex-wrap items-center justify-end gap-2`}>
         {rightActions}
         {canSave && (
           <BtnPrimary
@@ -40,7 +40,7 @@ export function OrderFormActions({
     </>;
   // O AdminDialog já tem seu próprio rodapé. Não criar outra toolbar sticky,
   // borda primária ou área rolável concorrente dentro dele.
-  if (inDialog) return <div className="flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3">
+  if (inDialog) return <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2">
     {controls}
   </div>;
   return <AdminStickyToolbar className="!justify-between gap-2 sm:gap-3">
