@@ -48,7 +48,7 @@ test("Trocar OS não exibe skeleton nem permite ações da OS anterior", async (
   }
   assert.match(page, /!returnDiagnosisActive && <OrderDetailSectionTabs/);
   assert.doesNotMatch(page, /showSwitchLoading|<OrderDetailsContentSkeleton/);
-  assert.match(page, /if \(visible && transitionPending\) return <AdminPage/);
+  assert.match(page, /if \(visible && transitionPending\) return <OrderDetailsSkeleton/);
   assert.doesNotMatch(page, /data-order-switch-overlay|<LoaderCircle/);
   assert.match(hook, /hadHydratedOrder: Boolean\(lastHydratedOrderId\)/);
   assert.match(tab, /detailsController\.hadHydratedOrder && !detailsController\.detailHydrated/);
