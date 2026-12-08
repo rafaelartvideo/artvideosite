@@ -147,3 +147,23 @@ test("garantia usa ajuda no título e carregamento dentro do seletor sem ocultar
     assert.ok((await transformWithEsbuild(code,name,{loader:"tsx"})).code.length>200);
   }
 });
+
+test("garantia sugere valor dos serviços concluídos sem incluir peças ou registrar baixa",async()=>{
+ const setup=read("src/features/finance/presentation/FinanceWarrantyReceivableSetup.tsx");
+ const repo=read("src/features/finance/infrastructure/finance-warranty-receivables.repository.ts");
+ const sql=read("supabase/migrations/20261208173859_warranty_service_amount_suggestion.sql");
+ assert.match(sql,/case when o.service_price>0 then round\(o.service_price,2\) else null end/);
+ assert.match(sql,/o.organization_id=e.organization_id/);
+ assert.match(sql,/private.can_view_financial_entry\(p_organization_id,p_entry_id\)/);
+ assert.match(sql,/finance.settlements.create/);
+ assert.match(sql,/receivable_status'='pending_details'/);
+ assert.match(sql,/o.completed_at is not null/);
+ assert.doesNotMatch(sql,/o.parts_total|o.final_total|insert into public.financial_settlements/);
+ assert.match(repo,/get_warranty_service_amount_v1/);
+ assert.match(repo,/Number.isFinite\(value\)&&value>0\?value:null/);
+ assert.match(setup,/!amountEdited.current&&value!==null\)setAmount\(value.toFixed\(2\)\)/);
+ assert.match(setup,/amountEdited.current=true;setAmount/);
+ assert.match(setup,/loading=\{amountLoading\}/);
+ assert.match(setup,/if\(amountLoading\)return/);
+ assert.ok((await transformWithEsbuild(setup,"FinanceWarrantyReceivableSetup.tsx",{loader:"tsx"})).code.length>200);
+});

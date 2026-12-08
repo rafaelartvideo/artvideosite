@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
@@ -7,7 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { SupplierQuickCreateDialog } from "@/features/registrations/presentation/SupplierQuickCreateDialog";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import {
-  listFinanceWarrantyPartners, getWarrantyDefaultPartner,
+  listFinanceWarrantyPartners, getWarrantyDefaultPartner, getWarrantyServiceAmount,
   prepareFinanceWarrantyReceivable,
   type FinanceWarrantyPartner,
 } from "../infrastructure/finance-warranty-receivables.repository";
@@ -36,6 +36,9 @@ export function FinanceWarrantyReceivableSetup({
   const [loadError,setLoadError]=useState("");
   const [partnerId,setPartnerId]=useState("");
   const [amount,setAmount]=useState("");
+  const amountEdited=useRef(false);
+  const [amountLoading,setAmountLoading]=useState(true);
+  const [amountLookupFailed,setAmountLookupFailed]=useState(false);
   const [dueDate,setDueDate]=useState(()=>completionDate || todayDate());
   const [notes,setNotes]=useState("");
   const [saving,setSaving]=useState(false);
@@ -52,8 +55,19 @@ export function FinanceWarrantyReceivableSetup({
     return()=>{cancelled=true;};
   },[organizationId,entryId,retry,defaultPartnerId]);
 
+  useEffect(()=>{
+    let cancelled=false;
+    setAmountLoading(true);setAmountLookupFailed(false);
+    void getWarrantyServiceAmount(organizationId,entryId)
+      .then(value=>{if(!cancelled&&!amountEdited.current&&value!==null)setAmount(value.toFixed(2));})
+      .catch(()=>{if(!cancelled)setAmountLookupFailed(true);})
+      .finally(()=>{if(!cancelled)setAmountLoading(false);});
+    return()=>{cancelled=true;};
+  },[organizationId,entryId]);
+
   const save=async()=>{
     if(saving||creatingPartner||loading||loadError)return;
+    if(amountLoading)return;
     const value=Number(amount);
     if(!partnerId){setError("Selecione o fabricante ou parceiro responsável pelo pagamento.");return;}
     if(!Number.isFinite(value)||value<=0){setError("Informe o valor a receber, maior que zero.");return;}
@@ -88,8 +102,9 @@ export function FinanceWarrantyReceivableSetup({
         Nenhum parceiro cadastrado. {canCreatePartner ? "Use o botão + para cadastrar um parceiro." : "Solicite o cadastro do fabricante a um usuário autorizado."}
       </p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <FCurrencyInput label="Valor a receber" required value={amount} disabled={saving}
-          onChange={(event:any)=>{setAmount(event.target.value);setError("");}}/>
+        <div><FCurrencyInput label="Valor a receber" required value={amount} loading={amountLoading} disabled={saving||amountLoading}
+          onChange={(event:any)=>{amountEdited.current=true;setAmount(event.target.value);setError("");}}/>
+          {amountLookupFailed&&<p className="mt-1 text-xs text-muted-foreground">Não foi possível sugerir o valor dos serviços. Informe o valor manualmente.</p>}</div>
         <FInput label="Vencimento" type="date" required value={dueDate} disabled={saving}
           onChange={(event:any)=>{setDueDate(event.target.value);setError("");}}/>
       </div>
@@ -112,7 +127,7 @@ export function FinanceWarrantyReceivableSetup({
     {error&&<p role="alert" className="text-xs font-semibold text-destructive">{error}</p>}
     <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
       <AdminButton variant="secondary" disabled={saving} onClick={onClose}><ArrowLeft size={15}/> Voltar</AdminButton>
-      <AdminButton disabled={loading||Boolean(loadError)||saving||creatingPartner||partners.length===0}
+      <AdminButton disabled={loading||amountLoading||Boolean(loadError)||saving||creatingPartner||partners.length===0}
         loading={saving} onClick={()=>void save()}>
         Continuar para baixa <ArrowRight size={16}/>
       </AdminButton>
