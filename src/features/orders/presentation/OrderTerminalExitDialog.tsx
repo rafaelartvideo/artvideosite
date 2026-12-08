@@ -7,7 +7,10 @@ import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentat
 import { AlertTriangle, ArrowRight, Ban, CheckCircle2, CircleHelp, FileSignature, FileText, ImagePlus, LoaderCircle, PackageCheck } from "lucide-react";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
-import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { useAuth } from "@/lib/auth";
+import { SupplierQuickCreateDialog } from "@/features/registrations/presentation/SupplierQuickCreateDialog";
+import { Plus } from "lucide-react";
+import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { supabase } from "@/lib/supabase";
 import { OrderSignatureRequestDialog } from "./OrderSignatureRequestDialog";
@@ -25,7 +28,7 @@ import {
 } from "../infrastructure/order-documents.repository";
 import { listOrderWarrantyPartners, type OrderWarrantyPartner } from "../infrastructure/order-finance.repository";
 import {
-  completeOrderTerminalExit, getOrderTerminalStock, getUnrepairedReturn, startUnrepairedReturn, cancelUnrepairedReturn, markUnrepairedReturnNotified, type UnrepairedReturnAttempt,
+  completeOrderTerminalExit, getDisposal, startDisposal, cancelDisposal, getOrderTerminalStock, getUnrepairedReturn, startUnrepairedReturn, cancelUnrepairedReturn, markUnrepairedReturnNotified, type UnrepairedReturnAttempt,
   type OrderTerminalOutcome,type OrderTerminalStockItem,type OrderTerminalStockDecision,
 } from "../infrastructure/order-terminal-exit.repository";
 
@@ -117,7 +120,10 @@ export function OrderTerminalExitDialog({
   const [observations,setObservations]=useState(initialAttempt?.observations||initialReason||"");
   const [cancelConfirm,setCancelConfirm]=useState(false);
   const [reason,setReason]=useState(initialAttempt?.reason||initialReason||"");
-  const initiating=isReturn&&!attempt;
+  const initiating=!attempt;
+  const {hasPermission,activeOrganizationId}=useAuth();
+  const [creatingPartner,setCreatingPartner]=useState(false);
+  const canCreatePartner=activeOrganizationId===org&&hasPermission("customers.create");
   const returnCategories=["Impossibilidade técnica","Peça indisponível","Orçamento reprovado","Desistência do cliente","Equipamento sem defeito constatado","Reparo economicamente inviável","Outros"];
   const [partnerId,setPartnerId]=useState(String(order.disposal_partner_id||""));
   const [partners,setPartners]=useState<OrderWarrantyPartner[]>([]);
@@ -135,7 +141,6 @@ export function OrderTerminalExitDialog({
   const [error,setError]=useState("");
   const [refresh,setRefresh]=useState(0);
   const [submitting,setSubmitting]=useState(false);
-  const [acknowledged,setAcknowledged]=useState(false);
   const [step,setStep]=useState<"form"|"signature"|"qr">("form");
   const [qrLink,setQrLink]=useState<string|null>(null);
   const [signatureBusy,setSignatureBusy]=useState(false);
@@ -156,7 +161,7 @@ export function OrderTerminalExitDialog({
   },[loading,templatesLoading,template?.id]);
   const activeTermRequest=requests.find(r=>r.print_template_id===template?.id&&isActiveSignatureStatus(r.status)&&Date.parse(r.expires_at)>Date.now());
   const signedRequests=useMemo(()=>requests.filter(r=>
-    r.print_template_id===template?.id&&r.status==="signed"&&Boolean(r.signed_at)&&(!isReturn||(attempt&&Date.parse(r.created_at)>=Date.parse(attempt.started_at)&&Date.parse(r.signed_at||"")>=Date.parse(attempt.started_at)))
+    r.print_template_id===template?.id&&r.status==="signed"&&Boolean(r.signed_at)&&(attempt&&Date.parse(r.created_at)>=Date.parse(attempt.started_at)&&Date.parse(r.signed_at||"")>=Date.parse(attempt.started_at))
   ).sort((a,b)=>Date.parse(b.signed_at||"")-Date.parse(a.signed_at||"")),[requests,template?.id,isReturn,attempt]);
 
   useEffect(()=>{
@@ -168,7 +173,7 @@ export function OrderTerminalExitDialog({
       listOrderSituationDocuments(orderId,org),
       getOrderTerminalStock(org,orderId),
       outcome==="disposal_confirmed"?listOrderWarrantyPartners(org):Promise.resolve([]),
-      isReturn?getUnrepairedReturn(org,orderId):Promise.resolve(null),
+      isReturn?getUnrepairedReturn(org,orderId):getDisposal(org,orderId),
     ]).then(([loadedRequests,attachmentResult,documents,stockRows,partnerRows,loadedAttempt])=>{
       if(!alive)return;
       if(attachmentResult.error)throw attachmentResult.error;
@@ -221,13 +226,13 @@ export function OrderTerminalExitDialog({
     setSignatureId(current=>signedRequests.some(x=>x.id===current)?current:(signedRequests[0]?.id||""));
   },[signedRequests]);
   useEffect(()=>{
-    setEvidenceId(current=>attachments.some(a=>a.media_id===current&&(!isReturn||(attempt&&Date.parse(a.created_at||"")>=Date.parse(attempt.started_at))))?current:
-      (attachments.filter(a=>a.attachment_type?.name?.trim().toLocaleLowerCase("pt-BR")===cfg.evidence&&(!isReturn||(attempt&&Date.parse(a.created_at||"")>=Date.parse(attempt.started_at))))
+    setEvidenceId(current=>attachments.some(a=>a.media_id===current&&(attempt&&Date.parse(a.created_at||"")>=Date.parse(attempt.started_at)))?current:
+      (attachments.filter(a=>a.attachment_type?.name?.trim().toLocaleLowerCase("pt-BR")===cfg.evidence&&(attempt&&Date.parse(a.created_at||"")>=Date.parse(attempt.started_at)))
         .at(-1)?.media_id||""));
   },[attachments,cfg.evidence,isReturn,attempt]);
 
   const evidenceOptions=attachments.filter(a=>
-    a.attachment_type?.name?.trim().toLocaleLowerCase("pt-BR")===cfg.evidence&&(!isReturn||(attempt&&Date.parse(a.created_at||"")>=Date.parse(attempt.started_at)))
+    a.attachment_type?.name?.trim().toLocaleLowerCase("pt-BR")===cfg.evidence&&(attempt&&Date.parse(a.created_at||"")>=Date.parse(attempt.started_at))
   );
   const selectedEvidence=evidenceOptions.find(a=>a.media_id===evidenceId);
   const evidencePreview=selectedEvidence ? <TerminalEvidencePreview key={selectedEvidence.media_id} mediaId={selectedEvidence.media_id} name={selectedEvidence.media?.file_name||"Evidência anexada"} mimeType={selectedEvidence.media?.mime_type}/> : null;
@@ -241,20 +246,19 @@ export function OrderTerminalExitDialog({
     const value=Number(choice.returnQty);
     return !choice.physical||!Number.isFinite(value)||value<=0||value>item.quantity_outstanding;
   });
-  const canFinish=Boolean(!loading&&!submitting&&!uploading&&!error&&(isReturn||(template&&signatureId))&&evidenceId
-    &&(!isReturn||(attempt&&evidenceOptions.some(a=>a.media_id===evidenceId)))&&reason.trim().length>=8&&acknowledged&&!invalidStock
-    &&(outcome!=="disposal_confirmed"||partnerId));
+  const canFinish=Boolean(!loading&&!submitting&&!uploading&&!error&&attempt&&evidenceId
+    &&evidenceOptions.some(a=>a.media_id===evidenceId)&&reason.trim().length>=8&&!invalidStock);
 
-  const canStart=Boolean(!loading&&!submitting&&!error&&category&&(category!=="Outros"||observations.trim().length>=8));
+  const canStart=Boolean(!loading&&!submitting&&!error&&(isReturn?category&&(category!=="Outros"||observations.trim().length>=8):reason.trim().length>=8));
   const beginReturn=async()=>{
     if(!canStart)return;
     setSubmitting(true);setError("");
     try{
-      const saved=await startUnrepairedReturn(org,orderId,category,observations);
-      setAttempt(saved);setReason(saved.reason);setAcknowledged(false);
+      const saved=isReturn?await startUnrepairedReturn(org,orderId,category,observations):await startDisposal(org,orderId,reason);
+      setAttempt(saved);setReason(saved.reason);
       setSignatureId("");setEvidenceId("");setStockChoices({});
       await onReturnChanged?.(saved);
-      notifyAdmin("Devolução iniciada. A OS permanece aberta aguardando retirada.","success");
+      notifyAdmin(isReturn?"Devolução iniciada. A OS permanece aberta aguardando retirada.":"Descarte iniciado. A OS permanece aberta aguardando destinação.","success");
     }catch(e){setError(systemErrorMessage(e,"Não foi possível iniciar a devolução."));}
     finally{setSubmitting(false);}
   };
@@ -273,9 +277,9 @@ export function OrderTerminalExitDialog({
     if(!attempt||submitting)return;
     setSubmitting(true);setError("");
     try{
-      await cancelUnrepairedReturn(org,orderId);
+      if(isReturn)await cancelUnrepairedReturn(org,orderId);else await cancelDisposal(org,orderId);
       await onReturnChanged?.(null,attempt.prior_situation_id);
-      notifyAdmin("Devolução cancelada. Situação anterior restaurada.","success");
+      notifyAdmin(isReturn?"Devolução cancelada. Situação anterior restaurada.":"Descarte cancelado. Situação anterior restaurada.","success");
       onClose();
     }catch(e){setError(systemErrorMessage(e,"Não foi possível cancelar a devolução."));}
     finally{setSubmitting(false);setCancelConfirm(false);}
@@ -330,10 +334,10 @@ export function OrderTerminalExitDialog({
     finally{setSubmitting(false)}
   };
 
-  return <AdminDialog open={!notificationConversationOpen} minimizable={false}
+  return <><AdminDialog open={!notificationConversationOpen&&!creatingPartner} minimizable={false}
     onClose={()=>{if(submitting||uploading||signatureBusy)return;if(step==="form")onClose();else setStep("form");}}
     title={step==="form"
-      ? <span className="inline-flex items-center gap-2">{isReturn?(initiating?"Iniciar devolução sem reparo":"Confirmar devolução"):cfg.title}
+      ? <span className="inline-flex items-center gap-2">{isReturn?(initiating?"Iniciar devolução sem reparo":"Confirmar devolução"):(initiating?"Iniciar descarte":cfg.title)}
           <Popover>
       <PopoverTrigger asChild>
         <button type="button" aria-label="Informações sobre o encerramento" title="Informações sobre o encerramento"
@@ -350,7 +354,7 @@ export function OrderTerminalExitDialog({
         </span>
       : step==="signature"?"Enviar para assinatura":"Assinatura pronta"}
     description={`OS #${order.os_number||""}`}
-    headerActions={isReturn&&step==="form"?<span className="mr-2 whitespace-nowrap text-xs text-muted-foreground">{initiating?"Etapa 1 de 2":"Etapa 2 de 2"}</span>:undefined}
+    headerActions={step==="form"?<span className="mr-2 whitespace-nowrap text-xs text-muted-foreground">{initiating?"Etapa 1 de 2":"Etapa 2 de 2"}</span>:undefined}
     className="w-[calc(100vw-1.5rem)] max-w-3xl"
     bodyRef={dialogBodyRef}
     closable={!submitting&&!uploading&&!signatureBusy}
@@ -370,7 +374,7 @@ export function OrderTerminalExitDialog({
       embedded open order={order} templates={templates}
       preferredDocumentType={cfg.docType}
       existingRequests={requests}
-      returnAttemptStartedAt={isReturn?attempt?.started_at:undefined}
+      returnAttemptStartedAt={attempt?.started_at}
       onRefreshRequests={refreshSignatures}
       usedItems={usedItems} partRequests={partRequests} history={history} printedBy={printedBy}
       onBusyChange={setSignatureBusy}
@@ -424,13 +428,13 @@ export function OrderTerminalExitDialog({
         </section>:<section className="space-y-3 rounded-xl border border-border bg-card p-4">
           <h3 className="text-sm font-bold text-foreground">{outcome==="disposal_confirmed"?"Motivo e instituição":"Motivo da devolução"}</h3>
           <FTextarea label={outcome==="disposal_confirmed"?"Motivo do descarte":"Motivo da devolução"} required
-            rows={2} value={reason} onChange={(e:any)=>setReason(e.target.value)}
+            rows={2} value={reason} onChange={(e:any)=>setReason(e.target.value)} readOnly={!initiating}
             placeholder="Registre o motivo técnico e as condições verificadas..." disabled={submitting}/>
-          {outcome==="disposal_confirmed"&&<FSelect label="Instituição destinatária" required value={partnerId}
-            onChange={(e:any)=>setPartnerId(e.target.value)}
-            disabled={submitting}
-            options={[{value:"",label:"Selecione uma instituição parceira"},
-              ...partners.map(item=>({value:item.id,label:item.name}))]}/>}
+          {!initiating&&<><div className="text-xs font-semibold text-amber-700">Aguardando descarte</div><div className="flex items-end gap-2"><div className="min-w-0 flex-1"><FSelect label="Instituição destinatária (opcional)" value={partnerId}
+            onChange={(e:any)=>setPartnerId(e.target.value)} disabled={submitting}
+            options={[{value:"",label:"Nenhuma"},...partners.map(item=>({value:item.id,label:item.name}))]}/></div>
+            {canCreatePartner&&<AdminIconButton ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0" onClick={()=>setCreatingPartner(true)} disabled={submitting}><Plus size={18}/></AdminIconButton>}</div>
+            {cancelConfirm&&<div className="space-y-2 rounded-lg border border-border p-3"><p className="text-sm">Cancelar o descarte e restaurar a situação anterior?</p><div className="flex justify-end gap-2"><AdminButton variant="secondary" onClick={()=>setCancelConfirm(false)}>Voltar</AdminButton><AdminButton variant="danger" loading={submitting} disabled={submitting} onClick={()=>void cancelReturn()}>Confirmar cancelamento</AdminButton></div></div>}</>}
         </section>}
         {!initiating&&<>
         {isReturn?<><section className="space-y-2 border-t border-border pt-3">
@@ -471,7 +475,7 @@ export function OrderTerminalExitDialog({
           {!loading&&!attachmentTypeId&&<p role="alert" className="text-xs text-destructive">O tipo de evidência não está disponível nesta empresa.</p>}
         </section></>:<>
         <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <h3 className="text-sm font-bold text-foreground">Termo e assinaturas</h3>
+          <h3 className="text-sm font-bold text-foreground">Termo e assinaturas (opcional)</h3>
           <p className="text-xs text-muted-foreground">{template?.name||"Termo de encerramento"}</p>
           {signedRequests.length>0?<div className="space-y-2">
             <FSelect label="Termo assinado" value={signatureId} onChange={(e:any)=>setSignatureId(e.target.value)}
@@ -480,12 +484,12 @@ export function OrderTerminalExitDialog({
               <CheckCircle2 size={15}/> Assinatura registrada
             </p>
           </div>:<p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-            Aguardando assinatura do termo.
+            Sem assinatura (opcional).
           </p>}
           <AdminButton variant="secondary" onClick={()=>setStep("signature")} disabled={!template||submitting}>
             <FileSignature size={16}/> {signedRequests.length?"Solicitar outro termo":"Solicitar assinatura do termo"}
           </AdminButton>
-          {!template&&!templatesLoading&&<p className="text-xs text-destructive">Modelo não carregado. Verifique os modelos no módulo Documentos.</p>}
+          {!template&&!templatesLoading&&<p className="text-xs text-destructive">Modelo não carregado. O descarte pode ser confirmado sem assinatura.</p>}
         </section>
         <section className="space-y-3 rounded-xl border border-border bg-card p-4">
           <h3 className="text-sm font-bold text-foreground">Evidência de {outcome==="disposal_confirmed"?"descarte":"devolução"}</h3>
@@ -548,16 +552,12 @@ export function OrderTerminalExitDialog({
             Uma nova entrada será criada somente para a quantidade reutilizável confirmada.
           </p>
         </section>}
-        <label className="flex items-start gap-2 border-t border-border pt-4 text-xs font-semibold leading-5 text-foreground">
-          <input type="checkbox" className="mt-1" checked={acknowledged} disabled={submitting}
-            onChange={e=>setAcknowledged(e.target.checked)}/>
-          {isReturn?"Confirmo que conferi o equipamento, a evidência e as peças antes de encerrar a OS.":"Confirmo que conferi o equipamento, o termo, a evidência e as peças antes de encerrar a OS."}
-        </label>
+
         </>}
       {error&&<p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
         <AlertTriangle size={15} className="shrink-0"/>{error}
         <button type="button" className="ml-auto underline" onClick={()=>{setError("");setRefresh(x=>x+1)}}>Tentar novamente</button>
       </p>}
     </div>}
-  </AdminDialog>;
+  </AdminDialog>{creatingPartner&&canCreatePartner&&<SupplierQuickCreateDialog role="partner" defaultWarranty={false} organizationId={org} onClose={()=>setCreatingPartner(false)} onCreated={partner=>{if(partner.is_active){setPartners(current=>[...current.filter(p=>p.id!==partner.id),{id:partner.id,name:partner.name,document:partner.document}]);setPartnerId(partner.id);}}}/>}</>;
 }
