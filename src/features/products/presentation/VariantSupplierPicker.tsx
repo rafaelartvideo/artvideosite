@@ -28,8 +28,8 @@ export function VariantSupplierPicker({
   useEffect(() => {
     if (!organizationId) { setResults([]); return; }
     let cancelled = false;
+    setLoading(true);
     const timeout = window.setTimeout(async () => {
-      setLoading(true);
       setError("");
       try {
         const page = await listAvailableInventorySuppliersPage(organizationId, 1, 12, search, []);
@@ -59,10 +59,11 @@ export function VariantSupplierPicker({
     <div className="flex min-w-0 items-center gap-2">
       <label className="relative block min-w-0 flex-1">
         <Search size={15} className="pointer-events-none absolute left-3 top-3 text-muted-foreground"/>
-        <input type="search" aria-label="Buscar fornecedor da variação" value={search}
+        <input type="search" aria-busy={loading || undefined} aria-label="Buscar fornecedor da variação" value={search}
           onChange={event => setSearch(event.target.value)} disabled={disabled}
           placeholder="Buscar fornecedor por nome ou CPF/CNPJ"
-          className="h-10 w-full min-w-0 rounded-lg border border-border bg-background pl-9 pr-3 text-sm text-foreground"/>
+          className="h-10 w-full min-w-0 rounded-lg border border-border bg-background pl-9 pr-10 text-sm text-foreground"/>
+        {loading && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
       </label>
       {canCreateSupplier && !disabled && <AdminButton variant="primary" size="sm"
         type="button" ariaLabel="Adicionar fornecedor da variação"
@@ -70,8 +71,7 @@ export function VariantSupplierPicker({
         onClick={() => setCreatingSupplier(true)}><Plus size={18}/></AdminButton>}
     </div>
     {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
-    {loading ? <p className="flex items-center gap-2 text-xs text-muted-foreground"><LoaderCircle size={14} className="animate-spin"/>Carregando fornecedores...</p>
-      : <div className="max-h-36 divide-y divide-border overflow-y-auto rounded-md border border-border">
+    {!loading && <div className="max-h-36 divide-y divide-border overflow-y-auto rounded-md border border-border">
         {results.filter(supplier => !ids.has(supplier.id) && supplier.is_active !== false).map(supplier =>
           <button key={supplier.id} type="button" disabled={disabled}
             onClick={() => onChange([...value, supplier])}
@@ -81,7 +81,7 @@ export function VariantSupplierPicker({
         {!results.some(supplier => !ids.has(supplier.id) && supplier.is_active !== false) &&
           <p className="p-3 text-xs text-muted-foreground">Nenhum outro fornecedor nesta busca.</p>}
       </div>}
-    {total > 12 && <p className="text-[11px] text-muted-foreground">Mostrando os primeiros 12 de {total}. Digite o nome para encontrar outros fornecedores.</p>}
+    {!loading && total > 12 && <p className="text-[11px] text-muted-foreground">Mostrando os primeiros 12 de {total}. Digite o nome para encontrar outros fornecedores.</p>}
   </div>
   {creatingSupplier && <SupplierQuickCreateDialog
     organizationId={organizationId}
