@@ -8,6 +8,9 @@ import { useQuery } from "@tanstack/react-query";
 import { getFinancialSettlementMovementDetails } from "../infrastructure/finance-movements.repository";
 import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, RotateCcw } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
+import { queryKeys } from "@/infrastructure/query/query-keys";
+import { listFinancialAttachments } from "../infrastructure/finance-documents.repository";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { FInput, FSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, LoadingState } from "@/shared/ui/admin/AdminFeedback";
@@ -72,6 +75,7 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
   const [transferOpen, setTransferOpen] = useState(false);
   useEffect(() => { if (createSignal > 0) setTransferOpen(true); }, [createSignal]);
   const [selectedMovement, setSelectedMovement] = useState<FinancialMovement | null>(null);
+  useEffect(()=>setSelectedMovement(null),[activeOrganizationId]);
   const settlementId = selectedMovement?.source_type === "settlement" ? selectedMovement.source_id : null;
   const settlementDetails = useQuery({
     queryKey: ["finance", "movement-settlement", activeOrganizationId, settlementId],
@@ -80,6 +84,12 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
     staleTime: 60_000,
   });
 
+  const evidenceEntryId=selectedMovement?.movement_type==="receipt"&&selectedMovement.origin_order_id?selectedMovement.origin_entry_id:null;
+  const canViewEvidence=hasPermission("finance.documents.view")||hasPermission("finance.documents.manage");
+  const evidenceQuery=useQuery({queryKey:queryKeys.finance.attachments(activeOrganizationId||"none",evidenceEntryId||""),enabled:Boolean(canViewEvidence&&activeOrganizationId&&evidenceEntryId&&selectedMovement?.organization_id===activeOrganizationId),queryFn:()=>listFinancialAttachments(activeOrganizationId!,evidenceEntryId!),staleTime:60_000});
+  const preparingStatement=Boolean(selectedMovement&&(settlementId&&settlementDetails.isPending||canViewEvidence&&evidenceEntryId&&evidenceQuery.isPending));
+  const statementError=(settlementId?settlementDetails.error:null)||(canViewEvidence&&evidenceEntryId?evidenceQuery.error:null);
+  const totalsQuery=useQuery({queryKey:[...queryKeys.finance.movements(activeOrganizationId||"none"),"totals",accountFilter,dateFrom,dateTo,debouncedFilters.document,debouncedFilters.os],enabled:Boolean(activeOrganizationId),queryFn:async()=>{const {data,error}=await (supabase as any).rpc("get_financial_movement_totals_v1",{p_organization_id:activeOrganizationId,p_account_id:accountFilter==="all"?null:accountFilter,p_start_at:localDateBoundary(dateFrom)||null,p_end_at:localDateBoundary(dateTo,true)||null,p_document:debouncedFilters.document,p_os:debouncedFilters.os});if(error)throw error;return {entries:Number(data?.entries||0),exits:Number(data?.exits||0)};}});
   const [reverseTransferId, setReverseTransferId] = useState<string | null>(null);
   const [reverseReason, setReverseReason] = useState("");
   const [reverseReasonError, setReverseReasonError] = useState("");
@@ -101,9 +111,7 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
   const accounts = (foundation.accountsQuery.data || []).map(item => ({ ...item, balance: Number(balances[item.id] || 0) }));
   const accountById = new Map(accounts.map(item => [item.id, item]));
   const movements = finance.movementsQuery.data?.items || [];
-  const totalMovements = finance.movementsQuery.data?.total || 0;
   const transfers = finance.transfersQuery.data || [];
-  const totalBalance = accounts.reduce((sum, item) => sum + Number(item.balance || 0), 0);
 
   const error = finance.movementsQuery.error || finance.balancesQuery.error || finance.transfersQuery.error || finance.transferMutation.error || finance.reverseTransferMutation.error;
   useEffect(() => {
@@ -134,17 +142,9 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
 
 
   return <div className="space-y-4">
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-sm font-semibold text-muted-foreground">{totalMovements} {totalMovements === 1 ? "movimentação registrada" : "movimentações registradas"}</p>
-
+    <div className="grid gap-3 sm:grid-cols-2">
+      {[{label:"Entradas",amount:totalsQuery.data?.entries,tone:"text-emerald-600 dark:text-emerald-400",Icon:ArrowDownLeft},{label:"Saídas",amount:totalsQuery.data?.exits,tone:"text-red-600 dark:text-red-400",Icon:ArrowUpRight}].map(({label,amount,tone,Icon})=><AdminCard key={label} className="p-4"><div className="flex items-center justify-between gap-2"><p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{label}</p><Icon size={20} className={tone}/></div>{totalsQuery.isPending?<div role="status" aria-label="Calculando totais" className="mt-2 h-7 w-32 animate-pulse rounded bg-muted"/>:totalsQuery.isError?<button type="button" className="mt-2 text-xs text-destructive" onClick={()=>void totalsQuery.refetch()}>Não foi possível calcular. Tentar novamente.</button>:<p className={`mt-1 text-xl font-black tabular-nums ${tone}`}>{formatCurrency(amount||0)}</p>}<p className="mt-1 text-xs text-muted-foreground">Total das movimentações no período e filtros selecionados.</p></AdminCard>)}
     </div>
-
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      <AdminCard className="p-4"><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Saldo total</p><p className="mt-1 text-xl font-black text-[#0057e7]">{formatCurrency(totalBalance)}</p><p className="mt-1 text-xs text-[#5a6a82]">Soma dos movimentos registrados nas contas.</p></AdminCard>
-      {accounts.slice(0, 2).map(account => <AdminCard key={account.id} className="p-4"><p className="truncate text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">{account.name}</p><p className="mt-1 text-xl font-black text-[#0d1b2e]">{formatCurrency(account.balance || 0)}</p><p className="mt-1 text-xs text-[#5a6a82]">Saldo derivado do livro financeiro.</p></AdminCard>)}
-    </div>
-
-    
 
     {loading ? <AdminWorkspaceSkeleton searchFields={5} columns={7} rows={pageSize} /> : <>
     <AdminSearchPanel title="Buscar movimentações" fields={[
@@ -175,9 +175,10 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
 
     {canTransfer && transfers.length > 0 && <section className="space-y-2 border-t border-border pt-5"><h3 className="text-sm font-bold text-foreground">Transferências</h3>{transfers.slice(0, 20).map(transfer => <div key={transfer.id} className="flex flex-col gap-3 rounded-xl border border-[#0d1b2e]/8 p-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="text-sm font-bold text-[#0d1b2e]">{accountById.get(transfer.from_account_id)?.name || "Conta"} → {accountById.get(transfer.to_account_id)?.name || "Conta"}</p><p className="mt-1 text-xs text-[#5a6a82]">{formatDateTime(transfer.occurred_at)} · {formatCurrency(transfer.amount)}{transfer.note ? ` · ${transfer.note}` : ""}</p>{transfer.reversal_reason && <p className="mt-1 text-xs font-semibold text-red-700">Estornada: {transfer.reversal_reason}</p>}</div>{transfer.transfer_status === "posted" && <AdminButton size="sm" variant="danger" onClick={() => { setReverseTransferId(transfer.id); setReverseReason(""); setReverseReasonError(""); }}><RotateCcw size={14} /> Estornar</AdminButton>}</div>)}</section>}
 
-    <AdminDialog open={Boolean(selectedMovement)} onClose={() => setSelectedMovement(null)} title="Detalhes da movimentação" className="max-w-2xl"
+    <AdminDialog open={Boolean(selectedMovement)} onClose={() => setSelectedMovement(null)} title="Detalhes da movimentação" className="max-w-5xl"
+      preparing={preparingStatement} preparingKey={selectedMovement?.id} preparingText="Preparando extrato..." preparingError={statementError?systemErrorMessage(statementError,"Não foi possível preparar o extrato."):null} onRetryPreparing={()=>{if(settlementId)void settlementDetails.refetch();if(canViewEvidence&&evidenceEntryId)void evidenceQuery.refetch();}}
       footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={() => setSelectedMovement(null)}>Fechar</AdminButton></div>}>
-      {selectedMovement && <div className="space-y-4"><dl className="grid gap-4 sm:grid-cols-2">
+      {selectedMovement && <div className="space-y-4"><dl className="grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
         <div><dt className="text-xs text-muted-foreground">Data</dt><dd className="text-sm font-semibold text-foreground">{formatDateTime(selectedMovement.occurred_at)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Conta</dt><dd className="text-sm font-semibold text-foreground">{accountById.get(selectedMovement.financial_account_id)?.name || "—"}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Tipo</dt><dd className="text-sm font-semibold text-foreground">{MOVEMENT_LABELS[selectedMovement.movement_type]}</dd></div>
@@ -189,7 +190,7 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
           <div><dt className="text-xs text-muted-foreground">Taxa</dt><dd className="text-sm font-semibold">{formatCurrency(settlementDetails.data.fee_amount)}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Valor bruto</dt><dd className="text-sm font-semibold">{formatCurrency(settlementDetails.data.gross_amount)}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Valor líquido</dt><dd className="text-sm font-semibold">{formatCurrency(settlementDetails.data.net_amount)}</dd></div>
-          <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Parcelas vinculadas à baixa</dt><dd className="mt-1 space-y-1 text-sm">{settlementDetails.data.allocations.map((allocation, index) => <div key={index} className="flex items-center justify-between gap-2"><span>{allocation.installment ? `Parcela ${allocation.installment.installment_number}/${allocation.installment.total_installments}` : "Parcela não identificada"}</span><span className="font-semibold">{formatCurrency(allocation.principal_amount)}</span></div>)}</dd></div>
+          <div className="sm:col-span-2 lg:col-span-3"><dt className="text-xs text-muted-foreground">Parcelas vinculadas à baixa</dt><dd className="mt-1 space-y-1 text-sm">{settlementDetails.data.allocations.map((allocation, index) => <div key={index} className="flex items-center justify-between gap-2"><span>{allocation.installment ? `Parcela ${allocation.installment.installment_number}/${allocation.installment.total_installments}` : "Parcela não identificada"}</span><span className="font-semibold">{formatCurrency(allocation.principal_amount)}</span></div>)}</dd></div>
         </>}
         {selectedMovement.origin_order_id && <div>
           <dt className="text-xs text-muted-foreground">OS concluída por</dt>
@@ -202,7 +203,7 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
         </div>}
       </dl>
         {selectedMovement.movement_type === "receipt" && selectedMovement.origin_order_id && selectedMovement.origin_entry_id &&
-          <div className="flex flex-col gap-3">
+          <div className="grid items-start gap-3 sm:grid-cols-2">
             <FinanceOrderEvidenceGallery entryId={selectedMovement.origin_entry_id} kind="payment_proof" statement />
             <FinanceOrderEvidenceGallery entryId={selectedMovement.origin_entry_id} kind="delivery_evidence" statement />
           </div>}
