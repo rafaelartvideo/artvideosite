@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { ExternalLink, PanelTop, Plus, QrCode, X } from "lucide-react";
+import { ClipboardCopy, ExternalLink, PanelTop, Plus, QrCode, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { adminPath } from "@/features/admin-shell/admin-routes";
@@ -353,7 +353,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     onClose();
   };
   const headerActions=<>
-    {signatureLink&&<AdminButton variant="secondary" size="sm" onClick={()=>setShowSignatureQr(value=>!value)}><QrCode size={15}/> {showSignatureQr?"Ocultar QR":"Mostrar QR"}</AdminButton>}
+    {signatureLink&&<><AdminButton variant="secondary" size="sm" onClick={()=>setShowSignatureQr(value=>!value)}><QrCode size={15}/> {showSignatureQr?"Ocultar QR":"Mostrar QR"}</AdminButton><AdminButton variant="secondary" size="sm" onClick={()=>void navigator.clipboard.writeText(signatureLink).then(()=>notifyAdmin("Link copiado.","success")).catch(()=>notifyAdmin("Não foi possível copiar o link.","error"))}><ClipboardCopy size={15}/> Copiar link</AdminButton></>}
     {canDetach && <AdminButton variant="secondary" size="sm" aria-label="Destacar janela"
       title="Abrir o Atendimento WhatsApp em uma janela independente"
       onClick={detachOrder}>
@@ -486,7 +486,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     />
   </Suspense>}
   </>;
-  const conversationBody=signatureLink?<div ref={signatureBodyRef} className="flex h-full min-h-0 flex-col overflow-hidden md:flex-row">{showSignatureQr&&<aside className="flex shrink-0 flex-col items-center gap-2 border-b border-border bg-card p-3 md:w-60 md:border-b-0 md:border-r md:justify-center"><p className="text-xs font-semibold">Assinatura do documento</p><div className="rounded-md bg-white p-2"><QRCodeSVG value={signatureLink} size={168} level="M" marginSize={2}/></div><AdminButton variant="secondary" size="sm" onClick={()=>void navigator.clipboard.writeText(signatureLink).then(()=>notifyAdmin("Link copiado.","success")).catch(()=>notifyAdmin("Não foi possível copiar o link.","error"))}>Copiar link</AdminButton></aside>}<div className="min-h-0 min-w-0 flex-1 overflow-hidden">{content}</div></div>:content;
+  const conversationBody=signatureLink?<div ref={signatureBodyRef} className="flex h-full min-h-0 flex-col overflow-hidden md:flex-row">{showSignatureQr&&<aside className="flex shrink-0 flex-col items-center gap-2 border-b border-border bg-card p-3 md:w-60 md:border-b-0 md:border-r md:justify-center"><p className="text-xs font-semibold">Assinatura do documento</p><div className="rounded-md bg-white p-2"><QRCodeSVG value={signatureLink} size={168} level="M" marginSize={2}/></div></aside>}<div className="min-h-0 min-w-0 flex-1 overflow-hidden">{content}</div></div>:content;
   return detached
     ? <section className="admin-crm flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-card text-foreground"
         data-whatsapp-detached-order={orderId}>
