@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { VerifiedWhatsAppPhoneInput } from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router";
-import { Building2, Handshake, Users, UserRound } from "lucide-react";
+import { Building2, CircleHelp, Handshake, Plus, Users, UserRound } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { resolveAdminRoute } from "@/features/admin-shell/admin-routes";
 import { AdminButton, AdminDialog, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
@@ -14,8 +14,10 @@ import {
   FInput,
   FPhoneInput,
   FGenderRadio,
+  FToggle,
 } from "@/shared/ui/admin/AdminFormControls";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import {
   UserAccessSection,
   type EmployeeAccessFormState,
@@ -151,25 +153,35 @@ export function RegistrationEditor({
       )}
 
       {form.roles.includes("partner") && <Section title="Modalidades de parceria">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {PARTNER_MODALITIES.map(item => <label key={item.value} className="flex items-center gap-2 text-sm font-medium">
-            <Checkbox disabled={!canModify} checked={(form.partner_modalities || []).includes(item.value)}
-              onCheckedChange={checked => setForm(current => ({ ...current, partner_modalities: checked === true
-                ? [...new Set([...(current.partner_modalities || []), item.value])]
-                : (current.partner_modalities || []).filter(value => value !== item.value) }))}/>
-            {item.label}
-          </label>)}
+        <div className="grid items-start gap-3 sm:grid-cols-2">
+          {[PARTNER_MODALITIES.filter((_, index) => index % 2 === 0), PARTNER_MODALITIES.filter((_, index) => index % 2 === 1)].map((column, columnIndex) => (
+            <div key={columnIndex} className="min-w-0 space-y-3">
+              {column.map(item => <div key={item.value} className="min-w-0 space-y-3">
+                <FToggle label={item.label} disabled={!canModify} checked={(form.partner_modalities || []).includes(item.value)}
+                  onChange={checked => setForm(current => ({ ...current, partner_modalities: checked
+                    ? [...new Set([...(current.partner_modalities || []), item.value])]
+                    : (current.partner_modalities || []).filter(value => value !== item.value) }))}/>
+                {item.value === "warranty" && (form.partner_modalities || []).includes("warranty") && <div className="ml-[56px] min-w-0 border-l border-border pl-3">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <FToggle label="Criar conta financeira" disabled={!canModify} checked={form.warranty_auto_account !== false}
+                      onChange={checked => setForm(current => ({ ...current, warranty_auto_account: checked }))}/>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <button type="button" aria-label="Ajuda sobre criar conta financeira"
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                          <CircleHelp size={15} aria-hidden="true"/>
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent align="start" side="bottom" className="z-[310] w-72 max-w-[85vw] text-xs leading-relaxed">
+                        Conta: {registrationDisplayName(form) || "Nome do parceiro"} · Garantia. Saldo inicial de R$ 0,00; o saldo só muda com movimentações financeiras.
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                </div>}
+              </div>)}
+            </div>
+          ))}
         </div>
-        {(form.partner_modalities || []).includes("warranty") && <div className="mt-4 space-y-2 border-t border-border pt-3">
-          <label className="flex items-center gap-2 text-sm font-semibold">
-            <Checkbox disabled={!canModify} checked={form.warranty_auto_account !== false}
-              onCheckedChange={checked => setForm(current => ({ ...current, warranty_auto_account: checked === true }))}/>
-            Criar conta financeira automaticamente
-          </label>
-          {form.warranty_auto_account !== false && <p className="text-xs text-muted-foreground">
-            Conta: {registrationDisplayName(form) || "Nome do parceiro"} · Garantia. Saldo inicial de R$ 0,00; o saldo só muda com movimentações financeiras.
-          </p>}
-        </div>}
       </Section>}
 
       <Section title="Dados Pessoais">
@@ -204,7 +216,6 @@ export function RegistrationEditor({
             <VerifiedWhatsAppPhoneInput verificationMode={creating ? "create" : "edit"} label="WhatsApp" mobile copyFromPhone={form.phone} onCopyPhone={phone => setForm(current => ({ ...current, whatsapp: phone }))} value={form.whatsapp} onChange={(event: any) => setForm(current => ({ ...current, whatsapp: event.target.value }))} />
           <div className="sm:col-span-2"><FEmailInput label="E-mail de contato" error={fieldErrors.email} value={form.email} onChange={(event: any) => { onClearFieldError("email"); setForm(current => ({ ...current, email: event.target.value })); }} /></div>
         </div>}
-        <label className="mt-4 flex items-center gap-2 text-sm font-bold text-foreground"><Checkbox checked={form.is_active} onCheckedChange={checked => setForm(current => ({ ...current, is_active: checked === true }))} /> Cadastro ativo</label>
       </Section>
 
       {form.roles.includes("employee") && onPhotoChange && <RegistrationPhotoField org={organizationId} entityId={photoEntityId || registrationId} file={photoFile} onChange={onPhotoChange} disabled={!canModify || saving}/>}
@@ -268,12 +279,14 @@ export function RegistrationEditor({
   </>;
 
   const editorActions = <>
-    {supplierQuickCreate
+    {supplierQuickCreate && quickCreateRole === "partner"
+      ? <AdminButton variant="secondary" onClick={onClose} disabled={saving}>Fechar</AdminButton>
+      : supplierQuickCreate
       ? <AdminButton variant={inlineSupplier ? "secondary" : "quaternary"} onClick={onClose} disabled={saving}>
           {inlineSupplier ? "Voltar" : "Cancelar"}
         </AdminButton>
       : <BtnSecondary onClick={onClose} disabled={saving}>Cancelar</BtnSecondary>}
-    <BtnPrimary disabled={!canModify} onClick={onSave} loading={saving} loadingText="Salvando...">{creating ? "Criar" : "Salvar alterações"}</BtnPrimary>
+    <BtnPrimary disabled={!canModify} onClick={onSave} loading={saving} loadingText="Salvando...">{creating ? <>{quickCreateRole === "partner" && supplierQuickCreate && <Plus size={16}/>} Criar</> : "Salvar alterações"}</BtnPrimary>
   </>;
 
   if (supplierQuickCreate && inlineSupplier) return <div className="space-y-1" aria-label={quickCreateRole === "partner" ? "Cadastro de parceiro no modal atual" : "Cadastro de fornecedor no modal atual"}>
