@@ -39,5 +39,5 @@ export async function saveCrmImageRotation(organizationId: string, degrees: numb
 /** Fixed preview area; quarter-turns swap available width and height. */
 export function rotatedThumbnailStyle(degrees: number): CSSProperties {
   const sideways = degrees === 90 || degrees === 270;
-  return { position:"absolute",left:"50%",top:"50%",width:sideways?"100cqh":"100%",height:sideways?"100cqw":"100%",transform:`translate(-50%, -50%) rotate(${degrees}deg)` };
+  return { position:"absolute",maxWidth:"none",maxHeight:"none",left:"50%",top:"50%",width:sideways?"100cqh":"100%",height:sideways?"100cqw":"100%",transform:`translate(-50%, -50%) rotate(${degrees}deg)` };
 }
