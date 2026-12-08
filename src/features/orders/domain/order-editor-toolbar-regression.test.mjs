@@ -240,3 +240,23 @@ test("Detalhes da OS distribui ações principais em duas colunas no mobile", as
   }
   assert.ok(!toolbar.includes("flex-nowrap"));
 });
+
+test("ações do CRM usam bordas legíveis por tema e a mesma altura na barra da OS",async()=>{
+ const css=read("src/styles/index.css");
+ const contact=read("src/features/orders/presentation/OrderDetailsContent.tsx");
+ const order=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+ const fiscal=read("src/features/fiscal/presentation/OrderFiscalPreviewButton.tsx");
+ const checklist=read("src/features/checklists/presentation/OrderChecklistToolbarButton.tsx");
+ const logistics=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx");
+ assert.match(css,/--admin-button-border: #8796ab/);
+ assert.match(css,/--admin-button-border: #63738d/);
+ assert.match(css,/--admin-button-blue-border: #788ce4/);
+ assert.match(css,/--admin-button-green-border: #499b83/);
+ assert.match(css,/border-color: var\(--admin-button-border\) !important/);
+ assert.match(css,/\[role="combobox"\],\[role="tab"\],\[role="switch"\],\[aria-pressed\]/);
+ assert.match(css,/html\[data-admin-theme="dark"\] \.admin-crm/);
+ assert.equal((contact.match(/\$\{contactActionClass\} admin-action-blue-outline/g)||[]).length,4);
+ assert.equal((contact.match(/\$\{contactActionClass\} admin-action-success/g)||[]).length,2);
+ for(const source of [order,fiscal,checklist,logistics])assert.match(source,/admin-action-neutral-outline[^"]*min-h-10/);
+ for(const [name,source] of Object.entries({contact,order,fiscal,checklist,logistics}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
