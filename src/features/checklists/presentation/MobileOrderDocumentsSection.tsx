@@ -72,6 +72,7 @@ export function MobileOrderDocumentsSection({
   const viewer = documents.completion_previews?.find(item => item.attachment_type_id === viewerTypeId);
   const evidenceTypes = documents.attachment_types.filter(type => {
     const normalized = type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+    if(documents.terminal_evidence)return normalized===documents.terminal_evidence;
     return (normalized === "comprovante de pagamento" && documents.completion_evidence?.payment_enabled !== false)
       || (normalized === "evidencia de entrega" && documents.completion_evidence?.delivery_enabled === true);
   });
@@ -106,8 +107,8 @@ export function MobileOrderDocumentsSection({
   if (section === "attachments" && paymentProofOnly) return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-[#d9e1ec] bg-white p-4">
-        <h2 className="text-base font-black text-[#0d1b2e]">Evidências de conclusão</h2>
-        <p className="mt-1 text-xs leading-5 text-[#64748b]">Envie o comprovante de pagamento e a evidência de entrega habilitados para esta OS. Os arquivos serão classificados automaticamente.</p>
+        <h2 className="text-base font-black text-[#0d1b2e]">{documents.terminal_evidence==="evidencia de devolucao"?"Evidência de devolução":documents.terminal_evidence==="evidencia de descarte"?"Evidência de descarte":"Evidências de conclusão"}</h2>
+        <p className="mt-1 text-xs leading-5 text-[#64748b]">{documents.terminal_evidence?"Tire uma foto ou envie um arquivo. A evidência será anexada automaticamente à OS.":"Envie o comprovante de pagamento e a evidência de entrega habilitados para esta OS. Os arquivos serão classificados automaticamente."}</p>
       </div>
       {evidenceTypes.length ? evidenceTypes.map(type => {
         const preview = documents.completion_previews?.find(item => item.attachment_type_id === type.id);
