@@ -89,7 +89,7 @@ export function FinanceMetricDetailsDialog({
       id: entry.id,
       title: entry.description,
       subtitle: [entry.counterpart_name_snapshot, entry.next_due_date ? `Vence: ${formatDateOnly(entry.next_due_date)}` : null].filter(Boolean).join(" · "),
-      amount: formatCurrency(Number(entry.remaining_amount || 0)),
+      amount: entry.source_details?.billing_model==="partner_warranty"&&entry.source_details?.receivable_status==="pending_details" ? "A definir" : formatCurrency(Number(entry.remaining_amount || 0)),
       onClick: () => onSelectEntry(entryType, entry.id),
     }));
   } else if (kind === "result") {
