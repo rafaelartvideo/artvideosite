@@ -42,9 +42,9 @@ test("tabela progressiva acompanha o scroll externo e volta ao topo pela esquerd
   const overlay = ui.slice(ui.indexOf("</AdminCard>"));
   assert.doesNotMatch(overlay, /bg-background|h-16|pb-2 pt-3/);
   assert.match(overlay, /pointer-events-auto absolute bottom-0 left-3 grid size-9 place-items-center rounded-full/);
-  assert.match(overlay, /border-2 border-\[var\(--primary\)\]/);
-  assert.match(overlay, /text-\[var\(--primary\)\]/);
-  assert.match(overlay, /focus-visible:outline-\[var\(--primary\)\]/);
+  assert.match(overlay, /border border-current/);
+  assert.match(overlay, /text-\[var\(--admin-button-border\)\]/);
+  assert.match(overlay, /focus-visible:outline-current/);
   assert.doesNotMatch(overlay, /admin-menu-active-marker/);
   assert.match(ui, /showBackToTop && loadedCount > 0/);
   assert.match(ui, /<ChevronUp size=\{20\} strokeWidth=\{2.5\} className="admin-back-to-top-arrow" aria-hidden="true"\/>/);
