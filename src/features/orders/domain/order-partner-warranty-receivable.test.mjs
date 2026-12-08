@@ -66,3 +66,21 @@ test("Garantia conclui OS sem dados financeiros e cria título pendente para dar
     assert.ok((await transformWithEsbuild(content,name,{loader:name.endsWith(".tsx")?"tsx":"ts"})).code.length>200,name);
   }
 });
+
+test("Cadastro rápido de garantia mantém apenas o vínculo parceiro e seleciona o cadastro ativo",async()=>{
+  const setup=read("src/features/finance/presentation/FinanceWarrantyReceivableSetup.tsx");
+  const quick=read("src/features/registrations/presentation/SupplierQuickCreateDialog.tsx");
+  const editor=read("src/features/registrations/presentation/RegistrationEditor.tsx");
+  assert.match(setup,/hasPermission\("customers.create"\)/);
+  assert.match(setup,/ariaLabel="Cadastrar parceiro"/);
+  assert.match(setup,/<SupplierQuickCreateDialog role="partner"/);
+  assert.match(setup,/setPartnerId\(partner.id\)/);
+  assert.match(setup,/if\(!partner.is_active\)/);
+  assert.match(quick,/roles: \["partner"\]/);
+  assert.match(quick,/roles: fixedRole.roles/);
+  assert.match(quick,/role === "supplier" && supplierItems.length/);
+  assert.match(editor,/quickCreateRole === "partner" \? "Novo parceiro"/);
+  for(const [name,content] of [["FinanceWarrantyReceivableSetup.tsx",setup],["SupplierQuickCreateDialog.tsx",quick],["RegistrationEditor.tsx",editor]]){
+    assert.ok((await transformWithEsbuild(content,name,{loader:"tsx"})).code.length>200);
+  }
+});
