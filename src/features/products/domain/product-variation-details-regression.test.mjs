@@ -93,9 +93,10 @@ test("Estoque mostra atributos reais e permite ampliar fotos sem abrir o item", 
   assert.ok(details.includes("Outras opções:"));
   assert.ok(details.includes("photos.findIndex"));
   assert.ok(catalog.includes("event.stopPropagation()"));
-  assert.ok(lightbox.includes('aria-label="Foto anterior"'));
-  assert.ok(lightbox.includes('aria-label="Próxima foto"'));
-  assert.ok(lightbox.includes("object-contain"));
+  assert.ok(lightbox.includes('ariaLabel="Foto anterior"'));
+  assert.ok(lightbox.includes('ariaLabel="Próxima foto"'));
+  assert.ok(lightbox.includes("OrderImageLightbox"));
+  assert.ok(read("src/features/orders/presentation/OrderImages.tsx").includes("object-contain"));
 });
 
 test("detalhes de estoque usam seções compartilhadas, resumo sem cards e modelos ordenados",async()=>{
