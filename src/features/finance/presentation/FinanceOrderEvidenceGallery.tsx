@@ -79,7 +79,7 @@ export function FinanceEvidenceViewer({ document, organizationId, onClose }: { d
     </div>,host))}</>;
 }
 
-export function FinanceOrderEvidenceGallery({ entryId, kind }: { entryId: string; kind: EvidenceKind; statement?: boolean }) {
+export function FinanceOrderEvidenceGallery({ entryId, kind, statement = false }: { entryId: string; kind: EvidenceKind; statement?: boolean }) {
   const {activeOrganizationId,hasPermission}=useAuth();
   const canView=hasPermission("finance.documents.view")||hasPermission("finance.documents.manage");
   const organizationId=activeOrganizationId||"";
@@ -98,7 +98,7 @@ export function FinanceOrderEvidenceGallery({ entryId, kind }: { entryId: string
   if(!evidence.length)return null;
   return <section aria-label={label} className="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
     <div className="flex items-center gap-2"><ImageIcon size={17} className="text-primary"/><h3 className="text-sm font-bold text-foreground">{label}</h3></div>
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div className={`grid grid-cols-1 gap-3 ${statement&&evidence.length===1?"":"sm:grid-cols-2"}`}>
       {evidence.map(document=><button key={document.id} type="button" onClick={()=>setSelected(document)} className="min-w-0 space-y-1.5 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
         {isFinancialEvidenceImage(document)?<EvidencePhoto document={document} organizationId={organizationId} label={label} large/>:<div className="flex h-24 items-center justify-center rounded-md bg-muted/40"><FileText size={28} className="text-muted-foreground"/></div>}
         <span className="block truncate text-xs font-semibold text-foreground" title={document.file_name}>{document.file_name}</span>
