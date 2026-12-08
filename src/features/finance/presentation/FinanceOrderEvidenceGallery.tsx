@@ -1,9 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { FileText, Image as ImageIcon, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { createPortal } from "react-dom";
+import { OrderImageLightbox } from "@/features/orders/presentation/OrderImages";
+import { saveCrmImageRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import {
   createFinancialAttachmentSignedUrl, listFinancialAttachments,
@@ -37,11 +39,11 @@ function EvidencePhoto({ document, organizationId, label, large = false }: { doc
     queryFn:()=>createFinancialAttachmentSignedUrl(document.storage_path,document.storage_bucket||"financial-documents",true),
   });
   const url=query.data;
-  return <div ref={ref} className={`relative w-full overflow-hidden rounded-md bg-muted/30 ${large ? "h-48" : "h-24"}`}>
+  return <div ref={ref} style={{containerType:"size"}} className={`relative w-full overflow-hidden rounded-md bg-muted/30 ${large ? "h-48" : "h-24"}`}>
     {!loaded && !failed && !query.isError && <div role="status" aria-label="Carregando miniatura" className="absolute inset-0 flex items-center justify-center text-muted-foreground">
       {visible ? <LoaderCircle size={18} className="animate-spin"/> : <ImageIcon size={20}/>}
     </div>}
-    {failed || query.isError ? <div className="flex h-full flex-col items-center justify-center gap-1 text-[10px] text-muted-foreground"><ImageIcon size={20}/> Abrir imagem</div> : url && <img src={url} alt={label} crossOrigin="anonymous" loading="lazy" decoding="async" onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)} className={`h-full w-full object-contain transition-opacity ${loaded?"opacity-100":"opacity-0"}`}/>}
+    {failed || query.isError ? <div className="flex h-full flex-col items-center justify-center gap-1 text-[10px] text-muted-foreground"><ImageIcon size={20}/> Abrir imagem</div> : url && <img src={url} alt={label} crossOrigin="anonymous" loading="lazy" decoding="async" onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)} style={rotatedThumbnailStyle(document.rotation_degrees||0)} className={`object-contain transition-opacity ${loaded?"opacity-100":"opacity-0"}`}/>}
   </div>;
 }
 
@@ -52,13 +54,27 @@ export function FinanceEvidenceViewer({ document, organizationId, onClose }: { d
     enabled:Boolean(organizationId),staleTime:240_000,gcTime:300_000,retry:false,refetchOnWindowFocus:false,
     queryFn:()=>createFinancialAttachmentSignedUrl(document.storage_path,document.storage_bucket||"financial-documents",true),
   });
+  const {hasPermission}=useAuth();
+  const client=useQueryClient();
+  const [degrees,setDegrees]=useState(document.rotation_degrees||0);
+  useEffect(()=>setDegrees(document.rotation_degrees||0),[document.id,document.rotation_degrees]);
+  const canRotate=hasPermission("finance.documents.manage");
   const anchorRef=useRef<HTMLSpanElement>(null);
   const [host,setHost]=useState<HTMLElement|null>(null);
   useEffect(()=>{
     setHost(anchorRef.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]') || window.document.body);
   },[]);
   return <><span ref={anchorRef} hidden />{host && (query.data && !query.isError
-    ? createPortal(<UnionWhatsAppMediaViewer url={query.data} name={document.file_name} type={isFinancialEvidenceImage(document)?"image":"file"} onClose={onClose} placement={host===window.document.body?"viewport":"drawer"}/>,host)
+    ? (isFinancialEvidenceImage(document) ? <OrderImageLightbox
+      image={{key:document.id,url:query.data,name:document.file_name}}
+      description="Documento financeiro. O arquivo original permanece preservado."
+      initialRotation={degrees} onClose={onClose}
+      onSaveOrientation={canRotate?async angle=>{
+        await saveCrmImageRotation(organizationId,angle,{attachmentId:document.id});
+        setDegrees(angle);
+        if(document.source_media_id)void client.invalidateQueries({queryKey:["crm-image-rotation",organizationId,document.source_media_id]});
+        await client.invalidateQueries({queryKey:["finance"]});
+      }:undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={query.data} name={document.file_name} type={isFinancialEvidenceImage(document)?"image":"file"} onClose={onClose} placement={host===window.document.body?"viewport":"drawer"}/>,host))
     : createPortal(<div className="absolute right-4 top-16 z-[60] flex items-center gap-2 rounded-lg border border-border bg-card p-3 text-xs shadow-lg" role="status">
       {query.isError ? <button type="button" onClick={()=>void query.refetch()}>Tentar novamente</button> : <LoaderCircle size={16} className="animate-spin" aria-label="Carregando arquivo"/>}
       <button type="button" className="text-muted-foreground" onClick={onClose}>Fechar</button>
