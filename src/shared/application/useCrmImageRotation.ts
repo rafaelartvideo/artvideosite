@@ -42,12 +42,12 @@ export function rotatedThumbnailStyle(degrees: number): CSSProperties {
   return { position:"absolute",maxWidth:"none",maxHeight:"none",left:"50%",top:"50%",width:sideways?"100cqh":"100%",height:sideways?"100cqw":"100%",transform:`translate(-50%, -50%) rotate(${degrees}deg)` };
 }
 
-export type CrmStorageImage = {bucket:"logistics-evidence"|"logistics-vehicle-files";path:string};
+export type CrmStorageImage = {bucket:"logistics-evidence"|"logistics-vehicle-files"|"quote-images";path:string};
 export function useCrmStorageRotations(bucket:CrmStorageImage["bucket"]|undefined,paths:readonly string[]){
   const {activeOrganizationId,hasPermission}=useAuth();
   const org=activeOrganizationId||"";
   const client=useQueryClient();
-  const eligible=[...new Set(paths.filter(p=>p.startsWith(org+"/")&&/\.(jpg|jpeg|png|webp)$/i.test(p)&&!p.split("/").pop()?.startsWith("signature-")))].sort();
+  const eligible=[...new Set(paths.filter(p=>p.startsWith(bucket==="quote-images"?"quotes/"+org+"/":org+"/")&&/\.(jpg|jpeg|png|webp)$/i.test(p)&&!p.split("/").pop()?.startsWith("signature-")))].sort();
   const prefix=["crm-storage-image-rotation",org,bucket];
   const key=[...prefix,eligible];
   const query=useQuery({queryKey:key,enabled:Boolean(org&&bucket&&eligible.length),staleTime:60000,retry:false,queryFn:async()=>{
@@ -55,7 +55,7 @@ export function useCrmStorageRotations(bucket:CrmStorageImage["bucket"]|undefine
     if(error)throw error;
     return Object.fromEntries((data||[]).map(row=>[row.storage_path,Number(row.rotation_degrees)])) as Record<string,number>;
   }});
-  const canSave=Boolean(bucket&&org&&query.isSuccess&&hasPermission("field_tracking.manage"));
+  const canSave=Boolean(bucket&&org&&query.isSuccess&&(bucket==="quote-images"?(hasPermission("quotes.edit")||hasPermission("quotes.update")):hasPermission("field_tracking.manage")));
   const save=async(path:string,degrees:number)=>{
     if(!canSave||!eligible.includes(path)||![0,90,180,270].includes(degrees))throw Error("Sem permissão para salvar rotação.");
     const {error}=await supabase.from("crm_storage_image_rotations").upsert({organization_id:org,bucket_id:bucket,storage_path:path,rotation_degrees:degrees},{onConflict:"organization_id,bucket_id,storage_path"});
