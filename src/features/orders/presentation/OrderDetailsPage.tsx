@@ -7,6 +7,8 @@ import { supabase } from "@/lib/supabase";
 import { listOrderCommercialItems } from "../infrastructure/order-commercial-items.repository";
 import { listOrderServiceTasks } from "../infrastructure/order-service-tasks.repository";
 import { readOrderQuote } from "../infrastructure/order-quote.repository";
+import { readCrmMediaRotations } from "@/shared/application/useCrmImageRotation";
+import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
 import { listOrderQuotePhotos } from "../infrastructure/order-quote-photos.repository";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { generatedFileName } from "@/shared/domain/generated-file-name";
@@ -533,12 +535,24 @@ export function OrderDetailsPage(props: Props) {
     if (template.document_type==="ORCAMENTO" && (!quoteWorkflowEnabled || !quote || quote.status==="draft" || quote.status==="renegotiation"))
       throw new Error("Envie a proposta para aprovação antes de imprimir o orçamento.");
 
-    const quotePhotos = template.document_type === "ORCAMENTO"
+    const originalQuotePhotos = template.document_type === "ORCAMENTO"
       ? await queryClient.fetchQuery({
           queryKey: ["orders", "quote-photos", detail.organization_id, detail.id],
           queryFn: () => listOrderQuotePhotos(detail.organization_id, detail.id),
           staleTime: 120_000,
         }) : [];
+
+    const quoteRotations=await readCrmMediaRotations(detail.organization_id,originalQuotePhotos.map(photo=>photo.mediaId));
+    const quotePhotos=await Promise.all(originalQuotePhotos.map(async photo=>{
+      const degrees=quoteRotations[photo.mediaId]||0;
+      if(!degrees)return photo;
+      const response=await fetch(photo.url);
+      if(!response.ok)throw Error("Foto do orçamento indisponível.");
+      const blob=await response.blob();
+      const file=await rotatePhotoFile(new File([blob],photo.fileName,{type:blob.type}),degrees);
+      const url=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
+      return {...photo,url};
+    }));
 
     // Print only CPF under signature lines. Keep customer and technician personal data scoped to their OS.
     let employeeCpf: string | null = null;
