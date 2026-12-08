@@ -97,22 +97,22 @@ export function OrderCustomerDetailsSection({
         <Section
           title="Cliente"
           actions={<>
-            {onSendSignature && <button type="button" onClick={onSendSignature} aria-label="Enviar documento para assinatura" title="Enviar documento para assinatura" className={`${contactActionClass} border-primary/25 bg-card text-primary hover:bg-primary-soft`}><FilePenLine size={14} /><span className={actionLabelClass}>Assinatura</span></button>}
+            {onSendSignature && <button type="button" onClick={onSendSignature} aria-label="Enviar documento para assinatura" title="Enviar documento para assinatura" className={`${contactActionClass} admin-action-blue-outline`}><FilePenLine size={14} /><span className={actionLabelClass}>Assinatura</span></button>}
             {customerMapUrl && (
               <a
                 href={customerMapUrl}
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Abrir endereço no mapa"
-                className={`${contactActionClass} border-primary/25 bg-card text-primary hover:bg-primary-soft`}
+                className={`${contactActionClass} admin-action-blue-outline`}
                 title={customerAddress?.shared_map_url ? "Abrir localização enviada pelo cliente" : "Abrir endereço no mapa"}
               >
                 <MapPin size={14} /><span className={actionLabelClass}>Mapa</span>
               </a>
             )}
-            <CustomerRecordings organizationId={detail.organization_id} customerId={detail.customer_id} asButton className={`${contactActionClass} border-primary/25 bg-card text-primary hover:bg-primary-soft`} labelClassName={actionLabelClass}/>
+            <CustomerRecordings organizationId={detail.organization_id} customerId={detail.customer_id} asButton className={`${contactActionClass} admin-action-blue-outline`} labelClassName={actionLabelClass}/>
             <OrderCallAction customer={customer} orderId={detail.id} organizationId={detail.organization_id}
-              className={`${contactActionClass} border-[#0057e7]/20 bg-white text-[#0057e7] hover:bg-[#eef5ff] dark:border-primary/25 dark:bg-card dark:text-primary dark:hover:bg-primary-soft`} labelClassName={actionLabelClass}/>
+              className={`${contactActionClass} admin-action-blue-outline`} labelClassName={actionLabelClass}/>
             {whatsappContact.whatsapp ? (
               onWhatsApp ? (
                 <button
@@ -120,7 +120,7 @@ export function OrderCustomerDetailsSection({
                   onClick={onWhatsApp}
                   data-phone-number={`+${whatsappContact.phone}`}
                   aria-label="Abrir WhatsApp do cliente"
-                  className={`${contactActionClass} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}
+                  className={`${contactActionClass} admin-action-success`}
                   title="Abrir conversa no WhatsApp"
                 >
                   <WhatsAppBrandIcon size={14} /><span className={actionLabelClass}>WhatsApp</span>
@@ -130,14 +130,14 @@ export function OrderCustomerDetailsSection({
                   phone={customer?.whatsapp || customer?.phone}
                   name={customer?.full_name || customer?.trade_name || customer?.legal_name}
                   organizationId={detail.organization_id}
-                  className={`${contactActionClass} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}
+                  className={`${contactActionClass} admin-action-success`}
                   title="Abrir conversa no WhatsApp"
                 >
                   <WhatsAppBrandIcon size={14} /><span className={actionLabelClass}>WhatsApp</span>
                 </CompanyWhatsAppAction>
               )
             ) : (
-              <button type="button" disabled aria-label="WhatsApp não disponível" title="WhatsApp não disponível" className={`${contactActionClass} cursor-not-allowed border-[#0d1b2e]/10 text-[#94a0b0] opacity-60`}>
+              <button type="button" disabled aria-label="WhatsApp não disponível" title="WhatsApp não disponível" className={`${contactActionClass} admin-action-neutral-outline cursor-not-allowed opacity-50`}>
                 <WhatsAppBrandIcon size={14} /><span className={actionLabelClass}>WhatsApp</span>
               </button>
             )}
