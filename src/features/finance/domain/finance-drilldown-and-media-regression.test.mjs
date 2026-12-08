@@ -55,3 +55,23 @@ test("salvar rotação não desloca botões de giro e documentos abrem pelo nome
  assert.match(gallery,/compact \? "h-10"/);
  for(const [name,source] of Object.entries({viewer,modal,panel,gallery}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
 });
+
+test("rodapés administrativos alinham ações à direita, inclusive Fechar isolado",async()=>{
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const footer=layout.slice(layout.indexOf('data-admin-dialog-footer="true"'),layout.indexOf('data-admin-dialog-footer="true"')+500);
+ assert.match(footer,/flex shrink-0 flex-wrap items-center justify-end gap-2/);
+ assert.match(footer,/footerClassName/);
+ const files=[
+   ["src/features/finance/presentation/FinanceEntriesSection.tsx",/footer=\{settlementDialogOpen \|\| editingSelectedEntry \? null : <div className="flex flex-wrap items-center justify-end gap-2"/],
+   ["src/features/finance/presentation/FinanceCategoriesSection.tsx",/const listingFooter = <div className="flex flex-wrap items-center justify-end/],
+   ["src/features/finance/presentation/FinancePaymentMethodsSection.tsx",/const editorFooter = <div className="flex flex-wrap items-center justify-end/],
+   ["src/features/orders/presentation/OrderCompletionModal.tsx",/footer=\{<div className="flex w-full min-w-0 flex-wrap justify-end gap-2"/],
+   ["src/shared/ui/admin/PdfPreviewDialog.tsx",/footer=\{<div className="flex w-full flex-wrap items-center justify-end/],
+   ["src/features/whatsapp-channels/presentation/WhatsAppAttendanceSettings.tsx",/footer=\{<div className="flex w-full flex-wrap items-center justify-end/]
+ ];
+ for(const [path,pattern] of files){
+   const source=read(path);
+   assert.match(source,pattern,path);
+   assert.ok((await transformWithEsbuild(source,path,{loader:"tsx"})).code);
+ }
+});
