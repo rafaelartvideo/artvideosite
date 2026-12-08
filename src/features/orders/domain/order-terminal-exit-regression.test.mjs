@@ -284,3 +284,46 @@ test("orçamento reprovado oferece descarte sem liberar reparo ou ignorar permis
   assert.match(page,/const returnQuoteForwarded = !quoteWorkflowEnabled \|\| Boolean\(quoteState\?\.orderId === detail\?\.id && quoteState.status === "rejected"\)/);
   assert.match(actions,/const canResolve = [^;]+quoteExecutionAllowed/);
 });
+
+test("reprovação permite iniciar descarte ou devolução, sem selecionar os dois",async()=>{
+  const quote=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
+  const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+  assert.ok(quote.includes('id="reject-start-disposal"'));
+  assert.ok(quote.includes("setStartDisposalOnReject(value=>!value);setStartReturnOnReject(false);"));
+  assert.ok(quote.includes("setStartReturnOnReject(value=>!value);setStartDisposalOnReject(false);"));
+  assert.ok(quote.includes('action==="reject" && result.status==="rejected" && startDisposalOnReject && canStartReturn && onDisposalStarted'));
+  assert.ok(quote.indexOf("onDisposalStarted(result.rejection_reason")>quote.indexOf("onStatusChange?.(result.status)"));
+  assert.ok(page.includes("onDisposalStarted={reason=>{"));
+  assert.ok(page.includes('setTerminalOutcome("disposal_confirmed");'));
+  assert.ok((await transformWithEsbuild(quote,"OrderQuoteWorkspace.tsx",{loader:"tsx"})).code.length>100);
+  assert.ok((await transformWithEsbuild(page,"OrderDetailsPage.tsx",{loader:"tsx"})).code.length>100);
+});
+
+test("situações automáticas não podem ser movimentadas na lista, detalhes ou Kanban",async()=>{
+  const source=read("src/features/orders/domain/order-situation-lock.ts");
+  const {code}=await transformWithEsbuild(source,"order-situation-lock.ts",{loader:"ts",format:"esm"});
+  const {isOrderSituationLocked:locked}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+  const quoted={service_type:{quote_workflow_enabled:true}};
+  assert.equal(locked(quoted),true);
+  for(const status of ["draft","awaiting_approval","rejected","renegotiation"])
+    assert.equal(locked({...quoted,quote_proposal:{status}}),true,status);
+  assert.equal(locked({...quoted,quote_proposal:{status:"approved"}}),false);
+  assert.equal(locked({...quoted,quote_proposal:[{status:"approved"}]}),false);
+  assert.equal(locked(quoted,true),false);
+  assert.equal(locked({},false),true);
+  assert.equal(locked({}),false);
+  assert.equal(locked({completed_at:"now"}),true);
+  assert.equal(locked({cancelled_at:"now"}),true);
+  assert.equal(locked({situation:{slug:"aguardando-retirada-sem-reparo"}}),true);
+  assert.equal(locked({return_root_id:"r",return_classification:"analysis"}),true);
+  assert.equal(locked({return_root_id:"r",return_classification:"unrelated"}),true);
+  assert.equal(locked({return_root_id:"r",return_classification:"not_covered",quote_proposal:{status:"approved"}}),false);
+  assert.equal(locked({...quoted,return_root_id:"r",return_classification:"covered"}),false);
+  const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
+  assert.ok(actions.includes("!quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis"));
+  assert.ok(actions.includes("!isOrderSituationLocked(detail, quoteExecutionAllowed)"));
+  for(const p of ["OrdersTable.tsx","OrdersKanban.tsx"])
+    assert.ok(read("src/features/orders/presentation/"+p).includes("!isOrderSituationLocked(order)"));
+  for(const p of ["orders-list.repository.ts","orders-filtered-page.repository.ts"])
+    assert.ok(read("src/features/orders/infrastructure/"+p).includes("quote_proposal:service_order_quote_proposals(status)"));
+});
