@@ -22,7 +22,7 @@ import { OrderQuotePhotosSection } from "./OrderQuotePhotosSection";
 import { OrderProductsServicesSection } from "./OrderProductsServicesSection";
 import { listOrderCommercialItems, type OrderCommercialItem } from "../infrastructure/order-commercial-items.repository";
 import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
-import { isAwaitingUnrepairedReturn, type UnrepairedReturnAttempt } from "../infrastructure/order-terminal-exit.repository";
+import { isAwaitingDisposal, isAwaitingUnrepairedReturn, type UnrepairedReturnAttempt } from "../infrastructure/order-terminal-exit.repository";
 import { UnionQuoteAiActions, UnionQuoteAiUsage } from "./UnionQuoteAiActions";
 
 type QuoteAction = "submit" | "approve" | "reject" | "renegotiate" | "reopen";
@@ -192,7 +192,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     .sort((a,b)=>Number(b.version)-Number(a.version));
   const canReuseExecution = canReuseQuoteExecution(executionItems, proposal?.items || []);
   const revisingApprovedQuote = Boolean(proposal?.applied_at);
-  const awaitingReturn=isAwaitingUnrepairedReturn(order);
+  const awaitingReturn=isAwaitingUnrepairedReturn(order)||isAwaitingDisposal(order);
   const editable=canEdit&&!awaitingReturn&&!order.completed_at&&!order.cancelled_at&&
     (!proposal||proposal.status==="draft"||proposal.status==="renegotiation");
   const openAction = (action: QuoteAction) => {
