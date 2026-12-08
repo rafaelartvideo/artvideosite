@@ -120,7 +120,7 @@ export function UnionWhatsAppMediaViewer({
     const onEscape=(event:KeyboardEvent)=>{
       if(event.key==="Escape"){event.stopPropagation();onClose();}
     };
-    const ownerDocument=detached?.host.ownerDocument||document;
+    const ownerDocument=detached?.host.ownerDocument||viewportRef.current?.ownerDocument||document;
     ownerDocument.addEventListener("keydown",onEscape,true);
     return()=>ownerDocument.removeEventListener("keydown",onEscape,true);
   },[onClose,detached]);
@@ -244,7 +244,7 @@ export function UnionWhatsAppMediaViewer({
     setDownloadBusy(true);
     setDownloadError("");
     try{
-      const doc=detached?.host.ownerDocument||document;
+      const doc=detached?.host.ownerDocument||viewportRef.current?.ownerDocument||document;
       if(initialRotation){
         const response=await fetch(url,{credentials:"omit"});
         if(!response.ok)throw Error("Imagem indisponível.");
