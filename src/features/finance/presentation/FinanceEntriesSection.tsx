@@ -601,6 +601,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               key={selectedEntryId}
               organizationId={finance.organizationId}
               entryId={selectedEntryId}
+              defaultPartnerId={String(finance.detailQuery.data.source_details?.default_partner_id || "")}
               onClose={()=>setSettlementDialogOpen(false)}
               onPrepared={async()=>{
                 await foundation.accountsQuery.refetch();
