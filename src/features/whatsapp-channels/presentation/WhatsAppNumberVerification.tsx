@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { FPhoneInput } from "@/shared/ui/admin/AdminFormControls";
 import { useAuth } from "@/lib/auth";
 import { operateUnionWhatsAppInbox } from "@/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository";
@@ -212,8 +213,7 @@ export function VerifiedWhatsAppPhoneInput({
         <div className="mt-2 flex min-w-0 items-center gap-2.5 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs"
           aria-label="Informações disponíveis do contato WhatsApp">
           {result.avatar && (
-            <img src={result.avatar} alt="" loading="lazy" referrerPolicy="no-referrer"
-              className="h-9 w-9 shrink-0 rounded-full border border-border object-cover" />
+            <ContactPhotoPreview url={result.avatar} name={result.name || "Contato WhatsApp"} className="block size-9 shrink-0 rounded-full"><img src={result.avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-9 rounded-full object-cover" /></ContactPhotoPreview>
           )}
           <div className="min-w-0 flex-1">
             {result.name && (
