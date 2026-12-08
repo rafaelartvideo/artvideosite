@@ -100,3 +100,22 @@ export async function markUnrepairedReturnNotified(organizationId:string,orderId
   if(!data?.notified_at)throw new Error("Registro da notificação não confirmado.");
   return data;
 }
+
+export async function getDisposal(organizationId:string,orderId:string):Promise<UnrepairedReturnAttempt|null>{
+  const {data,error}=await (supabase as any).rpc("get_order_disposal_v1",{p_organization_id:organizationId,p_order_id:orderId});
+  if(error)throw error;
+  return data?{...data,reason_category:"Descarte",observations:data.reason}:null;
+}
+export async function startDisposal(organizationId:string,orderId:string,reason:string):Promise<UnrepairedReturnAttempt>{
+  const {data,error}=await (supabase as any).rpc("start_order_disposal_v1",{p_organization_id:organizationId,p_order_id:orderId,p_reason:reason.trim()});
+  if(error)throw error;
+  if(!data?.id)throw new Error("Início do descarte não confirmado.");
+  return {...data,reason_category:"Descarte",observations:data.reason};
+}
+export async function cancelDisposal(organizationId:string,orderId:string):Promise<void>{
+  const {error}=await (supabase as any).rpc("cancel_order_disposal_v1",{p_organization_id:organizationId,p_order_id:orderId});
+  if(error)throw error;
+}
+export function isAwaitingDisposal(order:any):boolean{
+  return order?.situation?.slug==="aguardando-descarte" || String(order?.situation?.name||"").trim().toLowerCase()==="aguardando descarte";
+}
