@@ -79,12 +79,13 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   const [debouncedSearch,setDebouncedSearch]=useState("");
   useEffect(()=>{const timer=setTimeout(()=>setDebouncedSearch(search),300);return()=>clearTimeout(timer);},[search]);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(30);
+  const [pageSize] = useState(30);
   const [selected, setSelected] = useState<Loss | null>(null);
   useEffect(()=>{setSelected(null);setMetricFilter("all");},[organizationId]);
   const [signedDocumentUrl,setSignedDocumentUrl]=useState("");
   const [signedDocumentError,setSignedDocumentError]=useState("");
   const [signedDocumentLoading,setSignedDocumentLoading]=useState(false);
+  useEffect(()=>{setSignedDocumentUrl("");setSignedDocumentError("");},[organizationId,selected?.id]);
   const openSignedTerm=async(item:Loss)=>{
     if(!item.signature_request_id||signedDocumentLoading)return;
     setSignedDocumentLoading(true);setSignedDocumentError("");
@@ -141,8 +142,8 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
       if(metricFilter==="confirmed")request=request.eq("status","confirmed").not("quote_loss_id","is",null);
       if(metricFilter==="pending_return"||metricFilter==="recovered")request=request.eq("status",metricFilter);
       if (cleanedSearch) request=request.or(
-        `os_number.ilike.%${cleanedSearch}%,customer_name.ilike.%${cleanedSearch}%,reason.ilike.%${cleanedSearch}%`);
-      const { data, count, error } = await request.order("occurred_at",{ascending:false})
+        `os_number.ilike.%${cleanedSearch}%,customer_name.ilike.%${cleanedSearch}%,reason.ilike.%${cleanedSearch}%,quote_reason.ilike.%${cleanedSearch}%`);
+      const { data, count, error } = await request.order("occurred_at",{ascending:false}).order("id",{ascending:false})
         .range((page-1)*pageSize,page*pageSize-1);
       if (error) throw error;
       return { items:(data || []) as Loss[], total:count || 0 };
@@ -158,7 +159,7 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   const clearFilters=()=>{setFrom("");setTo("");setStatus("all");setSearch("");setDebouncedSearch("");setMetricFilter("all");setPage(1);};
   const selectMetric=(id:string)=>{setStatus("all");setMetricFilter(current=>current===id?"all":id);setPage(1);};
   const closeDetail=()=>{setSelected(null);setSignedDocumentUrl("");setSignedDocumentError("");};
-  const busy = summaryQuery.isPending || listQuery.isPending || terminalSummaryQuery.isPending;
+  const busy = summaryQuery.isPending || listQuery.isPending || listQuery.isPlaceholderData || terminalSummaryQuery.isPending;
   const error = listQuery.error || summaryQuery.error || terminalSummaryQuery.error;
 
   return <div className="min-w-0 space-y-4">
