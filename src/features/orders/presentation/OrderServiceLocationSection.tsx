@@ -21,6 +21,7 @@ export function OrderServiceLocationSection({
   ibgeCities,
   ibgeStatesLoading,
   ibgeCitiesLoading,
+  serviceZipLoading,
   onFieldChange,
   clearServiceAddress,
   copyCustomerAddressToForm,
@@ -39,6 +40,7 @@ export function OrderServiceLocationSection({
   ibgeCities: Array<{ nome: string }>;
   ibgeStatesLoading: boolean;
   ibgeCitiesLoading: boolean;
+  serviceZipLoading: boolean;
   onFieldChange: (field: string, value: any) => void;
   clearServiceAddress: () => void;
   copyCustomerAddressToForm: (address: any) => void;
@@ -71,7 +73,7 @@ export function OrderServiceLocationSection({
                     <p>{[serviceAddressPreview.zip_code, [serviceAddressPreview.street, serviceAddressPreview.number].filter(Boolean).join(", "), serviceAddressPreview.complement, serviceAddressPreview.neighborhood, [serviceAddressPreview.city, serviceAddressPreview.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ")}</p>
                   </div> : <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <FInput label="CEP" required value={form.service_zip_code} onChange={(e: any) => { const value = formatZipCode(String(e?.target?.value ?? "")); setForm(current => ({ ...current, service_zip_code: value })); }} />
+                      <FInput label="CEP" required loading={serviceZipLoading} value={form.service_zip_code} onChange={(e: any) => { const value = formatZipCode(String(e?.target?.value ?? "")); setForm(current => ({ ...current, service_zip_code: value })); }} />
                       {serviceAddressMessage && <p className="mt-1 text-xs text-red-600">{serviceAddressMessage}</p>}
                       {!form.service_zip_code.trim() && <p className="mt-1 text-xs text-red-600">Informe o CEP.</p>}
                     </div>
