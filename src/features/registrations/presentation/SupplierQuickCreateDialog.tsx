@@ -39,6 +39,7 @@ export function SupplierQuickCreateDialog({
   const roleLabel = role === "partner" ? "parceiro" : "fornecedor";
   const [form, setForm] = useState<RegistrationFormState>(() => ({
     ...emptyRegistrationForm(), ...fixedRole, person_type: "PJ",
+    partner_modalities: role === "partner" ? ["warranty"] : [],
   }));
   const [addresses, setAddresses] = useState<RegistrationAddressForm[]>([emptyRegistrationAddress(true)]);
   const [supplierItems, setSupplierItems] = useState<SupplierInventoryItem[]>([]);
