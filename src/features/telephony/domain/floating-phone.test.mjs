@@ -344,3 +344,14 @@ test("conectar ramal usa a borda neutra compartilhada e pulsa somente desconecta
  assert.match(button,/status!=="registered"&&<span className="absolute inset-0 rounded-full bg-red-500\/70 motion-safe:animate-ping"/);
  assert.match(button,/rounded-lg border px-2.5/);
 });
+
+test("navegação entre módulos não reinicia a consulta do ramal nem a assinatura de um telefone registrado",()=>{
+ const page=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
+ const lookup=page.slice(page.indexOf("setCheckingManaged(true)"),page.indexOf("setCheckingManaged(true)")+1800);
+ assert.match(lookup,/\}, \[activeOrganizationId,Boolean\(pendingDialRequest\),directoryRevision\]\);/);
+ assert.doesNotMatch(lookup.slice(0,lookup.indexOf("}, [activeOrganizationId,Boolean(pendingDialRequest),directoryRevision]);")+75),/\[activeOrganizationId,isPageOpen,Boolean/);
+ assert.match(page,/const watchPbxDirectory=isPageOpen\|\|registration==="registered"/);
+ assert.match(page,/\}, \[activeOrganizationId, watchPbxDirectory\]\);/);
+ assert.match(page,/ua.on\("registered",[\s\S]*?setRegistration\("registered"\)/);
+ assert.match(page,/ua.on\("disconnected",[\s\S]*?setRegistration\("connecting"\)/);
+});
