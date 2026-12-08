@@ -69,3 +69,12 @@ export function useCrmStorageRotation(image?:CrmStorageImage){
   const state=useCrmStorageRotations(image?.bucket,image?[image.path]:[]);
   return {degrees:image?state.degrees[image.path]||0:0,canSave:state.canSave,save:(degrees:number)=>state.save(image!.path,degrees)};
 }
+
+/** Read rotations in one scoped request, only when the operator exports images. */
+export async function readCrmMediaRotations(organizationId:string,mediaIds:readonly string[]):Promise<Record<string,number>>{
+ const ids=[...new Set(mediaIds.filter(Boolean))];
+ if(!organizationId||!ids.length)return {};
+ const {data,error}=await supabase.from("media").select("id,rotation_degrees").eq("organization_id",organizationId).in("id",ids);
+ if(error)throw error;
+ return Object.fromEntries((data||[]).map(row=>[row.id,Number(row.rotation_degrees||0)]));
+}
