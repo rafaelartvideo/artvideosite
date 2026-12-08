@@ -1,5 +1,6 @@
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { NumberStepper, CatalogResults } from "./OrderCommercialControls";
+import { OrderImageLightbox } from "./OrderImages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getStoragePreviewUrl } from "@/infrastructure/query/storage-preview-cache";
@@ -155,6 +156,8 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
   const overviewCallbackRef = useRef(onOverviewChange);
   useEffect(() => { overviewCallbackRef.current = onOverviewChange; }, [onOverviewChange]);
   const [galleryItem, setGalleryItem] = useState<OrderCommercialItem | null>(null);
+  const [viewTaskPhoto,setViewTaskPhoto]=useState<string|null>(null);
+  const selectedTaskPhoto=taskPhotos.find(photo=>photo.id===viewTaskPhoto&&photo.item_id===galleryItem?.id);
   const [savingTaskId, setSavingTaskId] = useState<string | null>(null);
   const [pricing, setPricing] = useState<OrderCommercialPricing>(() => pricingFromOrder(order));
   // Usa o balão global do CRM em vez de reservar espaço fixo no início da seção.
@@ -425,6 +428,7 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
     photoUrlsRef.current = {};
     photoRetryAfterRef.current = {};
     setGalleryItem(null);
+    setViewTaskPhoto(null);
     setProductSearch("");
     setSelectedProduct(null);
     setServiceSearch("");
@@ -1411,22 +1415,23 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
       </div>
     </Section>
 
-    <AdminDialog open={Boolean(galleryItem)} onClose={() => setGalleryItem(null)}
+    <AdminDialog open={Boolean(galleryItem)} onClose={() => {setViewTaskPhoto(null);setGalleryItem(null);}}
       title={"Fotos do serviço" + (galleryItem ? " — " + galleryItem.title_snapshot : "")}
       description={galleryItem ? taskPhotos.filter(photo => photo.item_id === galleryItem.id).length + " fotos da execução técnica" : ""}
       className="max-w-2xl">
       <div className="grid max-h-[65vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
         {galleryItem && taskPhotos.filter(photo => photo.item_id === galleryItem.id).map((photo, index) =>
-          <a key={photo.id} href={photoUrls[photo.path] || "#"} target="_blank" rel="noreferrer"
-            onClick={event => { if (!photoUrls[photo.path]) event.preventDefault(); }}
+          <button key={photo.id} type="button" disabled={!photoUrls[photo.path]}
+            onClick={()=>setViewTaskPhoto(photo.id)}
             className="group overflow-hidden rounded-lg border border-border bg-muted"
             title={"Abrir foto " + (index + 1)}>
             {photoUrls[photo.path] ? <img src={photoUrls[photo.path]} alt={"Foto " + (index + 1) + " da execução"}
               loading="lazy" className="aspect-square w-full object-cover transition-transform group-hover:scale-105" />
               : <div className="flex aspect-square items-center justify-center"><Camera size={24} /></div>}
-          </a>)}
+          </button>)}
       </div>
     </AdminDialog>
+    {selectedTaskPhoto&&photoUrls[selectedTaskPhoto.path]&&<OrderImageLightbox image={{key:selectedTaskPhoto.id,url:photoUrls[selectedTaskPhoto.path],name:"Foto da execução técnica"}} onClose={()=>setViewTaskPhoto(null)}/>}
 
     <OrderServiceScheduleDraftDialog
       open={serviceScheduleOpen && Boolean(selectedService)}
