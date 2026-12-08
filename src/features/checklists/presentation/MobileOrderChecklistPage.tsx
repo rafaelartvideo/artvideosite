@@ -294,7 +294,7 @@ export function MobileOrderChecklistPage() {
 
   const [pairing, setPairing] = useState<Pairing | null>(() => queryPairing || loadStoredPairing());
   const [activeMobileTab, setActiveMobileTab] = useState<"attachments" | "checklist" | "situations">(
-    ["documents", "payment-proof"].includes(params.get("mode") || "") ? "attachments" : "checklist",
+    ["documents", "payment-proof","terminal-return","terminal-disposal"].includes(params.get("mode") || "") ? "attachments" : "checklist",
   );
   const [pairingCode, setPairingCode] = useState("");
   const [state, setState] = useState<"checking" | "connect" | "ready" | "expired">("checking");
@@ -317,7 +317,7 @@ export function MobileOrderChecklistPage() {
     try {
       const next = await getMobileOrderChecklist(target.id, target.token);
       setData(next);
-      if (next.mobile_flow === "payment-proof") setActiveMobileTab("attachments");
+      if (next.mobile_flow === "payment-proof" || next.mobile_flow==="terminal-return" || next.mobile_flow==="terminal-disposal") setActiveMobileTab("attachments");
       else if (!next.documents) setActiveMobileTab("checklist");
       else if (!next.can_manage_checklist) setActiveMobileTab(current => current === "checklist" ? "attachments" : current);
       setState("ready");
@@ -398,7 +398,7 @@ export function MobileOrderChecklistPage() {
     try {
       const result = await pairMobileOrderChecklistCode(pairingCode);
       const next = { id: result.id, token: result.token };
-      if (result.mode === "payment-proof") setActiveMobileTab("attachments");
+      if (result.mode === "payment-proof" || result.mode==="terminal-return" || result.mode==="terminal-disposal") setActiveMobileTab("attachments");
       setPairing(next);
       activePairingRef.current = next;
       await load(next);
@@ -565,7 +565,7 @@ export function MobileOrderChecklistPage() {
           </div>
         )}
 
-        {data?.documents && data.mobile_flow !== "payment-proof" && (
+        {data?.documents && data.mobile_flow !== "payment-proof" && !data.documents.terminal_evidence && (
           <nav aria-label="Seções de documentos" className={`grid gap-2 ${data.can_manage_checklist ? "grid-cols-3" : "grid-cols-2"}`}>
             {([
               ["attachments", "Anexos"],
@@ -588,7 +588,7 @@ export function MobileOrderChecklistPage() {
           <MobileOrderDocumentsSection
             section={activeMobileTab}
             documents={data.documents}
-            paymentProofOnly={data.mobile_flow === "payment-proof"}
+            paymentProofOnly={data.mobile_flow === "payment-proof" || Boolean(data.documents.terminal_evidence)}
             pairing={pairing}
             onRefresh={refresh}
             onNotice={setNotice}
