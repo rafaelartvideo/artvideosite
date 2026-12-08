@@ -53,7 +53,7 @@ test("Usar celular usa UI sem gradiente e indicador verde compartilhado", async 
   assert.match(ui, /animate-ping rounded-full bg-emerald-300/);
   assert.doesNotMatch(ui, /admin-primary-gradient|bg-\[#0057e7\]/);
   for (const file of files) assert.match(read(file), /<AdminUseMobileButton/);
-  assert.match(read(files[2]), /showOnMobile=\{scope === "payment-proof"\}/);
+  assert.match(read(files[2]), /showOnMobile=\{scope === "payment-proof" \|\| terminalEvidence\}/);
 });
 
 test("retorno e reabertura ficam apenas na lista, navegação junto ao número e modal apenas com motivo", async () => {
