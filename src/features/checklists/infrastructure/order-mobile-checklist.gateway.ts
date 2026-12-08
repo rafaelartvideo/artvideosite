@@ -44,12 +44,13 @@ export type MobileChecklistStage = {
 
 export type MobileOrderChecklistData = {
   expires_at: string;
-  mobile_flow?: "payment-proof";
+  mobile_flow?: "payment-proof" | "terminal-return" | "terminal-disposal";
   order: { id: string; os_number: string | null };
   can_manage_checklist?: boolean;
   documents?: {
     attachment_types: { id: string; name: string }[];
     attachment_count: number;
+    terminal_evidence?: "evidencia de devolucao" | "evidencia de descarte";
     completion_evidence?: { payment_enabled: boolean; delivery_enabled: boolean };
     completion_previews?: { attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[];
     situations: { id: string; name: string; color: string | null; count: number; can_upload: boolean }[];
@@ -88,7 +89,7 @@ async function invoke(body: Record<string, unknown> | FormData) {
 export async function createMobileOrderChecklistSession(
   organizationId: string,
   serviceOrderId: string,
-  scope: "checklist" | "documents" | "payment-proof" = "checklist",
+  scope: "checklist" | "documents" | "payment-proof" | "terminal-return" | "terminal-disposal" = "checklist",
 ): Promise<MobileOrderChecklistSession> {
   const data = await invoke({
     action: "create_session",
@@ -113,7 +114,7 @@ export async function pairMobileOrderChecklistCode(code: string) {
     token: String(data.session.token),
     expiresAt: String(data.session.expires_at || ""),
     serviceOrderId: String(data.session.service_order_id || ""),
-    mode: data.session.mode === "payment-proof" ? "payment-proof" as const : undefined,
+    mode: data.session.mode === "payment-proof" ? "payment-proof" as const : data.session.mode === "terminal-return" ? "terminal-return" as const : data.session.mode === "terminal-disposal" ? "terminal-disposal" as const : undefined,
   };
 }
 
