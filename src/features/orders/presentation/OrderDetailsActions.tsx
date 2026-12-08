@@ -51,7 +51,7 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
   const returnAwaitingDiagnosis = Boolean(detail.return_root_id && detail.return_classification === "analysis");
   const isDisposal = detail.service_type?.is_disposal === true;
   const awaitingReturn = isAwaitingUnrepairedReturn(detail);
-  const canChangeSituation = !awaitingReturn && !quoteMode && !returnAwaitingDiagnosis && hasPermission("orders.situation.change") && !isOrderSituationLocked(detail);
+  const canChangeSituation = !cancelled && !awaitingReturn && !quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis && hasPermission("orders.situation.change") && !isOrderSituationLocked(detail);
   const canEdit = hasPermission("orders.edit");
   const canRequestParts = partsRequestEnabled && !awaitingReturn && !isDisposal && !quoteMode && !returnAwaitingDiagnosis && quoteExecutionAllowed && hasPermission("orders.request_parts") && detail.is_solved !== true && !detail.completed_at && !cancelled;
   const canResolve = !awaitingReturn && !isDisposal && !quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis && hasPermission("orders.solve") && !detail.is_solved && !detail.cannot_be_solved && !cancelled;
