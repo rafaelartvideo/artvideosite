@@ -446,3 +446,30 @@ test("atendimento de assinatura mantém somente ações necessárias, documentos
  assert.match(popup,/event.source!==opener/);
  for(const [name,source,loader] of [["modal",modal,"tsx"],["inbox",inbox,"tsx"],["page",page,"tsx"],["docs",docs,"tsx"],["manager",manager,"ts"],["popup",popup,"tsx"]])assert.ok((await transformWithEsbuild(source,name+"."+loader,{loader})).code);
 });
+
+test("workspace da OS sincroniza ciclo de vida confirmado sem recarregar a página",async()=>{
+ const migration=read("supabase/migrations/20261208210638_order_workspace_authoritative_lifecycle.sql");
+ const details=read("src/features/orders/application/useOrderDetails.ts");
+ const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+ const tab=read("src/features/orders/presentation/TabOrders.tsx");
+ const completion=read("src/features/orders/application/useOrderCompletion.ts");
+ const resolution=read("src/features/orders/application/useOrderResolution.ts");
+ const mutations=read("src/features/orders/application/useOrderListMutations.ts");
+ for(const field of ["status_id","situation_id","completed_at","cancelled_at","closure_outcome","return_classification"])assert.ok(migration.includes("'"+field+"', so."+field),field);
+ assert.match(migration,/private.can_view_service_order\(service_order.id\)/);
+ assert.match(migration,/si.organization_id=so.organization_id/);
+ assert.match(details,/useLayoutEffect\(\(\) => \{/);
+ assert.match(details,/patchOrderList\?\.\(orderId,patch\)/);
+ assert.match(details,/queryClient.cancelQueries\(\{ queryKey: key, exact: true \}/);
+ assert.match(details,/if\(isSelected\(\)\)void queryClient.refetchQueries/);
+ assert.match(page,/void details.syncConfirmedOrderPatch\(detail.id,\{\s*is_solved:result.outcome/);
+ assert.match(page,/equipamento-devolvido-sem-reparo/);
+ assert.match(completion,/syncConfirmedOrderPatch\(detail.id,financial\)/);
+ assert.match(resolution,/syncConfirmedOrderPatch\(orderId,\{\s*is_solved: true/);
+ assert.match(resolution,/syncConfirmedOrderPatch\(orderId,\{\s*is_solved: false/);
+ assert.match(mutations,/syncConfirmedOrderPatch\(order.id,\{status_id:cancelledStatus/);
+ assert.match(mutations,/syncConfirmedOrderPatch\(order.id,\{situation_id:nextSituationId/);
+ assert.match(tab,/openDetail\(order\);\s*if \(onOrderRouteChange\) onOrderRouteChange\(order.id, null\)/);
+ assert.match(tab,/detailIsLoading && <OrderDetailsSkeleton/);
+ for(const [name,source] of Object.entries({details,page,tab,completion,resolution,mutations}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
