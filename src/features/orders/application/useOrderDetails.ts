@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../../infrastructure/query/query-keys";
 import { useAuth } from "@/lib/auth";
@@ -11,12 +11,14 @@ export function useOrderDetails({
   replaceOrderImages,
   organizationIdOverride,
   loadPartRequestsEnabled = true,
+  patchOrderList,
 }: {
   loadPartRequests: (orderId: string) => Promise<void>;
   clearPartRequests?: () => void;
   replaceOrderImages: (images: OrderImage[]) => void;
   organizationIdOverride?: string | null;
   loadPartRequestsEnabled?: boolean;
+  patchOrderList?: (orderId:string,patch:Record<string,unknown>)=>void;
 }) {
   const { activeOrganizationId } = useAuth();
   const organizationId = organizationIdOverride || activeOrganizationId;
@@ -112,7 +114,10 @@ export function useOrderDetails({
     replaceOrderImages([]);
   }, [organizationId, replaceOrderImages, selectedOrder, clearPartRequests]);
 
-  useEffect(() => {
+  const selectionRef=useRef({orderId:selectedOrder?.id,organizationId});
+  selectionRef.current={orderId:selectedOrder?.id,organizationId};
+  // Hydrate cached data before paint; do not briefly render an empty page.
+  useLayoutEffect(() => {
     if (!detailQuery.data || !selectedOrderBelongsToOrganization || !selectedOrder) return;
     const {
       currentOrder,
@@ -139,21 +144,25 @@ export function useOrderDetails({
     setDetailUsedItems(usedItems || []);
     setDetailSolutionImages(solutionImages);
     replaceOrderImages(orderImages);
-    setDetail({ ...selectedOrder, ...(currentOrder || {}), technical_values: technicalValues });
+    setDetail((current:any)=>({ ...selectedOrder, ...(current?.id===selectedOrder.id&&current.organization_id===organizationId?current:{}), ...(currentOrder || {}), technical_values: technicalValues }));
     setHydratedOrderId(selectedOrder.id);
     setLastHydratedOrderId(selectedOrder.id);
     if (loadPartRequestsEnabled) void loadPartRequests(selectedOrder.id);
-  }, [detailQuery.data, selectedOrderBelongsToOrganization, loadPartRequestsEnabled, loadPartRequests]);
+  }, [detailQuery.data, selectedOrder?.id, organizationId, selectedOrderBelongsToOrganization, loadPartRequestsEnabled, loadPartRequests]);
 
   // A alteração já confirmada pelo servidor precisa chegar tanto à tela quanto
   // ao workspace em cache; uma leitura iniciada antes dela não pode sobrescrevê-la.
   const syncConfirmedOrderPatch = async (orderId: string, patch: Record<string, unknown>) => {
-    if (!organizationId || selectedOrder?.id !== orderId || !selectedOrderBelongsToOrganization) return;
+    if (!organizationId) return;
+    const isSelected=()=>selectionRef.current.orderId===orderId&&selectionRef.current.organizationId===organizationId;
     const key = [...queryKeys.orders.detail(orderId), organizationId];
     const apply = (current: any) => current?.id === orderId && current.organization_id === organizationId
       ? { ...current, ...patch } : current;
+    // Update visible details and existing list rows only after server confirmation.
     setDetail(apply);
     setSelectedOrder(apply);
+    patchOrderList?.(orderId,patch);
+    queryClient.setQueryData<any>(["orders","route-preview",organizationId,orderId],apply);
     await queryClient.cancelQueries({ queryKey: key, exact: true }, { revert: false });
     queryClient.setQueryData<typeof detailQuery.data>(key, current => current
       ? { ...current, currentOrder: { ...current.currentOrder, ...patch } } : current);
@@ -161,7 +170,7 @@ export function useOrderDetails({
     // Marca os outros consumidores como desatualizados; a consulta abaixo é
     // a única reconciliação imediata do workspace desta OS.
     await queryClient.invalidateQueries({ queryKey: queryKeys.orders.all, refetchType: "none" });
-    void detailQuery.refetch();
+    if(isSelected())void queryClient.refetchQueries({queryKey:key,exact:true,type:"active"});
   };
 
   const openDetail = (order: any) => {
