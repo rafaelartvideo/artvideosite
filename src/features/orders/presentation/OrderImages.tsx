@@ -257,7 +257,12 @@ async function buildImagesPdf(images: OrderImage[], fileName: string) {
   const pdfBlob = await createImagesPdfBlob(images);
   triggerImageDownload(pdfBlob, fileName);
 }
-export async function downloadOrderImage(image: OrderImage, format: OrderImageDownloadFormat, index: number) {
+export async function downloadOrderImage(image: OrderImage, format: OrderImageDownloadFormat, index: number, degrees = 0) {
+  if (degrees && format !== "original") {
+    const source = await loadOrderImageBlob(image);
+    const file = await rotatePhotoFile(new File([source.blob], source.fileName, { type: source.blob.type }), degrees);
+    return downloadOrderImage({ ...image, file }, format, index);
+  }
   if (format === "pdf") {
     await buildImagesPdf([image], generatedFileName(image.name || `Imagem ${index + 1}`));
     return;
