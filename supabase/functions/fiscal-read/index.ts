@@ -48,7 +48,7 @@ Deno.serve(async (request: Request) => {
     let body;
     try { body = JSON.parse(raw); } catch { return reply(400,{error:"INVALID_REQUEST"}); }
     if (!body || typeof body !== "object" || Array.isArray(body) || !uuid.test(body.organizationId || "") ||
-      !["status","list","sync","download",...tenantFiscalActions].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
+      !["status","list","sync","download","dashboard_overview",...tenantFiscalActions].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
     const partnerFields:Record<string,string[]>={partner_catalog_search:["query","archived"],partner_classifications:["query","offset"],partner_product_create:["product"],partner_product_update:["product","id","expectedUpdatedAt"],partner_product_archive:["id","expectedUpdatedAt"],partner_catalog_archive:["id","expectedUpdatedAt"]};
     if (!Object.keys(body).every(k => (partnerFields[body.action]??[]).includes(k)||["organizationId","action","type","page","limit","documentId","fiscalKey","order","dateFrom","dateTo","kind","model","fiscalModel","targetId","search","profileId","profileVersion","serviceProfileId","serviceProfileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","competence","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds","filters","cursor","groupId","name","mappings","additionalInformation","direction"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
     const organizationId: string = body.organizationId;
@@ -91,6 +91,54 @@ Deno.serve(async (request: Request) => {
     }
     const resolveManifestationCredentials=()=>resolveServiceCredential(admin,b,account.data,(key:string)=>Deno.env.get(key));
     const resolveManifestationEvidence=(keys:string[])=>readManifestationEvidence(admin,b,keys);
+    if(body.action==="dashboard_overview"){
+      // Contadores locais, com o mesmo escopo e as mesmas regras das listas.
+      const captured=()=>admin.from("fiscal_captured_documents").select("id",{count:"exact",head:true}).eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
+      const manifestAllowed=permitted("fiscal.homologation.events")&&permitted("fiscal.settings.manage");
+      const manifestOverview=async()=>{
+        if(!manifestAllowed)return null;
+        // O histórico completo usa as mesmas evidências verificadas da listagem.
+        // Limite explícito: nunca apresentar contagem parcial como se fosse total.
+        const keys=new Set<string>();
+        let invalid=0,complete=false;
+        for(let page=0;page<10;page++){
+          const result=await admin.from("fiscal_captured_documents").select("fiscal_key").eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("document_type","nfe").in("fiscal_direction",["received","both"]).order("id",{ascending:true}).range(page*200,page*200+199);
+          if(result.error||!Array.isArray(result.data))throw Error("FISCAL_MANIFESTATION_EVIDENCE_UNAVAILABLE");
+          for(const row of result.data){if(validNfeKey(row.fiscal_key))keys.add(row.fiscal_key);else invalid++;}
+          if(result.data.length<200){complete=true;break;}
+        }
+        if(!complete)return null;
+        let pending=0,review=invalid,finalized=0;
+        const all=[...keys];
+        for(let offset=0;offset<all.length;offset+=20){
+          const batch=all.slice(offset,offset+20);
+          const [local,evidence]=await Promise.all([
+            admin.from("fiscal_recipient_manifestations").select("id,fiscal_key,manifestation,state,provider_http,created_at,updated_at").eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj).in("fiscal_key",batch),
+            resolveManifestationEvidence(batch)
+          ]);
+          if(local.error)throw Error("FISCAL_MANIFESTATION_EVIDENCE_UNAVAILABLE");
+          for(const key of batch){
+            const history=mergeManifestationHistory((local.data??[]).filter(row=>row.fiscal_key===key),evidence[key]??[]);
+            if(history.some(row=>[210200,210220,210240].includes(row.manifestation)&&row.state==="authorized"))finalized++;
+            else if(history.some(row=>row.state!=="authorized"||row.manifestation!==210210))review++;
+            else pending++;
+          }
+        }
+        return {pending,review,finalized};
+      };
+      const [issued,received,other,manifestation]=await Promise.all([
+        admin.rpc("fiscal_unified_issued_documents",{p_org:organizationId,p_binding:bindingId,p_account:b.account_id,p_cnpj:b.cnpj,p_type:null,p_key:null,p_from:null,p_to:null,p_oldest:false,p_offset:0,p_limit:1}),
+        captured().in("fiscal_direction",["received","both"]),
+        captured().in("fiscal_direction",["other","unknown"]),
+        manifestOverview().catch(()=>null)
+      ]);
+      return reply(200,{data:{
+        issued:!issued.error&&Number.isSafeInteger(issued.data?.totalItems)?issued.data.totalItems:null,
+        received:received.error?null:received.count??null,
+        other:other.error?null:other.count??null,
+        manifestation
+      }});
+    }
     if(tenantFiscalActions.includes(body.action)){
       try{
         const value=await handleTenantFiscal({admin,acting,account:account.data,binding:b,body,actorId:user.id,permitted,
