@@ -1661,3 +1661,23 @@ test("ações de atendimento preservam a aba e finalização retira a conversa d
   assert.match(inbox,/visibleBeforeFinish.filter\(item=>item.id!==optimisticFinish.id \|\| item.status==="finished"\)/);
   assert.doesNotMatch(inbox,/Finalizando atendimento\.\.\./);
 });
+
+test("Notas do Dia usa registros originais, datas e posição persistida sem duplicar conteúdo",async()=>{
+ const ui=read("src/features/whatsapp-channels/presentation/AttendanceDailyNotes.tsx");
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ const schema=read("supabase/migrations/20261208153844_crm_daily_notes_existing_records.sql");
+ assert.match(inbox,/<AttendanceDailyNotes key=\{activeOrganizationId/);
+ assert.match(ui,/type="date"/);
+ assert.match(ui,/shiftDay\(d,-1\)/);
+ assert.match(ui,/shiftDay\(d,1\)/);
+ assert.match(ui,/pinned.eq.true,completed.eq.false/);
+ assert.match(ui,/onPointerUp=\{end\}/);
+ assert.match(ui,/create_crm_daily_note_v1/);
+ assert.match(schema,/insert into public.entity_records/);
+ assert.match(schema,/insert into public.service_order_history_notes/);
+ assert.match(schema,/case when v_entity_record is null and v_order_note is null then btrim\(p_content\) else null end/);
+ assert.match(schema,/security invoker/);
+ assert.match(schema,/enable row level security/);
+ assert.match(schema,/owner_id=\(select auth.uid\(\)\)/);
+ assert.ok((await transformWithEsbuild(ui,"AttendanceDailyNotes.tsx",{loader:"tsx"})).code);
+});
