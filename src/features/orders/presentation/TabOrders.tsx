@@ -44,7 +44,7 @@ import { QueueOsCodeDialog } from "@/features/queue-integration/presentation/Que
 import { OrderDetailsPage } from "@/features/orders/presentation/OrderDetailsPage";
 import { OrderEditorPage } from "@/features/orders/presentation/OrderEditorPage";
 import { OrdersListWorkspace } from "@/features/orders/presentation/OrdersListWorkspace";
-import { OrderEditorSkeleton } from "@/features/orders/presentation/OrdersSkeletons";
+import { OrderDetailsSkeleton, OrderEditorSkeleton } from "@/features/orders/presentation/OrdersSkeletons";
 import { OrderWorkflowModals } from "@/features/orders/presentation/OrderWorkflowModals";
 import { Toast } from "@/shared/ui/admin/AdminFeedback";
 import { AdminButton, AdminPage } from "@/shared/ui/admin/AdminLayout";
@@ -265,6 +265,7 @@ export function TabOrders({
     replaceOrderImages,
     organizationIdOverride,
     loadPartRequestsEnabled: !scopedReadOnly,
+    patchOrderList:(id,patch)=>setOrders(current=>current.map(order=>order.id===id&&order.organization_id===workspaceBase.organizationId?{...order,...patch}:order)),
   });
   const {
     detail,
@@ -588,11 +589,8 @@ export function TabOrders({
     closingRouteRef.current = null;
     openingEditRouteRef.current = null;
     setDetailInitialSection("details");
-    if (onOrderRouteChange) {
-      onOrderRouteChange(order.id, null);
-      return;
-    }
     openDetail(order);
+    if (onOrderRouteChange) onOrderRouteChange(order.id, null);
   };
 
   const openCompletionFromList = (order: any) => {
@@ -891,7 +889,7 @@ export function TabOrders({
 
   const detailPageVisible = Boolean(detail && !completionFromListId && !solveOpen && !editingRouteActive && (!onOrderRouteChange || initialOrderId));
   // A troca entre OS original e retorno usa a mesma página já montada.
-  // Durante a primeira consulta, abrir somente a página, sem skeleton visual.
+  // Durante a primeira consulta, apresentar a estrutura imediatamente.
   const switchingRoutedOrder = Boolean(detailPageVisible && initialOrderId
     && (detail?.id !== initialOrderId
       || (detailsController.hadHydratedOrder && !detailsController.detailHydrated)));
@@ -912,7 +910,7 @@ export function TabOrders({
         onCancel={cancelQueueGate}
       />}
 
-      {detailIsLoading && <AdminPage open onClose={closeRoutedPage} smoothMotion={false} breadcrumb="Ordens de Serviço" title={detail?.os_number || "Detalhes da OS"} maxW="max-w-[1440px]"><div className="sr-only" role="status">Consultando dados da ordem de serviço.</div></AdminPage>}
+      {detailIsLoading && <OrderDetailsSkeleton onClose={closeRoutedPage} orderNumber={detail?.os_number}/>}
       {detailHasError && <AdminPage open onClose={closeRoutedPage} breadcrumb="Ordens de Serviço" title="Não foi possível carregar a OS" maxW="max-w-2xl" smoothMotion={false}>
         <div role="alert" className="space-y-4 p-5">
           <p className="text-sm text-muted-foreground">{systemErrorMessage(detailsController.detailLoadError, "Não foi possível consultar os dados desta OS.")}</p>
