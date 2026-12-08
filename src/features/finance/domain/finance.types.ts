@@ -281,6 +281,7 @@ export interface FinancialRecurringRule {
 
 export interface FinancialAttachment {
   id: string;
+  rotation_degrees?: number;
   organization_id: string;
   financial_entry_id: string;
   financial_settlement_id: string | null;
