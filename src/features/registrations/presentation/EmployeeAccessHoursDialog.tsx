@@ -113,8 +113,8 @@ export function EmployeeAccessHoursDialog({ organizationId, entityId, employeeNa
                 <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Funcionário</p>
                 <AdminSelect ariaLabel="Funcionário para copiar horários"
                   value={sourceId} onValueChange={setSourceId}
-                  disabled={disabled || sources.isPending}
-                  options={[{ value: "", label: sources.isPending ? "Carregando..." : "Selecione um funcionário" },
+                  disabled={disabled} loading={sources.isFetching}
+                  options={[{ value: "", label: "Selecione um funcionário" },
                     ...(sources.data || []).filter(item => item.entity_id !== entityId)
                       .map(item => ({ value: item.entity_id, label: item.full_name + (!item.enabled ? " · sem restrição" : "") }))]}/>
               </div>
