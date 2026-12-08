@@ -779,6 +779,7 @@ export function OrderDetailsPage(props: Props) {
       history={details.detailHistory}
       printedBy={profileName}
       notificationConversationOpen={isWhatsAppModalOpen}
+      onSignatureDraft={canUseWhatsAppModal&&hasPermission("whatsapp.inbox.send")?(draft,link)=>openWhatsAppConversation({organizationId:detail.organization_id,source:{kind:"order",orderId:detail.id,customerId:detail.customer_id||undefined,phone:draft.phone,customerName:draft.name,initialMessage:draft.message,signatureLink:link,signatureRecipientPhone:draft.phone}}):undefined}
       onNotifyCustomer={canUseWhatsAppModal && hasPermission("whatsapp.inbox.send") ? (message,onSent)=>{
         openWhatsAppConversation({organizationId:detail.organization_id,source:{
           kind:"order",orderId:detail.id,customerId:detail.customer_id||undefined,
@@ -822,13 +823,17 @@ export function OrderDetailsPage(props: Props) {
       order={detail}
       templates={printTemplates.templates}
       preferredDocumentType={signaturePreferredDocType}
+      prepareWhatsAppDraft
       usedItems={detailUsedItems}
       partRequests={detailPartRequests}
       history={details.detailHistory}
       printedBy={profileName}
       onClose={() => {setSignatureRequestOpen(false);setSignaturePreferredDocType(null);}}
       onCreated={result => {
-        if (result.link) setSignatureQrLink(result.link);
+        if(result.link&&result.whatsapp_draft&&canUseWhatsAppModal&&hasPermission("whatsapp.inbox.send")){
+          const draft=result.whatsapp_draft;
+          openWhatsAppConversation({organizationId:detail.organization_id,source:{kind:"order",orderId:detail.id,customerId:detail.customer_id||undefined,phone:draft.phone,customerName:draft.name,initialMessage:draft.message,signatureLink:result.link,signatureRecipientPhone:draft.phone}});
+        }else if (result.link) setSignatureQrLink(result.link);
         const feedback = signatureRequestCreationFeedback(result);
         notifyAdmin(feedback.message, feedback.type);
       }}
