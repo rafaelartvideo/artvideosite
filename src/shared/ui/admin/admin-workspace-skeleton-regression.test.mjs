@@ -104,14 +104,16 @@ test("Financeiro mantém consultas montadas na primeira carga e bloqueia só o c
   assert.match(finance, /!firstPageLoading && initialLoading && <AdminOverviewPageSkeleton variant="finance" contentOnly/);
   assert.ok(finance.indexOf("<FinanceSectionTabs section={section}") < finance.indexOf("{!firstPageLoading && initialLoading &&"));
   assert.match(finance, /readyScopes\[scope\]/);
-  for (const query of ["receivableCount","payableCount","accountsCount"]) {
+  for (const query of ["receivableCount","payableCount","movementsCount","lossesCount"]) {
     assert.ok(finance.includes(query + ".isPending"),query);
   }
+  assert.doesNotMatch(finance, /accountsCount/);
   for (const file of [
     "src/features/finance/presentation/FinanceOverviewFoundation.tsx",
     "src/features/finance/presentation/FinanceEntriesSection.tsx",
     "src/features/finance/presentation/FinanceMovementsSection.tsx",
     "src/features/finance/presentation/FinanceAccountsSection.tsx",
+    "src/features/finance/presentation/FinanceLossesSection.tsx",
     "src/features/finance/presentation/FinanceReportsSection.tsx",
   ]) {
     assert.match(read(file), /onInitialReady\?\.\(\)/, file);
