@@ -123,3 +123,28 @@ test("histórico de sincronização fiscal fica recolhido no popover do cabeçal
  assert.equal((page.match(/Última importação/g)||[]).length,1);
  assert.ok((await transformWithEsbuild(page,"FiscalPage.tsx",{loader:"tsx"})).code.length>0);
 });
+
+test("visão geral fiscal mostra indicadores operacionais e tabelas herdam tipografia compartilhada",async()=>{
+ const page=read("FiscalPage.tsx");
+ const workspace=read("FiscalTenantWorkspace.tsx");
+ const overview=workspace.slice(workspace.indexOf("export function FiscalTenantDashboard"),workspace.indexOf("export function FiscalTenantDrafts"));
+ const api=readFileSync("supabase/functions/fiscal-read/index.ts","utf8");
+ for(const label of ["Notas emitidas","Notas recebidas","Outros documentos","Emissões pendentes","Pendentes de manifestação","Manifestações a conferir","Manifestações concluídas"])assert.ok(overview.includes(label),label);
+ assert.doesNotMatch(overview,/Ambiente de emissão|A captura não garante|<h2[^>]*>Visão geral/);
+ assert.match(overview,/fiscalWorkspaceCall<DashboardOverview>\("dashboard_overview"/);
+ assert.match(overview,/fiscal_pending_queue[\s\S]*?status:"open"/);
+ assert.match(overview,/value==null\?"—"/);
+ assert.match(page,/onNavigate=\{\(next,model\)=>/);
+ assert.doesNotMatch(page,/w-full border-collapse text-left text-xs/);
+ assert.match(page,/text-emerald-600 dark:text-emerald-400">\{doc.document_total/);
+ assert.match(page,/text-emerald-600 dark:text-emerald-400">\{Number\(doc.document_total\)/);
+ assert.ok(page.indexOf("const modelLabel")<page.indexOf("function FiscalSyncHealthPopover"));
+ assert.match(api,/body.action==="dashboard_overview"/);
+ assert.match(api,/fiscal_unified_issued_documents/);
+ assert.match(api,/manifestAllowed=permitted\("fiscal.homologation.events"\)&&permitted\("fiscal.settings.manage"\)/);
+ assert.match(api,/if\(!complete\)return null/);
+ assert.match(api,/\[210200,210220,210240\].includes\(row.manifestation\)&&row.state==="authorized"/);
+ assert.match(api,/mergeManifestationHistory/);
+ assert.match(api,/manifestOverview\(\).catch\(\(\)=>null\)/);
+ for(const [name,source] of [["FiscalPage.tsx",page],["FiscalTenantWorkspace.tsx",workspace]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code);
+});
