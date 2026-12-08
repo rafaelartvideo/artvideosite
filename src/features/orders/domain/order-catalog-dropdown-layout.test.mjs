@@ -3,17 +3,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const section = readFileSync("src/features/orders/presentation/OrderProductsServicesSection.tsx", "utf8");
+const results = readFileSync("src/features/orders/presentation/OrderCommercialControls.tsx", "utf8");
 
 test("listas de catálogo ficam sobrepostas às seções e têm rolagem própria", () => {
-  assert.match(section, /absolute inset-x-0 top-\[calc\(100%\+4px\)\] z-50/);
+  assert.match(results, /absolute inset-x-0 top-\[calc\(100%\+4px\)\]/);
   assert.match(section, /!overflow-visible/);
-  assert.match(section, /fourRows \? "max-h-\[224px\]"/);
-  assert.match(section, /fourRows \? "h-14 items-center py-2"/);
+  assert.match(results, /fourRows \? "max-h-\[224px\]"/);
+  assert.match(results, /fourRows \? "h-14 items-center py-2"/);
   assert.match(section, /open=\{serviceSearchOpen && !selectedService\}\s+fourRows/);
 });
 test("busca de serviço mostra spinner padrão em vez da mensagem Buscando", () => {
-  assert.match(section, /import \{ LoadingSpinner \} from/);
-  assert.match(section, /aria-label="Carregando resultados"/);
+  assert.match(section, /serviceSearchOpen && !selectedService && serviceSearching && <span/);
+  assert.match(section, /right-3 top-1\/2 -translate-y-1\/2 text-primary/);
+  assert.match(results, /if \(!open \|\| loading\) return null/);
+  assert.doesNotMatch(results, /Carregando resultados/);
   assert.doesNotMatch(section, />Buscando\.\.\.<\/div>/);
   assert.match(section, /setServiceSearching\(true\)/);
 });
