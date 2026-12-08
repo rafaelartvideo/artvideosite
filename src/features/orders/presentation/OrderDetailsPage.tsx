@@ -976,11 +976,16 @@ export function OrderDetailsPage(props: Props) {
           actionsHostId={"os-quote-actions-" + detail.id}
           onStatusChange={status => setQuoteState({ orderId: detail.id, status })}
            canStartReturn={!monitorView && !awaitingTerminalExit && hasPermission("orders.complete") && !detail.completed_at && !detail.cancelled_at}
-           onDisposalStarted={reason=>{
+           onDisposalStarted={attempt=>{
               if(terminalOrderIdRef.current!==detail.id || !hasPermission("orders.complete") || detail.completed_at || detail.cancelled_at)return;
-              setTerminalInitialAttempt(null);
-              setTerminalInitialReason("Descarte após reprovação do orçamento: "+reason);
+              setTerminalInitialAttempt(attempt);
+              setTerminalInitialReason(attempt.reason);
               setTerminalOutcome("disposal_confirmed");
+              void details.syncConfirmedOrderPatch(detail.id,{
+                situation_id:attempt.waiting_situation_id,
+                situation:{id:attempt.waiting_situation_id,name:"Aguardando descarte",slug:"aguardando-descarte",color:"#d97706"},
+                situation_started_at:attempt.started_at,
+              });
             }}
             onReturnStarted={attempt=>{
              if(terminalOrderIdRef.current!==detail.id)return;
