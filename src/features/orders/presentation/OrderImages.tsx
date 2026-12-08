@@ -7,7 +7,7 @@ import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { generatedFileName } from "@/shared/domain/generated-file-name";
 import { AdminButton, AdminDialog, Section } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
-import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
+import { useCrmMediaRotation, useCrmStorageRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
 import type { OrderImage } from "../domain/order-image";
 export type { OrderImage } from "../domain/order-image";
@@ -387,13 +387,14 @@ export function OrderImageThumb({ image, onRemove, onView }: { image: OrderImage
   const { url: mediaUrl, loading, error } = useMediaUrl(image.url ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
   const savedRotation = useCrmMediaRotation(image.mediaId);
+  const storageRotation = useCrmStorageRotation(image.storageImage);
 
   return (
     <div className="relative group w-24 h-20 rounded-lg overflow-hidden border border-[#0d1b2e]/12 bg-[#f5f7fa]">
       {loading ? (
         <div className="flex h-full w-full items-center justify-center"><LoadingSpinner size="sm" /></div>
       ) : url ? (
-        <button type="button" className="relative w-full h-full overflow-hidden" style={{containerType:"size"}} onClick={onView}><img src={url} alt={image.name} style={rotatedThumbnailStyle(savedRotation.degrees)} className="object-cover" /></button>
+        <button type="button" className="relative w-full h-full overflow-hidden" style={{containerType:"size"}} onClick={onView}><img src={url} alt={image.name} style={rotatedThumbnailStyle(image.storageImage ? storageRotation.degrees : savedRotation.degrees)} className="object-cover" /></button>
       ) : (
         <div className="w-full h-full flex items-center justify-center text-[10px] text-[#5a6a82] bg-[#f5f7fa]">{error ? "Imagem indisponível" : "Sem imagem"}</div>
       )}
@@ -538,10 +539,11 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
   const [detached, setDetached] = useState<DetachedOrderImageWindow | null>(null);
   const [orientation, setOrientation] = useState({ key: image.key, degrees: 0 });
   const stored = useCrmMediaRotation(onSaveOrientation ? null : image.mediaId);
-  const baseRotation = initialRotation ?? stored.degrees;
+  const storageRotation=useCrmStorageRotation(image.storageImage);
+  const baseRotation = initialRotation ?? (image.storageImage ? storageRotation.degrees : stored.degrees);
   const deltaRotation = orientation.key === image.key ? orientation.degrees : 0;
   const rotation = (baseRotation + deltaRotation + 360) % 360;
-  const saveOrientation = onSaveOrientation || (!onSaveRotation && stored.canSave ? stored.save : undefined);
+  const saveOrientation = onSaveOrientation || (!onSaveRotation ? (image.storageImage ? (storageRotation.canSave ? storageRotation.save : undefined) : (stored.canSave ? stored.save : undefined)) : undefined);
   const [savingRotation, setSavingRotation] = useState(false);
   const saveRotation = async () => {
     if ((!onSaveRotation && !saveOrientation) || !deltaRotation || savingRotation) return;
