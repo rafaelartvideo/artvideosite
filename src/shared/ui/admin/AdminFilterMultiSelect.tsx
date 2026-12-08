@@ -1,8 +1,7 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, Search } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { INPUT } from "./AdminFormControls";
-import { LoadingSpinner } from "./AdminFeedback";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 
 export type AdminFilterOption = { value: string; label: string };
@@ -48,18 +47,18 @@ export function AdminFilterMultiSelect({
       <PopoverTrigger asChild>
         <button
           type="button"
-          disabled={disabled}
+          disabled={disabled || loading}
+          aria-busy={loading || undefined}
           className={cn(
             INPUT,
             "flex h-[42px] w-full min-w-0 cursor-default items-center justify-between gap-2 text-left text-xs font-normal md:h-9 md:py-1.5",
-            disabled && "cursor-not-allowed opacity-60",
+            (disabled || loading) && "cursor-not-allowed opacity-60",
           )}
         >
           <span className={cn("flex min-w-0 flex-1 items-center gap-2 truncate", selectedValues.length ? "text-foreground" : "text-muted-foreground/70")}>
-            {loading && <LoadingSpinner size="sm" />}
-            <span className="truncate">{loading ? "Carregando..." : selectedValues.length ? selectedLabel : placeholder}</span>
+            <span className="truncate">{selectedValues.length ? selectedLabel : placeholder}</span>
           </span>
-          <ChevronDown size={14} className="shrink-0 text-muted-foreground opacity-70" />
+          {loading ? <LoaderCircle size={16} className="shrink-0 animate-spin text-primary" aria-label="Consultando"/> : <ChevronDown size={14} className="shrink-0 text-muted-foreground opacity-70" />}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -79,7 +78,7 @@ export function AdminFilterMultiSelect({
           />
         </div>}
         <div className="max-h-64 overflow-y-auto">
-          {loading ? <div className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground"><LoadingSpinner size="sm" /><span>Carregando...</span></div> : filteredOptions.length === 0 ? <p className="px-2 py-3 text-xs text-muted-foreground">Nenhuma opção encontrada.</p> : filteredOptions.map(option => {
+          {loading ? null : filteredOptions.length === 0 ? <p className="px-2 py-3 text-xs text-muted-foreground">Nenhuma opção encontrada.</p> : filteredOptions.map(option => {
             const selected = selectedValues.includes(option.value);
             return <button
               key={option.value}
