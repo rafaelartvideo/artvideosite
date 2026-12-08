@@ -31,9 +31,9 @@ const NOTES_BODY_CLASS="!flex min-h-0 flex-col !overflow-hidden !px-5 !py-3";
 const PAGE_SIZE=20;
 type NotePage={items:Note[];total:number};
 type PatchNote=(id:string,changes:Patch)=>Promise<boolean>;
-const editClass="!border-0 !bg-transparent !shadow-none text-blue-700 hover:!bg-transparent focus-visible:ring-2 focus-visible:ring-blue-600 rounded p-1.5";
-const completeClass="rounded p-1.5 text-green-700 hover:bg-green-700/10";
-const deleteClass="rounded p-1.5 text-red-700 hover:bg-red-700/10";
+const editClass="!border-0 !bg-transparent !shadow-none !text-blue-700 hover:!bg-transparent hover:!text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-600 rounded p-1.5";
+const completeClass="rounded p-1.5 !text-green-700 hover:bg-green-700/10";
+const deleteClass="rounded p-1.5 !text-red-700 hover:bg-red-700/10";
 function useInlineEdit(note:Note,onPatch:PatchNote){
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(""),[color,setColor]=useState<Color>(note.color),[saving,setSaving]=useState(false);
  const field=useRef<HTMLTextAreaElement>(null);
@@ -61,7 +61,7 @@ function DateBar({day,onChange,disabled=false}:{day:string;onChange:(day:string)
   <AdminIconButton ariaLabel="Dia anterior" disabled={disabled} onClick={()=>onChange(shiftDay(day,-1))}><ChevronLeft size={16}/></AdminIconButton>
   <div className="flex min-w-0 flex-wrap items-center justify-center gap-1.5 text-center"><span className="text-xs font-semibold capitalize">{dayLabel(day)}</span><input aria-label="Data das notas" className="max-w-[138px] bg-transparent text-center text-xs text-muted-foreground" type="date" disabled={disabled} value={day} onChange={e=>{if(e.target.value)onChange(e.target.value);}}/></div>
   <AdminIconButton ariaLabel="Próximo dia" disabled={disabled} onClick={()=>onChange(shiftDay(day,1))}><ChevronRight size={16}/></AdminIconButton>
-  {day!==localDay()&&<AdminButton size="sm" variant="tertiary" disabled={disabled} onClick={()=>onChange(localDay())}>Hoje</AdminButton>}
+  <AdminButton size="sm" variant="tertiary" disabled={disabled||day===localDay()} onClick={()=>onChange(localDay())}>Hoje</AdminButton>
  </div>;
 }
 function NotesScroll({children,scope}:{children:ReactNode;scope:string}){
@@ -90,7 +90,8 @@ function PersonalNoteCard({note,onPatch,onRemove}:{note:Note;onPatch:PatchNote;o
 }
 function readViewport(){
  const header=document.querySelector("[data-attendance-notes-header]");
- const shell=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--admin-shell-header-height"))||64;
+ const raw=getComputedStyle(document.documentElement).getPropertyValue("--admin-shell-header-height").trim();
+ const shell=(parseFloat(raw)||4)*(raw.endsWith("rem")||!raw?parseFloat(getComputedStyle(document.documentElement).fontSize)||16:1);
  return {w:window.innerWidth,h:window.innerHeight,top:Math.max(64,shell,header?.getBoundingClientRect().bottom||0)+8};
 }
 
@@ -104,7 +105,7 @@ function FloatingNote({note,index,onPatch,onRemove,hidden}:{note:Note;index:numb
  const [minimized,setMinimized]=useState(false);
  const drag=useRef<{pointer:number;startX:number;startY:number;rect:typeof rect;resize:boolean}|null>(null);
  const currentRect=useRef(rect);currentRect.current=rect;
- useEffect(()=>{const resize=()=>setViewport(readViewport());window.addEventListener("resize",resize);window.addEventListener("scroll",resize,true);const ro=new ResizeObserver(resize);const header=document.querySelector("[data-attendance-notes-header]");if(header)ro.observe(header);resize();return()=>{window.removeEventListener("resize",resize);window.removeEventListener("scroll",resize,true);ro.disconnect();};},[]);
+ useEffect(()=>{const resize=()=>{const next=readViewport();setViewport(old=>old.w===next.w&&old.h===next.h&&old.top===next.top?old:next);};window.addEventListener("resize",resize);window.addEventListener("scroll",resize,true);const ro=new ResizeObserver(resize);const header=document.querySelector("[data-attendance-notes-header]");if(header)ro.observe(header);resize();return()=>{window.removeEventListener("resize",resize);window.removeEventListener("scroll",resize,true);ro.disconnect();};},[]);
  useEffect(()=>{if(!drag.current)setRect(initial());},[note.x,note.y,note.width,note.height,viewport.w,viewport.h,viewport.top,index]);
  const begin=(e:PointerEvent<HTMLElement>,resize=false)=>{if(e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);drag.current={pointer:e.pointerId,startX:e.clientX,startY:e.clientY,rect:currentRect.current,resize};};
  const move=(e:PointerEvent<HTMLElement>)=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;const dx=e.clientX-d.startX,dy=e.clientY-d.startY;const r=d.rect;const next=d.resize?{...r,width:Math.max(220,Math.min(640,viewport.w-r.x-8,r.width+dx)),height:Math.max(140,Math.min(640,viewport.h-r.y-8,r.height+dy))}:{...r,...clamp(r.x+dx,r.y+dy,r.width,minimized?46:r.height)};currentRect.current=next;setRect(next);};
@@ -203,7 +204,7 @@ export function AttendanceDailyNotes({organizationId}:{organizationId:string}){
  return <>
   <AdminButton variant="secondary" onClick={()=>{setDay(localDay());setTeam(false);setOpen(true);}} title="Notas do dia"><StickyNote size={17}/><span className="hidden sm:inline">Notas</span>{pinned.length>0&&<span className="rounded-full bg-primary/10 px-1.5 text-xs text-primary">{pinned.length}</span>}</AdminButton>
   {pinned.map((note,i)=><FloatingNote key={note.id} note={note} index={i} onPatch={patch} hidden={open||Boolean(confirm)} onRemove={()=>setConfirm(note)}/>)}
-  {open&&<AdminDialog open coverShell disableAnimation onClose={()=>{if(!busy){setOpen(false);setEditor(null);}}} title={team?"Notas do dia · Equipe":"Notas do dia"} className={NOTES_MODAL_CLASS} bodyClassName={NOTES_BODY_CLASS} headerActions={managerAccess.data&&!editor?<AdminButton size="sm" variant="secondary" onClick={()=>setTeam(v=>!v)}><StickyNote size={15}/><span>{team?"Minhas notas":"Notas da equipe"}</span></AdminButton>:undefined} footer={<div className="flex flex-wrap justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>{if(editor)setEditor(null);else setOpen(false);}}>{editor?"Voltar":"Fechar"}</AdminButton>{!team&&(editor?<AdminButton loading={busy} disabled={busy||!text.trim()||(kind!=="personal"&&!target)} onClick={()=>void save()}>Salvar nota</AdminButton>:<AdminButton onClick={begin}><Plus size={16}/> Nova nota</AdminButton>)}</div>}>
+  {open&&<AdminDialog open coverShell disableAnimation onClose={()=>{if(!busy){setOpen(false);setEditor(null);}}} title={team?"Notas do dia · Equipe":"Notas do dia"} description={team?"Consulta gerencial, somente leitura.":"Notas de trabalho visíveis aos gestores autorizados."} className={NOTES_MODAL_CLASS} bodyClassName={NOTES_BODY_CLASS} headerActions={managerAccess.data&&!editor?<AdminButton size="sm" variant="secondary" title={team?"Minhas notas":"Notas da equipe"} aria-label={team?"Minhas notas":"Notas da equipe"} onClick={()=>setTeam(v=>!v)}><StickyNote size={15}/><span className="hidden sm:inline">{team?"Minhas notas":"Notas da equipe"}</span></AdminButton>:undefined} footer={<div className="flex flex-wrap justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>{if(editor)setEditor(null);else setOpen(false);}}>{editor?"Voltar":"Fechar"}</AdminButton>{!team&&(editor?<AdminButton loading={busy} disabled={busy||!text.trim()||(kind!=="personal"&&!target)} onClick={()=>void save()}>Salvar nota</AdminButton>:<AdminButton onClick={begin}><Plus size={16}/> Nova nota</AdminButton>)}</div>}>
    <DateBar day={day} onChange={setDay} disabled={Boolean(editor)}/>
    {team&&managerAccess.data?<TeamDailyNotesContent organizationId={organizationId} day={day}/>:editor?<NotesScroll scope="new"><div className="space-y-3">
 
@@ -241,7 +242,7 @@ function useTeamNotesAccess(organizationId:string){
 }
 function TeamDailyNotesDialog({organizationId,operatorId,operatorName,onClose}:{organizationId:string;operatorId?:string;operatorName?:string;onClose:()=>void}){
  const [day,setDay]=useState(localDay);
- return <AdminDialog open coverShell disableAnimation onClose={onClose} title={operatorId?"Notas do dia · "+(operatorName||"Operador"):"Notas do dia · Equipe"} className={NOTES_MODAL_CLASS} bodyClassName={NOTES_BODY_CLASS} footer={<AdminButton variant="secondary" onClick={onClose}>Fechar</AdminButton>}>
+ return <AdminDialog open coverShell disableAnimation onClose={onClose} title={operatorId?"Notas do dia · "+(operatorName||"Operador"):"Notas do dia · Equipe"} description="Consulta gerencial, somente leitura." className={NOTES_MODAL_CLASS} bodyClassName={NOTES_BODY_CLASS} footer={<AdminButton variant="secondary" onClick={onClose}>Fechar</AdminButton>}>
   <DateBar day={day} onChange={setDay}/>
   <TeamDailyNotesContent organizationId={organizationId} operatorId={operatorId} operatorName={operatorName} day={day}/>
  </AdminDialog>;
