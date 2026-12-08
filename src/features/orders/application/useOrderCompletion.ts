@@ -120,6 +120,7 @@ export function useOrderCompletion({
   detail,
   usedItems,
   setDetail,
+  syncConfirmedOrderPatch,
   setOrders,
   reloadOrders,
   hasPermission,
@@ -130,6 +131,7 @@ export function useOrderCompletion({
   detail: any;
   usedItems: any[];
   setDetail: Dispatch<SetStateAction<any>>;
+  syncConfirmedOrderPatch:(id:string,patch:Record<string,unknown>)=>Promise<void>;
   setOrders: Dispatch<SetStateAction<any[]>>;
   reloadOrders: () => Promise<void>;
   hasPermission: (permission: string) => boolean;
@@ -739,7 +741,7 @@ export function useOrderCompletion({
       const { data, error } = response;
       if (error) throw error;
       const financial = (data || {}) as any;
-      setDetail((current: any) => ({ ...current, ...financial }));
+      void syncConfirmedOrderPatch(detail.id,financial);
       setOrders(current => current.map(order => order.id === detail.id ? { ...order, ...financial } : order));
       setCompletedSuccessfully(true);
       if (generatesWarranty) {
