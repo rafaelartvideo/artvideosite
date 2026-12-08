@@ -75,6 +75,21 @@ export function useOrderImages() {
     });
   }, []);
 
+  // Only unpersisted images are editable here. Existing evidence and its media
+  // links remain immutable; replace the draft file that the normal submit uses.
+  const saveDraftImageRotation = useCallback((key: string, file: File) => {
+    const image = [...orderImagesRef.current, ...solutionImagesRef.current].find(item => item.key === key);
+    if (!image?.file || image.mediaId) throw new Error("Imagem não está mais disponível para edição.");
+    const updated = { ...image, file, name: file.name, url: URL.createObjectURL(file) };
+    if (image.kind === "solution") {
+      setSolutionImages(current => current.map(item => item.key === key ? updated : item));
+    } else {
+      setOrderImages(current => current.map(item => item.key === key ? updated : item));
+    }
+    setViewImage(current => current?.key === key ? updated : current);
+    if (image.url) URL.revokeObjectURL(image.url);
+  }, []);
+
   const markOrderImageUploaded = useCallback((key: string, mediaId: string) => {
     setOrderImages(current => current.map(image => image.key === key ? { ...image, mediaId } : image));
   }, []);
@@ -127,6 +142,7 @@ export function useOrderImages() {
     clearOrderImages,
     addOrderImages,
     markOrderImageUploaded,
+    saveDraftImageRotation,
     removeOrderImage,
     replaceSolutionImages,
     addSolutionImages,
