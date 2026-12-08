@@ -13,7 +13,7 @@ import { AdminSearchPanel, AdminSearchTextField, AdminSearchClearButton } from "
 import { FinanceTableRow } from "./FinanceTableRow";
 import { FinanceTableSurface } from "./FinanceTableSurface";
 import { STATUS_TONE_CLASSES, type StatusTone } from "@/shared/domain/status-tone";
-import { useDebouncedValue } from "@/shared/application/useDebouncedValue";
+
 import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
@@ -76,10 +76,12 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
   const [metricFilter,setMetricFilter]=useState("all");
-  const debouncedSearch=useDebouncedValue(search,300);
+  const [debouncedSearch,setDebouncedSearch]=useState("");
+  useEffect(()=>{const timer=setTimeout(()=>setDebouncedSearch(search),300);return()=>clearTimeout(timer);},[search]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(30);
   const [selected, setSelected] = useState<Loss | null>(null);
+  useEffect(()=>{setSelected(null);setMetricFilter("all");},[organizationId]);
   const [signedDocumentUrl,setSignedDocumentUrl]=useState("");
   const [signedDocumentError,setSignedDocumentError]=useState("");
   const [signedDocumentLoading,setSignedDocumentLoading]=useState(false);
@@ -147,14 +149,13 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
     },
   });
   useEffect(() => {
-    if (!summaryQuery.isPending && !listQuery.isPending) onInitialReady?.();
-  }, [summaryQuery.isPending, listQuery.isPending, onInitialReady]);
+    if (!summaryQuery.isPending && !listQuery.isPending && !terminalSummaryQuery.isPending) onInitialReady?.();
+  }, [summaryQuery.isPending, listQuery.isPending, terminalSummaryQuery.isPending, onInitialReady]);
   useEffect(() => { setPage(1); }, [from,to,status,cleanedSearch,metricFilter,pageSize]);
   const summary = summaryQuery.data;
   const items = listQuery.data?.items || [];
-  const total = listQuery.data?.total || 0;
   const hasFilters=Boolean(from||to||status!=="all"||search||metricFilter!=="all");
-  const clearFilters=()=>{setFrom("");setTo("");setStatus("all");setSearch("");setMetricFilter("all");setPage(1);};
+  const clearFilters=()=>{setFrom("");setTo("");setStatus("all");setSearch("");setDebouncedSearch("");setMetricFilter("all");setPage(1);};
   const selectMetric=(id:string)=>{setStatus("all");setMetricFilter(current=>current===id?"all":id);setPage(1);};
   const closeDetail=()=>{setSelected(null);setSignedDocumentUrl("");setSignedDocumentError("");};
   const busy = summaryQuery.isPending || listQuery.isPending || terminalSummaryQuery.isPending;
