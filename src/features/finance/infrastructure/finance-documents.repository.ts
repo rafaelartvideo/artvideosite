@@ -3,7 +3,7 @@ import { privateMediaCache, privateMediaKey, signedUrlSafeMs } from "@/shared/ap
 import { prepareFileForUpload } from "@/shared/application/upload-file-optimizer";
 import type { FinancialAttachment, FinancialAttachmentType } from "../domain/finance.types";
 
-const ATTACHMENT_COLUMNS = "id,organization_id,financial_entry_id,financial_settlement_id,attachment_type,file_name,storage_path,storage_bucket,source_media_id,source_document_kind,mime_type,size_bytes,created_by,created_at,archived_at,archived_by,archive_reason";
+const ATTACHMENT_COLUMNS = "id,organization_id,financial_entry_id,financial_settlement_id,attachment_type,file_name,storage_path,storage_bucket,source_media_id,source_document_kind,mime_type,size_bytes,rotation_degrees,created_by,created_at,archived_at,archived_by,archive_reason";
 
 function requiredOrganizationId(organizationId: string) {
   const normalized = String(organizationId || "").trim();
