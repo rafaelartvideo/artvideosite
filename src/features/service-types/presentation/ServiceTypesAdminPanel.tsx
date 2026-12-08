@@ -104,7 +104,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
   }, [routeResourceId, routeSubpage, items, formOpen, editItem?.id, canCreate, canViewDetails, canEdit, situationLinks]);
 
   const save = async () => {
-    if (!(editItem ? canEdit : canCreate) || creatingPartner || partnersQuery.isFetching) return;
+    if (!(editItem ? canEdit : canCreate) || creatingPartner || (Boolean(form.default_partner_id)&&partnersQuery.isFetching)) return;
 
     const nextErrors: typeof fieldErrors = {};
     const monitoredEdit = Boolean(editItem?.id && monitoredServiceTypeIds.has(editItem.id));
@@ -247,26 +247,13 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
           </div>}
           <div className="border-t border-border pt-4">
             <FToggle label="Cobrar pagamento do cliente"
-              description="Desative para garantia de fabricante: cliente paga R$ 0,00, sem parcelas ou comprovante. Na conclusão, informe o valor que o parceiro deverá pagar para gerar Contas a Receber."
+              description="Desative para garantia de fabricante: cliente paga R$ 0,00, sem parcelas ou comprovante. No Financeiro, informe o valor que o parceiro deverá pagar antes de dar baixa."
               checked={form.charge_customer} disabled={saving}
               onChange={charge_customer => setForm(current => ({
                 ...current, charge_customer,
                 enable_payment_proof_on_completion: charge_customer && current.enable_payment_proof_on_completion,
               }))}/>
           </div>
-          <div className="border-t border-border pt-4">
-            <div className="flex items-end gap-2">
-              <div className="min-w-0 flex-1"><FSelect label="Parceiro padrão (opcional)" value={form.default_partner_id} loading={partnersQuery.isFetching} disabled={saving||creatingPartner}
-                options={[{value:"",label:"Sem parceiro padrão"},...(form.default_partner_id&&!partnersQuery.data?.some(p=>p.id===form.default_partner_id)?[{value:form.default_partner_id,label:"Parceiro vinculado (indisponível)"}]:[]),...(partnersQuery.data||[]).map(p=>({value:p.id,label:p.name}))]}
-                onChange={(e:any)=>setForm(current=>({...current,default_partner_id:e.target.value}))}/></div>
-              {hasPermission("customers.create")&&activeOrganizationId&&<AdminButton type="button" ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0 !p-0" disabled={saving||creatingPartner} onClick={()=>setCreatingPartner(true)}><Plus size={18}/></AdminButton>}
-            </div>
-            {partnersQuery.isError&&<p className="mt-1 text-xs text-destructive">Não foi possível consultar parceiros. <button type="button" className="underline" onClick={()=>void partnersQuery.refetch()}>Tentar novamente</button></p>}
-            <p className="mt-1 text-xs text-muted-foreground">Nas garantias sem cobrança do cliente, o parceiro será sugerido automaticamente em Contas a Receber.</p>
-          </div>
-          {creatingPartner&&activeOrganizationId&&<SupplierQuickCreateDialog role="partner" defaultWarranty={warrantyOnly} organizationId={activeOrganizationId} onClose={()=>setCreatingPartner(false)} onCreated={partner=>{
-            void partnersQuery.refetch().then(result=>{if(result.data?.some(p=>p.id===partner.id))setForm(current=>({...current,default_partner_id:partner.id}));else setToast({msg:"Parceiro criado. Verifique se está ativo e possui a modalidade necessária.",type:"error"});});
-          }}/>}
           {form.charge_customer && <div className="border-t border-border pt-4"><FToggle label="Habilitar comprovante de pagamento"
             description="Exibe o campo de comprovante na conclusão das OS deste tipo. A obrigatoriedade é definida em Configurações da OS."
             checked={form.enable_payment_proof_on_completion} disabled={saving}
@@ -276,6 +263,19 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
             checked={form.enable_delivery_evidence_on_completion} disabled={saving}
             onChange={value => setForm(current => ({ ...current, enable_delivery_evidence_on_completion: value }))} /></div>
           </>}
+          <div className="border-t border-border pt-4">
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1"><FSelect label="Parceiro padrão (opcional)" value={form.default_partner_id} loading={partnersQuery.isFetching} disabled={saving||creatingPartner}
+                options={[{value:"",label:"Sem parceiro padrão"},...(form.default_partner_id&&!partnersQuery.data?.some(p=>p.id===form.default_partner_id)?[{value:form.default_partner_id,label:"Parceiro vinculado (indisponível)"}]:[]),...(partnersQuery.data||[]).map(p=>({value:p.id,label:p.name}))]}
+                onChange={(e:any)=>setForm(current=>({...current,default_partner_id:e.target.value}))}/></div>
+              {hasPermission("customers.create")&&activeOrganizationId&&<AdminButton type="button" ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0 !p-0" disabled={saving||creatingPartner} onClick={()=>setCreatingPartner(true)}><Plus size={18}/></AdminButton>}
+            </div>
+            {partnersQuery.isError&&<p className="mt-1 text-xs text-destructive">Não foi possível consultar parceiros. <button type="button" className="underline" onClick={()=>void partnersQuery.refetch()}>Tentar novamente</button></p>}
+            <p className="mt-1 text-xs text-muted-foreground">{form.is_disposal ? "A instituição será sugerida automaticamente na nova OS de descarte." : "Nas garantias sem cobrança do cliente, o parceiro será sugerido automaticamente em Contas a Receber."}</p>
+          </div>
+          {creatingPartner&&activeOrganizationId&&<SupplierQuickCreateDialog role="partner" defaultWarranty={warrantyOnly} organizationId={activeOrganizationId} onClose={()=>setCreatingPartner(false)} onCreated={partner=>{
+            void partnersQuery.refetch().then(result=>{if(result.data?.some(p=>p.id===partner.id))setForm(current=>({...current,default_partner_id:partner.id}));else setToast({msg:"Parceiro criado. Verifique se está ativo e possui a modalidade necessária.",type:"error"});});
+          }}/>}
         </AdminCard>
         <AdminCard className={canManageSla ? "p-5 shadow-none" : "p-5 opacity-60 shadow-none"}><div className="mb-4"><p className="text-sm font-bold text-[#0d1b2e]">Situações e SLA</p><p className="mt-1 break-words text-xs leading-relaxed text-[#5a6a82]">Selecione as situações permitidas e configure o prazo máximo de cada etapa.</p>{!canManageSla && <p className="mt-1 text-xs font-semibold text-amber-700">Sem permissão para alterar o SLA.</p>}{fieldErrors.situations && <p className="mt-2 text-[11px] font-semibold text-red-600">{fieldErrors.situations}</p>}</div><div className="columns-1 gap-3 sm:columns-2">{situations.map(situation => { const selected = form.selectedSituations.find(item => item.situation_id === situation.id); const defaultHours = Number(situation.hours); const hasDefaultHours = Number.isFinite(defaultHours) && defaultHours > 0; return <AdminCard key={situation.id} className="mb-3 w-full break-inside-avoid bg-[#f8fafc] p-3 shadow-none"><label className="flex cursor-default items-center gap-2 text-sm font-semibold text-[#0d1b2e]"><Checkbox disabled={!canManageSla || saving} checked={Boolean(selected)} onCheckedChange={checked => canManageSla && !saving && setForm(current => ({ ...current, selectedSituations: checked === true ? [...current.selectedSituations, { situation_id: situation.id, use_default_hours: hasDefaultHours, sla_hours: "" }] : current.selectedSituations.filter(item => item.situation_id !== situation.id) }))} /><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: situation.color || "#0057e7" }} /><span className="min-w-0 break-words">{situation.name}</span>{hasDefaultHours && <span className="text-xs font-normal text-[#5a6a82]">({formatDurationHours(defaultHours)})</span>}</label>{!hasDefaultHours && <p className="ml-6 mt-1 break-words text-xs text-amber-700">Esta situação não possui horas padrão</p>}{selected && <div className="ml-6 mt-3 space-y-2 text-xs text-[#0d1b2e]"><p className="font-bold">Horas:</p><RadioGroup disabled={!canManageSla || saving} value={selected.use_default_hours ? "default" : "custom"} onValueChange={value => canManageSla && !saving && setForm(current => ({ ...current, selectedSituations: current.selectedSituations.map(item => item.situation_id === situation.id ? { ...item, use_default_hours: value === "default", ...(value === "default" ? { sla_hours: "" } : {}) } : item) }))} className="gap-2"><label className="flex cursor-default items-center gap-2"><RadioGroupItem value="default" disabled={!hasDefaultHours || !canManageSla || saving} /> Manter padrão ({hasDefaultHours ? formatDurationHours(defaultHours) : "—"})</label><label className="flex cursor-default items-center gap-2"><RadioGroupItem value="custom" disabled={!canManageSla || saving} /> Definir novo prazo</label></RadioGroup>{!selected.use_default_hours && <FHoursInput label="Prazo em horas" placeholder="00:00" disabled={!canManageSla || saving} error={fieldErrors.sla?.[situation.id]} value={selected.sla_hours} onChange={(e: any) => canManageSla && !saving && setForm(current => ({ ...current, selectedSituations: current.selectedSituations.map(item => item.situation_id === situation.id ? { ...item, sla_hours: e.target.value } : item) }))} />}</div>}</AdminCard>; })}</div></AdminCard>
         <FToggle label="Tipo ativo" checked={form.is_active} disabled={saving || Boolean(editItem?.id && monitoredServiceTypeIds.has(editItem.id))} onChange={is_active => setForm({ ...form, is_active })} />
