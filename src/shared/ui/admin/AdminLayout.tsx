@@ -300,6 +300,7 @@ export function AdminDialog({
   open,
   onClose,
   title,
+  titleAccessory,
   description,
   children,
   footer,
@@ -329,6 +330,7 @@ export function AdminDialog({
   open: boolean;
   onClose: () => void;
   title?: React.ReactNode;
+  titleAccessory?: React.ReactNode;
   description?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -640,6 +642,7 @@ export function AdminDialog({
             {draggable && <GripHorizontal size={17} aria-hidden="true"
               className="pointer-events-none shrink-0 text-muted-foreground" />}
             <DialogTitle className="break-words text-base font-bold text-foreground">{title}</DialogTitle>
+            {!showPreparation && titleAccessory}
           </div> : <DialogTitle className="sr-only">Janela administrativa</DialogTitle>}
           {description && <DialogDescription className="mt-1 break-words text-sm leading-relaxed text-muted-foreground">{description}</DialogDescription>}
         </div>

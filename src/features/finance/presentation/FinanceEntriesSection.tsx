@@ -4,7 +4,7 @@ import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BanknoteArrowDown, BanknoteArrowUp, CheckCircle2, CircleX, FileCheck2, MoreVertical, Search, X } from "lucide-react";
+import { BanknoteArrowDown, BanknoteArrowUp, CheckCircle2, CircleHelp, CircleX, FileCheck2, MoreVertical, Search, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { AdminFieldLabel, FInput, FSelect, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
@@ -30,6 +30,7 @@ import { formatFinanceOriginLabel } from "../domain/finance-origin-label.mjs";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
 import { getEntryReceiptDisplay, getOrderPaymentMethodNames } from "../domain/finance-reported-receipts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 
 function formatDate(value?: string | null) {
   if (!value) return "—";
@@ -556,6 +557,12 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
       onRetryPreparing={() => { void finance.detailQuery.refetch(); }}
       onClose={closeSelectedEntry}
       title={editingSelectedEntry ? "Editar lançamento" : settlementDialogOpen ? (finance.detailQuery.data && warrantyNeedsDetails(finance.detailQuery.data) ? "Preencher conta a receber da garantia" : isReceivable ? "Receber lançamento" : "Pagar lançamento") : isReceivable ? "Conta a receber" : "Conta a pagar"}
+      titleAccessory={!editingSelectedEntry && settlementDialogOpen && finance.detailQuery.data?.id === selectedEntryId && warrantyNeedsDetails(finance.detailQuery.data) ? <Popover>
+        <PopoverTrigger asChild><button type="button" aria-label="Informações sobre a garantia" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><CircleHelp size={16} aria-hidden="true"/></button></PopoverTrigger>
+        <PopoverContent align="start" side="bottom" className="z-[310] w-80 max-w-[85vw] text-xs leading-relaxed">
+          Esta OS já foi concluída sem cobrança ao cliente. Preencha os dados do fabricante para definir o título em Contas a Receber. Na próxima etapa, confirme o pagamento para efetuar a baixa.
+        </PopoverContent>
+      </Popover> : null}
       description={editingSelectedEntry ? (editing?.description || "Atualizar dados financeiros") : settlementDialogOpen ? (finance.detailQuery.data?.description || "Preencher baixa financeira") : (finance.detailQuery.data?.description || "Extrato e movimentações da conta")}
       minimizedDescription={[finance.detailQuery.data?.counterpart_name_snapshot, finance.detailQuery.data ? formatCurrency(finance.detailQuery.data.original_amount) : null].filter(Boolean).join(" · ")}
       className={settlementDialogOpen || editingSelectedEntry

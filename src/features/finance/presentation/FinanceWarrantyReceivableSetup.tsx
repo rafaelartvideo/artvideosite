@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, LoaderCircle, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -51,7 +51,7 @@ export function FinanceWarrantyReceivableSetup({
   },[organizationId,retry]);
 
   const save=async()=>{
-    if(saving||creatingPartner)return;
+    if(saving||creatingPartner||loading||loadError)return;
     const value=Number(amount);
     if(!partnerId){setError("Selecione o fabricante ou parceiro responsável pelo pagamento.");return;}
     if(!Number.isFinite(value)||value<=0){setError("Informe o valor a receber, maior que zero.");return;}
@@ -71,24 +71,18 @@ export function FinanceWarrantyReceivableSetup({
   };
 
   return <section aria-label="Preencher conta de garantia para dar baixa" className="space-y-4">
-    <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-      Esta OS já foi concluída sem cobrança ao cliente. Preencha os dados do fabricante para
-      definir o título em Contas a Receber. Na próxima etapa, confirme o pagamento para efetuar a baixa.
-    </div>
-    {loading?<p role="status" className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
-      <LoaderCircle size={16} className="animate-spin"/> Consultando parceiros...
-    </p>:<div className="space-y-4">
+    <div className="space-y-4">
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1"><FSelect label="Fabricante / parceiro responsável" required value={partnerId}
-        disabled={saving||creatingPartner||Boolean(loadError)}
+        loading={loading} disabled={saving||creatingPartner||Boolean(loadError)}
         onChange={(event:any)=>{setPartnerId(event.target.value);setError("");}}
         options={[{value:"",label:"Selecionar parceiro..."},
           ...partners.map(item=>({value:item.id,label:item.name}))]}/></div>
         {canCreatePartner && <AdminButton variant="primary" size="sm" type="button"
           ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0 !p-0"
-          disabled={saving||creatingPartner} onClick={()=>setCreatingPartner(true)}><Plus size={18}/></AdminButton>}
+          disabled={loading||saving||creatingPartner} onClick={()=>setCreatingPartner(true)}><Plus size={18}/></AdminButton>}
       </div>
-      {!partners.length&&!loadError&&<p className="text-xs text-muted-foreground">
+      {!loading&&!partners.length&&!loadError&&<p className="text-xs text-muted-foreground">
         Nenhum parceiro cadastrado. {canCreatePartner ? "Use o botão + para cadastrar um parceiro." : "Solicite o cadastro do fabricante a um usuário autorizado."}
       </p>}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -107,7 +101,7 @@ export function FinanceWarrantyReceivableSetup({
           placeholder="Autorização, referência do fabricante, informações do repasse..."
           value={notes} onChange={event=>setNotes(event.target.value)}/>
       </div>
-    </div>}
+    </div>
     {loadError&&<p role="alert" className="text-xs text-destructive">{loadError}{" "}
       <button type="button" className="font-bold underline" onClick={()=>setRetry(value=>value+1)}>
         Tentar novamente
@@ -124,7 +118,7 @@ export function FinanceWarrantyReceivableSetup({
     {creatingPartner && canCreatePartner && <SupplierQuickCreateDialog role="partner" organizationId={organizationId}
       onClose={()=>setCreatingPartner(false)} onCreated={partner=>{
         if(!partner.is_active){notifyAdmin("Parceiro cadastrado como inativo. Ative-o para vincular à garantia.", "success");return;}
-        setLoading(true);
+        setLoading(true);setLoadError("");
         void listFinanceWarrantyPartners(organizationId).then(items=>{
           setPartners(items);
           if(items.some(item=>item.id===partner.id)){
