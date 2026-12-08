@@ -74,7 +74,7 @@ export function AttendanceDailyNotes({organizationId}:{organizationId:string}){
  const gate=useRef(false);
  const key=["crm-daily-notes",organizationId,uid,day];
  const prefix=key.slice(0,3);
- const notesQuery=useQuery({queryKey:key,enabled:Boolean(uid&&organizationId),staleTime:30000,queryFn:async()=>{
+ const notesQuery=useQuery({queryKey:key,enabled:Boolean(uid&&organizationId),staleTime:30000,placeholderData:previous=>previous,queryFn:async()=>{
   const {data,error}=await supabase.from("crm_daily_notes").select(SELECT).eq("organization_id",organizationId).eq("owner_id",uid).or("note_date.eq."+day+",and(pinned.eq.true,completed.eq.false)").order("created_at",{ascending:false});
   if(error)throw error;
   return (data||[]) as unknown as Note[];
@@ -82,7 +82,7 @@ export function AttendanceDailyNotes({organizationId}:{organizationId:string}){
  const notes=notesQuery.data||[];
  const today=notes.filter(n=>n.note_date===day);
  const pinned=notes.filter(n=>n.pinned&&!n.completed);
- const canEntity=hasPermission("registrations.records.create")&&hasPermission("customers.view");
+ const canEntity=hasPermission("registrations.records.create");
  const canOrder=hasPermission("orders.history.create")&&hasPermission("orders.view")&&hasPermission("orders.section.history");
  useEffect(()=>{const t=window.setTimeout(()=>setDebounced(term.trim()),350);return()=>window.clearTimeout(t);},[term]);
  const lookup=useQuery({queryKey:["crm-daily-note-target",organizationId,uid,kind,debounced],enabled:Boolean(editor&&kind!=="personal"&&!target&&debounced.length>=(kind==="order"?1:2)&&term.trim()===debounced),staleTime:30000,queryFn:async()=>{
@@ -95,8 +95,9 @@ export function AttendanceDailyNotes({organizationId}:{organizationId:string}){
   const {data,error}=await supabase.from("service_orders").select("id,os_number").eq("organization_id",organizationId).ilike("os_number","%"+s+"%").limit(12);
   if(error)throw error;return (data||[]).map(row=>({id:String(row.id),label:"OS "+String(row.os_number)}));
  }});
- const begin=(note:Note|"new"="new")=>{setEditor(note);setText(note==="new"?"":body(note));setColor(note==="new"?"yellow":note.color);setPin(note!=="new"&&note.pinned);setKind("personal");setTerm("");setDebounced("");setTarget(null);setOpen(true);};
+ const begin=(note:Note|"new"="new")=>{if(note!=="new")setDay(note.note_date);setEditor(note);setText(note==="new"?"":body(note));setColor(note==="new"?"yellow":note.color);setPin(note!=="new"&&note.pinned);setKind("personal");setTerm("");setDebounced("");setTarget(null);setOpen(true);};
  const patch=async(id:string,changes:Patch)=>{
+  await client.cancelQueries({queryKey:prefix});
   // Only patch the specific fields; never overwrite record content on movement.
   const snapshots=client.getQueriesData<Note[]>({queryKey:prefix});
   client.setQueriesData<Note[]>({queryKey:prefix},old=>old?.map(n=>n.id===id?{...n,...changes}:n));
@@ -141,7 +142,7 @@ export function AttendanceDailyNotes({organizationId}:{organizationId:string}){
      {kind!=="personal"&&<div className="space-y-2"><label className="block text-xs font-semibold">{kind==="entity"?"Buscar cadastro":"Buscar número da OS"}</label>{target?<div className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">{target.label}<button type="button" aria-label="Remover vínculo" onClick={()=>{setTarget(null);setTerm("");}}><X size={16}/></button></div>:<><div className="relative"><input className={INPUT+" w-full pr-10"} placeholder={kind==="entity"?"Nome do cadastro":"Número da OS"} value={term} onChange={e=>setTerm(e.target.value)}/>{lookup.isFetching&&<LoaderCircle size={16} className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-primary"/>}</div>{lookup.isError?<p className="text-xs text-destructive">Não foi possível consultar. <button onClick={()=>void lookup.refetch()} className="underline">Tentar novamente</button></p>:!lookup.isFetching&&term.trim()===debounced&&debounced.length>=(kind==="order"?1:2)&&<div className="max-h-36 overflow-auto rounded-md border border-border">{lookup.data?.length?lookup.data.map(t=><button type="button" key={t.id} onClick={()=>setTarget(t)} className="block w-full px-3 py-2 text-left text-sm hover:bg-muted">{t.label}</button>):<p className="p-2 text-xs text-muted-foreground">Nenhum resultado.</p>}</div>}</>}
       <p className="text-xs text-muted-foreground">O texto será salvo somente no {kind==="entity"?"registro do cadastro":"histórico da OS"}. A nota do dia guardará apenas o vínculo.</p></div>}</>}
     <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-semibold">Cor</span>{Object.entries(COLORS).map(([k,v])=><button key={k} type="button" aria-label={"Cor "+k} aria-pressed={color===k} onClick={()=>setColor(k as Color)} className="grid size-8 place-items-center rounded-full border border-black/15 text-slate-800" style={{background:v}}>{color===k&&<Check size={16}/>}</button>)}<label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={pin} onChange={e=>setPin(e.target.checked)} className="accent-primary"/> Fixar na tela</label></div>
-   </div>:notesQuery.isPending?<div role="status" className="py-12 text-center text-sm text-muted-foreground">Carregando notas...</div>:notesQuery.isError?<div className="py-8 text-center text-sm text-destructive">Não foi possível carregar as notas. <button onClick={()=>void notesQuery.refetch()} className="underline">Tentar novamente</button></div>:!today.length?<div className="grid min-h-48 place-items-center text-sm text-muted-foreground">Nenhuma nota nesta data.</div>:<div className="grid gap-3 sm:grid-cols-2">{today.map(note=><article key={note.id} className={"flex min-h-36 flex-col rounded-lg border border-black/10 p-3 text-slate-800 "+(note.completed?"opacity-60":"")} style={{backgroundColor:COLORS[note.color]}}>
+   </div>:notesQuery.isPending||notesQuery.isPlaceholderData?<div role="status" className="py-12 text-center text-sm text-muted-foreground">Carregando notas...</div>:notesQuery.isError?<div className="py-8 text-center text-sm text-destructive">Não foi possível carregar as notas. <button onClick={()=>void notesQuery.refetch()} className="underline">Tentar novamente</button></div>:!today.length?<div className="grid min-h-48 place-items-center text-sm text-muted-foreground">Nenhuma nota nesta data.</div>:<div className="grid gap-3 sm:grid-cols-2">{today.map(note=><article key={note.id} className={"flex min-h-36 flex-col rounded-lg border border-black/10 p-3 text-slate-800 "+(note.completed?"opacity-60":"")} style={{backgroundColor:COLORS[note.color]}}>
     <div className="flex items-center gap-2 text-xs font-semibold"><span className="min-w-0 flex-1 truncate">{linkLabel(note)}</span>{note.completed&&<span>Concluída</span>}</div>
     <p className="my-2 flex-1 whitespace-pre-wrap break-words text-sm">{body(note)}</p>
     <div className="flex flex-wrap items-center justify-end gap-1">
