@@ -18,6 +18,8 @@ export function isOrderSituationLocked(order: {
   const quoteLocked = quoteExecutionAllowed === false || (quoteExecutionAllowed === undefined && needsQuote && quote?.status !== "approved");
   return Boolean(order.completed_at || order.cancelled_at || quoteLocked)
     || Boolean(order.return_root_id && (!order.return_classification || order.return_classification === "analysis"))
+    || order.situation?.slug === "aguardando-descarte"
+    || String(order.situation?.name || "").trim().toLocaleLowerCase("pt-BR") === "aguardando descarte"
     || order.situation?.slug === "aguardando-retirada-sem-reparo"
     || String(order.situation?.name || "").trim().toLocaleLowerCase("pt-BR") === "aguardando retirada sem reparo"
     || statusName === "fechada"
