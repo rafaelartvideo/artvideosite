@@ -187,7 +187,15 @@ test("início da devolução atualiza rodapé sem recarregar página e protege c
   assert.match(details,/setSelectedOrder\(apply\)/);
   assert.match(details,/cancelQueries\(\{ queryKey: key, exact: true \}/);
   assert.match(details,/currentOrder: \{ \.\.\.current.currentOrder, \.\.\.patch \}/);
-  assert.match(details,/void detailQuery.refetch\(\)/);
+  assert.match(details,/const isSelected=\(\)=>selectionRef\.current\.orderId===orderId&&selectionRef\.current\.organizationId===organizationId/);
+  assert.match(details,/const key = \[\.\.\.queryKeys\.orders\.detail\(orderId\), organizationId\]/);
+  assert.match(details,/await queryClient\.cancelQueries\(\{ queryKey: key, exact: true \}, \{ revert: false \}\)/);
+  assert.match(details,/await queryClient\.invalidateQueries\(\{ queryKey: queryKeys\.orders\.all, refetchType: "none" \}\)/);
+  assert.match(details,/if\(isSelected\(\)\)void queryClient\.refetchQueries\(\{queryKey:key,exact:true,type:"active"\}\)/);
+  const sync=details.slice(details.indexOf("const syncConfirmedOrderPatch"),details.indexOf("const openDetail"));
+  assert.doesNotMatch(sync,/detailQuery\.refetch\(/);
+  assert.ok(sync.indexOf("await queryClient.cancelQueries")<sync.indexOf("queryClient.setQueryData<typeof detailQuery.data>"));
+  assert.ok(sync.indexOf("queryClient.setQueryData<typeof detailQuery.data>")<sync.indexOf("queryClient.refetchQueries"));
   for(const [name,source,loader] of [["page",page,"tsx"],["details",details,"ts"],["modal",modal,"tsx"]])
     assert.ok((await transformWithEsbuild(source,name+"."+loader,{loader})).code.length>100);
 });

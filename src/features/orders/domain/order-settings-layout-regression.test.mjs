@@ -25,7 +25,7 @@ test("engrenagem das OS aparece junto do título, não no grupo de ações", asy
   assert.match(header, /<Settings size=\{20\} strokeWidth=\{2\}/);
   const inbox = read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const trigger = inbox.slice(inbox.indexOf("data-whatsapp-attendance-settings-trigger"), inbox.indexOf("data-whatsapp-attendance-settings-trigger")+800);
-  const sharedClass = "flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  const sharedClass = "flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border admin-action-neutral-outline bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
   assert.ok(header.includes(sharedClass));
   assert.ok(trigger.includes(sharedClass));
   assert.equal((header.match(/<Settings size=\{20\} strokeWidth=\{2\}/g) || []).length, 1);
