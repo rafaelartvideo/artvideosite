@@ -278,6 +278,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
       setProposal(result);
       setDraft(snapshot(result));
       onStatusChange?.(result.status);
+      void queryClient.invalidateQueries({queryKey:["orders","list"]});
       if(action==="approve") {
         void queryClient.invalidateQueries({queryKey:["orders","commercial-items",org,orderId]});
         try {
