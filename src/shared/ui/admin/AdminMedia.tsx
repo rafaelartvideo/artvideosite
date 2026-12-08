@@ -46,15 +46,6 @@ export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem"
   };
 
   const displayUrl = previewUrl || (currentMediaId ? currentUrl : null);
-  const saveRotation = async (file: File) => {
-    if (!canUpload || uploading || !currentMediaId) throw new Error("Imagem não disponível para edição.");
-    setUploading(true);
-    try {
-      const mediaId = await uploadMediaFile(bucket, file, organizationId);
-      onUpload(mediaId);
-      setViewing(false);
-    } finally { setUploading(false); }
-  };
   const handleRemove = () => {
     if (uploading || !canUpload || !onRemove || !currentMediaId) return;
     setPreviewUrl(null);
@@ -118,7 +109,7 @@ export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem"
           ><Trash2 size={16} /> Remover imagem</AdminButton>}
         </div>
     )}
-    {viewing && displayUrl && <OrderImageLightbox image={{ key: currentMediaId || displayUrl, url: displayUrl, name: label }} initialRotation={previewUrl?0:rotation.degrees} description="Imagem do cadastro." onClose={() => setViewing(false)} onSaveRotation={canUpload && currentMediaId && !uploading ? saveRotation : undefined} />}
+    {viewing && displayUrl && <OrderImageLightbox image={{ key: currentMediaId || displayUrl, url: displayUrl, name: label }} initialRotation={previewUrl?0:rotation.degrees} description="Imagem do cadastro." onClose={() => setViewing(false)} onSaveOrientation={canUpload && currentMediaId && !uploading && !previewUrl && rotation.canSave ? rotation.save : undefined} />}
     {!coverFill && canUpload && onRemove && !currentMediaId && <p className="mt-2 text-[11px] text-muted-foreground">Sem imagem. Você pode deixar este campo vazio.</p>}
   </div>;
 }
