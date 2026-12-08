@@ -13,7 +13,7 @@ import { OrderQuoteSkeleton } from "./OrdersSkeletons";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import {
   changeOrderQuote, emptyOrderQuoteDraft, readOrderPricingAfterApproval,
-  readOrderQuote, reopenApprovedOrderQuote, rejectQuoteAndStartReturn,
+  readOrderQuote, reopenApprovedOrderQuote, rejectQuoteAndStartReturn, rejectQuoteAndStartDisposal,
   type OrderQuoteDraft,type OrderQuoteProposal,
 } from "../infrastructure/order-quote.repository";
 import { OrderQuoteCommercialEditor } from "./OrderQuoteCommercialEditor";
@@ -98,7 +98,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
   onStatusChange?:(status:OrderQuoteProposal["status"])=>void;
   canStartReturn?:boolean;
   onReturnStarted?:(attempt:UnrepairedReturnAttempt)=>void;
-  onDisposalStarted?:(reason:string)=>void;
+  onDisposalStarted?:(attempt:UnrepairedReturnAttempt)=>void;
 }) {
   const queryClient = useQueryClient();
   const org=String(order?.organization_id||"");
@@ -261,6 +261,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     try {
       let result:OrderQuoteProposal;
       let startedReturn:UnrepairedReturnAttempt|null=null;
+      let startedDisposal:UnrepairedReturnAttempt|null=null;
       if(action==="submit"){
         await changeOrderQuote(org,orderId,"save",draft as unknown as Record<string,unknown>);
         result=await changeOrderQuote(org,orderId,"submit");
@@ -270,6 +271,10 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
         if(!proposal?.version)throw new Error("Atualize o orçamento antes de confirmar.");
         const combined=await rejectQuoteAndStartReturn(org,orderId,proposal.version,reason);
         result=combined.quote;startedReturn=combined.attempt;
+      }else if(action==="reject" && startDisposalOnReject && canStartReturn && onDisposalStarted){
+        if(!proposal?.version)throw new Error("Atualize o orçamento antes de confirmar.");
+        const combined=await rejectQuoteAndStartDisposal(org,orderId,proposal.version,reason);
+        result=combined.quote;startedDisposal=combined.attempt;
       }else result=await changeOrderQuote(org,orderId,action,
         action==="reject"?{reason}:
         action==="approve"?{confirmation:"CONFIRMAR_APROVACAO",version:proposal?.version,
@@ -296,11 +301,11 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
         onReturnStarted?.(startedReturn);
         return;
       }
-      if(action==="reject" && result.status==="rejected" && startDisposalOnReject && canStartReturn && onDisposalStarted){
+      if(startedDisposal){
         setConfirmationAction(null);
         setModalFeedback(null);
         setStartDisposalOnReject(false);
-        onDisposalStarted(result.rejection_reason || reason.trim());
+        onDisposalStarted?.(startedDisposal);
         return;
       }
       setModalFeedback({type:"success",message:action==="approve" && executionItems.length===0 ? "Orçamento aprovado. Os itens foram adicionados à execução da OS." : action==="approve" && revisingApprovedQuote ? "Nova versão aprovada. Os itens anteriores foram substituídos e o histórico preservado." : ACTION_SUCCESS[action]});
@@ -607,7 +612,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                       {onDisposalStarted && <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
                         <div className="min-w-0">
                           <label htmlFor="reject-start-disposal" className="text-sm font-semibold text-foreground">Iniciar descarte</label>
-                          <p className="mt-1 text-xs text-muted-foreground">Abre o fluxo de descarte com termo e evidência após a reprovação.</p>
+                          <p className="mt-1 text-xs text-muted-foreground">Coloca o equipamento em aguardando descarte.</p>
                         </div>
                         <button id="reject-start-disposal" type="button" role="switch" aria-checked={startDisposalOnReject} aria-label="Iniciar descarte" disabled={busy}
                           onClick={()=>{setStartDisposalOnReject(value=>!value);setStartReturnOnReject(false);}}
@@ -651,7 +656,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                     {confirmationAction==="approve"
                       ? "Após a confirmação, os itens serão aplicados à mesma OS."
                       : confirmationAction==="reject"
-                        ? (startReturnOnReject&&canStartReturn?"A OS continuará aberta até a entrega do equipamento.":startDisposalOnReject&&canStartReturn?"O descarte será aberto após a reprovação. A OS só será fechada após a confirmação do descarte.":"O motivo da rejeição ficará registrado.")
+                        ? (startReturnOnReject&&canStartReturn?"A OS continuará aberta até a entrega do equipamento.":startDisposalOnReject&&canStartReturn?"A OS ficará aberta aguardando a destinação do equipamento.":"O motivo da rejeição ficará registrado.")
                         : confirmationAction==="reopen"
                           ? "A justificativa ficará no histórico e a nova versão deverá ser encaminhada para aprovação."
                           : "A proposta anterior será preservada no histórico de renegociações."}
