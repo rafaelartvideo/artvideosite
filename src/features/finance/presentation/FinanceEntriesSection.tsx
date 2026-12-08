@@ -16,10 +16,11 @@ import { FinanceTableRow } from "./FinanceTableRow";
 import { FinanceTableSurface } from "./FinanceTableSurface";
 import { useFinanceEntries } from "../application/useFinanceEntries";
 import { listFinancialReceivableCreators } from "../infrastructure/finance-entries.repository";
-import { getFinancialEntryProofUrl, uploadFinancialAttachment } from "../infrastructure/finance-documents.repository";
+import { getFinancialEntryProofAttachment, uploadFinancialAttachment } from "../infrastructure/finance-documents.repository";
 import type { ExpenseSource } from "../infrastructure/expense-scan.repository";
 import { useFinanceFoundation } from "../application/useFinanceFoundation";
-import type { FinancialEntry, FinancialEntryDetail, FinancialEntryType, FinancialSettlementDraft } from "../domain/finance.types";
+import type { FinancialAttachment, FinancialEntry, FinancialEntryDetail, FinancialEntryType, FinancialSettlementDraft } from "../domain/finance.types";
+import { FinanceEvidenceViewer } from "./FinanceOrderEvidenceGallery";
 import { FinanceEntryDetail } from "./FinanceEntryDetail";
 import { FinanceSettlementDialog } from "./FinanceSettlementDialog";
 import { FinanceWarrantyReceivableSetup } from "./FinanceWarrantyReceivableSetup";
@@ -195,29 +196,15 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
   }, [name, documentSearch, os, originSearch, creatorId, dateFrom, dateTo, operationalFilter, sort, pageSize, entryType]);
 
   const isReceivable = entryType === "receivable";
-  const canViewFinancialDocuments = hasPermission("finance.documents.view");
-
+  const canViewFinancialDocuments = hasPermission("finance.documents.view") || hasPermission("finance.documents.manage");
+  const [proofViewer, setProofViewer] = useState<FinancialAttachment | null>(null);
   const openFinancialProof = async (entry: FinancialEntry) => {
     if (!activeOrganizationId || !canViewFinancialDocuments) return;
-    // Abre a aba durante o clique: a URL privada só chega após a consulta.
-    const popup = window.open("", "_blank");
-    if (!popup) {
-      notifyAdmin("Permita pop-ups para abrir o comprovante financeiro.", "error");
-      return;
-    }
-    popup.opener = null;
     try {
-      popup.document.title = "Abrindo comprovante";
-      popup.document.body.textContent = "Abrindo comprovante...";
-      const url = await getFinancialEntryProofUrl(activeOrganizationId, entry.id);
-      if (!url) {
-        popup.close();
-        notifyAdmin("Nenhum comprovante disponível para este lançamento.", "error");
-        return;
-      }
-      if (!popup.closed) popup.location.replace(url);
+      const attachment = await getFinancialEntryProofAttachment(activeOrganizationId, entry.id);
+      if (!attachment) { notifyAdmin("Nenhum comprovante disponível para este lançamento.", "error"); return; }
+      setProofViewer(attachment);
     } catch (error) {
-      if (!popup.closed) popup.close();
       notifyAdmin(systemErrorMessage(error, "Não foi possível abrir o comprovante financeiro."), "error");
     }
   };
@@ -679,5 +666,6 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
       onClose={closeEditor}
       onSave={save}
     />
+    {proofViewer && proofViewer.organization_id === activeOrganizationId && canViewFinancialDocuments && <FinanceEvidenceViewer document={proofViewer} organizationId={activeOrganizationId} onClose={() => setProofViewer(null)} />}
   </div>;
 }
