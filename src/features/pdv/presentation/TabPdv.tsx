@@ -461,7 +461,7 @@ export function TabPdv({
       description="Vendas realizadas, comprovantes e estornos."
       className="h-[min(850px,calc(100dvh-1.5rem))] w-[calc(100vw-1.5rem)] max-w-6xl"
       bodyClassName="overscroll-contain"
-      footer={<div className="flex flex-wrap justify-between gap-2">
+      footer={<div className="flex flex-wrap justify-end gap-2">
         <AdminButton variant="secondary" onClick={() => setWorkspaceModal(null)}>Fechar</AdminButton>
         {canSell && <AdminButton disabled={!canStartSale} onClick={openNewSale}><ShoppingCart size={16} /> Nova venda</AdminButton>}
       </div>}
