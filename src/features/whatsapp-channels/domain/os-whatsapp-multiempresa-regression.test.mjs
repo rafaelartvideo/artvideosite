@@ -1668,9 +1668,9 @@ test("Notas do Dia usa registros originais, datas e posição persistida sem dup
  const schema=read("supabase/migrations/20261208153844_crm_daily_notes_existing_records.sql");
  assert.match(inbox,/<AttendanceDailyNotes key=\{activeOrganizationId/);
  assert.match(ui,/type="date"/);
- assert.match(ui,/shiftDay\(d,-1\)/);
- assert.match(ui,/shiftDay\(d,1\)/);
- assert.match(ui,/pinned.eq.true,completed.eq.false/);
+ assert.match(ui,/shiftDay\(day,-1\)/);
+ assert.match(ui,/shiftDay\(day,1\)/);
+ assert.match(ui,/\.eq\("pinned",true\)\.eq\("completed",false\)/);
  assert.match(ui,/onPointerUp=\{end\}/);
  assert.match(ui,/create_crm_daily_note_v1/);
  assert.match(schema,/insert into public.entity_records/);
@@ -1703,4 +1703,33 @@ test("gestores consultam notas de trabalho da equipe sem alterar os registros do
  assert.match(registration,/notesAction=.*TeamDailyNotesButton/);
  assert.match(dashboard,/operatorId=\{o.id\}/);
  for(const [name,source] of Object.entries({ui,settings,registration,dashboard}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code.length>100);
+});
+
+test("Notas do Dia edita no próprio cartão e mantém agenda estável com scroll progressivo",async()=>{
+ const ui=read("src/features/whatsapp-channels/presentation/AttendanceDailyNotes.tsx");
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const styles=read("src/styles/index.css");
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ assert.match(ui,/field.current.focus\(\{preventScroll:true\}\)/);
+ assert.match(ui,/onClick=\{edit.start\}/);
+ assert.match(ui,/<InlineNoteField edit=\{edit\}/);
+ assert.match(ui,/!bg-transparent.*!text-blue-700/);
+ assert.match(ui,/!text-green-700/);
+ assert.match(ui,/!text-red-700/);
+ assert.match(ui,/className=\{NOTES_MODAL_CLASS\} bodyClassName=\{NOTES_BODY_CLASS\}/);
+ assert.match(ui,/h-\[min\(38rem,calc\(100dvh-1.5rem\)\)\]/);
+ assert.match(ui,/headerActions=\{managerAccess.data&&!editor/);
+ assert.match(ui,/setTeam\(v=>!v\)/);
+ assert.match(ui,/team&&managerAccess.data\?<TeamDailyNotesContent/);
+ assert.match(ui,/useProgressiveItemsQuery<NotePage>/);
+ assert.match(ui,/<AdminProgressiveTable/);
+ assert.match(ui,/bg-gradient-to-b from-card to-transparent/);
+ assert.match(ui,/bg-gradient-to-t from-card to-transparent/);
+ assert.doesNotMatch(ui,/Carregando notas\.\.\./);
+ assert.match(ui,/y:Math.max\(viewport.top,/);
+ assert.match(ui,/visibility:hidden\?"hidden":"visible"/);
+ assert.match(inbox,/data-attendance-notes-header="true"/);
+ assert.match(layout,/coverShell && "admin-dialog-cover-shell"/);
+ assert.match(styles,/\.admin-dialog-overlay\.admin-dialog-cover-shell\s*\{\s*top: 0 !important/);
+ assert.ok((await transformWithEsbuild(ui,"AttendanceDailyNotes.tsx",{loader:"tsx"})).code.length>100);
 });
