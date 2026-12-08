@@ -19,10 +19,11 @@ function todayDate() {
 
 // Etapa inicial da própria ação Dar baixa. A OS não solicita dados de cobrança.
 export function FinanceWarrantyReceivableSetup({
-  organizationId, entryId, defaultPartnerId, onClose, onPrepared,
+  organizationId, entryId, completionDate, defaultPartnerId, onClose, onPrepared,
 }:{
   organizationId:string;
   entryId:string;
+  completionDate:string;
   defaultPartnerId?: string | null;
   onClose:()=>void;
   onPrepared:()=>Promise<void>;
@@ -35,7 +36,7 @@ export function FinanceWarrantyReceivableSetup({
   const [loadError,setLoadError]=useState("");
   const [partnerId,setPartnerId]=useState("");
   const [amount,setAmount]=useState("");
-  const [dueDate,setDueDate]=useState(todayDate);
+  const [dueDate,setDueDate]=useState(()=>completionDate || todayDate());
   const [notes,setNotes]=useState("");
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
