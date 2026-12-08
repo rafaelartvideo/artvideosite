@@ -31,10 +31,11 @@ export function OrderChecklistMobileBridge({
   orderId: string;
   osNumber?: string | null;
   disabled?: boolean;
-  scope?: "checklist" | "documents" | "payment-proof";
+  scope?: "checklist" | "documents" | "payment-proof" | "terminal-return" | "terminal-disposal";
   onDocumentsUpdated?: () => void;
 }) {
   const { activeOrganizationId } = useAuth();
+  const terminalEvidence=scope==="terminal-return"||scope==="terminal-disposal";
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState<MobileOrderChecklistSession | null>(null);
@@ -110,7 +111,7 @@ export function OrderChecklistMobileBridge({
       if (lastChecklistUpdateRef.current) setSavedChanges(current => current + 1);
       else setSavedChanges(1);
       lastChecklistUpdateRef.current = updatedAt;
-      if (scope === "payment-proof") {
+      if (scope === "payment-proof" || terminalEvidence) {
         void Promise.resolve().then(() => onDocumentsUpdated?.()).catch(error => {
           setError(error instanceof Error ? error.message : "Não foi possível atualizar as evidências recebidas.");
         });
@@ -166,10 +167,10 @@ export function OrderChecklistMobileBridge({
       if (expiryTimer !== null) window.clearTimeout(expiryTimer);
       unsubscribe();
     };
-  }, [session?.id, expired, orderId, queryClient, scope, onDocumentsUpdated]);
+  }, [session?.id, expired, orderId, queryClient, scope, terminalEvidence, onDocumentsUpdated]);
 
   const checklistUrl = session
-    ? `${window.location.origin}/checklist-mobile?session=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}${scope === "payment-proof" ? "&mode=payment-proof" : scope === "documents" ? "&mode=documents" : ""}`
+    ? `${window.location.origin}/checklist-mobile?session=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}${scope === "payment-proof" ? "&mode=payment-proof" : scope === "documents" ? "&mode=documents" : terminalEvidence ? "&mode="+scope : ""}`
     : "";
   const expiryLabel = session?.expiresAt
     ? new Date(session.expiresAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
@@ -179,17 +180,17 @@ export function OrderChecklistMobileBridge({
     <>
       <AdminUseMobileButton
         connected={connected}
-        showOnMobile={scope === "payment-proof"}
+        showOnMobile={scope === "payment-proof" || terminalEvidence}
         disabled={disabled || !activeOrganizationId}
         onClick={openBridge}
-        title={scope === "payment-proof" ? "Registrar comprovante e evidência de entrega pelo celular" : scope === "documents" ? "Adicionar anexos, preencher checklist e fotografar situações da OS" : "Fazer o checklist desta OS pelo celular"}
+        title={terminalEvidence?"Registrar evidência pelo celular":scope === "payment-proof" ? "Registrar comprovante e evidência de entrega pelo celular" : scope === "documents" ? "Adicionar anexos, preencher checklist e fotografar situações da OS" : "Fazer o checklist desta OS pelo celular"}
       />
 
       <AdminDialog
         open={open}
         onClose={() => setOpen(false)}
-        title={`${scope === "payment-proof" ? "Evidências da conclusão" : scope === "documents" ? "Documentos" : "Checklist"} da OS ${osNumber ? `#${osNumber}` : ""} pelo celular`}
-        description={scope === "payment-proof" ? "Escaneie o QR ou informe o código na página de captura. Envie comprovante de pagamento e evidência de entrega pelo mesmo acesso, com classificação automática na OS."
+        title={`${terminalEvidence?(scope==="terminal-return"?"Evidência de devolução":"Evidência de descarte"):scope === "payment-proof" ? "Evidências da conclusão" : scope === "documents" ? "Documentos" : "Checklist"} da OS ${osNumber ? `#${osNumber}` : ""} pelo celular`}
+        description={terminalEvidence?"Escaneie o QR ou informe o código para tirar foto ou enviar a evidência desta OS.":scope === "payment-proof" ? "Escaneie o QR ou informe o código na página de captura. Envie comprovante de pagamento e evidência de entrega pelo mesmo acesso, com classificação automática na OS."
           : scope === "documents"
           ? "Escaneie o QR Code para acessar os documentos da OS pelo celular, sem precisar fazer login."
           : "Escaneie o QR no celular. A conexão é temporária e abre somente o checklist desta OS, sem exigir login no celular."}
@@ -233,7 +234,7 @@ export function OrderChecklistMobileBridge({
                     {connected ? "Celular conectado" : "Aguardando o celular"}
                   </p>
                   <p className="mt-0.5 text-xs text-[#5a6a82]">
-                    {connected ? "Os registros enviados pelo celular aparecem automaticamente na OS." : scope === "payment-proof" ? "As evidências aparecem automaticamente na conclusão da OS." : scope === "documents" ? "O QR abre anexos, checklist e fotos das situações desta OS." : "O QR abre diretamente o checklist desta OS."}
+                    {connected ? "Os registros enviados pelo celular aparecem automaticamente na OS." : (scope === "payment-proof" || terminalEvidence) ? "As evidências aparecem automaticamente na conclusão da OS." : scope === "documents" ? "O QR abre anexos, checklist e fotos das situações desta OS." : "O QR abre diretamente o checklist desta OS."}
                   </p>
                 </div>
               </div>
@@ -253,7 +254,7 @@ export function OrderChecklistMobileBridge({
 
               {savedChanges > 0 && (
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-700">
-                  <CheckCircle2 size={15} /> {scope === "documents" ? "Documentos atualizados pelo celular." : "Checklist atualizado pelo celular."}
+                  <CheckCircle2 size={15} /> {(scope === "documents" || terminalEvidence || scope==="payment-proof") ? "Documentos atualizados pelo celular." : "Checklist atualizado pelo celular."}
                 </div>
               )}
 
