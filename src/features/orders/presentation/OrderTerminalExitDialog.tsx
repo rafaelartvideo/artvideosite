@@ -428,12 +428,6 @@ export function OrderTerminalExitDialog({
           </div>}
           </>}
         </section>
-        {!initiating&&<><div className="text-xs font-semibold text-amber-700">Aguardando descarte</div><div className="flex items-end gap-2"><div className="min-w-0 flex-1"><FSelect label="Instituição destinatária (opcional)" value={partnerId}
-            onChange={(e:any)=>setPartnerId(e.target.value)} disabled={submitting}
-            options={[{value:"",label:"Nenhuma"},...partners.map(item=>({value:item.id,label:item.name}))]}/></div>
-            {canCreatePartner&&<AdminIconButton ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0" onClick={()=>setCreatingPartner(true)} disabled={submitting}><Plus size={18}/></AdminIconButton>}</div>
-            {cancelConfirm&&<div className="space-y-2 rounded-lg border border-border p-3"><p className="text-sm">Cancelar o descarte e restaurar a situação anterior?</p><div className="flex justify-end gap-2"><AdminButton variant="secondary" onClick={()=>setCancelConfirm(false)}>Voltar</AdminButton><AdminButton variant="danger" loading={submitting} disabled={submitting} onClick={()=>void cancelReturn()}>Confirmar cancelamento</AdminButton></div></div>}</>}
-        </section>}
         {!initiating&&<>
         <section className="space-y-2 border-t border-border pt-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
