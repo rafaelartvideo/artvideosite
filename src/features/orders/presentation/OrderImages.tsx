@@ -7,6 +7,7 @@ import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { generatedFileName } from "@/shared/domain/generated-file-name";
 import { AdminButton, AdminDialog, Section } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
+import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
 import type { OrderImage } from "../domain/order-image";
 export type { OrderImage } from "../domain/order-image";
 
@@ -519,7 +520,9 @@ function openOrderImageWindow(): DetachedOrderImageWindow | null {
   }
 }
 
-export function OrderImageLightbox({ image, onClose }: { image: OrderImage; onClose: () => void }) {
+export function OrderImageLightbox({ image, onClose, onSaveRotation, description = "Imagem vinculada à ordem de serviço." }: {
+  image: OrderImage; onClose: () => void; onSaveRotation?: (file: File) => Promise<void> | void; description?: string;
+}) {
   const { url: mediaUrl } = useMediaUrl(image.url ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
   const [busyFormat, setBusyFormat] = useState<OrderImageDownloadFormat | null>(null);
@@ -528,6 +531,22 @@ export function OrderImageLightbox({ image, onClose }: { image: OrderImage; onCl
   const [detached, setDetached] = useState<DetachedOrderImageWindow | null>(null);
   const [orientation, setOrientation] = useState({ key: image.key, degrees: 0 });
   const rotation = orientation.key === image.key ? orientation.degrees : 0;
+  const [savingRotation, setSavingRotation] = useState(false);
+  const saveRotation = async () => {
+    if (!onSaveRotation || !rotation || savingRotation) return;
+    setSavingRotation(true);
+    setDownloadError("");
+    try {
+      const source = await loadOrderImageBlob(image);
+      const file = image.file || new File([source.blob], source.fileName, { type: source.blob.type });
+      await onSaveRotation(await rotatePhotoFile(file, rotation));
+      setOrientation({ key: image.key, degrees: 0 });
+      notifyAdmin("Rotação salva.", "success");
+    } catch (error) {
+      console.error("[PHOTO] rotation save failed", error);
+      setDownloadError("Não foi possível salvar a rotação. A foto original foi mantida.");
+    } finally { setSavingRotation(false); }
+  };
   const sideways = rotation === 90 || rotation === 270;
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -732,15 +751,19 @@ export function OrderImageLightbox({ image, onClose }: { image: OrderImage; onCl
 
   const rotationActions = url ? <>
     <button type="button" aria-label="Girar foto à esquerda" title="Girar foto à esquerda"
-      onClick={() => rotatePhoto(-90)}
+      disabled={savingRotation} onClick={() => rotatePhoto(-90)}
       className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-primary">
       <RotateCcw size={16}/>
     </button>
     <button type="button" aria-label="Girar foto à direita" title="Girar foto à direita"
-      onClick={() => rotatePhoto(90)}
+      disabled={savingRotation} onClick={() => rotatePhoto(90)}
       className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-primary">
       <RotateCw size={16}/>
     </button>
+    {onSaveRotation && rotation !== 0 && <AdminButton variant="primary" size="sm" loading={savingRotation}
+      onClick={() => void saveRotation()} aria-label="Salvar rotação" title="Salvar rotação">
+      Salvar rotação
+    </AdminButton>}
   </> : null;
 
   const zoomActions = url ? <div role="group" aria-label="Controles de zoom" className="flex shrink-0 items-center justify-center gap-1 pt-2 text-white">
@@ -853,7 +876,7 @@ export function OrderImageLightbox({ image, onClose }: { image: OrderImage; onCl
     open
     onClose={onClose}
     title={image.name || "Visualizar imagem"}
-    description="Imagem vinculada à ordem de serviço."
+    description={description}
     minimizedDescription={image.name || "Imagem da OS"}
     className="max-w-6xl"
     headerActions={<>
