@@ -21,6 +21,7 @@ export async function listFinanceWarrantyPartners(organizationId: string): Promi
     .select("id,name,document,roles:entity_roles!inner(role,is_active)")
     .eq("organization_id",organizationId)
     .eq("is_active",true)
+    .contains("partner_modalities",["warranty"])
     .eq("roles.role","partner")
     .eq("roles.is_active",true)
     .order("name");
