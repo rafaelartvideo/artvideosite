@@ -58,3 +58,17 @@ test('recording list is server-paginated and both playback and download use auth
 });
 
 test('recording duration and modal layout use shared components',async()=>{const api=await load();assert.equal(api.formatRecordingDuration(139.74000000000001),'2min 19s');assert.equal(api.formatRecordingDuration(3661),'1h 01min 01s');assert.equal(api.formatRecordingDuration(12.4),'12s');const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');for(const snippet of ['PbxSettingsFooter','<AdminCard square>','showFilteredTotal={hasFilters}','preparePbxPrompt','variant="success"','variant="tertiary"','Cliente / Número'])assert.ok(page.includes(snippet),snippet);});
+
+test('customer and PABX recordings reuse the CRM audio player while only the customer table scrolls progressively',async()=>{
+ const customer=readFileSync('src/features/customers/presentation/CustomerRecordings.tsx','utf8');
+ const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');
+ const player=readFileSync('src/shared/ui/admin/AdminRecordingPlayer.tsx','utf8');
+ for(const [name,source] of [['customer',customer],['page',page],['player',player]])await transformWithEsbuild(source,name+'.tsx',{loader:'tsx'});
+ for(const source of [customer,page]){assert.match(source,/<AdminRecordingPlayer /);assert.doesNotMatch(source,/<audio[^>]*\bcontrols\b/);}
+ assert.match(customer,/useInfiniteQuery/);assert.match(customer,/<AdminProgressiveTable /);assert.match(customer,/p_page_size:PAGE_SIZE/);assert.match(customer,/abortSignal\(signal\)/);
+ assert.match(customer,/h-\[min\(560px/);assert.match(customer,/bg-gradient-to-t from-card to-transparent/);
+ assert.match(page,/<PaginationBar /);assert.doesNotMatch(page,/<AdminProgressiveTable /);
+ assert.match(player,/media\.currentTime/);assert.match(player,/media\.volume/);assert.match(player,/media\.pause\(\)/);assert.match(player,/removeAttribute\("src"\)/);
+ assert.match(player,/aria-label="Posição da gravação"/);assert.match(player,/aria-label="Volume da gravação"/);assert.match(player,/Forma de onda ilustrativa/);
+ assert.doesNotMatch(player,/<audio[^>]*\bcontrols\b/);
+});
