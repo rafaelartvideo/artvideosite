@@ -12,7 +12,17 @@ import {
 } from "@/shared/domain/formatters";
 import type { Registration, RegistrationRole } from "../infrastructure/registrations.repository";
 
+export const PARTNER_MODALITIES = [
+  { value: "warranty", label: "Garantia de fabricante" },
+  { value: "commercial", label: "Parceria comercial" },
+  { value: "logistics", label: "Parceria logística" },
+  { value: "other", label: "Outros" },
+] as const;
+export type PartnerModality = typeof PARTNER_MODALITIES[number]["value"];
+
 export type RegistrationFormState = {
+  partner_modalities?: PartnerModality[];
+  warranty_auto_account?: boolean;
   person_type: "PF" | "PJ";
   name: string;
   legal_name: string;
@@ -57,6 +67,8 @@ export const emptyRegistrationForm = (): RegistrationFormState => ({
   email: "",
   is_active: true,
   roles: ["customer"],
+  partner_modalities: [],
+  warranty_auto_account: true,
   job_title: "",
   team_name: "",
   admission_date: "",
@@ -109,6 +121,8 @@ export function registrationFormFromRecord(registration: Registration): Registra
     email: registration.email || "",
     is_active: registration.is_active !== false,
     roles: activeRegistrationRoles(registration),
+    partner_modalities: registration.partner_modalities || [],
+    warranty_auto_account: registration.warranty_auto_account !== false,
     job_title: employee?.job_title || "",
     team_name: employee?.team_name || "",
     admission_date: employee?.admission_date || "",
@@ -150,6 +164,8 @@ export function registrationDisplayName(form: RegistrationFormState) {
 export function registrationEntityPayload(form: RegistrationFormState) {
   return {
     person_type: form.person_type,
+    partner_modalities: form.roles.includes("partner") ? form.partner_modalities || [] : [],
+    warranty_auto_account: form.warranty_auto_account !== false,
     name: registrationDisplayName(form),
     legal_name: form.person_type === "PJ" ? form.legal_name.trim() : "",
     trade_name: form.person_type === "PJ" ? form.trade_name.trim() : "",
