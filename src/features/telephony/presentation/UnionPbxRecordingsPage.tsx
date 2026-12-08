@@ -8,6 +8,7 @@ import { FInput, FToggle, AdminSelect, AdminFieldLabel } from '@/shared/ui/admin
 import { PageHeader, AdminButton, AdminIconButton, AdminSectionEmpty, AdminDialog, AdminCard } from '@/shared/ui/admin/AdminLayout';
 import { AdminSubsectionTabs } from '@/shared/ui/admin/AdminSubsectionTabs';
 import { PaginationBar } from '@/shared/ui/admin/AdminPagination';
+import { AdminRecordingPlayer } from '@/shared/ui/admin/AdminRecordingPlayer';
 import { downloadBlobFile } from '@/shared/application/download-file';
 import { PbxSettingsSpinner, usePbxSettingsPreparation, PbxSettingsFooter } from './PbxSettingsPreparation';
 import { formatPbxNumber } from '../domain/pbx-display';
@@ -175,7 +176,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
   {playerRow&&<AdminDialog open onClose={closePlayer} title="Gravação da chamada" description={playerRow.contact_name||formatPbxNumber(playerRow.contact_number||'')} minimizable={false} showOverlay={false}
     footer={<div className="flex justify-end gap-2"><AdminButton variant="tertiary" disabled={Boolean(mediaBusy)} onClick={()=>void access(playerRow,'download')}><Download size={16}/> Baixar</AdminButton><AdminButton variant="secondary" onClick={closePlayer}>Fechar</AdminButton></div>}>
     <div className="space-y-4"><p className="text-sm text-muted-foreground">{new Date(playerRow.started_at).toLocaleString('pt-BR')} · {formatRecordingDuration(playerRow.duration_seconds)} · {direction[playerRow.scope]}</p>
-     <audio ref={audio} src={playerUrl} controls preload="metadata" className="w-full" onError={()=>setMediaError('Não foi possível reproduzir o áudio. Feche e abra novamente.')}/>
+     <AdminRecordingPlayer src={playerUrl} durationSeconds={playerRow.duration_seconds} audioRef={audio} onError={()=>setMediaError('Não foi possível reproduzir o áudio. Feche e abra novamente.')}/>
      {mediaError&&<p role="alert" className="text-sm text-destructive">{mediaError}</p>}
     </div>
    </AdminDialog>}
