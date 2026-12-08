@@ -1,3 +1,4 @@
+import { OrderDetailsSkeleton } from "./OrdersSkeletons";
 import { fiscalSourcePdfFilename } from "@/features/fiscal/domain/fiscal-source-filename.mjs";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { getOrderStatusBadgeClass } from "../domain/order-status-palette";
@@ -768,7 +769,7 @@ export function OrderDetailsPage(props: Props) {
   };
 
   // Não exibir dados ou ações da OS anterior durante a troca de rota.
-  if (visible && transitionPending) return <AdminPage open onClose={closePage} smoothMotion={false} breadcrumb="Ordens de Serviço" title="Detalhes da OS" maxW="max-w-[1440px]"><div className="sr-only" role="status">Consultando dados da ordem de serviço.</div></AdminPage>;
+  if (visible && transitionPending) return <OrderDetailsSkeleton onClose={closePage}/>;
 
   if (routedSubpageDenied && detail) {
     return <AdminPage open onClose={onCloseSubpage} breadcrumb={`Ordens de Serviço > ${detail.os_number || "OS"}`} title="Acesso restrito" subtitle="Você não possui permissão para acessar esta seção da OS." maxW="max-w-2xl"><div className="p-5"><BtnSecondary onClick={onCloseSubpage}>Voltar para a OS</BtnSecondary></div></AdminPage>;
@@ -813,18 +814,20 @@ export function OrderDetailsPage(props: Props) {
       }}
       onDone={result=>{
         setTerminalOutcome(null);setTerminalInitialAttempt(null);
-        details.setDetail((current:any)=>current?.id===detail.id
-          ? {...current,is_solved:result.outcome==="disposal_confirmed",completed_at:result.completed_at,
-            closure_outcome:result.outcome,final_total:0,
-            order_status:{...(current.order_status||{}),name:"Fechada"}}
-          :current);
+        const closedStatus=statuses.find((item:any)=>String(item.name||"").toLowerCase()==="fechada");
+        const closedSituation=situations.find((item:any)=>item.slug===(result.outcome==="disposal_confirmed"?"descarte":"equipamento-devolvido-sem-reparo"));
+        void details.syncConfirmedOrderPatch(detail.id,{
+          is_solved:result.outcome==="disposal_confirmed",completed_at:result.completed_at,
+          completed_by:userId,closure_outcome:result.outcome,service_price:0,parts_total:0,subtotal:0,final_total:0,
+          discount_type:"amount",discount_percentage:0,discount_amount:0,
+          ...(closedStatus?{status_id:closedStatus.id,order_status:closedStatus}:{order_status:{name:"Fechada"}}),
+          ...(closedSituation?{situation_id:closedSituation.id,situation:closedSituation,situation_started_at:result.completed_at}:{}),
+        });
         notifyAdmin(result.outcome==="disposal_confirmed"
           ? "Descarte confirmado. OS fechada com evidência."
           : "Devolução sem reparo confirmada. OS fechada com evidência.","success");
-        void queryClient.invalidateQueries({queryKey:["orders"]});
         void queryClient.invalidateQueries({queryKey:["finance","losses",detail.organization_id]});
         void queryClient.invalidateQueries({queryKey:["inventory"]});
-        void details.retryDetailLoad();
       }}
     />}
     {whatsAppModal}
@@ -968,13 +971,10 @@ export function OrderDetailsPage(props: Props) {
               footerHostId={"os-return-diagnosis-toolbar-" + detail.id}
               canClassify={!monitorView && (hasPermission("orders.edit") || hasPermission("orders.update"))}
               onClassified={(kind, diagnosis, solution) => {
-                details.setDetail((current: any) => current?.id === detail.id
-                  ? { ...current, diagnosis, solution, return_classification: kind === "same_part" ? "covered" : "unrelated" }
-                  : current);
+                void details.syncConfirmedOrderPatch(detail.id,{diagnosis,solution,return_classification:kind==="same_part"?"covered":"unrelated"});
                 setDetailSection(kind === "different_part" ? "products-services" : "details");
                 // Persiste a nova etapa imediatamente e reconcilia com os dados
                 // completos do banco sem exigir recarregar a OS manualmente.
-                void details.retryDetailLoad();
               }}
               />
             </>
