@@ -974,7 +974,13 @@ export function OrderDetailsPage(props: Props) {
           actionsHostId={"os-quote-actions-" + detail.id}
           onStatusChange={status => setQuoteState({ orderId: detail.id, status })}
            canStartReturn={!monitorView && hasPermission("orders.complete") && !detail.completed_at && !detail.cancelled_at}
-           onReturnStarted={attempt=>{
+           onDisposalStarted={reason=>{
+              if(terminalOrderIdRef.current!==detail.id || !hasPermission("orders.complete") || detail.completed_at || detail.cancelled_at)return;
+              setTerminalInitialAttempt(null);
+              setTerminalInitialReason("Descarte após reprovação do orçamento: "+reason);
+              setTerminalOutcome("disposal_confirmed");
+            }}
+            onReturnStarted={attempt=>{
              if(terminalOrderIdRef.current!==detail.id)return;
              setTerminalInitialReason(attempt.observations);
               setTerminalInitialAttempt(attempt);
@@ -1038,7 +1044,7 @@ export function OrderDetailsPage(props: Props) {
         hasPermission={hasPermission}
         onClose={closePage}
         onStatusChange={statusId => updateOrderStatus(detail, statusId)}
-        onSituationChange={situationId => { void updateOrderSituation(detail, situationId); }}
+        onSituationChange={situationId => { if(quoteExecutionAllowed) void updateOrderSituation({...detail,quote_proposal:quoteWorkflowEnabled?{status:quoteState?.status}:null}, situationId); }}
         onRequestParts={openPartRequestModal}
         partsRequestEnabled={partsRequestEnabled}
         onResolve={() => openSolveOrder(detail)}
