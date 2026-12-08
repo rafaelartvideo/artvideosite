@@ -67,11 +67,13 @@ export function OrderSignatureRequestDialog({
   onRefreshRequests,
   onClose,
   onCreated,
+  prepareWhatsAppDraft = false,
   embedded = false,
   onBusyChange,
 }: {
   open: boolean;
   embedded?: boolean;
+  prepareWhatsAppDraft?: boolean;
   onBusyChange?: (busy:boolean)=>void;
   order: any;
   templates: PrintTemplate[];
@@ -90,6 +92,7 @@ export function OrderSignatureRequestDialog({
   onClose: () => void;
   onCreated: (result: {
     link?: string | null;
+    whatsapp_draft?: {phone:string;name:string;message:string};
     email_warning?: string | null;
     whatsapp_warning?: string | null;
     finalization_warning?: string | null;
@@ -218,13 +221,14 @@ export function OrderSignatureRequestDialog({
     if (!activeRequest || saving || previousAttemptRequest) return;
     // Never send a personal signature link to a new/different recipient.
     const canSendInvite = existingMatchesSigner && Boolean(activeRequest.external_signer_phone)
-      && unionEnabled !== null && !channelStatusError;
-    const whatsappTab = canSendInvite && unionEnabled === false ? window.open("about:blank", "_blank") : null;
+      && (prepareWhatsAppDraft || (unionEnabled !== null && !channelStatusError));
+    const whatsappTab = !prepareWhatsAppDraft && canSendInvite && unionEnabled === false ? window.open("about:blank", "_blank") : null;
     if (whatsappTab) whatsappTab.opener = null;
     setSaving(true);
     try {
       const link = await getSignatureAdminLink(order.organization_id, activeRequest.id);
       let whatsappWarning: string | null = null;
+      let whatsappDraft: {phone:string;name:string;message:string}|undefined;
       if (canSendInvite) {
         try {
           const company = await getCompanyPrintContext(order.organization_id);
@@ -235,7 +239,9 @@ export function OrderSignatureRequestDialog({
             operatorName: printedBy,
           });
           if (!whatsappUrl) throw new Error("Não foi possível preparar o convite de assinatura.");
-          if (unionAvailableRef.current === true) {
+          if (prepareWhatsAppDraft) {
+            whatsappDraft={phone:activeRequest.external_signer_phone||"",name:activeRequest.external_signer_name||"",message:signatureInviteText(whatsappUrl)};
+          } else if (unionAvailableRef.current === true) {
             if (whatsappTab && !whatsappTab.closed) whatsappTab.close();
             await sendOrderSignatureViaUnionWhatsApp({
               organizationId: order.organization_id, orderId: order.id,
@@ -255,7 +261,8 @@ export function OrderSignatureRequestDialog({
         link,
         request: activeRequest,
         reused: true,
-        resent: canSendInvite && !whatsappWarning,
+        resent: !prepareWhatsAppDraft && canSendInvite && !whatsappWarning,
+        whatsapp_draft:whatsappDraft,
         whatsapp_warning: whatsappWarning,
       });
       onClose();
@@ -297,7 +304,7 @@ export function OrderSignatureRequestDialog({
     if (Object.keys(nextErrors).length > 0) return;
     // Reservar a aba no clique somente quando não há SAC; gerar PDF e link
     // leva tempo e abrir o WhatsApp após um await seria bloqueado.
-    const whatsappTab = unionEnabled === false && selectedTemplate.require_external_signature && [10,11].includes(selectedSignerPhone.length)
+    const whatsappTab = !prepareWhatsAppDraft && unionEnabled === false && selectedTemplate.require_external_signature && [10,11].includes(selectedSignerPhone.length)
       ? window.open("about:blank", "_blank")
       : null;
     if (whatsappTab) whatsappTab.opener = null;
@@ -371,6 +378,7 @@ export function OrderSignatureRequestDialog({
 
       const frozenResult = await attachFrozenPrintPdf(order.organization_id, result.request.id, frozenPdf, result.base_pdf_upload);
       let whatsappWarning: string | null = null;
+      let whatsappDraft: {phone:string;name:string;message:string}|undefined;
       const confirmedPhone=phoneDigits(result.request.external_signer_phone);
       if (result.link && result.request?.id && externalSigner && [10,11].includes(confirmedPhone.length) && confirmedPhone===selectedSignerPhone) {
         try {
@@ -381,7 +389,9 @@ export function OrderSignatureRequestDialog({
             operatorName: printedBy,
           });
           if (!whatsappUrl) throw new Error("Não foi possível preparar o convite de assinatura.");
-          if (unionAvailableRef.current === true) {
+          if (prepareWhatsAppDraft) {
+            whatsappDraft={phone:confirmedPhone,name:result.request.external_signer_name||externalSigner.name,message:signatureInviteText(whatsappUrl)};
+          } else if (unionAvailableRef.current === true) {
             if (whatsappTab && !whatsappTab.closed) whatsappTab.close();
             await sendOrderSignatureViaUnionWhatsApp({
               organizationId: order.organization_id, orderId: order.id,
@@ -404,6 +414,7 @@ export function OrderSignatureRequestDialog({
       }
       onCreated({
         link: result.link,
+        whatsapp_draft:whatsappDraft,
         email_warning: result.email_warning,
         whatsapp_warning: whatsappWarning,
         finalization_warning: frozenResult.final_pdf_hash ? null : result.finalization_warning,
@@ -432,9 +443,9 @@ export function OrderSignatureRequestDialog({
       <BtnPrimary
         onClick={() => void (previousAttemptRequest ? cancelPreviousAttemptRequest() : activeRequest ? reuseExisting() : submit())}
         loading={saving}
-        loadingText="Enviando..."
+        loadingText={prepareWhatsAppDraft?"Preparando...":"Enviando..."}
         disabled={onlineTemplates.length === 0 || checkingRequests || Boolean(currentRequestsError) || saving || (previousAttemptRequest&&!hasPermission("documents.signatures.cancel"))}
-      >{previousAttemptRequest?"Cancelar assinatura anterior":activeRequest ? (existingMatchesSigner ? "Reenviar link existente" : "Ver link existente") : "Criar e enviar"}</BtnPrimary>
+      >{previousAttemptRequest?"Cancelar assinatura anterior":activeRequest ? (existingMatchesSigner ? (prepareWhatsAppDraft?"Abrir atendimento":"Reenviar link existente") : "Ver link existente") : (prepareWhatsAppDraft?"Criar e continuar":"Criar e enviar")}</BtnPrimary>
     </div>;
   const formContent = <>
     {preparing ? (
