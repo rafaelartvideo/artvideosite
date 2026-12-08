@@ -53,6 +53,7 @@ export function useOrderResolution({
   organizationId,
   detail,
   setDetail,
+  syncConfirmedOrderPatch,
   setOrders,
   detailPartRequests,
   getTestPendingQuantity,
@@ -70,6 +71,7 @@ export function useOrderResolution({
   organizationId?: string | null;
   detail: any;
   setDetail: Dispatch<SetStateAction<any>>;
+  syncConfirmedOrderPatch:(id:string,patch:Record<string,unknown>)=>Promise<void>;
   setOrders: Dispatch<SetStateAction<any[]>>;
   detailPartRequests: PartRequestForReview[];
   getTestPendingQuantity: (
@@ -391,14 +393,13 @@ export function useOrderResolution({
 
       // A solução e os uploads terminaram. Não aguardar GETs de listas e
       // imagens para encerrar o estado de salvamento e informar o resultado.
-      setDetail((current: any) => current ? ({
-        ...current,
+      void syncConfirmedOrderPatch(orderId,{
         is_solved: true,
         solved_at: new Date().toISOString(),
         diagnosis,
         solution,
         loose_parts: solveDraft.looseParts || null,
-      }) : current);
+      });
       setOrders(current => current.map(order => order.id === orderId ? {
         ...order,
         is_solved: true,
@@ -414,7 +415,7 @@ export function useOrderResolution({
             listServiceOrderUsedItems(orderId),
             listServiceOrderMedia(orderId),
           ]);
-          if (freshDetail.data) setDetail({ ...freshDetail.data, technical_values: technicalValuesResult.data || [] });
+          if (freshDetail.data) setDetail((current:any)=>current?.id===orderId&&current.organization_id===targetOrganizationId?{...current,...freshDetail.data,technical_values:technicalValuesResult.data||[]}:current);
           setDetailUsedItems(usedResult.data || []);
           const mediaLinks = mediaResult.data || [];
           replaceOrderImages(mediaLinks
@@ -502,14 +503,13 @@ export function useOrderResolution({
 
       // O RPC de reversão já confirmou a transação. Atualizar as leituras
       // secundárias sem reter "Desfazendo..." nem tratar falha de GET como falha da reversão.
-      setDetail((current: any) => current ? ({
-        ...current,
+      void syncConfirmedOrderPatch(orderId,{
         is_solved: false,
         solved_at: null,
         diagnosis: null,
         solution: null,
         loose_parts: null,
-      }) : current);
+      });
       setOrders(current => current.map(order => order.id === orderId ? {
         ...order,
         is_solved: false,
@@ -530,7 +530,7 @@ export function useOrderResolution({
             listServiceOrderUsedItems(orderId),
             listServiceOrderMedia(orderId),
           ]);
-          if (freshDetail.data) setDetail({ ...freshDetail.data, technical_values: technicalValuesResult.data || [] });
+          if (freshDetail.data) setDetail((current:any)=>current?.id===orderId&&current.organization_id===targetOrganizationId?{...current,...freshDetail.data,technical_values:technicalValuesResult.data||[]}:current);
           setDetailUsedItems(usedResult.data || []);
           const mediaLinks = mediaResult.data || [];
           replaceOrderImages(mediaLinks
