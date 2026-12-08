@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { ExternalLink, PanelTop, Plus, X } from "lucide-react";
+import { ExternalLink, PanelTop, Plus, QrCode, X } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { adminPath } from "@/features/admin-shell/admin-routes";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
@@ -66,6 +67,8 @@ export type WhatsAppModalContext = {
         phone: string;
         customerName: string;
         initialMessage?:string;
+        signatureLink?:string;
+        signatureRecipientPhone?:string;
         onNotificationSent?:(conversationId:string,providerMessageId:string)=>Promise<void>;
         documentOptions?: Array<{id:string;label:string}>;
         prepareDocument?: (templateId:string)=>Promise<File>;
@@ -93,6 +96,8 @@ type Props = {
 export function WhatsAppConversationModal({ open, onClose, context, detached=false, onDetach, onReintegrate }: Props) {
   const { organizationId, source } = context;
   const [notificationSent,setNotificationSent]=useState(false);
+  const signatureLink=source.kind==="order"?source.signatureLink:undefined;
+  const [showSignatureQr,setShowSignatureQr]=useState(Boolean(signatureLink));
   const notificationGate=useRef(false);
   const confirmNotification=(conversationId:string,providerMessageId:string)=>{
     if(source.kind!=="order"||!source.onNotificationSent||notificationGate.current)return;
@@ -195,7 +200,9 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         "order_recipients",{service_order_id:source.orderId})
         .then(result=>{
           if(cancelled)return;
-          const recipients=result.recipients||[];
+          const allRecipients=result.recipients||[];
+          const signaturePhones=source.signatureRecipientPhone?phoneCandidates(source.signatureRecipientPhone):null;
+          const recipients=signaturePhones?allRecipients.filter((item:Recipient)=>phoneCandidates(item.phone).some(phone=>signaturePhones.includes(phone))):allRecipients;
           setOrderRecipients(recipients);
           // Não pedir escolha quando há apenas um número de destino.
           // A API retorna números normalizados e únicos, evitando repetir
@@ -322,7 +329,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     }
   };
 
-  const canDetach=source.kind==="order" && !source.onNotificationSent && !detached && Boolean(onDetach)
+  const canDetach=source.kind==="order" && !source.onNotificationSent && !source.signatureLink && !detached && Boolean(onDetach)
     && organizationId===activeOrganizationId && canViewInbox;
   const detachOrder=()=>{
     if(!canDetach || source.kind!=="order")return;
@@ -341,6 +348,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     onClose();
   };
   const headerActions=<>
+    {signatureLink&&<AdminButton variant="secondary" size="sm" onClick={()=>setShowSignatureQr(value=>!value)}><QrCode size={15}/> {showSignatureQr?"Ocultar QR":"Mostrar QR"}</AdminButton>}
     {canDetach && <AdminButton variant="secondary" size="sm" aria-label="Destacar janela"
       title="Abrir o Atendimento WhatsApp em uma janela independente"
       onClick={detachOrder}>
@@ -499,7 +507,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         draggable floating headerActions={headerActions}
         className="!h-[min(80dvh,760px)] !min-h-0 !w-[calc(100vw-1rem)] !max-w-[1080px] sm:!w-[calc(100vw-2rem)] max-md:!left-0 max-md:!right-0 max-md:!top-[var(--admin-shell-header-height,4rem)] max-md:!bottom-0 max-md:!h-[calc(100dvh-var(--admin-shell-header-height,4rem))] max-md:!max-h-none max-md:!w-screen max-md:!max-w-none max-md:!translate-x-0 max-md:!translate-y-0 max-md:!rounded-none max-md:!border-0 max-md:!shadow-none"
         bodyClassName="!flex !min-h-0 !flex-col !overflow-hidden !p-0">
-        {content}
+        {signatureLink&&showSignatureQr?<div className="flex h-full min-h-0 flex-col overflow-hidden md:flex-row"><aside className="flex shrink-0 flex-col items-center gap-2 border-b border-border bg-card p-3 md:w-60 md:border-b-0 md:border-r md:justify-center"><p className="text-xs font-semibold">Assinatura do documento</p><div className="rounded-md bg-white p-2"><QRCodeSVG value={signatureLink} size={168} level="M" marginSize={2}/></div><AdminButton variant="secondary" size="sm" onClick={()=>void navigator.clipboard.writeText(signatureLink).then(()=>notifyAdmin("Link copiado.","success")).catch(()=>notifyAdmin("Não foi possível copiar o link.","error"))}>Copiar link</AdminButton></aside><div className="min-h-0 min-w-0 flex-1 overflow-hidden">{content}</div></div>:content}
       </AdminDialog>;
 }
 
