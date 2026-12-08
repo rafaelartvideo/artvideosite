@@ -2,7 +2,7 @@ import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Eye, FileText, Upload } from "lucide-react";
+import { Archive, FileText, Upload } from "lucide-react";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { useAuth } from "@/lib/auth";
 import { FSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls";
@@ -10,7 +10,7 @@ import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { FinanceTableSurface } from "./FinanceTableSurface";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
-import { FinanceEvidenceViewer, isFinancialEvidenceImage } from "./FinanceOrderEvidenceGallery";
+import { EvidencePhoto, FinanceEvidenceViewer, isFinancialEvidenceImage } from "./FinanceOrderEvidenceGallery";
 import type { FinancialAttachment, FinancialAttachmentType } from "../domain/finance.types";
 import {
   archiveFinancialAttachment,
@@ -92,6 +92,7 @@ export function FinanceDocumentsPanel({ entryId, orderId, orderNumber }: { entry
 
   if (!canView) return null;
   const attachments = query.data || [];
+  const showActions = canManage && attachments.some(item => !item.source_media_id);
   const error = query.error || uploadMutation.error || archiveMutation.error;
   const errorText = error ? systemErrorMessage(error) : "";
 
@@ -146,26 +147,32 @@ export function FinanceDocumentsPanel({ entryId, orderId, orderNumber }: { entry
               <th scope="col" className="px-4 py-3 text-left">Tipo</th>
               <th scope="col" className="px-4 py-3 text-left">Data</th>
               <th scope="col" className="px-4 py-3 text-right">Tamanho</th>
-              <th scope="col" className="px-4 py-3 text-right">Ações</th>
+              {showActions && <th scope="col" className="px-4 py-3 text-right">Ações</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {attachments.length === 0
-              ? <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-muted-foreground"><FileText size={19} className="mx-auto mb-2" />Nenhum documento anexado.</td></tr>
+              ? <tr><td colSpan={showActions ? 5 : 4} className="px-4 py-10 text-center text-sm text-muted-foreground"><FileText size={19} className="mx-auto mb-2" />Nenhum documento anexado.</td></tr>
               : attachments.map(item => <tr key={item.id} className="transition-colors hover:bg-muted/30">
                 <td className="max-w-[280px] px-4 py-3 font-semibold text-foreground" title={item.file_name}>
-                  <span className="block truncate">{item.file_name}</span>
-                  {item.source_media_id && <span className="mt-1 block text-[10px] font-medium text-muted-foreground">Vinculado à {orderId ? <FinanceServiceOrderLink orderId={orderId} number={orderNumber} /> : "OS"} · arquivo original</span>}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <button type="button" onClick={() => void view(item)} aria-label={`Visualizar ${item.file_name}`} className="size-10 shrink-0 overflow-hidden rounded-md bg-muted/40 text-muted-foreground hover:ring-1 hover:ring-primary">
+                      {isFinancialEvidenceImage(item) ? <EvidencePhoto document={item} organizationId={organizationId} label={item.file_name} compact /> : <FileText size={19} className="mx-auto"/>}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <button type="button" onClick={() => void view(item)} className="block max-w-full truncate text-left font-semibold hover:text-primary hover:underline" title={item.file_name}>{item.file_name}</button>
+                      {item.source_media_id && <span className="mt-1 block text-[10px] font-medium text-muted-foreground">Vinculado à {orderId ? <FinanceServiceOrderLink orderId={orderId} number={orderNumber} /> : "OS"} · arquivo original</span>}
+                    </div>
+                  </div>
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{typeLabel(item.attachment_type, item.source_document_kind)}</td>
                 <td className="px-4 py-3 tabular-nums text-muted-foreground">{new Date(item.created_at).toLocaleString("pt-BR")}</td>
                 <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">{formatSize(item.size_bytes)}</td>
-                <td className="px-4 py-3">
+                {showActions && <td className="px-4 py-3">
                   <div className="flex justify-end gap-2">
-                    <AdminButton size="sm" variant="secondary" onClick={() => void view(item)}><Eye size={14} /> Abrir</AdminButton>
                     {canManage && !item.source_media_id && <AdminButton size="sm" variant="danger" onClick={() => { setArchiveTarget(item); setArchiveReason(""); setArchiveReasonError(""); }}><Archive size={14} /> Arquivar</AdminButton>}
                   </div>
-                </td>
+                </td>}
               </tr>)}
           </tbody>
         </table>
