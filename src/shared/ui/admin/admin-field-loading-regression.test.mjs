@@ -25,6 +25,7 @@ test("consultas de campos preservam rótulos, usam indicador único à direita e
   assert.match(search,/aria-busy=\{loading \|\| undefined\}/);
   assert.match(address,/loading=\{ibgeStatesLoading\}/);
   assert.match(address,/loading=\{ibgeCitiesLoading\}/);
+  assert.match(address,/loading=\{serviceZipLoading\}/);
   assert.doesNotMatch(address,/Consultando endereço|Carregando estados|Carregando cidades/);
   assert.match(registration,/<FCpfInput required loading=\{lookups.cpfLoading\}/);
   assert.match(registration,/<FCnpjInput required loading=\{lookups.cnpjLoading\}/);
