@@ -533,7 +533,7 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
     {downloadError&&<p role="alert" className="absolute bottom-full right-0 mb-2 w-52 rounded-md bg-card p-2 text-xs text-destructive">{downloadError}</p>}
   </div>;
   return createPortal(<div className="pointer-events-auto" onClick={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()}>
-    {url?<UnionWhatsAppMediaViewer key={image.key} url={url} type="image" name={image.name||"Imagem"} onClose={onClose}
+    {url?<UnionWhatsAppMediaViewer url={url} type="image" name={image.name||"Imagem"} onClose={onClose}
       initialRotation={baseRotation} onSaveRotation={saveRotation} navigation={navigation} imageDownloads={downloadActions}/>
       :<div role="dialog" aria-label={description} className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-3 bg-black/55 text-white">
         {loading?<LoadingSpinner size="sm"/>:<p>Imagem indisponível.</p>}
