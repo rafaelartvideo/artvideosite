@@ -156,8 +156,9 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   // A lista de ramais só é relida quando existe uma mudança publicada
   // no Supabase. A assinatura existe enquanto o painel está aberto ou
   // o ramal está registrado; nunca inicia polling de toda a tabela.
+  const watchPbxDirectory=isPageOpen||registration==="registered";
   useEffect(() => {
-    if (!activeOrganizationId || (!isPageOpen && registration !== "registered")) return;
+    if (!activeOrganizationId || !watchPbxDirectory) return;
     // Uma alteração pode publicar vários registros; agrupe o diretório em uma leitura.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
@@ -185,7 +186,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
       if (timer !== undefined) clearTimeout(timer);
       void supabase.removeChannel(channel);
     };
-  }, [activeOrganizationId, isPageOpen, registration]);
+  }, [activeOrganizationId, watchPbxDirectory]);
   const [callState, setCallState] = useState<CallState>("idle");
   const [queueDeferred,setQueueDeferred]=useState(false);
   const [queueReofferSeconds,setQueueReofferSeconds]=useState(0);
@@ -362,7 +363,9 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
       } })
       .finally(() => { if (!cancelled) setCheckingManaged(false); });
     return () => { cancelled = true; controller.abort(); };
-  }, [activeOrganizationId,isPageOpen,Boolean(pendingDialRequest),directoryRevision]);
+  // A consulta do ramal pertence ao telefone persistente, não à rota.
+  // Navegar entre módulos não deve reiniciar o indicador do cabeçalho.
+  }, [activeOrganizationId,Boolean(pendingDialRequest),directoryRevision]);
 
   useEffect(() => {
     let cancelled = false;
