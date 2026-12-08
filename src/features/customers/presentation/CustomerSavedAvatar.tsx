@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
@@ -15,5 +16,5 @@ export function CustomerSavedAvatar({organizationId,customerId,name}:{organizati
  }});
  const url=enabled?q.data:null;
  const initials=name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(s=>s[0]?.toUpperCase()).join("")||"?";
- return <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-xs font-bold text-foreground">{url&&failed!==url?<img src={url} alt="" className="size-full object-cover" loading="lazy" decoding="async" onError={()=>setFailed(url)}/>:initials}</span>;
+ return <ContactPhotoPreview url={url&&failed!==url?url:null} name={name||"Cliente"} className="inline-flex size-9 shrink-0"><span aria-hidden="true" className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-xs font-bold text-foreground">{url&&failed!==url?<img src={url} alt="" className="size-full object-cover" loading="lazy" decoding="async" onError={()=>setFailed(url)}/>:initials}</span></ContactPhotoPreview>;
 }
