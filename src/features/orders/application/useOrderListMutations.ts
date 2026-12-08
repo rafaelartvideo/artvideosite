@@ -6,8 +6,9 @@ import { cancelServiceOrder } from "../infrastructure/order-cancellation.reposit
 
 type ToastMessage = { msg: string; type: "success" | "error" };
 
-export function useOrderListMutations({ orders, setOrders, statuses, situations, detail, setDetail, userId, hasPermission, showToast, formatError, syncRelatedCaches, organizationIdOverride }: {
+export function useOrderListMutations({ orders, setOrders, statuses, situations, detail, setDetail, syncConfirmedOrderPatch, userId, hasPermission, showToast, formatError, syncRelatedCaches, organizationIdOverride }: {
   orders: any[]; setOrders: Dispatch<SetStateAction<any[]>>; statuses: any[]; situations: any[]; detail: any; setDetail: Dispatch<SetStateAction<any>>;
+  syncConfirmedOrderPatch:(id:string,patch:Record<string,unknown>)=>Promise<void>;
   userId?: string; hasPermission: (permission: string) => boolean; showToast: (toast: ToastMessage) => void; formatError: (error: unknown) => string; syncRelatedCaches: () => Promise<void>;
   organizationIdOverride?: string | null;
 }) {
@@ -35,6 +36,7 @@ export function useOrderListMutations({ orders, setOrders, statuses, situations,
     setDetail((current: any) => current?.id === order.id ? { ...current, status_id: statusId, order_status: nextStatus || current.order_status } : current);
     const { error } = await updateServiceOrderStatus(organizationId, order.id, statusId);
     if (error) { setOrders(previousOrders); setDetail(previousDetail); showToast({ msg: `Erro: ${error.message}`, type: "error" }); return; }
+    void syncConfirmedOrderPatch(order.id,{status_id:statusId,order_status:nextStatus||order.order_status});
     await insertServiceOrderStatusHistory(order.id, statusId, userId || null);
     await syncRelatedCaches();
   };
@@ -78,6 +80,7 @@ export function useOrderListMutations({ orders, setOrders, statuses, situations,
     try {
       const { error } = await cancelServiceOrder(order.id, reason);
       if (error) throw error;
+      void syncConfirmedOrderPatch(order.id,{status_id:cancelledStatus?.id||order.status_id,order_status:cancelledStatus||order.order_status,cancelled_at:cancelledAt,cancelled_by:userId||null,cancellation_reason:reason.trim()});
       showToast({ msg: `OS ${order.os_number || ""} cancelada.`, type: "success" });
       await syncRelatedCaches();
       return true;
@@ -104,7 +107,7 @@ export function useOrderListMutations({ orders, setOrders, statuses, situations,
     if (error) { setOrders(previousOrders); setDetail(previousDetail); showToast({ msg: `Erro ao alterar situação: ${formatError(error)}`, type: "error" }); return false; }
     const nextSituationId = data?.situation_id || situationId; const situation = situations.find(item => item.id === nextSituationId);
     setOrders(current => current.map(item => item.id === order.id ? { ...item, situation_id: nextSituationId || null, situation: situation || null } : item));
-    setDetail((current: any) => current?.id === order.id ? { ...current, situation_id: nextSituationId || null, situation: situation || null } : current);
+    void syncConfirmedOrderPatch(order.id,{situation_id:nextSituationId||null,situation:situation||null});
     await syncRelatedCaches();
     return true;
   };
