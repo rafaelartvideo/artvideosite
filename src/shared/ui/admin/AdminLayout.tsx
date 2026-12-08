@@ -310,6 +310,7 @@ export function AdminDialog({
   draggable = false,
   floating = false,
   showOverlay = true,
+  coverShell = false,
   modal,
   footerClassName,
   nestedScrollAssist = false,
@@ -343,6 +344,8 @@ export function AdminDialog({
   floating?: boolean;
   /** Para janelas sobre outra já aberta, sem uma segunda camada escura. */
   showOverlay?: boolean;
+  /** Escurece também o cabeçalho global, quando a janela exige foco integral. */
+  coverShell?: boolean;
   /** Janelas secundárias dentro de outro diálogo não instalam outro bloqueio de scroll. */
   modal?: boolean;
   footerClassName?: string;
@@ -610,7 +613,7 @@ export function AdminDialog({
       minimizable={minimizable}
       minimizedTitle={minimizedTitle}
       minimizedDescription={effectiveMinimizedDescription}
-      overlayClassName={disableAnimation ? "admin-dialog-overlay admin-dialog-no-animation" : "admin-dialog-overlay"}
+      overlayClassName={cn("admin-dialog-overlay", disableAnimation && "admin-dialog-no-animation", coverShell && "admin-dialog-cover-shell")}
       onPointerDownOutside={preventAdminDialogOutsideInteraction}
       onInteractOutside={preventAdminDialogOutsideInteraction}
       data-admin-dialog-content="true"
