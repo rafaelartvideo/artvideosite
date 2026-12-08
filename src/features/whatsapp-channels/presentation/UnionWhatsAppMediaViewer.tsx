@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Download, ExternalLink, FileText, LoaderCircle, PanelTop, Play, Video, RotateCcw, RotateCw, Scan, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, ExternalLink, FileText, LoaderCircle, PanelTop, Play, Video, Save, RotateCcw, RotateCw, Scan, X, ZoomIn, ZoomOut } from "lucide-react";
 import { createPortal } from "react-dom";
 import { PdfInlineViewer } from "@/shared/ui/admin/PdfInlineViewer";
 import { useDetachedMediaWindow } from "./useDetachedMediaWindow";
@@ -271,10 +271,12 @@ export function UnionWhatsAppMediaViewer({
     catch{setDownloadError("Não foi possível salvar a rotação. Tente novamente.");}
     finally{saveGate.current=false;setSavingRotation(false);}
   };
+  const canSaveRotation=Boolean(isPhoto&&onSaveRotation);
+  const rotationDirty=isPhoto&&onSaveRotation&&rotation!==normalizeMediaRotation(initialRotation);
   const viewer=<div data-crm-media-overlay="true" role="dialog" aria-modal={!detached} aria-label="Visualizar arquivo"
     onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}
     className={`${detached?"relative h-dvh w-full bg-background":placement==="drawer"?"pointer-events-auto absolute inset-0 z-50 bg-black/55":"fixed inset-0 z-[200] bg-black/55"} flex flex-col items-center gap-3 p-4`}>
-    {isPhoto&&onSaveRotation&&rotation!==normalizeMediaRotation(initialRotation)&&<button type="button" disabled={savingRotation} onClick={()=>void saveRotation()} aria-label="Salvar rotação" className="absolute left-4 top-4 z-20 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground shadow-sm disabled:opacity-60">{savingRotation?"Salvando...":"Salvar rotação"}</button>}
+
     <button type="button" onClick={onClose} aria-label="Fechar visualização"
       className="absolute right-4 top-4 z-10 rounded-full bg-black/65 p-2 text-white hover:bg-black/80">
       <X size={23}/>
@@ -309,8 +311,11 @@ export function UnionWhatsAppMediaViewer({
               ?<div className="h-full min-h-0 w-full max-w-[1000px] overflow-hidden rounded-lg bg-card shadow-xl"><PdfInlineViewer source={pdfSource} title={name} className="h-full"/></div>
               :<FileText size={54} className="text-white"/>}
     </div>
-    {isImage&&<div role="group" aria-label="Controles da imagem"
-      className="flex shrink-0 items-center gap-1 rounded-lg bg-black/65 p-1 text-white">
+    {isImage&&<div className="@container w-full shrink-0">
+      {/* Reserva o espaço do botão mesmo quando oculto. O centro da barra não depende da rotação. */}
+      <div className={canSaveRotation?"grid w-full grid-cols-[auto_auto] items-center justify-center gap-2 @min-[520px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]":"flex justify-center"}>
+      <div role="group" aria-label="Controles da imagem"
+        className={`flex shrink-0 items-center gap-1 rounded-lg bg-black/65 p-1 text-white ${canSaveRotation?"@min-[520px]:col-start-2":""}`}>
       <button type="button" onClick={()=>changeZoom(zoomRef.current/1.25)} disabled={zoom<=MIN_ZOOM}
         aria-label="Reduzir zoom" title="Reduzir zoom"
         className="rounded-md p-2 hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-35">
@@ -337,6 +342,15 @@ export function UnionWhatsAppMediaViewer({
         className="rounded-md p-2 hover:bg-white/15">
         <RotateCw size={17}/>
       </button>
+      </div>
+      {canSaveRotation&&<div data-media-rotation-save-slot="true" className="flex shrink-0 justify-start @min-[520px]:col-start-3">
+        <button type="button" disabled={!rotationDirty||savingRotation} onClick={()=>void saveRotation()} aria-label="Salvar rotação" title="Salvar rotação"
+          className={`inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-semibold text-primary-foreground shadow-sm disabled:opacity-60 @min-[400px]:w-[120px] ${rotationDirty||savingRotation?"":"invisible"}`}>
+          {savingRotation?<LoaderCircle size={15} className="animate-spin"/>:<Save size={15}/>}
+          <span className="hidden @min-[400px]:inline">{savingRotation?"Salvando...":"Salvar rotação"}</span>
+        </button>
+      </div>}
+      </div>
     </div>}
     <div className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-3 rounded-lg bg-black/65 px-3 py-2">
       <span className="min-w-0 max-w-[60vw] truncate text-sm font-semibold text-white">{name}</span>
