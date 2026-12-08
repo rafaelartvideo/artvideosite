@@ -1605,13 +1605,13 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
 /* Compatibility for older outlined action buttons, not thumbnails, inputs,
    toggles, tabs, dashed upload areas or intentionally transparent controls. */
 .admin-crm :is(button,a)[class~="border"][class~="inline-flex"]:is([class~="rounded-lg"],[class~="rounded-md"]):not([data-admin-button-variant],[data-admin-icon-button-variant],[class*="admin-action-"],[class~="border-dashed"],[class~="border-transparent"],[role="combobox"],[role="tab"],[role="switch"],[aria-pressed]):is([class~="border-border"],[class*="border-[#0d1b2e]/"]) {
-  border-color: var(--admin-button-border);
+  border-color: var(--admin-button-border) !important;
 }
 .admin-crm :is(button,a)[class~="border"][class~="inline-flex"]:is([class~="rounded-lg"],[class~="rounded-md"]):not([data-admin-button-variant],[data-admin-icon-button-variant],[class*="admin-action-"],[class~="border-dashed"],[class~="border-transparent"],[role="combobox"],[role="tab"],[role="switch"],[aria-pressed]):is([class*="border-primary/"],[class*="border-[#0057e7]/"]) {
-  border-color: var(--admin-button-blue-border);
+  border-color: var(--admin-button-blue-border) !important;
 }
 .admin-crm :is(button,a)[class~="border"][class~="inline-flex"]:is([class~="rounded-lg"],[class~="rounded-md"]):not([data-admin-button-variant],[data-admin-icon-button-variant],[class*="admin-action-"],[class~="border-dashed"],[class~="border-transparent"],[role="combobox"],[role="tab"],[role="switch"],[aria-pressed]):is([class~="border-emerald-200"],[class~="border-green-200"]) {
-  border-color: var(--admin-button-green-border);
+  border-color: var(--admin-button-green-border) !important;
 }
 
 /* Explicit actions win against the historical dark-mode remapping rules. */
@@ -1638,4 +1638,23 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
 }
 :is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) :is(button,a):is(.admin-action-warning,[data-admin-button-variant="warning"],[data-admin-icon-button-variant="warning"]):hover:not(:disabled) {
   border-color: var(--admin-button-warning-border-hover);
+}
+
+/* Activation/deactivation icon actions retain semantic borders instead of
+   inheriting the neutral default variant of AdminIconButton. */
+.admin-crm button[data-admin-icon-button-variant]:is([aria-label^="Ativar"],[title^="Ativar"]) {
+  border-color: var(--admin-button-green-border) !important;
+}
+.admin-crm button[data-admin-icon-button-variant]:is([aria-label^="Inativar"],[title^="Inativar"]) {
+  border-color: var(--admin-button-red-border) !important;
+}
+.admin-crm button[data-admin-icon-button-variant]:is([aria-label^="Ativar"],[title^="Ativar"]):hover:not(:disabled) {
+  border-color: var(--admin-button-green-border-hover) !important;
+}
+.admin-crm button[data-admin-icon-button-variant]:is([aria-label^="Inativar"],[title^="Inativar"]):hover:not(:disabled) {
+  border-color: var(--admin-button-red-border-hover) !important;
+}
+.admin-crm :is(button,a):is(.admin-action-neutral-outline,.admin-action-blue-outline,.admin-action-success):focus-visible {
+  outline: 2px solid var(--primary-light);
+  outline-offset: 2px;
 }
