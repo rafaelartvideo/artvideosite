@@ -84,6 +84,17 @@ html[data-admin-theme] :is([data-slot="select-content"], [data-slot="dropdown-me
 	max-height: calc(100dvh - var(--admin-shell-header-height, 4rem) - var(--admin-browser-bottom-inset, 0px) - 0.75rem) !important;
 }
 
+/* O visualizador sobreposto cobre a área interna do modal. Uma borda
+ * transparente ainda mostra o fundo branco do próprio modal (border-box).
+ * Recortar o fundo no padding-box elimina a moldura sem mudar a geometria.
+ * Regra fora das layers utilitárias, válida em tema claro e escuro. */
+[data-admin-dialog-content="true"]:has([data-crm-media-overlay="true"]) {
+  border-color: transparent !important;
+  background-clip: padding-box !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 /* Janelas arrastáveis fazem override inline com !important no próprio
    DialogContent; nenhuma classe Tailwind/posição do modal controla o drag. */
 
