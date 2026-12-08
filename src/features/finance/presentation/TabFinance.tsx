@@ -75,28 +75,27 @@ export function TabFinance({
       return count ?? 0;
     },
   });
-  const accountsCount = useQuery({
-    queryKey: [...queryKeys.finance.accounts(organizationId || "none"), "tab-count"],
-    enabled: Boolean(activeOrganizationId && hasPermission("finance.accounts.view")),
-    staleTime: 30_000,
-    queryFn: async () => {
-      const { count, error } = await supabase.from("financial_accounts").select("id", { count: "exact", head: true })
-        .eq("organization_id", organizationId);
-      if (error) throw error;
-      return count ?? 0;
+  const lossesCount = useQuery({
+    queryKey:["finance","losses",organizationId,"tab-count"],
+    enabled:Boolean(activeOrganizationId&&hasPermission("finance.reports.view")),
+    staleTime:30_000,
+    queryFn:async()=>{
+      const {count,error}=await (supabase as any).from("finance_losses_unified_v1").select("id",{count:"exact",head:true}).eq("organization_id",organizationId);
+      if(error)throw error;
+      return count??0;
     },
   });
   const countErrors: FinanceSection[] = [
     ...(hasPermission("finance.receivables.view") && receivableCount.isError ? ["receivables" as const] : []),
     ...(hasPermission("finance.payables.view") && payableCount.isError ? ["payables" as const] : []),
     ...(hasPermission("finance.accounts.view") && movementsCount.isError ? ["movements" as const] : []),
-    ...(hasPermission("finance.accounts.view") && accountsCount.isError ? ["accounts" as const] : []),
+    ...(hasPermission("finance.reports.view") && lossesCount.isError ? ["losses" as const] : []),
   ];
   const tabCounts: Partial<Record<FinanceSection, number>> = {
     ...(receivableCount.data !== undefined ? { receivables: receivableCount.data } : {}),
     ...(payableCount.data !== undefined ? { payables: payableCount.data } : {}),
     ...(movementsCount.data !== undefined ? { movements: movementsCount.data } : {}),
-    ...(accountsCount.data !== undefined ? { accounts: accountsCount.data } : {}),
+    ...(lossesCount.data !== undefined ? { losses: lossesCount.data } : {}),
   };
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptHistoryOpen, setReceiptHistoryOpen] = useState(false);
@@ -183,7 +182,7 @@ export function TabFinance({
   }, [scope]);
   const countsLoading = (hasPermission("finance.receivables.view") && receivableCount.isPending)
     || (hasPermission("finance.payables.view") && payableCount.isPending)
-    || (hasPermission("finance.accounts.view") && accountsCount.isPending)
+    || (hasPermission("finance.reports.view") && lossesCount.isPending)
     || (hasPermission("finance.accounts.view") && movementsCount.isPending);
   const initialLoading = authLoading
     || (Boolean(activeOrganizationId) && (countsLoading || (primarySections.length > 0 && !readyScopes[scope])));
