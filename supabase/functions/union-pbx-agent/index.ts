@@ -291,7 +291,8 @@ Deno.serve(async request=>{
       let queueJobs:Record<string,unknown>[]=[];
       let availabilityJobs:unknown[]=[];
       const historyEndpoints=new Set<string>();
-      const supportsFlows=Array.isArray(body.features)&&body.features.length<=32&&body.features.includes('flows-v1');
+      const features = Array.isArray(body.features) && body.features.length <= 32 ? body.features : [];
+      const supportsFlows = features.includes('flows-v1');
       const bootstrapArgs={
         p_agent_id:agent.id,p_protocol_version:body.protocol_version===2||body.protocol_version===3?body.protocol_version:1
       };
@@ -381,7 +382,7 @@ Deno.serve(async request=>{
       if(supportsFlows){
         // A legacy agent never receives commands for uninstalled media support.
         // Failure here must not block phone login, queue control or call history.
-        try{flowJobs=await loadFlowJobs(admin,agent.organization_id,body.features.includes('queue-reception-v1'),flowCandidates);}
+        try{flowJobs=await loadFlowJobs(admin,agent.organization_id,features.includes('queue-reception-v1'),flowCandidates);}
         catch{console.error('PBX flow resources unavailable');}
       }
       let sipTrunks:unknown[]|undefined;
