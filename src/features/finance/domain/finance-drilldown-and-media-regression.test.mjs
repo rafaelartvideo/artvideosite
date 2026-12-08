@@ -95,3 +95,15 @@ test("contas a receber usam criação e garantias sugerem vencimento a partir da
  assert.doesNotMatch(migration,/update public.financial_entries|update public.financial_installments/i);
  for(const [name,source] of Object.entries({entries,setup}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
 });
+
+test("visualizador sobreposto não revela o fundo branco na borda do modal",()=>{
+ const styles=read("src/styles/index.css");
+ const viewer=read("src/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer.tsx");
+ const rule=styles.match(/\[data-admin-dialog-content="true"\]:has\(\[data-crm-media-overlay="true"\]\)\s*\{([^}]+)\}/)?.[1]||"";
+ assert.match(rule,/border-color:\s*transparent\s*!important/);
+ assert.match(rule,/background-clip:\s*padding-box\s*!important/);
+ assert.match(rule,/outline:\s*none\s*!important/);
+ assert.match(rule,/box-shadow:\s*none\s*!important/);
+ assert.doesNotMatch(rule,/border-width|border:\s*0/);
+ assert.match(viewer,/data-crm-media-overlay="true"/);
+});
