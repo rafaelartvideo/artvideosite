@@ -93,7 +93,7 @@ test("modalidades de garantia e conta financeira automática são isoladas por p
   const settlement=read("src/features/finance/presentation/FinanceSettlementDialog.tsx");
   const listing=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
   const accounts=read("src/features/finance/presentation/FinanceAccountsSection.tsx");
-  const migration=read("supabase/migrations/20261208133000_partner_warranty_accounts.sql");
+  const migration=read("supabase/migrations/20261208133904_partner_warranty_accounts.sql");
   assert.match(form,/partner_modalities/);
   assert.match(editor,/Modalidades de parceria/);
   assert.match(quick,/partner_modalities: role === "partner" \? \["warranty"\]/);
