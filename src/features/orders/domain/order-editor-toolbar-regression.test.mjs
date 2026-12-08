@@ -248,10 +248,10 @@ test("ações do CRM usam bordas legíveis por tema e a mesma altura na barra da
  const fiscal=read("src/features/fiscal/presentation/OrderFiscalPreviewButton.tsx");
  const checklist=read("src/features/checklists/presentation/OrderChecklistToolbarButton.tsx");
  const logistics=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx");
- assert.match(css,/--admin-button-border: #8796ab/);
- assert.match(css,/--admin-button-border: #63738d/);
- assert.match(css,/--admin-button-blue-border: #788ce4/);
- assert.match(css,/--admin-button-green-border: #499b83/);
+ assert.match(css,/--admin-button-border: rgba\(13, 27, 46, 0\.10\)/);
+ assert.match(css,/--admin-button-border: rgba\(180, 196, 222, 0\.28\)/);
+ assert.match(css,/--admin-button-blue-border: #53669d/);
+ assert.match(css,/--admin-button-green-border: #3c7865/);
  assert.match(css,/border-color: var\(--admin-button-border\) !important/);
  assert.match(css,/\[role="combobox"\],\[role="tab"\],\[role="switch"\],\[aria-pressed\]/);
  assert.match(css,/html\[data-admin-theme="dark"\] \.admin-crm/);
@@ -259,4 +259,17 @@ test("ações do CRM usam bordas legíveis por tema e a mesma altura na barra da
  assert.equal((contact.match(/\$\{contactActionClass\} admin-action-success/g)||[]).length,2);
  for(const source of [order,fiscal,checklist,logistics])assert.match(source,/admin-action-neutral-outline[^"]*min-h-10/);
  for(const [name,source] of Object.entries({contact,order,fiscal,checklist,logistics}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
+
+
+test("neutral gear and legacy outlined buttons use the same soft palette including dialog portals",()=>{
+ const css=read("src/styles/index.css");
+ const header=read("src/features/orders/presentation/OrdersHeader.tsx");
+ assert.match(header,/rounded-lg border admin-action-neutral-outline/);
+ const legacy=css.slice(css.indexOf("/* Legacy action compatibility"),css.indexOf("/* Explicit actions win"));
+ for(const token of ["border","blue-border","green-border","red-border","warning-border"]){
+  assert.ok(legacy.includes("var(--admin-button-"+token+") !important"));
+  assert.ok(legacy.includes("var(--admin-button-"+token+"-hover) !important"));
+ }
+ for(const token of ['[data-admin-dialog-content="true"]','[class~="flex"]','[class~="admin-primary-gradient"]','[class~="border-transparent"]','[aria-pressed]','[role="combobox"]'])assert.ok(legacy.includes(token));
 });
