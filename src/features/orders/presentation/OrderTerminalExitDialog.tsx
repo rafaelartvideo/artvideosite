@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
+import { OrderChecklistMobileBridge } from "@/features/checklists/presentation/OrderChecklistMobileBridge";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import { AlertTriangle, ArrowRight, Ban, CheckCircle2, CircleHelp, FileSignature, FileText, ImagePlus, LoaderCircle, PackageCheck } from "lucide-react";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
@@ -124,6 +125,7 @@ export function OrderTerminalExitDialog({
   const {hasPermission,activeOrganizationId}=useAuth();
   const [creatingPartner,setCreatingPartner]=useState(false);
   const canCreatePartner=activeOrganizationId===org&&hasPermission("customers.create");
+  const canCaptureEvidence=activeOrganizationId===org&&hasPermission("orders.complete")&&hasPermission("orders.section.images");
   const returnCategories=["Impossibilidade técnica","Peça indisponível","Orçamento reprovado","Desistência do cliente","Equipamento sem defeito constatado","Reparo economicamente inviável","Outros"];
   const [partnerId,setPartnerId]=useState(String(order.disposal_partner_id||""));
   const [partners,setPartners]=useState<OrderWarrantyPartner[]>([]);
@@ -235,6 +237,14 @@ export function OrderTerminalExitDialog({
   );
   const selectedEvidence=evidenceOptions.find(a=>a.media_id===evidenceId);
   const evidencePreview=selectedEvidence ? <TerminalEvidencePreview key={selectedEvidence.media_id} mediaId={selectedEvidence.media_id} name={selectedEvidence.media?.file_name||"Evidência anexada"} mimeType={selectedEvidence.media?.mime_type}/> : null;
+  const refreshMobileEvidence=useCallback(async()=>{
+    const updated=await listOrderSituationDocuments(orderId,org);
+    if(updated.error)throw updated.error;
+    const rows=(updated.data||[]) as typeof attachments;
+    setAttachments(rows);
+    const newest=rows.filter(a=>a.attachment_type?.name?.trim().toLocaleLowerCase("pt-BR")===cfg.evidence&&attempt&&Date.parse(a.created_at||"")>=Date.parse(attempt.started_at)).sort((a,b)=>Date.parse(b.created_at||"")-Date.parse(a.created_at||""))[0];
+    if(newest)setEvidenceId(newest.media_id);
+  },[orderId,org,cfg.evidence,attempt?.started_at]);
   const updateChoice=(id:string,change:Partial<StockChoice>)=>{
     setStockChoices(current=>({...current,[id]:{...(current[id]||INITIAL_CHOICE),...change}}));
   };
@@ -459,6 +469,7 @@ export function OrderTerminalExitDialog({
               <h3 className="text-sm font-bold text-foreground">Evidência de {isReturn?"devolução":"descarte"} <span className="text-destructive">*</span></h3>
               {!evidenceId&&<p className="text-xs text-muted-foreground">{isReturn?"Foto ou PDF que comprova a entrega.":"Foto ou PDF que comprova a destinação."}</p>}
             </div>
+            {canCaptureEvidence&&<OrderChecklistMobileBridge orderId={orderId} osNumber={String(order.os_number||"")} scope={isReturn?"terminal-return":"terminal-disposal"} disabled={submitting||uploading||loading||!attachmentTypeId} onDocumentsUpdated={refreshMobileEvidence}/>}
             <label className={`inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-dashed border-border px-5 py-2 text-sm font-semibold ${submitting||uploading||!attachmentTypeId?"cursor-not-allowed opacity-50":"cursor-pointer hover:bg-muted"}`}>
               {uploading?<LoaderCircle size={16} className="animate-spin"/>:<ImagePlus size={16}/>} {uploading?"Anexando...":evidenceId?"Trocar":"Adicionar"}
               <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,application/pdf"
