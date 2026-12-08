@@ -129,3 +129,21 @@ test("cadastro compartilhado preserva status e usa controles compactos de parcer
   assert.match(editor,/quickCreateRole === "partner" && supplierQuickCreate && <Plus size=\{16\}/);
   assert.ok((await transformWithEsbuild(editor,"RegistrationEditor.tsx",{loader:"tsx"})).code.length>200);
 });
+
+test("garantia usa ajuda no título e carregamento dentro do seletor sem ocultar o formulário",async()=>{
+  const setup=read("src/features/finance/presentation/FinanceWarrantyReceivableSetup.tsx");
+  const listing=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+  const controls=read("src/shared/ui/admin/AdminFormControls.tsx");
+  const dialog=read("src/shared/ui/admin/AdminLayout.tsx");
+  assert.doesNotMatch(setup,/Consultando parceiros\.\.\.|Esta OS já foi concluída sem cobrança ao cliente|\{loading\?<p/);
+  assert.match(setup,/<FSelect label="Fabricante \/ parceiro responsável"[^]*?loading=\{loading\}/);
+  assert.match(setup,/!loading&&!partners.length&&!loadError/);
+  assert.match(setup,/if\(saving\|\|creatingPartner\|\|loading\|\|loadError\)return/);
+  assert.match(listing,/titleAccessory=\{[^]*?aria-label="Informações sobre a garantia"/);
+  assert.match(listing,/Esta OS já foi concluída sem cobrança ao cliente/);
+  assert.match(dialog,/!showPreparation && titleAccessory/);
+  assert.match(controls,/export function FSelect\([^]*?loading=\{loading\}/);
+  for(const [name,code] of [["FinanceWarrantyReceivableSetup.tsx",setup],["FinanceEntriesSection.tsx",listing],["AdminFormControls.tsx",controls],["AdminLayout.tsx",dialog]]){
+    assert.ok((await transformWithEsbuild(code,name,{loader:"tsx"})).code.length>200);
+  }
+});
