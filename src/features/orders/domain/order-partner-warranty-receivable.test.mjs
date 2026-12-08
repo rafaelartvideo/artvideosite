@@ -96,7 +96,7 @@ test("modalidades de garantia e conta financeira automática são isoladas por p
   const migration=read("supabase/migrations/20261208133904_partner_warranty_accounts.sql");
   assert.match(form,/partner_modalities/);
   assert.match(editor,/Modalidades de parceria/);
-  assert.match(quick,/partner_modalities: role === "partner" \? \["warranty"\]/);
+  assert.match(quick,/partner_modalities: role === "partner" && defaultWarranty \? \["warranty"\]/);
   assert.match(repo,/\.contains\("partner_modalities",\["warranty"\]\)/);
   assert.match(settlement,/item\.warranty_partner_id === detail\.counterpart_entity_id/);
   assert.match(settlement,/activeAccounts\.find\(a => a.id === warrantyAccountId\)/);
