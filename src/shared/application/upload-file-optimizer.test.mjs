@@ -1,6 +1,6 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareImageForUpload, prepareFileForUpload } from './upload-file-optimizer.ts';
+import { prepareImageForUpload, prepareFileForUpload, jpegExifOrientation, rotatePhotoFile } from './upload-file-optimizer.ts';
 
 // Canvas is a browser API. The adapter models its observable encoding contract,
 // including browsers returning PNG when the requested encoder is unavailable.
@@ -162,4 +162,34 @@ test('evidence image encoder failure does not silently upload a large original',
   } finally {
     console.warn = originalWarn;
   }
+});
+
+test('EXIF orientation is normalized for small CRM photos but not WhatsApp or generic documents', async () => {
+  const bytes = Uint8Array.from([255,216,255,225,0,34,69,120,105,102,0,0,73,73,42,0,8,0,0,0,1,0,18,1,3,0,1,0,0,0,6,0,0,0,0,0,0,0,255,217]);
+  const source = new File([bytes], 'portrait.jpg', { type: 'image/jpeg' });
+  assert.equal(await jpegExifOrientation(source), 6);
+  browser({ actualType: 'requested', bytes: 1000 });
+  globalThis.createImageBitmap = async () => ({ width: 20, height: 40, close() {} });
+  assert.notEqual(await prepareImageForUpload(source, 'service-photo'), source);
+  assert.equal(await prepareImageForUpload(source, 'whatsapp-image'), source);
+  assert.equal(await prepareFileForUpload(source, 'document-image'), source);
+});
+test('manual rotation swaps axes and preserves original file', async () => {
+  const state = browser({ actualType: 'requested' });
+  const create = globalThis.document.createElement;
+  const transforms = [];
+  globalThis.document.createElement = () => {
+    const canvas = create();
+    const getContext = canvas.getContext;
+    canvas.getContext = () => ({ ...getContext(), translate(x,y) { transforms.push([x,y]); }, rotate(value) { transforms.push(value); } });
+    return canvas;
+  };
+  const source = photo();
+  const result = await rotatePhotoFile(source, 90);
+  assert.notEqual(result, source);
+  assert.equal(result.type, source.type);
+  assert.deepEqual(transforms, [[1500,2000], Math.PI/2]);
+  assert.deepEqual(state.drawnSize, [4000,3000]);
+  assert.equal(state.closed, 1);
+  assert.equal(await rotatePhotoFile(source, 360), source);
 });
