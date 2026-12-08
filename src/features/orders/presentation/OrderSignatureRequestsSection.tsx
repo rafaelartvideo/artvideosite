@@ -55,6 +55,7 @@ type Props = {
   hasPermission: PermissionCheck;
   sendRequestNonce?: number;
   onSendRequestHandled?: () => void;
+  onSignatureDraft?:(draft:{phone:string;name:string;message:string},link:string)=>void;
 };
 
 const statusClasses: Record<string, string> = {
@@ -100,6 +101,7 @@ export function OrderSignatureRequestsSection({
   hasPermission,
   sendRequestNonce = 0,
   onSendRequestHandled,
+  onSignatureDraft,
 }: Props) {
   const [requests, setRequests] = useState<DocumentSignatureRequestSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -361,7 +363,8 @@ export function OrderSignatureRequestsSection({
       onRefreshRequests={() => void load()}
       onClose={() => setCreateOpen(false)}
       onCreated={result => {
-        if(result.link&&result.whatsapp_draft&&hasPermission("whatsapp.inbox.view")&&hasPermission("whatsapp.inbox.send")){
+        if(result.link&&result.whatsapp_draft&&onSignatureDraft){onSignatureDraft(result.whatsapp_draft,result.link);}
+        else if(result.link&&result.whatsapp_draft&&hasPermission("whatsapp.inbox.view")&&hasPermission("whatsapp.inbox.send")){
           const draft=result.whatsapp_draft;
           openWhatsAppConversation({organizationId:order.organization_id,source:{kind:"order",orderId:order.id,customerId:order.customer_id||undefined,phone:draft.phone,customerName:draft.name,initialMessage:draft.message,signatureLink:result.link,signatureRecipientPhone:draft.phone}});
         }else if (result.link) setCreatedQrLink(result.link);
