@@ -94,6 +94,81 @@ async function decodeImage(file: File): Promise<{
   } catch (error) { release(); throw error; }
 }
 
+// JPEG orientation is stored in TIFF IFD0 inside APP1. Only inspect headers;
+// the browser decoder applies the EXIF transform (including mirrored values).
+export async function jpegExifOrientation(file: Blob): Promise<number> {
+  if (file.type !== "image/jpeg") return 1;
+  const data = new DataView(await file.slice(0, 512 * 1024).arrayBuffer());
+  if (data.byteLength < 4 || data.getUint16(0) !== 0xffd8) return 1;
+  let offset = 2;
+  while (offset + 4 <= data.byteLength) {
+    if (data.getUint8(offset++) !== 0xff) return 1;
+    while (offset < data.byteLength && data.getUint8(offset) === 0xff) offset++;
+    if (offset + 3 > data.byteLength) return 1;
+    const marker = data.getUint8(offset++);
+    if (marker === 0xda || marker === 0xd9) return 1;
+    const length = data.getUint16(offset);
+    const end = offset + length;
+    if (length < 2 || end > data.byteLength) return 1;
+    const start = offset + 2;
+    if (marker === 0xe1 && end - start >= 14 &&
+        data.getUint32(start) === 0x45786966 && data.getUint16(start + 4) === 0) {
+      const tiff = start + 6;
+      const order = data.getUint16(tiff);
+      if (order !== 0x4949 && order !== 0x4d4d) return 1;
+      const little = order === 0x4949;
+      if (data.getUint16(tiff + 2, little) !== 42) return 1;
+      const ifd = tiff + data.getUint32(tiff + 4, little);
+      if (ifd + 2 > end) return 1;
+      const count = data.getUint16(ifd, little);
+      for (let i = 0; i < count; i++) {
+        const entry = ifd + 2 + i * 12;
+        if (entry + 12 > end) return 1;
+        if (data.getUint16(entry, little) === 0x0112 &&
+            data.getUint16(entry + 2, little) === 3 && data.getUint32(entry + 4, little) === 1) {
+          const value = data.getUint16(entry + 8, little);
+          return value >= 1 && value <= 8 ? value : 1;
+        }
+      }
+    }
+    offset = end;
+  }
+  return 1;
+}
+
+// Explicit edits bake the rotation into pixels, without modifying the source.
+// Reuse the existing browser decoder and retain dimensions and transparency.
+export async function rotatePhotoFile(file: File, degrees: number): Promise<File> {
+  const rotation = ((degrees % 360) + 360) % 360;
+  if (rotation === 0) return file;
+  if (![90, 180, 270].includes(rotation) || !OPTIMIZABLE_IMAGE_TYPES.has(file.type))
+    throw new Error("Formato de imagem ou rotação não suportado.");
+  if (file.size > MAX_IMAGE_SOURCE_BYTES || await isAnimatedImage(file))
+    throw new Error("Não é possível girar esta imagem sem comprometer o arquivo.");
+  const decoded = await decodeImage(file);
+  let canvas: HTMLCanvasElement | null = null;
+  try {
+    const { image, width, height } = decoded;
+    const sideways = rotation === 90 || rotation === 270;
+    canvas = document.createElement("canvas");
+    canvas.width = sideways ? height : width;
+    canvas.height = sideways ? width : height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Não foi possível preparar a rotação.");
+    context.translate(canvas.width / 2, canvas.height / 2);
+    context.rotate(rotation * Math.PI / 180);
+    context.drawImage(image, -width / 2, -height / 2, width, height);
+    const blob = await canvasToBlob(canvas, file.type, 0.97);
+    if (!blob?.size || !OPTIMIZABLE_IMAGE_TYPES.has(blob.type))
+      throw new Error("Não foi possível salvar a imagem girada.");
+    return new File([blob], fileBaseName(file.name) + "." + extensionForUploadFile({ type: blob.type, name: file.name } as File),
+      { type: blob.type, lastModified: Date.now() });
+  } finally {
+    decoded.release();
+    if (canvas) { canvas.width = 0; canvas.height = 0; }
+  }
+}
+
 export async function prepareImageForUpload(
   file: File,
   preset: UploadImagePreset = "service-photo",
@@ -138,7 +213,8 @@ async function optimizeImageForUpload(
     const largestDimension = Math.max(sourceWidth, sourceHeight);
     const scale = Math.min(1, config.maxDimension / Math.max(1, largestDimension));
     const shouldResize = scale < 1;
-    const shouldReencode = shouldResize || file.size > config.minBytesToOptimize;
+    const normalizeExif = preset !== "whatsapp-image" && preset !== "sac-image" && await jpegExifOrientation(file) !== 1;
+    const shouldReencode = shouldResize || normalizeExif || file.size > config.minBytesToOptimize;
 
     if (!shouldReencode) return file;
 
@@ -203,7 +279,7 @@ async function optimizeImageForUpload(
     }
 
     // Evita substituir um arquivo que já esteja menor que a versão otimizada.
-    if (!shouldResize && webp.size >= file.size * 0.98) return file;
+    if (!normalizeExif && !shouldResize && webp.size >= file.size * 0.98) return file;
 
     return new File(
       [webp],
