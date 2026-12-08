@@ -8,7 +8,6 @@ import { Camera, Check, CheckCircle2, ChevronDown, CircleHelp, FileText, LoaderC
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
-import { InlineLoading } from "@/shared/ui/admin/AdminFeedback";
 import { FCurrencyInput, FDecimalInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { cn, formatNumber } from "@/shared/domain/formatters";
 import type { useOrderCompletion } from "../application/useOrderCompletion";
