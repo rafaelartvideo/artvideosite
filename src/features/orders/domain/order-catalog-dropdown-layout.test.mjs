@@ -21,7 +21,7 @@ test("busca de serviço mostra spinner padrão em vez da mensagem Buscando", () 
   assert.match(section, /setServiceSearching\(true\)/);
 });
 test("quantidade, preço e Adicionar alinham sem hint dentro da linha", () => {
-  assert.match(section, /grid-cols-\[84px_minmax\(0,1fr\)_auto\] items-end/);
-  assert.match(section, /className="h-\[42px\] self-end px-2 sm:px-3"/);
+  assert.match(section, /grid-cols-2 items-end gap-2 sm:grid-cols-\[110px_minmax\(0,1fr\)_auto\]/);
+  assert.match(section, /className="col-span-2 h-\[42px\] w-full px-2 sm:col-span-1 sm:w-\[130px\] sm:px-3"/);
   assert.match(section, /\{selectedService && <p className="text-\[10px\]/);
 });
