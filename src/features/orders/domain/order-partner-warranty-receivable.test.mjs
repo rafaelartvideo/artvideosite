@@ -112,3 +112,20 @@ test("modalidades de garantia e conta financeira automática são isoladas por p
     assert.ok((await transformWithEsbuild(code,name,{loader:"tsx"})).code.length>200);
   }
 });
+
+test("cadastro compartilhado preserva status e usa controles compactos de parceria",async()=>{
+  const editor=read("src/features/registrations/presentation/RegistrationEditor.tsx");
+  assert.doesNotMatch(editor,/Cadastro ativo/);
+  assert.match(editor,/<FToggle label=\{item.label\}/);
+  assert.match(editor,/grid items-start gap-3 sm:grid-cols-2/);
+  assert.match(editor,/index % 2 === 0/);
+  assert.match(editor,/index % 2 === 1/);
+  assert.match(editor,/item.value === "warranty" &&/);
+  assert.match(editor,/ml-\[56px\]/);
+  assert.match(editor,/<FToggle label="Criar conta financeira"/);
+  assert.match(editor,/aria-label="Ajuda sobre criar conta financeira"/);
+  assert.match(editor,/<PopoverContent[^>]*>\s*Conta:/);
+  assert.match(editor,/supplierQuickCreate && quickCreateRole === "partner"\s*\? <AdminButton variant="secondary"[^>]*>Fechar/);
+  assert.match(editor,/quickCreateRole === "partner" && supplierQuickCreate && <Plus size=\{16\}/);
+  assert.ok((await transformWithEsbuild(editor,"RegistrationEditor.tsx",{loader:"tsx"})).code.length>200);
+});
