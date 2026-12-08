@@ -109,3 +109,17 @@ test("manifestação distingue ciência de confirmação e compartilha cores ent
  assert.ok(dialog.includes('row.state==="uncertain"||row.state==="captured_unverified"?"review"'));
  assert.ok((await transformWithEsbuild(dialog,"FiscalManifestationDialog.tsx",{loader:"tsx"})).code.length>0);
 });
+
+test("histórico de sincronização fiscal fica recolhido no popover do cabeçalho",async()=>{
+ const page=read("FiscalPage.tsx");
+ const popover=page.slice(page.indexOf("function FiscalSyncHealthPopover"),page.indexOf("export function FiscalPage"));
+ assert.match(popover,/<PopoverTrigger asChild>/);
+ assert.match(popover,/<PopoverContent align="end"/);
+ assert.match(popover,/Última consulta/);
+ assert.match(popover,/Última importação/);
+ assert.match(popover,/row.status==="error"/);
+ assert.match(page,/<FiscalSyncHealthPopover rows=\{status.data.data.captureHealth\} model=\{type\}/);
+ assert.doesNotMatch(page,/aria-label="Estado da sincronização automática"/);
+ assert.equal((page.match(/Última importação/g)||[]).length,1);
+ assert.ok((await transformWithEsbuild(page,"FiscalPage.tsx",{loader:"tsx"})).code.length>0);
+});
