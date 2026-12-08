@@ -2,52 +2,47 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
-
-test("fotos de etiqueta e equipamento podem ser destacadas e reintegradas sem nova sessão", async () => {
-  const source = readFileSync("src/features/orders/presentation/OrderImages.tsx", "utf8");
-  assert.ok((await transformWithEsbuild(source, "OrderImages.tsx", { loader: "tsx" })).code);
-  assert.ok(source.includes('image.kind === "equipment" || image.kind === "label"'));
-  assert.ok(source.includes('aria-label="Destacar janela"'));
-  assert.ok(source.includes('window.open("", "_blank", "popup=yes,'));
-  assert.ok(source.includes("popup.opener = null"));
-  assert.ok(source.includes("if (detached) return createPortal("));
-  assert.ok(source.includes("detached.host"));
-  assert.ok(source.includes("Reintegrar ao CRM"));
-  assert.ok(source.includes("if (unavailable)"));
-  assert.ok(source.includes("window.clearInterval(timer)"));
-  assert.ok(source.includes("observer.disconnect()"));
-  assert.ok(source.includes("window.removeEventListener"));
-  assert.ok(source.includes("closePopup();"));
-  assert.ok(source.includes("target.body.dataset.theme = theme"));
-  assert.equal(source.split("{downloadActions}").length - 1, 2);
+const read=path=>readFileSync(path,"utf8");
+const source=read("src/features/orders/presentation/OrderImages.tsx");
+const viewer=read("src/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer.tsx");
+const detached=read("src/features/whatsapp-channels/presentation/useDetachedMediaWindow.ts");
+test("fotos de etiqueta e equipamento usam o mesmo visualizador de atendimento e destacamento",async()=>{
+ for(const [name,code,loader] of [["OrderImages",source,"tsx"],["UnionWhatsAppMediaViewer",viewer,"tsx"],["useDetachedMediaWindow",detached,"ts"]])assert.ok((await transformWithEsbuild(code,name+"."+loader,{loader})).code);
+ assert.match(source,/<UnionWhatsAppMediaViewer/);
+ assert.doesNotMatch(source,/openOrderImageWindow|window\.open\(/);
+ assert.match(viewer,/useDetachedMediaWindow\(name\)/);
+ assert.match(viewer,/Reintegrar ao CRM/);
+ assert.match(viewer,/createPortal\(viewer,detached.host\)/);
+ assert.match(detached,/window\.open\("","_blank","popup=yes,/);
+ assert.match(detached,/popup.opener=null/);
+ assert.match(detached,/if\(unavailable\)/);
+ assert.match(detached,/window.clearInterval\(timer\)/);
+ assert.match(detached,/observer.disconnect\(\)/);
+ assert.match(detached,/window.removeEventListener\("pagehide",close\)/);
+ assert.match(detached,/target.body.dataset.theme=theme/);
+ assert.match(detached,/close\(\);/);
 });
-
-
-test("visualizador gira em quartos de volta no modal e na janela destacada sem alterar os downloads", () => {
-  const source = readFileSync("src/features/orders/presentation/OrderImages.tsx", "utf8");
-  assert.ok(source.includes('aria-label="Girar foto à esquerda"'));
-  assert.ok(source.includes('aria-label="Girar foto à direita"'));
-  assert.ok(source.includes("rotatePhoto(-90)"));
-  assert.ok(source.includes("rotatePhoto(90)"));
-  assert.ok(source.includes("orientation.key === image.key ? orientation.degrees : 0"));
-  assert.ok(source.includes('width: sideways ? "100cqh" : "100cqw"'));
-  assert.ok(source.includes('height: sideways ? "100cqw" : "100cqh"'));
-  assert.equal(source.split("{rotationActions}").length - 1, 2);
-  assert.equal(source.split("{rotatedPhoto}").length - 1, 2);
-  assert.ok(source.includes("await downloadOrderImage(image, format, 0)"));
+test("rotação persistente e formatos de download são preservados no visualizador comum",()=>{
+ assert.match(source,/initialRotation=\{baseRotation\}/);
+ assert.match(source,/onSaveRotation=\{saveRotation\}/);
+ assert.match(source,/await saveOrientation\(degrees\)/);
+ assert.match(source,/await onSaveRotation\(await rotatePhotoFile\(file,degrees\)\)/);
+ assert.match(source,/await downloadOrderImage\(image,format,0,baseRotation\)/);
+ assert.match(source,/imageDownloads=\{downloadActions\}/);
+ assert.match(source,/navigation=\{navigation\}/);
+ assert.match(viewer,/rotateImage\(-90\)/);
+ assert.match(viewer,/rotateImage\(90\)/);
+ assert.match(viewer,/mediaViewerFitScale/);
+ assert.match(viewer,/data-media-rotation-save-slot/);
+ assert.match(viewer,/\{navigation\}/);
+ assert.match(viewer,/\{imageDownloads\|\|/);
 });
-
-
-test("foto ampliada recebe o gesto diretamente e não inicia o arraste nativo do navegador", () => {
-  const source = readFileSync("src/features/orders/presentation/OrderImages.tsx", "utf8");
-  const photo = source.split("const rotatedPhoto =")[1].split("const downloadActions =")[0];
-  assert.match(photo, /draggable=\{false\}/);
-  assert.match(photo, /onDragStart=\{event => event.preventDefault\(\)\}/);
-  assert.match(photo, /onPointerDown=\{onPointerDown\}/);
-  assert.match(photo, /onPointerMove=\{onPointerMove\}/);
-  assert.match(photo, /onLostPointerCapture=\{onPointerEnd\}/);
-  assert.match(photo, /pointerEvents: "auto"/);
-  assert.match(photo, /translate3d\(/);
-  assert.doesNotMatch(photo, /pointer-events-none/);
-  assert.match(source, /onDragStartCapture:/);
+test("foto ampliada recebe gestos diretamente no componente compartilhado",()=>{
+ assert.match(viewer,/draggable=\{false\}/);
+ assert.match(viewer,/onDragStart=\{event=>event.preventDefault\(\)\}/);
+ assert.match(viewer,/onPointerDown=\{onPointerDown\}/);
+ assert.match(viewer,/onPointerMove=\{onPointerMove\}/);
+ assert.match(viewer,/onLostPointerCapture=\{onPointerEnd\}/);
+ assert.match(viewer,/translate3d\(/);
+ assert.match(viewer,/touchAction:"none"/);
 });
