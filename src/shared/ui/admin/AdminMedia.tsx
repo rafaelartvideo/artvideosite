@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Camera, Image as ImageIcon, Package, Tag, Trash2, Upload } from "lucide-react";
+import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { salesHomologationImage } from "@/shared/domain/catalog-homologation-image";
 import { supabaseErrorMessage, uploadMediaFile, type MediaBucket } from "@/shared/infrastructure/media.repository";
@@ -16,6 +17,7 @@ export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem"
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const { url: currentUrl } = useMediaUrl(currentMediaId);
+  const rotation=useCrmMediaRotation(currentMediaId);
 
   useEffect(() => {
     if (!previewUrl) return;
@@ -64,10 +66,10 @@ export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem"
     {coverFill
       ? <div className="mb-2 flex h-32 max-h-32 w-full min-w-0 flex-none items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/40 p-1.5 sm:h-36 sm:max-h-36">
           {displayUrl
-            ? <button type="button" onClick={() => setViewing(true)} className="h-full w-full" aria-label="Visualizar imagem"><img src={displayUrl} alt="Foto de capa do produto" className="block h-full max-h-full w-full max-w-full object-contain" /></button>
+            ? <button type="button" onClick={() => setViewing(true)} className="relative h-full w-full" style={{containerType:"size"}} aria-label="Visualizar imagem"><img src={displayUrl} alt="Foto de capa do produto" style={rotatedThumbnailStyle(previewUrl?0:rotation.degrees)} className="object-contain" /></button>
             : <ImageIcon size={23} aria-label="Sem foto de capa" className="text-muted-foreground/60" />}
         </div>
-      : displayUrl && <div className="mb-3 flex h-28 w-full max-w-44 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted p-2"><button type="button" onClick={() => setViewing(true)} className="flex h-full w-full items-center justify-center" aria-label="Visualizar imagem"><img src={displayUrl} alt="" className="max-h-full max-w-full object-contain" /></button></div>}
+      : displayUrl && <div className="mb-3 flex h-28 w-full max-w-44 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted p-2"><button type="button" onClick={() => setViewing(true)} className="relative flex h-full w-full items-center justify-center" style={{containerType:"size"}} aria-label="Visualizar imagem"><img src={displayUrl} alt="" style={rotatedThumbnailStyle(previewUrl?0:rotation.degrees)} className="object-contain" /></button></div>}
     <input ref={inputRef} type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onChange={handleFile} className="hidden" />
     <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleFile} className="hidden" />
     {canUpload && (removeIconOnly
@@ -116,7 +118,7 @@ export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem"
           ><Trash2 size={16} /> Remover imagem</AdminButton>}
         </div>
     )}
-    {viewing && displayUrl && <OrderImageLightbox image={{ key: currentMediaId || displayUrl, url: displayUrl, name: label }} description="Imagem do cadastro." onClose={() => setViewing(false)} onSaveRotation={canUpload && currentMediaId && !uploading ? saveRotation : undefined} />}
+    {viewing && displayUrl && <OrderImageLightbox image={{ key: currentMediaId || displayUrl, url: displayUrl, name: label }} initialRotation={previewUrl?0:rotation.degrees} description="Imagem do cadastro." onClose={() => setViewing(false)} onSaveRotation={canUpload && currentMediaId && !uploading ? saveRotation : undefined} />}
     {!coverFill && canUpload && onRemove && !currentMediaId && <p className="mt-2 text-[11px] text-muted-foreground">Sem imagem. Você pode deixar este campo vazio.</p>}
   </div>;
 }
@@ -124,7 +126,8 @@ export function ImageUpload({ bucket, currentMediaId, onUpload, label = "Imagem"
 export function ProductAdminThumb({ mediaId, name, sku }: { mediaId: string | null; name: string; sku?: string | null }) {
   const { url } = useMediaUrl(mediaId);
   const illustration = salesHomologationImage(sku);
-  return url || illustration ? <img src={url || illustration || ""} alt={name} className="w-10 h-10 rounded-lg object-contain flex-shrink-0 border border-border" /> : <div className="w-10 h-10 bg-muted rounded-lg flex-shrink-0 border border-border flex items-center justify-center"><Package size={16} className="text-muted-foreground" /></div>;
+  const rotation=useCrmMediaRotation(mediaId);
+  return url || illustration ? <span className="relative block size-10 shrink-0 overflow-hidden rounded-lg border border-border" style={{containerType:"size"}}><img src={url || illustration || ""} alt={name} style={rotatedThumbnailStyle(rotation.degrees)} className="object-contain"/></span> : <div className="w-10 h-10 bg-muted rounded-lg flex-shrink-0 border border-border flex items-center justify-center"><Package size={16} className="text-muted-foreground" /></div>;
 }
 
 export function BrandAdminLogo({ mediaId, name }: { mediaId: string | null; name: string }) {
