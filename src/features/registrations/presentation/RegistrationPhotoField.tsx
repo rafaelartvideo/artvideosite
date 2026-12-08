@@ -32,6 +32,6 @@ export function RegistrationPhotoField({org,entityId,file,onChange,disabled}:{or
     {existing.isError&&!file&&<p role="alert" className="text-xs text-muted-foreground">Não foi possível consultar a foto atual.</p>}
    </div>
   </div>
-  {viewing&&url&&<OrderImageLightbox image={{key:url,url,name:"Foto do cadastro",file:file||undefined}} description="Foto do cadastro. Confirme a alteração ao salvar o formulário." onClose={()=>setViewing(false)} onSaveRotation={!disabled?rotated=>{select(rotated);setViewing(false);}:undefined}/>}
+  {viewing&&url&&<OrderImageLightbox image={{key:url,url,name:"Foto do cadastro",file:file||undefined}} description="Foto do cadastro." onClose={()=>setViewing(false)}/>}
  </Section>;
 }
