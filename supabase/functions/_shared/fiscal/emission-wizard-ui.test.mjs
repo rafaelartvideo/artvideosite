@@ -78,8 +78,11 @@ test("menu de manifestação usa gatilho nativo, camada elevada e não bloqueia 
  assert.ok(dialog.includes('disabled={!configured||!canManifestKind(target.history,opt.value)}'));
  assert.ok(page.includes('const showManifestationSelection=showManifestation&&manifestationConfigured&&documents.data?.manifestationAvailable===true&&availableManifestations.length>0'));
  assert.ok(page.includes('selectedCheck=(doc:DocumentRow)=>showManifestationSelection&&selectable(doc)?'));
- assert.ok(page.includes('{showManifestationSelection&&<th className="px-4 py-3"><input type="checkbox"'));
- assert.ok(page.includes('{showManifestationSelection&&<td className="px-4 py-3">{selectedCheck(doc)}</td>}'));
+ assert.match(page,/\{showManifestationSelection&&<th(?:\s[^>]*)?><input type="checkbox"/);
+ assert.match(page,/aria-label="Selecionar até 10 NF-e desta página"/);
+ assert.match(page,/disabled=\{!availableManifestations.length\}/);
+ assert.match(page,/availableManifestations.slice\(0,10\).map\(x=>x.id\)/);
+ assert.match(page,/\{showManifestationSelection&&<td(?:\s[^>]*)?>\{selectedCheck\(doc\)\}<\/td>\}/);
  for(const name of ["FiscalPage.tsx","FiscalManifestationDialog.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
 });
 
@@ -157,7 +160,11 @@ test("nota de serviço sugere opções fiscais únicas e adiciona itens pelo úl
  assert.match(standalone,/profileChoice\?\?\(model==="NFSE"&&uniqueProfiles.length===1\?keyOf\(uniqueProfiles\[0\]\)/);
  assert.match(standalone,/seriesChoice\?\?\(available\?\.ready&&available.series.length===1\?available.series\[0\]/);
  assert.match(standalone,/setProfileKey\(v\);if\(model==="55"\)setItems/);
- assert.match(standalone,/ariaLabel="Cadastrar tomador \/ destinatário"[^>]*><Plus size=\{19\}/);
+ const quickCustomerButton=standalone.match(/\{canCreateCustomer&&!customerId&&<AdminIconButton\b[\s\S]*?<\/AdminIconButton>\}/)?.[0]||"";
+ assert.match(quickCustomerButton,/ariaLabel="Cadastrar tomador \/ destinatário"/);
+ assert.match(quickCustomerButton,/onClick=\{\(\)=>setQuickCustomerOpen\(true\)\}/);
+ assert.match(quickCustomerButton,/<Plus size=\{19\}\s*\/>/);
+ assert.match(quickCustomerButton,/disabled=\{busy\}/);
  assert.match(standalone,/index===items.length-1&&<AdminIconButton/);
  assert.match(standalone,/prev.length<10\?\[\.\.\.prev,blankItem\(\)\]:prev/);
  assert.doesNotMatch(standalone,/> Adicionar item<\/AdminButton>/);
