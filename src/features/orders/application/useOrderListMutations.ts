@@ -1,4 +1,3 @@
-import { isOrderSituationLocked } from "../domain/order-situation-lock";
 import { useRef, useState, type Dispatch, type DragEvent, type SetStateAction } from "react";
 import { useAuth } from "@/lib/auth";
 import { insertServiceOrderStatusHistory, updateServiceOrderSituation, updateServiceOrderStatus } from "../infrastructure/orders.repository";
@@ -95,7 +94,7 @@ export function useOrderListMutations({ orders, setOrders, statuses, situations,
   const updateOrderSituation = async (order: any, situationId: string) => {
     if (!situationId) { showToast({ msg: "A situação é obrigatória. Selecione uma situação para a OS.", type: "error" }); return false; }
     if (!hasPermission("orders.situation.change")) { showToast({ msg: "Você não possui permissão para alterar a situação.", type: "error" }); return false; }
-    if (isOrderSituationLocked(order)) { showToast({ msg: "A situação de uma OS fechada ou cancelada não pode ser alterada.", type: "error" }); return false; }
+    if (isOrderSituationLocked(order)) { showToast({ msg: "A situação desta OS é controlada automaticamente pela etapa atual e não pode ser alterada.", type: "error" }); return false; }
     const organizationId = requireTargetOrganization();
     if (!organizationId || order.organization_id !== organizationId) return false;
     const previousOrders = orders; const previousDetail = detail; const optimisticSituation = situations.find(item => item.id === situationId);
