@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type DragEvent as ReactDragEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Camera, Download, ExternalLink, MoreVertical, PanelTop, RotateCcw, RotateCw, Scan, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
+import { Camera, Download, MoreVertical, Upload, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { getMediaById, resolveMediaStorageUrl } from "@/shared/infrastructure/media.repository";
 import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { generatedFileName } from "@/shared/domain/generated-file-name";
-import { AdminButton, AdminDialog, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { useCrmMediaRotation, useCrmStorageRotation, readCrmMediaRotations, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
@@ -487,454 +488,56 @@ export function OrderImagesField({
   return embedded ? content : <Section title="Imagens da OS">{content}</Section>;
 }
 
-type DetachedOrderImageWindow = { popup: Window; host: HTMLDivElement };
-
-function syncImageWindowTheme(target: Document) {
-  target.documentElement.className = document.documentElement.className;
-  target.documentElement.style.cssText = document.documentElement.style.cssText;
-  target.documentElement.lang = document.documentElement.lang || "pt-BR";
-  const shell = document.querySelector<HTMLElement>("[data-admin-shell]");
-  const theme = shell?.dataset.theme || (document.documentElement.classList.contains("dark") ? "dark" : "light");
-  target.body.className = document.body.className;
-  target.body.classList.add("admin-crm");
-  target.body.classList.toggle("dark", theme === "dark");
-  target.body.dataset.theme = theme;
-}
-
-function openOrderImageWindow(): DetachedOrderImageWindow | null {
-  const popup = window.open("", "_blank", "popup=yes,width=1120,height=850,resizable=yes,scrollbars=yes");
-  if (!popup) return null;
-  try {
-    const target = popup.document;
-    popup.opener = null;
-    // Mount the existing React viewer, not a new authenticated app or a public media URL.
-    target.title = "Imagem da OS • Union World";
-    for (const source of document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')) {
-      const link = target.createElement("link");
-      link.rel = "stylesheet";
-      link.href = source.href;
-      if (source.crossOrigin !== null) link.crossOrigin = source.crossOrigin;
-      if (source.integrity) link.integrity = source.integrity;
-      if (source.media) link.media = source.media;
-      target.head.appendChild(link);
-    }
-    for (const source of document.querySelectorAll<HTMLStyleElement>("style")) {
-      const style = target.createElement("style");
-      if (source.nonce) style.nonce = source.nonce;
-      style.textContent = source.textContent;
-      target.head.appendChild(style);
-    }
-    syncImageWindowTheme(target);
-    target.body.style.margin = "0";
-    const host = target.createElement("div");
-    host.id = "union-detached-order-image";
-    target.body.replaceChildren(host);
-    return { popup, host };
-  } catch (error) {
-    popup.close();
-    console.error("[ORDER_IMAGES] detached window failed", error);
-    return null;
-  }
-}
-
+/** Compatibility adapter: every OS/CRM image uses the same viewer as Atendimentos.
+ * Keep authorization, original-format exports and local draft replacement here. */
 export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrientation, initialRotation, navigation, description = "Imagem vinculada à ordem de serviço." }: {
   image: OrderImage; onClose: () => void; onSaveRotation?: (file: File) => Promise<void> | void; onSaveOrientation?: (degrees: number) => Promise<void>; initialRotation?: number; navigation?: ReactNode; description?: string;
 }) {
-  const { url: mediaUrl } = useMediaUrl(image.url ? null : image.mediaId, image.media);
+  const { url: mediaUrl, loading } = useMediaUrl(image.url ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
-  const [busyFormat, setBusyFormat] = useState<OrderImageDownloadFormat | null>(null);
-  const [downloadError, setDownloadError] = useState("");
-  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
-  const [detached, setDetached] = useState<DetachedOrderImageWindow | null>(null);
-  const [orientation, setOrientation] = useState({ key: image.key, degrees: 0 });
   const stored = useCrmMediaRotation(onSaveOrientation ? null : image.mediaId);
   const storageRotation=useCrmStorageRotation(image.storageImage);
   const baseRotation = initialRotation ?? (image.storageImage ? storageRotation.degrees : stored.degrees);
-  const deltaRotation = orientation.key === image.key ? orientation.degrees : 0;
-  const rotation = (baseRotation + deltaRotation + 360) % 360;
   const saveOrientation = onSaveOrientation || (!onSaveRotation ? (image.storageImage ? (storageRotation.canSave ? storageRotation.save : undefined) : (stored.canSave ? stored.save : undefined)) : undefined);
-  const [savingRotation, setSavingRotation] = useState(false);
-  const saveRotation = async () => {
-    if ((!onSaveRotation && !saveOrientation) || !deltaRotation || savingRotation) return;
-    setSavingRotation(true);
-    setDownloadError("");
-    try {
-      if (saveOrientation) await saveOrientation(rotation);
-      else if (onSaveRotation) {
-        const source = await loadOrderImageBlob(image);
-        const file = image.file || new File([source.blob], source.fileName, { type: source.blob.type });
-        await onSaveRotation(await rotatePhotoFile(file, rotation));
-      }
-      setOrientation({ key: image.key, degrees: 0 });
-      notifyAdmin("Rotação salva.", "success");
-    } catch (error) {
-      console.error("[PHOTO] rotation save failed", error);
-      setDownloadError("Não foi possível salvar a rotação. A foto original foi mantida.");
-    } finally { setSavingRotation(false); }
-  };
-  const sideways = rotation === 90 || rotation === 270;
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const zoomRef = useRef(1);
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const photoRef = useRef<HTMLImageElement>(null);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const drag = useRef<{ id: number; x: number; y: number; pan: { x: number; y: number } } | null>(null);
-  const pinch = useRef<{ distance: number; zoom: number } | null>(null);
-
-  const clampPan = useCallback((x: number, y: number, level: number) => {
-    const viewport = viewportRef.current;
-    const photo = photoRef.current;
-    if (!viewport || !photo?.naturalWidth || !photo.naturalHeight || level <= 1) return { x: 0, y: 0 };
-    const width = sideways ? photo.naturalHeight : photo.naturalWidth;
-    const height = sideways ? photo.naturalWidth : photo.naturalHeight;
-    const fit = Math.min(viewport.clientWidth / width, viewport.clientHeight / height);
-    const maxX = Math.max(0, (width * fit * level - viewport.clientWidth) / 2);
-    const maxY = Math.max(0, (height * fit * level - viewport.clientHeight) / 2);
-    return { x: Math.max(-maxX, Math.min(maxX, x)), y: Math.max(-maxY, Math.min(maxY, y)) };
-  }, [sideways]);
-
-  const changeZoom = useCallback((value: number) => {
-    const next = Math.max(1, Math.min(5, value));
-    zoomRef.current = next;
-    setZoom(next);
-    setPan(current => clampPan(current.x, current.y, next));
-  }, [clampPan]);
-
-  const resetZoom = useCallback(() => {
-    zoomRef.current = 1;
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-    pointers.current.clear();
-    drag.current = null;
-    pinch.current = null;
-  }, []);
-
-  useEffect(() => { resetZoom(); }, [image.key, resetZoom]);
-
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    if (!url || !viewport) return;
-    const onWheel = (event: WheelEvent) => {
-      if (!event.deltaY) return;
-      event.preventDefault();
-      event.stopPropagation();
-      changeZoom(zoomRef.current * (event.deltaY < 0 ? 1.2 : 1 / 1.2));
-    };
-    viewport.addEventListener("wheel", onWheel, { passive: false });
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
-      setPan(current => clampPan(current.x, current.y, zoomRef.current));
-    }) : null;
-    observer?.observe(viewport);
-    return () => {
-      viewport.removeEventListener("wheel", onWheel);
-      observer?.disconnect();
-    };
-  }, [url, detached, changeZoom, clampPan]);
-
-  const pointerDistance = () => {
-    const [a, b] = Array.from(pointers.current.values());
-    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
-  };
-  const onPointerDown = (event: ReactPointerEvent<HTMLImageElement>) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (pointers.current.size >= 2) return;
-    // A foto recebe o gesto diretamente, como no visualizador de Atendimentos.
-    // Não iniciar o drag nativo de imagem nem selecionar conteúdo do modal.
-    event.preventDefault();
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointers.current.size === 2) {
-      drag.current = null;
-      pinch.current = { distance: pointerDistance(), zoom: zoomRef.current };
-    } else {
-      drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, pan };
+  const [busyFormat,setBusyFormat]=useState<OrderImageDownloadFormat|null>(null);
+  const [downloadError,setDownloadError]=useState("");
+  const [downloadMenuOpen,setDownloadMenuOpen]=useState(false);
+  useEffect(()=>{setDownloadMenuOpen(false);setDownloadError("");},[image.key]);
+  const saveRotation=saveOrientation||onSaveRotation?async(degrees:number)=>{
+    if(saveOrientation)await saveOrientation(degrees);
+    else if(onSaveRotation){
+      const source=await loadOrderImageBlob(image);
+      const file=image.file||new File([source.blob],source.fileName,{type:source.blob.type});
+      await onSaveRotation(await rotatePhotoFile(file,degrees));
     }
+    notifyAdmin("Rotação salva.","success");
+  }:undefined;
+  const download=async(format:OrderImageDownloadFormat)=>{
+    if(busyFormat)return;
+    setBusyFormat(format);setDownloadError("");
+    try{await downloadOrderImage(image,format,0,baseRotation);}
+    catch{setDownloadError("Não foi possível baixar esta imagem.");}
+    finally{setBusyFormat(null);}
   };
-  const onPointerMove = (event: ReactPointerEvent<HTMLImageElement>) => {
-    if (!pointers.current.has(event.pointerId)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pinch.current && pointers.current.size === 2 && pinch.current.distance > 0) {
-      changeZoom(pinch.current.zoom * pointerDistance() / pinch.current.distance);
-      return;
-    }
-    const start = drag.current;
-    if (start?.id === event.pointerId && zoomRef.current > 1) {
-      setPan(clampPan(start.pan.x + event.clientX - start.x, start.pan.y + event.clientY - start.y, zoomRef.current));
-    }
-  };
-  const onPointerEnd = (event: ReactPointerEvent<HTMLImageElement>) => {
-    const wasTracked = pointers.current.delete(event.pointerId);
-    if (drag.current?.id === event.pointerId) drag.current = null;
-    if (pointers.current.size < 2) pinch.current = null;
-    // Continue moving with the remaining finger after a pinch.
-    if (wasTracked && pointers.current.size === 1 && !drag.current && zoomRef.current > 1) {
-      const [id, point] = Array.from(pointers.current.entries())[0];
-      drag.current = { id, x: point.x, y: point.y, pan };
-    }
-    if (event.type !== "lostpointercapture" && event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
-  const viewportProps = {
-    ref: viewportRef,
-    onDragStartCapture: (event: ReactDragEvent<HTMLDivElement>) => event.preventDefault(),
-    "data-no-dialog-drag": true,
-    "data-wheel-zoom": true,
-    style: { containerType: "size" as const, touchAction: "none", userSelect: "none" as const },
-    "aria-label": "Foto — use a roda do mouse, dois dedos ou os controles de zoom",
-  };
-
-  const rotatePhoto = (delta: number) => {
-    setOrientation(current => ({
-      key: image.key,
-      degrees: ((current.key === image.key ? current.degrees : 0) + delta + 360) % 360,
-    }));
-    setPan({ x: 0, y: 0 });
-    drag.current = null;
-    pinch.current = null;
-  };
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!detached) return;
-    const { popup, host } = detached;
-    const target = host.ownerDocument;
-    const observer = new MutationObserver(() => {
-      if (!popup.closed) syncImageWindowTheme(target);
-    });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "lang"] });
-    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
-    const shell = document.querySelector("[data-admin-shell]");
-    if (shell) observer.observe(shell, { attributes: true, attributeFilter: ["class", "data-theme"] });
-    const closePopup = () => { if (!popup.closed) popup.close(); };
-    window.addEventListener("pagehide", closePopup);
-    // Detect the browser's own close button without making network requests.
-    const timer = window.setInterval(() => {
-      let unavailable = popup.closed;
-      if (!unavailable) {
-        try { unavailable = popup.document !== target; } catch { unavailable = true; }
-      }
-      if (unavailable) {
-        window.clearInterval(timer);
-        setDetached(null);
-        onCloseRef.current();
-      }
-    }, 500);
-    return () => {
-      observer.disconnect();
-      window.clearInterval(timer);
-      window.removeEventListener("pagehide", closePopup);
-      closePopup();
-    };
-  }, [detached]);
-
-  useEffect(() => {
-    if (detached && !detached.popup.closed) {
-      detached.host.ownerDocument.title = `${image.name || "Imagem da OS"} • Union World`;
-      detached.popup.focus();
-    }
-    setDownloadMenuOpen(false);
-    setDownloadError("");
-  }, [image.key, image.name, detached]);
-
-  const detachImage = () => {
-    if (!url || detached) return;
-    const next = openOrderImageWindow();
-    if (!next) {
-      notifyAdmin("O navegador bloqueou a janela. Permita pop-ups da Union World e tente novamente.", "error");
-      return;
-    }
-    setDownloadMenuOpen(false);
-    setDetached(next);
-    next.popup.focus();
-  };
-
-  const reintegrateImage = () => {
-    setDownloadMenuOpen(false);
-    setDetached(null);
-    window.focus();
-  };
-
-  const download = async (format: OrderImageDownloadFormat) => {
-    if (busyFormat) return;
-    setBusyFormat(format);
-    setDownloadError("");
-    try {
-      if (baseRotation !== 0) {
-        const source = await loadOrderImageBlob(image);
-        const corrected = await rotatePhotoFile(new File([source.blob], source.fileName, {type:source.blob.type}), baseRotation);
-        await downloadOrderImage({...image,file:corrected}, format, 0);
-      } else await downloadOrderImage(image, format, 0);
-    } catch (error) {
-      console.error("[ORDER_IMAGES] individual download failed", error);
-      setDownloadError("Não foi possível baixar esta imagem.");
-    } finally {
-      setBusyFormat(null);
-    }
-  };
-
-  const rotationActions = url ? <>
-    <button type="button" aria-label="Girar foto à esquerda" title="Girar foto à esquerda"
-      disabled={savingRotation} onClick={() => rotatePhoto(-90)}
-      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-primary">
-      <RotateCcw size={16}/>
+  const downloadActions=<div className="relative">
+    <button type="button" aria-label="Baixar imagem" aria-haspopup="menu" aria-expanded={downloadMenuOpen}
+      disabled={Boolean(busyFormat)} onClick={()=>setDownloadMenuOpen(value=>!value)}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm hover:bg-accent disabled:opacity-50">
+      {busyFormat?<LoadingSpinner size="sm"/>:<Download size={14}/>} {busyFormat?"Baixando...":"Baixar"}
     </button>
-    <button type="button" aria-label="Girar foto à direita" title="Girar foto à direita"
-      disabled={savingRotation} onClick={() => rotatePhoto(90)}
-      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-primary">
-      <RotateCw size={16}/>
-    </button>
-  </> : null;
-
-  // Reserve a separate footer slot so rotating never shifts the header controls.
-  const saveRotationAction = url && (onSaveRotation || saveOrientation) ? <div className="flex shrink-0 items-center justify-end">
-    <AdminButton variant="primary" size="sm" loading={savingRotation}
-      disabled={deltaRotation === 0 || savingRotation}
-      className={deltaRotation === 0 && !savingRotation ? "invisible" : undefined}
-      onClick={() => void saveRotation()} aria-label="Salvar rotação" title="Salvar rotação">
-      Salvar rotação
-    </AdminButton>
-  </div> : null;
-
-  const zoomActions = url ? <div role="group" aria-label="Controles de zoom" className="flex shrink-0 items-center justify-center gap-1 pt-2 text-white">
-    <button type="button" aria-label="Reduzir zoom" title="Reduzir zoom" disabled={zoom <= 1}
-      onClick={() => changeZoom(zoomRef.current / 1.25)}
-      className="rounded-md p-2 hover:bg-white/15 disabled:opacity-35"><ZoomOut size={18}/></button>
-    <span className="min-w-12 text-center text-xs font-semibold tabular-nums" aria-live="polite">{Math.round(zoom * 100)}%</span>
-    <button type="button" aria-label="Ampliar zoom" title="Ampliar zoom" disabled={zoom >= 5}
-      onClick={() => changeZoom(zoomRef.current * 1.25)}
-      className="rounded-md p-2 hover:bg-white/15 disabled:opacity-35"><ZoomIn size={18}/></button>
-    <button type="button" aria-label="Restaurar zoom" title="Restaurar zoom" disabled={zoom <= 1}
-      onClick={resetZoom}
-      className="rounded-md border-l border-white/20 p-2 hover:bg-white/15 disabled:opacity-35"><Scan size={17}/></button>
-  </div> : null;
-
-  // Swap the available axes before rotating a quarter turn, so wide and tall
-  // photos remain fully visible in both the modal and the detached window.
-  const rotatedPhoto = url ? <img
-    ref={photoRef} src={url} alt={image.name} draggable={false}
-    onDragStart={event => event.preventDefault()}
-    onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-    onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd}
-    onDoubleClick={() => zoomRef.current > 1 ? resetZoom() : changeZoom(2)}
-    className="absolute left-1/2 top-1/2 max-h-none max-w-none select-none object-contain active:cursor-grabbing [-webkit-user-drag:none]"
-    style={{
-      pointerEvents: "auto",
-      touchAction: "none",
-      userSelect: "none",
-      cursor: zoom > 1 ? "grab" : "zoom-in",
-      width: sideways ? "100cqh" : "100cqw",
-      height: sideways ? "100cqw" : "100cqh",
-      transform: `translate3d(calc(-50% + ${pan.x}px), calc(-50% + ${pan.y}px), 0) rotate(${rotation}deg) scale(${zoom})`,
-    }}
-  /> : <LoadingSpinner size="sm" />;
-
-  const downloadActions = (
-      <div
-        className="relative"
-        onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-            setDownloadMenuOpen(false);
-          }
-        }}
-      >
-        <button
-          type="button"
-          disabled={Boolean(busyFormat)}
-          aria-label="Baixar imagem"
-          aria-haspopup="menu"
-          aria-expanded={downloadMenuOpen}
-          title={busyFormat ? "Preparando download..." : "Baixar imagem"}
-          onClick={() => setDownloadMenuOpen(open => !open)}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-primary disabled:cursor-wait disabled:opacity-60"
-        >
-          <Download size={15} />
-        </button>
-        {downloadMenuOpen && (
-          <div
-            role="menu"
-            className="absolute right-0 top-[calc(100%+0.35rem)] z-[230] w-52 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-xl"
-          >
-            {ORDER_IMAGE_DOWNLOAD_OPTIONS.map(([format, label]) => (
-              <button
-                key={format}
-                type="button"
-                role="menuitem"
-                disabled={Boolean(busyFormat)}
-                onClick={() => {
-                  setDownloadMenuOpen(false);
-                  void download(format);
-                }}
-                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-primary-soft hover:text-primary focus:bg-primary-soft focus:text-primary disabled:pointer-events-none disabled:opacity-50"
-              >
-                <Download size={14} className="shrink-0" />
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-  );
-
-  if (detached) return createPortal(
-    <section data-order-image-detached="true" className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4 py-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-sm font-semibold">{image.name || "Visualizar imagem"}</h1>
-          <p className="text-xs text-muted-foreground">Janela destacada</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <AdminButton variant="secondary" size="sm" onClick={reintegrateImage} title="Reintegrar a imagem ao modal da OS">
-            <PanelTop size={15}/> Reintegrar ao CRM
-          </AdminButton>
-          {navigation}
-          {rotationActions}
-          {downloadActions}
-          <button type="button" aria-label="Fechar janela destacada" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><X size={17}/></button>
-        </div>
-      </header>
-      {downloadError && <div className="m-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{downloadError}</div>}
-      <main className="flex min-h-0 flex-1 flex-col bg-[#0d1b2e] p-2">
-        <div {...viewportProps} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden">
-          {rotatedPhoto}
-        </div>
-        {zoomActions}
-      </main>
-      {saveRotationAction && <footer className="shrink-0 border-t border-border px-4 py-2">{saveRotationAction}</footer>}
-    </section>, detached.host,
-  );
-
-  return url ? <AdminDialog
-    open
-    onClose={onClose}
-    title={image.name || "Visualizar imagem"}
-    description={description}
-    minimizedDescription={image.name || "Imagem da OS"}
-    className="max-w-6xl"
-    footer={saveRotationAction}
-    footerClassName="!py-2"
-    headerActions={<>
-      {(image.kind === "equipment" || image.kind === "label") && <AdminButton
-        variant="secondary" size="sm" aria-label="Destacar janela" title="Abrir a foto em uma janela independente"
-        className="hidden md:inline-flex" onClick={detachImage}>
-        <ExternalLink size={15}/> <span>Destacar janela</span>
-      </AdminButton>}
-      {navigation}
-      {rotationActions}
-      {downloadActions}
-    </>}
-  >
-    {downloadError && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{downloadError}</div>}
-    <div className="rounded-xl bg-[#0d1b2e] p-2">
-      <div {...viewportProps} className="relative h-[min(66dvh,700px)] w-full overflow-hidden">
-        {rotatedPhoto}
-      </div>
-      {zoomActions}
-    </div>
-  </AdminDialog> : null;
+    {downloadMenuOpen&&<div role="menu" className="absolute bottom-full right-0 z-10 mb-2 w-52 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-xl">
+      {ORDER_IMAGE_DOWNLOAD_OPTIONS.map(([format,label])=><button key={format} type="button" role="menuitem" disabled={Boolean(busyFormat)}
+        onClick={()=>{setDownloadMenuOpen(false);void download(format);}}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-muted"><Download size={14}/>{label}</button>)}
+    </div>}
+    {downloadError&&<p role="alert" className="absolute bottom-full right-0 mb-2 w-52 rounded-md bg-card p-2 text-xs text-destructive">{downloadError}</p>}
+  </div>;
+  return createPortal(<div className="pointer-events-auto" onClick={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()}>
+    {url?<UnionWhatsAppMediaViewer key={image.key} url={url} type="image" name={image.name||"Imagem"} onClose={onClose}
+      initialRotation={baseRotation} onSaveRotation={saveRotation} navigation={navigation} imageDownloads={downloadActions}/>
+      :<div role="dialog" aria-label={description} className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-3 bg-black/55 text-white">
+        {loading?<LoadingSpinner size="sm"/>:<p>Imagem indisponível.</p>}
+        <AdminButton variant="secondary" onClick={onClose}>Fechar</AdminButton>
+      </div>}
+  </div>,document.body);
 }
