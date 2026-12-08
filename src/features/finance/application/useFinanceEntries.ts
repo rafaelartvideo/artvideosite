@@ -119,31 +119,31 @@ export function useFinanceEntries(
   const invalidateEntry = (entryId: string) => {
     // A mutação já foi confirmada: não manter isPending durante reconsultas.
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.entries(organizationKey, entryType) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.finance.entry(organizationKey, entryId) });
+    const detailRefresh = queryClient.invalidateQueries({ queryKey: queryKeys.finance.entry(organizationKey, entryId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.settlements(organizationKey, entryId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.approvals(organizationKey, entryId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.pendingApprovals(organizationKey) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.balances(organizationKey) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.movements(organizationKey) });
+    return detailRefresh;
   };
 
   const saveMutation = useMutation({
     mutationFn: (draft: FinancialEntryDraft) => saveFinancialEntry(organizationId, draft),
-    onSuccess: id => invalidateEntry(id),
+    onSuccess: id => { void invalidateEntry(id); },
   });
 
   const decisionMutation = useMutation({
     mutationFn: ({ id, action, note }: { id: string; action: FinancialApprovalAction; note?: string | null }) =>
       decideFinancialEntry(organizationId, id, action, note),
-    onSuccess: (_result, variables) => invalidateEntry(variables.id),
+    onSuccess: (_result, variables) => { void invalidateEntry(variables.id); },
   });
 
   const settlementMutation = useMutation({
     mutationFn: (draft: FinancialSettlementDraft) => registerFinancialSettlement(organizationId, draft),
     onSuccess: async (_result, draft) => {
-      invalidateEntry(draft.entry_id);
       // Só liberar a transição para o resumo depois de obter o estado atualizado da baixa.
-      await queryClient.refetchQueries({queryKey:queryKeys.finance.entry(organizationKey,draft.entry_id),exact:true});
+      await invalidateEntry(draft.entry_id);
     },
   });
 
@@ -151,7 +151,7 @@ export function useFinanceEntries(
     mutationFn: ({ entryId: _entryId, installmentId, newAmount, reason }: {
       entryId: string; installmentId: string; newAmount: number; reason: string;
     }) => adjustFinancialInstallmentForecast(organizationId, installmentId, newAmount, reason),
-    onSuccess: (_result, variables) => invalidateEntry(variables.entryId),
+    onSuccess: (_result, variables) => { void invalidateEntry(variables.entryId); },
   });
 
   const reverseSettlementMutation = useMutation({
