@@ -17,7 +17,7 @@ function RecordingsList({organizationId,customerId,inModal}:{organizationId:stri
  const [fade,setFade]=useState(false);
  const request=useRef<AbortController|null>(null),audio=useRef<HTMLAudioElement|null>(null),scroll=useRef<HTMLDivElement|null>(null);
  useEffect(()=>()=>{request.current?.abort();},[]);
- const q=useInfiniteQuery({queryKey:["crm-customer-recordings",organizationId,user?.id,customerId],initialPageParam:1,retry:false,staleTime:30000,
+ const q=useInfiniteQuery({queryKey:["crm-customer-recordings",organizationId,user?.id,customerId],initialPageParam:1,retry:false,staleTime:0,refetchOnMount:'always',refetchInterval:false,refetchOnWindowFocus:false,refetchOnReconnect:false,
   queryFn:async({signal,pageParam})=>{
    const {data,error}=await supabase.rpc("crm_customer_recordings",{p_organization_id:organizationId,p_customer_id:customerId,p_page:pageParam,p_page_size:PAGE_SIZE}).abortSignal(signal);
    if(error)throw error;return data as RecordingPage;
