@@ -1,3 +1,4 @@
+import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import type { ReactNode } from "react";
 import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 import { OrderDetailsSkeleton } from "./OrdersSkeletons";
@@ -577,20 +578,7 @@ export function OrderDetailsPage(props: Props) {
       return {...photo,url};
     }));
 
-    // Print only CPF under signature lines. Keep customer and technician personal data scoped to their OS.
-    let employeeCpf: string | null = null;
-    if (configuredTemplate.selectedFields.has("signatures.employee")) {
-      const employeeProfileId = detail.assigned_to
-        || detail.technician_links?.[0]?.employee?.profile_id
-        || detail.completed_by || null;
-      if (employeeProfileId) {
-        const { data: employeeRow } = await supabase.from("employees")
-          .select("cpf").eq("organization_id",detail.organization_id)
-          .eq("profile_id",employeeProfileId).maybeSingle();
-        employeeCpf = employeeRow?.cpf || null;
-      }
-      employeeCpf ||= detail.technician_links?.[0]?.employee?.cpf || null;
-    }
+    const employeeCpf = await readSignatureEmployeeCpf(configuredTemplate, detail);
     const checklist = needsChecklist ? await getOrderChecklist(detail.id) : null;
     const checklistMedia = (checklist?.stages || [])
       .filter(stage => configuredTemplate.selectedFields.has("checklists." + stage.stage_type_snapshot))
@@ -765,7 +753,7 @@ export function OrderDetailsPage(props: Props) {
           await resolveMediaStorageUrl(link.media!.bucket_id, link.media!.storage_path, 3600, queryClient),
         ] as const),
       ));
-      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, hidePrintedBy: true, company });
+      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, detail), hidePrintedBy: true, company });
       const result = await sendOrderDocumentEmail({ orderId: detail.id, documentName: template.name, documentHtml: html });
       setEmailMessage({ text: `Documento enviado para ${result.recipient}.`, type: "success" });
     } catch (error) { setEmailMessage({ text: systemErrorMessage(error, "Não foi possível enviar o documento."), type: "error" }); }
