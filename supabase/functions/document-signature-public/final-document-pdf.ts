@@ -201,7 +201,7 @@ export async function renderSignedDocumentPdf(input: RenderSignedDocumentPdfInpu
     y -= 5;
   }
 
-  for (const stage of Array.isArray(snapshot.checklists) ? snapshot.checklists : []) {
+  for (const stage of (Array.isArray(snapshot.checklists) ? snapshot.checklists : []).filter((stage: any) => Array.isArray(stage?.items) && stage.items.length > 0)) {
     sectionTitle(`Checklist - ${stage.name || stage.stage_code || "Etapa"}`);
     if (stage.situation_name) line(`Situação: ${stage.situation_name}`, { size: 7.5, color: MUTED, gapAfter: 3 });
     for (const item of Array.isArray(stage.items) ? stage.items : []) {
@@ -245,7 +245,7 @@ export async function renderSignedDocumentPdf(input: RenderSignedDocumentPdfInpu
     y -= 13;
     line(signature.signer_type === "employee" ? "Assinatura do funcionário" : "Assinatura do cliente/responsável", { font: bold, size: 7.5, gapAfter: 1, indent: 4 });
     line(signature.signer_name || "-", { size: 8.5, gapAfter: 0, indent: 4 });
-    if (signature.signer_document_masked) line(signature.signer_document_masked, { size: 7.2, color: MUTED, indent: 4 });
+    if (signature.signer_document_masked && (signature.signer_type === "employee" ? template.layout?.show_employee_signature_cpf === true : template.layout?.show_customer_signature_cpf !== false)) line(signature.signer_document_masked, { size: 7.2, color: MUTED, indent: 4 });
     const validationLabel = signature.validation_method === "email_otp"
       ? "Validação por e-mail + OTP"
       : signature.validation_method === "cpf_cnpj"
