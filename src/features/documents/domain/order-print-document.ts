@@ -25,6 +25,7 @@ export type PrintOrderContext = {
   partRequests?: any[];
   history?: any[];
   printedBy?: string | null;
+  hidePrintedBy?: boolean;
   employeeCpf?: string | null;
   company?: {
     name?: string | null;
@@ -194,7 +195,7 @@ export function getOrderPrintFooterMetadata(template: PrintTemplateEditorValue, 
     printedAt: template.show_printed_at
       ? "Impresso em " + resolveField("system.printed_at", context)
       : "",
-    printedBy: template.selectedFields.has("system.printed_by")
+    printedBy: !context.hidePrintedBy && template.selectedFields.has("system.printed_by")
       ? "Impresso por " + resolveField("system.printed_by", context)
       : "",
     pageNumber: template.show_page_number !== false,
@@ -308,7 +309,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     }
     if (section.key === "checklists") {
       const stages = (context.checklist?.stages || []).filter(stage => template.selectedFields.has("checklists." + stage.stage_type_snapshot));
-      if (!stages.length) return "<section><h2>Checklists do equipamento</h2><div class='field'>Nenhuma etapa selecionada registrada nesta OS.</div></section>";
+      if (!stages.length) return "";
       const labels: Record<string, string> = { ok: "Conforme", not_ok: "Não conforme", yes: "Sim", no: "Não", confirmed: "Confirmado", na: "Não se aplica" };
       return [...stages].sort((a, b) => a.sort_order - b.sort_order).map(stage => {
         const hasNotes = stage.items.some(item => item.observation?.trim());
