@@ -313,7 +313,7 @@ export function AdminDialog({
   coverShell = false,
   modal,
   footerClassName,
-  hideFooterWhileKeyboardOpen = false,
+  hideFooterWhileKeyboardOpen = true,
   nestedScrollAssist = false,
   bodyRef,
   minimizable = true,
@@ -385,6 +385,7 @@ export function AdminDialog({
   const minimizedTitle = minimizedTitleOverride ?? (typeof title === "string" ? title : "Janela administrativa");
   const effectiveMinimizedDescription = minimizedDescription ?? (typeof description === "string" ? description : undefined);
   const [browserBottomInset, setBrowserBottomInset] = React.useState(0);
+  const [keyboardOpen, setKeyboardOpen] = React.useState(false);
   const [desktopWindow, setDesktopWindow] = React.useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches);
   React.useEffect(() => {
     const media = window.matchMedia("(min-width: 768px)");
@@ -581,24 +582,65 @@ export function AdminDialog({
 
   React.useEffect(() => () => resizeAnimationRef.current?.cancel(), []);
 
-  React.useEffect(() => {
-    if (!open) return;
+  React.useLayoutEffect(() => {
+    if (!open) {
+      setKeyboardOpen(false);
+      return;
+    }
     const viewport = window.visualViewport;
+    const mobileMedia = window.matchMedia("(max-width: 767px), (pointer: coarse)");
+    let referenceHeight = window.innerHeight;
+    let referenceWidth = window.innerWidth;
+    let wasKeyboardOpen = false;
+    let frame = 0;
+
     const update = () => {
-      const measuredInset = viewport
-        ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-        : 0;
-      const isMobile = window.matchMedia("(max-width: 767px)").matches;
+      const layoutHeight = window.innerHeight;
+      const visibleHeight = viewport?.height ?? layoutHeight;
+      const visibleScale = viewport?.scale ?? 1;
+      const isMobile = mobileMedia.matches;
+      const measuredInset = Math.max(0, layoutHeight - visibleHeight - (viewport?.offsetTop ?? 0));
+
+      // Rotation changes the reference; keyboard resizing normally preserves width.
+      if (Math.abs(window.innerWidth - referenceWidth) > 40) {
+        referenceWidth = window.innerWidth;
+        referenceHeight = layoutHeight;
+        wasKeyboardOpen = false;
+      }
+      referenceHeight = Math.max(referenceHeight, layoutHeight);
+      const active = document.activeElement;
+      const editable = active instanceof HTMLElement && !active.matches(":disabled, [readonly], [inputmode='none']") &&
+        (active.isContentEditable || active.matches("textarea, input:not([type]), input:is([type='text'],[type='search'],[type='tel'],[type='url'],[type='email'],[type='password'],[type='number'])"));
+      // Do not subtract offsetTop here: Android/Brave can pan the visual
+      // viewport to the focused input, hiding the actual keyboard height.
+      // The reference also covers browsers that resize the layout viewport.
+      const lostHeight = Math.max(0, referenceHeight - visibleHeight);
+      const keyboard = isMobile && Math.abs(visibleScale - 1) < 0.05 &&
+        (editable || wasKeyboardOpen) && lostHeight > 120;
+      wasKeyboardOpen = keyboard;
+      if (!keyboard && !editable) referenceHeight = layoutHeight;
+      setKeyboardOpen(keyboard);
       setBrowserBottomInset(resolveAdminBrowserBottomInset(measuredInset, isMobile));
+    };
+    const updateAfterFocus = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(update);
     };
     update();
     viewport?.addEventListener("resize", update);
     viewport?.addEventListener("scroll", update);
     window.addEventListener("resize", update);
+    mobileMedia.addEventListener("change", update);
+    document.addEventListener("focusin", updateAfterFocus);
+    document.addEventListener("focusout", updateAfterFocus);
     return () => {
+      window.cancelAnimationFrame(frame);
       viewport?.removeEventListener("resize", update);
       viewport?.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
+      mobileMedia.removeEventListener("change", update);
+      document.removeEventListener("focusin", updateAfterFocus);
+      document.removeEventListener("focusout", updateAfterFocus);
     };
   }, [open]);
 
@@ -696,7 +738,7 @@ export function AdminDialog({
           {children}
         </div>
       </div>
-      {!showPreparation && footer && !(hideFooterWhileKeyboardOpen && !desktopWindow && browserBottomInset > 100) && <div data-admin-dialog-footer="true" className={cn("flex shrink-0 flex-wrap items-center justify-end gap-2 [&>div]:max-w-full [&>div.flex:not(.flex-col):not(.flex-col-reverse)]:justify-end border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}>{footer}</div>}
+      {!showPreparation && footer && !(hideFooterWhileKeyboardOpen && keyboardOpen) && <div data-admin-dialog-footer="true" className={cn("flex shrink-0 flex-wrap items-center justify-end gap-2 [&>div]:max-w-full [&>div.flex:not(.flex-col):not(.flex-col-reverse)]:justify-end border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}>{footer}</div>}
     </DialogContent>
   </Dialog>;
 }
