@@ -82,6 +82,17 @@ const latestMessageFirst=(a:UnionWhatsAppConversation,b:UnionWhatsAppConversatio
   (Date.parse(b.last_message_at||"")||0)-(Date.parse(a.last_message_at||"")||0)
   || b.id.localeCompare(a.id);
 
+type CachedContactName={name:string;expires:number;version:number};
+const applyCachedContactName=(item:UnionWhatsAppConversation,cache:Map<string,CachedContactName>)=>{
+  const saved=cache.get(item.organization_id+":"+item.id);
+  // Expiration means revalidate, not discard the last confirmed display name.
+  return saved && saved.name!==item.contact_name ? {...item,contact_name:saved.name}:item;
+};
+const storeConfirmedContactName=(cache:Map<string,CachedContactName>,key:string,name:string,version:number,now=Date.now())=>{
+  if(!name.trim() || (cache.get(key)?.version??0)>version)return false;
+  cache.set(key,{name,version,expires:now+10*60_000});
+  return true;
+};
 const brazilNumberDigits = (raw: string) => {
   const digits=raw.replace(/\D/g, "");
   const national=digits.startsWith("55") && digits.length>11 ? digits.slice(2) : digits;
@@ -802,7 +813,23 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     search:debouncedQuery,page:conversationPage,viewerId:user?.id,canViewAll:canManage,
     priorityMinutes:queueSettings.unanswered_priority_minutes};
   const conversationLoadSeq=useRef(0);
-  const contactNameCacheRef=useRef(new Map<string,{name:string;expires:number}>());
+  const contactNameCacheRef=useRef(new Map<string,CachedContactName>());
+  const contactNameEpochRef=useRef(0);
+  const contactNameVersionRef=useRef(0);
+  const contactNamePendingRef=useRef(new Map<string,number>());
+  const nameChannelRef=useRef(activeChannelId);
+  nameChannelRef.current=activeChannelId;
+  const withCachedContactName=(item:UnionWhatsAppConversation)=>applyCachedContactName(item,contactNameCacheRef.current);
+  const resetContactNames=()=>{
+    contactNameEpochRef.current++;
+    contactNamePendingRef.current.clear();
+    contactNameCacheRef.current.clear();
+  };
+  const invalidateContactNames=()=>{
+    contactNameEpochRef.current++;
+    contactNamePendingRef.current.clear();
+    for(const entry of contactNameCacheRef.current.values())entry.expires=0;
+  };
   const lastListQueryRef=useRef("");
   // Only retain paginated 50-row results, scoped to the organization,
   // channel, filters and page. Incoming realtime invalidates stale pages.
@@ -853,11 +880,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         organizationRef.current!==activeOrganizationId||accountRef.current!==activeChannelPhone)return;
       const namesCache=contactNameCacheRef.current;
       const now=Date.now();
-      const enriched=page.items.map(item=>{
-        const saved=namesCache.get(activeOrganizationId+":"+item.id);
-        return saved && saved.expires>now
-          ? {...item,contact_name:saved.name} : item;
-      });
+      const enriched=page.items.map(item=>applyCachedContactName(item,namesCache));
       const unique=(items:UnionWhatsAppConversation[])=>Array.from(new Map(items.map(item=>[item.id,item])).values());
       setConversations(current=>{
         const merged=unique(append?[...current,...enriched]:enriched);
@@ -876,42 +899,45 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         if(options.page===0)cache.set(queryKey,{items:unique(enriched),hasMore:page.hasMore,total,savedAt:Date.now()});
         while(cache.size>12)cache.delete(cache.keys().next().value!);
       }
-      // One bounded name lookup per visible page, cached for ten minutes.
-      // Real-time refreshes reuse the cache instead of scanning CRM repeatedly.
+      // Keep the last resolved name while revalidating, deduplicate in-flight lookups.
+      const pendingNames=contactNamePendingRef.current;
       const unresolved=page.items.filter(item=>{
-        const saved=namesCache.get(activeOrganizationId+":"+item.id);
-        return !saved || saved.expires<=now;
+        const key=activeOrganizationId+":"+item.id;
+        const saved=namesCache.get(key);
+        return (!saved || saved.expires<=now) && !pendingNames.has(key);
       });
-      if(unresolved.length){
+      const epoch=contactNameEpochRef.current;
+      for(let offset=0;offset<unresolved.length;offset+=100){
+        const batch=unresolved.slice(offset,offset+100);
+        const version=++contactNameVersionRef.current;
+        batch.forEach(item=>pendingNames.set(activeOrganizationId+":"+item.id,version));
         void operateUnionWhatsAppInbox(activeOrganizationId,crypto.randomUUID(),
-          "contact_names_batch",{conversation_ids:unresolved.map(item=>item.id)})
+          "contact_names_batch",{conversation_ids:batch.map(item=>item.id)})
           .then(result=>{
-            if(sequence!==conversationLoadSeq.current ||
+            if(epoch!==contactNameEpochRef.current ||
                organizationRef.current!==activeOrganizationId ||
+               nameChannelRef.current!==activeChannelId ||
                accountRef.current!==activeChannelPhone)return;
             const mapped=new Map((result.display_names||[]).map(item=>[item.id,item.name]));
-            const nextNames=new Map<string,string>();
-            unresolved.forEach(item=>{
-              const name=mapped.get(item.id)||item.contact_name;
-              namesCache.set(activeOrganizationId+":"+item.id,
-                {name,expires:Date.now()+10*60_000});
-              if(mapped.has(item.id))nextNames.set(item.id,name);
-            });
-            if(nextNames.size){
-              // Keep the cached page and its resolved CRM/manual names in sync.
-              // Otherwise a fast tab switch would briefly restore old names.
-              const cachedPage=cache.get(queryKey);
-              if(cachedPage)cache.set(queryKey,{
-                ...cachedPage,
-                items:cachedPage.items.map(item=>nextNames.has(item.id)
-                  ? {...item,contact_name:nextNames.get(item.id)!}:item),
-              });
-              setConversations(current=>current.map(item=>nextNames.has(item.id)
-                ? {...item,contact_name:nextNames.get(item.id)!}:item));
-              setSelectedFallback(current=>current && nextNames.has(current.id)
-                ? {...current,contact_name:nextNames.get(current.id)!}:current);
+            let changed=false;
+            for(const item of batch){
+              const name=mapped.get(item.id);
+              if(name && storeConfirmedContactName(namesCache,activeOrganizationId+":"+item.id,name,version))
+                changed=true;
             }
-          }).catch(()=>undefined);
+            if(changed){
+              for(const [key,cachedPage] of cache)cache.set(key,{
+                ...cachedPage,items:cachedPage.items.map(item=>applyCachedContactName(item,namesCache)),
+              });
+              setConversations(current=>current.map(item=>applyCachedContactName(item,namesCache)));
+              setSelectedFallback(current=>current?applyCachedContactName(current,namesCache):current);
+            }
+          }).catch(()=>undefined).finally(()=>{
+            for(const item of batch){
+              const key=activeOrganizationId+":"+item.id;
+              if(pendingNames.get(key)===version)pendingNames.delete(key);
+            }
+          });
       }
       lastListQueryRef.current=queryKey;
       if(append)setConversationPage(options.page);
@@ -1012,7 +1038,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     conversationPageCacheRef.current.clear();
     conversationTotalCacheRef.current.clear();
     setConversationTotal(null);
-    contactNameCacheRef.current.clear();
+    resetContactNames();
     setConversations([]);
     setMessagesHasMore(false);messageCursorRef.current=null;setMessagesOlderLoading(false);
     setConversationHasMore(false);
@@ -1061,7 +1087,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     conversationLoadSeq.current++;
     lastListQueryRef.current="";
     conversationPageCacheRef.current.clear();
-    contactNameCacheRef.current.clear();
+    resetContactNames();
     listQueryRef.current={filter:"waiting",department:"all",operator:"all",search:"",page:0};
     setConversations([]);setMessagesHasMore(false);messageCursorRef.current=null;
     setConversationHasMore(false);setConversationPage(0);setQuery("");setDebouncedQuery("");
@@ -1141,7 +1167,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     setConversationLoadMoreFailed(false);
     const cached=conversationPageCacheRef.current.get(key);
     if(cached){
-      setConversations(cached.items);
+      setConversations(cached.items.map(withCachedContactName));
       setConversationHasMore(cached.hasMore);
        setConversationTotal(cached.total);
       setConversationPageLoading(false);
@@ -1451,19 +1477,21 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   useEffect(() => {
     if(!selectedId || !activeOrganizationId || !canView || channelReady!==true) return;
     let cancelled=false;
-    const org=activeOrganizationId;
+    const org=activeOrganizationId,channel=activeChannelId,account=activeChannelPhone;
+    const epoch=contactNameEpochRef.current,version=++contactNameVersionRef.current;
     void operateUnionWhatsAppInbox(org,selectedId,"resolve_contact")
       .then(result=>{
-        if(cancelled || organizationRef.current!==org || !result.contact_name) return;
-        contactNameCacheRef.current.set(org+":"+selectedId,
-          {name:result.contact_name!,expires:Date.now()+10*60_000});
+        if(cancelled || epoch!==contactNameEpochRef.current || organizationRef.current!==org ||
+          nameChannelRef.current!==channel || accountRef.current!==account || !result.contact_name) return;
+        const cache=contactNameCacheRef.current;
+        if(!storeConfirmedContactName(cache,org+":"+selectedId,result.contact_name,version))return;
         setConversations(current=>current.map(item=>item.id===selectedId
-          ? {...item,contact_name:result.contact_name!} : item));
+          ? applyCachedContactName(item,cache):item));
         setSelectedFallback(current=>current?.id===selectedId
-          ? {...current,contact_name:result.contact_name!} : current);
+          ? applyCachedContactName(current,cache):current);
       }).catch(()=>undefined);
     return ()=>{cancelled=true;};
-  },[selectedId,activeOrganizationId,canView,channelReady]);
+  },[selectedId,activeOrganizationId,activeChannelId,activeChannelPhone,canView,channelReady]);
 
    useEffect(() => {
     if((!crmDetailsOpen && crmRefreshId!==selectedId) || !hasPermission("customers.view") || !selectedId ||
@@ -1717,7 +1745,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     void getUnionWhatsAppConversation(activeOrganizationId,selectedId,activeChannelId,activeChannelPhone)
       .then(row=>{if(!cancelled && organizationRef.current===activeOrganizationId &&
         accountRef.current===activeChannelPhone){
-        setSelectedFallback(row);
+        setSelectedFallback(row?withCachedContactName(row):null);
         setFallbackErrorId(row ? null : selectedId);
       }})
       .catch(()=>{if(!cancelled){setSelectedFallback(null);setFallbackErrorId(selectedId);}});
@@ -2163,8 +2191,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         const updated = await getUnionWhatsAppConversation(org, conversationId, channel, account).catch(() => null);
         if (sameScope() && selectedIdRef.current === conversationId) {
           if (updated) {
-            setSelectedFallback(updated);
-            setConversations(current => current.map(item => item.id === updated.id ? updated : item));
+            setSelectedFallback(withCachedContactName(updated));
+            setConversations(current => current.map(item => item.id === updated.id ? withCachedContactName(updated) : item));
           } else {
             // Não manter o status anterior se a conversa já saiu da fila.
             setSelectedFallback(null);
@@ -2243,8 +2271,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       if(!currentScope())return;
       if(!updated || updated.status!=="in_att")
         throw new Error("Não foi possível confirmar a conversa depois do envio.");
-      setSelectedFallback(updated);
-      setConversations(current=>current.map(item=>item.id===updated.id?updated:item));
+      setSelectedFallback(withCachedContactName(updated));
+      setConversations(current=>current.map(item=>item.id===updated.id?withCachedContactName(updated):item));
       setProtocolFilter(null);
       setFilter("in_att");
       finishedSendRef.current=null;
@@ -2290,7 +2318,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       if(newStartGate.current)return false;closeNewConversationDraft();
       setDepartmentFilter("all");setOperatorFilter("all");
       setQuery("");setDebouncedQuery("");setConversationPage(0);
-      setProtocolFilter(null);setSelectedFallback(existing);
+      setProtocolFilter(null);setSelectedFallback(withCachedContactName(existing));
       setFilter(hasForwarding(existing)?"forwarded":existing.status==="abandoned"?"waiting":existing.status);
       setSelectedId(existing.id);
       setContactsOpen(false);
@@ -2360,7 +2388,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       if(!currentScope())return;
       if(existing?.status==="in_att" || (existing?.status==="finished" && canAction("reopen") && canAction("start") && canSend)){
         setDepartmentFilter("all");setOperatorFilter("all");setQuery("");setDebouncedQuery("");setConversationPage(0);
-        setProtocolFilter(null);setSelectedFallback(existing);
+        setProtocolFilter(null);setSelectedFallback(withCachedContactName(existing));
         setFilter(existing.status==="finished"?"finished":hasForwarding(existing)?"forwarded":"in_att");setSelectedId(existing.id);
         setNewConversationOpen(false);
         return;
@@ -2372,7 +2400,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       const target={org,channel,account,phone:verifiedContact.phone,name:newName.trim()||verifiedContact.name||verifiedContact.phone,avatarUrl:verifiedContact.avatarUrl,existingId:existing?.id||null};
       newDraftRef.current=target;setNewConversationDraft(target);firstNewSendRef.current=null;setNewDraftError("");
       setDraft("");setQuickReplyHasOperator(false);setReplyTarget(null);setAttachment(null);setMediaPreview(null);setEmojiOpen(false);setStickerOpen(false);setActionPanel(null);
-      setProtocolFilter(null);setSelectedFallback(existing||null);setSelectedId(existing?.id||null);
+      setProtocolFilter(null);setSelectedFallback(existing?withCachedContactName(existing):null);setSelectedId(existing?.id||null);
       if(existing){setDepartmentFilter("all");setOperatorFilter("all");setQuery("");setDebouncedQuery("");setConversationPage(0);setFilter(hasForwarding(existing)?"forwarded":existing.status==="abandoned"?"waiting":existing.status);}
       setNewConversationOpen(false);
       requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));
@@ -2404,8 +2432,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       setProtocolFilter(null);setSelectedFallback(null);setFilter("in_att");setSelectedId(id);setEmojiOpen(false);setActionPanel(null);
       void getUnionWhatsAppConversation(org,id,channel,account).then(updated=>{
         if(updated && organizationRef.current===org && accountRef.current===account){
-          setSelectedFallback(current=>current && current.id!==id?current:updated);
-          setConversations(current=>current.some(item=>item.id===id)?current.map(item=>item.id===id?updated:item):[updated,...current]);
+          setSelectedFallback(current=>current && current.id!==id?current:withCachedContactName(updated));
+          setConversations(current=>current.some(item=>item.id===id)?current.map(item=>item.id===id?withCachedContactName(updated):item):[withCachedContactName(updated),...current]);
         }
       }).catch(()=>undefined);
       if(target.existingId===id)void refreshMessages(id,true);
@@ -3669,7 +3697,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       canCreate={canAction("create_contacts")}
       canEdit={canAction("manage_contacts")}
       onClose={()=>setContactsOpen(false)}
-      onSaved={()=>{contactNameCacheRef.current.clear();void refresh(true);}}
+      onSaved={()=>{invalidateContactNames();void refresh(true);}}
       onChoose={openFromContact}
     />}
     {editContactId && selected?.id===editContactId && activeOrganizationId && activeChannelPhone &&
@@ -3685,13 +3713,19 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         onSaved={saved=>{
           // Only rename the open conversation when the WhatsApp identity stays
           // the same; a changed phone can point to a different WhatsApp JID.
+          invalidateContactNames();
           if(saved.chat_jid===selected.chat_jid) {
+            if(saved.display_name){
+              const key=selected.organization_id+":"+editContactId;
+              storeConfirmedContactName(contactNameCacheRef.current,key,saved.display_name,++contactNameVersionRef.current);
+              const entry=contactNameCacheRef.current.get(key);
+              if(entry)entry.expires=0;
+            }
             setConversations(current=>current.map(item=>item.id===editContactId
               ? {...item,contact_name:saved.display_name||item.contact_name}:item));
             setSelectedFallback(current=>current?.id===editContactId
               ? {...current,contact_name:saved.display_name||current.contact_name}:current);
           }
-          contactNameCacheRef.current.clear();
           void refresh(true);
         }}
       />}
