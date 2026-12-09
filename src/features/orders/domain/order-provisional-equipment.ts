@@ -25,7 +25,7 @@ export function collectProvisionalFields(form: Form, rules: Rules, images: Photo
   for (const field of ["equipment_type_id", "equipment_brand_id", "equipment_model_id", "accessories"] as const) {
     if (rules.fields[field]?.mode !== "hidden" && isMissing(form[field])) result.add(field);
   }
-  if (showSerial && isMissing(form.serial_number)) result.add("serial_number");
+  if ((showSerial || rules.fields.serial_number?.mode === "required") && isMissing(form.serial_number)) result.add("serial_number");
   for (const relation of technical) {
     if (relation.technical_field?.is_active === false || relation.technical_field?.field_key === "numero_serie") continue;
     if (isMissing(form.technicalValues?.[relation.technical_field_id])) result.add(`technical:${relation.technical_field_id}`);
@@ -33,6 +33,19 @@ export function collectProvisionalFields(form: Form, rules: Rules, images: Photo
   if (rules.photos.label?.mode !== "hidden" && !hasRealPhoto(images, "label")) result.add("photo_label");
   if (rules.photos.equipment?.mode !== "hidden" && !hasRealPhoto(images, "equipment")) result.add("photo_equipment");
   return [...result];
+}
+export function normalizeProvisionalFields(form: Form, images: Photo[], technical: Technical[]): ProvisionalField[] {
+  const fields = readProvisionalFields(form.equipment_provisional_fields).filter(field => {
+    if (field === "receipt") return true;
+    if (field === "photo_label") return !hasRealPhoto(images, "label");
+    if (field === "photo_equipment") return !hasRealPhoto(images, "equipment");
+    if (field.startsWith("technical:")) { const id = field.slice(10); return technical.some(item => item.technical_field_id === id) && isMissing(form.technicalValues?.[id]); }
+    return isMissing(form[field]);
+  });
+  return fields.length ? [...new Set<ProvisionalField>([...fields, "receipt"])] : [];
+}
+export function hasPendingEquipment(order: Form): boolean {
+  return readProvisionalFields(order.equipment_provisional_fields).length > 0 && !order.equipment_received_at;
 }
 export function fieldIsProvisional(form: Form, field: ProvisionalField): boolean {
   return readProvisionalFields(form.equipment_provisional_fields).includes(field);
