@@ -2913,7 +2913,15 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       if(finished){setFinishedFirstMessage(next);setFinishedStartError("");}
       else{setDraft(next);if(first){if(osDraft)osDraft.onEditMessage();else setNewDraftError("");}}
     };
-    const submit=()=>{if(first){if(finished)void sendFinishedFirstMessage();else if(osDraft){if(!osDraft.starting&&value.trim())void osDraft.onSend(value.trim());}else void sendNewConversationFirstMessage(value);}else sendText();};
+    const submit=()=>{
+      // The OS draft keeps its own authorized first-send flow. Preserve the
+      // normal inbox and finished-conversation dispatch paths unchanged.
+      if(osDraft){
+        if(!osDraft.starting&&value.trim())void osDraft.onSend(value.trim());
+        return;
+      }
+      if(first){if(finished)void sendFinishedFirstMessage();else void sendNewConversationFirstMessage(value);}else sendText();
+    };
     return <div className="mx-auto max-w-4xl">{firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}
                 {mediaEnabled && imageOptimizing && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
                   <LoaderCircle size={14} className="animate-spin"/> Otimizando imagem antes do envio...
