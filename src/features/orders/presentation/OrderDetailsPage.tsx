@@ -365,7 +365,7 @@ export function OrderDetailsPage(props: Props) {
   const completedPartRequests = detailPartRequests.length - pendingPartRequests;
   const { updateOrderStatus, updateOrderSituation } = mutations;
   const canPrintDocuments = hasPermission("documents.print");
-  const fiscalOrderAccess = Boolean(!monitorView && detail?.organization_id && activeOrganizationId===detail.organization_id && hasModule("fiscal")
+  const fiscalOrderAccess = Boolean(!pendingEquipment && !monitorView && detail?.organization_id && activeOrganizationId===detail.organization_id && hasModule("fiscal")
     && hasPermission("orders.view")&&hasPermission("orders.details.view"));
   const canPrintFiscalFiles=fiscalOrderAccess&&hasPermission("fiscal.order_documents.print");
   const canSendFiscalFiles=fiscalOrderAccess&&canUseWhatsAppModal&&hasPermission("whatsapp.inbox.send")&&hasPermission("fiscal.order_documents.send");
