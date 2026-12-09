@@ -64,3 +64,16 @@ test("modo sem aparelho atualiza campos apagados e mantém miniaturas no visuali
  assert.match(combo,/clearSelectionOnEmpty && allowClear && selectedId && !nextValue.trim\(\)/);
  assert.match(read("application/useOrderEditorWorkflow.ts"),/collectProvisionalFields\(formState.form,effectiveRules/);
 });
+
+test("OS sem equipamento só imprime etiqueta e não abre checklist ou modelos de documentos",()=>{
+ const page=read("presentation/OrderDetailsPage.tsx");
+ assert.match(page,/pendingEquipment && canPrintDocuments && <div[^>]*><button[^>]*onClick=\{printLabel\}/);
+ assert.match(page,/!pendingEquipment && \(canPrintDocuments\|\|canPrintFiscalFiles\)/);
+ assert.match(page,/const checklistsPageOpen = [^\n]*&& !pendingEquipment/);
+ assert.match(page,/!pendingEquipment && !isDisposal && hasPermission\("orders.section.checklists"\)/);
+ assert.match(page,/template.is_active !== false && !pendingEquipment/);
+ const documents=read("presentation/OrderDocumentsPage.tsx");
+ assert.match(documents,/!pendingEquipment && <button type="button" onClick=\{\(\) => setActiveTab\("checklist"\)\}/);
+ assert.match(documents,/const canViewSignatures = [^\n]*&& !pendingEquipment/);
+ assert.match(documents,/onClick=\{\(\) => setActiveTab\("attachments"\)\}/);
+});
