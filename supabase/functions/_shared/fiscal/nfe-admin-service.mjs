@@ -394,6 +394,18 @@ export function nfseCancelOptions(raw){
  return new Set(projected.map(x=>x.code)).size===projected.length?projected:[];
 }
 
+export function nfseCancellationReasons(raw,location){
+ const doc=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+ const municipal=String(location??"")==="2800308"&&/webiss/i.test(String(doc?.provider??""));
+ return nfseCancelOptions(raw).filter(r=>!municipal||["1","2","4"].includes(r.code)).map(r=>({...r,municipal,requiresOperationNotCompleted:!municipal||r.code==="2"}));
+}
+export function buildNfseCancelEvent(reason,body){
+ const text=typeof body.eventText==="string"?body.eventText.trim():"";
+ const bytes=new TextEncoder().encode(text).length;
+ if(!reason||body.attest!==true||reason.municipal&&body.municipalRequirementsConfirmed!==true||reason.requiresOperationNotCompleted&&body.operationNotCompleted!==true||bytes<15||bytes>255||/[\p{Cc}\p{Cf}]/u.test(text))reject("FISCAL_EVENT_NOT_AVAILABLE");
+ return {text,reason_code:reason.municipal?Number(reason.code):reason.value,...(reason.municipal?{municipal_requirements_confirmed:true}:{}),...(reason.requiresOperationNotCompleted?{operation_not_completed:true}:{})};
+}
+
 const goodsFields="id,order_draft_id,state,remote_id,remote_revision,official_number,access_key,protocol,error_code,created_at,updated_at";
 export function projectGoodsProductionDetail(raw,row,company){
  const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
@@ -580,8 +592,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
           return {...row,cancelOptions:[]};
         }
         if(previous.state!=="authorized"||d.number!==previous.official_number||d.accessKey!==previous.access_key||d.protocol!==previous.protocol)reject("FISCAL_EVENT_CONTEXT_UNVERIFIED");
-        const municipal=String(previous.payload?.commercial?.service_location??"")==="2800308"&&/webiss/i.test(String(doc.provider??""));
-        const reasons=nfseCancelOptions(raw).filter(r=>!municipal||["1","2","4"].includes(r.code)).map(r=>({...r,municipal,requiresOperationNotCompleted:!municipal||r.code==="2"}));
+        const reasons=nfseCancellationReasons(raw,previous.payload?.commercial?.service_location);
         const events=Array.isArray(doc.events)?doc.events:null;
         const event=events?.find(x=>x?.kind==="cancel"&&(previous.cancel_sequence?Number(x.sequence)===previous.cancel_sequence:x.idempotency_key===previous.cancel_key));
         const sequence=Number(event?.sequence);
@@ -597,10 +608,11 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
         if(body.confirm!==true||!fullUuid.test(previous.cancel_key||"")||!events)reject("CONFIRMATION_REQUIRED");
         if(body.action==="nfse_cancel_send"){
           const reason=reasons.find(x=>x.code===String(body.reasonCode));
-          const text=typeof body.eventText==="string"?body.eventText.trim():"";
-          if(previous.cancel_state||!reason||body.attest!==true||reason.municipal&&body.municipalRequirementsConfirmed!==true||reason.requiresOperationNotCompleted&&body.operationNotCompleted!==true||new TextEncoder().encode(text).length<15||new TextEncoder().encode(text).length>255||/[\p{Cc}\p{Cf}]/u.test(text)||events.some(x=>!["authorized","rejected"].includes(x?.state)))reject("FISCAL_EVENT_NOT_AVAILABLE");
+          if(previous.cancel_state||events.some(x=>!["authorized","rejected"].includes(x?.state)))reject("FISCAL_EVENT_NOT_AVAILABLE");
+          const payload=buildNfseCancelEvent(reason,body);
+          const text=payload.text;
           const claim=await transition(previous,{cancel_state:"sending",cancel_requested_at:new Date().toISOString(),cancel_requested_by:actorId,cancel_reason:text,cancel_reason_code:reason.code});
-          let response;try{response=await provider.emission({operation:"event",company:id,environment:1,payload:{id:previous.remote_id,kind:"cancel",event:{text,reason_code:reason.municipal?Number(reason.code):reason.value,...(reason.municipal?{municipal_requirements_confirmed:true}:{}),...(reason.requiresOperationNotCompleted?{operation_not_completed:true}:{})}},confirm:true,key:previous.cancel_key});}
+          let response;try{response=await provider.emission({operation:"event",company:id,environment:1,payload:{id:previous.remote_id,kind:"cancel",event:payload},confirm:true,key:previous.cancel_key});}
           catch{return transition(claim,{cancel_state:"uncertain"})}
           const resultEvent=response?.event??response;
           const seq=Number(resultEvent?.sequence);

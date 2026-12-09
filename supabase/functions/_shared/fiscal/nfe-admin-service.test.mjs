@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema,projectNfseReview,buildNfsePreparationPayload,projectGoodsPreparation,buildGoodsPreparationPayload} from "./nfe-admin-service.mjs";
+import {nfseCancellationReasons,buildNfseCancelEvent,normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema,projectNfseReview,buildNfsePreparationPayload,projectGoodsPreparation,buildGoodsPreparationPayload} from "./nfe-admin-service.mjs";
 
 const profile={id:7,version:2,model:"55",label:"Venda de teste"};
 test("reads the nested product code from current bootstrap profiles",()=>{
@@ -95,4 +95,23 @@ test("NFC-e never displays shared NF-e preparation when model identity is absent
  assert.equal(projectGoodsPreparation({...raw,model:"55"},"65"),null);
  assert.equal(projectGoodsPreparation({...raw,model:"65"},"65").canPrepare,false);
  assert.equal(projectGoodsPreparation(raw,"55").providerVersion,10);
+});
+
+test("NFS-e municipality options require explicit declarations and reject reference-only reasons",()=>{
+ const note={model:"NFSE",environment:1,provider:"webiss",available_events:["cancel"],event_options:{model:"NFSE",environment:1,provider:"webiss",cancel:{supported:true,available:true,blocking_reasons:[],reason_codes_status:"enabled",reason_codes:[{code:"1",name:"Erro na emissão"},{code:"2",name:"Serviço não prestado"},{code:"4",name:"Duplicidade"},{code:"9",name:"Outros"}]}}};
+ const reasons=nfseCancellationReasons(note,"2800308");
+ assert.deepEqual(reasons.map(r=>r.code),["1","2","4"]);
+ const body={attest:true,municipalRequirementsConfirmed:true,eventText:"Justificativa administrativa confirmada"};
+ assert.deepEqual(buildNfseCancelEvent(reasons[0],body),{text:body.eventText,reason_code:1,municipal_requirements_confirmed:true});
+ assert.throws(()=>buildNfseCancelEvent(reasons[1],body),/FISCAL_EVENT_NOT_AVAILABLE/);
+ assert.equal(buildNfseCancelEvent(reasons[1],{...body,operationNotCompleted:true}).operation_not_completed,true);
+ assert.throws(()=>buildNfseCancelEvent(reasons[2],{...body,municipalRequirementsConfirmed:false}),/FISCAL_EVENT_NOT_AVAILABLE/);
+ assert.throws(()=>buildNfseCancelEvent(reasons[0],{...body,eventText:"é".repeat(128)}),/FISCAL_EVENT_NOT_AVAILABLE/);
+ note.event_options.cancel.reason_codes_status="reference_only_not_enabled";
+ assert.deepEqual(nfseCancellationReasons(note,"2800308"),[]);
+ note.event_options.cancel.reason_codes_status="enabled";
+ note.provider=note.event_options.provider="national";
+ const national=nfseCancellationReasons(note,"9999999").find(r=>r.code==="9");
+ assert.ok(national);
+ assert.deepEqual(buildNfseCancelEvent(national,{...body,operationNotCompleted:true}),{text:body.eventText,reason_code:"9",operation_not_completed:true});
 });
