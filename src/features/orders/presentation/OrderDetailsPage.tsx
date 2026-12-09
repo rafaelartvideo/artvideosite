@@ -634,7 +634,7 @@ export function OrderDetailsPage(props: Props) {
     const template = visiblePrintTemplates.find(item => item.id === templateId);
     if (!template) throw new Error("Documento não encontrado ou não está mais ativo.");
     const prepared = await prepareTemplateDocument(template);
-    const frozen = await freezeOrderPrintPdf(prepared.configuredTemplate, prepared.context);
+    const frozen = await freezeOrderPrintPdf(prepared.configuredTemplate, { ...prepared.context, hidePrintedBy: true });
     return new File([frozen.blob], generatedFileName(template.name || "Documento", detail?.os_number || "OS"), { type: "application/pdf" });
   };
 
@@ -765,7 +765,7 @@ export function OrderDetailsPage(props: Props) {
           await resolveMediaStorageUrl(link.media!.bucket_id, link.media!.storage_path, 3600, queryClient),
         ] as const),
       ));
-      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, printedBy: profileName, company });
+      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, hidePrintedBy: true, company });
       const result = await sendOrderDocumentEmail({ orderId: detail.id, documentName: template.name, documentHtml: html });
       setEmailMessage({ text: `Documento enviado para ${result.recipient}.`, type: "success" });
     } catch (error) { setEmailMessage({ text: systemErrorMessage(error, "Não foi possível enviar o documento."), type: "error" }); }
