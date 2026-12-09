@@ -25,3 +25,19 @@ test("profile list preserves validity and responsible party",async()=>{const pro
 
 test("partner profile writes require a complete confirmed revision",()=>{assert.throws(()=>partnerPayload("partner_profile_save",{model:"55",fields:{},expectedVersion:1}),/CONFIRMATION_REQUIRED/);assert.throws(()=>partnerPayload("partner_profile_save",{model:"65",fields:{},expectedVersion:1,confirm:true}),/INVALID_MODEL/);assert.deepEqual(partnerPayload("partner_profile_save",{model:"55",fields:{},expectedVersion:1,confirm:true}),{model:"55"});});
 test("unrecognized profile options never reach profile save",async()=>{let writes=0;const provider={emission:async({operation})=>{if(operation==="partner_capabilities")return {operations:["partner_profile_options","partner_profile_save"]};if(operation==="partner_profile_options")return {company:{cnpj:"12345678901234"},environment:2,model:"55",fiscal_admin:true,expected_version:1,fields:{model:"55",series:"889",next_number:"1",operation_confirmed:true,fiscal_confirmed:true,numbering_confirmed:true,unknown:"x"}};writes++;return {};}};await assert.rejects(handlePartnerManagement({action:"partner_profile_save",body:{model:"55",fields:{},expectedVersion:1,confirm:true},company:2541,environment:2,provider,cnpj:"12345678901234"}),/SCHEMA_UNVERIFIED/);assert.equal(writes,0);});
+
+test("catalog mutation is confirmed only by matching readback without repeating writes",async()=>{
+ let writes=0,reads=0;
+ const provider={emission:async({operation,payload})=>{
+  if(operation==="partner_capabilities")return {operations:["partner_catalog_save","partner_catalog_search"]};
+  if(operation==="partner_catalog_save"){writes++;return {entry:{id:"p1",catalog_code:product.catalog_code}};}
+  assert.equal(operation,"partner_catalog_search");assert.equal(payload.kind,"55");reads++;
+  return {entries:[{id:"p1",updated_at:"2026-12-09T12:00:00Z",active:true,...product}]};
+ }};
+ const input={action:"partner_product_create",body:{confirm:true,product},company:2541,environment:2,provider};
+ assert.equal((await handlePartnerManagement(input)).verified,true);
+ assert.equal(writes,1);assert.equal(reads,1);
+ const unknown={emission:async args=>args.operation==="partner_catalog_search"?{entries:[]}:provider.emission(args)};
+ const result=await handlePartnerManagement({...input,provider:unknown});
+ assert.equal(result.accepted,true);assert.equal(result.verified,false);assert.equal(writes,2);
+});
