@@ -1320,12 +1320,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   // Both embedded and full inboxes receive the confirmed documentary link.
   useEffect(()=>{
     const onOrderLinked=(event:Event)=>{
-      const detail=(event as CustomEvent<{organizationId:string;conversationId:string;orderId:string}>).detail;
+      const detail=(event as CustomEvent<{organizationId:string;conversationId:string;orderId:string;sameRegisteredNumber?:boolean}>).detail;
       if(!detail || detail.organizationId!==activeOrganizationId)return;
       const {conversationId,orderId}=detail;
       conversationPageCacheRef.current.clear();
-      setConversations(old=>old.map(item=>item.id===conversationId?{...item,service_order_id:orderId}:item));
-      setSelectedFallback(old=>old?.id===conversationId?{...old,service_order_id:orderId}:old);
+      if(!detail.sameRegisteredNumber){
+        setConversations(old=>old.map(item=>item.id===conversationId?{...item,service_order_id:orderId}:item));
+        setSelectedFallback(old=>old?.id===conversationId?{...old,service_order_id:orderId}:old);
+      }
       setLinkedCustomers(old=>{const next={...old};delete next[conversationId];return next;});
       setCrmRefreshId(conversationId);
       void futureQueryClient.invalidateQueries({queryKey:["whatsapp","crm-contact-owner",activeOrganizationId],refetchType:"none"});
@@ -1989,22 +1991,21 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       const result=await operateUnionWhatsAppInbox(activeOrganizationId,selected.id,"order_link",{
         service_order_id:id,unlink,
       });
-      setConversations(old=>old.map(item=>item.id===selected.id
-        ?{...item,service_order_id:unlink
-          ?(item.service_order_id===id?null:item.service_order_id):id}:item));
+      if(!result.same_registered_number) setConversations(old=>old.map(item=>item.id===selected.id
+        ?{...item,service_order_id:result.service_order_id??null}:item));
       setLinkedCustomers(old=>{const next={...old};delete next[selected.id];return next;});
       void futureQueryClient.invalidateQueries({queryKey:["whatsapp","crm-contact-owner",activeOrganizationId],refetchType:"none"});
       if(unlink){
         setLinkedOrders(old=>old.filter(order=>order.id!==id));
-      }else{
+      }else if(!result.same_registered_number){
         setLinkedOrders(old=>{
           const result=possibleOrders.find(order=>order.id===id);
           return result&&!old.some(order=>order.id===id)?[...old,result]:old;
         });
       }
       setOrdersOpen(false);
-      if(!unlink)window.dispatchEvent(new CustomEvent("union:whatsapp-order-linked",{detail:{organizationId:activeOrganizationId,conversationId:selected.id,orderId:id}}));
-      notifyAdmin(unlink?"Vínculo da OS removido.":result.same_registered_number?"Mesmo número do cadastro da OS. Vínculo confirmado.":"Contato WhatsApp vinculado à OS sem alterar o cadastro.","success");
+      if(!unlink)window.dispatchEvent(new CustomEvent("union:whatsapp-order-linked",{detail:{organizationId:activeOrganizationId,conversationId:selected.id,orderId:id,sameRegisteredNumber:result.same_registered_number}}));
+      notifyAdmin(unlink?"Vínculo da OS removido.":result.same_registered_number?"OS já associada pelo cadastro do cliente. Nenhum contato adicional criado.":"Contato WhatsApp vinculado à OS sem alterar o cadastro.","success");
     }catch(reason){reportError(systemErrorMessage(reason,"Não foi possível atualizar o vínculo da OS."));}
     finally{setSavingOrder(false);}
   };
@@ -3968,12 +3969,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
               Nenhuma OS nova encontrada para esta busca.
             </p>}
           {!ordersLoading&&!orderSearchError&&possibleOrders.map(order=><button key={order.id} type="button"
-            onClick={()=>void linkOrder(order.id)} disabled={savingOrder||order.already_linked}
+            onClick={()=>void linkOrder(order.id)} disabled={savingOrder||order.already_linked||order.same_registered_number}
             className="flex w-full items-center justify-between gap-3 rounded-lg border border-border px-3 py-3 text-left text-sm hover:border-primary/40 hover:bg-primary/5 disabled:opacity-60">
             <span className="min-w-0 truncate"><strong>OS {order.os_number}</strong>
               <span className="block truncate text-[11px] text-muted-foreground">{order.customer_name||"Cliente"}</span>
             </span>
-            <span className="flex shrink-0 flex-col items-end gap-1 text-xs font-semibold text-primary">{order.same_registered_number&&<span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">Mesmo número da OS</span>}{order.already_linked?"Já vinculada":"Vincular"}</span>
+            <span className="flex shrink-0 flex-col items-end gap-1 text-xs font-semibold text-primary">{order.same_registered_number&&<span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">Mesmo número da OS</span>}{order.already_linked?"Já vinculada":order.same_registered_number?"Associada pelo cadastro":"Vincular"}</span>
           </button>)}
         </div>}
         <div className="mt-4 flex justify-end">
@@ -4068,9 +4069,9 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           setNewOrder(null);
           if(conversationId){
             void operateUnionWhatsAppInbox(org,conversationId,"order_created_link",{service_order_id:orderId})
-              .then(()=>{
-                window.dispatchEvent(new CustomEvent("union:whatsapp-order-linked",{detail:{organizationId:org,conversationId,orderId}}));
-                notifyAdmin("OS criada e vinculada ao atendimento.","success");
+              .then(result=>{
+                window.dispatchEvent(new CustomEvent("union:whatsapp-order-linked",{detail:{organizationId:org,conversationId,orderId,sameRegisteredNumber:result.same_registered_number}}));
+                notifyAdmin(result.same_registered_number?"OS criada com sucesso.":"OS criada e vinculada ao atendimento.","success");
               })
               .catch(reason=>notifyAdmin("OS criada, mas o vínculo com a conversa ficou pendente: "+systemErrorMessage(reason,"Tente vincular a OS."),"error"));
           }
