@@ -1813,9 +1813,9 @@ test("nova conversa da OS oferece documento, anexo e avatar sem abrir protocolo 
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const repository=read("src/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository.ts");
   const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
-  const draft=modal.slice(modal.indexOf('source.kind==="order" && !signatureLink && state.status==="empty"'),modal.indexOf('state.status === "empty" && state.canStart ? <WhatsAppDraftConversation'));
-  assert.match(draft,/orderDocumentOptions=\{source.documentOptions\}/);
-  assert.match(draft,/onPrepareOrderDocument=\{source.prepareDocument\}/);
+  const draft=modal.slice(modal.indexOf('source.kind!=="conversation" && !signatureLink && state.status==="empty"'),modal.indexOf('state.status === "empty" && state.canStart ? <WhatsAppDraftConversation'));
+  assert.match(draft,/orderDocumentOptions=\{documentOptions\}/);
+  assert.match(draft,/onPrepareOrderDocument=\{source.kind==="order"\?source.prepareDocument:undefined\}/);
   assert.match(draft,/avatarIdentity:/);
   assert.match(inbox,/const mediaEnabled=!first \|\| finished \|\| Boolean/);
   assert.match(inbox,/osDraft.onSend\(value.trim\(\),attachment\)/);
@@ -1827,4 +1827,23 @@ test("nova conversa da OS oferece documento, anexo e avatar sem abrir protocolo 
   const anchor=edge.slice(edge.indexOf("if(firstAttachment){"),edge.indexOf("// Envio inicial confirmado"));
   assert.match(anchor,/status:"finished",assigned_to:actorId,history_archive_only:true/);
   assert.doesNotMatch(anchor,/status:"in_att"|union_whatsapp_protocols/);
+});
+
+test("modais WhatsApp abrem antes da consulta fiscal e contatos da OS seguem permissão de envio",()=>{
+ const order=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+ const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
+ const open=order.slice(order.indexOf("const openOrderWhatsApp ="),order.indexOf("const openSolutionRecords"));
+ assert.doesNotMatch(open,/await loadWhatsAppDocumentOptions/);
+ assert.match(open,/loadDocumentOptions:loadWhatsAppDocumentOptions/);
+ assert.match(modal,/void documentLoader\(\).then/);
+ assert.match(inbox,/orderDocumentsLoading &&/);
+ assert.match(inbox,/!embedded && !compactSignatureControls && canAction\("manage_contacts"\)/);
+ const recipients=edge.slice(edge.indexOf('if(action==="order_recipients"){'),edge.indexOf('if(action==="os_join" || action==="contact_join")'));
+ assert.match(recipients,/canSend && permissions.has\("whatsapp.inbox.send"\)/);
+ const join=edge.slice(edge.indexOf('if(action==="os_join" || action==="contact_join")'),edge.indexOf('if(action==="start") {'));
+ assert.match(join,/canSend && permissions.has\("whatsapp.inbox.send"\)/);
+ assert.match(join,/\.eq\("entity_id",entity.id\)/);
+ assert.match(join,/\.eq\("id",additionalId\)\.eq\("is_active",true\)/);
 });
