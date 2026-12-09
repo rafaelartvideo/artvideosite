@@ -65,7 +65,7 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
   const canStartReturn = canTerminalExit && !awaitingExit && !isDisposal && returnQuoteForwarded;
   // A reprovação impede executar o reparo, mas não impede o descarte documentado.
   const canStartDisposal = canTerminalExit && !awaitingExit && !isDisposal && !returnAwaitingDiagnosis && (quoteExecutionAllowed || returnQuoteForwarded);
-  const canEditOrder = !pendingEquipment &&  !awaitingExit && !quoteMode && !detail.return_root_id && !returnAwaitingDiagnosis && canEdit && !detail.is_solved && !detail.completed_at && !cancelled;
+  const canEditOrder =  !awaitingExit && !quoteMode && !detail.return_root_id && !returnAwaitingDiagnosis && canEdit && !detail.is_solved && !detail.completed_at && !cancelled;
   const canCancel = !awaitingExit && !quoteMode && hasPermission("orders.cancel") && !detail.completed_at && !cancelled;
   const busyCancelling = cancelling || localCancelling;
 
