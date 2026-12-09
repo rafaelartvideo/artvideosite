@@ -76,3 +76,13 @@ test("conclusão usa o botão primário do CRM e cancelamento aplica o estilo 4 
   assert.match(dialog, /onClick=\{\(\) => void onConfirm\(reason\.trim\(\)\)\}/);
   assert.match(dialog, /loadingText="Cancelando\.\.\."/);
 });
+
+test("OS aberta sem equipamento tem barra verde e amarela e legenda correspondente",()=>{
+ const table=read("src/features/orders/presentation/OrdersTable.tsx");
+ const palette=read("src/features/orders/domain/order-status-palette.ts");
+ assert.match(palette,/STATUS_TONE_HEX.success\} 50%, \$\{STATUS_TONE_HEX.pending\} 50%/);
+ assert.equal((table.match(/backgroundImage: isOpenPendingEquipment\(o\) \? ORDER_PENDING_EQUIPMENT_GRADIENT/g)||[]).length,2);
+ assert.match(table,/backgroundImage: ORDER_PENDING_EQUIPMENT_GRADIENT[^\n]*Aberta · Equipamento pendente/);
+ assert.match(table,/hasPendingEquipment\(order\) && !isCancelled\(order\) && !order.completed_at/);
+ assert.match(table,/canPrint && !hasPendingEquipment\(order\)/);
+});
