@@ -8,6 +8,7 @@ import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 import {resolvePortalIssuer,portalDetail,portalMatchesStored,portalStoredFile} from "./portal-issued-documents.mjs";
 import {downloadFiscalBatch} from "./fiscal-batch-download.mjs";
 import {groupActions,handleTaxGroups} from "./fiscal-tax-groups.mjs";
+import {projectCatalogReadiness} from "./fiscal-catalog-readiness.mjs";
 import {handleNfeAdmin} from "./nfe-admin-service.mjs";
 import {planOrderDocuments,planPdvDocuments} from "./source-fiscal-plan.mjs";
 import {manifestationActions,handleManifestation} from "./recipient-manifestation.mjs";
@@ -21,7 +22,7 @@ export function fiscalAddressDefaults(customer){
  const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
  return {city:address?.city??null,uf:address?.state??null};
 }
-const configuration=["additional_info_default_save",...partnerActions,...groupActions,"fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
+const configuration=["additional_info_default_save",...partnerActions,...groupActions,"catalog_readiness","fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
 const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order_plan","fiscal_pdv_plan","draft_list","draft_save","draft_discard","draft_prepare_nfe"];
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_reconcile","nfse_draft_retry_unsent"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
@@ -875,6 +876,22 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    return row;
  }
  if(groupActions.includes(action))return handleTaxGroups({admin,binding:b,account,body,actorId,getProfiles:async environment=>(await providerCall("fiscal_profile_catalog",{environment})).profiles});
+ if(action==="catalog_readiness"){
+   validateCatalogModel();
+   if(![1,2].includes(body.environment))fail("INVALID_ENVIRONMENT");
+   const page=body.page??1,limit=body.limit??25;
+   if(!Number.isSafeInteger(page)||page<1||page>4000||!Number.isSafeInteger(limit)||limit<1||limit>50)fail("INVALID_FIELD");
+   const search=typeof body.search==="string"?body.search.trim().replace(/[%_\\]/g,"").slice(0,80):"";
+   let q=admin.from(targetTable(body.model)).select("id,name",{count:"exact"}).eq("organization_id",org).eq("is_active",true);
+   if(search.length>=2)q=q.ilike("name","%"+search+"%");
+   const response=await q.order("name").order("id").range((page-1)*limit,page*limit-1);
+   const targets=result(response);
+   const ids=targets.map(t=>t.id);
+   const links=ids.length?result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("environment",catalogEnvironment).eq("model",body.model).in("target_id",ids)):[];
+   let profiles=null;
+   if(ids.length)try{const data=await providerCall("fiscal_profile_catalog",{environment:catalogEnvironment});if(Array.isArray(data?.profiles))profiles=data.profiles;}catch{/* Never mark a link valid without a confirmed provider catalogue. */}
+   return {rows:projectCatalogReadiness(targets,links,profiles,body.model,account.session_revision),total:response.count??0,providerVerified:profiles!==null,page,limit};
+ }
  if(action==="catalog_search"){
    validateCatalogModel();
    const s=typeof body.search==="string"?body.search.trim().replace(/[%_\\]/g,"").slice(0,80):"";

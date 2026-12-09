@@ -8,3 +8,15 @@ test("group configuration needs fiscal permission",()=>{const p=new Set(["fiscal
 
 
 test("group revision and exact typed profile version are required",()=>{assert.throws(()=>planGroupMappings({...group,archived:true},profiles,[{targetId:a,catalogCode:"A"}],targets));assert.throws(()=>planGroupMappings({...group,profile_version:"2"},profiles,[{targetId:a,catalogCode:"A"}],targets));assert.throws(()=>planGroupMappings(group,profiles,[{targetId:a,catalogCode:"A"}],[{id:a,is_active:false}]));});
+
+import {projectCatalogReadiness} from "./fiscal-catalog-readiness.mjs";
+test("catalog readiness never marks missing or outdated profiles as confirmed",()=>{
+ const linked={target_id:a,model:"55",profile_id:"p",profile_version:2,catalog_code:"A",session_revision:5};
+ const project=(ls,ps)=>projectCatalogReadiness(targets,ls,ps,"55",5).map(x=>x.status);
+ assert.deepEqual(project([linked],profiles),["linked","missing"]);
+ assert.deepEqual(project([linked],null),["unverified","missing"]);
+ assert.deepEqual(project([{...linked,session_revision:4}],profiles),["review_required","missing"]);
+ assert.deepEqual(project([{...linked,profile_version:3}],profiles),["review_required","missing"]);
+ assert.deepEqual(project([{...linked,catalog_code:"wrong"}],profiles),["review_required","missing"]);
+});
+test("catalog readiness requires fiscal settings permission",()=>{assert.equal(tenantPermission("catalog_readiness",k=>k==="fiscal.documents.view"),false);assert.equal(tenantPermission("catalog_readiness",()=>true),true);});
