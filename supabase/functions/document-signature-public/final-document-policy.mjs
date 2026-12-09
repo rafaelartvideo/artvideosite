@@ -27,7 +27,10 @@ export function minimalVerificationPayload(row, signatures = [], company = {}) {
     return {
       signer_type: signature?.signer_type === "employee" ? "employee" : "external",
       signer_name: text(signature?.signer_name, 220) || "—",
-      signer_document_masked: text(signature?.signer_document_masked, 80) || null,
+      signer_document_masked: (signature?.signer_type === "employee"
+        ? row?.document_snapshot?.template?.layout?.show_employee_signature_cpf === true
+        : row?.document_snapshot?.template?.layout?.show_customer_signature_cpf !== false)
+        ? text(signature?.signer_document_masked, 80) || null : null,
       validation_method: validationMethod,
       signed_at: signature?.signed_at || null,
     };
