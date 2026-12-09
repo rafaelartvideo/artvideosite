@@ -1733,3 +1733,32 @@ test("Notas do Dia edita no próprio cartão e mantém agenda estável com scrol
  assert.match(styles,/\.admin-dialog-overlay\.admin-dialog-cover-shell\s*\{\s*top: 0 !important/);
  assert.ok((await transformWithEsbuild(ui,"AttendanceDailyNotes.tsx",{loader:"tsx"})).code.length>100);
 });
+
+
+test("Nomes confirmados não piscam ao expirar cache ou receber uma linha bruta do WhatsApp",async()=>{
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const start=inbox.indexOf("type CachedContactName=");
+  const end=inbox.indexOf("const brazilNumberDigits",start);
+  assert.ok(start>=0 && end>start);
+  const {code}=await transformWithEsbuild(inbox.slice(start,end)+"\nexport {applyCachedContactName,storeConfirmedContactName};","contact-names.ts",{loader:"ts",format:"esm"});
+  const {applyCachedContactName,storeConfirmedContactName}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+  const cache=new Map();
+  const raw={id:"thread",organization_id:"org",contact_name:"Perfil WhatsApp",unread_count:2};
+  assert.equal(applyCachedContactName(raw,cache),raw);
+  assert.equal(storeConfirmedContactName(cache,"org:thread","Cliente CRM",1,1000),true);
+  cache.get("org:thread").expires=0;
+  assert.deepEqual(applyCachedContactName(raw,cache),{...raw,contact_name:"Cliente CRM"});
+  assert.equal(applyCachedContactName({...raw,organization_id:"other"},cache).contact_name,"Perfil WhatsApp");
+  assert.equal(storeConfirmedContactName(cache,"org:thread","Nome atualizado",3,2000),true);
+  assert.equal(storeConfirmedContactName(cache,"org:thread","Resposta antiga",2,3000),false);
+  assert.equal(storeConfirmedContactName(cache,"org:thread","",4,3000),false);
+  assert.equal(applyCachedContactName(raw,cache).contact_name,"Nome atualizado");
+  assert.match(inbox,/const enriched=page.items.map\(item=>applyCachedContactName\(item,namesCache\)\)/);
+  assert.match(inbox,/setConversations\(cached.items.map\(withCachedContactName\)\)/);
+  assert.match(inbox,/setSelectedFallback\(row\?withCachedContactName\(row\):null\)/);
+  assert.match(inbox,/offset\+=100/);
+  assert.match(inbox,/!pendingNames.has\(key\)/);
+  assert.match(inbox,/epoch!==contactNameEpochRef.current/);
+  assert.match(inbox,/for\(const entry of contactNameCacheRef.current.values\(\)\)entry.expires=0/);
+  assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
+});
