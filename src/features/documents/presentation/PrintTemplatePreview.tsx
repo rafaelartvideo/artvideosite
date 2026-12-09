@@ -8,6 +8,7 @@ import type { PrintTemplateEditorValue } from "../domain/print-template";
 
 const PREVIEW_CONTEXT: PrintOrderContext = {
   printedBy: "Maria Souza",
+  employeeCpf: "11111111111",
   quote: {
     version: 1,
     status: "awaiting_approval",
