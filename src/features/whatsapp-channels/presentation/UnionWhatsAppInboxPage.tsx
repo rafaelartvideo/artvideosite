@@ -455,12 +455,14 @@ function WhatsAppIcon({size=19}:{size?:number}={}) {
     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.149-.67.149-.198.297-.768.966-.94 1.164-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.76-1.653-2.057-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.173.198-.298.297-.496.099-.198.05-.372-.025-.52-.074-.15-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.01-.372-.012-.57-.012s-.52.074-.793.372-1.04 1.016-1.04 2.479 1.065 2.875 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.71.306 1.263.489 1.695.625.712.226 1.36.194 1.872.118.571-.085 1.758-.718 2.006-1.412.248-.694.248-1.289.173-1.412-.074-.124-.272-.198-.57-.347zm-5.43 7.287h-.003a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.999-3.648-.236-.374a9.86 9.86 0 01-1.51-5.262c.002-5.442 4.429-9.87 9.874-9.87a9.81 9.81 0 016.986 2.895 9.81 9.81 0 012.89 6.99c-.002 5.444-4.43 9.87-9.866 9.87zm8.405-18.284A11.8 11.8 0 0012.04 0C5.495 0 .169 5.325.166 11.87a11.8 11.8 0 001.586 5.925L.064 23.968l6.318-1.657a11.86 11.86 0 005.653 1.44h.005c6.545 0 11.872-5.325 11.875-11.87a11.81 11.81 0 00-3.468-8.396z"/>
   </svg>;
 }
-export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, onPrepareOrderDocument, initialMessage, onNotificationSent }: {
+export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, onPrepareOrderDocument, initialMessage, onNotificationSent, embeddedDraft }: {
   onBack: () => void; onConfigure: () => void; onOpenCustomer?: (customerId:string) => void; onOpenOrder?: (orderId:string) => void;
   embedded?: boolean; embeddedFullControls?: boolean; compactSignatureControls?:boolean; initialConversationId?: string | null;
   onEmbeddedReady?: (ready: boolean) => void;
   onChangeRecipient?: () => void;
   initialMessage?:string;
+  /** Read-only recipient resolved by the OS modal; the parent owns first send. */
+  embeddedDraft?: {phone:string;name:string;starting:boolean;error:string;onSend:(message:string)=>Promise<void>;onEditMessage:()=>void};
   onNotificationSent?:(conversationId:string,providerMessageId:string)=>void;
   /** The detached browser window uses a desktop composer at tablet widths. */
   detachedWindow?: boolean;
@@ -2037,6 +2039,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       notificationDraftLoaded.current=true;setDraft(current=>current||initialMessage);
     }
   },[embedded,initialMessage,initialConversationId,selected,conversationOpening,canReply,canStartFinished]);
+  // Only the OS modal supplies this draft; never create a conversation on mount.
+  useEffect(()=>{
+    if(!embedded || !embeddedDraft?.phone || !readyAccount)return;
+    setDraft(initialMessage||"");
+    requestAnimationFrame(()=>inputRef.current?.focus({preventScroll:true}));
+  },[embedded,embeddedDraft?.phone,readyAccount,initialMessage]);
   // Focus once when a new conversation has finished preparing the composer.
   // Realtime updates must not steal the cursor while the operator types.
   const lastFocusedConversationRef=useRef<string|null>(null);
@@ -2896,15 +2904,16 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   // Shared conversation composer, including the first message.
   const renderConversationComposer=(first:boolean,finished=false)=>{
     const value=finished?finishedFirstMessage:draft;
-    const busy=first&&(finished?sendingFinishedMessage:starting);
+    const osDraft=first&&!finished&&embedded?embeddedDraft:undefined;
+    const busy=first&&(finished?sendingFinishedMessage:osDraft?osDraft.starting:starting);
     const mediaEnabled=!first || finished;
-    const firstError=first?(finished?finishedStartError:newDraftError):"";
-    const customerName=finished?(selected?.contact_name||""):(first?newConversationDraft?.name||"":selected?.contact_name||"");
+    const firstError=first?(finished?finishedStartError:osDraft?osDraft.error:newDraftError):"";
+    const customerName=finished?(selected?.contact_name||""):(first?osDraft?.name||newConversationDraft?.name||"":selected?.contact_name||"");
     const setValue=(next:string)=>{
       if(finished){setFinishedFirstMessage(next);setFinishedStartError("");}
-      else{setDraft(next);if(first)setNewDraftError("");}
+      else{setDraft(next);if(first){if(osDraft)osDraft.onEditMessage();else setNewDraftError("");}}
     };
-    const submit=()=>{if(first){if(finished)void sendFinishedFirstMessage();else void sendNewConversationFirstMessage(value);}else sendText();};
+    const submit=()=>{if(first){if(finished)void sendFinishedFirstMessage();else if(osDraft){if(!osDraft.starting&&value.trim())void osDraft.onSend(value.trim());}else void sendNewConversationFirstMessage(value);}else sendText();};
     return <div className="mx-auto max-w-4xl">{firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}
                 {mediaEnabled && imageOptimizing && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
                   <LoaderCircle size={14} className="animate-spin"/> Otimizando imagem antes do envio...
@@ -3356,7 +3365,15 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           </div>
         </aside>
         <section className={`${embedded ? "relative flex h-full w-full overflow-hidden" : (selectedId || newConversationDraft) ? "fixed inset-x-0 bottom-0 top-[var(--admin-shell-header-height,4rem)] z-[45] flex w-full overflow-hidden overscroll-contain lg:relative lg:inset-auto lg:h-auto lg:w-auto" : "hidden lg:relative lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden bg-card`}>
-          {newConversationDraft && !selectedId ? <>
+          {embedded && embeddedDraft ? <>
+            <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 py-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
+              <WhatsAppContactAvatar name={embeddedDraft.name||embeddedDraft.phone} size="header"/>
+              <div className="min-w-0 flex-1"><p className="truncate text-sm font-black text-foreground">{embeddedDraft.name||formatWhatsAppPhone(embeddedDraft.phone)}</p><p className="truncate text-xs text-muted-foreground">{formatWhatsAppPhone(embeddedDraft.phone)}</p></div>
+              {onChangeRecipient && <AdminButton variant="secondary" size="sm" disabled={embeddedDraft.starting} onClick={onChangeRecipient}>Trocar número</AdminButton>}
+            </header>
+            <div className="relative min-h-0 flex-1 overflow-hidden"><div className="h-full overflow-y-auto overscroll-contain bg-muted/25 px-3 py-4 [scrollbar-gutter:stable] sm:px-5" style={{ backgroundImage: "url('/assets/crm/whatsapp-chat-pattern.svg')", backgroundRepeat:"repeat", backgroundSize:"270px 270px", overflowAnchor:"none" }} /></div>
+            <footer className="relative z-30 shrink-0 border-t border-border bg-card px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-3 sm:pt-3 sm:pb-3">{renderConversationComposer(true)}</footer>
+          </> : newConversationDraft && !selectedId ? <>
             <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 py-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
               <button type="button" disabled={starting} onClick={closeNewConversationDraft} aria-label="Voltar para conversas" className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted lg:hidden"><ChevronLeft size={25}/></button>
               <WhatsAppContactAvatar name={newConversationDraft.name} src={newConversationDraft.avatarUrl} size="header"/>
