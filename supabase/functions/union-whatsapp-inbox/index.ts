@@ -1573,7 +1573,8 @@ if(action==="contacts_groups_manage") {
     }
 
     if(action==="start") {
-      if(typeof body.first_message!=="string" || !body.first_message.trim())
+      const firstAttachment=body.first_attachment===true;
+      if(!firstAttachment && (typeof body.first_message!=="string" || !body.first_message.trim()))
         return json({success:false,code:"first_message_required",
           error:"Envie a primeira mensagem para iniciar o atendimento."},400);
       const inputDigits=String(body.phone||"").replace(/\D/g,"");
@@ -1618,6 +1619,30 @@ if(action==="contacts_groups_manage") {
       if(expectedClosedId && (!uuid(expectedClosedId) ||
         previouslyKnown?.id!==expectedClosedId || previouslyKnown.status!=="finished"))
         return json({success:false,error:"A situação ou identidade do atendimento mudou. Confira a conversa antes de enviar."},409);
+      // Only called from an explicit first attachment send, never from the
+      // draft, document selector, or attachment preview. This history-only
+      // anchor is excluded from operational attendance and allocates no protocol.
+      if(firstAttachment){
+        if(!allowed("send") || !permissions.has("whatsapp.inbox.send") ||
+          (!canManage && !allowed("view_assigned")))
+          return json({success:false,error:"Seu perfil não permite iniciar atendimento com anexo."},403);
+        if(!uuid(String(body.client_message_id||"")))
+          return json({success:false,error:"Identificador de envio inválido."},400);
+        const existing=previouslyKnown;
+        if(existing){
+          if(existing.status!=="finished" || (!canManage && existing.assigned_to!==actorId))
+            return json({success:false,error:"Já existe um atendimento para este número. Abra a conversa existente antes de enviar."},409);
+          return json({success:true,conversation_id:existing.id});
+        }
+        const {data:created,error:createError}=await admin.from("union_whatsapp_conversations")
+          .upsert({organization_id:org,channel_id:channel.id,account_phone:channel.phone,chat_jid:jid,
+            contact_name:preferredName,contact_phone:phone,status:"finished",assigned_to:actorId,history_archive_only:true
+          },{onConflict:"channel_id,account_phone,chat_jid",ignoreDuplicates:true})
+          .select("id").maybeSingle();
+        if(createError)throw createError;
+        if(!created)return json({success:false,error:"A conversa mudou enquanto o envio era preparado. Confira o atendimento."},409);
+        return json({success:true,conversation_id:created.id});
+      }
       // Envio inicial confirmado: não criar/reabrir protocolo por abrir a OS,
       // nem por apenas escolher "Iniciar conversa". O primeiro protocolo nasce
       // somente depois de a ponte confirmar uma mensagem real.
