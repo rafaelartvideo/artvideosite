@@ -1,3 +1,4 @@
+import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
@@ -337,6 +338,7 @@ export function OrderSignatureRequestDialog({
         usedItems,
         partRequests,
         history,
+        employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, order),
         hidePrintedBy: true,
         company,
       };
