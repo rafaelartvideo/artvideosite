@@ -859,6 +859,15 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(!done)reject("OPERATION_CONFLICT");
     return done;
   }
+  if(body.action==="emission_preference_options"){
+    const environment=body.environment,model=body.fiscalModel;
+    if(![1,2].includes(environment)||!["55","65","NFSE"].includes(model))reject("INVALID_FIELD");
+    const data=await bootstrap(id,issuer.identity_source,true,environment);
+    const diagnosis=model==="55"?data.goodsDiagnosis:model==="65"?data.consumerDiagnosis:data.serviceDiagnosis;
+    const profiles=model==="55"?data.profiles:model==="65"?data.consumerProfiles:data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label}));
+    const series=[...new Set((Array.isArray(diagnosis?.series)?diagnosis.series:[]).map(x=>String(x?.series??"")).filter(x=>/^\d{1,3}$/.test(x)))];
+    return {profiles,series,ready:diagnosis?.available===true&&diagnosis?.status==="ready"};
+  }
   if(body.action==="avulsa_options"){
     const data=await bootstrap(id,issuer.identity_source,true,1);
     const series=d=>(Array.isArray(d?.series)?d.series:[]).map(x=>String(x.series)).filter(x=>/^\d{1,3}$/.test(x));

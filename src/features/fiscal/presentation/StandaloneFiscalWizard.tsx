@@ -18,7 +18,7 @@ const fiscalUfPrefixes:Record<string,string>={RO:"11",AC:"12",AM:"13",RR:"14",PA
 const validFiscalCity=(uf:string,code:string)=>!!fiscalUfPrefixes[uf]&&/^\d{7}$/.test(code)&&code.startsWith(fiscalUfPrefixes[uf]);
 type Model="55"|"NFSE";
 type Profile={id:string|number;version:string|number;model:string;catalogCode:string|null;label:string;description?:string};
-type Options={profiles:Profile[];models:Record<Model,{ready:boolean;series:string[]}>};
+type Options={profiles:Profile[];models:Record<Model,{ready:boolean;series:string[]}>;preferences?:Partial<Record<Model,{profile:{id:string|number;version:string|number}|null;series:string|null;reviewRequired:boolean}>>};
 type Item={description:string;catalog_code:string;quantity:string;unit_price:string;discount:string;discountMode?:"amount"|"percentage";profileKey?:string};
 type Payment={type:string;amount:string};
 const paymentTypes=[{value:"01",label:"Dinheiro"},{value:"03",label:"Cartão de crédito"},{value:"04",label:"Cartão de débito"},{value:"15",label:"Boleto"},{value:"17",label:"PIX"},{value:"90",label:"Sem pagamento"}];
@@ -102,9 +102,11 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  const options=useQuery({queryKey:["fiscal-workspace",organizationId,"avulsa-options"],queryFn:()=>fiscalWorkspaceCall<Options>("avulsa_options",organizationId),enabled:formOpen,retry:false,staleTime:30000});
  const profiles=(options.data?.profiles??[]).filter(p=>p.model===model);
  const uniqueProfiles=profiles.filter((p,i)=>profiles.findIndex(x=>keyOf(x)===keyOf(p))===i);
- const profileKey=profileChoice??(uniqueProfiles.length===1?keyOf(uniqueProfiles[0]):"");
+ const preferred=options.data?.preferences?.[model];
+ const preferredKey=preferred?.profile?JSON.stringify([preferred.profile.id,preferred.profile.version]):"";
+ const profileKey=profileChoice??(uniqueProfiles.some(p=>keyOf(p)===preferredKey)?preferredKey:uniqueProfiles.length===1?keyOf(uniqueProfiles[0]):"");
  const available=options.data?.models[model];
- const series=seriesChoice??(available?.ready&&available.series.length===1?available.series[0]:"");
+ const series=seriesChoice??(available?.ready&&preferred?.series&&available.series.includes(preferred.series)?preferred.series:available?.ready&&available.series.length===1?available.series[0]:"");
  const selected=uniqueProfiles.find(p=>keyOf(p)===profileKey);
  const itemProfile=(i:Item)=>uniqueProfiles.find(p=>keyOf(p)===(i.profileKey||profileKey));
  const profileMap=new Map<string,string>();let profilesConsistent=true;

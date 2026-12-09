@@ -11,6 +11,7 @@ import {FiscalPartnerPanel} from "./FiscalPartnerPanel";
 import {FiscalTaxGroupsPanel} from "./FiscalTaxGroupsPanel";
 import {FiscalCatalogReadinessPanel} from "./FiscalCatalogReadinessPanel";
 import {FiscalAdditionalDefaultsPanel} from "./FiscalAdditionalDefaultsPanel";
+import {FiscalEmissionPreferencesPanel} from "./FiscalEmissionPreferencesPanel";
 type Profile={id:string|number;version:string|number;model:"55"|"65"|"NFSE";catalogCode:string|null;label?:string;description?:string};
 type Target={id:string;name:string};
 type CatalogLink={id:string;target_id:string;targetName:string;profile_label:string;profile_id:string|number;profile_version:string|number;catalog_code:string|null;sessionCurrent:boolean};
@@ -30,6 +31,7 @@ export function FiscalTenantSettings({organizationId,onClose}:{organizationId:st
  <div key={organizationId+":"+model+":"+environment} className="space-y-4" role="tabpanel" aria-label={modelTabs.find(t=>t[0]===model)?.[1]}>
  <FiscalPreparationPanel tenant organizationId={organizationId} fiscalModel={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <FiscalPartnerPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
+ <FiscalEmissionPreferencesPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <FiscalAdditionalDefaultsPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <FiscalTaxGroupsPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <FiscalCatalogReadinessPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onConfigure={target=>setFocusedTarget(target)}/>

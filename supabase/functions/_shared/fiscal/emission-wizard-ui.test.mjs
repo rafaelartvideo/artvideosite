@@ -158,8 +158,8 @@ test("nota de serviço sugere opções fiscais únicas e adiciona itens pelo úl
  const linked=read("FiscalTenantWorkspace.tsx");
  const additional=read("FiscalAdditionalInformation.tsx");
  const review=read("FiscalReviewDetails.tsx");
- assert.match(standalone,/profileChoice\?\?\(uniqueProfiles.length===1\?keyOf\(uniqueProfiles\[0\]\)/);
- assert.match(standalone,/seriesChoice\?\?\(available\?\.ready&&available.series.length===1\?available.series\[0\]/);
+ assert.match(standalone,/profileChoice\?\?\(uniqueProfiles.some\(p=>keyOf\(p\)===preferredKey\)\?preferredKey:uniqueProfiles.length===1/);
+ assert.match(standalone,/seriesChoice\?\?\(available\?\.ready&&preferred\?\.series&&available.series.includes\(preferred.series\)/);
  assert.match(standalone,/setProfileKey\(v\);if\(model==="55"\)setItems/);
  const quickCustomerButton=standalone.match(/\{canCreateCustomer&&!customerId&&<AdminIconButton\b[\s\S]*?<\/AdminIconButton>\}/)?.[0]||"";
  assert.match(quickCustomerButton,/ariaLabel="Cadastrar tomador \/ destinatário"/);

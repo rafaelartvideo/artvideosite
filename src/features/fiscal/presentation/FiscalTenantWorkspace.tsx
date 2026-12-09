@@ -122,7 +122,7 @@ export function PrepareLinkedNfse({organizationId,draft,onClose}:{organizationId
  const [cancelOpen,setCancelOpen]=useState(false);const [cancelText,setCancelText]=useState("");const [cancelCode,setCancelCode]=useState("");const [cancelAttest,setCancelAttest]=useState(false);
  const [serviceProfileKey,setServiceProfileKey]=useState("");
  const requestLock=useRef(false);const [phase,setPhase]=useState("");
- const defaults=useQuery({queryKey:[...prefix(organizationId),"nfse-defaults",draft.id],enabled:!op,queryFn:()=>fiscalWorkspaceCall<{city:string|null;uf:string|null;competence:string|null;requiresExplicitProfile?:boolean;linkedProfile?:{id:string;version:string|number}|null;availableProfiles?:{id:string;version:string|number;label:string}[]}>("nfse_draft_defaults",organizationId,{draftId:draft.id}),retry:false,staleTime:0});
+ const defaults=useQuery({queryKey:[...prefix(organizationId),"nfse-defaults",draft.id],enabled:!op,queryFn:()=>fiscalWorkspaceCall<{city:string|null;uf:string|null;competence:string|null;requiresExplicitProfile?:boolean;linkedProfile?:{id:string;version:string|number}|null;preferredProfile?:{id:string|number;version:string|number}|null;availableProfiles?:{id:string;version:string|number;label:string}[]}>("nfse_draft_defaults",organizationId,{draftId:draft.id}),retry:false,staleTime:0});
  const uf=defaults.data?.uf?.trim().toUpperCase()||"";
  const normalizeCity=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
  const cities=useQuery({queryKey:["ibge","fiscal-cities",uf],enabled:!op&&!!fiscalUfPrefixes[uf]&&!!defaults.data?.city,queryFn:async()=>{
@@ -138,7 +138,7 @@ export function PrepareLinkedNfse({organizationId,draft,onClose}:{organizationId
  const defaultsLoading=!op&&(defaults.isLoading||cities.isLoading);
  const serviceProfiles=defaults.data?.availableProfiles??[];
  const linkedProfileKey=defaults.data?.linkedProfile?`${defaults.data.linkedProfile.id}:${defaults.data.linkedProfile.version}`:"";
- useEffect(()=>{if(op)return;const profiles=defaults.data?.availableProfiles??[];const unique=profiles.filter((p,i)=>profiles.findIndex(x=>`${x.id}:${x.version}`===`${p.id}:${p.version}`)===i);const suggested=linkedProfileKey&&unique.some(p=>`${p.id}:${p.version}`===linkedProfileKey)?linkedProfileKey:unique.length===1?`${unique[0].id}:${unique[0].version}`:"";if(suggested)setServiceProfileKey(current=>current||suggested);},[op,linkedProfileKey,defaults.data]);
+ useEffect(()=>{if(op)return;const profiles=defaults.data?.availableProfiles??[];const unique=profiles.filter((p,i)=>profiles.findIndex(x=>`${x.id}:${x.version}`===`${p.id}:${p.version}`)===i);const preferred=defaults.data?.preferredProfile;const preferredKey=preferred?`${preferred.id}:${preferred.version}`:"";const suggested=linkedProfileKey&&unique.some(p=>`${p.id}:${p.version}`===linkedProfileKey)?linkedProfileKey:unique.some(p=>`${p.id}:${p.version}`===preferredKey)?preferredKey:unique.length===1?`${unique[0].id}:${unique[0].version}`:"";if(suggested)setServiceProfileKey(current=>current||suggested);},[op,linkedProfileKey,defaults.data]);
  const selectedServiceProfile=serviceProfiles.find(p=>`${p.id}:${p.version}`===serviceProfileKey);
  const profileReady=defaults.isSuccess&&!!selectedServiceProfile;
  const serviceProfileArgs=selectedServiceProfile?{serviceProfileId:selectedServiceProfile.id,serviceProfileVersion:String(selectedServiceProfile.version)}:{};
@@ -230,8 +230,8 @@ export function PrepareProductionNfe({organizationId,draft,onClose,sourceType="o
  const municipality=municipalityOverride??(matchingCities.length===1?String(matchingCities[0].id):"");
  const defaultsLoading=!op&&(defaults.isLoading||cities.isLoading);
 
- const status=useQuery({queryKey:[...prefix(organizationId),"goods-production",draft.id],queryFn:()=>fiscalWorkspaceCall<{operation:GoodsOperation|null;ready:boolean;series:string[]}>("goods_draft_status",organizationId,context),enabled:!op,retry:false,staleTime:0});
- useEffect(()=>{if(status.data?.operation)setOp(status.data.operation);else if(status.data?.series.length===1)setSeries(status.data.series[0]);},[status.data]);
+ const status=useQuery({queryKey:[...prefix(organizationId),"goods-production",draft.id],queryFn:()=>fiscalWorkspaceCall<{operation:GoodsOperation|null;ready:boolean;series:string[];preferredSeries?:string|null}>("goods_draft_status",organizationId,context),enabled:!op,retry:false,staleTime:0});
+ useEffect(()=>{if(status.data?.operation)setOp(status.data.operation);else if(status.data?.ready){const suggested=status.data.preferredSeries&&status.data.series.includes(status.data.preferredSeries)?status.data.preferredSeries:status.data.series.length===1?status.data.series[0]:"";if(suggested)setSeries(current=>current||suggested);}},[status.data]);
  const pending=!!op&&["queued","processing","issuing","awaiting_confirmation","issue_uncertain"].includes(op.state);
  async function run(action:string){
   if(requestLock.current||busy)return;
