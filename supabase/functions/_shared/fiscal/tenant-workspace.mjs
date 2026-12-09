@@ -9,7 +9,7 @@ import {resolvePortalIssuer,portalDetail,portalMatchesStored,portalStoredFile} f
 import {downloadFiscalBatch} from "./fiscal-batch-download.mjs";
 import {groupActions,handleTaxGroups} from "./fiscal-tax-groups.mjs";
 import {verifiedPreference,validatePreference} from "./fiscal-emission-preferences.mjs";
-import {projectCatalogReadiness} from "./fiscal-catalog-readiness.mjs";
+import {projectCatalogReadiness,taxGroupLinkCurrent} from "./fiscal-catalog-readiness.mjs";
 import {handleNfeAdmin} from "./nfe-admin-service.mjs";
 import {planOrderDocuments,planPdvDocuments} from "./source-fiscal-plan.mjs";
 import {manifestationActions,handleManifestation} from "./recipient-manifestation.mjs";
@@ -232,6 +232,17 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
  const scope=q=>q.eq("organization_id",org).eq("binding_id",b.id);
  const draftFields="id,service_order_id,os_number,model,state,summary,source_updated_at,created_at,updated_at";
  const linkFields="id,model,target_id,profile_id,profile_version,catalog_code,profile_label,session_revision,updated_at,tax_group_id";
+ // Query once per batch and only when a group is present.
+ const loadLinkGroups=async(links,model,environment)=>{
+   const ids=[...new Set(links.map(l=>l.tax_group_id).filter(Boolean))];
+   return ids.length?result(await scope(admin.from("fiscal_tax_groups").select("id,model,profile_id,profile_version,session_revision,archived")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("model",model).eq("environment",environment).in("id",ids)):[];
+ };
+ const checkedGroupLinks=async(links,model,environment,{preview=false}={})=>{
+   const groups=await loadLinkGroups(links,model,environment);
+   const valid=links.filter(l=>taxGroupLinkCurrent(l,groups,account.session_revision));
+   if(!preview&&valid.length!==links.length)fail("FISCAL_PROFILE_LINK_REQUIRED");
+   return valid;
+ };
  const now=()=>new Date().toISOString();
  const targetTable=model=>model==="NFSE"?"general_services":"inventory_items";
  const catalogEnvironment=body.environment===1?1:2;
@@ -732,7 +743,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    let linkedProfile=null;
    if(catalogItems.length){
      if(catalogItems.some(i=>!uuid.test(i.general_service_id||"")))fail("FISCAL_PROFILE_LINK_REQUIRED");
-     const links=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","NFSE").eq("environment",1).eq("session_revision",account.session_revision).in("target_id",[...new Set(catalogItems.map(i=>i.general_service_id))]));
+     const allLinks=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","NFSE").eq("environment",1).in("target_id",[...new Set(catalogItems.map(i=>i.general_service_id))]));
+     const links=(await checkedGroupLinks(allLinks,"NFSE",1)).filter(l=>l.session_revision===account.session_revision);
      // Preserve the existing mixed/multi-item link requirement. A single
      // service without a link can be classified explicitly for this note.
      if(links.length||!provenShape||totals.mixed)linkedProfile=selectServiceLink(catalogItems,links);
@@ -784,7 +796,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      return providerCall(action,{confirm:body.confirm},false,null,context);
    }
    if(!Array.isArray(list)||!list.length||list.length>100||list.some(i=>!uuid.test(i.inventory_item_id||"")))fail("FISCAL_ORDER_OUTSIDE_PILOT");
-   const links=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","55").eq("environment",1).in("target_id",[...new Set(list.map(i=>i.inventory_item_id))]).eq("session_revision",account.session_revision));
+   const links=(await checkedGroupLinks(result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","55").eq("environment",1).in("target_id",[...new Set(list.map(i=>i.inventory_item_id))])),"55",1)).filter(l=>l.session_revision===account.session_revision);
    const paid=result(settlements);if(!Array.isArray(paid)||!paid.length||paid.length>100||paid.some(p=>!uuid.test(p.payment_method_id||"")))fail("FISCAL_PAYMENT_REVIEW_REQUIRED");
    const paymentMethods=result(await admin.from("financial_payment_methods").select("id,method_type").eq("organization_id",org).in("id",[...new Set(paid.map(p=>p.payment_method_id))]));
    const input=buildSaleNfe({sale,items:list,entry:result(entry),method:result(method),methods:paymentMethods,settlements:paid,installments:result(installments),returns:ret,links,series:body.series,municipality:body.municipality});
@@ -823,11 +835,12 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const productItems=production?items.filter(i=>i.item_type==="product"):items;
    if(!uuid.test(methodId||"")||!productItems.length||productItems.some(i=>!uuid.test(i.inventory_item_id||"")))fail("FISCAL_PAYMENT_OUTSIDE_PILOT");
    const [linkResult,methodResult,installmentsResult]=await Promise.all([
-     scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","55").eq("environment",production?1:2).in("target_id",[...new Set(productItems.map(i=>i.inventory_item_id))]).eq("session_revision",account.session_revision),
+     scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","55").eq("environment",production?1:2).in("target_id",[...new Set(productItems.map(i=>i.inventory_item_id))]),
      admin.from("financial_payment_methods").select("id,method_type").eq("organization_id",org).in("id",methodIds),
      admin.from("financial_installments").select("total_installments,original_amount,due_date").eq("organization_id",org).eq("financial_entry_id",entry.id).limit(production?101:2)
    ]);
-   const input=buildLinkedOrderNfe({order,items,usedCount:usedResult.count,usedItems,entry,installments:result(installmentsResult),method:result(methodResult).find(m=>m.id===methodId),methods:result(methodResult),...(production?{links:result(linkResult)}:{link:result(linkResult)?.[0]??null}),draft,series:body.series,municipality:body.municipality,confirm:production?true:body.confirm});
+   const links=(await checkedGroupLinks(result(linkResult),"55",production?1:2)).filter(l=>l.session_revision===account.session_revision);
+   const input=buildLinkedOrderNfe({order,items,usedCount:usedResult.count,usedItems,entry,installments:result(installmentsResult),method:result(methodResult).find(m=>m.id===methodId),methods:result(methodResult),...(production?{links}:{link:links[0]??null}),draft,series:body.series,municipality:body.municipality,confirm:production?true:body.confirm});
    if(production)return providerCall(action,{...input,commercial:withAdditionalInformation(input.commercial,body.additionalInformation,"55"),confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    return providerCall("nfe_prepare",input,false,draft.id);
  }
@@ -854,7 +867,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const items=result(a),payments=result(p);
    if(!Array.isArray(items)||!items.length||items.length>100||items.some(i=>!uuid.test(i.inventory_item_id||"")))fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
    const links=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","65").eq("environment",1).eq("session_revision",account.session_revision).in("target_id",[...new Set(items.map(i=>i.inventory_item_id))]));
-   const plan=planPdvDocuments(sale,items,payments,links);
+   const plan=planPdvDocuments(sale,items,payments,await checkedGroupLinks(links,"65",1,{preview:true}));
    const availability=await providerCall("fiscal_api_status",{environment:1});
    return {...plan,sourceId:sale.id,availability:availability.models?.find(m=>m.model==="65")??null};
  }
@@ -911,7 +924,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const links=ids.length?result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("environment",catalogEnvironment).eq("model",body.model).in("target_id",ids)):[];
    let profiles=null;
    if(ids.length)try{const data=await providerCall("fiscal_profile_catalog",{environment:catalogEnvironment});if(Array.isArray(data?.profiles))profiles=data.profiles;}catch{/* Never mark a link valid without a confirmed provider catalogue. */}
-   return {rows:projectCatalogReadiness(targets,links,profiles,body.model,account.session_revision),total:response.count??0,providerVerified:profiles!==null,page,limit};
+   const groups=await loadLinkGroups(links,body.model,catalogEnvironment);
+   return {rows:projectCatalogReadiness(targets,links,profiles,body.model,account.session_revision,groups),total:response.count??0,providerVerified:profiles!==null,page,limit};
  }
  if(action==="catalog_search"){
    validateCatalogModel();
@@ -935,7 +949,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!target.is_active||!link)return {target,model:body.model,environment:catalogEnvironment,link,status:target.is_active?"missing":"inactive"};
    const {profiles}=await providerCall("fiscal_profile_catalog",{environment:catalogEnvironment});
    const profile=profiles.find(p=>p.model===body.model&&p.id===link.profile_id&&p.version===link.profile_version&&p.catalogCode===link.catalog_code)??null;
-   return {target,model:body.model,environment:catalogEnvironment,link,profile,status:profile&&link.session_revision===account.session_revision?"linked":"review_required"};
+   const groups=await loadLinkGroups([link],body.model,catalogEnvironment);
+   return {target,model:body.model,environment:catalogEnvironment,link,profile,status:profile&&link.session_revision===account.session_revision&&taxGroupLinkCurrent(link,groups,account.session_revision)?"linked":"review_required"};
  }
  if(action==="catalog_link_save"||action==="catalog_link_bulk_save"){
    validateCatalogModel();

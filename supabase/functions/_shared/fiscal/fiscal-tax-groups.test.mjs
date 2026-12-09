@@ -9,7 +9,7 @@ test("group configuration needs fiscal permission",()=>{const p=new Set(["fiscal
 
 test("group revision and exact typed profile version are required",()=>{assert.throws(()=>planGroupMappings({...group,archived:true},profiles,[{targetId:a,catalogCode:"A"}],targets));assert.throws(()=>planGroupMappings({...group,profile_version:"2"},profiles,[{targetId:a,catalogCode:"A"}],targets));assert.throws(()=>planGroupMappings(group,profiles,[{targetId:a,catalogCode:"A"}],[{id:a,is_active:false}]));});
 
-import {projectCatalogReadiness} from "./fiscal-catalog-readiness.mjs";
+import {projectCatalogReadiness,taxGroupLinkCurrent} from "./fiscal-catalog-readiness.mjs";
 test("catalog readiness never marks missing or outdated profiles as confirmed",()=>{
  const linked={target_id:a,model:"55",profile_id:"p",profile_version:2,catalog_code:"A",session_revision:5};
  const project=(ls,ps)=>projectCatalogReadiness(targets,ls,ps,"55",5).map(x=>x.status);
@@ -22,3 +22,17 @@ test("catalog readiness never marks missing or outdated profiles as confirmed",(
 test("catalog readiness requires fiscal settings permission",()=>{assert.equal(tenantPermission("catalog_readiness",k=>k==="fiscal.documents.view"),false);assert.equal(tenantPermission("catalog_readiness",()=>true),true);});
 
 test("persistent group membership stays within company and requires fiscal settings",()=>{assert.equal(tenantPermission("tax_group_members",k=>k==="fiscal.documents.view"),false);assert.equal(tenantPermission("tax_group_members",()=>true),true);});
+
+test("grouped links require active group with matching model, profile and session",()=>{
+ const link={target_id:a,tax_group_id:"g",model:"55",profile_id:"p",profile_version:2,catalog_code:"A",session_revision:5};
+ const g={...group,id:"g",session_revision:5};
+ const status=gs=>projectCatalogReadiness([targets[0]],[link],profiles,"55",5,gs)[0].status;
+ assert.equal(status([g]),"linked");
+ for(const groups of [[],[g,g],[{...g,archived:true}],[{...g,profile_id:"other"}],[{...g,profile_version:3}],[{...g,session_revision:4}],[{...g,model:"65"}]]){
+  assert.equal(status(groups),"review_required");
+  assert.equal(taxGroupLinkCurrent(link,groups,5),false);
+ }
+ assert.equal(taxGroupLinkCurrent({...link,session_revision:4},[g],5),false);
+ assert.equal(taxGroupLinkCurrent({...link,tax_group_id:null},[],5),true);
+ assert.equal(projectCatalogReadiness([targets[0]],[link],null,"55",5,[g])[0].status,"unverified");
+});
