@@ -16,14 +16,29 @@ export function allocateFiscalDiscount(subtotals,discount){
  for(let i=0;i<left;i++)sorted[i].amount++;
  return entries.map(x=>x.amount);
 }
+// Classify the commercial source, not CFOP, tax treatment or destination.
+// Never treat a warranty return, disposal or third-party billing as a normal sale.
+export function assessOrderFiscalOperation(order){
+ const blocked=(code)=>({code,eligible:false,requiresReview:true});
+ if(!order?.completed_at)return blocked("incomplete");
+ if(order.closure_outcome==="disposal_confirmed"||order.service_type?.is_disposal===true)return blocked("disposal");
+ if(["returned_unrepaired","rejected_quote_return"].includes(order.closure_outcome))return blocked("unrepaired_return");
+ if(order.return_root_id)return blocked("return_or_warranty");
+ if(order.service_type?.charge_customer!==true)return blocked("special_billing");
+ let service,goods;
+ try{service=moneyCents(order.service_price);goods=moneyCents(order.parts_total);}catch{return blocked("commercial_values");}
+ if(service+goods===0)return blocked("no_charge");
+ return {code:service>0&&goods>0?"mixed_repair":service>0?"service":"goods",eligible:true,requiresReview:service>0&&goods>0};
+}
 export function planOrderDocuments(order){
  const service=moneyCents(order?.service_price),goods=moneyCents(order?.parts_total),gross=moneyCents(order?.subtotal),discount=moneyCents(order?.discount_amount),total=moneyCents(order?.final_total);
  if(service+goods!==gross||gross-discount!==total||total<=0)fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
- if(!order.completed_at||order.return_root_id||order.service_type?.charge_customer!==true||order.service_type?.is_disposal===true||["returned_unrepaired","rejected_quote_return"].includes(order.closure_outcome))fail("FISCAL_ORDER_REVIEW_REQUIRED");
+ const operation=assessOrderFiscalOperation(order);
+ if(!operation.eligible)fail("FISCAL_ORDER_REVIEW_REQUIRED");
  const parts=[{model:"55",gross:goods},{model:"NFSE",gross:service}].filter(x=>x.gross>0);
  const discounts=allocateFiscalDiscount(parts.map(x=>x.gross),discount);
  const documents=parts.map((x,i)=>({...x,discount:discounts[i],net:x.gross-discounts[i]}));
- return {gross,discount,total,mixed:parts.length>1,documents,requiresFiscalReview:parts.length>1,transmissionEnabled:false};
+ return {gross,discount,total,mixed:parts.length>1,documents,operation,requiresFiscalReview:parts.length>1,transmissionEnabled:false};
 }
 const types=new Set(["cash","pix","credit_card","debit_card","boleto","transfer","other"]);
 // The source system records payment type but may not distinguish PIX variants,

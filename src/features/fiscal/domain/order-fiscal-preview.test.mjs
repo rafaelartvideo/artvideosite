@@ -24,3 +24,14 @@ test("multiple unselected addresses and special orders require review",()=>{
  assert.ok(p.issues.some(i=>i.includes("Atendimento especial")));
  assert.ok(p.issues.some(i=>i.includes("endereço fiscal")));
 });
+
+test("OS preview uses the same operation plan and preserves the total discount",()=>{
+ const normal={...order,service_type:{charge_customer:true,is_disposal:false}};
+ const p=buildOrderFiscalPreview(normal,[],[]);
+ assert.equal(p.operation.code,"mixed_repair");
+ assert.equal(p.fiscalPlan.documents.reduce((sum,d)=>sum+d.net,0),14000);
+ assert.equal(p.fiscalPlan.documents.reduce((sum,d)=>sum+d.discount,0),1000);
+ for(const patch of [{return_root_id:"root"},{closure_outcome:"disposal_confirmed"},{service_type:{charge_customer:false}},{final_total:"999"}]){
+  assert.equal(buildOrderFiscalPreview({...normal,...patch},[],[]).fiscalPlan,null);
+ }
+});

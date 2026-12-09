@@ -11,7 +11,7 @@ import {groupActions,handleTaxGroups} from "./fiscal-tax-groups.mjs";
 import {verifiedPreference,validatePreference} from "./fiscal-emission-preferences.mjs";
 import {projectCatalogReadiness,taxGroupLinkCurrent} from "./fiscal-catalog-readiness.mjs";
 import {handleNfeAdmin} from "./nfe-admin-service.mjs";
-import {planOrderDocuments,planPdvDocuments} from "./source-fiscal-plan.mjs";
+import {planOrderDocuments,planPdvDocuments,assessOrderFiscalOperation} from "./source-fiscal-plan.mjs";
 import {manifestationActions,handleManifestation} from "./recipient-manifestation.mjs";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail=code=>{throw Error(code)};
@@ -70,7 +70,8 @@ const cents=v=>{
  return Number.isSafeInteger(n)?n:null;
 };
 export function orderDraftSummary(order,model){
- if(!models.includes(model)||!order?.completed_at||order.return_root_id||order.service_type?.charge_customer!==true||order.service_type?.is_disposal===true||["returned_unrepaired","rejected_quote_return"].includes(order.closure_outcome))fail("FISCAL_ORDER_REVIEW_REQUIRED");
+ const operation=assessOrderFiscalOperation(order);
+ if(!models.includes(model)||!operation.eligible&&!["commercial_values","no_charge"].includes(operation.code))fail("FISCAL_ORDER_REVIEW_REQUIRED");
  const service=cents(order.service_price),products=cents(order.parts_total),subtotal=cents(order.subtotal),discount=cents(order.discount_amount),final=cents(order.final_total);
  if([service,products,subtotal,discount,final].some(v=>v===null)||service+products!==subtotal||subtotal-discount!==final||final<=0||(model==="55"?products:service)<=0)fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
  return {service,products,subtotal,discount,final,modelSubtotal:model==="55"?products:service,mixed:service>0&&products>0,discountReview:service>0&&products>0&&discount>0};

@@ -1,5 +1,6 @@
 // Commercial preview only. No tax calculation, provider request, or issuance.
 // Use persisted OS totals; do not recalculate from current catalogue prices.
+import {assessOrderFiscalOperation,planOrderDocuments} from "../../../../supabase/functions/_shared/fiscal/source-fiscal-plan.mjs";
 export function fiscalCents(value){
   if(value===null||value===undefined||value===""||typeof value==="boolean")return null;
   const s=String(value);
@@ -10,13 +11,16 @@ export function fiscalCents(value){
 }
 export function buildOrderFiscalPreview(order,items,usedItems){
   const issues=[];
+  const operation=assessOrderFiscalOperation(order);
+  let fiscalPlan=null;
+  if(operation.eligible)try{fiscalPlan=planOrderDocuments(order);}catch{/* Commercial totals require review. */}
   const service=fiscalCents(order.service_price);
   const products=fiscalCents(order.parts_total);
   const subtotal=fiscalCents(order.subtotal);
   const discount=fiscalCents(order.discount_amount);
   const final=fiscalCents(order.final_total);
   if(!order.completed_at)issues.push("A OS ainda não foi concluída. Valores podem mudar.");
-  if(order.return_root_id||order.closure_outcome==="rejected_quote_return"||order.closure_outcome==="returned_unrepaired"||order.service_type?.charge_customer===false||order.service_type?.is_disposal===true)issues.push("Atendimento especial: confira o tomador e a natureza da operação antes de qualquer emissão.");
+  if(["disposal","unrepaired_return","return_or_warranty","special_billing"].includes(operation.code))issues.push("Atendimento especial: confira o tomador e a natureza da operação antes de qualquer emissão.");
   if([service,products,subtotal,discount,final].some(v=>v===null))issues.push("Valores comerciais incompletos. Não é possível confirmar a composição fiscal.");
   else if(service+products!==subtotal||discount>subtotal||subtotal-discount!==final)issues.push("Os totais gravados na OS não fecham. Revise a composição comercial.");
   if(final===0)issues.push("OS sem valor a cobrar. Avalie o tratamento fiscal aplicável.");
@@ -44,5 +48,5 @@ export function buildOrderFiscalPreview(order,items,usedItems){
   const primary=addresses.filter(a=>a.is_default===true);
   const address=primary.length===1?primary[0]:primary.length===0&&addresses.length===1?addresses[0]:null;
   if(!address||!["street","number","neighborhood","city","state","zip_code"].every(k=>String(address[k]??"").trim())||!(/^\d{8}$/.test(String(address?.zip_code??"").replace(/\D/g,""))))issues.push("Confira o endereço fiscal do cliente.");
-  return {service,products,subtotal,discount,final,grouped,sums,issues,customer:{name,document,company,ie:company?customer?.state_registration??null:null,address},consumedCount:Array.isArray(usedItems)?usedItems.length:0};
+  return {service,products,subtotal,discount,final,grouped,sums,issues,operation,fiscalPlan,customer:{name,document,company,ie:company?customer?.state_registration??null:null,address},consumedCount:Array.isArray(usedItems)?usedItems.length:0};
 }
