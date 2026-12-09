@@ -8,6 +8,7 @@ import {AdminFieldLabel,AdminSelect,FInput} from "@/shared/ui/admin/AdminFormCon
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
 import {FiscalPreparationPanel} from "./FiscalIntegrationPanel";
 import {FiscalPartnerPanel} from "./FiscalPartnerPanel";
+import {FiscalTaxGroupsPanel} from "./FiscalTaxGroupsPanel";
 import {FiscalAdditionalDefaultsPanel} from "./FiscalAdditionalDefaultsPanel";
 type Profile={id:string|number;version:string|number;model:"55"|"65"|"NFSE";catalogCode:string|null;label?:string;description?:string};
 type Target={id:string;name:string};
@@ -28,6 +29,7 @@ export function FiscalTenantSettings({organizationId,onClose}:{organizationId:st
  <FiscalPreparationPanel tenant organizationId={organizationId} fiscalModel={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <FiscalPartnerPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <FiscalAdditionalDefaultsPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
+ <FiscalTaxGroupsPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <Section title="Vinculação de perfis" contentClassName="space-y-3"><CatalogLinks organizationId={organizationId} model={model} environment={environment} onWriteBusyChange={setWriteBusy} writeBusy={writeBusy}/></Section>
  {environment===2&&model==="55"&&hasPermission("fiscal.homologation.issue")&&<Section title="Testes de NF-e em homologação" contentClassName="space-y-3"><p className="text-xs text-muted-foreground">Ambiente exclusivo para testes, sem validade fiscal em produção.</p><NfeHomologationPanel tenant organizationId={organizationId} canDownload={hasPermission("fiscal.documents.download")} canManageEvents={hasPermission("fiscal.homologation.events")} onWriteBusyChange={setWriteBusy}/></Section>}
  </div></div></AdminDialog>;
