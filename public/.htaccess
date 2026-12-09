@@ -28,6 +28,12 @@
   RewriteCond %{HTTP_HOST} ^www\.unionworld\.com\.br$ [NC]
   RewriteRule ^ https://unionworld.com.br%{REQUEST_URI} [R=301,L,NE]
 
+  # Allow certificate issuance and renewal on the driver vhost before HTTPS.
+  # Only actual validation files are allowed; all other private paths remain blocked.
+  RewriteCond %{HTTP_HOST} ^motorista\.unionworld\.com\.br$ [NC]
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^\.well-known/(?:acme-challenge|pki-validation)/[A-Za-z0-9_.-]+$ - [L]
+
   # Force HTTPS even when the cPanel toggle is unavailable.
   # X-Forwarded-Proto avoids redirect loops if the request passes through a proxy.
   RewriteCond %{HTTPS} !=on

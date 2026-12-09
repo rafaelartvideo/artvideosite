@@ -22,3 +22,9 @@ test("driver has independent install identity without changing old PWA",()=>{
  assert.ok(read("src/main.tsx").includes('navigator.serviceWorker.register("/motorista-sw.js"'));
  assert.ok(!read("public/motorista-sw.js").includes("caches.open"));
 });
+
+test("driver host allows existing certificate validation files before HTTPS",()=>{
+ const apache=read("public/.htaccess");
+ assert.ok(apache.includes("acme-challenge|pki-validation"));
+ assert.ok(apache.indexOf("acme-challenge|pki-validation")<apache.indexOf("RewriteCond %{HTTPS} !=on"));
+});
