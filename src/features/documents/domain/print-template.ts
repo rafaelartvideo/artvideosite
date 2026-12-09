@@ -11,6 +11,8 @@ export type PrintLayoutSettings = {
   show_field_borders: boolean;
   /** Optional 2/3-column overrides for document sections (stored with template). */
   section_columns?: Record<string, 2 | 3>;
+  show_customer_signature_cpf?: boolean;
+  show_employee_signature_cpf?: boolean;
 };
 
 export type EmployeeSignatureSource = "responsible" | "technician" | "completed_by" | "manual";
@@ -26,10 +28,12 @@ export const DEFAULT_PRINT_LAYOUT_SETTINGS: PrintLayoutSettings = {
   section_style: "lines",
   show_section_borders: true,
   show_field_borders: false,
+  show_customer_signature_cpf: true,
+  show_employee_signature_cpf: false,
 };
 
 export function normalizePrintLayoutSettings(value?: Partial<PrintLayoutSettings> | null): PrintLayoutSettings {
-  return { ...DEFAULT_PRINT_LAYOUT_SETTINGS, ...(value || {}), line_height: Math.max(1.2, value?.line_height || DEFAULT_PRINT_LAYOUT_SETTINGS.line_height) };
+  return { ...DEFAULT_PRINT_LAYOUT_SETTINGS, ...(value || {}), line_height: Math.max(1.2, value?.line_height || DEFAULT_PRINT_LAYOUT_SETTINGS.line_height), show_customer_signature_cpf: value?.show_customer_signature_cpf !== false, show_employee_signature_cpf: value?.show_employee_signature_cpf === true };
 }
 
 export type PrintTemplate = {
