@@ -2282,6 +2282,12 @@ if(action==="contacts_groups_manage") {
           return json({success:false,error:"A Pré-OS pertence a outra conversa."},409);
       }
       const sameRegisteredNumber=!unlink && (await lookupRegisteredCustomer())===order.customer_id;
+      // The registered customer already supplies the ordinary association. Do not
+      // turn that phone into an additional documentary recipient or replace an
+      // existing explicit link to another order. Unlink remains available for legacy links.
+      if(sameRegisteredNumber){
+        return json({success:true,service_order_id:thread.service_order_id||null,same_registered_number:true});
+      }
       if(unlink){
         const {error}=await admin.from("union_whatsapp_order_contacts").delete()
           .eq("organization_id",org).eq("channel_id",thread.channel_id)
