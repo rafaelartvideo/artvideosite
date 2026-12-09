@@ -5,7 +5,7 @@ import { transformWithEsbuild } from "vite";
 const read=p=>readFileSync("src/features/orders/"+p,"utf8");
 const source=read("domain/order-provisional-equipment.ts");
 const compiled=await transformWithEsbuild(source,"order-provisional-equipment.ts",{loader:"ts"});
-const {hasPendingEquipment}=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+const {hasPendingEquipment,collectProvisionalFields}=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
 test("somente OS sem recebimento confirmado entra na etapa provisória",()=>{
  assert.equal(hasPendingEquipment({equipment_provisional_fields:["receipt","photo_label"]}),true);
  assert.equal(hasPendingEquipment({equipment_provisional_fields:["receipt"],equipment_received_at:"2026-12-09T12:00:00Z"}),false);
@@ -29,4 +29,16 @@ test("recebimento reutiliza editor na própria OS e volta aos dados atualizados"
  assert.match(tab,/if\(receivingOrderId===savedOrderId\)\{[\s\S]*?syncConfirmedOrderPatch\(savedOrderId,updatedOrder\)/);
  assert.match(page,/if \(inlineReceipt\) return/);
  assert.match(page,/Confirmar recebimento/);
+});
+
+test("ação única exige o tipo, preserva dados reais e marca todas as pendências",()=>{
+ const rules={fields:{},photos:{}};
+ assert.deepEqual(collectProvisionalFields({},rules,[],[],true),[]);
+ const fields=collectProvisionalFields({equipment_type_id:"tv",equipment_brand_id:"lg"},rules,[{kind:"label"}],[],true);
+ assert.deepEqual(fields,["receipt","equipment_model_id","accessories","serial_number","photo_equipment"]);
+ const equipment=read("presentation/OrderEquipmentSection.tsx");
+ const information=read("presentation/OrderInformationSection.tsx");
+ assert.match(equipment,/provisionalAllowed && form.equipment_type_id && <AdminButton variant="tertiary" onClick=\{markAll\}/);
+ assert.doesNotMatch(equipment,/ProvisionalFieldButton|fieldButton\(/);
+ assert.doesNotMatch(information,/ProvisionalFieldButton/);
 });

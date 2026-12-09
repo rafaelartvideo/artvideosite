@@ -21,8 +21,9 @@ export function hasRealPhoto(images: Photo[], kind: "label" | "equipment") {
     image.kind === "equipment" || image.kind == null);
 }
 export function collectProvisionalFields(form: Form, rules: Rules, images: Photo[], technical: Technical[], showSerial: boolean): ProvisionalField[] {
+  if (isMissing(form.equipment_type_id)) return [];
   const result = new Set<ProvisionalField>(["receipt"]);
-  for (const field of ["equipment_type_id", "equipment_brand_id", "equipment_model_id", "accessories"] as const) {
+  for (const field of ["equipment_brand_id", "equipment_model_id", "accessories"] as const) {
     if (rules.fields[field]?.mode !== "hidden" && isMissing(form[field])) result.add(field);
   }
   if ((showSerial || rules.fields.serial_number?.mode === "required") && isMissing(form.serial_number)) result.add("serial_number");

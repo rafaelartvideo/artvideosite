@@ -36,7 +36,8 @@ export function resolveRules(rows:RuleRow[],serviceId?:string|null,equipmentId?:
 }
 export function validateRules(rules:RuleSet,form:Record<string,any>,images:Array<{kind?:string}>,stage:RuleStage):string|null {
  const pending: string[] = Array.isArray(form.equipment_provisional_fields) ? form.equipment_provisional_fields : [];
- const provisional = (key: string) => stage === "create" && pending.includes(key) && ["equipment_type_id","equipment_brand_id","equipment_model_id","serial_number","accessories"].includes(key);
+ const provisional = (key: string) => stage === "create" && pending.includes(key) && ["equipment_brand_id","equipment_model_id","serial_number","accessories"].includes(key);
+ if(stage === "create" && pending.length && !String(form.equipment_type_id??"").trim()) return "Selecione o tipo de equipamento antes de criar uma OS provisória.";
  if(stage !== "create" && pending.length && !form.equipment_received_at) return "Registre o recebimento e complete os dados reais do equipamento antes de prosseguir.";
  for(const [key,label] of Object.entries(fieldLabels)){
   if(provisional(key))continue;
