@@ -450,7 +450,7 @@ async function documentAction(client: any, request: Request, body: any, tokenKey
       snapshot: row.document_snapshot,
       consent_text: row.consent_text_snapshot,
       signer_name: row.external_signer_name,
-      signer_document_masked: row.external_document_masked,
+      signer_document_masked: row.document_snapshot?.template?.layout?.show_customer_signature_cpf !== false ? row.external_document_masked : null,
       expires_at: row.expires_at,
       verification_code: row.verification_code,
     },
