@@ -13,7 +13,7 @@ import {FiscalCatalogReadinessPanel} from "./FiscalCatalogReadinessPanel";
 import {FiscalAdditionalDefaultsPanel} from "./FiscalAdditionalDefaultsPanel";
 import {FiscalEmissionPreferencesPanel} from "./FiscalEmissionPreferencesPanel";
 type Profile={id:string|number;version:string|number;model:"55"|"65"|"NFSE";catalogCode:string|null;label?:string;description?:string};
-type Target={id:string;name:string};
+type Target={id:string;name:string;suggestedProfile?:{id:string|number;version:string|number;catalogCode:string|null;label:string|null;description:string|null}|null};
 type CatalogLink={id:string;target_id:string;targetName:string;profile_label:string;profile_id:string|number;profile_version:string|number;catalog_code:string|null;sessionCurrent:boolean};
 type Model="55"|"65"|"NFSE";
 type Environment=1|2;
@@ -40,7 +40,7 @@ export function FiscalTenantSettings({organizationId,onClose}:{organizationId:st
  </div></div></AdminDialog>;
 }
 function CatalogLinks({organizationId,model,environment,onWriteBusyChange,writeBusy,initialTarget}:{organizationId:string;model:Model;environment:Environment;onWriteBusyChange:(busy:boolean)=>void;writeBusy:boolean;initialTarget?:Target|null}){
- const qc=useQueryClient();const prefix=["fiscal-workspace",organizationId];const [search,setSearch]=useState(initialTarget?.name??"");const [submitted,setSubmitted]=useState("");const [targetId,setTargetId]=useState(initialTarget?.id??"");const [profileIndex,setProfileIndex]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
+ const qc=useQueryClient();const prefix=["fiscal-workspace",organizationId];const [search,setSearch]=useState(initialTarget?.name??"");const [submitted,setSubmitted]=useState("");const [targetId,setTargetId]=useState(initialTarget?.id??"");const [profileIndex,setProfileIndex]=useState<string|null>(null);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
  const links=useQuery({queryKey:[...prefix,"links",model,environment],queryFn:()=>fiscalWorkspaceCall<CatalogLink[]>("catalog_links",organizationId,{model,environment}),retry:false,staleTime:0});
  const targets=useQuery({queryKey:[...prefix,"catalog",model,submitted],queryFn:()=>fiscalWorkspaceCall<Target[]>("catalog_search",organizationId,{model,search:submitted}),enabled:submitted.length>=2,retry:false,staleTime:15000});
  const profiles=useQuery({queryKey:[...prefix,"profiles",environment],queryFn:()=>fiscalWorkspaceCall<{profiles:Profile[]}>("fiscal_profile_catalog",organizationId,{environment}),retry:false,staleTime:30000,refetchOnWindowFocus:false});
@@ -49,7 +49,9 @@ function CatalogLinks({organizationId,model,environment,onWriteBusyChange,writeB
  const profileKey=(p:Profile)=>JSON.stringify([p.id,p.version,p.catalogCode]);
  const existingLink=links.data?.find(l=>l.target_id===targetId&&l.sessionCurrent);
  const existingProfile=existingLink?available.find(p=>p.id===existingLink.profile_id&&p.version===existingLink.profile_version&&p.catalogCode===existingLink.catalog_code):undefined;
- const selectedProfileIndex=profileIndex||(existingProfile?profileKey(existingProfile):model==="NFSE"&&available.length===1?profileKey(available[0]):"");
+ const suggestion=targetId===initialTarget?.id?initialTarget?.suggestedProfile:null;
+ const suggestedProfile=suggestion?available.find(p=>p.id===suggestion.id&&p.version===suggestion.version&&p.catalogCode===suggestion.catalogCode):undefined;
+ const selectedProfileIndex=profileIndex??(existingProfile?profileKey(existingProfile):suggestedProfile?profileKey(suggestedProfile):model==="NFSE"&&available.length===1?profileKey(available[0]):"");
  async function save(){
   const p=available.find(p=>profileKey(p)===selectedProfileIndex);if(busy||writeBusy||profiles.isFetching||!targetId||!p||!choices.some(t=>t.id===targetId))return;
   if(!window.confirm("Vincular este perfil ao cadastro neste ambiente? Confira se corresponde à operação e ao item."))return;
@@ -63,8 +65,9 @@ function CatalogLinks({organizationId,model,environment,onWriteBusyChange,writeB
  }
  return <div className="space-y-3"><form className="flex items-end gap-2" onSubmit={e=>{e.preventDefault();if(writeBusy||search.trim().length<2)return;setTargetId("");setSubmitted(search.trim());if(search.trim()===submitted)void targets.refetch();}}><div className="min-w-0 flex-1"><FInput label={model==="NFSE"?"Buscar serviço":"Buscar produto"} id="fiscal-catalog-search" value={search} maxLength={80} disabled={writeBusy} loading={targets.isFetching} placeholder={model==="NFSE"?"Nome do serviço":"Nome do produto"} onChange={(e:{target:{value:string}})=>{setSearch(e.target.value);setTargetId("");setProfileIndex("");}}/></div><AdminButton type="submit" size="sm" variant="secondary" disabled={search.trim().length<2||targets.isFetching||writeBusy} className="h-[42px]"><Search size={15}/> Buscar</AdminButton></form>
  {targets.isError&&<p role="alert" className="text-sm text-destructive">{targets.error.message}</p>}
- <div className="grid gap-3 sm:grid-cols-2"><div><AdminFieldLabel label="Cadastro"/><AdminSelect ariaLabel="Cadastro" value={targetId} disabled={writeBusy} loading={targets.isFetching} onValueChange={v=>{setTargetId(v);setProfileIndex("");}} options={[{value:"",label:"Selecione um resultado"},...choices.map(t=>({value:t.id,label:t.name}))]}/></div>
+ <div className="grid gap-3 sm:grid-cols-2"><div><AdminFieldLabel label="Cadastro"/><AdminSelect ariaLabel="Cadastro" value={targetId} disabled={writeBusy} loading={targets.isFetching} onValueChange={v=>{setTargetId(v);setProfileIndex(null);}} options={[{value:"",label:"Selecione um resultado"},...choices.map(t=>({value:t.id,label:t.name}))]}/></div>
  <div><AdminFieldLabel label="Perfil fiscal"/><div className="flex items-center gap-2"><div className="min-w-0 flex-1"><AdminSelect ariaLabel="Perfil fiscal" value={selectedProfileIndex} disabled={writeBusy} loading={profiles.isFetching} onValueChange={setProfileIndex} options={[{value:"",label:"Selecione um perfil"},...available.map(p=>({value:profileKey(p),label:(p.label||p.model)+(p.catalogCode?" · Cód. "+p.catalogCode:"")+" · v"+p.version}))]}/></div><AdminIconButton ariaLabel="Atualizar perfis" title="Atualizar perfis" disabled={profiles.isFetching||writeBusy} onClick={()=>{setProfileIndex("");void profiles.refetch();}}><RefreshCw size={16}/></AdminIconButton></div></div></div>
+ {suggestedProfile&&!existingProfile&&selectedProfileIndex===profileKey(suggestedProfile)&&<p role="status" className="text-xs text-muted-foreground">Sugestão por descrição coincidente no catálogo fiscal. Confira a classificação e a operação antes de salvar; nenhum vínculo foi aplicado automaticamente.</p>}{suggestion&&profiles.isSuccess&&!suggestedProfile&&<p role="status" className="text-xs text-amber-600 dark:text-amber-400">A sugestão não consta mais no catálogo atual. Selecione um perfil vigente.</p>}
  {profiles.isError&&<p role="alert" className="text-sm text-destructive">{profiles.error.message}</p>}{profiles.isSuccess&&!available.length&&<p className="text-sm text-muted-foreground">Nenhum perfil reconhecido para este modelo.</p>}
  <div className="flex flex-wrap items-center justify-between gap-2"><a href="https://www.fiscontrole.com.br/app/" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"><ExternalLink size={14}/> Gerenciar perfis no Fiscontrole</a><AdminButton size="sm" disabled={writeBusy||!targetId||!available.some(p=>profileKey(p)===selectedProfileIndex)||profiles.isFetching||targets.isFetching} onClick={()=>void save()}>{busy?"Processando…":"Salvar vínculo"}</AdminButton></div>
  {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}
