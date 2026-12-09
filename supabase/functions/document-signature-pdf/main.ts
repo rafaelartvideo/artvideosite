@@ -231,7 +231,13 @@ async function renderAndStoreFinalPdf(adminClient: any, request: Request, row: a
     verification_code: row.verification_code,
     verification_url: verificationUrl,
     signed_at: signedAt,
-    signatures,
+    signatures: signatures.map(signature => ({
+      ...signature,
+      signer_document_masked: (signature.signer_type === "employee"
+        ? row.document_snapshot?.template?.layout?.show_employee_signature_cpf === true
+        : row.document_snapshot?.template?.layout?.show_customer_signature_cpf !== false)
+        ? signature.signer_document_masked : null,
+    })),
     signature_slots: Array.isArray(row.base_pdf_signature_slots) ? row.base_pdf_signature_slots : [],
   });
   const finalPath = `${row.organization_id}/${row.service_order_id}/${row.id}/signed.pdf`;
