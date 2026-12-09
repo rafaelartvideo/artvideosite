@@ -7,6 +7,7 @@ export type UnionWhatsAppConversation = {
   account_phone: string;
   chat_jid: string;
   contact_name: string;
+  contact_name_source?: "manual"|"crm"|"device"|"imported"|"profile"|"conversation"|"phone";
   contact_phone: string | null;
   status: "waiting" | "in_att" | "abandoned" | "finished";
   assigned_to: string | null;
@@ -161,7 +162,14 @@ export type UnionWhatsAppProtocolPage={
 const INBOX_PAGE_SIZE=50;
 const MESSAGE_PAGE_SIZE=60;
 export const PROTOCOL_PAGE_SIZE=5;
-const columns="id,organization_id,channel_id,account_phone,chat_jid,contact_name,contact_phone,status,assigned_to,department_id,service_order_id,last_message,last_message_at,unread_count,created_at,last_protocol_number,queue_entered_at,awaiting_reply_since,forwarded_by,forwarded_to,forwarded_to_department,forwarded_by_name,forwarded_to_name,forwarded_at";
+const columns="id,organization_id,channel_id,account_phone,chat_jid,contact_name,contact_phone,status,assigned_to,department_id,service_order_id,last_message,last_message_at,unread_count,created_at,last_protocol_number,queue_entered_at,awaiting_reply_since,forwarded_by,forwarded_to,forwarded_to_department,forwarded_by_name,forwarded_to_name,forwarded_at,resolved_names:union_whatsapp_resolved_names(name,source,audience)";
+type PersistedContactName={name:string;source:NonNullable<UnionWhatsAppConversation["contact_name_source"]>;audience:"crm"|"inbox"};
+function withPersistedContactName(row:UnionWhatsAppConversation & {resolved_names?:PersistedContactName[]}):UnionWhatsAppConversation{
+  const {resolved_names,...item}=row;
+  const resolved=resolved_names?.find(n=>n.audience==="crm")||resolved_names?.find(n=>n.audience==="inbox");
+  return resolved?{...item,contact_name:resolved.name,contact_name_source:resolved.source}:item;
+}
+
 
 type FinishAttribution = {assignedTo:string|null;closedBy:string|null;actorName:string|null;cachedAt:number};
 const finishAttributionCache=new Map<string,FinishAttribution>();
@@ -366,7 +374,7 @@ export async function listUnionWhatsAppConversations(
     viewer_membership?: Array<{user_id:string;status:string}>;
   }>;
   const items=entries.slice(0,pageSize).map(({viewer_membership,...conversation})=>({
-    ...conversation,
+    ...withPersistedContactName(conversation),
     viewer_participating:conversation.status==="in_att" &&
       Boolean(options.viewerId && conversation.assigned_to!==options.viewerId &&
         viewer_membership?.some(member=>member.user_id===options.viewerId && member.status==="active")),
@@ -386,7 +394,7 @@ export async function getUnionWhatsAppConversation(
     .eq("id",conversationId).maybeSingle();
   raise(error);
   return data ? (await withFinishAttributions(organizationId,channelId,accountPhone,
-    [data as UnionWhatsAppConversation]))[0] : null;
+    [withPersistedContactName(data as unknown as UnionWhatsAppConversation)]))[0] : null;
 }
 
 async function listLiveUnionWhatsAppMessages(
@@ -544,7 +552,7 @@ export async function findUnionWhatsAppConversationByContact(
     .eq("chat_jid",chatJid).maybeSingle();
   raise(error);
   return data ? (await withFinishAttributions(organizationId,channelId,accountPhone,
-    [data as UnionWhatsAppConversation]))[0] : null;
+    [withPersistedContactName(data as unknown as UnionWhatsAppConversation)]))[0] : null;
 }
 
 // Lightweight metadata for chat separators. A conversation with just one
