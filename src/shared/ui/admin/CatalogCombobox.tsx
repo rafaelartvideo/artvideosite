@@ -125,16 +125,14 @@ export function CatalogCombobox({
             }}
             onChange={(event) => {
               const nextValue = event.target.value;
-              if (selectionOnly) {
-                setSearchDraft(nextValue);
-                if (clearSelectionOnEmpty && allowClear && selectedId && !nextValue.trim()) {
-                  onSelect(null);
-                  onChange("");
-                }
-              }
+              if (selectionOnly) setSearchDraft(nextValue);
               else {
                 onChange(nextValue);
                 if (selectedId && normalizeCatalogValue(selectedOption?.name) !== normalizeCatalogValue(nextValue)) onSelect(null);
+              }
+              if (selectionOnly && clearSelectionOnEmpty && allowClear && selectedId && !nextValue.trim()) {
+                onSelect(null);
+                onChange("");
               }
               setOpen(true);
             }}
