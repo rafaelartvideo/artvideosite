@@ -62,7 +62,7 @@ function sanitizeChecklists(raw) {
         file_name: text(media?.file_name, 500) || undefined,
       })).filter(media => media.media_id),
     })),
-  })).filter(stage => stage.name);
+  })).filter(stage => stage.name && stage.items.length > 0);
 }
 
 export function sanitizeFrozenSnapshot(raw, allowedFields, serverMeta) {
@@ -88,7 +88,7 @@ export function renderFrozenSnapshotHtml(snapshot) {
   const template = snapshot?.template || {};
   const order = snapshot?.order || {};
   const sections = Array.isArray(snapshot?.sections) ? snapshot.sections : [];
-  const checklists = Array.isArray(snapshot?.checklists) ? snapshot.checklists : [];
+  const checklists = (Array.isArray(snapshot?.checklists) ? snapshot.checklists : []).filter(stage => Array.isArray(stage?.items) && stage.items.length > 0);
   const sectionHtml = sections.map(section => {
     const fields = (Array.isArray(section.fields) ? section.fields : []).map(field => {
       const value = field.value == null ? "" : String(field.value).replaceAll("\\n", "\n");
