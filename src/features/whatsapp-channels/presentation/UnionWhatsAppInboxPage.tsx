@@ -446,6 +446,7 @@ export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticke
     {mediaError && <p role="alert" className="text-xs text-red-600">{mediaError}</p>}
     </div>
     {imageZoom && mediaUrl && <UnionWhatsAppMediaViewer url={mediaUrl} type="image"
+      reuseImageCache onRefreshImage={()=>loadMedia(true)}
       name={message.media_name||"Imagem"} onClose={()=>setImageZoom(false)}/>}
   </>;
 }
