@@ -122,6 +122,7 @@ export function OrderInformationSection({
     setScheduleDialogOpen(false);
   };
   const upF = onFieldChange;
+  const accessoriesPending = !isDisposal && !form.equipment_received_at && form.equipment_provisional_fields?.includes("accessories") && !form.accessories;
   const setSelectedTechnicianIds = onTechniciansChange;
   const setSelectedSellerIds = onSellersChange;
   const getSituationsForType = getSituations;
@@ -205,12 +206,13 @@ export function OrderInformationSection({
                   <div>
                     <label className="block text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider mb-1.5">Possui acessórios?</label>
                     <AdminSegmentedControl
-                      value={hasAccessories ? "yes" : "no"}
-                      onChange={value => { const nextHasAccessories = value === "yes"; setHasAccessories(nextHasAccessories); if (!nextHasAccessories) upF("accessories", ""); }}
+                      value={accessoriesPending ? "pending" : hasAccessories ? "yes" : "no"}
+                      onChange={value => { const nextHasAccessories = value === "yes"; setHasAccessories(nextHasAccessories); if (!nextHasAccessories) upF("accessories", form.equipment_provisional_fields?.includes("accessories") ? "Sem acessórios" : ""); }}
                       options={[{ value: "yes", label: "Sim" }, { value: "no", label: "Não" }]}
                       className="w-fit grid-cols-2"
                     />
                   </div>
+                  {accessoriesPending && <p className="text-xs text-amber-700 dark:text-amber-400">Não informado. Selecione Sim ou Não quando receber o aparelho.</p>}
                   {hasAccessories && (
                     <FInput
                       label="Acessórios"
