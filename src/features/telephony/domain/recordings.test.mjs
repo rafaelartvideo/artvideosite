@@ -57,7 +57,7 @@ test('recording list is server-paginated and both playback and download use auth
  for(const snippet of ['AdminSubsectionTabs<Tab>','label:\'Geral\'','label:\'Gravação\'','Buscar por número, cliente, ramal ou funcionário','PaginationBar','downloadBlobFile','extension_number','employee_name','contact_name'])assert.ok(page.includes(snippet),snippet);
 });
 
-test('recording duration and modal layout use shared components',async()=>{const api=await load();assert.equal(api.formatRecordingDuration(139.74000000000001),'2min 19s');assert.equal(api.formatRecordingDuration(3661),'1h 01min 01s');assert.equal(api.formatRecordingDuration(12.4),'12s');const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');for(const snippet of ['PbxSettingsFooter','<AdminCard square>','showFilteredTotal={hasFilters}','preparePbxPrompt','variant="success"','variant="tertiary"','Cliente / Número'])assert.ok(page.includes(snippet),snippet);});
+test('recording duration and modal layout use shared components',async()=>{const api=await load();assert.equal(api.formatRecordingDuration(139.74000000000001),'2min 19s');assert.equal(api.formatRecordingDuration(3661),'1h 01min 01s');assert.equal(api.formatRecordingDuration(12.4),'12s');const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');for(const snippet of ['PbxSettingsFooter','<AdminCard square>','showFilteredTotal={hasFilters}','preparePbxPrompt','playOnLoad','variant="tertiary"','Cliente / Número'])assert.ok(page.includes(snippet),snippet);});
 
 test('customer and PABX recordings reuse the CRM audio player while only the customer table scrolls progressively',async()=>{
  const customer=readFileSync('src/features/customers/presentation/CustomerRecordings.tsx','utf8');
@@ -71,4 +71,15 @@ test('customer and PABX recordings reuse the CRM audio player while only the cus
  assert.match(player,/media\.currentTime/);assert.match(player,/media\.volume/);assert.match(player,/media\.pause\(\)/);assert.match(player,/removeAttribute\("src"\)/);
  assert.match(player,/aria-label="Posição da gravação"/);assert.match(player,/aria-label="Volume da gravação"/);assert.match(player,/Forma de onda ilustrativa/);
  assert.doesNotMatch(player,/<audio[^>]*\bcontrols\b/);
+});
+
+
+test('recordings table plays inline with one persistent player and refreshes only in foreground',()=>{
+ const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');
+ assert.doesNotMatch(page,/<AdminDialog/);
+ assert.match(page,/playerRow\?\.id===row.id&&playing\?<Pause/);
+ assert.match(page,/if\(media.paused\)/);
+ assert.match(page,/playOnLoad onPlayingChange=\{setPlaying\}/);
+ assert.match(page,/refetchInterval:15_000,refetchIntervalInBackground:false/);
+ assert.match(page,/Atualizar gravações/);
 });
