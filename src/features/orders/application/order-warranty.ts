@@ -1,3 +1,4 @@
+import { warrantyA4CanvasFit } from "../domain/warranty-a4-layout";
 import { supabase } from "@/lib/supabase";
 import { getCompanyPrintContext } from "@/features/settings/infrastructure/company-settings.repository";
 import { loadWarrantyCertificateTemplate, loadWarrantyCertificateOrderItems, type CertificateOrderItem } from "./warranty-certificate-template";
@@ -128,7 +129,24 @@ export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Pro
   `;
   const printOverflowCss="\n@media print{.page.certificate-overflow{height:auto;max-height:none;min-height:297mm;overflow:visible;padding-bottom:10mm}.page.certificate-overflow .contact,.page.certificate-overflow .bottom-notice{position:relative;left:auto;right:auto;bottom:auto;margin-top:2mm}}\n";
   const financialCss=`.item-price{white-space:nowrap;font-size:8pt;color:#203c5f}.financial-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1mm 5mm;font-size:8pt}.financial-row{display:flex;justify-content:space-between;align-items:baseline;gap:2mm}.financial-row strong{white-space:nowrap}.financial-row.discount{color:#a22626}.financial-row.total{grid-column:1/-1;border-top:1px solid #b1cce8;padding-top:1mm;font-size:9pt;color:#076648}.financial-row.total:only-child{border:0;padding:0}.page.certificate-overflow{height:auto;max-height:none;min-height:297mm;overflow:visible;padding-bottom:10mm}.page.certificate-overflow .contact,.page.certificate-overflow .bottom-notice{position:relative;left:auto;right:auto;bottom:auto;margin-top:2mm}.certificate-overflow .block{break-inside:avoid}.certificate-overflow .certificate-items li{break-inside:avoid}`;
-  return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Certificado de Garantia - '+esc(String(d.os_number||'OS'))+'</title><style>'+css+extraCss+printOverflowCss+ribbonLegibilityCss+financialCss+'</style></head><body><article class="page">'+content+'</article><script>window.addEventListener("load",function(){setTimeout(function(){var p=document.querySelector(".page"), f=document.querySelector(".contact"), a=p&&p.querySelectorAll(".block,.terms-grid,.sign-row"),last=a&&a[a.length-1];if(p&&f&&last&&last.getBoundingClientRect().bottom+12>f.getBoundingClientRect().top){p.classList.add("certificate-overflow")}window.focus();window.print()},450)});</script></body></html>');
+  // Compact vertical spacing without reducing type sizes or removing terms.
+  const fitCss=`
+    .page,.page.certificate-overflow{height:auto;min-height:296mm;max-height:none;overflow:visible;padding-bottom:5mm;display:flex;flex-direction:column}
+    .page>*{flex-shrink:0}
+    .masthead{height:24mm}.headline{height:13mm}.metadata{margin-top:2mm;margin-bottom:1mm}
+    .block{margin-top:1.5mm}.block-body{padding-top:1.6mm;padding-bottom:1.6mm}
+    .terms-grid .block-body{min-height:0;padding-top:2mm;padding-bottom:2mm}
+    .terms-grid li{margin-bottom:.85mm}
+    .page .contact,.page.certificate-overflow .contact{position:relative;left:auto;right:auto;bottom:auto;margin-top:auto;padding-top:1.4mm;min-height:0}
+    .page .bottom-notice,.page.certificate-overflow .bottom-notice{position:relative;left:auto;right:auto;bottom:auto;margin:1mm 0 0}
+    @media print{
+      html,body{padding:0;margin:0}
+      .page,.page.certificate-overflow{min-height:296mm;height:auto;max-height:none;overflow:visible;box-shadow:none;zoom:var(--certificate-print-scale,1)}
+      .page.certificate-overflow{display:block;zoom:1}
+      .page.certificate-overflow .contact{margin-top:2mm}
+    }
+  `;
+  return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Certificado de Garantia - '+esc(String(d.os_number||'OS'))+'</title><style>'+css+extraCss+printOverflowCss+ribbonLegibilityCss+financialCss+fitCss+'</style></head><body><article class="page">'+content+'</article><script>window.addEventListener("load",function(){setTimeout(function(){var p=document.querySelector(".page");if(p){var r=p.getBoundingClientRect(),limit=r.width*296/210,scale=Math.min(1,limit/r.height);if(scale>=0.87){p.style.setProperty("--certificate-print-scale",String(scale))}else{p.classList.add("certificate-overflow")}}window.focus();window.print()},450)});</script></body></html>');
 }
 
 /** A impressão e o envio usam o mesmo conteúdo e os mesmos dados congelados. */
@@ -151,16 +169,45 @@ export async function createWarrantyCertificatePdfFile(cert:WarrantyCertificate,
  const style=document.createElement("style");
  style.textContent=parsed.head.querySelector("style")?.textContent||"";
  const printablePage=page.cloneNode(true) as HTMLElement;
- printablePage.classList.add("certificate-overflow");
  root.append(style,printablePage);
  const html2pdf=(await import("html2pdf.js")).default;
  const safeNumber=String(osNumber||"OS").replace(/[^a-z0-9_-]/gi,"");
- const blob=await html2pdf().set({
+ const options={
    margin:0,
    filename:"Certificado de Garantia - "+safeNumber+".pdf",
-   html2canvas:{scale:1.5,useCORS:true,logging:false},
+   html2canvas:{scale:2,useCORS:true,logging:false},
    jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},
-   pagebreak:{mode:["css","legacy"]}
- }).from(root).outputPdf("blob") as Blob;
+   pagebreak:{mode:[] as string[]}
+ };
+ // Capture the entire certificate before pagination. html2pdf otherwise slices
+ // off any excess pixels, even when the second page contains only the border.
+ const worker=html2pdf().set(options).from(root);
+ let canvas:HTMLCanvasElement;
+ let ratio:number;
+ try {
+   canvas=await worker.toCanvas().get("canvas");
+   const pageSize=await worker.get("pageSize");
+   ratio=pageSize.inner.ratio;
+ } finally {
+   const overlay=await worker.get("overlay");
+   overlay?.remove();
+ }
+ const fit=warrantyA4CanvasFit(canvas.width,canvas.height,ratio);
+ let blob:Blob;
+ if(fit) {
+   const sheet=document.createElement("canvas");
+   sheet.width=canvas.width;
+   sheet.height=fit.height;
+   const context=sheet.getContext("2d");
+   if(!context)throw new Error("Não foi possível preparar a folha A4.");
+   context.fillStyle="#fff";
+   context.fillRect(0,0,sheet.width,sheet.height);
+   context.drawImage(canvas,fit.x,0,fit.drawWidth,fit.drawHeight);
+   blob=await html2pdf().set(options).from(sheet,"canvas").outputPdf("blob") as Blob;
+ } else {
+   // Long custom terms or many items must stay readable, never be truncated.
+   printablePage.classList.add("certificate-overflow");
+   blob=await html2pdf().set({...options,pagebreak:{mode:["css","legacy"]}}).from(root).outputPdf("blob") as Blob;
+ }
  return new File([blob],"Certificado de Garantia - "+safeNumber+".pdf",{type:"application/pdf"});
 }
