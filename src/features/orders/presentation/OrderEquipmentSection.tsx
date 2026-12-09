@@ -104,6 +104,8 @@ export function OrderEquipmentSection({
   };
 
   const editingOS = editing;
+  const receiving = Boolean(editingOS && !disposalMode && form.equipment_provisional_fields?.length && !form.equipment_received_at);
+  const canFillSerial = receiving && !form.serial_number_original;
   const hasPermission = (permission: string) => permission === "equipment.create" && canCreate;
   const setQuickEquipment = (open: boolean) => {
     if (open) onCreateEquipment();
@@ -137,7 +139,7 @@ export function OrderEquipmentSection({
   const showSerial = intakeMode || disposalMode || (technicalFields.some(relation =>
     relation.technical_field?.field_key === "numero_serie"
       && relation.technical_field?.is_active !== false
-  ) || Boolean(editingOS && String(form.serial_number || "").trim()))
+  ) || Boolean(editingOS && String(form.serial_number || "").trim()) || (receiving && form.equipment_provisional_fields.includes("serial_number")))
     && (rules.fields.serial_number?.mode !== "hidden" || Boolean(editingOS && form.serial_number));
   const showDeviceUnlock = !disposalMode && isMobileDeviceType(equipmentTypes.find(type => type.id === form.equipment_type_id)?.name)
     && (unlockCanManage || unlockCanView);
@@ -148,7 +150,7 @@ export function OrderEquipmentSection({
   const otherImages = images.filter(image => image.kind !== "label");
   const provisionalAllowed = !editingOS && !intakeMode && !disposalMode;
   const pending = readProvisionalFields(form.equipment_provisional_fields);
-  const isPending = (field: ProvisionalField) => !disposalMode && fieldIsProvisional(form, field);
+  const isPending = (field: ProvisionalField) => !disposalMode && !form.equipment_received_at && fieldIsProvisional(form, field);
   const toggle = (field: ProvisionalField) => onFieldChange("equipment_provisional_fields", toggleProvisionalField(pending, field));
   const markAll = () => onFieldChange("equipment_provisional_fields", [...new Set([...pending, ...collectProvisionalFields(form, rules, images, technicalFields, showSerial)])]);
   const fieldButton = (field: ProvisionalField, label: string, value: unknown) => provisionalAllowed && isMissing(value) ? <ProvisionalFieldButton field={field} label={label} active={isPending(field)} onToggle={toggle}/> : null;
@@ -192,7 +194,7 @@ export function OrderEquipmentSection({
           </div>
 
           {fieldButton("equipment_type_id", "Tipo de equipamento", form.equipment_type_id)}
-          {!editingOS && hasPermission("equipment.create") && (
+          {(!editingOS || receiving) && hasPermission("equipment.create") && (
             <BtnPrimary
               className="h-[42px] w-[42px] shrink-0 justify-center !p-0 sm:w-auto sm:!px-4"
               onClick={() => setQuickEquipment(true)}
@@ -205,6 +207,7 @@ export function OrderEquipmentSection({
           )}
         </div>
         {provisionalAllowed && <div className="sm:col-span-2 flex flex-wrap items-center gap-2"><AdminButton variant="secondary" onClick={markAll} title="Preencher os dados ausentes e fotos provisórias" className="h-[42px] gap-2"><ClipboardPen size={16}/>Sem equipamento</AdminButton>{pending.length>0 && <AdminButton variant="secondary" size="sm" onClick={() => onFieldChange("equipment_provisional_fields", [])}>Desfazer provisórios</AdminButton>}</div>}
+        {receiving && <div className="sm:col-span-2 rounded-lg border border-border p-3"><p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento</p><p className="mt-1 text-xs text-muted-foreground">Complete os dados e substitua as fotos provisórias. Depois confirme o recebimento e salve a OS.</p><label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(form.confirm_equipment_receipt)} onChange={e=>onFieldChange("confirm_equipment_receipt",e.target.checked)}/> Confirmo o recebimento físico do equipamento</label></div>}
         {provisionalAllowed && isPending("receipt") && <p className="sm:col-span-2 text-xs text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento. Os dados existentes foram preservados.</p>}
 
         <div className={(!disposalMode&&rules.fields.equipment_brand_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"flex min-w-0 items-end gap-2"}>
@@ -259,7 +262,7 @@ export function OrderEquipmentSection({
               className="w-full"
               type="text"
               value={form.serial_number || ""}
-              disabled={editingOS}
+              disabled={editingOS && !canFillSerial}
               onChange={(e: any) => upF("serial_number", e.target.value)}
               placeholder={isPending("serial_number") ? PROVISIONAL_TEXT : "Digite o número de série do equipamento"}
             />
@@ -424,7 +427,7 @@ export function OrderEquipmentSection({
           </div>
         )}
 
-        {!editingOS && <NewOrderEntryChecklist equipmentTypeId={form.equipment_type_id} />}
+        {!editingOS && !isPending("receipt") && <NewOrderEntryChecklist equipmentTypeId={form.equipment_type_id} />}
       </div>
     </Section>
   );
