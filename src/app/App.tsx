@@ -21,6 +21,7 @@ declare const __APP_TARGET__: "site" | "crm" | "combined";
 declare const __PUBLIC_SITE_URL__: string;
 
 const APP_TARGET = __APP_TARGET__;
+const DRIVER_HOST = window.location.hostname === "motorista.unionworld.com.br" && APP_TARGET !== "site";
 const PUBLIC_SITE_URL = __PUBLIC_SITE_URL__.replace(/\/+$/, "");
 
 const DriverPortal = lazy(() => import("@/features/field-tracking/presentation/DriverPortal").then(m=>({default:m.DriverPortal})));
@@ -213,6 +214,7 @@ function AuthenticatedAdminRealtimeSync() {
 
 export default function App() {
   const { pathname } = useLocation();
+  if (DRIVER_HOST) return <AuthProvider key="crm" scope="crm"><AdminEntry /></AuthProvider>;
   if (pathname === "/solicitacao") return <Suspense fallback={<StandaloneFallback text="Carregando solicitação..." />}><PublicOrderIntakePage /></Suspense>;
   const scope = APP_TARGET === "site" || (APP_TARGET === "combined" && !pathname.startsWith("/admin"))
     ? "customer"
@@ -328,7 +330,7 @@ function AdminEntry() {
   useEffect(() => {
     if (loading || session || (location.pathname === "/admin" && !location.search && !location.hash)) return;
     // The operational portal must retain its own login URL after logout.
-    if (/^\/admin\/motorista\/?$/.test(location.pathname)) return;
+    if (DRIVER_HOST || /^\/admin\/motorista\/?$/.test(location.pathname)) return;
     navigate("/admin", { replace: true });
   }, [loading, session, location.pathname, location.search, location.hash, navigate]);
   const requestedOrganizationId = new URLSearchParams(location.search).get("org");
@@ -419,7 +421,7 @@ function AdminEntry() {
   }
 
   // The driver portal shares CRM authentication, company, schedule and term gates.
-  if (/^\/admin\/motorista\/?$/.test(location.pathname)) {
+  if (DRIVER_HOST || /^\/admin\/motorista\/?$/.test(location.pathname)) {
     return <Suspense fallback={<AdminFallback progress={99} status="Abrindo painel do motorista" />}>
       <AdminDialogManagerProvider key={activeOrganization.organization_id}>
         {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms}/></div> : <><DriverPortal/><DriverLocationGate/></>}

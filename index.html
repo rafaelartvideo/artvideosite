@@ -23,7 +23,14 @@
     <meta name="apple-mobile-web-app-title" content="Union World" />
     <script>
       // capture-specific-app-manifest: select the install identity before the app loads.
-      if (/^\/captura(?:\/|$)/.test(window.location.pathname)) {
+      if (window.location.hostname === "motorista.unionworld.com.br") {
+        document.title = "Union World · Motorista";
+        document.querySelector('link[rel="manifest"]').setAttribute("href", "/motorista-app.webmanifest");
+        document.querySelector('meta[name="apple-mobile-web-app-title"]').setAttribute("content", "Motorista");
+      } else if (/^\/admin\/motorista\/?$/.test(window.location.pathname)) {
+        document.querySelector('link[rel="manifest"]').setAttribute("href", "/motorista.webmanifest");
+        document.querySelector('meta[name="apple-mobile-web-app-title"]').setAttribute("content", "Motorista");
+      } else if (/^\/captura(?:\/|$)/.test(window.location.pathname)) {
         document.querySelector('link[rel="manifest"]').setAttribute("href", "/captura.webmanifest");
         document.querySelector('meta[name="apple-mobile-web-app-title"]').setAttribute("content", "Union Captura");
       }

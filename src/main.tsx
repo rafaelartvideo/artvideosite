@@ -9,6 +9,11 @@ import "./styles/index.css";
 installModuleLoadRecovery();
 installCrmAutofillPolicy();
 
+// Separate origin and service worker: never register this worker on the CRM.
+if (window.location.hostname === "motorista.unionworld.com.br" && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("/motorista-sw.js", {scope: "/", updateViaCache: "none"}).catch(() => undefined);
+}
+
 createRoot(document.getElementById("root")!).render(
   <AppRuntimeBoundary>
     <BrowserRouter>
