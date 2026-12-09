@@ -10,6 +10,14 @@ import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwit
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { OrderFilterMultiSelect } from "./OrderFormControls";
 
+// These UUIDs are reserved search selectors, not persisted order statuses.
+const lifecycleStatusOptions = [
+  { value: "f0000000-0000-4000-8000-000000000001", label: "Retorno" },
+  { value: "f0000000-0000-4000-8000-000000000002", label: "Equipamento pendente" },
+  { value: "f0000000-0000-4000-8000-000000000003", label: "Solucionada" },
+  { value: "f0000000-0000-4000-8000-000000000004", label: "Não solucionável" },
+];
+
 type CityOption = { name: string; state: string };
 type NeighborhoodOption = { name: string; city: string; state: string };
 const neighborhoodValue = (item: NeighborhoodOption) => JSON.stringify([item.state, item.city, item.name]);
@@ -221,7 +229,7 @@ export function OrdersFilters({
         </AdminDialog>
       </>;
       case "responsible": return <OrderFilterMultiSelect label="Responsáveis" options={responsibles.filter(profile => profile?.id && profile?.full_name?.trim()).map(profile => ({ value: profile.id, label: profile.full_name.trim() }))} selectedValues={responsibleIds} onSelect={onResponsibleChange} onRemove={onResponsibleChange} placeholder="Selecionar responsáveis" />;
-      case "status": return <OrderFilterMultiSelect label="Status" options={statuses.map(status => ({ value: status.id, label: status.name }))} selectedValues={statusIds} onSelect={onStatusChange} onRemove={onStatusChange} placeholder="Selecionar status" />;
+      case "status": return <OrderFilterMultiSelect label="Status" options={[...statuses.map(status => ({ value: status.id, label: status.name })), ...lifecycleStatusOptions]} selectedValues={statusIds} onSelect={onStatusChange} onRemove={onStatusChange} placeholder="Selecionar status" />;
       case "situation": return <OrderFilterMultiSelect label="Situação" options={situations.map(situation => ({ value: situation.id, label: situation.name }))} selectedValues={situationIds} onSelect={onSituationChange} onRemove={onSituationChange} placeholder="Selecionar situações" />;
       case "serviceType": return <OrderFilterMultiSelect label="Tipo de Atendimento" options={serviceTypes.map(serviceType => ({ value: serviceType.id, label: serviceType.title }))} selectedValues={serviceTypeIds} onSelect={onServiceTypeChange} onRemove={onServiceTypeChange} placeholder="Selecionar atendimentos" />;
       case "states": return <OrderFilterMultiSelect label="Estado" options={ibgeStates.map(state => ({ value: state.sigla, label: `${state.sigla} — ${state.nome}` }))} selectedValues={selectedStates} onSelect={onStateSelect} onRemove={onStateRemove} placeholder="Selecionar Estado" loading={ibgeStatesLoading} />;
@@ -250,7 +258,7 @@ export function OrdersFilters({
           <OrderFilterMultiSelect label="Estados" options={ibgeStates.map(state => ({ value: state.sigla, label: `${state.sigla} — ${state.nome}` }))} selectedValues={selectedStates} onSelect={onStateSelect} onRemove={onStateRemove} placeholder="Selecionar Estados" loading={ibgeStatesLoading} />
           <OrderFilterMultiSelect label="Cidades" options={cityFilterOptions.map(city => ({ value: `${city.state}:${city.name}`, label: `${city.name} — ${city.state}` }))} selectedValues={selectedCities.map(city => `${city.state}:${city.name}`)} onSelect={onCitySelect} onRemove={onCityRemove} placeholder={selectedStates.length === 0 ? "Selecione ao menos um Estado" : "Selecionar Cidades"} disabled={selectedStates.length === 0} loading={cityFiltersLoading} />
           <OrderFilterMultiSelect label="Bairros" options={neighborhoodFilterOptions.map(item => ({ value: neighborhoodValue(item), label: `${item.name} — ${item.city || "Cidade não informada"} / ${item.state || "UF não informada"}` }))} selectedValues={selectedNeighborhoodValues} onSelect={onNeighborhoodSelect} onRemove={onNeighborhoodRemove} placeholder={neighborhoodFilterOptions.length ? "Selecionar Bairros" : "Nenhum bairro com OS"} loading={neighborhoodsLoading} />
-          <OrderFilterMultiSelect label="Status" options={statuses.map(status => ({ value: status.id, label: status.name }))} selectedValues={statusIds} onSelect={onStatusChange} onRemove={onStatusChange} placeholder="Selecionar status" />
+          <OrderFilterMultiSelect label="Status" options={[...statuses.map(status => ({ value: status.id, label: status.name })), ...lifecycleStatusOptions]} selectedValues={statusIds} onSelect={onStatusChange} onRemove={onStatusChange} placeholder="Selecionar status" />
           <OrderFilterMultiSelect label="Situação" options={situations.map(situation => ({ value: situation.id, label: situation.name }))} selectedValues={situationIds} onSelect={onSituationChange} onRemove={onSituationChange} placeholder="Selecionar situações" />
           <OrderFilterMultiSelect label="Responsável pela OS" options={responsibles.filter(profile => profile?.id && profile?.full_name?.trim()).map(profile => ({ value: profile.id, label: profile.full_name.trim() }))} selectedValues={responsibleIds} onSelect={onResponsibleChange} onRemove={onResponsibleChange} placeholder="Selecionar responsáveis" />
         </div>
