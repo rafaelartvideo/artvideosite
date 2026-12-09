@@ -58,14 +58,14 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
   const canChangeSituation = !cancelled && !awaitingExit && !quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis && hasPermission("orders.situation.change") && !isOrderSituationLocked(detail, quoteExecutionAllowed);
   const canEdit = hasPermission("orders.edit");
   const canRequestParts = !pendingEquipment && partsRequestEnabled && !awaitingExit && !isDisposal && !quoteMode && !returnAwaitingDiagnosis && quoteExecutionAllowed && hasPermission("orders.request_parts") && detail.is_solved !== true && !detail.completed_at && !cancelled;
-  const canResolve = !pendingEquipment && !awaitingExit && !isDisposal && !quoteMode && quoteExecutionAllowed && !returnAwaitingDiagnosis && hasPermission("orders.solve") && !detail.is_solved && !detail.cannot_be_solved && !cancelled;
+  const canResolve = !awaitingExit && !isDisposal && !quoteMode && quoteExecutionAllowed && !pendingEquipment && !returnAwaitingDiagnosis && hasPermission("orders.solve") && !detail.is_solved && !detail.cannot_be_solved && !cancelled;
   const returnReady = !detail.return_root_id || (detail.return_classification && detail.return_classification !== "analysis");
   const canComplete = !pendingEquipment && !awaitingExit && !quoteMode && hasPermission("orders.complete") && quoteExecutionAllowed && !returnAwaitingDiagnosis && (isDisposal || detail.is_solved) && returnReady && !detail.completed_at && !cancelled;
-  const canTerminalExit = !pendingEquipment && hasPermission("orders.complete") && !detail.completed_at && !cancelled;
+  const canTerminalExit = hasPermission("orders.complete") && !pendingEquipment && !detail.completed_at && !cancelled;
   const canStartReturn = canTerminalExit && !awaitingExit && !isDisposal && returnQuoteForwarded;
   // A reprovação impede executar o reparo, mas não impede o descarte documentado.
   const canStartDisposal = canTerminalExit && !awaitingExit && !isDisposal && !returnAwaitingDiagnosis && (quoteExecutionAllowed || returnQuoteForwarded);
-  const canEditOrder =  !awaitingExit && !quoteMode && !detail.return_root_id && !returnAwaitingDiagnosis && canEdit && !detail.is_solved && !detail.completed_at && !cancelled;
+  const canEditOrder = !awaitingExit && !quoteMode && !detail.return_root_id && !returnAwaitingDiagnosis && canEdit && !detail.is_solved && !detail.completed_at && !cancelled;
   const canCancel = !awaitingExit && !quoteMode && hasPermission("orders.cancel") && !detail.completed_at && !cancelled;
   const busyCancelling = cancelling || localCancelling;
 
