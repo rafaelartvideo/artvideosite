@@ -686,6 +686,36 @@ export async function operateUnionWhatsAppInbox(
  * primeira mensagem aciona start e send_text, preservando o histórico.
  * O ID do primeiro envio é único e passado ao servidor para deduplicação.
  */
+/** A first attachment creates only a history anchor on explicit submit.
+ * The regular private-media pipeline starts the protocol after provider confirmation. */
+export async function startUnionWhatsAppWithFirstAttachment(
+  organizationId:string,phone:string,contactName:string,message:string,file:File,
+  clientMessageId:string,
+):Promise<string>{
+  const text=message.trim();
+  const kind=file.type==="image/webp"?"sticker":file.type.startsWith("image/")?"image":
+    file.type.startsWith("audio/")?"audio":file.type.startsWith("video/")?"video":"file";
+  if(text.length>3900 || (kind==="sticker"&&text))throw Error("Legenda inválida para este anexo.");
+  const draft=await operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"start",{
+    phone,contact_name:contactName,first_message:"",first_attachment:true,client_message_id:clientMessageId,
+  });
+  const conversationId=draft.conversation_id;
+  if(!conversationId)throw Error("Não foi possível preparar o envio inicial.");
+  const base={media_name:file.name,media_mime:file.type,media_type:kind,media_size:file.size,
+    client_message_id:clientMessageId,first_media:true};
+  const upload=await operateUnionWhatsAppInbox(organizationId,conversationId,"prepare_media",base);
+  if(!upload.upload_path||!upload.upload_token)throw Error("O envio seguro do arquivo não foi autorizado.");
+  const {error}=await supabase.storage.from("union-whatsapp-media")
+    .uploadToSignedUrl(upload.upload_path,upload.upload_token,file,{contentType:file.type});
+  if(error&&!/already exists|duplicate|resource already/i.test(error.message))throw error;
+  const sent=await operateUnionWhatsAppInbox(organizationId,conversationId,"send_media",{
+    ...base,text,media_path:upload.upload_path,
+  });
+  if(!sent.provider_confirmed||!sent.first_message_sent||sent.conversation_id!==conversationId)
+    throw Error("Não foi possível confirmar o envio inicial. Confira a conversa antes de repetir.");
+  return conversationId;
+}
+
 export async function startUnionWhatsAppWithFirstMessage(
   organizationId:string,phone:string,contactName:string,message:string,
   clientMessageId:string=crypto.randomUUID(),
