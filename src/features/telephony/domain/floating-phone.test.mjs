@@ -311,7 +311,7 @@ test("mini-PABX missed-call badge uses grouped tenant-scoped incoming history an
  assert.match(history,/removeChannel\(channel\)/);
  assert.match(history,/usePbxSavedContactCards/);
  assert.match(floating,/missed\.count>99\?"99\+":missed\.count/);
- assert.match(floating,/disabled=\{callState!=="idle"\}/);
+ assert.match(floating,/disabled=\{callState!=="idle"&&!queueDeferred\}/);
  assert.match(floating,/setMissedOpen\(false\);\s*setExpanded\(true\)/);
  const callback=phone.slice(phone.indexOf("const returnMissedCall ="),phone.indexOf("const callExternal ="));
  for(const guard of ["normalizeNationalDestination(number)","isOwnPbxLine(number,ownLineNumbers)",'registration!=="registered"','callState!=="idle"',"!canUseExternal","!canMakeExternalCalls","sessionRef.current","uaOrganizationRef.current!==activeOrganizationId","originateExternal(destination,number)"])assert.ok(callback.includes(guard),guard);
