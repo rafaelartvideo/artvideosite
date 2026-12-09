@@ -59,3 +59,26 @@ test("SQL garante bairros ligados a OS visíveis, normaliza UF e mantém pagina�
   assert.match(aliases, /when 'sergipe' then 'se'/);
   assert.match(aliases, /coalesce\(btrim\(place\.city\),''\)/);
 });
+
+
+test("status multiselect inclui estados derivados sem criar status persistidos",async()=>{
+  const panel=read("src/features/orders/presentation/OrdersFilters.tsx");
+  const sql=read("supabase/migrations/20261209155735_order_lifecycle_status_filters.sql");
+  const repo=read("src/features/orders/infrastructure/orders-filtered-page.repository.ts");
+  const options=[["001","Retorno"],["002","Equipamento pendente"],["003","Solucionada"],["004","Não solucionável"]];
+  for(const [suffix,label] of options){
+    const id="f0000000-0000-4000-8000-000000000"+suffix;
+    assert.ok(panel.includes(id)&&panel.includes(label)&&sql.includes(id));
+  }
+  assert.equal(panel.split("...lifecycleStatusOptions]").length-1,2);
+  assert.match(sql,/service_order.return_root_id is not null/);
+  assert.match(sql,/service_order.equipment_received_at is null/);
+  assert.match(sql,/cardinality\(service_order.equipment_provisional_fields\)/);
+  assert.match(sql,/service_order.is_solved is true/);
+  assert.match(sql,/service_order.cannot_be_solved is true/);
+  assert.match(sql,/service_order.status_id = any\(p_status_ids\)/);
+  assert.match(sql,/found_count<>4/);
+  assert.doesNotMatch(sql,/insert into public.order_statuses/i);
+  assert.equal(repo.split("p_status_ids: input.statusIds").length-1,2);
+  assert.ok((await transformWithEsbuild(panel,"OrdersFilters.tsx",{loader:"tsx"})).code);
+});
