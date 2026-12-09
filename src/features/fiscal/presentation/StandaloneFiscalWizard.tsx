@@ -102,7 +102,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  const options=useQuery({queryKey:["fiscal-workspace",organizationId,"avulsa-options"],queryFn:()=>fiscalWorkspaceCall<Options>("avulsa_options",organizationId),enabled:formOpen,retry:false,staleTime:30000});
  const profiles=(options.data?.profiles??[]).filter(p=>p.model===model);
  const uniqueProfiles=profiles.filter((p,i)=>profiles.findIndex(x=>keyOf(x)===keyOf(p))===i);
- const profileKey=profileChoice??(model==="NFSE"&&uniqueProfiles.length===1?keyOf(uniqueProfiles[0]):"");
+ const profileKey=profileChoice??(uniqueProfiles.length===1?keyOf(uniqueProfiles[0]):"");
  const available=options.data?.models[model];
  const series=seriesChoice??(available?.ready&&available.series.length===1?available.series[0]:"");
  const selected=uniqueProfiles.find(p=>keyOf(p)===profileKey);

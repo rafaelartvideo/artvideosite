@@ -39,6 +39,7 @@ const messages:Record<string,string>={
  FISCAL_USED_PRODUCTS_REVIEW_REQUIRED:"Os produtos utilizados na solução não conferem com os produtos e quantidades comerciais. Revise a OS antes de emitir.",
  FISCAL_ORDER_OUTSIDE_PILOT:"Os itens ou quantidades estão fora do fluxo fiscal atualmente suportado. Confira a composição comercial, unidades e registros de estoque.",
  INVALID_REQUEST:"A solicitação fiscal contém parâmetros não reconhecidos. Atualize o sistema antes de repetir.",
+ FISCAL_GROUP_CONFLICT:"O grupo mudou, já existe ou precisa de revisão. Atualize a consulta e confira os vínculos.",
  INVALID_FIELD:"Confira os campos fiscais obrigatórios e seus formatos.",
  RECOVERY_DRAFT_NOT_MATCHED:"O rascunho encontrado não corresponde integralmente à preparação local ou não está comprovadamente sem transmissão. Nenhum vínculo foi realizado.",
  RECOVERY_CONFIRMATION_REQUIRED:"Selecione e confirme um rascunho da consulta atual antes de vincular.",

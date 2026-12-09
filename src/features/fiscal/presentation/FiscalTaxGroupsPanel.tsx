@@ -10,6 +10,7 @@ type Profile={id:string|number;version:string|number;model:Model;catalogCode:str
 type Group={id:string;name:string;profile_id:string|number;profile_version:string|number;revision:number;sessionCurrent:boolean};
 type Target={id:string;name:string};
 type Selected=Target&{catalogCode:string};
+type Link={target_id:string;profile_id:string|number;profile_version:string|number;catalog_code:string|null;sessionCurrent:boolean};
 type Review={fingerprint:string;group:Group;mappings:{target_id:string;profile_label:string;catalog_code:string|null}[];existing:{target_id:string;profile_id:string|number;profile_version:string|number;catalog_code:string|null}[]};
 const key=(p:Profile)=>JSON.stringify([p.id,p.version]);
 const groupKey=(g:Group)=>JSON.stringify([g.profile_id,g.profile_version]);
@@ -22,6 +23,7 @@ export function FiscalTaxGroupsPanel({organizationId,model,environment,writeBusy
  const groups=useQuery({queryKey:[...base,"tax-groups",model,environment],queryFn:()=>fiscalWorkspaceCall<Group[]>("tax_group_list",organizationId,scope),retry:false,staleTime:15000});
  const profiles=useQuery({queryKey:[...base,"profiles",environment],queryFn:()=>fiscalWorkspaceCall<{profiles:Profile[]}>("fiscal_profile_catalog",organizationId,{environment}),retry:false,staleTime:30000,refetchOnWindowFocus:false});
  const targets=useQuery({queryKey:[...base,"catalog",model,submitted],queryFn:()=>fiscalWorkspaceCall<Target[]>("catalog_search",organizationId,{model,search:submitted}),enabled:submitted.length>=2,retry:false,staleTime:15000});
+ const links=useQuery({queryKey:[...base,"links",model,environment],queryFn:()=>fiscalWorkspaceCall<Link[]>("catalog_links",organizationId,scope),retry:false,staleTime:15000});
  const all=(profiles.data?.profiles??[]).filter(p=>p.model===model);
  const unique=[...new Map(all.map(p=>[key(p),p])).values()];
  const group=groups.data?.find(g=>g.id===groupId);
@@ -31,7 +33,7 @@ export function FiscalTaxGroupsPanel({organizationId,model,environment,writeBusy
  const resetReview=()=>{setPreview(null);setConfirmed(false);};
  const resetSelection=()=>{setSelected([]);setSearch("");setSubmitted("");resetReview();};
  const changeGroup=(id:string)=>{setGroupId(id);setEditing(false);resetSelection();setError("");setNotice("");};
- const startEdit=(g?:Group)=>{setEditing(true);setGroupId(g?.id??"");setName(g?.name??"");setProfileKey(g?groupKey(g):"");resetSelection();setError("");setNotice("");};
+ const startEdit=(g?:Group)=>{setEditing(true);setGroupId(g?.id??"");setName(g?.name??"");setProfileKey(g?groupKey(g):unique.length===1?key(unique[0]):"");resetSelection();setError("");setNotice("");};
  const run=async(fn:()=>Promise<void>,writing=false)=>{
   if(lock.current||disabled)return;
   lock.current=true;setBusy(true);setError("");setNotice("");if(writing)onWriteBusyChange(true);
@@ -45,7 +47,13 @@ export function FiscalTaxGroupsPanel({organizationId,model,environment,writeBusy
   setGroupId(saved.id);setEditing(false);resetSelection();await refresh();setNotice("Grupo salvo. Os vínculos anteriores não foram alterados.");
  },true);
  const archive=()=>{if(!group||!window.confirm("Arquivar este grupo? Os vínculos fiscais já aplicados permanecerão."))return;void run(async()=>{await fiscalWorkspaceCall("tax_group_archive",organizationId,{...scope,groupId:group.id,expectedVersion:group.revision,confirm:true});changeGroup("");await refresh();setNotice("Grupo arquivado.");},true);};
- const toggle=(t:Target)=>{resetReview();setSelected(s=>s.some(x=>x.id===t.id)?s.filter(x=>x.id!==t.id):s.length<100?[...s,{...t,catalogCode:""}]:s);};
+ const withKnownCode=(t:Target):Selected=>{
+  // Reuse only the item's own already-linked code, from this company/model/environment.
+  const link=links.data?.find(l=>l.target_id===t.id&&l.sessionCurrent&&group&&l.profile_id===group.profile_id&&l.profile_version===group.profile_version);
+  return {...t,catalogCode:link?.catalog_code&&codes.some(p=>p.catalogCode===link.catalog_code)?link.catalog_code:""};
+ };
+ const toggle=(t:Target)=>{resetReview();setSelected(s=>s.some(x=>x.id===t.id)?s.filter(x=>x.id!==t.id):s.length<100?[...s,withKnownCode(t)]:s);};
+ const selectResults=()=>{resetReview();setSelected(s=>[...s,...(targets.data??[]).filter(t=>!s.some(x=>x.id===t.id)).slice(0,100-s.length).map(withKnownCode)]);};
  const payload=()=>({ ...scope,groupId:group!.id,expectedVersion:group!.revision,mappings:selected.map(t=>({targetId:t.id,...(model==="NFSE"?{}:{catalogCode:t.catalogCode})})) });
  const canPreview=ready&&selected.length>0&&(model==="NFSE"||selected.every(t=>codes.some(p=>p.catalogCode===t.catalogCode)))&&!profiles.isFetching;
  const review=()=>void run(async()=>{if(!canPreview)return;resetReview();setPreview(await fiscalWorkspaceCall<Review>("tax_group_preview",organizationId,payload()));});
@@ -58,7 +66,7 @@ export function FiscalTaxGroupsPanel({organizationId,model,environment,writeBusy
   {!editing&&group&&<>{!ready?<p className="text-xs text-destructive">Revise o perfil do grupo antes de aplicar novos vínculos.</p>:<>
    <form className="flex items-end gap-2" onSubmit={e=>{e.preventDefault();if(disabled||search.trim().length<2)return;setSubmitted(search.trim());if(submitted===search.trim())void targets.refetch();}}><div className="min-w-0 flex-1"><FInput label={model==="NFSE"?"Buscar serviços":"Buscar produtos"} value={search} maxLength={80} loading={targets.isFetching} disabled={disabled} onChange={e=>setSearch(e.target.value)}/></div><AdminButton variant="secondary" type="submit" disabled={disabled||search.trim().length<2||targets.isFetching}><Search size={15}/> Buscar</AdminButton></form>
    {targets.isError&&<p role="alert" className="text-sm text-destructive">{targets.error.message}</p>}
-   {targets.isSuccess&&<div className="max-h-40 overflow-y-auto rounded-lg border border-border">{targets.data.length?targets.data.map(t=><label key={t.id} className="flex items-center gap-2 border-b border-border p-2 text-sm last:border-0"><input type="checkbox" checked={selected.some(x=>x.id===t.id)} disabled={disabled||selected.length>=100&&!selected.some(x=>x.id===t.id)} onChange={()=>toggle(t)}/>{t.name}</label>):<p className="p-3 text-center text-xs text-muted-foreground">Nenhum cadastro encontrado.</p>}</div>}
+   {targets.isSuccess&&<><div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{targets.data.length} resultados</span><AdminButton size="sm" variant="ghost" disabled={disabled||selected.length>=100||!targets.data.some(t=>!selected.some(x=>x.id===t.id))} onClick={selectResults}>Selecionar resultados</AdminButton></div><div className="max-h-40 overflow-y-auto rounded-lg border border-border">{targets.data.length?targets.data.map(t=><label key={t.id} className="flex items-center gap-2 border-b border-border p-2 text-sm last:border-0"><input type="checkbox" checked={selected.some(x=>x.id===t.id)} disabled={disabled||selected.length>=100&&!selected.some(x=>x.id===t.id)} onChange={()=>toggle(t)}/>{t.name}</label>):<p className="p-3 text-center text-xs text-muted-foreground">Nenhum cadastro encontrado.</p>}</div></>}
    {selected.length>0&&<div className="space-y-2"><div className="flex items-center justify-between"><p className="text-sm font-semibold">{selected.length} selecionados</p><AdminButton size="sm" variant="ghost" disabled={disabled} onClick={resetSelection}>Limpar</AdminButton></div>{selected.map(t=><div key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-border p-2"><div className="min-w-0 space-y-1"><p className="break-words text-sm">{t.name}</p>{model!=="NFSE"&&<AdminSelect ariaLabel={"Código fiscal de "+t.name} value={t.catalogCode} disabled={disabled} options={[{value:"",label:"Selecione o código do produto"},...codes.map(p=>({value:p.catalogCode!,label:p.catalogCode!+" · "+(p.label||"Perfil fiscal")}))]} onValueChange={v=>{resetReview();setSelected(s=>s.map(x=>x.id===t.id?{...x,catalogCode:v}:x));}}/>}</div><AdminIconButton ariaLabel={"Remover "+t.name} variant="ghost" disabled={disabled} onClick={()=>toggle(t)}><X size={15}/></AdminIconButton></div>)}<div className="flex justify-end"><AdminButton size="sm" variant="secondary" disabled={disabled||!canPreview} onClick={review}>Conferir vínculos</AdminButton></div></div>}
    {preview&&<div className="space-y-2 rounded-lg border border-border p-3"><p className="text-sm font-semibold">Conferência de {preview.mappings.length} vínculos</p><div className="max-h-48 overflow-y-auto divide-y divide-border">{preview.mappings.map(m=><div key={m.target_id} className="py-2 text-xs"><p className="font-medium">{selected.find(t=>t.id===m.target_id)?.name}</p><p className="text-muted-foreground">{m.profile_label}{m.catalog_code?" · "+m.catalog_code:""}</p>{preview.existing.some(e=>e.target_id===m.target_id)&&<p className="text-amber-600 dark:text-amber-400">Substitui vínculo existente</p>}</div>)}</div><label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} disabled={disabled} onChange={e=>setConfirmed(e.target.checked)}/>Conferi os perfis e códigos fiscais destes cadastros.</label><div className="flex justify-end"><AdminButton size="sm" disabled={disabled||!confirmed||!canPreview} onClick={apply}><Check size={15}/> Aplicar vínculos</AdminButton></div></div>}
   </>}</>}
