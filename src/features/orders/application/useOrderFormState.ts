@@ -42,6 +42,7 @@ const createEmptyOrderForm = () => ({
   equipment_brand_id: "",
   equipment_model_id: "",
   serial_number: "",
+  serial_number_original: "",
   accessories: "",
   equipment_condition: "",
   priority: "normal",
@@ -116,7 +117,7 @@ export function useOrderFormState() {
         .concat(order.seller_id ? [order.seller_id] : []),
     )));
     setNeedsScheduling(Boolean(order.scheduled_at));
-    setHasAccessories(Boolean(String(order.accessories || "").trim()));
+    setHasAccessories(Boolean(String(order.accessories || "").trim()) && order.accessories !== "Sem acessórios");
     setForm({
       ...createEmptyOrderForm(),
       service_id: order.service_id || "",
@@ -139,6 +140,7 @@ export function useOrderFormState() {
       equipment_brand_id: order.equipment_brand_id || "",
       equipment_model_id: order.equipment_model_id || "",
       serial_number: order.serial_number || "",
+      serial_number_original: order.serial_number || "",
       accessories: order.accessories || "",
       equipment_condition: order.equipment_condition || "",
       priority: order.priority || "normal",
