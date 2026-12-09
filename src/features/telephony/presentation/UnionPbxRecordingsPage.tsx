@@ -48,7 +48,8 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
  const uploadLock=useRef(false);
  const recordings=useQuery({
    queryKey:['pbx','recordings',organizationId,userId,filter,filters,page,pageSize],
-   enabled:view&&tab==='recordings',staleTime:10_000,refetchInterval:15_000,refetchIntervalInBackground:false,refetchOnWindowFocus:true,
+   // Fetch on entry to the recordings tab or explicit list actions, never on a timer.
+   enabled:view&&tab==='recordings',staleTime:0,refetchOnMount:'always',refetchInterval:false,refetchOnWindowFocus:false,refetchOnReconnect:false,
    queryFn:({signal})=>createRecordingsApi(supabase,organizationId,signal).search(filter,page,pageSize,filters),
  });
  const listLoading=view&&tab==='recordings'&&recordings.isPending&&!recordings.data;
