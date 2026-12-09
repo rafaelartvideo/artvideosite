@@ -16,7 +16,8 @@ export type RequestCustomer = {
 export type CustomerRequest = {
   id: string;
   organization_id: string;
-  customer_id: string;
+  customer_id: string | null;
+  customer_name: string | null;
   request_kind: RequestKind;
   description: string;
   status: RequestStatus;
@@ -27,8 +28,8 @@ export type CustomerRequest = {
   creatorName: string;
 };
 
-export function requestCustomerName(customer: RequestCustomer | null | undefined) {
-  return customer?.trade_name || customer?.full_name || customer?.legal_name || "Cliente";
+export function requestCustomerName(customer: RequestCustomer | null | undefined, freeName?: string | null) {
+  return customer?.trade_name || customer?.full_name || customer?.legal_name || freeName || "Não informado";
 }
 
 // CPF/CNPJ e telefones são persistidos sem máscara. Remover a pontuação
@@ -62,6 +63,7 @@ export async function listCustomerRequests(input: {
 
   // Busca de nome/CPF separada da descrição e sempre limitada à empresa.
   let customerIds: string[] | null = null;
+  let freeNamePattern: string | null = null;
   if (customerSearch.trim()) {
     const pattern = customerSearchPattern(customerSearch);
     if (!pattern) return { items: [], total: 0 };
@@ -70,14 +72,17 @@ export async function listCustomerRequests(input: {
       .or(customerSearchOr(pattern)).limit(500);
     if (error) throw error;
     customerIds = (data || []).map(customer => customer.id);
-    if (!customerIds.length) return { items: [], total: 0 };
+    freeNamePattern = pattern;
   }
 
   let query = supabase.from("customer_requests")
-    .select("id,organization_id,customer_id,request_kind,description,status,created_by,created_at,updated_at,customer:customers!customer_id(id,full_name,trade_name,legal_name,phone,whatsapp)", { count: "exact" })
+    .select("id,organization_id,customer_id,customer_name,request_kind,description,status,created_by,created_at,updated_at,customer:customers!customer_id(id,full_name,trade_name,legal_name,phone,whatsapp)", { count: "exact" })
     .eq("organization_id", organizationId);
 
-  if (customerIds) query = query.in("customer_id", customerIds);
+  if (customerIds && freeNamePattern) {
+    const nameFilter = `customer_name.ilike.${JSON.stringify(freeNamePattern)}`;
+    query = query.or(customerIds.length ? `customer_id.in.(${customerIds.join(",")}),${nameFilter}` : nameFilter);
+  }
   if (kind !== "all") query = query.eq("request_kind", kind);
   if (status !== "all") query = query.eq("status", status);
   if (search.trim()) {
@@ -123,13 +128,15 @@ export async function findRequestCustomers(organizationId: string, search: strin
 
 export async function createCustomerRequest(input: {
   organizationId: string;
-  customerId: string;
+  customerId: string | null;
+  customerName?: string;
   kind: RequestKind;
   description: string;
 }) {
   const { error } = await supabase.from("customer_requests").insert({
     organization_id: input.organizationId,
     customer_id: input.customerId,
+    customer_name: input.customerId ? null : input.customerName?.trim() || null,
     request_kind: input.kind,
     description: input.description.trim(),
   });
