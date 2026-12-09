@@ -314,7 +314,8 @@ test("mini-PABX missed-call badge uses grouped tenant-scoped incoming history an
  assert.match(floating,/disabled=\{callState!=="idle"&&!queueDeferred\}/);
  assert.match(floating,/setMissedOpen\(false\);\s*setExpanded\(true\)/);
  const callback=phone.slice(phone.indexOf("const returnMissedCall ="),phone.indexOf("const callExternal ="));
- for(const guard of ["normalizeNationalDestination(number)","isOwnPbxLine(number,ownLineNumbers)",'registration!=="registered"','callState!=="idle"',"!canUseExternal","!canMakeExternalCalls","sessionRef.current","uaOrganizationRef.current!==activeOrganizationId","originateExternal(destination,number)"])assert.ok(callback.includes(guard),guard);
+  for(const guard of ["normalizeNationalDestination(number)","isOwnPbxLine(number,ownLineNumbers)","registration!==\"registered\"","!outboundAvailable()","!canUseExternal","!canMakeExternalCalls","!uaRef.current?.isRegistered?.()","outputPendingRef.current","uaOrganizationRef.current!==activeOrganizationId","originateExternal(destination,number)"])assert.ok(callback.includes(guard),guard);
+  assert.match(phone,/const outboundAvailable = \(\) => \(!sessionRef\.current&&callState==="idle"\)\|\|Boolean\(deferredOffer\(\)\)/);
  assert.match(phone,/onReturnMissed=\{returnMissedCall\}/);
  for(const name of ["PbxMiniMissedCalls.tsx","UnionPbxFloatingPhone.tsx","UnionPbxToolPage.tsx"])await transformWithEsbuild(read(base+name),base+name,{loader:"tsx"});
 });
