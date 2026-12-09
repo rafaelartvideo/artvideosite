@@ -127,11 +127,11 @@ export function OrderCustomerSection({
                 <CustomerTypeToggle value={customerDraft.customerType} disabled onChange={customerType => setCustomerDraft({ ...customerDraft, customerType })} />
                 {customerDraft.customerType === "PF" ? <>
                   <FInput label="Nome completo" required disabled={saving} error={customerFieldErrors.full_name} value={customerDraft.full_name} onChange={(e: any) => { clearCustomerFieldError("full_name"); setCustomerDraft({ ...customerDraft, full_name: e.target.value }); }} />
-                  <FInput label="CPF" error={customerFieldErrors.document} value={customerDraft.document} disabled />
+                  <FInput label="CPF" error={customerFieldErrors.document} value={formatCpf(customerDraft.document || "")} disabled />
                   <FInput label="Data de nascimento" type="date" required disabled={saving} error={customerFieldErrors.birth_date} value={customerDraft.birth_date} max={todayDateOnly()} onChange={(e: any) => { clearCustomerFieldError("birth_date"); setCustomerDraft({ ...customerDraft, birth_date: e.target.value }); }} />
                 </> : <>
                   <FInput label="Nome fantasia" required disabled={saving} error={customerFieldErrors.trade_name} value={customerDraft.trade_name} onChange={(e: any) => { clearCustomerFieldError("trade_name"); setCustomerDraft({ ...customerDraft, trade_name: e.target.value }); }} />
-                  <FInput label="CNPJ" required error={customerFieldErrors.cnpj} value={customerDraft.cnpj} disabled />
+                  <FInput label="CNPJ" required error={customerFieldErrors.cnpj} value={formatCnpj(customerDraft.cnpj || "")} disabled />
                   <FInput label="Razão social" disabled={saving} value={customerDraft.legal_name} onChange={(e: any) => setCustomerDraft({ ...customerDraft, legal_name: e.target.value })} />
                   <FInput label="Inscrição estadual" disabled={saving} value={customerDraft.state_registration} hint="Deixe em branco se não for contribuinte · ISENTO se isento" onChange={(e: any) => setCustomerDraft({ ...customerDraft, state_registration: e.target.value })} />
                   <FInput label="Fundação" disabled={saving} error={customerFieldErrors.foundation_date} value={customerDraft.foundation_date} placeholder="dd/mm/aaaa" maxLength={10} onChange={(e: any) => { clearCustomerFieldError("foundation_date"); setCustomerDraft({ ...customerDraft, foundation_date: formatFoundationDate(e.target.value) }); }} />
@@ -167,7 +167,7 @@ export function OrderCustomerSection({
                 <InfoRow label="Telefone" value={formatPhone(selectedCustomer.phone)} />
                 <InfoRow label="WhatsApp" value={formatPhone(selectedCustomer.whatsapp) || "—"} />
                 <InfoRow label="E-mail" value={selectedCustomer.email} />
-                <InfoRow label="Documento" value={selectedCustomer.document} />
+                <InfoRow label="Documento" value={selectedCustomer.customer_type === "PJ" ? formatCnpj(String(selectedCustomer.cnpj || selectedCustomer.document || "")) : String(selectedCustomer.document || selectedCustomer.cnpj || "").replace(/\D/g, "").length === 14 ? formatCnpj(String(selectedCustomer.document || selectedCustomer.cnpj || "")) : formatCpf(String(selectedCustomer.document || ""))} />
               </div>
 
               {!hideAddress && serviceCustomerAddresses.length > 1 && <div className="border-t border-[#0d1b2e]/8 pt-4">
