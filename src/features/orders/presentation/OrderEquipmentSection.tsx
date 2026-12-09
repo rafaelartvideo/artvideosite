@@ -170,7 +170,6 @@ export function OrderEquipmentSection({
     >
       <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
         <div className={(!disposalMode&&rules.fields.equipment_type_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"flex min-w-0 items-end gap-2 sm:col-span-2"}>
-          {provisionalAllowed && form.equipment_type_id && <AdminButton variant="tertiary" onClick={markAll} aria-label={isPending("receipt") ? "Desfazer preenchimento provisório" : "Preencher dados provisórios"} title={isPending("receipt") ? "Desfazer preenchimento provisório" : "Sem aparelho: preencher dados provisórios"} aria-pressed={isPending("receipt")} className="h-[42px] w-[42px] shrink-0 !p-0 aria-pressed:bg-primary/10 sm:w-auto sm:!px-3"><ClipboardPen size={18}/><span className="hidden sm:inline">Sem aparelho</span></AdminButton>}
           <div className="min-w-0 flex-1">
             <CatalogCombobox
               label="Tipo de equipamento"
@@ -195,6 +194,7 @@ export function OrderEquipmentSection({
               }}
             />
           </div>
+          {provisionalAllowed && form.equipment_type_id && <AdminButton variant="tertiary" onClick={markAll} aria-label={isPending("receipt") ? "Desfazer preenchimento provisório" : "Preencher dados provisórios"} title={isPending("receipt") ? "Desfazer preenchimento provisório" : "Sem aparelho: preencher dados provisórios"} aria-pressed={isPending("receipt")} className="h-[42px] w-[42px] shrink-0 !p-0 aria-pressed:bg-primary/10 sm:w-auto sm:!px-3"><ClipboardPen size={18}/><span className="hidden sm:inline">Sem aparelho</span></AdminButton>}
 
           {(!editingOS || receiving) && hasPermission("equipment.create") && (
             <BtnPrimary
