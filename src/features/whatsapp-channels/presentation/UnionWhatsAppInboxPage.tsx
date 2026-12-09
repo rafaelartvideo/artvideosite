@@ -84,6 +84,7 @@ const latestMessageFirst=(a:UnionWhatsAppConversation,b:UnionWhatsAppConversatio
 
 type CachedContactName={name:string;expires:number;version:number};
 const applyCachedContactName=(item:UnionWhatsAppConversation,cache:Map<string,CachedContactName>)=>{
+  if(item.contact_name_source && item.contact_name_source!=="phone")return item;
   const saved=cache.get(item.organization_id+":"+item.id);
   // Expiration means revalidate, not discard the last confirmed display name.
   return saved && saved.name!==item.contact_name ? {...item,contact_name:saved.name}:item;
@@ -904,7 +905,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       const unresolved=page.items.filter(item=>{
         const key=activeOrganizationId+":"+item.id;
         const saved=namesCache.get(key);
-        return (!saved || saved.expires<=now) && !pendingNames.has(key);
+        return !item.contact_name_source && (!saved || saved.expires<=now) && !pendingNames.has(key);
       });
       const epoch=contactNameEpochRef.current;
       for(let offset=0;offset<unresolved.length;offset+=100){
@@ -1472,10 +1473,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     void refreshMessages(selectedId);
   }, [selectedId, channelReady,activeChannelId,activeChannelPhone, refreshMessages]);
   useEffect(() => {setProtocolFilter(null);setProtocolsOpen(false);setProtocols([]);setProtocolsHasMore(false);setProtocolsPage(0);setProtocolsVisiblePage(0);setProtocolsCursor(null);setHandoffs([]);}, [selectedId]);
+  const selectedNameSource=conversations.find(item=>item.id===selectedId)?.contact_name_source ||
+    (selectedFallback?.id===selectedId?selectedFallback?.contact_name_source:undefined);
   // Reconcile WhatsApp address-book names by exact recipient JID, never
   // from the sender PushName of an outgoing mobile message.
   useEffect(() => {
-    if(!selectedId || !activeOrganizationId || !canView || channelReady!==true) return;
+    if(!selectedId || !activeOrganizationId || !canView || channelReady!==true || selectedNameSource!=="phone") return;
     let cancelled=false;
     const org=activeOrganizationId,channel=activeChannelId,account=activeChannelPhone;
     const epoch=contactNameEpochRef.current,version=++contactNameVersionRef.current;
@@ -1491,7 +1494,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           ? applyCachedContactName(current,cache):current);
       }).catch(()=>undefined);
     return ()=>{cancelled=true;};
-  },[selectedId,activeOrganizationId,activeChannelId,activeChannelPhone,canView,channelReady]);
+  },[selectedId,activeOrganizationId,activeChannelId,activeChannelPhone,canView,channelReady,selectedNameSource]);
 
    useEffect(() => {
     if((!crmDetailsOpen && crmRefreshId!==selectedId) || !hasPermission("customers.view") || !selectedId ||
