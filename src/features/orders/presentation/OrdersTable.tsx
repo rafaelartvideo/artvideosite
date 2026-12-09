@@ -4,7 +4,7 @@ import { OrderLogisticsSection, canUseOrderLogistics } from "@/features/field-tr
 import { OrderConclusionButton } from "./OrderConclusionButton";
 import { OrderReturnStartDialog } from "./OrderReturnStartDialog";
 import { isOrderSituationLocked } from "../domain/order-situation-lock";
-import { getOrderStatusHex } from "../domain/order-status-palette";
+import { getOrderStatusHex, getOrderStatusTone, ORDER_PENDING_EQUIPMENT_GRADIENT } from "../domain/order-status-palette";
 import { useState } from "react";
 import { Check, ClipboardList, Clock3, Edit2, Printer, RotateCcw, Truck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -22,6 +22,8 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/primitives/dropdown-menu";
 import { filteredRowNumber } from "../domain/order-list-display.mjs";
+import { openPrintWindow } from "@/features/documents/domain/order-print-document";
+import { renderServiceOrderLabel } from "../domain/order-label-print";
 import { printServiceOrderA4 } from "../application/printServiceOrderA4";
 import {
   getServiceOrderSituationHistory,
@@ -72,6 +74,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   // Nesse caso, a situação operacional anterior fica apenas no histórico.
   const isRejectedQuoteReturnClosed = (order: any) =>
     Boolean(order.completed_at && order.closure_outcome === "rejected_quote_return");
+  const isOpenPendingEquipment = (order: any) => hasPendingEquipment(order) && !isCancelled(order) && !order.completed_at && !order.return_root_id && getOrderStatusTone(order.order_status?.name) === "success";
   const situationDisplay = (order: any) => isRejectedQuoteReturnClosed(order)
     ? <span
         className="inline-flex max-w-full items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground"
@@ -94,7 +97,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const availableSituations = (order: any) => getSituations(order.service_type_id, order.situation_id, order.situation);
 
   const printA4 = async (order: any) => {
-    if (!canPrint || printingOrderId) return;
+    if (!canPrint || printingOrderId || hasPendingEquipment(order)) return;
     setPrintingOrderId(order.id);
     try {
       await printServiceOrderA4({
@@ -155,7 +158,8 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       <DropdownMenuContent align="end" className="w-56" onClick={event => event.stopPropagation()}>
         {!hasAnyAction && <DropdownMenuItem disabled>Nenhuma ação disponível</DropdownMenuItem>}
 
-        {canPrint && <DropdownMenuItem
+        {canPrint && hasPendingEquipment(order) && <DropdownMenuItem onSelect={() => { const popup = openPrintWindow(); if (!popup) { setActionToast({msg:"Permita pop-ups para imprimir a etiqueta.",type:"error"}); return; } try { renderServiceOrderLabel(popup,order); } catch(error) { popup.close(); setActionToast({msg:systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),type:"error"}); } }} className="font-semibold"><Printer size={15} /> Etiqueta</DropdownMenuItem>}
+        {canPrint && !hasPendingEquipment(order) && <DropdownMenuItem
           disabled={printingOrderId === order.id}
           onSelect={() => void printA4(order)}
           className="font-semibold"
@@ -268,6 +272,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                 {status}
               </span>
             ))}
+            <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundImage: ORDER_PENDING_EQUIPMENT_GRADIENT }} aria-hidden="true" />Aberta · Equipamento pendente</span>
             {hasActiveFilters && <span className="inline-flex items-center border-l border-border pl-4 font-normal text-[#0057e7]">Total do filtro: {totalItems} OS</span>}
             <span className="ml-auto tabular-nums font-normal" aria-live="polite">{pagedOrders.length} de {totalItems} OS</span>
           </div> : undefined}
@@ -285,9 +290,9 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-2">
                       {hasActiveFilters && <span className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] px-1.5 font-mono text-[11px] font-black text-[#0057e7]">{rowNumber(index)}</span>}
-                      <span aria-label={o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)) }} />
+                      <span title={isOpenPendingEquipment(o) ? "Aberta · Equipamento pendente" : undefined} aria-label={isOpenPendingEquipment(o) ? "Aberta, equipamento pendente" : o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)), backgroundImage: isOpenPendingEquipment(o) ? ORDER_PENDING_EQUIPMENT_GRADIENT : undefined }} />
                       <div className="min-w-0">
-                        {hasPermission("orders.table.os") && <p className="font-mono text-lg font-black text-foreground">OS {o.os_number || "—"}</p>}{hasPermission("orders.table.os") && hasPendingEquipment(o) && <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente</span>}
+                        {hasPermission("orders.table.os") && <p className="font-mono text-lg font-black text-foreground">OS {o.os_number || "—"}</p>}
                         {hasPermission("orders.table.external_os") && o.external_os_number && <p className="truncate text-sm font-black text-muted-foreground">OS Externa {o.external_os_number}</p>}
                         {hasPermission("orders.table.customer") && <p className="truncate text-sm font-bold text-foreground">{(o.customer as any)?.full_name || "—"}</p>}
                       </div>
@@ -302,7 +307,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                         {situationHistoryButton(o)}
                       </div>
                     : <span className="text-xs text-muted-foreground">—</span>)}
-                  {hasPendingEquipment(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">Equipamento pendente</span>}{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}
+                  {isOpenPendingEquipment(o) && <span className="inline-flex items-center rounded-full border border-yellow-500/35 bg-yellow-500/10 px-2 py-0.5 text-[10px] font-bold text-yellow-800 dark:text-yellow-300">Equipamento pendente</span>}{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}
                 </div>
                 <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-xs">
                   <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Data de abertura</p><p className="truncate font-medium text-muted-foreground">{o.created_at ? fmtDate(o.created_at, true) : "—"}</p></div>
@@ -334,21 +339,21 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
               </tr></thead>
               <tbody>{pagedOrders.map((o, index) => <tr key={o.id} onClick={() => openDetails(o)} className="cursor-default">
                 {hasActiveFilters && <td className="font-mono text-xs font-black text-muted-foreground">{rowNumber(index)}</td>}
-                {hasPermission("orders.table.os") && <td><div className="flex items-center gap-2"><span aria-label={o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)) }} /><div className="flex min-w-0 flex-wrap items-center gap-1.5"><span className="font-mono text-base font-black text-foreground">{o.os_number || "—"}</span>{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}</div></div></td>}
+                {hasPermission("orders.table.os") && <td><div className="flex items-center gap-2"><span title={isOpenPendingEquipment(o) ? "Aberta · Equipamento pendente" : undefined} aria-label={isOpenPendingEquipment(o) ? "Aberta, equipamento pendente" : o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)), backgroundImage: isOpenPendingEquipment(o) ? ORDER_PENDING_EQUIPMENT_GRADIENT : undefined }} /><div className="flex min-w-0 flex-wrap items-center gap-1.5"><span className="font-mono text-base font-black text-foreground">{o.os_number || "—"}</span>{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}</div></div></td>}
                 {hasPermission("orders.table.external_os") && <td className="font-mono text-base font-black text-muted-foreground">{o.external_os_number || "—"}</td>}
                 {hasPermission("orders.table.customer") && <td><p className="text-sm font-semibold text-foreground">{(o.customer as any)?.full_name || "—"}</p><p className="text-[11px] text-muted-foreground">{formatPhone((o.customer as any)?.whatsapp || (o.customer as any)?.phone)}</p></td>}
                 {hasPermission("orders.table.service_type") && <td className="max-w-[130px] text-xs text-muted-foreground"><span className="block truncate" title={(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}>{(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}</span></td>}
                 {hasPermission("orders.table.equipment") && <td className="text-xs text-muted-foreground">{equipmentSummary(o)}</td>}
                 <td className="text-xs text-muted-foreground">{o.created_at ? fmtDate(o.created_at, true) : "—"}</td>
                 {hasPermission("orders.table.scheduled_at") && <td className="text-xs text-muted-foreground">{o.scheduled_at ? fmtDate(o.scheduled_at, true) : "—"}</td>}
-                {canViewSituation && <td className="w-60 min-w-[235px]">{(o.situation as any)?.name || isRejectedQuoteReturnClosed(o)
+                {canViewSituation && <td className="w-60 min-w-[235px]"><div className="flex flex-col items-start gap-1">{(o.situation as any)?.name || isRejectedQuoteReturnClosed(o)
                   ? <div className="flex min-w-0 items-center gap-1.5">
                       <div className="orders-situation-clamp min-w-0 flex-1" title={isRejectedQuoteReturnClosed(o) ? "Devolvida sem reparo" : (o.situation as any).name}>
                         {situationDisplay(o)}
                       </div>
                       {situationHistoryButton(o)}
                     </div>
-                  : <span className="text-xs text-muted-foreground">—</span>}</td>}
+                  : <span className="text-xs text-muted-foreground">—</span>}{isOpenPendingEquipment(o) && <span className="text-[10px] font-semibold text-yellow-800 dark:text-yellow-300">Equipamento pendente</span>}</div></td>}
                 {hasPermission("orders.table.actions") && <td><div onClick={event => event.stopPropagation()} className="flex items-center justify-end gap-2">
                   {canComplete(o) && <OrderConclusionButton compact label="Concluir" onClick={event => { event.stopPropagation(); onComplete(o); }} aria-label={`Concluir OS ${o.os_number || ""}`} />}
                   {quickActions(o)}
