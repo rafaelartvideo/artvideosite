@@ -456,16 +456,16 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         </Suspense>
         </div>
       </div>
-    </div> : source.kind==="order" && !signatureLink && state.status==="empty" && state.canStart ? <Suspense fallback={<div className="flex h-full items-center justify-center"><LoadingState text="Carregando atendimento..." /></div>}>
+    </div> : source.kind!=="conversation" && !signatureLink && state.status==="empty" && state.canStart ? <Suspense fallback={<div className="flex h-full items-center justify-center"><LoadingState text="Carregando atendimento..." /></div>}>
       <EmbeddedWhatsAppConversation
         key={state.phone || chosenRecipient?.phone || phone}
         embedded
         embeddedFullControls
         detachedWindow={detached}
-        initialMessage={!notificationSent?source.initialMessage:undefined}
+        initialMessage={source.kind==="order"&&!notificationSent?source.initialMessage:undefined}
         orderDocumentOptions={documentOptions}
         orderDocumentsLoading={documentsLoading}
-        onPrepareOrderDocument={source.prepareDocument}
+        onPrepareOrderDocument={source.kind==="order"?source.prepareDocument:undefined}
         embeddedDraft={{
           phone:state.phone || chosenRecipient?.phone || phone,
           name:state.contactName || chosenRecipient?.name || customerName,
