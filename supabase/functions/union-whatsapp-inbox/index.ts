@@ -2276,7 +2276,7 @@ if(action==="contacts_groups_manage") {
         if(creationError)throw creationError;
         if(!creation)return json({success:false,error:"Não foi possível confirmar a criação recente desta OS pelo operador."},403);
         const {data:intake,error:intakeError}=await admin.from("order_intake_requests")
-          .select("conversation_id").eq("organization_id",org).eq("id",target).maybeSingle();
+          .select("conversation_id").eq("organization_id",org).eq("order_id",target).maybeSingle();
         if(intakeError)throw intakeError;
         if(intake && intake.conversation_id!==thread.id)
           return json({success:false,error:"A Pré-OS pertence a outra conversa."},409);
@@ -2296,7 +2296,7 @@ if(action==="contacts_groups_manage") {
           if(updateError)throw updateError;
         }
       }else{
-        const phone=String(thread.contact_phone||"").replace(/\\D/g,"");
+        const phone=String(thread.contact_phone||"").replace(/\D/g,"");
         if(!/^[0-9]{10,15}$/.test(phone))
           return json({success:false,error:"O contato precisa ter um telefone WhatsApp confirmado."},409);
         const {error}=await admin.from("union_whatsapp_order_contacts").upsert({
