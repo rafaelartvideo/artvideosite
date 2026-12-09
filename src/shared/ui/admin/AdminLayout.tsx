@@ -313,6 +313,7 @@ export function AdminDialog({
   coverShell = false,
   modal,
   footerClassName,
+  hideFooterWhileKeyboardOpen = false,
   nestedScrollAssist = false,
   bodyRef,
   minimizable = true,
@@ -349,6 +350,8 @@ export function AdminDialog({
   /** Janelas secundárias dentro de outro diálogo não instalam outro bloqueio de scroll. */
   modal?: boolean;
   footerClassName?: string;
+  /** Oculta ações inferiores quando o teclado virtual ocupa a tela mobile. */
+  hideFooterWhileKeyboardOpen?: boolean;
   /** Permite rolar o segundo modal mesmo quando a janela pai bloqueia wheel no portal. */
   nestedScrollAssist?: boolean;
   bodyRef?: React.Ref<HTMLDivElement>;
@@ -693,7 +696,7 @@ export function AdminDialog({
           {children}
         </div>
       </div>
-      {!showPreparation && footer && <div data-admin-dialog-footer="true" className={cn("flex shrink-0 flex-wrap items-center justify-end gap-2 [&>div]:max-w-full [&>div.flex:not(.flex-col):not(.flex-col-reverse)]:justify-end border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}>{footer}</div>}
+      {!showPreparation && footer && !(hideFooterWhileKeyboardOpen && !desktopWindow && browserBottomInset > 100) && <div data-admin-dialog-footer="true" className={cn("flex shrink-0 flex-wrap items-center justify-end gap-2 [&>div]:max-w-full [&>div.flex:not(.flex-col):not(.flex-col-reverse)]:justify-end border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}>{footer}</div>}
     </DialogContent>
   </Dialog>;
 }
