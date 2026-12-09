@@ -446,7 +446,10 @@ test("atendimento de assinatura mantém somente ações necessárias, documentos
  assert.match(inbox,/Ver detalhes do contato/);
  assert.match(inbox,/Enviar documento da OS/);
  assert.match(page,/loadWhatsAppDocumentOptions/);
- assert.match(page,/signatureRecipientPhone:draft.phone,documentOptions,prepareDocument:/);
+ assert.match(page,/signatureRecipientPhone:draft\.phone,documentOptions:getWhatsAppDocumentOptions\(\),loadDocumentOptions:loadWhatsAppDocumentOptions,prepareDocument:/);
+ const signatureOpen=page.slice(page.indexOf("const openSignatureWhatsApp="),page.indexOf("const openOrderWhatsApp ="));
+ assert.ok(signatureOpen.includes("openWhatsAppConversation("));
+ assert.doesNotMatch(signatureOpen,/await loadWhatsAppDocumentOptions/);
  assert.match(docs,/onSignatureDraft=\{onSignatureDraft\}/);
  assert.match(manager,/signatureLink:context.source.signatureLink/);
  assert.match(manager,/signatureRecipientPhone:context.source.signatureRecipientPhone/);
