@@ -110,6 +110,13 @@ export function PrintTemplateEditor({ initialValue, onCancel, onSave, saving }: 
 
             <div className="mt-4 grid gap-1 sm:grid-cols-2">{([['show_logo', 'Exibir logo'], ['show_company_info', 'Dados da empresa'], ['show_page_number', 'Número da página'], ['show_printed_at', 'Data da impressão'], ['is_active', 'Modelo ativo']] as const).map(([key, label]) => <CheckOption key={key} checked={value[key]} label={label} onChange={() => setValue(v => ({ ...v, [key]: !v[key] }))} />)}</div>
 
+            <div className="mt-4 border-t border-border pt-3">
+              <h4 className="text-sm font-semibold">CPF nas assinaturas</h4>
+              <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                <CheckOption checked={value.layout.show_customer_signature_cpf !== false} label="Exibir CPF do cliente na assinatura" onChange={() => setValue(v => ({ ...v, layout: { ...v.layout, show_customer_signature_cpf: v.layout.show_customer_signature_cpf === false } }))} />
+                <CheckOption checked={value.layout.show_employee_signature_cpf === true} label="Exibir CPF do funcionário na assinatura" onChange={() => setValue(v => ({ ...v, layout: { ...v.layout, show_employee_signature_cpf: v.layout.show_employee_signature_cpf !== true } }))} />
+              </div>
+            </div>
             <div className="mt-4 grid gap-4 md:grid-cols-2"><Field label="Texto do cabeçalho"><input className={INPUT} value={value.header_text} onChange={e => setValue(v => ({ ...v, header_text: e.target.value }))} /></Field><Field label="Texto do rodapé"><input className={INPUT} value={value.footer_text} onChange={e => setValue(v => ({ ...v, footer_text: e.target.value }))} /></Field></div>
           </AdminCardContent>
         </AdminCard>
@@ -204,7 +211,7 @@ export function PrintTemplateEditor({ initialValue, onCancel, onSave, saving }: 
 
         <AdminCard>
           <AdminCardHeader>
-            <div><h3 className="font-black text-[#0d1b2e]">Campos</h3><p className="mt-1 text-xs text-[#5a6a82]">Selecione os campos em ordem alfabética. Equipamento reúne automaticamente os dados e campos extras do tipo; as assinaturas mostram somente CPF quando disponível.</p></div>
+            <div><h3 className="font-black text-[#0d1b2e]">Campos</h3><p className="mt-1 text-xs text-[#5a6a82]">Selecione os campos em ordem alfabética. Equipamento reúne automaticamente os dados e campos extras do tipo; a exibição do CPF nas assinaturas é definida na configuração do modelo.</p></div>
             <span className="rounded-full bg-[#edf3ff] px-2.5 py-1 text-xs font-bold text-[#0057e7]">{selectedCount} selecionados</span>
           </AdminCardHeader>
           <div className="divide-y divide-[#0d1b2e]/7">{alphabeticalSections.map(section => {
