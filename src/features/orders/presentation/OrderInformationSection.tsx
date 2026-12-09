@@ -8,6 +8,8 @@ import { EmployeeMultiSelect } from "./OrderFormControls";
 import { OrderServiceScheduleDraftDialog, type ServiceScheduleDraft } from "./OrderServiceScheduleDraftDialog";
 import { useAuth } from "@/lib/auth";
 import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
+import { ProvisionalFieldButton } from "./OrderProvisionalEquipment";
+import { toggleProvisionalField } from "../domain/order-provisional-equipment";
 
 function localOrderTimeToIso(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return "";
@@ -29,6 +31,7 @@ function isoToLocalOrderTime(value: string): string {
 
 export function OrderInformationSection({
   isDisposal = false,
+  intakeMode = false,
   form,
   editingOrder,
   rules,
@@ -51,6 +54,7 @@ export function OrderInformationSection({
   getSla,
 }: {
   isDisposal?: boolean;
+  intakeMode?: boolean;
   form: any;
   editingOrder: any;
   rules: RuleSet;
@@ -212,6 +216,7 @@ export function OrderInformationSection({
                       className="w-fit grid-cols-2"
                     />
                   </div>
+                  {!editingOS && !intakeMode && !form.accessories && <div className="flex items-center gap-2"><ProvisionalFieldButton field="accessories" label="Acessórios" active={Boolean(accessoriesPending)} onToggle={field=>upF("equipment_provisional_fields",toggleProvisionalField(form.equipment_provisional_fields,field))}/><span className="text-xs text-muted-foreground">Não informado</span></div>}
                   {accessoriesPending && <p className="text-xs text-amber-700 dark:text-amber-400">Não informado. Selecione Sim ou Não quando receber o aparelho.</p>}
                   {hasAccessories && (
                     <FInput
