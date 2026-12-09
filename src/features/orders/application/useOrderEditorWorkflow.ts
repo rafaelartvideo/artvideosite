@@ -30,7 +30,7 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
   const isDisposal = workspace.serviceTypes.some((type: any) => type.id === formState.form.service_type_id && type.is_disposal === true);
   if(!editingOrder && isDisposal && formState.form.equipment_provisional_fields.length){showToast({msg:"O descarte exige o fluxo normal de identificação do equipamento.",type:"error"});return false;}
    if(isDisposal && !formState.form.equipment_type_id){showToast({msg:"Selecione o equipamento para descarte.",type:"error"});return false;}
-   if(!isDisposal && formState.hasAccessories&&!String(formState.form.accessories||"").trim()){showToast({msg:"Descreva os acessórios da OS ou selecione Não.",type:"error"});return false;}
+   if(!isDisposal && formState.hasAccessories&&!String(formState.form.accessories||"").trim() && !(formState.form.equipment_provisional_fields.includes("accessories") && !formState.form.confirm_equipment_receipt && !formState.form.equipment_received_at)){showToast({msg:"Descreva os acessórios da OS ou selecione Não.",type:"error"});return false;}
   const unlock=formState.form;
   const technicalFields=(isDisposal ? [] : workspace.technicalFieldLinks).filter((link:any)=>link.equipment_type_id===formState.form.equipment_type_id).map((link:any)=>({...link,technical_field:link.technical_field||workspace.technicalFields.find((field:any)=>field.id===link.technical_field_id)}));
   const normalizedOrderForm = isDisposal ? { ...formState.form, order_type: "internal" as const, equipment_provisional_fields: [] } : editingOrder ? formState.form : {...formState.form,equipment_provisional_fields:normalizeProvisionalFields(formState.form,images.orderImages,technicalFields)};
