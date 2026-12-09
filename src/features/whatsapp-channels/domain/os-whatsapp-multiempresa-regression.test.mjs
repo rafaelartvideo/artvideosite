@@ -649,7 +649,7 @@ test("Abrir WhatsApp pela OS ou Cadastros nao cria protocolo antes da primeira m
   assert.match(draft,/void onSend\(message\.trim\(\)\)/);
   assert.match(modal,/onSend=\{sendFirstMessage\}/);
   assert.doesNotMatch(modal,/onClick=\{startConversation\}|setDrafting\(true\)/);
-  assert.match(modal,/const conversationId=await startUnionWhatsAppWithFirstMessage\(/);
+  assert.match(modal,/await startUnionWhatsAppWithFirstMessage\(/);
   assert.match(modal,/!message\.trim\(\)/);
 
   // Reabrir uma conversa finalizada na OS tambem requer uma mensagem.
@@ -1320,7 +1320,7 @@ test("Atendimento finalizado nao volta para Aguardando sem primeira mensagem",()
   assert.match(repository,/linked_conversation_id:expectedClosedConversationId/);
   const composer=inbox.slice(inbox.indexOf("const renderConversationComposer="),inbox.indexOf("const renderConversationComposer=")+18000);
   assert.match(composer,/const value=finished\?finishedFirstMessage:draft/);
-  assert.match(composer,/if\(first\)\{if\(finished\)void sendFinishedFirstMessage\(\);else void sendNewConversationFirstMessage\(value\);\}else sendText\(\)/);
+  assert.match(composer,/if\(first\)\{if\(finished\)void sendFinishedFirstMessage\(\);else if\(!imageOptimizing&&!recording\)void sendNewConversationFirstMessage\(value,attachment\);\}else sendText\(\)/);
   assert.match(composer,/<form[\s\S]*?onSubmit=\{event => \{ event\.preventDefault\(\); submit\(\); \}\}/);
   assert.match(composer,/disabled=\{busy \|\| \(mediaEnabled && \(recording \|\| imageOptimizing\)\) \|\| \(!value\.trim\(\) && \(!mediaEnabled \|\| !attachment\)\)\}/);
   assert.match(inbox,/\(!finishedFirstMessage\.trim\(\) && !attachment\)\)return;/);
@@ -1329,7 +1329,7 @@ test("Atendimento finalizado nao volta para Aguardando sem primeira mensagem",()
   assert.match(repository,/if\(!text\)throw new Error\("Digite a primeira mensagem antes de iniciar o atendimento\."/);
   // Além da UI, chamadas antigas da API devem ser rejeitadas antes de alterar o status.
   assert.match(edge,/if\(action==="reopen"\) \{\s*return json\(\{success:false,code:"first_message_required"/);
-  assert.match(edge,/if\(typeof body\.first_message!=="string" \|\| !body\.first_message\.trim\(\)\)/);
+  assert.match(edge,/if\(!firstAttachment && \(typeof body\.first_message!=="string" \|\| !body\.first_message\.trim\(\)\)\)/);
 });
 import './whatsapp-unanswered-refresh.test.mjs';
 import './whatsapp-counts-session.test.mjs';
@@ -1806,4 +1806,25 @@ test("número já cadastrado não gera vínculo documental redundante",()=>{
     assert.match(ui,/sameRegisteredNumber:result.same_registered_number/);
     assert.match(ui,/result.same_registered_number\?"OS criada com sucesso.":/);
   }
+});
+
+test("nova conversa da OS oferece documento, anexo e avatar sem abrir protocolo ao montar",()=>{
+  const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const repository=read("src/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository.ts");
+  const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
+  const draft=modal.slice(modal.indexOf('source.kind==="order" && !signatureLink && state.status==="empty"'),modal.indexOf('state.status === "empty" && state.canStart ? <WhatsAppDraftConversation'));
+  assert.match(draft,/orderDocumentOptions=\{source.documentOptions\}/);
+  assert.match(draft,/onPrepareOrderDocument=\{source.prepareDocument\}/);
+  assert.match(draft,/avatarIdentity:/);
+  assert.match(inbox,/const mediaEnabled=!first \|\| finished \|\| Boolean/);
+  assert.match(inbox,/osDraft.onSend\(value.trim\(\),attachment\)/);
+  assert.match(inbox,/embeddedDraft && canSend && canAction\("start"\)/);
+  const firstAttachment=repository.slice(repository.indexOf("export async function startUnionWhatsAppWithFirstAttachment"),repository.indexOf("export async function startUnionWhatsAppWithFirstMessage"));
+  assert.ok(firstAttachment.indexOf("first_attachment:true")<firstAttachment.indexOf('"prepare_media"'));
+  assert.ok(firstAttachment.indexOf("uploadToSignedUrl")<firstAttachment.indexOf('"send_media"'));
+  assert.match(firstAttachment,/sent.provider_confirmed/);
+  const anchor=edge.slice(edge.indexOf("if(firstAttachment){"),edge.indexOf("// Envio inicial confirmado"));
+  assert.match(anchor,/status:"finished",assigned_to:actorId,history_archive_only:true/);
+  assert.doesNotMatch(anchor,/status:"in_att"|union_whatsapp_protocols/);
 });
