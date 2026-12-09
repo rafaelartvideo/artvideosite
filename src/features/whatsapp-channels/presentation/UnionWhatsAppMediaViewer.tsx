@@ -19,6 +19,9 @@ type WhatsAppMediaViewerProps = {
   onSaveRotation?: (degrees:number)=>Promise<void>;
   navigation?: ReactNode;
   imageDownloads?: ReactNode;
+  /** Match the already-loaded thumbnail request; conversion can fetch on demand. */
+  reuseImageCache?: boolean;
+  onRefreshImage?: () => Promise<unknown>;
   onDocumentAction?:(action:"open"|"download",owner:Window)=>Promise<void>;
 };
 
@@ -48,7 +51,7 @@ const clampZoom=(value:number)=>Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,value));
 // A mesma visualização para imagens da conversa e arquivos do perfil do contato.
 // Tocar na imagem nunca abre outra guia: zoom, movimento e abertura do arquivo são ações separadas.
 export function UnionWhatsAppMediaViewer({
-  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,pdfSource,initialRotation=0,onSaveRotation,navigation,imageDownloads,
+  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,pdfSource,initialRotation=0,onSaveRotation,navigation,imageDownloads,reuseImageCache=false,onRefreshImage,
 }:WhatsAppMediaViewerProps){
   const isImage=type==="image"||type==="sticker";
   const isPhoto=type==="image";
@@ -59,6 +62,25 @@ export function UnionWhatsAppMediaViewer({
   const [downloadBusy,setDownloadBusy]=useState(false);
   const [downloadError,setDownloadError]=useState("");
   const [corsFailedUrl,setCorsFailedUrl]=useState<string|null>(null);
+  const [imageAttempt,setImageAttempt]=useState(0);
+  const [imageResult,setImageResult]=useState<{key:string;status:"loaded"|"failed"}|null>(null);
+  const imageRefreshGate=useRef(false);
+  const autoRefreshUsed=useRef(false);
+  const useImageCors=isPhoto&&!reuseImageCache&&corsFailedUrl!==url;
+  const imageAttemptKey=JSON.stringify([url,useImageCors,imageAttempt]);
+  const imageStatus=imageResult?.key===imageAttemptKey?imageResult.status:"loading";
+  const retryImage=async()=>{
+    if(imageRefreshGate.current)return;
+    imageRefreshGate.current=true;
+    setImageResult(null);
+    try{await onRefreshImage?.();}catch{/* show retry state if the refreshed image still fails */}
+    finally{imageRefreshGate.current=false;setImageAttempt(value=>value+1);}
+  };
+  const handleImageError=()=>{
+    if(useImageCors){setCorsFailedUrl(url);return;}
+    if(onRefreshImage&&!autoRefreshUsed.current){autoRefreshUsed.current=true;void retryImage();return;}
+    setImageResult({key:imageAttemptKey,status:"failed"});
+  };
   const downloadGate=useRef(false);
   const [zoom,setZoom]=useState(1);
   const [rotation,setRotation]=useState(normalizeMediaRotation(initialRotation));
@@ -179,7 +201,7 @@ export function UnionWhatsAppMediaViewer({
       observer?.disconnect();
       ownerWindow.removeEventListener("resize",syncDimensions);
     };
-  },[isImage,url,rotation,detached]);
+  },[isImage,url,rotation,detached,imageAttemptKey]);
   useEffect(()=>{
     if(!isImage)return;
     const viewport=viewportRef.current;
@@ -239,7 +261,7 @@ export function UnionWhatsAppMediaViewer({
   };
 
   const downloadPhoto=async()=>{
-    if(downloadGate.current)return;
+    if(downloadGate.current||imageStatus!=="loaded")return;
     downloadGate.current=true;
     setDownloadBusy(true);
     setDownloadError("");
@@ -287,15 +309,20 @@ export function UnionWhatsAppMediaViewer({
       onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}
       aria-label={isImage?"Visualização da imagem — use a roda do mouse, dois dedos ou os botões para ampliar":undefined}>
       {isImage
-        ?<img ref={imageRef} crossOrigin={isPhoto&&corsFailedUrl!==url?"anonymous":undefined} src={url} alt={name} draggable={false}
-          onError={()=>{if(isPhoto&&corsFailedUrl!==url)setCorsFailedUrl(url);}}
+        ?<div className="relative flex h-full min-h-0 w-full items-center justify-center" onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}>
+          <img key={imageAttemptKey} ref={imageRef} crossOrigin={useImageCors?"anonymous":undefined} src={url} alt={name} draggable={false}
+          onLoad={()=>setImageResult({key:imageAttemptKey,status:"loaded"})}
+          onError={handleImageError}
           onDragStart={event=>event.preventDefault()}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove}
           onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd}
           onDoubleClick={()=>zoom>1?resetZoom():changeZoom(2)}
           style={{transform:"translate3d("+pan.x+"px,"+pan.y+"px,0) rotate("+rotation+"deg) scale("+(zoom*fitScale)+")",
             touchAction:"none",cursor:zoom>1?"grab":"zoom-in"}}
-          className="max-h-full max-w-full select-none object-contain"/>
+          className={`max-h-full max-w-full select-none object-contain ${imageStatus==="loaded"?"":"invisible"}`}/>
+          {imageStatus==="loading"&&<div role="status" aria-label="Carregando imagem" className="pointer-events-none absolute inset-0 flex items-center justify-center"><LoaderCircle size={28} className="animate-spin text-white"/></div>}
+          {imageStatus==="failed"&&<div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center text-sm text-white"><span>Não foi possível carregar a imagem.</span><button type="button" onClick={()=>void retryImage()} className="rounded-md bg-card px-3 py-2 font-semibold text-card-foreground">Tentar novamente</button></div>}
+          </div>
         :type==="video"
           ?<div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-3"
             onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}>
@@ -363,7 +390,7 @@ export function UnionWhatsAppMediaViewer({
           {detached?<PanelTop size={14}/>:<ExternalLink size={14}/>}
           {detached?"Reintegrar ao CRM":"Destacar janela"}
         </button>
-        {imageDownloads||<button type="button" onClick={()=>void downloadPhoto()} disabled={downloadBusy}
+        {imageDownloads||<button type="button" onClick={()=>void downloadPhoto()} disabled={downloadBusy||imageStatus!=="loaded"}
           aria-label="Baixar imagem em WebP" title="Baixar imagem em WebP"
           className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50">
           {downloadBusy?<LoaderCircle size={14} className="animate-spin"/>:<Download size={14}/>}
