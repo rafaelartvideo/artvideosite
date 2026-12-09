@@ -279,10 +279,7 @@ export async function renderSignedDocumentPdf(input: RenderSignedDocumentPdfInpu
   const pageCount = pages.length;
   const baseline = Math.max(10, marginBottom * 0.45);
   const footerLeft = printable(`Documento assinado eletronicamente | ${input.verificationCode}`);
-  // Quando o snapshot traz o responsável pela impressão, posicioná-lo à
-  // direita sem invadir a numeração central.
-  const printerName = printable(snapshot.printedBy || snapshot.printed_by || "");
-  const footerRight = printerName && printerName !== "—" ? `Impresso por ${printerName}` : "";
+  // Documentos assinados não identificam o operador de impressão no rodapé.
   const maxSideWidth = Math.max(65, (pageWidth - marginLeft - marginRight - 115) / 2);
   const fitFooter = (value: string, maxWidth: number, fontSize: number) => {
     if (regular.widthOfTextAtSize(value, fontSize) <= maxWidth) return value;
@@ -300,12 +297,6 @@ export async function renderSignedDocumentPdf(input: RenderSignedDocumentPdfInpu
       const pageLabelWidth = regular.widthOfTextAtSize(printable(pageLabel), 8);
       currentPage.drawText(printable(pageLabel),
         { x: (pageWidth - pageLabelWidth) / 2, y: baseline, size: 8, font: regular, color: MUTED });
-    }
-    if (footerRight) {
-      const rightText = fitFooter(printable(footerRight), maxSideWidth, 6.5);
-      currentPage.drawText(rightText,
-        { x: pageWidth - marginRight - regular.widthOfTextAtSize(rightText, 6.5),
-          y: baseline, size: 6.5, font: regular, color: MUTED });
     }
   });
 
