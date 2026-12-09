@@ -214,7 +214,7 @@ function snapshotChecklists(template: PrintTemplateEditorValue, context: PrintOr
   const checklist = context.checklist;
   if (!checklist) return [];
   return checklist.stages
-    .filter(stage => template.selectedFields.has(`checklists.${stage.stage_type_snapshot}`))
+    .filter(stage => template.selectedFields.has(`checklists.${stage.stage_type_snapshot}`) && stage.items.length > 0)
     .sort((left, right) => left.sort_order - right.sort_order)
     .map(stage => ({
       id: stage.id,
@@ -253,7 +253,7 @@ export function buildOrderDocumentSignatureSnapshot(
   const template = { ...sourceTemplate, selectedFields: normalizePrintSelectedFields(sourceTemplate.selectedFields) };
   const selectedFields = PRINT_FIELD_REGISTRY
     .flatMap(section => section.fields.map(field => field.key))
-    .filter(key => key !== "system.printed_by" && template.selectedFields.has(key));
+    .filter(key => template.selectedFields.has(key));
   const sections = PRINT_FIELD_REGISTRY
     .filter(section => section.key !== "system" && section.key !== "checklists")
     .map(section => ({
