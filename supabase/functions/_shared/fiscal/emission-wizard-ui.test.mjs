@@ -36,7 +36,8 @@ test("configuração fiscal compartilha ambiente e modelo em todas as seções",
  assert.match(settings,/headerActions=\{<AdminSelect ariaLabel="Ambiente fiscal"/);
  assert.match(settings,/key=\{organizationId\+"[:]"\+model\+"[:]"\+environment\}/);
  assert.match(settings,/FiscalPreparationPanel tenant organizationId=\{organizationId\} fiscalModel=\{model\} environment=\{environment\}/);
- assert.match(settings,/CatalogLinks organizationId=\{organizationId\} model=\{model\} environment=\{environment\}/);
+ assert.match(settings,/<CatalogLinks\b[^>]*\borganizationId=\{organizationId\} model=\{model\} environment=\{environment\}/);
+ assert.match(settings,/<FiscalCatalogReadinessPanel\b[^>]*\borganizationId=\{organizationId\} model=\{model\} environment=\{environment\}/);
  assert.match(preparation,/const productionRead=environment===undefined\?production:environment===1/);
  assert.match(settings,/disabled=\{writeBusy\}/);
  for(const name of ["FiscalTenantSettings.tsx","FiscalIntegrationPanel.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
