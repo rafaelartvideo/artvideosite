@@ -446,6 +446,9 @@ export interface ServiceOrder {
   assigned_to: string | null;
   assigned_profile?: { id: string; full_name: string | null } | null;
   technician_id: string | null;
+  equipment_provisional_fields?: string[];
+  equipment_received_at?: string | null;
+  equipment_received_by?: string | null;
   equipment_type_id: string | null;
   equipment_brand_id: string | null;
   equipment_model_id: string | null;

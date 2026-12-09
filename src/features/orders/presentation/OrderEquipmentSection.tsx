@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import type { RuleSet } from "../domain/order-rules";
-import { Plus, Tag, ScanLine } from "lucide-react";
+import { Plus, Tag, ScanLine, ClipboardPen } from "lucide-react";
+import { collectProvisionalFields, fieldIsProvisional, isMissing, PROVISIONAL_TEXT, readProvisionalFields, toggleProvisionalField, type ProvisionalField } from "../domain/order-provisional-equipment";
+import { ProvisionalEquipmentPhoto, ProvisionalFieldButton } from "./OrderProvisionalEquipment";
 import { AdminButton, AdminDialog, BtnPrimary, Section } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { readSerialCodes } from "../domain/read-serial-code";
@@ -102,6 +104,8 @@ export function OrderEquipmentSection({
   };
 
   const editingOS = editing;
+  const receiving = Boolean(editingOS && !disposalMode && form.equipment_provisional_fields?.length && !form.equipment_received_at);
+  const canFillSerial = receiving && !form.serial_number_original;
   const hasPermission = (permission: string) => permission === "equipment.create" && canCreate;
   const setQuickEquipment = (open: boolean) => {
     if (open) onCreateEquipment();
@@ -135,7 +139,7 @@ export function OrderEquipmentSection({
   const showSerial = intakeMode || disposalMode || (technicalFields.some(relation =>
     relation.technical_field?.field_key === "numero_serie"
       && relation.technical_field?.is_active !== false
-  ) || Boolean(editingOS && String(form.serial_number || "").trim()))
+  ) || Boolean(editingOS && String(form.serial_number || "").trim()) || (receiving && form.equipment_provisional_fields.includes("serial_number")))
     && (rules.fields.serial_number?.mode !== "hidden" || Boolean(editingOS && form.serial_number));
   const showDeviceUnlock = !disposalMode && isMobileDeviceType(equipmentTypes.find(type => type.id === form.equipment_type_id)?.name)
     && (unlockCanManage || unlockCanView);
@@ -144,6 +148,12 @@ export function OrderEquipmentSection({
   const extraFieldSpanClass = (index: number) => extraFieldCount % 2 === 1 && index === extraFieldCount - 1 ? "sm:col-span-2" : "";
   const labelImages = images.filter(image => image.kind === "label");
   const otherImages = images.filter(image => image.kind !== "label");
+  const provisionalAllowed = !editingOS && !intakeMode && !disposalMode;
+  const pending = readProvisionalFields(form.equipment_provisional_fields);
+  const isPending = (field: ProvisionalField) => !disposalMode && !form.equipment_received_at && fieldIsProvisional(form, field);
+  const toggle = (field: ProvisionalField) => onFieldChange("equipment_provisional_fields", toggleProvisionalField(pending, field));
+  const markAll = () => onFieldChange("equipment_provisional_fields", [...new Set([...pending, ...collectProvisionalFields(form, rules, images, technicalFields, showSerial)])]);
+  const fieldButton = (field: ProvisionalField, label: string, value: unknown) => provisionalAllowed && isMissing(value) ? <ProvisionalFieldButton field={field} label={label} active={isPending(field)} onToggle={toggle}/> : null;
 
   return (
     <Section
@@ -168,7 +178,7 @@ export function OrderEquipmentSection({
               value={typeOptions.find(type => type.id === form.equipment_type_id)?.name || ""}
               selectedId={form.equipment_type_id || ""}
               options={typeOptions}
-              placeholder="Digite ou selecione o equipamento..."
+              placeholder={isPending("equipment_type_id") && !form.equipment_type_id ? PROVISIONAL_TEXT : "Digite ou selecione o equipamento..."}
               emptyText="Nenhum equipamento encontrado."
               onChange={() => {}}
               onSelect={option => {
@@ -183,7 +193,8 @@ export function OrderEquipmentSection({
             />
           </div>
 
-          {!editingOS && hasPermission("equipment.create") && (
+          {fieldButton("equipment_type_id", "Tipo de equipamento", form.equipment_type_id)}
+          {(!editingOS || receiving) && hasPermission("equipment.create") && (
             <BtnPrimary
               className="h-[42px] w-[42px] shrink-0 justify-center !p-0 sm:w-auto sm:!px-4"
               onClick={() => setQuickEquipment(true)}
@@ -195,9 +206,12 @@ export function OrderEquipmentSection({
             </BtnPrimary>
           )}
         </div>
+        {provisionalAllowed && <div className="sm:col-span-2 flex flex-wrap items-center gap-2"><AdminButton variant="secondary" onClick={markAll} title="Preencher os dados ausentes e fotos provisórias" className="h-[42px] gap-2"><ClipboardPen size={16}/>Sem equipamento</AdminButton>{pending.length>0 && <AdminButton variant="secondary" size="sm" onClick={() => onFieldChange("equipment_provisional_fields", [])}>Desfazer provisórios</AdminButton>}</div>}
+        {receiving && <div className="sm:col-span-2 rounded-lg border border-border p-3"><p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento</p><p className="mt-1 text-xs text-muted-foreground">Complete os dados e substitua as fotos provisórias. Depois confirme o recebimento e salve a OS.</p><label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(form.confirm_equipment_receipt)} onChange={e=>onFieldChange("confirm_equipment_receipt",e.target.checked)}/> Confirmo o recebimento físico do equipamento</label></div>}
+        {provisionalAllowed && isPending("receipt") && <p className="sm:col-span-2 text-xs text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento. Os dados existentes foram preservados.</p>}
 
-        <div className={(!disposalMode&&rules.fields.equipment_brand_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"min-w-0"}>
-          <CatalogCombobox
+        <div className={(!disposalMode&&rules.fields.equipment_brand_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"flex min-w-0 items-end gap-2"}>
+          <div className="min-w-0 flex-1"><CatalogCombobox
             key={form.equipment_type_id || "no-type"}
             label="Marca"
             required={intakeMode||!editingOS&&rules.fields.equipment_brand_id?.mode==="required"&&rules.fields.equipment_brand_id?.stage==="create"}
@@ -207,7 +221,7 @@ export function OrderEquipmentSection({
             selectedId={form.equipment_brand_id || ""}
             options={brandOptions}
             disabled={!form.equipment_type_id}
-            placeholder={form.equipment_type_id ? "Digite ou selecione a marca..." : "Selecione o tipo primeiro"}
+            placeholder={isPending("equipment_brand_id") && !form.equipment_brand_id ? PROVISIONAL_TEXT : form.equipment_type_id ? "Digite ou selecione a marca..." : "Selecione o tipo primeiro"}
             emptyText="Nenhuma marca encontrada para este equipamento."
             onChange={() => {}}
             onSelect={option => {
@@ -216,11 +230,12 @@ export function OrderEquipmentSection({
               upF("equipment_brand_id", id);
               upF("equipment_model_id", "");
             }}
-          />
+          /></div>
+          {fieldButton("equipment_brand_id", "Marca", form.equipment_brand_id)}
         </div>
 
-        <div className={(!disposalMode&&rules.fields.equipment_model_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"min-w-0"}>
-          <CatalogCombobox
+        <div className={(!disposalMode&&rules.fields.equipment_model_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"flex min-w-0 items-end gap-2"}>
+          <div className="min-w-0 flex-1"><CatalogCombobox
             key={form.equipment_brand_id || "no-brand"}
             label="Modelo"
             required={intakeMode||!editingOS&&rules.fields.equipment_model_id?.mode==="required"&&rules.fields.equipment_model_id?.stage==="create"}
@@ -230,11 +245,12 @@ export function OrderEquipmentSection({
             selectedId={form.equipment_model_id || ""}
             options={modelOptions}
             disabled={!form.equipment_brand_id}
-            placeholder={form.equipment_brand_id ? "Digite ou selecione o modelo..." : "Selecione a marca primeiro"}
+            placeholder={isPending("equipment_model_id") && !form.equipment_model_id ? PROVISIONAL_TEXT : form.equipment_brand_id ? "Digite ou selecione o modelo..." : "Selecione a marca primeiro"}
             emptyText="Nenhum modelo encontrado para esta marca."
             onChange={() => {}}
             onSelect={option => upF("equipment_model_id", option?.id || "")}
-          />
+          /></div>
+          {fieldButton("equipment_model_id", "Modelo", form.equipment_model_id)}
         </div>
 
         {extraFieldCount > 0 && <div className="grid min-w-0 w-full grid-cols-1 gap-4 sm:col-span-2 sm:grid-cols-2">
@@ -246,12 +262,13 @@ export function OrderEquipmentSection({
               className="w-full"
               type="text"
               value={form.serial_number || ""}
-              disabled={editingOS}
+              disabled={editingOS && !canFillSerial}
               onChange={(e: any) => upF("serial_number", e.target.value)}
-              placeholder="Digite o número de série do equipamento"
+              placeholder={isPending("serial_number") ? PROVISIONAL_TEXT : "Digite o número de série do equipamento"}
             />
           </div>
 
+          {fieldButton("serial_number", "Número de série", form.serial_number)}
           {!editingOS && (
             <AdminButton
               variant="secondary"
@@ -320,8 +337,8 @@ export function OrderEquipmentSection({
           if (!field) return null;
           const isCurrentField = technicalFields.some(item => item.technical_field_id === relation.technical_field_id);
           return (
-            <div key={relation.technical_field_id} className={`min-w-0 w-full ${extraFieldSpanClass((showSerial ? 1 : 0) + index)}`}>
-              <FInput
+            <div key={relation.technical_field_id} className={`flex min-w-0 w-full items-end gap-2 ${extraFieldSpanClass((showSerial ? 1 : 0) + index)}`}>
+              <div className="min-w-0 flex-1"><FInput
                 label={field.label}
                 className="w-full"
                 required={intakeMode||relation.required}
@@ -329,8 +346,10 @@ export function OrderEquipmentSection({
                 inputMode={field.field_type==="number"?"decimal":undefined}
                 value={technicalValues[relation.technical_field_id] || ""}
                 disabled={!isCurrentField}
+                placeholder={isPending(`technical:${relation.technical_field_id}`) ? PROVISIONAL_TEXT : undefined}
                 onChange={(e: any) => onTechnicalValueChange(relation.technical_field_id, e.target.value)}
-              />
+              /></div>
+              {fieldButton(`technical:${relation.technical_field_id}`, field.label, technicalValues[relation.technical_field_id])}
             </div>
           );
         })}
@@ -367,6 +386,8 @@ export function OrderEquipmentSection({
                   </div>
                   <OrderImageDownloadMenu images={labelImages} label="foto da etiqueta" />
                 </div>
+                {!labelImages.length && isPending("photo_label") && <div className="mb-3"><ProvisionalEquipmentPhoto kind="label"/></div>}
+                {provisionalAllowed && !labelImages.length && <div className="mb-2 flex justify-end">{fieldButton("photo_label", "Foto da etiqueta", "")}</div>}
                 <OrderImagesField
                   embedded
                   equipmentLayout
@@ -388,6 +409,8 @@ export function OrderEquipmentSection({
                   </div>
                   <OrderImageDownloadMenu images={otherImages} label={intakeMode?"fotos do defeito":"fotos do equipamento"} />
                 </div>
+                {!otherImages.length && isPending("photo_equipment") && <div className="mb-3"><ProvisionalEquipmentPhoto kind="equipment"/></div>}
+                {provisionalAllowed && !otherImages.length && <div className="mb-2 flex justify-end">{fieldButton("photo_equipment", "Foto do equipamento", "")}</div>}
                 <OrderImagesField
                   embedded
                   equipmentLayout
@@ -404,7 +427,7 @@ export function OrderEquipmentSection({
           </div>
         )}
 
-        {!editingOS && <NewOrderEntryChecklist equipmentTypeId={form.equipment_type_id} />}
+        {!editingOS && !isPending("receipt") && <NewOrderEntryChecklist equipmentTypeId={form.equipment_type_id} />}
       </div>
     </Section>
   );

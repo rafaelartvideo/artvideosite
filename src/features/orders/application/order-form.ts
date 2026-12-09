@@ -141,7 +141,8 @@ export function prepareOrderForm({
   for (const relation of technicalFields) {
     const field = relation.technical_field;
     const value = String(technicalValues[relation.technical_field_id] ?? "").trim();
-    if (relation.required && !value) {
+    const deferred = !editingOrder && Array.isArray(form.equipment_provisional_fields) && (form.equipment_provisional_fields.includes("technical:"+relation.technical_field_id) || (field?.field_key === "numero_serie" && form.equipment_provisional_fields.includes("serial_number")));
+    if (relation.required && !value && !deferred && !(editingOrder?.equipment_provisional_fields?.length && !editingOrder.equipment_received_at && !form.confirm_equipment_receipt)) {
       return { error: `Informe ${field?.label || "o campo técnico"}.` };
     }
   }
@@ -197,7 +198,8 @@ export function buildOrderPayload({
     brand_id: form.brand_id || null,
     product_id: form.product_id || null,
     model: form.model || null,
-    ...(!editingOrder ? {
+    ...(!editingOrder ? { equipment_provisional_fields: form.equipment_provisional_fields || [] } : {}),
+    ...(!editingOrder || (editingOrder.equipment_provisional_fields?.length && !editingOrder.equipment_received_at && !editingOrder.serial_number) ? {
       serial_number: String(form.serial_number || "").trim() || null,
     } : {}),
     external_os_number: String(form.external_os_number || "").trim() || null,

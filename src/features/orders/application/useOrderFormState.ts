@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { ServiceOrderTechnicalValue } from "@/features/equipment/domain/equipment";
 import type { DeviceUnlockType } from "../infrastructure/order-device-unlock.repository";
 
+import { readProvisionalFields, type ProvisionalField } from "../domain/order-provisional-equipment";
+
 type OrderType = "internal" | "external";
 
 // O modal compartilhado trabalha com horário local de Brasília.
@@ -33,10 +35,14 @@ const createEmptyOrderForm = () => ({
   brand_id: "",
   product_id: "",
   model: "",
+  equipment_provisional_fields: [] as ProvisionalField[],
+  equipment_received_at: "",
+  confirm_equipment_receipt: false,
   equipment_type_id: "",
   equipment_brand_id: "",
   equipment_model_id: "",
   serial_number: "",
+  serial_number_original: "",
   accessories: "",
   equipment_condition: "",
   priority: "normal",
@@ -111,7 +117,7 @@ export function useOrderFormState() {
         .concat(order.seller_id ? [order.seller_id] : []),
     )));
     setNeedsScheduling(Boolean(order.scheduled_at));
-    setHasAccessories(Boolean(String(order.accessories || "").trim()));
+    setHasAccessories(Boolean(String(order.accessories || "").trim()) && order.accessories !== "Sem acessórios");
     setForm({
       ...createEmptyOrderForm(),
       service_id: order.service_id || "",
@@ -128,10 +134,13 @@ export function useOrderFormState() {
       brand_id: order.brand_id || "",
       product_id: order.product_id || "",
       model: order.model || "",
+      equipment_provisional_fields: readProvisionalFields(order.equipment_provisional_fields),
+      equipment_received_at: order.equipment_received_at || "",
       equipment_type_id: order.equipment_type_id || "",
       equipment_brand_id: order.equipment_brand_id || "",
       equipment_model_id: order.equipment_model_id || "",
       serial_number: order.serial_number || "",
+      serial_number_original: order.serial_number || "",
       accessories: order.accessories || "",
       equipment_condition: order.equipment_condition || "",
       priority: order.priority || "normal",

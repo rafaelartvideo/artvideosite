@@ -78,7 +78,7 @@ export const listServiceOrderUsedItems = (serviceOrderId: string) =>
 export const getServiceOrderResolutionState = (serviceOrderId: string) =>
   supabase
     .from("service_orders")
-    .select("is_solved,return_root_id,diagnosis,solution,cannot_be_solved,cannot_be_solved_reason,order_rules_snapshot,custom_field_values")
+    .select("is_solved,return_root_id,diagnosis,solution,cannot_be_solved,cannot_be_solved_reason,order_rules_snapshot,custom_field_values,equipment_provisional_fields,equipment_received_at,serial_number")
     .eq("id", serviceOrderId)
     .maybeSingle();
 
@@ -195,6 +195,9 @@ export const updateServiceOrder = (
   serviceOrderId: string,
   payload: Record<string, unknown>,
 ) => supabase.from("service_orders").update(payload).eq("organization_id", organizationId).eq("id", serviceOrderId);
+
+export const confirmOrderEquipmentReceipt = (organizationId: string, serviceOrderId: string) =>
+  supabase.from("service_orders").update({ equipment_received_at: new Date().toISOString() }).eq("organization_id", organizationId).eq("id", serviceOrderId).select("equipment_received_at").single();
 
 export const clearServiceOrderTechnicians = (serviceOrderId: string) =>
   supabase

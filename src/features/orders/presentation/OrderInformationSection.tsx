@@ -8,6 +8,8 @@ import { EmployeeMultiSelect } from "./OrderFormControls";
 import { OrderServiceScheduleDraftDialog, type ServiceScheduleDraft } from "./OrderServiceScheduleDraftDialog";
 import { useAuth } from "@/lib/auth";
 import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
+import { ProvisionalFieldButton } from "./OrderProvisionalEquipment";
+import { toggleProvisionalField } from "../domain/order-provisional-equipment";
 
 function localOrderTimeToIso(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return "";
@@ -29,6 +31,7 @@ function isoToLocalOrderTime(value: string): string {
 
 export function OrderInformationSection({
   isDisposal = false,
+  intakeMode = false,
   form,
   editingOrder,
   rules,
@@ -51,6 +54,7 @@ export function OrderInformationSection({
   getSla,
 }: {
   isDisposal?: boolean;
+  intakeMode?: boolean;
   form: any;
   editingOrder: any;
   rules: RuleSet;
@@ -122,6 +126,7 @@ export function OrderInformationSection({
     setScheduleDialogOpen(false);
   };
   const upF = onFieldChange;
+  const accessoriesPending = !isDisposal && !form.equipment_received_at && form.equipment_provisional_fields?.includes("accessories") && !form.accessories;
   const setSelectedTechnicianIds = onTechniciansChange;
   const setSelectedSellerIds = onSellersChange;
   const getSituationsForType = getSituations;
@@ -205,12 +210,14 @@ export function OrderInformationSection({
                   <div>
                     <label className="block text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider mb-1.5">Possui acessórios?</label>
                     <AdminSegmentedControl
-                      value={hasAccessories ? "yes" : "no"}
-                      onChange={value => { const nextHasAccessories = value === "yes"; setHasAccessories(nextHasAccessories); if (!nextHasAccessories) upF("accessories", ""); }}
+                      value={accessoriesPending ? "pending" : hasAccessories ? "yes" : "no"}
+                      onChange={value => { const nextHasAccessories = value === "yes"; setHasAccessories(nextHasAccessories); if (!nextHasAccessories) upF("accessories", form.equipment_provisional_fields?.includes("accessories") ? "Sem acessórios" : ""); }}
                       options={[{ value: "yes", label: "Sim" }, { value: "no", label: "Não" }]}
                       className="w-fit grid-cols-2"
                     />
                   </div>
+                  {!editingOS && !intakeMode && !form.accessories && <div className="flex items-center gap-2"><ProvisionalFieldButton field="accessories" label="Acessórios" active={Boolean(accessoriesPending)} onToggle={field=>upF("equipment_provisional_fields",toggleProvisionalField(form.equipment_provisional_fields,field))}/><span className="text-xs text-muted-foreground">Não informado</span></div>}
+                  {accessoriesPending && <p className="text-xs text-amber-700 dark:text-amber-400">Não informado. Selecione Sim ou Não quando receber o aparelho.</p>}
                   {hasAccessories && (
                     <FInput
                       label="Acessórios"

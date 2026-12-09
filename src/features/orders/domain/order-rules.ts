@@ -35,11 +35,15 @@ export function resolveRules(rows:RuleRow[],serviceId?:string|null,equipmentId?:
  return result;
 }
 export function validateRules(rules:RuleSet,form:Record<string,any>,images:Array<{kind?:string}>,stage:RuleStage):string|null {
+ const pending: string[] = Array.isArray(form.equipment_provisional_fields) ? form.equipment_provisional_fields : [];
+ const provisional = (key: string) => stage === "create" && pending.includes(key) && ["equipment_type_id","equipment_brand_id","equipment_model_id","serial_number","accessories"].includes(key);
+ if(stage !== "create" && pending.length && !form.equipment_received_at) return "Registre o recebimento e complete os dados reais do equipamento antes de prosseguir.";
  for(const [key,label] of Object.entries(fieldLabels)){
+  if(provisional(key))continue;
   if(requiredAt(rules.fields[key],stage)&&!String(form[key]??"").trim())return "Preencha o campo obrigatório: "+label+".";
  }
  for(const [key,label] of Object.entries(photoLabels)){
-  const item=rules.photos[key];if(!requiredAt(item,stage))continue;
+  const item=rules.photos[key];if(stage==="create" && pending.includes("photo_"+key))continue;if(!requiredAt(item,stage))continue;
   const count=images.filter(image=>(image.kind==="label"?"label":"equipment")===key).length;
   const min=Math.min(20,Math.max(1,Number(item.minCount)||1));
   if(count<min)return "Adicione pelo menos "+min+" foto(s) em "+label+".";

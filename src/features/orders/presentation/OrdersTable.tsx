@@ -1,3 +1,4 @@
+import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { OrderLogisticsSection, canUseOrderLogistics } from "@/features/field-tracking/presentation/LogisticsJobsWorkspace";
 import { OrderConclusionButton } from "./OrderConclusionButton";
@@ -286,7 +287,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                       {hasActiveFilters && <span className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] px-1.5 font-mono text-[11px] font-black text-[#0057e7]">{rowNumber(index)}</span>}
                       <span aria-label={o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)) }} />
                       <div className="min-w-0">
-                        {hasPermission("orders.table.os") && <p className="font-mono text-lg font-black text-foreground">OS {o.os_number || "—"}</p>}
+                        {hasPermission("orders.table.os") && <p className="font-mono text-lg font-black text-foreground">OS {o.os_number || "—"}</p>}{hasPermission("orders.table.os") && hasPendingEquipment(o) && <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente</span>}
                         {hasPermission("orders.table.external_os") && o.external_os_number && <p className="truncate text-sm font-black text-muted-foreground">OS Externa {o.external_os_number}</p>}
                         {hasPermission("orders.table.customer") && <p className="truncate text-sm font-bold text-foreground">{(o.customer as any)?.full_name || "—"}</p>}
                       </div>
@@ -301,7 +302,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                         {situationHistoryButton(o)}
                       </div>
                     : <span className="text-xs text-muted-foreground">—</span>)}
-                  {o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}
+                  {hasPendingEquipment(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">Equipamento pendente</span>}{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}
                 </div>
                 <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-xs">
                   <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Data de abertura</p><p className="truncate font-medium text-muted-foreground">{o.created_at ? fmtDate(o.created_at, true) : "—"}</p></div>

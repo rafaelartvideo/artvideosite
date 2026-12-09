@@ -30,6 +30,16 @@ test("fotos e campos obrigatórios são validados na etapa correta",()=>{
  assert.match(rules.validateRules(staged,{customer_notes:"Defeito",diagnosis:"Identificado",solution:"Reparo concluído"},[],"finish"),/Fotos do equipamento/);
 });
 
+test("dados provisórios permitem apenas abertura e não substituem evidência real",()=>{
+ const config=rules.resolveRules([]);
+ const form={customer_notes:"Defeito",equipment_provisional_fields:["photo_label","receipt"]};
+ assert.equal(rules.validateRules(config,form,[],"create"),null);
+ assert.match(rules.validateRules(config,{...form,customer_notes:""},[],"create"),/Descrição do problema/);
+ assert.match(rules.validateRules(config,form,[],"start"),/recebimento/);
+ assert.match(rules.validateRules(config,form,[],"finish"),/recebimento/);
+ assert.match(rules.validateRules(config,{...form,equipment_received_at:"2026-12-09",diagnosis:"Teste",solution:"Teste"},[],"finish"),/Foto da etiqueta/);
+});
+
 test("diagnóstico e solução podem ser exigidos, ocultos ou opcionais por empresa",()=>{
  const defaults=rules.resolveRules([]);
  assert.equal(defaults.fields.diagnosis.mode,"required");
