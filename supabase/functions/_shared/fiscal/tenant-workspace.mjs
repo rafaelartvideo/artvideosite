@@ -231,7 +231,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
  if(![undefined,"os","sale"].includes(body.sourceType)||!tenantPermission(action,permitted,body.sourceType)||body.organizationId!==org)fail("FISCAL_ACCESS_DENIED");
  const scope=q=>q.eq("organization_id",org).eq("binding_id",b.id);
  const draftFields="id,service_order_id,os_number,model,state,summary,source_updated_at,created_at,updated_at";
- const linkFields="id,model,target_id,profile_id,profile_version,catalog_code,profile_label,session_revision,updated_at";
+ const linkFields="id,model,target_id,profile_id,profile_version,catalog_code,profile_label,session_revision,updated_at,tax_group_id";
  const now=()=>new Date().toISOString();
  const targetTable=model=>model==="NFSE"?"general_services":"inventory_items";
  const catalogEnvironment=body.environment===1?1:2;
@@ -948,7 +948,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const matches=profiles.filter(p=>p.model===body.model&&p.id===body.profileId&&p.version===body.profileVersion&&(body.model==="NFSE"||p.catalogCode===body.catalogCode));
    if(matches.length!==1)fail("PROFILE_OR_SERIES_UNVERIFIED");
    const p=matches[0];
-   const rows=ids.map(id=>({organization_id:org,binding_id:b.id,environment:catalogEnvironment,model:body.model,target_id:id,profile_id:p.id,profile_version:p.version,catalog_code:p.catalogCode,profile_label:p.label||"",session_revision:account.session_revision,updated_by:actorId,updated_at:now()}));
+   const rows=ids.map(id=>({tax_group_id:null,organization_id:org,binding_id:b.id,environment:catalogEnvironment,model:body.model,target_id:id,profile_id:p.id,profile_version:p.version,catalog_code:p.catalogCode,profile_label:p.label||"",session_revision:account.session_revision,updated_by:actorId,updated_at:now()}));
    const saved=result(await admin.from("fiscal_catalog_links").upsert(rows,{onConflict:"binding_id,environment,model,target_id"}).select(linkFields));
    if(!Array.isArray(saved)||saved.length!==ids.length)fail("FISCAL_WORKSPACE_PERSISTENCE_FAILED");
    return bulk?{saved:saved.length,links:saved}:saved[0];

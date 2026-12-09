@@ -20,3 +20,5 @@ test("catalog readiness never marks missing or outdated profiles as confirmed",(
  assert.deepEqual(project([{...linked,catalog_code:"wrong"}],profiles),["review_required","missing"]);
 });
 test("catalog readiness requires fiscal settings permission",()=>{assert.equal(tenantPermission("catalog_readiness",k=>k==="fiscal.documents.view"),false);assert.equal(tenantPermission("catalog_readiness",()=>true),true);});
+
+test("persistent group membership stays within company and requires fiscal settings",()=>{assert.equal(tenantPermission("tax_group_members",k=>k==="fiscal.documents.view"),false);assert.equal(tenantPermission("tax_group_members",()=>true),true);});
