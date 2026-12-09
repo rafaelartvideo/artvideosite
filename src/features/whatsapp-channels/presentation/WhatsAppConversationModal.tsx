@@ -442,7 +442,25 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         </Suspense>
         </div>
       </div>
-    </div> : state.status === "empty" && state.canStart ? <WhatsAppDraftConversation
+    </div> : source.kind==="order" && !signatureLink && state.status==="empty" && state.canStart ? <Suspense fallback={<div className="flex h-full items-center justify-center"><LoadingState text="Carregando atendimento..." /></div>}>
+      <EmbeddedWhatsAppConversation
+        key={state.phone || chosenRecipient?.phone || phone}
+        embedded
+        embeddedFullControls
+        detachedWindow={detached}
+        initialMessage={!notificationSent?source.initialMessage:undefined}
+        embeddedDraft={{
+          phone:state.phone || chosenRecipient?.phone || phone,
+          name:state.contactName || chosenRecipient?.name || customerName,
+          starting,error:startError,onSend:sendFirstMessage,onEditMessage:()=>setStartError(""),
+        }}
+        onChangeRecipient={orderRecipients.length>1
+          ? ()=>{firstSendIdRef.current=null;setChosenRecipient(null);setState({status:"choosing",recipients:orderRecipients});}
+          : undefined}
+        onBack={onClose}
+        onConfigure={()=>{onClose();navigate(adminPath("tools","union-whatsapp","configuracoes"));}}
+      />
+    </Suspense> : state.status === "empty" && state.canStart ? <WhatsAppDraftConversation
       organizationId={organizationId}
       phone={state.phone || chosenRecipient?.phone || phone}
       name={state.contactName || chosenRecipient?.name || customerName}
