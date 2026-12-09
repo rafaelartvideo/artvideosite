@@ -137,6 +137,15 @@ export function reuseDetachedWhatsAppWindow(context:WhatsAppModalContext):boolea
   ensureListening();
   const previousOrganization=current.context.organizationId;
   current.context=context;
+  if(context.source.loadDocumentOptions){
+    void context.source.loadDocumentOptions().then(options=>{
+      if(activeSession()!==current || current.context!==context)return;
+      current.context={...context,source:{...context.source,documentOptions:options}};
+      if(current.ready)sendMessage(current.popup,current.context,{type:"union-whatsapp-detached-context",
+        documentOptions:options,signatureLink:context.source.signatureLink,signatureRecipientPhone:context.source.signatureRecipientPhone,
+        initialMessage:context.source.signatureLink?context.source.initialMessage:undefined});
+    }).catch(()=>undefined);
+  }
   if(previousOrganization!==context.organizationId){
     // A company change must load the protected route again, never carry
     // conversation state across organizations.
