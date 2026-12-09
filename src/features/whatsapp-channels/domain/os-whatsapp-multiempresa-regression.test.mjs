@@ -1219,7 +1219,9 @@ test("WhatsApp da nova OS reutiliza a mesma janela destacada sem abrir vários p
   const manager=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppWindowManager.ts");
   const popup=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppOrderPage.tsx");
   assert.match(modal,/reuseDetachedWhatsAppWindow\(next\)/);
-  assert.match(modal,/registerDetachedWhatsAppWindow\(popup,context.source.signatureLink\?/);
+  assert.match(modal,/registerDetachedWhatsAppWindow\(popup,\{\.\.\.context,source:\{\.\.\.context.source,documentOptions:options\?\?context.source.documentOptions,initialMessage:context.source.signatureLink\?draft\?\?context.source.initialMessage:context.source.initialMessage\}\}\)/);
+  assert.match(manager,/current\.context!==context/);
+  assert.match(manager,/documentOptions:options/);
   assert.match(modal,/detachedWhatsAppPopupName\(\)/);
   assert.match(modal,/resizable=no/);
   assert.match(manager,/let session:Session\|null=null/);
