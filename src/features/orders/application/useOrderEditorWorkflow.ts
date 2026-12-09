@@ -1,5 +1,5 @@
 import { useRef, type Dispatch, type SetStateAction } from "react";
-import { normalizeProvisionalFields, hasPendingEquipment } from "../domain/order-provisional-equipment";
+import { collectProvisionalFields, hasPendingEquipment } from "../domain/order-provisional-equipment";
 import { confirmOrderEquipmentReceipt } from "../infrastructure/orders.repository";
 import { buildOrderPayload, buildTechnicalValuesPayload, prepareOrderForm } from "./order-form";
 import { getOrderEditState, getOrderSubmissionStatus } from "./order-management";
@@ -33,7 +33,8 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
    if(!isDisposal && formState.hasAccessories&&!String(formState.form.accessories||"").trim() && !(formState.form.equipment_provisional_fields.includes("accessories") && !formState.form.confirm_equipment_receipt && !formState.form.equipment_received_at)){showToast({msg:"Descreva os acessórios da OS ou selecione Não.",type:"error"});return false;}
   const unlock=formState.form;
   const technicalFields=(isDisposal ? [] : workspace.technicalFieldLinks).filter((link:any)=>link.equipment_type_id===formState.form.equipment_type_id).map((link:any)=>({...link,technical_field:link.technical_field||workspace.technicalFields.find((field:any)=>field.id===link.technical_field_id)}));
-  const normalizedOrderForm = isDisposal ? { ...formState.form, order_type: "internal" as const, equipment_provisional_fields: [] } : editingOrder ? formState.form : {...formState.form,equipment_provisional_fields:normalizeProvisionalFields(formState.form,images.orderImages,technicalFields)};
+  const effectiveRules=editingOrder?(editingOrder.order_rules_snapshot||defaultRules):resolveRules(rulesQuery.data||[],formState.form.service_type_id,formState.form.equipment_type_id);
+  const normalizedOrderForm = isDisposal ? { ...formState.form, order_type: "internal" as const, equipment_provisional_fields: [] } : editingOrder ? formState.form : {...formState.form,equipment_provisional_fields:formState.form.equipment_provisional_fields.includes("receipt") ? collectProvisionalFields(formState.form,effectiveRules,images.orderImages,technicalFields,technicalFields.some((relation:any)=>relation.technical_field?.field_key==="numero_serie"&&relation.technical_field?.is_active!==false)&&effectiveRules.fields.serial_number?.mode!=="hidden") : []};
   const provisionalCreate = !editingOrder && normalizedOrderForm.equipment_provisional_fields.length > 0;
   const provisionalEdit = Boolean(editingOrder && hasPendingEquipment(editingOrder));
   if(!isDisposal && unlock.unlock_dirty){
@@ -44,7 +45,6 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
       if(!valid){showToast({msg:"Informe um código válido: PIN (4 a 12 dígitos), senha ou desenho com pelo menos 4 pontos.",type:"error"});return false;}
     }
   }
-  const effectiveRules=editingOrder?(editingOrder.order_rules_snapshot||defaultRules):resolveRules(rulesQuery.data||[],formState.form.service_type_id,formState.form.equipment_type_id);
   if(!editingOrder && !isDisposal){if(rulesQuery.isPending){showToast({msg:"Carregando regras da empresa. Tente salvar novamente.",type:"error"});return false;}if(rulesQuery.error){showToast({msg:"Não foi possível carregar as regras da OS.",type:"error"});return false;}const ruleError=validateRules(effectiveRules,normalizedOrderForm,images.orderImages,"create");if(ruleError){showToast({msg:ruleError,type:"error"});return false;}const checklistError=provisionalCreate ? "" : validateNewOrderEntryChecklist();if(checklistError){showToast({msg:checklistError,type:"error"});return false;}}
   const preparation=prepareOrderForm({form:normalizedOrderForm,editingOrder,userId,selectedCustomerId:customers.selectedCustomer?.id,serviceUseCustomerAddress:address.serviceUseCustomerAddress,serviceCustomerAddressOverride:address.serviceCustomerAddressOverride,selectedServiceAddress:address.selectedServiceAddress,needsScheduling:!isDisposal && formState.needsScheduling,equipmentBrands:workspace.equipmentBrands,equipmentModels:workspace.equipmentModels,technicalFields,technicalValues:formState.form.technicalValues});if("error" in preparation){showToast({msg:preparation.error,type:"error"});return false;}
   if (!isDisposal && formState.needsScheduling) {

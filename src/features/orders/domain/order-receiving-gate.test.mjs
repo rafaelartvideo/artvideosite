@@ -42,3 +42,25 @@ test("ação única exige o tipo, preserva dados reais e marca todas as pendênc
  assert.doesNotMatch(equipment,/ProvisionalFieldButton|fieldButton\(/);
  assert.doesNotMatch(information,/ProvisionalFieldButton/);
 });
+
+test("modo sem aparelho atualiza campos apagados e mantém miniaturas no visualizador padrão",()=>{
+ const rules={fields:{},photos:{}};
+ const form={equipment_type_id:"tv",equipment_brand_id:"lg",equipment_model_id:"model"};
+ assert.ok(!collectProvisionalFields(form,rules,[],[],false).includes("equipment_brand_id"));
+ const cleared=collectProvisionalFields({...form,equipment_brand_id:"",equipment_model_id:""},rules,[],[],false);
+ assert.ok(cleared.includes("equipment_brand_id")&&cleared.includes("equipment_model_id"));
+ const equipment=read("presentation/OrderEquipmentSection.tsx");
+ assert.match(equipment,/pending.includes\("receipt"\) \? \[\] : collectProvisionalFields/);
+ assert.match(equipment,/provisionalActive \? "Desativar" : "Ativar"/);
+ assert.equal(equipment.match(/clearSelectionOnEmpty/g)?.length,2);
+ assert.doesNotMatch(equipment,/Os dados existentes foram preservados/);
+ assert.match(equipment,/\(!provisionalActive \|\| !isPending\("photo_label"\)/);
+ assert.match(equipment,/\(!provisionalActive \|\| !isPending\("photo_equipment"\)/);
+ const provisional=read("presentation/OrderProvisionalEquipment.tsx");
+ assert.match(provisional,/<OrderImageThumb image=\{image\} onView=/);
+ assert.match(provisional,/const image: OrderImage = \{ key: "provisional-" \+ kind, kind, name:/);
+ assert.match(read("presentation/OrderDetailsContent.tsx"),/<ProvisionalEquipmentPhoto kind="label" onView=\{onViewImage\}/);
+ const combo=readFileSync("src/shared/ui/admin/CatalogCombobox.tsx","utf8");
+ assert.match(combo,/clearSelectionOnEmpty && allowClear && selectedId && !nextValue.trim\(\)/);
+ assert.match(read("application/useOrderEditorWorkflow.ts"),/collectProvisionalFields\(formState.form,effectiveRules/);
+});

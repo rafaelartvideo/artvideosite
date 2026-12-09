@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RuleSet } from "../domain/order-rules";
 import { Plus, Tag, ScanLine, ClipboardPen } from "lucide-react";
 import { collectProvisionalFields, fieldIsProvisional, PROVISIONAL_TEXT, readProvisionalFields, type ProvisionalField } from "../domain/order-provisional-equipment";
@@ -150,7 +150,18 @@ export function OrderEquipmentSection({
   const otherImages = images.filter(image => image.kind !== "label");
   const provisionalAllowed = !editingOS && !intakeMode && !disposalMode;
   const pending = readProvisionalFields(form.equipment_provisional_fields);
-  const isPending = (field: ProvisionalField) => !disposalMode && !form.equipment_received_at && fieldIsProvisional(form, field);
+  const provisionalActive = provisionalAllowed && pending.includes("receipt");
+  // Recalculate while active, including fields erased after activation and photos removed.
+  const currentPending = provisionalActive ? collectProvisionalFields(form, rules, images, technicalFields, showSerial) : pending;
+  const pendingKey = pending.join("|");
+  const currentPendingKey = currentPending.join("|");
+  useEffect(() => {
+    if (provisionalActive && pendingKey !== currentPendingKey) {
+      onFieldChange("equipment_provisional_fields", currentPending);
+    }
+  }, [provisionalActive, pendingKey, currentPendingKey, onFieldChange]);
+  const isPending = (field: ProvisionalField) => !disposalMode && !form.equipment_received_at &&
+    (provisionalActive ? currentPending.includes(field) : fieldIsProvisional(form, field));
   const markAll = () => {
     if (!form.equipment_type_id) return;
     onFieldChange("equipment_provisional_fields", pending.includes("receipt") ? [] : collectProvisionalFields(form, rules, images, technicalFields, showSerial));
@@ -194,7 +205,7 @@ export function OrderEquipmentSection({
               }}
             />
           </div>
-          {provisionalAllowed && form.equipment_type_id && <AdminButton variant="tertiary" onClick={markAll} aria-label={isPending("receipt") ? "Desfazer preenchimento provisório" : "Preencher dados provisórios"} title={isPending("receipt") ? "Desfazer preenchimento provisório" : "Sem aparelho: preencher dados provisórios"} aria-pressed={isPending("receipt")} className="h-[42px] w-[42px] shrink-0 !p-0 aria-pressed:bg-primary/10 sm:w-auto sm:!px-3"><ClipboardPen size={18}/><span className="hidden sm:inline">Sem aparelho</span></AdminButton>}
+          {provisionalAllowed && form.equipment_type_id && <AdminButton variant="tertiary" onClick={markAll} aria-label={provisionalActive ? "Desativar modo sem aparelho" : "Ativar modo sem aparelho"} title={provisionalActive ? "Desativar modo sem aparelho" : "Ativar modo sem aparelho"} aria-pressed={isPending("receipt")} className="h-[42px] w-[42px] shrink-0 !p-0 aria-pressed:bg-primary/10 sm:w-auto sm:!px-3"><ClipboardPen size={18}/><span className="hidden sm:inline">{provisionalActive ? "Desativar" : "Ativar"} sem aparelho</span></AdminButton>}
 
           {(!editingOS || receiving) && hasPermission("equipment.create") && (
             <BtnPrimary
@@ -209,12 +220,12 @@ export function OrderEquipmentSection({
           )}
         </div>
         {receiving && <div className="sm:col-span-2 rounded-lg border border-border p-3"><p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento</p><p className="mt-1 text-xs text-muted-foreground">Complete os dados e substitua as fotos provisórias. Depois confirme o recebimento e salve a OS.</p><label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(form.confirm_equipment_receipt)} onChange={e=>onFieldChange("confirm_equipment_receipt",e.target.checked)}/> Confirmo o recebimento físico do equipamento</label></div>}
-        {provisionalAllowed && isPending("receipt") && <p className="sm:col-span-2 text-xs text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento. Os dados existentes foram preservados.</p>}
 
         <div className={(!disposalMode&&rules.fields.equipment_brand_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"flex min-w-0 items-end gap-2"}>
           <div className="min-w-0 flex-1"><CatalogCombobox
             key={form.equipment_type_id || "no-type"}
             label="Marca"
+            clearSelectionOnEmpty
             required={intakeMode||!editingOS&&rules.fields.equipment_brand_id?.mode==="required"&&rules.fields.equipment_brand_id?.stage==="create"}
             selectionOnly
             allowCreate={false}
@@ -238,6 +249,7 @@ export function OrderEquipmentSection({
           <div className="min-w-0 flex-1"><CatalogCombobox
             key={form.equipment_brand_id || "no-brand"}
             label="Modelo"
+            clearSelectionOnEmpty
             required={intakeMode||!editingOS&&rules.fields.equipment_model_id?.mode==="required"&&rules.fields.equipment_model_id?.stage==="create"}
             selectionOnly
             allowCreate={false}
@@ -383,8 +395,8 @@ export function OrderEquipmentSection({
                   </div>
                   <OrderImageDownloadMenu images={labelImages} label="foto da etiqueta" />
                 </div>
-                {!labelImages.length && isPending("photo_label") && <div className="mb-3"><ProvisionalEquipmentPhoto kind="label"/></div>}
-                <OrderImagesField
+                {!labelImages.length && isPending("photo_label") && <div className="mb-3"><ProvisionalEquipmentPhoto kind="label" onView={onViewImage}/></div>}
+                {(!provisionalActive || !isPending("photo_label") || labelImages.length > 0) && <OrderImagesField
                   embedded
                   equipmentLayout
                   images={labelImages}
@@ -394,7 +406,7 @@ export function OrderEquipmentSection({
                   onView={onViewImage}
                   canAdd={canAddImages}
                   canRemove={canRemoveImages}
-                />
+                />}
               </div>
 
               <div className={(rules.photos.equipment?.mode==="hidden"&&!otherImages.length?"hidden ":"")+"h-full min-w-0 overflow-hidden rounded-xl border border-dashed border-border bg-card p-3"}>
@@ -405,8 +417,8 @@ export function OrderEquipmentSection({
                   </div>
                   <OrderImageDownloadMenu images={otherImages} label={intakeMode?"fotos do defeito":"fotos do equipamento"} />
                 </div>
-                {!otherImages.length && isPending("photo_equipment") && <div className="mb-3"><ProvisionalEquipmentPhoto kind="equipment"/></div>}
-                <OrderImagesField
+                {!otherImages.length && isPending("photo_equipment") && <div className="mb-3"><ProvisionalEquipmentPhoto kind="equipment" onView={onViewImage}/></div>}
+                {(!provisionalActive || !isPending("photo_equipment") || otherImages.length > 0) && <OrderImagesField
                   embedded
                   equipmentLayout
                   images={otherImages}
@@ -416,7 +428,7 @@ export function OrderEquipmentSection({
                   onView={onViewImage}
                   canAdd={canAddImages}
                   canRemove={canRemoveImages}
-                />
+                />}
               </div>
             </div>
           </div>

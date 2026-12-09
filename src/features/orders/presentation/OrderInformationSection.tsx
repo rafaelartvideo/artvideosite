@@ -214,7 +214,7 @@ export function OrderInformationSection({
                       className="w-fit grid-cols-2"
                     />
                   </div>
-                  {accessoriesPending && <p className="text-xs text-amber-700 dark:text-amber-400">Não informado. Selecione Sim ou Não quando receber o aparelho.</p>}
+                  {accessoriesPending && <p className="text-xs font-semibold text-[var(--admin-warning-text,#92400e)] dark:text-amber-400">Não informado. Selecione Sim ou Não quando receber o aparelho.</p>}
                   {hasAccessories && (
                     <FInput
                       label="Acessórios"
