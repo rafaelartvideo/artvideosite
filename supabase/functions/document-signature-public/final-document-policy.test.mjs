@@ -48,3 +48,16 @@ test("builds a minimal public verification payload without sensitive fields", ()
   assert.equal(JSON.stringify(payload).includes("secret@example.com"), false);
   assert.equal(JSON.stringify(payload).includes("never-expose"), false);
 });
+
+
+test("honors signature document visibility without changing identity validation evidence", () => {
+  const signers = [
+    {signer_type:"employee",signer_document_masked:"***-11",validation_method:"stored_employee_signature"},
+    {signer_type:"external",signer_document_masked:"***-22",validation_method:"cpf_cnpj"},
+  ];
+  assert.deepEqual(policy.minimalVerificationPayload({},signers).signers.map(s=>s.signer_document_masked),[null,"***-22"]);
+  const row = {document_snapshot:{template:{layout:{show_employee_signature_cpf:true,show_customer_signature_cpf:false}}}};
+  const output = policy.minimalVerificationPayload(row,signers).signers;
+  assert.deepEqual(output.map(s=>s.signer_document_masked),["***-11",null]);
+  assert.deepEqual(output.map(s=>s.validation_method),["stored_employee_signature","cpf_cnpj"]);
+});
