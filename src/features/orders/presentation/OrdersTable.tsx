@@ -81,7 +81,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const canChangeOrderSituation = (order: any) => canChangeSituation && !isOrderSituationLocked(order)
     && (!order.return_root_id || order.return_classification !== "analysis");
   const isSolvedPendingCompletion = (order: any) => Boolean(order.is_solved) && !order.completed_at && !isCancelled(order);
-  const canComplete = (order: any) => canCompleteOrder && isSolvedPendingCompletion(order)
+  const canComplete = (order: any) => !hasPendingEquipment(order) && canCompleteOrder && isSolvedPendingCompletion(order)
     && (!order.return_root_id || (order.return_classification && order.return_classification !== "analysis"));
   const canEdit = (order: any) => canEditOrder && !order.return_root_id && !order.is_solved && !isCancelled(order);
   const resolveServiceType = (order: any) =>
