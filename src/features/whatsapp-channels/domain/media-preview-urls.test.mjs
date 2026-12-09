@@ -321,3 +321,19 @@ test("anexo de documento mantém nome e ações compactos dentro da conversa",as
   assert.ok(file.includes('message.media_name'));
   assert.ok((await transformWithEsbuild(source,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
 });
+
+test("reabrir foto reaproveita a miniatura e recupera link expirado sem ícone quebrado",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const {transformWithEsbuild}=await import("vite");
+ const viewer=readFileSync(new URL("../presentation/UnionWhatsAppMediaViewer.tsx",import.meta.url),"utf8");
+ const inbox=readFileSync(new URL("../presentation/UnionWhatsAppInboxPage.tsx",import.meta.url),"utf8");
+ assert.match(inbox,/reuseImageCache onRefreshImage=\{\(\)=>loadMedia\(true\)\}/);
+ assert.match(viewer,/isPhoto&&!reuseImageCache&&corsFailedUrl!==url/);
+ assert.match(viewer,/<img key=\{imageAttemptKey\}/);
+ assert.match(viewer,/if\(onRefreshImage&&!autoRefreshUsed.current\)/);
+ assert.match(viewer,/await onRefreshImage\?\.\(\)/);
+ assert.match(viewer,/imageStatus==="loaded"\?"":"invisible"/);
+ assert.match(viewer,/Tentar novamente/);
+ assert.match(viewer,/imageStatus==="loading"/);
+ assert.ok((await transformWithEsbuild(viewer,"UnionWhatsAppMediaViewer.tsx",{loader:"tsx"})).code);
+});
