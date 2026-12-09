@@ -1,12 +1,13 @@
+import type { ReactNode } from "react";
 import { ProvisionalEquipmentPhoto } from "./OrderProvisionalEquipment";
 import { hasPendingEquipment, fieldIsProvisional, PROVISIONAL_TEXT } from "../domain/order-provisional-equipment";
 import { CustomerRecordings } from "@/features/customers/presentation/CustomerRecordings";
 import { CustomerSavedAvatar } from "@/features/customers/presentation/CustomerSavedAvatar";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
-import { FilePenLine, MapPin } from "lucide-react";
+import { FilePenLine, MapPin, PackageCheck } from "lucide-react";
 import { getAddressMapUrl, type Address } from "@/lib/address";
 import { formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
-import { AdminSectionEmpty, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminSectionEmpty, AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
 import { phoneContactLinks } from "../domain/order-contact-actions";
 import { OrderCallAction } from "./OrderCallAction";
 import {
@@ -36,19 +37,21 @@ export function InfoRow({
 
 /** Seção completa compartilhada entre os detalhes da OS e o diagnóstico do retorno. */
 export function OrderEquipmentDetailsSection({
-  detail, hasPermission, orderImages, onViewImage,
+  detail, hasPermission, orderImages, onViewImage, onReceiveEquipment, receivingLoading = false,
 }: {
   detail: any;
   hasPermission: (permission: string) => boolean;
   orderImages: OrderImage[];
   onViewImage: (image: OrderImage) => void;
+  onReceiveEquipment?: () => void;
+  receivingLoading?: boolean;
 }) {
   const technicalValues = Array.isArray(detail.technical_values) ? detail.technical_values : [];
   const labelImages = orderImages.filter(image => image.kind === "label");
   const equipmentImages = orderImages.filter(image => image.kind !== "label" && image.kind !== "solution");
   return hasPermission("orders.section.equipment") ? (
-<Section title="Equipamento">
-          {hasPendingEquipment(detail) && <p className="mb-3 rounded-lg border border-border p-3 text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento. Edite a OS para completar os dados e registrar o recebimento.</p>}
+<Section title={hasPendingEquipment(detail) ? "Preenchimento do equipamento" : "Equipamento"} actions={hasPendingEquipment(detail) && onReceiveEquipment ? <AdminButton onClick={onReceiveEquipment} loading={receivingLoading}><PackageCheck size={16}/> Preencher equipamento</AdminButton> : undefined}>
+          {hasPendingEquipment(detail) && <p className="mb-3 rounded-lg border border-border p-3 text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento. Complete os dados e as fotos para liberar o atendimento.</p>}
           {detail.equipment_received_at && <p className="mb-3 text-xs text-muted-foreground">Recebimento registrado em {new Date(detail.equipment_received_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>}
           <div className="grid gap-5 lg:grid-cols-2">
             <div className="grid min-w-0 content-start gap-3 sm:grid-cols-2">
@@ -172,6 +175,9 @@ export function OrderDetailsContent({
   onViewImage,
   onWhatsApp,
   onSendSignature,
+  equipmentEditor,
+  onReceiveEquipment,
+  receivingLoading,
 }: {
   detail: any;
   formatDate: (value?: string | null, time?: boolean) => string;
@@ -186,6 +192,9 @@ export function OrderDetailsContent({
   onViewImage: (image: OrderImage) => void;
   onWhatsApp?: () => void;
   onSendSignature?: () => void;
+  equipmentEditor?: ReactNode;
+  onReceiveEquipment?: () => void;
+  receivingLoading?: boolean;
 }) {
   const fmtDate = formatDate;
   const stateLabel = formatState;
@@ -220,8 +229,8 @@ export function OrderDetailsContent({
         </Section>
       )}
 
-      <OrderEquipmentDetailsSection detail={detail} hasPermission={hasPermission}
-        orderImages={orderImages} onViewImage={onViewImage} />
+      {equipmentEditor || <OrderEquipmentDetailsSection detail={detail} hasPermission={hasPermission}
+        orderImages={orderImages} onViewImage={onViewImage} onReceiveEquipment={onReceiveEquipment} receivingLoading={receivingLoading} />}
 
 
       {detail.quote_request_id && detail.organization_id && hasPermission("orders.section.images") && (
@@ -238,7 +247,7 @@ export function OrderDetailsContent({
             {detail.queue_override_reason && <InfoRow label="Contingência da fila" value={detail.queue_override_reason} />}
             <InfoRow label="Tipo de atendimento" value={(detail.service_type as any)?.title} />
             {isDisposal && <InfoRow label="Instituição destinatária" value={detail.disposal_partner?.name || "Não definida"} />}
-            {!isDisposal && <InfoRow label="Serviço" value={(detail.general_service as any)?.name || (detail.service as any)?.title} />}
+            {!isDisposal && !hasPendingEquipment(detail) && <InfoRow label="Serviço" value={(detail.general_service as any)?.name || (detail.service as any)?.title} />}
             {!isDisposal && <InfoRow label="Responsável" value={getResponsibleName(detail as ServiceOrderWithRelations)} />}
             {!isDisposal && <InfoRow label="Vendedores" value={(detail.seller_links || []).length ? (detail.seller_links || []).map((link: any) => link.employee?.full_name).filter(Boolean).join(", ") : (detail.seller as any)?.full_name || "Nenhum vendedor atribuído"} />}
             {!isDisposal && <InfoRow label="Técnicos" value={(detail.technician_links || []).length ? (detail.technician_links || []).map((link: any) => link.employee?.full_name).filter(Boolean).join(", ") : (detail.technician as any)?.full_name || "Nenhum técnico atribuído"} />}
