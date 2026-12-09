@@ -5,7 +5,7 @@ import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { getStatusBadgeClass } from "@/shared/domain/status-tone";
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Check, ClipboardList, Eraser, Search, LoaderCircle, UserPlus } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Check, ClipboardList, Eraser, Search, LoaderCircle, Plus } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { cn, formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
 import { AdminButton, AdminCard, AdminDialog, AdminRowActionsTrigger, BtnPrimary, BtnSecondary, PageHeader, Section } from "@/shared/ui/admin/AdminLayout";
@@ -150,7 +150,7 @@ export function TabCustomerRequests() {
   }, [activeOrganizationId, open, customerSearch, selectedCustomer, quickCustomerOpen]);
 
   useEffect(() => {
-    if (!detail || !activeOrganizationId) { setDetailCustomer(null); setDetailError(""); return; }
+    if (!detail?.customer_id || !activeOrganizationId) { setDetailCustomer(null); setDetailError(""); setDetailLoading(false); return; }
     let alive = true;
     setDetailLoading(true);
     setDetailCustomer(null);
@@ -198,13 +198,13 @@ export function TabCustomerRequests() {
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activeOrganizationId || !selectedCustomer || description.trim().length < 3 || saving) {
-      notifyAdmin("Selecione um cliente e descreva o pedido.", "error");
+    if (!activeOrganizationId || !canCreate || description.trim().length < 3 || saving) {
+      notifyAdmin("Descreva o pedido.", "error");
       return;
     }
     setSaving(true);
     try {
-      await createCustomerRequest({ organizationId: activeOrganizationId, customerId: selectedCustomer.id, kind: kindDraft, description });
+      await createCustomerRequest({ organizationId: activeOrganizationId, customerId: selectedCustomer?.id ?? null, customerName: customerSearch, kind: kindDraft, description });
       setOpen(false);
       resetForm();
       setPage(1);
@@ -231,7 +231,7 @@ export function TabCustomerRequests() {
   const requestActions = (item: CustomerRequest) => (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <AdminRowActionsTrigger label={`Ações do pedido de ${requestCustomerName(item.customer)}`} />
+        <AdminRowActionsTrigger label={`Ações do pedido de ${requestCustomerName(item.customer, item.customer_name)}`} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={4} className="w-52 max-w-[calc(100vw-24px)]" onClick={event => event.stopPropagation()}>
         {statusOptions.map(option => (
@@ -344,7 +344,7 @@ export function TabCustomerRequests() {
               className="min-w-0 space-y-3 p-4 transition-colors hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-foreground">{requestCustomerName(item.customer)}</p>
+                  <p className="truncate text-sm font-bold text-foreground">{requestCustomerName(item.customer, item.customer_name)}</p>
                   <p className="mt-1 text-xs text-muted-foreground">{kindLabel(item.request_kind)} · {dateLabel(item.created_at)}</p>
                 </div><div className="flex shrink-0 items-center gap-2"><StatusTag value={item.status} />{canUpdate && <div onClick={event => event.stopPropagation()}>{requestActions(item)}</div>}</div>
               </div>
@@ -364,11 +364,11 @@ export function TabCustomerRequests() {
                 {canUpdate && <th className="w-16 text-right">Ações</th>}
               </tr></thead>
               <tbody>{items.map(item => <tr key={item.id} tabIndex={0} role="button"
-                aria-label={`Abrir pedido de ${requestCustomerName(item.customer)}`}
+                aria-label={`Abrir pedido de ${requestCustomerName(item.customer, item.customer_name)}`}
                 onClick={() => setDetail(item)}
                 onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setDetail(item); } }}
                 className="cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                <td><span className="font-semibold text-foreground">{requestCustomerName(item.customer)}</span>
+                <td><span className="font-semibold text-foreground">{requestCustomerName(item.customer, item.customer_name)}</span>
                   <p className="text-xs text-muted-foreground">{formatPhone(item.customer?.whatsapp || item.customer?.phone || "")}</p>
                 </td>
                 <td className="text-xs text-muted-foreground">{kindLabel(item.request_kind)}</td>
@@ -385,15 +385,15 @@ export function TabCustomerRequests() {
     </AdminProgressiveTable>
     </>}
 
-    <AdminDialog open={open} onClose={closeForm} title="Novo pedido" className="max-w-xl"
+    <AdminDialog open={open} onClose={closeForm} title="Novo pedido" className="max-w-xl" hideFooterWhileKeyboardOpen
       footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <BtnSecondary disabled={saving} onClick={closeForm}>Cancelar</BtnSecondary>
-        <BtnPrimary loading={saving} loadingText="Salvando..." disabled={!selectedCustomer || description.trim().length < 3}
+        <BtnPrimary loading={saving} loadingText="Salvando..." disabled={!canCreate || description.trim().length < 3}
           onClick={() => { const form = document.getElementById("customer-request-form") as HTMLFormElement | null; form?.requestSubmit(); }}>Salvar</BtnPrimary>
       </div>}>
       <form id="customer-request-form" onSubmit={event => void save(event)} className="space-y-5">
         <div>
-          <label className="mb-1.5 block text-xs font-bold text-foreground" htmlFor="customer-request-customer">Cliente <span className="font-bold text-red-600 dark:text-red-400">*</span></label>
+          <label className="mb-1.5 block text-xs font-bold text-foreground" htmlFor="customer-request-customer">Cliente <span className="font-normal text-muted-foreground">(opcional)</span></label>
           {selectedCustomer
             ? <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/50 p-3">
                 <span className="min-w-0 truncate text-sm font-semibold">{requestCustomerName(selectedCustomer)}</span>
@@ -402,9 +402,9 @@ export function TabCustomerRequests() {
             : <div className="relative">
                 <div className="flex min-w-0 items-center gap-2">
                   <div className="relative min-w-0 flex-1"><input id="customer-request-customer" autoComplete="off" aria-busy={searchingCustomer} className={cn(INPUT, "h-[42px] pr-10")}
-                    placeholder="Nome, CPF, CNPJ ou telefone" value={customerSearch}
+                    placeholder="Nome, CPF, CNPJ ou telefone" maxLength={200} value={customerSearch}
                     onChange={event => { setCustomerSearch(event.target.value); setSearchedCustomerTerm(""); setMatches([]); }} />{searchingCustomer&&<span role="status" aria-label="Buscando clientes" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span>}</div>
-                  {canOfferRegister && <BtnPrimary className="h-[42px] w-[42px] shrink-0 justify-center !p-0" aria-label="Cadastrar cliente" title="Cadastrar cliente" onClick={registerCustomer}><UserPlus size={17}/></BtnPrimary>}
+                  {canCreate && <BtnPrimary className="h-[42px] w-[42px] shrink-0 justify-center !p-0" aria-label="Cadastrar cliente" title="Cadastrar cliente" onClick={registerCustomer}><Plus size={17}/></BtnPrimary>}
                 </div>
                 {customerSearch.trim().length >= 2 && (!searchingCustomer && searchedCustomerTerm === customerSearch.trim() && matches.length > 0) &&
                   <div className="absolute left-0 right-0 top-full z-[60] mt-1 max-h-52 overflow-y-auto rounded-lg border border-border bg-card shadow-xl">
@@ -415,7 +415,7 @@ export function TabCustomerRequests() {
                           {(customer.whatsapp || customer.phone) && <span className="text-xs text-muted-foreground">{formatPhone(customer.whatsapp || customer.phone || "")}</span>}
                         </button>)}
                   </div>}
-                {canOfferRegister && <p className="mt-2 text-xs text-muted-foreground">Cadastro não encontrado. Use Cadastrar para incluir o cliente.</p>}
+                {canOfferRegister && <p className="mt-2 text-xs text-muted-foreground">Cadastro não encontrado. Você pode salvar sem cadastrar ou usar + para criar um cadastro.</p>}
               </div>}
         </div>
         <div>
@@ -453,14 +453,15 @@ export function TabCustomerRequests() {
       }} />}
 
     <AdminDialog open={Boolean(detail)} onClose={() => setDetail(null)}
-      title="Detalhes do pedido" description={detail ? requestCustomerName(detail.customer) : undefined}
+      title="Detalhes do pedido" description={detail ? requestCustomerName(detail.customer, detail.customer_name) : undefined}
       className="max-w-3xl" footer={<div className="flex justify-end"><BtnSecondary onClick={() => setDetail(null)}>Fechar</BtnSecondary></div>}>
       {detail && <div className="space-y-5">
         {detailLoading && <LoadingState text="Carregando dados do cliente..." />}
         {detailError && <p role="alert" className="text-sm text-red-600">{detailError}</p>}
-        <Section title="Cliente" description="Dados do cliente vinculado ao pedido.">
+        <Section title="Cliente" description={detail.customer_id ? "Dados do cliente vinculado ao pedido." : "Pedido sem cadastro vinculado."}>
+          {!detail.customer_id ? <DetailValue title="Nome">{requestCustomerName(null, detail.customer_name)}</DetailValue> : <>
           <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-            <DetailValue title="Nome">{requestCustomerName(detailCustomer || detail.customer)}</DetailValue>
+            <DetailValue title="Nome">{requestCustomerName(detailCustomer || detail.customer, detail.customer_name)}</DetailValue>
             <DetailValue title={detailCustomer?.customer_type === "PJ" ? "CNPJ" : "CPF"}>
               {detailCustomer?.customer_type === "PJ" ? (detailCustomer.cnpj ? formatCnpj(detailCustomer.cnpj) : "—")
                 : (detailCustomer?.document ? formatCpf(detailCustomer.document) : "—")}
@@ -472,6 +473,7 @@ export function TabCustomerRequests() {
           <div className="mt-5 border-t border-border pt-4">
             <DetailValue title="Endereço">{detailLoading ? <InlineLoading text="Carregando endereço..." /> : primaryAddressLabel(detailCustomer)}</DetailValue>
           </div>
+          </>}
         </Section>
         <Section title="Pedido" description="Solicitação registrada pelo atendente.">
           <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
