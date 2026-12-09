@@ -1129,9 +1129,9 @@ test("nome editado na Union precede CRM e WhatsApp em contatos e conversas",()=>
   const contacts=read("src/features/whatsapp-channels/presentation/UnionWhatsAppContactsDialog.tsx");
   const sql=read("supabase/migrations/20261118185000_union_whatsapp_crm_name_priority.sql");
   assert.match(edge,/if\(action==="contact_names_batch"\)/);
-  assert.match(edge,/const names=await crmNamesFor\(visible\.map\(row=>row\.contact_phone\)\)/);
-  assert.match(edge,/const finalName=String\(known\?\.display_name \|\|/);
-  assert.match(edge,/names\.get\(contactPhoneKey\(row\.contact_phone\)\)/);
+  assert.match(edge,/resolved_names:union_whatsapp_resolved_names\(name,source,audience\)/);
+  assert.match(edge,/const preferredResolvedName=\(rows:any\[\]\)=>rows.find\(row=>row.audience==="crm"\)\|\|rows.find\(row=>row.audience==="inbox"\)/);
+  assert.match(edge,/preferredResolvedName\(row.resolved_names\|\|\[\]\)/);
   assert.match(edge,/crm_name:crm\.get\(contactPhoneKey\(row\.contact_phone\)\)/);
   assert.match(contacts,/contact\.display_name \|\| contact\.crm_name \|\| contact\.device_name/);
   assert.match(inbox,/"contact_names_batch"/);
@@ -1139,7 +1139,7 @@ test("nome editado na Union precede CRM e WhatsApp em contatos e conversas",()=>
   assert.match(edge,/const preferredName=knownContact\?\.display_name \|\| crmName \|\|/);
   assert.match(edge,/knownContact\?\.profile_name \|\| verified\.verified_name \|\| customerName/);
   assert.doesNotMatch(edge,/persistManualName/);
-  assert.match(edge,/const authoritative=String\(known\?\.display_name \|\| crmName/);
+  assert.match(edge,/if\(resolved && resolved.source!=="phone"\)return json\(\{success:true,contact_name:resolved.name\}\)/);
   assert.match(sql,/having count\(distinct b\.id\)=1/);
   assert.match(sql,/revoke all on function public\.union_whatsapp_crm_names_batch/);
 });
@@ -1761,5 +1761,31 @@ test("Nomes confirmados não piscam ao expirar cache ou receber uma linha bruta 
   assert.match(inbox,/!pendingNames.has\(key\)/);
   assert.match(inbox,/epoch!==contactNameEpochRef.current/);
   assert.match(inbox,/for\(const entry of contactNameCacheRef.current.values\(\)\)entry.expires=0/);
+  assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
+});
+
+
+test("Nomes persistidos chegam na mesma consulta e apenas contatos sem nome são consultados",async()=>{
+  const repo=read("src/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository.ts");
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const sql=read("supabase/migrations/20261209133000_union_whatsapp_persistent_names.sql");
+  const start=repo.indexOf("type PersistedContactName=");
+  const end=repo.indexOf("type FinishAttribution",start);
+  assert.ok(start>=0 && end>start);
+  const {code}=await transformWithEsbuild(repo.slice(start,end)+"\nexport {withPersistedContactName};","persisted-name.ts",{loader:"ts",format:"esm"});
+  const {withPersistedContactName}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+  const raw={id:"thread",contact_name:"Perfil WhatsApp"};
+  const profile={name:"Perfil",source:"profile",audience:"inbox"};
+  const crm={name:"Cliente CRM",source:"crm",audience:"crm"};
+  assert.deepEqual(withPersistedContactName({...raw,resolved_names:[profile,crm]}),{id:"thread",contact_name:"Cliente CRM",contact_name_source:"crm"});
+  assert.deepEqual(withPersistedContactName({...raw,resolved_names:[profile]}),{id:"thread",contact_name:"Perfil",contact_name_source:"profile"});
+  assert.match(inbox,/return !item.contact_name_source &&/);
+  assert.match(inbox,/selectedNameSource!=="phone"/);
+  assert.match(sql,/enable row level security/);
+  assert.match(sql,/private.has_effective_organization_permission\(c.organization_id,'customers.view'\)/);
+  assert.match(sql,/where \(union_whatsapp_resolved_names.name,union_whatsapp_resolved_names.source\)/);
+  assert.match(sql,/create trigger wa_resolved_customer_event/);
+  assert.match(sql,/create trigger wa_resolved_contact_event/);
+  assert.match(sql,/create trigger wa_resolved_conversation_event/);
   assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
 });
