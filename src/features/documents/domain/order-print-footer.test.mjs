@@ -12,7 +12,7 @@ const { outputFiles } = await build({
   entryPoints: ["src/features/documents/domain/order-print-document.ts"],
   bundle: true, format: "esm", platform: "browser", write: false,
 });
-const { orderPrintSafeMargins } = await import(`data:text/javascript;base64,${Buffer.from(
+const { orderPrintSafeMargins, buildOrderPrintDocumentHtml, getOrderPrintFooterMetadata } = await import(`data:text/javascript;base64,${Buffer.from(
   outputFiles[0].text + "\n//# sourceURL=order-print-margins-runtime.mjs",
 ).toString("base64")}`);
 
@@ -52,9 +52,36 @@ test("tables and form field boxes have more space before bottom dividers", () =>
   assert.match(signed, /const height = 13 \+ Math\.max\(1, valueLines\.length\) \* 12 \+ 10/);
 });
 
-test("server signed PDFs align verification left, page number center and printer right", () => {
+test("server signed PDFs retain verification and page numbers but omit the printer", () => {
   assert.match(signed, /const pageLabelWidth = regular\.widthOfTextAtSize/);
   assert.match(signed, /x: \(pageWidth - pageLabelWidth\) \/ 2/);
-  assert.match(signed, /const footerRight = printerName/);
-  assert.match(signed, /x: pageWidth - marginRight - regular\.widthOfTextAtSize\(rightText, 6\.5\)/);
+  assert.doesNotMatch(signed, /Impresso por|snapshot\.printedBy|snapshot\.printed_by/);
+  assert.match(signed, /Documento assinado eletronicamente/);
+});
+
+
+test("shared documents omit operator metadata and unregistered checklist sections", async () => {
+  const template = {
+    name: "Ordem de Serviço", document_type: "OS", orientation: "portrait",
+    selectedFields: new Set(["system.printed_by", "checklists.entry", "signatures.customer"]),
+    show_page_number: true, show_printed_at: false,
+    layout: { font_family: "Arial", body_font_size: 10, label_font_size: 8,
+      section_title_font_size: 9, line_height: 1.2, section_spacing: 4, field_spacing: 2,
+      section_style: "lines", show_section_borders: true, show_field_borders: false },
+  };
+  const context = { order: { os_number: 1 }, printedBy: "Operador Teste" };
+  assert.equal(getOrderPrintFooterMetadata(template, context).printedBy, "Impresso por Operador Teste");
+  assert.equal(getOrderPrintFooterMetadata(template, {...context, hidePrintedBy: true}).printedBy, "");
+  const rendered = buildOrderPrintDocumentHtml(template, {...context, hidePrintedBy: true, checklist: { stages: [] }});
+  assert.doesNotMatch(rendered, /Impresso por|Operador Teste|Nenhuma etapa selecionada|<h2>Checklists do equipamento/);
+  assert.match(rendered, /@bottom-right\{content:none/);
+  const selected = { stage_type_snapshot: "entry", name_snapshot: "Entrada", sort_order: 1,
+    items: [{ title_snapshot: "Estado do equipamento", sort_order: 1, response_code: "ok", media: [] }] };
+  assert.match(buildOrderPrintDocumentHtml(template, {...context, checklist: { stages: [selected] }}), /Checklist · Entrada/);
+  assert.doesNotMatch(buildOrderPrintDocumentHtml(template, {...context, checklist: { stages: [{...selected, stage_type_snapshot: "diagnosis"}] }}), /Checklist · Entrada|Nenhuma etapa selecionada/);
+  const orders = await readFile(new URL("../../orders/presentation/OrderDetailsPage.tsx", import.meta.url), "utf8");
+  const signatures = await readFile(new URL("../../orders/presentation/OrderSignatureRequestDialog.tsx", import.meta.url), "utf8");
+  assert.match(orders, /freezeOrderPrintPdf\(prepared.configuredTemplate, \{ \.\.\.prepared.context, hidePrintedBy: true \}\)/);
+  assert.match(orders, /buildOrderPrintDocumentHtml\(configuredTemplate, \{[^\n]*hidePrintedBy: true/);
+  assert.match(signatures, /hidePrintedBy: true,\s*company,/);
 });
