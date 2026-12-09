@@ -385,7 +385,7 @@ export function TabCustomerRequests() {
     </AdminProgressiveTable>
     </>}
 
-    <AdminDialog open={open} onClose={closeForm} title="Novo pedido" className="max-w-xl" hideFooterWhileKeyboardOpen
+    <AdminDialog open={open} onClose={closeForm} title="Novo pedido" className="max-w-xl"
       footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <BtnSecondary disabled={saving} onClick={closeForm}>Cancelar</BtnSecondary>
         <BtnPrimary loading={saving} loadingText="Salvando..." disabled={!canCreate || description.trim().length < 3}
