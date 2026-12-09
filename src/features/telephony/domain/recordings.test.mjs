@@ -74,12 +74,20 @@ test('customer and PABX recordings reuse the CRM audio player while only the cus
 });
 
 
-test('recordings table plays inline with one persistent player and refreshes only in foreground',()=>{
+test('recordings table plays inline with one persistent player and queries only on demand',()=>{
  const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');
  assert.doesNotMatch(page,/<AdminDialog/);
  assert.match(page,/playerRow\?\.id===row.id&&playing\?<Pause/);
  assert.match(page,/if\(media.paused\)/);
  assert.match(page,/playOnLoad onPlayingChange=\{setPlaying\}/);
- assert.match(page,/refetchInterval:15_000,refetchIntervalInBackground:false/);
+ assert.match(page,/enabled:view&&tab==='recordings',staleTime:0,refetchOnMount:'always'/);
+ assert.match(page,/refetchInterval:false,refetchOnWindowFocus:false,refetchOnReconnect:false/);
+ const customer=readFileSync('src/features/customers/presentation/CustomerRecordings.tsx','utf8');
+ assert.match(customer,/refetchOnMount:'always',refetchInterval:false,refetchOnWindowFocus:false,refetchOnReconnect:false/);
+ assert.match(customer,/{open&&<AdminDialog/);
+ assert.match(customer,/{open\?list:/);
+ const modal=readFileSync('src/features/telephony/presentation/UnionPbxSettingsDialog.tsx','utf8');
+ assert.match(modal,/{authorized&&section\?/);
+ assert.match(modal,/section==="gravacoes"\?<Recordings/);
  assert.match(page,/Atualizar gravações/);
 });
