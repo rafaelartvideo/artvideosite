@@ -20,7 +20,7 @@ def route_config():
     return ('; Union national outbound. No inbound or partner routing.\n['+CONTEXT+']\n'
         'exten => _55.,1,GotoIf($[${REGEX("^'+NUMBER_PATTERN+'$" ${EXTEN})} = 0]?denied)\n'
         ' same => n,GotoIf($['+allowed+']?allowed:denied)\n'
-        ' same => n(allowed),Dial(PJSIP/${EXTEN}@union-fvx-out-test,30)\n'
+        ' same => n(allowed),Dial(PJSIP/${EXTEN}@union-fvx-out-test)\n'
         ' same => n,Hangup()\n'
         ' same => n(denied),Hangup(21)\n').encode()
 
@@ -96,7 +96,7 @@ def activate():
             write_files(pbx,snapshots,proposed,target,pbx.grp.getgrnam('asterisk').gr_gid)
             if 'reloaded' not in pbx.guarded_reload('dialplan reload').lower():raise ValueError('Recarga nao confirmada.')
             detail=pbx.asterisk('dialplan show 5579988037605@union-internal')
-            if 'Dial(PJSIP/${EXTEN}@union-fvx-out-test,30)' not in detail or 'CHANNEL(endpoint)' not in detail:
+            if 'Dial(PJSIP/${EXTEN}@union-fvx-out-test)' not in detail or 'CHANNEL(endpoint)' not in detail:
                 raise ValueError('Rota protegida de saida nao confirmada.')
             for route,before in baseline.items():
                 if pbx.strip_ansi(pbx.asterisk('dialplan show '+route))!=before:raise ValueError('Rota interna mudou.')
