@@ -307,7 +307,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                         {situationHistoryButton(o)}
                       </div>
                     : <span className="text-xs text-muted-foreground">—</span>)}
-                  {isOpenPendingEquipment(o) && <span className="inline-flex items-center rounded-full border border-yellow-500/35 bg-yellow-500/10 px-2 py-0.5 text-[10px] font-bold text-yellow-800 dark:text-yellow-300">Equipamento pendente</span>}{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}
+                  {isOpenPendingEquipment(o) && <StatusBadge status="Equipamento pendente" />}{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}
                 </div>
                 <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-xs">
                   <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Data de abertura</p><p className="truncate font-medium text-muted-foreground">{o.created_at ? fmtDate(o.created_at, true) : "—"}</p></div>
@@ -353,7 +353,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                       </div>
                       {situationHistoryButton(o)}
                     </div>
-                  : <span className="text-xs text-muted-foreground">—</span>}{isOpenPendingEquipment(o) && <span className="text-[10px] font-semibold text-yellow-800 dark:text-yellow-300">Equipamento pendente</span>}</div></td>}
+                  : <span className="text-xs text-muted-foreground">—</span>}{isOpenPendingEquipment(o) && <StatusBadge status="Equipamento pendente" />}</div></td>}
                 {hasPermission("orders.table.actions") && <td><div onClick={event => event.stopPropagation()} className="flex items-center justify-end gap-2">
                   {canComplete(o) && <OrderConclusionButton compact label="Concluir" onClick={event => { event.stopPropagation(); onComplete(o); }} aria-label={`Concluir OS ${o.os_number || ""}`} />}
                   {quickActions(o)}
