@@ -37,7 +37,7 @@ class TrunkTests(unittest.TestCase):
         self.assertIn('${CHANNEL(endpoint)}', dial)
         self.assertNotIn('CALLERID', dial)
         self.assertIn('uw-'+EXT.replace('-', ''), dial)
-        self.assertIn('@'+names['endpoint']+',30)', dial)
+        self.assertIn('@'+names['endpoint']+')', dial)
         self.assertNotIn('union-fvx', sip+dial)
         self.assertEqual(result, self.compile())
 
