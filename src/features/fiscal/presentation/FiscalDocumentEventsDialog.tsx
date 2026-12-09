@@ -7,7 +7,7 @@ import {useAuth} from "@/lib/auth";
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
 import {NfeEventPanel} from "./NfeEventPanel";
 type Context={operationId:string;model:"55"|"NFSE";state:string;number:string;cancelState:string|null};
-type ServiceStatus={state:string;cancel_state?:string|null;cancelOptions?:{code:string;label:string;restriction?:string}[]};
+type ServiceStatus={state:string;cancel_state?:string|null;cancelOptions?:{code:string;label:string;restriction?:string;municipal?:boolean;requiresOperationNotCompleted?:boolean}[]};
 const activeCancellationStates=["sending","queued","processing","awaiting_confirmation","uncertain"];
 const states:Record<string,string>={sending:"Registrando solicitação",queued:"Aguardando transmissão",processing:"Processando",awaiting_confirmation:"Aguardando confirmação",uncertain:"Resultado inconclusivo",rejected:"Rejeitado",authorized:"Cancelamento autorizado"};
 export function FiscalDocumentEventsDialog({organizationId,documentId,operationId,mode="events",modelHint,numberHint,onClose}:{organizationId:string;documentId?:string;operationId?:string;mode?:"events"|"cancel";modelHint?:"55"|"NFSE";numberHint?:string|null;onClose:()=>void}){
@@ -24,7 +24,7 @@ export function FiscalDocumentEventsDialog({organizationId,documentId,operationI
        const file=await fiscalWorkspaceCall<{contentBase64:string;filename:string}>("document_cancel_download",organizationId,target);
        const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(file.contentBase64),c=>c.charCodeAt(0))],{type:"application/xml"}));const a=document.createElement("a");a.href=url;a.download=file.filename;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
      }else{
-       const next=await fiscalWorkspaceCall<ServiceStatus>("document_cancel_"+name,organizationId,{...target,confirm:true,attest:true,reasonCode:reason,eventText:justification.trim()});
+       const next=await fiscalWorkspaceCall<ServiceStatus>("document_cancel_"+name,organizationId,{...target,confirm:true,attest:true,municipalRequirementsConfirmed:selectedReason?.municipal===true&&confirmed,operationNotCompleted:selectedReason?.requiresOperationNotCompleted!==false&&confirmed,reasonCode:reason,eventText:justification.trim()});
        qc.setQueryData(["fiscal-workspace",organizationId,"document-cancel-status",reference],next);
      }
    }catch(e){setError(e instanceof Error?e.message:"Não foi possível confirmar o resultado. Consulte o evento existente.");}
@@ -68,7 +68,7 @@ export function FiscalDocumentEventsDialog({organizationId,documentId,operationI
        {selectedReason?.restriction&&<p className="mt-1.5 text-xs text-muted-foreground">{selectedReason.restriction}</p>}
        {!loadingReasons&&!service.isError&&!st?.cancelOptions?.length&&<p className="mt-1.5 text-xs text-muted-foreground">O Fiscontrole não confirmou os motivos de cancelamento para esta nota.</p>}</div>
        <div><AdminFieldLabel label="Justificativa" required/><textarea aria-label="Justificativa" className={INPUT+" min-h-24"} maxLength={255} value={justification} disabled={busy} onChange={e=>{setJustification(e.target.value.replace(/\r?\n/g," "));setConfirmed(false);}}/><p className="mt-1 text-xs text-muted-foreground">{justificationBytes}/255 bytes · mínimo 15</p></div>
-       <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} disabled={busy||!contextVerified||loadingReasons||service.isError||!selectedReason} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo que a operação não foi realizada e autorizo solicitar o cancelamento fiscal.</label>
+       <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} disabled={busy||!contextVerified||loadingReasons||service.isError||!selectedReason} onChange={e=>setConfirmed(e.target.checked)}/>{selectedReason?.municipal?"Confirmo que cumpro os requisitos municipais, inclusive os documentos exigidos, "+(selectedReason.requiresOperationNotCompleted?"que o serviço não foi prestado, ":"")+"e autorizo solicitar o cancelamento fiscal.":"Confirmo que a operação não foi realizada e autorizo solicitar o cancelamento fiscal."}</label>
      </div>}
      {service.isError&&<p role="alert" className="text-destructive">{service.error.message}</p>}
      {cancelled&&state==="authorized"&&hasPermission("fiscal.documents.download")&&<AdminButton variant="secondary" size="sm" disabled={busy} onClick={()=>void action("download")}>Baixar XML do cancelamento</AdminButton>}

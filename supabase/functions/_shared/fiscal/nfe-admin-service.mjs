@@ -378,7 +378,8 @@ export function nfseCancelOptions(raw){
  let codes;
  if(options!=null){
   if(String(options.model).toUpperCase()!=="NFSE"||Number(options.environment)!==Number(d.environment)||typeof options.provider!=="string"||options.provider!==d.provider||cancel?.supported!==true||cancel?.available!==true||!Array.isArray(cancel.blocking_reasons)||cancel.blocking_reasons.length||!Array.isArray(cancel.reason_codes))return [];
-  codes=cancel.reason_codes;
+  if(cancel.reason_codes_status==="reference_only_not_enabled")return [];
+  codes=cancel.reason_codes.filter(x=>x?.status!=="reference_only_not_enabled"&&x?.reason_codes_status!=="reference_only_not_enabled");
  }else{
   const available=entries.find(e=>typeof e==="object"&&allowed(e));
   codes=Array.isArray(available?.reason_codes)?available.reason_codes:[];
@@ -579,7 +580,8 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
           return {...row,cancelOptions:[]};
         }
         if(previous.state!=="authorized"||d.number!==previous.official_number||d.accessKey!==previous.access_key||d.protocol!==previous.protocol)reject("FISCAL_EVENT_CONTEXT_UNVERIFIED");
-        const reasons=nfseCancelOptions(raw);
+        const municipal=String(previous.payload?.commercial?.service_location??"")==="2800308"&&/webiss/i.test(String(doc.provider??""));
+        const reasons=nfseCancelOptions(raw).filter(r=>!municipal||["1","2","4"].includes(r.code)).map(r=>({...r,municipal,requiresOperationNotCompleted:!municipal||r.code==="2"}));
         const events=Array.isArray(doc.events)?doc.events:null;
         const event=events?.find(x=>x?.kind==="cancel"&&(previous.cancel_sequence?Number(x.sequence)===previous.cancel_sequence:x.idempotency_key===previous.cancel_key));
         const sequence=Number(event?.sequence);
@@ -590,15 +592,15 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
             return {...await transition(previous,{cancel_state:state,cancel_sequence:sequence}),cancelOptions:[]};
           }
           if(previous.cancel_state&&event?.state==="rejected"&&previous.cancel_state!=="authorized"&&previous.cancel_state!=="rejected")return {...await transition(previous,{cancel_state:"rejected"}),cancelOptions:[]};
-          return {...await current(),cancelOptions:previous.cancel_state?[]:reasons.map(({code,label,restriction})=>({code,label,...(restriction?{restriction}:{})}))};
+          return {...await current(),cancelOptions:previous.cancel_state?[]:reasons.map(({code,label,restriction,municipal,requiresOperationNotCompleted})=>({code,label,municipal,requiresOperationNotCompleted,...(restriction?{restriction}:{})}))};
         }
         if(body.confirm!==true||!fullUuid.test(previous.cancel_key||"")||!events)reject("CONFIRMATION_REQUIRED");
         if(body.action==="nfse_cancel_send"){
           const reason=reasons.find(x=>x.code===String(body.reasonCode));
           const text=typeof body.eventText==="string"?body.eventText.trim():"";
-          if(previous.cancel_state||!reason||body.attest!==true||new TextEncoder().encode(text).length<15||new TextEncoder().encode(text).length>255||/[\p{Cc}\p{Cf}]/u.test(text)||events.some(x=>!["authorized","rejected"].includes(x?.state)))reject("FISCAL_EVENT_NOT_AVAILABLE");
+          if(previous.cancel_state||!reason||body.attest!==true||reason.municipal&&body.municipalRequirementsConfirmed!==true||reason.requiresOperationNotCompleted&&body.operationNotCompleted!==true||new TextEncoder().encode(text).length<15||new TextEncoder().encode(text).length>255||/[\p{Cc}\p{Cf}]/u.test(text)||events.some(x=>!["authorized","rejected"].includes(x?.state)))reject("FISCAL_EVENT_NOT_AVAILABLE");
           const claim=await transition(previous,{cancel_state:"sending",cancel_requested_at:new Date().toISOString(),cancel_requested_by:actorId,cancel_reason:text,cancel_reason_code:reason.code});
-          let response;try{response=await provider.emission({operation:"event",company:id,environment:1,payload:{id:previous.remote_id,kind:"cancel",event:{text,operation_not_completed:true,reason_code:reason.value}},confirm:true,key:previous.cancel_key});}
+          let response;try{response=await provider.emission({operation:"event",company:id,environment:1,payload:{id:previous.remote_id,kind:"cancel",event:{text,reason_code:reason.municipal?Number(reason.code):reason.value,...(reason.municipal?{municipal_requirements_confirmed:true}:{}),...(reason.requiresOperationNotCompleted?{operation_not_completed:true}:{})}},confirm:true,key:previous.cancel_key});}
           catch{return transition(claim,{cancel_state:"uncertain"})}
           const resultEvent=response?.event??response;
           const seq=Number(resultEvent?.sequence);
