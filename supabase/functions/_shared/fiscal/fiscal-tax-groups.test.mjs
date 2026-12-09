@@ -9,7 +9,7 @@ test("group configuration needs fiscal permission",()=>{const p=new Set(["fiscal
 
 test("group revision and exact typed profile version are required",()=>{assert.throws(()=>planGroupMappings({...group,archived:true},profiles,[{targetId:a,catalogCode:"A"}],targets));assert.throws(()=>planGroupMappings({...group,profile_version:"2"},profiles,[{targetId:a,catalogCode:"A"}],targets));assert.throws(()=>planGroupMappings(group,profiles,[{targetId:a,catalogCode:"A"}],[{id:a,is_active:false}]));});
 
-import {projectCatalogReadiness,taxGroupLinkCurrent} from "./fiscal-catalog-readiness.mjs";
+import {projectCatalogReadiness,taxGroupLinkCurrent,suggestCatalogProfile} from "./fiscal-catalog-readiness.mjs";
 test("catalog readiness never marks missing or outdated profiles as confirmed",()=>{
  const linked={target_id:a,model:"55",profile_id:"p",profile_version:2,catalog_code:"A",session_revision:5};
  const project=(ls,ps)=>projectCatalogReadiness(targets,ls,ps,"55",5).map(x=>x.status);
@@ -35,4 +35,32 @@ test("grouped links require active group with matching model, profile and sessio
  assert.equal(taxGroupLinkCurrent({...link,session_revision:4},[g],5),false);
  assert.equal(taxGroupLinkCurrent({...link,tax_group_id:null},[],5),true);
  assert.equal(projectCatalogReadiness([targets[0]],[link],null,"55",5,[g])[0].status,"unverified");
+});
+
+test("catalog suggestions require an exact, unique provider description and matching model",()=>{
+ const target={id:a,name:"TV LED 55 polegadas"};
+ const p={id:"p",version:2,model:"55",catalogCode:"TV55",description:"  TV LED  55 POLEGADAS ",label:"Perfil comércio"};
+ const candidate=suggestCatalogProfile(target,[p],"55");
+ assert.equal(candidate?.catalogCode,"TV55");
+ assert.equal(suggestCatalogProfile(target,[p,{...p,version:3}],"55"),null);
+ assert.equal(suggestCatalogProfile(target,[p,{...p,model:"65"}],"55")?.id,"p");
+ assert.equal(suggestCatalogProfile(target,[{...p,model:"65"}],"55"),null);
+ for(const name of ["TV LED 50 polegadas","TV LED 55","TV LED 55-polegadas",""])assert.equal(suggestCatalogProfile({...target,name},[p],"55"),null);
+ assert.equal(suggestCatalogProfile(target,[{...p,description:null,label:target.name}],"55"),null);
+ assert.equal(suggestCatalogProfile(target,[{...p,catalogCode:null}],"55"),null);
+ assert.equal(suggestCatalogProfile(target,null,"55"),null);
+ const [missing]=projectCatalogReadiness([target],[],[p],"55",5);
+ assert.equal(missing.status,"missing");
+ assert.equal(missing.suggestedProfile.catalogCode,"TV55");
+ const link={target_id:a,model:"55",profile_id:"old",profile_version:1,catalog_code:"old",session_revision:5};
+ const [review]=projectCatalogReadiness([target],[link],[p],"55",5);
+ assert.equal(review.status,"review_required");
+ assert.equal(review.suggestedProfile,null);
+});
+test("service suggestions use exact service profile name without a merchandise code",()=>{
+ const service={id:a,name:"Assistência técnica"};
+ const p={id:"s",version:1,model:"NFSE",label:"Assistência técnica",catalogCode:null};
+ assert.equal(suggestCatalogProfile(service,[p],"NFSE")?.id,"s");
+ assert.equal(suggestCatalogProfile(service,[{...p,catalogCode:"A"}],"NFSE"),null);
+ assert.equal(suggestCatalogProfile(service,[p,{...p,id:"s2"}],"NFSE"),null);
 });
