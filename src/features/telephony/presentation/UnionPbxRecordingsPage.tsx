@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { startForegroundPolling } from '@/infrastructure/query/foreground-polling';
-import { Download, Play, Search, Mic, Settings2, ArrowDownLeft, ArrowUpRight, Phone, Upload, Filter, X } from 'lucide-react';
+import { Download, Play, Pause, Search, Mic, Settings2, ArrowDownLeft, ArrowUpRight, Phone, Upload, Filter, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase, supabaseUrl } from '@/lib/supabase';
 import { FInput, FToggle, AdminSelect, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
-import { PageHeader, AdminButton, AdminIconButton, AdminSectionEmpty, AdminDialog, AdminCard } from '@/shared/ui/admin/AdminLayout';
+import { PageHeader, AdminButton, AdminIconButton, AdminSectionEmpty, AdminCard } from '@/shared/ui/admin/AdminLayout';
 import { AdminSubsectionTabs } from '@/shared/ui/admin/AdminSubsectionTabs';
 import { PaginationBar } from '@/shared/ui/admin/AdminPagination';
 import { AdminRecordingPlayer } from '@/shared/ui/admin/AdminRecordingPlayer';
@@ -38,7 +38,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
  const [policy, setPolicy] = useState<RecordingPolicy | null>(null); const [draft, setDraft] = useState<RecordingPolicyDraft>(newRecordingPolicy);
  const [prompts, setPrompts] = useState<RecordingPrompt[]>([]);
  const [acknowledged, setAcknowledged] = useState(false); const [loading, setLoading] = useState(manage); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [reload, setReload] = useState(0);
- const [playerUrl,setPlayerUrl]=useState(''); const [playerRow,setPlayerRow]=useState<RecordingRow|null>(null);const [mediaBusy,setMediaBusy]=useState('');const [mediaError,setMediaError]=useState('');
+ const [playing,setPlaying]=useState(false);const [playerUrl,setPlayerUrl]=useState(''); const [playerRow,setPlayerRow]=useState<RecordingRow|null>(null);const [mediaBusy,setMediaBusy]=useState('');const [mediaError,setMediaError]=useState('');
  const [search,setSearch]=useState('');const [filter,setFilter]=useState('');const [page,setPage]=useState(1);const [pageSize,setPageSize]=useState(10);
  const [filters,setFilters]=useState<RecordingFilters>(emptyFilters);
  const [filterDraft,setFilterDraft]=useState<RecordingFilters>(emptyFilters);const [filtersOpen,setFiltersOpen]=useState(false);
@@ -48,7 +48,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
  const uploadLock=useRef(false);
  const recordings=useQuery({
    queryKey:['pbx','recordings',organizationId,userId,filter,filters,page,pageSize],
-   enabled:view&&tab==='recordings',staleTime:30_000,refetchInterval:30_000,
+   enabled:view&&tab==='recordings',staleTime:10_000,refetchInterval:15_000,refetchIntervalInBackground:false,refetchOnWindowFocus:true,
    queryFn:({signal})=>createRecordingsApi(supabase,organizationId,signal).search(filter,page,pageSize,filters),
  });
  const listLoading=view&&tab==='recordings'&&recordings.isPending&&!recordings.data;
@@ -90,10 +90,16 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
  }
  function changeTab(next:Tab){
   if(next===tab)return;
-  mediaScope.current?.abort();mediaScope.current=null;clearAudio();setPlayerRow(null);setPlayerUrl('');setMediaBusy('');setMediaError('');setTab(next);
+  mediaScope.current?.abort();mediaScope.current=null;clearAudio();setPlayerRow(null);setPlayerUrl('');setPlaying(false);setMediaBusy('');setMediaError('');setTab(next);
  }
  async function access(row:RecordingRow, action:'play'|'download'){
   if(!view||row.status!=='ready'||mediaScope.current)return;
+  if(action==='play'&&playerRow?.id===row.id&&playerUrl&&audio.current&&!audio.current.error){
+   const media=audio.current;
+   if(media.paused){if(media.ended)media.currentTime=0;void media.play().catch(()=>setMediaError('Não foi possível reproduzir. Tente novamente.'));}else media.pause();
+   return;
+  }
+  if(action==='play'){clearAudio();setPlaying(false);setPlayerUrl('');setPlayerRow(row);}
   const controller=new AbortController();mediaScope.current=controller;setMediaBusy(row.id+':'+action);setMediaError('');
   try{
    const url=await createRecordingsApi(supabase,organizationId,controller.signal).playback(row.id,supabaseUrl);
@@ -103,7 +109,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
     if(!response.ok)throw new Error('download');
     const blob=await response.blob();if(!controller.signal.aborted)downloadBlobFile(blob,`gravacao-${row.id}.wav`);
    }else{
-    clearAudio();setPlayerUrl(url);setPlayerRow(row);
+    setPlayerUrl(url);setPlayerRow(row);
    }
   }catch{if(!controller.signal.aborted)setMediaError(action==='download'?'Não foi possível baixar a gravação.':'Não foi possível acessar esta gravação.');}
   finally{if(mediaScope.current===controller){mediaScope.current=null;setMediaBusy('');}}
@@ -128,7 +134,6 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
   finally{uploadLock.current=false;if(!controller.signal.aborted)setUploading(false);}
  }
  const durationText=(value:number)=>{const seconds=Math.max(0,Number(value)||0);return durationUnit==='seconds'?Math.floor(seconds)+' s':durationUnit==='minutes'?(seconds/60).toLocaleString('pt-BR',{maximumFractionDigits:2})+' min':durationUnit==='hours'?(seconds/3600).toLocaleString('pt-BR',{maximumFractionDigits:3})+' h':formatRecordingDuration(seconds);};
- function closePlayer(){mediaScope.current?.abort();mediaScope.current=null;setMediaBusy('');clearAudio();setPlayerRow(null);setPlayerUrl('');setMediaError('');}
  return <div className="min-w-0 space-y-3 text-foreground">
   {!embedded&&<PageHeader title="Gravações" subtitle="Gravação automática por empresa, com acesso e retenção controlados." actions={<AdminButton variant="secondary" onClick={onBack}>Voltar</AdminButton>}/>}
   <AdminSubsectionTabs<Tab> ariaLabel="Configurações de gravações" value={tab} onChange={changeTab} items={[
@@ -173,20 +178,12 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
    </form>}
 
   </div>)}
-  {playerRow&&<AdminDialog open onClose={closePlayer} title="Gravação da chamada" description={playerRow.contact_name||formatPbxNumber(playerRow.contact_number||'')} minimizable={false} showOverlay={false}
-    footer={<div className="flex justify-end gap-2"><AdminButton variant="tertiary" disabled={Boolean(mediaBusy)} onClick={()=>void access(playerRow,'download')}><Download size={16}/> Baixar</AdminButton><AdminButton variant="secondary" onClick={closePlayer}>Fechar</AdminButton></div>}>
-    <div className="space-y-4"><p className="text-sm text-muted-foreground">{new Date(playerRow.started_at).toLocaleString('pt-BR')} · {formatRecordingDuration(playerRow.duration_seconds)} · {direction[playerRow.scope]}</p>
-     <AdminRecordingPlayer src={playerUrl} durationSeconds={playerRow.duration_seconds} audioRef={audio} onError={()=>setMediaError('Não foi possível reproduzir o áudio. Feche e abra novamente.')}/>
-     {mediaError&&<p role="alert" className="text-sm text-destructive">{mediaError}</p>}
-    </div>
-   </AdminDialog>}
-
-  {tab==='recordings'&&view&&<div className="space-y-3">
+  {tab==='recordings'&&view&&<div className="flex min-h-0 flex-col gap-3">
    <div className="space-y-3 border-b border-border pb-3"><div className="flex items-center gap-2">
     <label className="relative block min-w-0 flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
      <input type="search" value={search} maxLength={100} onChange={event=>setSearch(event.target.value)} placeholder="Buscar por número, cliente, ramal ou funcionário" aria-label="Buscar gravações"
       className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm outline-none focus:border-primary"/>
-    </label><AdminButton variant={hasFilters?'tertiary':'secondary'} onClick={()=>{setFilterDraft(filters);setFiltersOpen(open=>!open);}}><Filter size={16}/> Filtros</AdminButton></div>
+    </label><AdminButton variant={hasFilters?'tertiary':'secondary'} onClick={()=>{setFilterDraft(filters);setFiltersOpen(open=>!open);}}><Filter size={16}/> Filtros</AdminButton><AdminIconButton variant="tertiary" ariaLabel="Atualizar gravações" title="Atualizar gravações" loading={recordings.isFetching&&!listLoading} disabled={recordings.isFetching} onClick={()=>void recordings.refetch()}><RefreshCw size={16}/></AdminIconButton></div>
     {filtersOpen&&<div className="space-y-3">
      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <FInput label="Funcionário" value={filterDraft.employee} onChange={(e:React.ChangeEvent<HTMLInputElement>)=>setFilterDraft(f=>({...f,employee:e.target.value}))}/>
@@ -199,18 +196,18 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
    </div>
    {mediaError&&<p role="alert" className="text-sm text-destructive">{mediaError}</p>}
    {listLoading?<PbxSettingsSpinner/>:recordings.isError?<div className="space-y-2 text-center text-sm text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><AdminButton variant="secondary" onClick={()=>void recordings.refetch()}>Tentar novamente</AdminButton></div>:
-   <section aria-label="Gravações da empresa"><AdminCard square>
-    <div className="overflow-x-auto">
+   <section aria-label="Gravações da empresa" className="min-h-0"><AdminCard square>
+    <div className="max-h-[min(48dvh,460px)] overflow-auto">
      <table className="w-full min-w-[760px] text-left text-sm">
-      <thead className="border-b border-border bg-muted/50 text-xs text-muted-foreground"><tr>{['Data da gravação','Duração','Tipo','Ramal / Funcionário','Cliente / Número','Ações'].map(label=><th scope="col" key={label} className="whitespace-nowrap px-3 py-3 font-semibold">{label==='Duração'?<div className="flex items-center gap-1"><span>Duração</span><select aria-label="Unidade de duração" className="max-w-20 bg-transparent text-xs" value={durationUnit} onChange={e=>setDurationUnit(e.target.value as typeof durationUnit)}><option value="auto">Auto</option><option value="seconds">s</option><option value="minutes">min</option><option value="hours">h</option></select></div>:label}</th>)}</tr></thead>
-      <tbody>{rows.map(row=><tr key={row.id} className="border-b border-border/60 last:border-b-0 hover:bg-muted/40">
+      <thead className="sticky top-0 z-10 border-b border-border bg-muted text-xs text-muted-foreground"><tr>{['Data da gravação','Duração','Tipo','Ramal / Funcionário','Cliente / Número','Ações'].map(label=><th scope="col" key={label} className="whitespace-nowrap px-3 py-3 font-semibold">{label==='Duração'?<div className="flex items-center gap-1"><span>Duração</span><select aria-label="Unidade de duração" className="max-w-20 bg-transparent text-xs" value={durationUnit} onChange={e=>setDurationUnit(e.target.value as typeof durationUnit)}><option value="auto">Auto</option><option value="seconds">s</option><option value="minutes">min</option><option value="hours">h</option></select></div>:label}</th>)}</tr></thead>
+      <tbody>{rows.map(row=><tr key={row.id} className={"border-b border-border/60 last:border-b-0 hover:bg-muted/40 "+(playerRow?.id===row.id?"bg-primary/5":"")}>
        <td className="whitespace-nowrap px-3 py-3">{row.started_at?new Date(row.started_at).toLocaleString('pt-BR'):'—'}</td>
        <td className="whitespace-nowrap px-3 py-3 tabular-nums">{durationText(row.duration_seconds||0)}</td>
        <td className="px-3 py-3"><span className="inline-flex items-center gap-1 whitespace-nowrap">{row.scope==='inbound'?<ArrowDownLeft size={15} className="text-emerald-600"/>:row.scope==='outbound'?<ArrowUpRight size={15} className="text-primary"/>:<Phone size={15} className="text-muted-foreground"/>}{direction[row.scope]||'—'}</span></td>
        <td className="px-3 py-3"><p className="font-medium">{row.extension_number??'—'}{row.extension_name?` · ${row.extension_name}`:''}</p>{row.employee_name&&<p className="text-xs text-muted-foreground">{row.employee_name}</p>}</td>
        <td className="px-3 py-3"><p className="font-medium">{row.contact_name||formatPbxNumber(row.contact_number||'')||'Não identificado'}</p>{row.contact_name&&row.contact_number&&<p className="text-xs text-muted-foreground">{formatPbxNumber(row.contact_number)}</p>}</td>
        <td className="px-3 py-3"><div className="flex items-center gap-1">
-        <AdminIconButton variant="success" ariaLabel="Reproduzir gravação" title="Reproduzir" disabled={Boolean(mediaBusy)||row.status!=='ready'} loading={mediaBusy===row.id+':play'} onClick={()=>void access(row,'play')}><Play size={16}/></AdminIconButton>
+        <AdminIconButton variant="tertiary" ariaLabel={playerRow?.id===row.id&&playing?"Pausar gravação":"Reproduzir gravação"} title={playerRow?.id===row.id&&playing?"Pausar":"Reproduzir"} disabled={Boolean(mediaBusy)||row.status!=='ready'} loading={mediaBusy===row.id+':play'} onClick={()=>void access(row,'play')}>{playerRow?.id===row.id&&playing?<Pause size={16}/>:<Play size={16}/>}</AdminIconButton>
         <AdminIconButton variant="tertiary" ariaLabel="Baixar gravação" title="Baixar" disabled={Boolean(mediaBusy)||row.status!=='ready'} loading={mediaBusy===row.id+':download'} onClick={()=>void access(row,'download')}><Download size={16}/></AdminIconButton>
        </div></td>
       </tr>)}</tbody>
@@ -220,6 +217,11 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
     <PaginationBar page={page} pageSize={pageSize} totalItems={total} onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size);setPage(1);}} defaultPageSize={10} pageSizeOptions={[10,20,50]} storageKey="union.pbx.recordings.pageSize" showFilteredTotal={hasFilters}/>
    {!hasFilters&&<p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">Total de gravações: {total.toLocaleString("pt-BR")}</p>}
    </AdminCard></section>}
+   <div className="sticky bottom-0 z-10 shrink-0 space-y-1.5 border-t border-border bg-card pt-2">
+    <div className="min-h-[16px] truncate text-xs font-medium text-muted-foreground">{playerRow?`${playerRow.contact_name||formatPbxNumber(playerRow.contact_number||'')} · ${new Date(playerRow.started_at).toLocaleString('pt-BR')} · ${direction[playerRow.scope]}`:'Reprodução'}</div>
+    <AdminRecordingPlayer src={playerUrl} durationSeconds={playerRow?.duration_seconds??0} audioRef={audio} playOnLoad onPlayingChange={setPlaying} onError={()=>setMediaError('Áudio indisponível. Selecione a gravação novamente.')}/>
+    <p className="text-xs text-muted-foreground">As gravações ficam disponíveis após o encerramento e envio do áudio pela central.</p>
+   </div>
   </div>}
  </div>;
 }
