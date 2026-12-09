@@ -28,3 +28,15 @@ test("driver host allows existing certificate validation files before HTTPS",()=
  assert.ok(apache.includes("acme-challenge|pki-validation"));
  assert.ok(apache.indexOf("acme-challenge|pki-validation")<apache.indexOf("RewriteCond %{HTTPS} !=on"));
 });
+
+test("driver installation is an icon-only header action across tabs and hidden in standalone",()=>{
+ const portal=read("src/features/field-tracking/presentation/DriverPortal.tsx");
+ const shell=read("src/shared/ui/operational/OperationalShell.tsx");
+ assert.ok(portal.includes('headerActions={allowed&&dedicatedHost?<DriverInstallButton/>:undefined}'));
+ assert.ok(shell.includes('gap-1">{headerActions}{onRefresh'));
+ assert.ok(portal.includes('aria-label="Instalar painel" title="Instalar painel"'));
+ assert.ok(portal.includes('<Download size={20}/>'));
+ assert.ok(portal.includes('if(standalone)return null;'));
+ assert.ok(!portal.includes('DriverInstallHint'));
+ assert.ok(portal.includes('event.prompt().then(()=>event.userChoice)'));
+});

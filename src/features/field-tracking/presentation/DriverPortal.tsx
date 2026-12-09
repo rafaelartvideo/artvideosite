@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState,lazy,Suspense} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {House,Route,Wallet,CarFront,MapPin,Phone,MessageCircle,Navigation,CheckCircle2,Flag,Truck,ClipboardCheck,History} from "lucide-react";
+import {House,Route,Wallet,CarFront,MapPin,Phone,MessageCircle,Navigation,CheckCircle2,Flag,Truck,ClipboardCheck,History,Download} from "lucide-react";
 import {useAuth} from "@/lib/auth";
 import {AdminButton,AdminCard,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {OperationalShell,OperationalLoading,useOperationalManifest,type OperationalTab} from "@/shared/ui/operational/OperationalShell";
@@ -40,22 +40,22 @@ export function DriverPortal(){
  const q=useQuery({queryKey:["driver-portal",org,user?.id],queryFn:()=>driverPortalContext(org),enabled:allowed,staleTime:30000,refetchInterval:30000,refetchIntervalInBackground:false,retry:false});
  const companyOptions=organizations.filter(o=>o.is_direct_member||o.organization_id===org);
  const company=<select aria-label="Empresa" className="w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground" value={org} onChange={e=>void setActiveOrganization(e.target.value)}>{companyOptions.map(o=><option key={o.organization_id} value={o.organization_id}>{o.organization_name}</option>)}</select>;
- return <OperationalShell title="Painel do motorista" subtitle={employee?.full_name??undefined} tabs={tabs} active={tab} onChange={t=>{setTab(t);window.scrollTo({top:0});}} company={companyOptions.length?company:undefined} onSignOut={()=>void signOut()}>
+ return <OperationalShell title="Painel do motorista" subtitle={employee?.full_name??undefined} tabs={tabs} active={tab} onChange={t=>{setTab(t);window.scrollTo({top:0});}} company={companyOptions.length?company:undefined} headerActions={allowed&&dedicatedHost?<DriverInstallButton/>:undefined} onSignOut={()=>void signOut()}>
  {allowed&&!dedicatedHost&&<a href="https://motorista.unionworld.com.br/" target="_blank" rel="noopener noreferrer" className="rounded-lg border border-border px-3 py-2 text-sm font-semibold text-primary">Novo endereço do painel do motorista</a>}
- {allowed&&dedicatedHost&&tab==="home"&&<DriverInstallHint/>}
  {allowed&&q.data?.tracker?.provider==="traccar_client"&&<TraccarJourneyStatus org={org} shiftId={q.data.shift.id} pending={Boolean(q.data.shift.start_pending)} tracker={q.data.tracker} refresh={()=>void q.refetch()}/>}
  {allowed&&q.data&&!q.data.shift.start_pending&&q.data.tracker?.phone_tracking&&<DriverGpsStatus key={org+":"+q.data.shift.id} org={org} shiftId={q.data.shift.id}/>}
  {!allowed?<div className="py-8 text-center text-sm text-muted-foreground">Seu acesso não está habilitado para o painel do motorista. Solicite à gestão a permissão de compartilhamento de localização.</div>:tab==="history"?<DriverClosedHistory key={org+":"+user?.id} org={org} userId={user!.id}/>:q.isPending?<OperationalLoading/>:q.isError&&!q.data?<div className="space-y-3 py-8 text-center"><p>Não foi possível consultar a jornada.</p><AdminButton onClick={()=>void q.refetch()}>Tentar novamente</AdminButton></div>:!q.data?<DriverIdle tab={tab} onTab={setTab}/>:q.data.shift.start_pending?<DriverWaiting key={org+":"+q.data.shift.id} org={org} context={q.data} tab={tab} onStarted={()=>{setTab("home");void q.refetch();void qc.invalidateQueries({queryKey:["driver-trip",org,q.data!.shift.id]});void qc.invalidateQueries({queryKey:["logistics-route-plans",org,q.data!.shift.id]});}}/>:<DriverDay key={org+":"+q.data.shift.id} org={org} context={q.data} tab={tab} onTab={t=>{setTab(t);window.scrollTo({top:0});}} refresh={()=>{void q.refetch();void qc.invalidateQueries({queryKey:["driver-closed-history",org,user?.id]});}}/>}
  </OperationalShell>;
 }
 type DriverInstallEvent=Event&{prompt:()=>Promise<void>;userChoice:Promise<{outcome:string}>};
-function DriverInstallHint(){
+function DriverInstallButton(){
  const [event,setEvent]=useState<DriverInstallEvent|null>(null);
  const [standalone,setStandalone]=useState(()=>window.matchMedia("(display-mode: standalone)").matches||Boolean((navigator as Navigator&{standalone?:boolean}).standalone));
  const [showHelp,setShowHelp]=useState(false);
  useEffect(()=>{const onPrompt=(e:Event)=>{e.preventDefault();setEvent(e as DriverInstallEvent);};const onInstalled=()=>{setStandalone(true);setEvent(null);};window.addEventListener("beforeinstallprompt",onPrompt);window.addEventListener("appinstalled",onInstalled);return()=>{window.removeEventListener("beforeinstallprompt",onPrompt);window.removeEventListener("appinstalled",onInstalled);};},[]);
  if(standalone)return null;
- return <div className="rounded-lg border border-border p-3 text-sm"><AdminButton variant="secondary" size="sm" onClick={()=>{if(!event){setShowHelp(v=>!v);return;}void event.prompt().then(()=>event.userChoice).then(result=>{if(result.outcome==="accepted")setStandalone(true);}).catch(()=>setShowHelp(true)).finally(()=>setEvent(null));}}>Instalar painel</AdminButton>{showHelp&&<p className="mt-2 text-xs text-muted-foreground">Android: menu do navegador → Instalar aplicativo ou Adicionar à tela inicial. iPhone: Safari → Compartilhar → Adicionar à Tela de Início.</p>}</div>;
+ return <><button className="grid size-10 place-items-center rounded-lg hover:bg-muted" type="button" aria-label="Instalar painel" title="Instalar painel" onClick={()=>{if(!event){setShowHelp(true);return;}void event.prompt().then(()=>event.userChoice).then(result=>{if(result.outcome==="accepted")setStandalone(true);}).catch(()=>setShowHelp(true)).finally(()=>setEvent(null));}}><Download size={20}/></button>
+ <AdminDialog open={showHelp} onClose={()=>setShowHelp(false)} title="Instalar painel" className="max-w-sm" footer={<AdminButton variant="secondary" onClick={()=>setShowHelp(false)}>Fechar</AdminButton>}><p className="text-sm text-muted-foreground">Android: menu do navegador → Instalar aplicativo ou Adicionar à tela inicial. iPhone: Safari → Compartilhar → Adicionar à Tela de Início. No computador, use a opção de instalação do navegador, quando disponível.</p></AdminDialog></>;
 }
 function DriverIdle({tab,onTab}:{tab:Tab;onTab:(t:Tab)=>void}){
  const states={home:{title:"Nenhuma jornada aberta",description:"Aguardando a abertura de uma jornada pela gestão.",icon:Truck},route:{title:"Rota",description:"As paradas e os destinos serão exibidos quando uma jornada for aberta.",icon:Route},expenses:{title:"Despesas",description:"Abra uma jornada para registrar despesas. Consulte os lançamentos anteriores no histórico.",icon:Wallet},vehicle:{title:"Veículo",description:"Nenhum veículo vinculado a uma jornada ativa. Consulte os veículos das jornadas anteriores no histórico.",icon:CarFront},history:{title:"Histórico",description:"Consulte suas jornadas encerradas.",icon:History}};
