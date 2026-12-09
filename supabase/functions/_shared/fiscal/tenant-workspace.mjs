@@ -70,7 +70,8 @@ const cents=v=>{
  return Number.isSafeInteger(n)?n:null;
 };
 export function orderDraftSummary(order,model){
- if(!models.includes(model)||!assessOrderFiscalOperation(order).eligible)fail("FISCAL_ORDER_REVIEW_REQUIRED");
+ const operation=assessOrderFiscalOperation(order);
+ if(!models.includes(model)||!operation.eligible&&!["commercial_values","no_charge"].includes(operation.code))fail("FISCAL_ORDER_REVIEW_REQUIRED");
  const service=cents(order.service_price),products=cents(order.parts_total),subtotal=cents(order.subtotal),discount=cents(order.discount_amount),final=cents(order.final_total);
  if([service,products,subtotal,discount,final].some(v=>v===null)||service+products!==subtotal||subtotal-discount!==final||final<=0||(model==="55"?products:service)<=0)fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
  return {service,products,subtotal,discount,final,modelSubtotal:model==="55"?products:service,mixed:service>0&&products>0,discountReview:service>0&&products>0&&discount>0};
