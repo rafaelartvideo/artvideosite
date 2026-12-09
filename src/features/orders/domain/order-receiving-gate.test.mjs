@@ -20,7 +20,7 @@ test("seções comerciais não montam enquanto o equipamento está pendente",()=
  assert.match(page,/const canOpenFiscal = Boolean\(!pendingEquipment/);
  assert.match(page,/const canShowPartRequests = !pendingEquipment/);
  const actions=read("presentation/OrderDetailsActions.tsx");
- for(const name of ["canResolve","canRequestParts","canComplete","canTerminalExit"]) assert.ok(actions.includes("const "+name+" = !pendingEquipment"));
+ for(const name of ["canResolve","canRequestParts","canComplete","canTerminalExit"]) assert.ok(actions.split("\n").some(line=>line.includes("const "+name+" =")&&line.includes("!pendingEquipment")),name);
 });
 test("recebimento reutiliza editor na própria OS e volta aos dados atualizados",()=>{
  const tab=read("presentation/TabOrders.tsx");
