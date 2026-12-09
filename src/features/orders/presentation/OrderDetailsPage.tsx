@@ -490,34 +490,35 @@ export function OrderDetailsPage(props: Props) {
     if (external.whatsapp) window.open(external.whatsapp, "_blank", "noopener,noreferrer");
   };
 
-  const loadWhatsAppDocumentOptions = async () => {
-    if(!detail)return [];
-    let fiscalFiles:OrderFiscalFile[]=[];
-    if(canSendFiscalFiles){
-      try{fiscalFiles=await listFiscalFiles(detail.organization_id,detail.id,"send");}
-      catch{notifyAdmin("Não foi possível consultar as notas fiscais desta OS. Os demais documentos continuam disponíveis.","error");}
-    }
+  const getWhatsAppDocumentOptions = () => {
+    if(!detail || pendingEquipment || !canPrintDocuments)return [];
     return [
-      ...fiscalFiles.map(d=>({id:"fiscal:"+d.id,label:fiscalLabel(d)+" · PDF"})),
-      ...(canPrintDocuments?[
-        ...(detail.completed_at && generatesWarranty
-          ? [{id:"warranty-certificate",label:"Certificado de garantia · PDF"}]:[]),
-        ...visiblePrintTemplates.map(template=>({id:template.id,label:template.name+" · "+(PRINT_TEMPLATE_TYPE_LABELS[template.document_type]||template.document_type)})),
-      ]:[]),
+      ...(detail.completed_at && generatesWarranty
+        ? [{id:"warranty-certificate",label:"Certificado de garantia · PDF"}]:[]),
+      ...visiblePrintTemplates.map(template=>({id:template.id,label:template.name+" · "+(PRINT_TEMPLATE_TYPE_LABELS[template.document_type]||template.document_type)})),
     ];
   };
-  const openSignatureWhatsApp=async(draft:{phone:string;name:string;message:string},link:string)=>{
-    if(!detail||!canUseWhatsAppModal||!hasPermission("whatsapp.inbox.send")){setSignatureQrLink(link);return;}
-    const documentOptions=await loadWhatsAppDocumentOptions();
-    if(terminalOrderIdRef.current!==detail.id)return;
-    openWhatsAppConversation({organizationId:detail.organization_id,source:{kind:"order",orderId:detail.id,customerId:detail.customer_id||undefined,phone:draft.phone,customerName:draft.name,initialMessage:draft.message,signatureLink:link,signatureRecipientPhone:draft.phone,documentOptions,prepareDocument:!pendingEquipment&&(canPrintDocuments||canSendFiscalFiles)?buildWhatsAppTemplateDocument:undefined}});
+  const loadWhatsAppDocumentOptions = async () => {
+    const localOptions=getWhatsAppDocumentOptions();
+    if(!detail || pendingEquipment || !canSendFiscalFiles)return localOptions;
+    try{
+      const fiscalFiles:OrderFiscalFile[]=await listFiscalFiles(detail.organization_id,detail.id,"send");
+      return [...fiscalFiles.map(d=>({id:"fiscal:"+d.id,label:fiscalLabel(d)+" · PDF"})),...localOptions];
+    }catch{
+      notifyAdmin("Não foi possível consultar as notas fiscais desta OS. Os demais documentos continuam disponíveis.","error");
+      return localOptions;
+    }
   };
-  const openOrderWhatsApp = async () => {
+  const openSignatureWhatsApp=(draft:{phone:string;name:string;message:string},link:string)=>{
+    if(!detail||!canUseWhatsAppModal||!hasPermission("whatsapp.inbox.send")){setSignatureQrLink(link);return;}
+    if(terminalOrderIdRef.current!==detail.id)return;
+    openWhatsAppConversation({organizationId:detail.organization_id,source:{kind:"order",orderId:detail.id,customerId:detail.customer_id||undefined,phone:draft.phone,customerName:draft.name,initialMessage:draft.message,signatureLink:link,signatureRecipientPhone:draft.phone,documentOptions:getWhatsAppDocumentOptions(),loadDocumentOptions:loadWhatsAppDocumentOptions,prepareDocument:!pendingEquipment&&(canPrintDocuments||canSendFiscalFiles)?buildWhatsAppTemplateDocument:undefined}});
+  };
+  const openOrderWhatsApp = () => {
     if (!canUseWhatsAppModal || !detail) {
       void openCustomerWhatsApp();
       return;
     }
-    const documentOptions=await loadWhatsAppDocumentOptions();
     openWhatsAppConversation({
       organizationId: detail.organization_id,
       source: {
@@ -526,7 +527,8 @@ export function OrderDetailsPage(props: Props) {
         customerId: detail.customer_id || undefined,
         phone: String((detail.customer as any)?.whatsapp || (detail.customer as any)?.phone || ""),
         customerName: String((detail.customer as any)?.full_name || (detail.customer as any)?.trade_name || (detail.customer as any)?.legal_name || ""),
-        documentOptions,
+        documentOptions:getWhatsAppDocumentOptions(),
+        loadDocumentOptions:loadWhatsAppDocumentOptions,
         prepareDocument: !pendingEquipment && (canPrintDocuments || canSendFiscalFiles) ? buildWhatsAppTemplateDocument : undefined,
       },
     });
