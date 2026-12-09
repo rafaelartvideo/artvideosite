@@ -69,14 +69,14 @@ export function OrderEquipmentDetailsSection({
                   <p className="text-[10px] font-black uppercase tracking-wider text-[#0057e7]">Foto da etiqueta</p>
                   <OrderImageDownloadMenu images={labelImages} label="foto da etiqueta" />
                 </div>
-                {labelImages.length > 0 ? <div className="flex flex-wrap gap-3">{labelImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_label") ? <ProvisionalEquipmentPhoto kind="label"/> : <AdminSectionEmpty compact>Nenhuma foto da etiqueta cadastrada.</AdminSectionEmpty>}
+                {labelImages.length > 0 ? <div className="flex flex-wrap gap-3">{labelImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_label") ? <ProvisionalEquipmentPhoto kind="label" onView={onViewImage}/> : <AdminSectionEmpty compact>Nenhuma foto da etiqueta cadastrada.</AdminSectionEmpty>}
               </div>
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Fotos do equipamento</p>
                   <OrderImageDownloadMenu images={equipmentImages} label="fotos do equipamento" />
                 </div>
-                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_equipment") ? <ProvisionalEquipmentPhoto kind="equipment"/> : <AdminSectionEmpty compact>Nenhuma foto do equipamento cadastrada.</AdminSectionEmpty>}
+                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_equipment") ? <ProvisionalEquipmentPhoto kind="equipment" onView={onViewImage}/> : <AdminSectionEmpty compact>Nenhuma foto do equipamento cadastrada.</AdminSectionEmpty>}
               </div>
             </div>
           )}
