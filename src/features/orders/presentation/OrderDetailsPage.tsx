@@ -329,14 +329,14 @@ export function OrderDetailsPage(props: Props) {
   const documentsPageOpen = Boolean(detail) && effectiveRouteSubpage === "documents" && canOpenDocumentsPage;
   const partRequestsPageOpen = Boolean(detail) && effectiveRouteSubpage === "part-requests" && hasPermission("orders.section.parts") && quoteExecutionAllowed && canShowPartRequests;
   const slaRecordsPageOpen = Boolean(detail) && effectiveRouteSubpage === "sla-records" && hasPermission("orders.section.sla_cards");
-  const checklistsPageOpen = Boolean(detail) && effectiveRouteSubpage === "checklists" && hasPermission("orders.section.checklists");
+  const checklistsPageOpen = Boolean(detail) && effectiveRouteSubpage === "checklists" && hasPermission("orders.section.checklists") && !pendingEquipment;
   const routedSubpageOpen = historyPageOpen || documentsPageOpen || partRequestsPageOpen || slaRecordsPageOpen || checklistsPageOpen;
   const routedSubpageDenied = Boolean(detail && (
     (effectiveRouteSubpage === "history" && !hasPermission("orders.section.history"))
     || (effectiveRouteSubpage === "documents" && !canOpenDocumentsPage)
     || (effectiveRouteSubpage === "part-requests" && (pendingEquipment || !hasPermission("orders.section.parts") || !quoteExecutionAllowed || (partsRuleReady && !canShowPartRequests)))
     || (effectiveRouteSubpage === "sla-records" && !hasPermission("orders.section.sla_cards"))
-    || (effectiveRouteSubpage === "checklists" && !hasPermission("orders.section.checklists"))
+    || (effectiveRouteSubpage === "checklists" && (!hasPermission("orders.section.checklists") || pendingEquipment))
   ));
   const slaVisits = useOrderSituationVisits(detail?.id, detail?.situation_id, detail?.situation_started_at);
   const { setViewImage, orderImages } = images;
@@ -415,17 +415,17 @@ export function OrderDetailsPage(props: Props) {
     }catch(error){notifyAdmin(systemErrorMessage(error,"Não foi possível baixar a nota fiscal."),"error");}
     finally{setDownloadingFiscalId(null);}
   };
-  const canUseSignatureDocuments = hasPermission("documents.signatures.view") || hasPermission("documents.signatures.send");
+  const canUseSignatureDocuments = !pendingEquipment && (hasPermission("documents.signatures.view") || hasPermission("documents.signatures.send"));
   const [signatureRequestOpen, setSignatureRequestOpen] = useState(false);
   const [signatureQrLink, setSignatureQrLink] = useState<string | null>(null);
-  const printTemplates = useOrderPrintTemplates(canPrintDocuments || canUseSignatureDocuments);
+  const printTemplates = useOrderPrintTemplates(!pendingEquipment && (canPrintDocuments || canUseSignatureDocuments));
   // Modelos de termo só entram nas opções comuns depois da saída confirmada.
   // O fluxo específico de encerramento continua recebendo TODOS os modelos
   // para poder preparar e assinar o termo antes de fechar a OS.
   // Um termo de devolução formal só é imprimível pelo PDF final assinado.
   // Nunca oferecer uma cópia genérica sem assinaturas como comprovante da entrega.
   const visiblePrintTemplates = printTemplates.templates.filter(template =>
-    template.is_active !== false && (!pendingEquipment || template.document_type !== "ORCAMENTO") && template.document_type !== "TERMO_DEVOLUCAO_SEM_REPARO"
+    template.is_active !== false && !pendingEquipment && template.document_type !== "TERMO_DEVOLUCAO_SEM_REPARO"
       && isOrderTerminalDocumentVisible(template.document_type, detail));
   const legacyReturn = isLegacyRejectedQuoteReturn(detail);
   const hasReturnOutcome = Boolean(detail?.completed_at
@@ -510,7 +510,7 @@ export function OrderDetailsPage(props: Props) {
     if(!detail||!canUseWhatsAppModal||!hasPermission("whatsapp.inbox.send")){setSignatureQrLink(link);return;}
     const documentOptions=await loadWhatsAppDocumentOptions();
     if(terminalOrderIdRef.current!==detail.id)return;
-    openWhatsAppConversation({organizationId:detail.organization_id,source:{kind:"order",orderId:detail.id,customerId:detail.customer_id||undefined,phone:draft.phone,customerName:draft.name,initialMessage:draft.message,signatureLink:link,signatureRecipientPhone:draft.phone,documentOptions,prepareDocument:canPrintDocuments||canSendFiscalFiles?buildWhatsAppTemplateDocument:undefined}});
+    openWhatsAppConversation({organizationId:detail.organization_id,source:{kind:"order",orderId:detail.id,customerId:detail.customer_id||undefined,phone:draft.phone,customerName:draft.name,initialMessage:draft.message,signatureLink:link,signatureRecipientPhone:draft.phone,documentOptions,prepareDocument:!pendingEquipment&&(canPrintDocuments||canSendFiscalFiles)?buildWhatsAppTemplateDocument:undefined}});
   };
   const openOrderWhatsApp = async () => {
     if (!canUseWhatsAppModal || !detail) {
@@ -527,7 +527,7 @@ export function OrderDetailsPage(props: Props) {
         phone: String((detail.customer as any)?.whatsapp || (detail.customer as any)?.phone || ""),
         customerName: String((detail.customer as any)?.full_name || (detail.customer as any)?.trade_name || (detail.customer as any)?.legal_name || ""),
         documentOptions,
-        prepareDocument: canPrintDocuments || canSendFiscalFiles ? buildWhatsAppTemplateDocument : undefined,
+        prepareDocument: !pendingEquipment && (canPrintDocuments || canSendFiscalFiles) ? buildWhatsAppTemplateDocument : undefined,
       },
     });
   };
@@ -538,6 +538,7 @@ export function OrderDetailsPage(props: Props) {
   };
 
   const prepareTemplateDocument = async (template: PrintTemplate) => {
+    if (pendingEquipment) throw new Error("Registre o recebimento do equipamento antes de gerar documentos da OS.");
     if (!detail?.organization_id) throw new Error("A OS não possui empresa definida.");
     if (!isOrderTerminalDocumentVisible(template.document_type,detail))
       throw new Error("O termo só fica disponível nesta OS após a confirmação do encerramento correspondente.");
@@ -618,6 +619,7 @@ export function OrderDetailsPage(props: Props) {
   };
 
   const buildWhatsAppTemplateDocument = async (templateId: string) => {
+    if (pendingEquipment) throw new Error("Registre o recebimento do equipamento antes de gerar documentos da OS.");
     if(templateId.startsWith("fiscal:"))return getFiscalFile(templateId.slice("fiscal:".length),"send");
     if(!canPrintDocuments)throw new Error("Sem permissão para preparar este documento.");
     if(templateId==="warranty-certificate") {
@@ -737,6 +739,7 @@ export function OrderDetailsPage(props: Props) {
   };
 
   const emailTemplate = async (template: PrintTemplate) => {
+    if (pendingEquipment) return;
     if (!isOrderTerminalDocumentVisible(template.document_type,detail)) {
       notifyAdmin("O termo só pode ser enviado após a confirmação da saída correspondente.","error");
       return;
@@ -838,7 +841,7 @@ export function OrderDetailsPage(props: Props) {
       }}
     />}
     {whatsAppModal}
-    {detail && !monitorView && signatureRequestOpen && <OrderSignatureRequestDialog
+    {detail && !monitorView && !pendingEquipment && signatureRequestOpen && <OrderSignatureRequestDialog
       open={signatureRequestOpen}
       order={detail}
       templates={printTemplates.templates}
@@ -864,7 +867,7 @@ export function OrderDetailsPage(props: Props) {
       currentSituationId={detail?.situation_id}
       controller={documents}
       solutionImages={detailSolutionImages}
-      signatureTemplates={printTemplates.templates}
+      signatureTemplates={pendingEquipment ? [] : printTemplates.templates}
       onSignatureDraft={canUseWhatsAppModal&&hasPermission("whatsapp.inbox.send")?(draft,link)=>void openSignatureWhatsApp(draft,link):undefined}
       signatureContext={{ usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, printedBy: profileName }}
       hasPermission={hasPermission}
@@ -884,7 +887,8 @@ export function OrderDetailsPage(props: Props) {
           <div className="flex flex-wrap items-center gap-2"><OrderReturnSwitcher order={detail} /><span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${getOrderStatusBadgeClass((detail.order_status as any)?.name)}`}>{(detail.order_status as any)?.name || "—"}</span>{!returnDiagnosisActive && !(detail.completed_at && detail.closure_outcome === "rejected_quote_return") && (detail.situation as any)?.name && <StatusBadge status={(detail.situation as any).name} color={(detail.situation as any)?.color} />}{pendingEquipment && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">Equipamento pendente</span>}{showQuoteStatusBadge && <OrderQuoteStatusBadge status={quoteState!.status} />}{detail.completed_at ? <OrderLifecycleTag status="completed" /> : detail.is_solved ? <OrderLifecycleTag status="solved" /> : null}{detail.closure_outcome === "rejected_quote_return" && <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground">DEVOLVIDA SEM REPARO</span>}</div>
           <div className="flex w-full min-w-0 flex-col gap-2 border-t border-border pt-3 md:w-auto md:border-l md:border-t-0 md:pl-3 md:pt-0 md:flex-row md:flex-wrap md:items-center">
             <div className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2 max-md:[&>div>button]:h-full max-md:[&>div>button]:min-h-11 max-md:[&>div>button]:w-full max-md:[&>div>button]:flex-wrap max-md:[&>div>button]:whitespace-normal max-md:[&>div>button]:px-2 max-md:[&>div>button]:text-center max-md:[&>div>button]:text-xs md:flex md:w-auto md:flex-wrap">
-              {(canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem onSelect={event => { event.preventDefault(); printLabel(); }} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><div key={"fiscal:"+d.id} className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-sm text-popover-foreground outline-none transition-colors hover:bg-muted/75 focus-within:bg-muted/60 dark:hover:bg-accent dark:focus-within:bg-accent">
+              {pendingEquipment && canPrintDocuments && <div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={printLabel} aria-label="Imprimir etiqueta" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Tag size={14} /> Etiqueta</button></div>}
+              {!pendingEquipment && (canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem onSelect={event => { event.preventDefault(); printLabel(); }} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><div key={"fiscal:"+d.id} className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-sm text-popover-foreground outline-none transition-colors hover:bg-muted/75 focus-within:bg-muted/60 dark:hover:bg-accent dark:focus-within:bg-accent">
                 <div className="min-w-0 flex-1 overflow-hidden px-1">
                   <span className="block break-words text-xs font-semibold leading-5">Nota fiscal · {d.model==="NFSE"?"Serviço":"Produto"}</span>
                   <span className="block break-all text-[10px] text-muted-foreground">Nº {d.number}</span>
@@ -948,11 +952,11 @@ export function OrderDetailsPage(props: Props) {
               {!isDisposal && !returnDiagnosisActive && canShowPartRequests && hasPermission("orders.section.parts") && quoteExecutionAllowed && <div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={() => onOpenSubpage("part-requests")} className="admin-action-blue-outline inline-flex w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-2 text-[10px] sm:px-3 sm:text-xs font-bold transition-colors"><PackagePlus size={14} /> Solicitações de peças{pendingPartRequests > 0 && <span title="Solicitações em aberto" className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-amber-950">{pendingPartRequests}</span>}{completedPartRequests > 0 && <span title="Solicitações concluídas" className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-white">{completedPartRequests}</span>}</button></div>}
             </div>
             <div className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2 max-md:[&>div>button]:h-full max-md:[&>div>button]:min-h-11 max-md:[&>div>button]:flex-wrap max-md:[&>div>button]:whitespace-normal max-md:[&>div>button]:px-2 max-md:[&>div>button]:text-center sm:grid-cols-3 md:flex md:w-auto md:flex-wrap">
-              {!isDisposal && hasPermission("orders.section.checklists") && <div className="col-span-2 min-w-0 sm:col-span-1 [&_button]:w-full md:[&_button]:w-auto"><OrderChecklistToolbarButton orderId={detail.id} onClick={() => onOpenSubpage("checklists")} /></div>}
+              {!pendingEquipment && !isDisposal && hasPermission("orders.section.checklists") && <div className="col-span-2 min-w-0 sm:col-span-1 [&_button]:w-full md:[&_button]:w-auto"><OrderChecklistToolbarButton orderId={detail.id} onClick={() => onOpenSubpage("checklists")} /></div>}
               {(!isDisposal || Boolean(detail.completed_at)) && !returnDiagnosisActive && canOpenDocumentsPage && <div className="min-w-0 [&_button]:w-full md:[&_button]:w-auto"><button type="button" onClick={() => onOpenSubpage("documents")} className="admin-action-neutral-outline inline-flex min-h-10 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-2 py-2 text-xs font-bold transition-colors md:px-3"><FileText size={17} className="shrink-0" /> Documentos{visibleDocumentCount > 0 && <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-[#0057e7] px-1.5 py-0.5 text-[10px] text-white">{visibleDocumentCount}</span>}</button></div>}
               {hasPermission("orders.section.history") && <div className="min-w-0 [&_button]:w-full md:[&_button]:w-auto"><button type="button" onClick={() => onOpenSubpage("history")} className="admin-action-neutral-outline inline-flex min-h-10 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-2 py-2 text-xs font-bold transition-colors md:px-3"><FileText size={17} className="shrink-0" /> Histórico{history.total > 0 && <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-[#0d1b2e] px-1.5 py-0.5 text-[10px] text-white">{history.total}</span>}</button></div>}
             </div>
-            {ORDER_EMAIL_ACTION_VISIBLE && canPrintDocuments && <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="inline-flex items-center gap-2 rounded-lg border border-[#0d1b2e]/15 bg-white px-3 py-2 text-xs font-bold text-[#0d1b2e] transition-colors hover:bg-[#f5f7fa]"><Mail size={14} /> Enviar e-mail <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="end" className="min-w-72">{printTemplates.loading && <DropdownMenuItem disabled>Carregando modelos...</DropdownMenuItem>}{Boolean(printTemplates.error) && <DropdownMenuItem disabled className="text-red-600">Não foi possível carregar os modelos.</DropdownMenuItem>}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.map(template => <DropdownMenuItem key={template.id} disabled={Boolean(emailingTemplateId)} onSelect={event => { event.preventDefault(); void emailTemplate(template); }} className="flex cursor-pointer items-center justify-between gap-4"><span className="min-w-0"><span className="block truncate font-semibold">{template.name}</span><span className="block text-[10px] text-[#5a6a82]">{PRINT_TEMPLATE_TYPE_LABELS[template.document_type] || template.document_type}</span></span>{emailingTemplateId === template.id && <span className="shrink-0 text-[10px] font-bold text-[#0057e7]">Enviando...</span>}</DropdownMenuItem>)}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.length === 0 && <DropdownMenuItem disabled>Nenhum modelo disponível.</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>}
+            {ORDER_EMAIL_ACTION_VISIBLE && canPrintDocuments && !pendingEquipment && <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="inline-flex items-center gap-2 rounded-lg border border-[#0d1b2e]/15 bg-white px-3 py-2 text-xs font-bold text-[#0d1b2e] transition-colors hover:bg-[#f5f7fa]"><Mail size={14} /> Enviar e-mail <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="end" className="min-w-72">{printTemplates.loading && <DropdownMenuItem disabled>Carregando modelos...</DropdownMenuItem>}{Boolean(printTemplates.error) && <DropdownMenuItem disabled className="text-red-600">Não foi possível carregar os modelos.</DropdownMenuItem>}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.map(template => <DropdownMenuItem key={template.id} disabled={Boolean(emailingTemplateId)} onSelect={event => { event.preventDefault(); void emailTemplate(template); }} className="flex cursor-pointer items-center justify-between gap-4"><span className="min-w-0"><span className="block truncate font-semibold">{template.name}</span><span className="block text-[10px] text-[#5a6a82]">{PRINT_TEMPLATE_TYPE_LABELS[template.document_type] || template.document_type}</span></span>{emailingTemplateId === template.id && <span className="shrink-0 text-[10px] font-bold text-[#0057e7]">Enviando...</span>}</DropdownMenuItem>)}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.length === 0 && <DropdownMenuItem disabled>Nenhum modelo disponível.</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>}
           </div>
         </div>
         {ORDER_EMAIL_ACTION_VISIBLE && emailMessage && <div className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs font-semibold ${emailMessage.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700"}`}><span>{emailMessage.text}</span><button type="button" onClick={() => setEmailMessage(null)} aria-label="Fechar aviso">×</button></div>}
@@ -968,7 +972,7 @@ export function OrderDetailsPage(props: Props) {
               <OrderCustomerDetailsSection
                 detail={detail}
                 hasPermission={hasPermission}
-                onSendSignature={!monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
+                onSendSignature={!pendingEquipment && !monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
                 onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp) ? openOrderWhatsApp : undefined}
               />
               <OrderEquipmentDetailsSection detail={detail} hasPermission={hasPermission}
@@ -1040,7 +1044,7 @@ export function OrderDetailsPage(props: Props) {
             hasPermission={hasPermission}
             orderImages={orderImages}
             onViewImage={setViewImage}
-            onSendSignature={!monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
+            onSendSignature={!pendingEquipment && !monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
             onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp)
               ? openOrderWhatsApp
               : undefined}
