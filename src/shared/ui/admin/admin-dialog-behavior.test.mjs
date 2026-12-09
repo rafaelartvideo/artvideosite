@@ -228,3 +228,56 @@ test("a rolagem assistida dos modais não intercepta o zoom dos visualizadores",
   assert.match(pdf, /event.shiftKey/);
   assert.match(pdf, /viewportElement.scrollTop \+=/);
 });
+
+
+test("shared modal hides the footer on Android keyboard pan and restores it after dismissal", () => {
+  const layout = readFileSync("src/shared/ui/admin/AdminLayout.tsx", "utf8");
+  assert.match(layout, /hideFooterWhileKeyboardOpen = true/);
+  assert.match(layout, /!\(hideFooterWhileKeyboardOpen && keyboardOpen\)/);
+  const start = layout.indexOf("  React.useLayoutEffect(() => {\n    if (!open) {\n      setKeyboardOpen(false);");
+  const end = layout.indexOf("  const activateWindow", start);
+  assert.ok(start >= 0 && end > start);
+  const effect = layout.slice(start, end);
+  const events = new Map();
+  const eventTarget = () => ({
+    addEventListener(name, handler) { events.set(this === viewport ? "visual:" + name : name, handler); },
+    removeEventListener(name) { events.delete(this === viewport ? "visual:" + name : name); },
+  });
+  const viewport = { height: 740, offsetTop: 0, scale: 1, ...eventTarget() };
+  const mobile = { matches: true, ...eventTarget() };
+  const fakeWindow = { innerHeight: 740, innerWidth: 390, visualViewport: viewport,
+    matchMedia: () => mobile, cancelAnimationFrame() {}, requestAnimationFrame(fn) { fn(); return 1; }, ...eventTarget() };
+  class FakeElement {
+    isContentEditable = false;
+    matches(selector) { return selector.startsWith("textarea,"); }
+  }
+  const fakeDocument = { activeElement: new FakeElement(), ...eventTarget() };
+  let keyboard = false;
+  let cleanup;
+  new Function("React", "open", "window", "document", "HTMLElement", "setKeyboardOpen",
+    "setBrowserBottomInset", "resolveAdminBrowserBottomInset", effect)(
+    { useLayoutEffect: fn => { cleanup = fn(); } }, true, fakeWindow, fakeDocument,
+    FakeElement, value => { keyboard = value; }, () => {}, resolveAdminBrowserBottomInset);
+  assert.equal(keyboard, false);
+  // Pan makes the old bottom-inset calculation zero despite the open keyboard.
+  viewport.height = 400;
+  viewport.offsetTop = 340;
+  events.get("visual:resize")();
+  assert.equal(keyboard, true);
+  viewport.height = 740;
+  viewport.offsetTop = 0;
+  events.get("visual:resize")();
+  assert.equal(keyboard, false);
+  // Browsers using layout viewport resize must behave the same way.
+  fakeWindow.innerHeight = viewport.height = 420;
+  events.get("visual:resize")();
+  assert.equal(keyboard, true);
+  fakeWindow.innerHeight = viewport.height = 740;
+  events.get("visual:resize")();
+  assert.equal(keyboard, false);
+  mobile.matches = false;
+  viewport.height = 400;
+  events.get("visual:resize")();
+  assert.equal(keyboard, false);
+  cleanup();
+});
