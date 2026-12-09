@@ -71,6 +71,7 @@ export type WhatsAppModalContext = {
         signatureRecipientPhone?:string;
         onNotificationSent?:(conversationId:string,providerMessageId:string)=>Promise<void>;
         documentOptions?: Array<{id:string;label:string}>;
+        loadDocumentOptions?: ()=>Promise<Array<{id:string;label:string}>>;
         prepareDocument?: (templateId:string)=>Promise<File>;
         preferredRecipient?: {kind:"registered"|"linked";phone:string;field?:"whatsapp"|"phone";conversation_id?:string;entity_contact_id?:string};
       }
@@ -89,12 +90,23 @@ type Props = {
   onClose: () => void;
   context: WhatsAppModalContext;
   detached?: boolean;
-  onDetach?: (popup: Window, draft?:string) => void;
+  onDetach?: (popup: Window, draft?:string, options?:Array<{id:string;label:string}>) => void;
   onReintegrate?: (recipient: Recipient | null, draft?:string) => void;
 };
 
 export function WhatsAppConversationModal({ open, onClose, context, detached=false, onDetach, onReintegrate }: Props) {
   const { organizationId, source } = context;
+  const documentLoader=source.kind==="order"?source.loadDocumentOptions:undefined;
+  const [loadedDocumentOptions,setLoadedDocumentOptions]=useState<Array<{id:string;label:string}>|null>(null);
+  const [documentsLoading,setDocumentsLoading]=useState(Boolean(documentLoader));
+  useEffect(()=>{
+    if(!open||!documentLoader)return;
+    let active=true;
+    setDocumentsLoading(true);setLoadedDocumentOptions(null);
+    void documentLoader().then(options=>{if(active)setLoadedDocumentOptions(options);}).catch(()=>undefined).finally(()=>{if(active)setDocumentsLoading(false);});
+    return()=>{active=false;};
+  },[open,documentLoader]);
+  const documentOptions=source.kind==="order"?(loadedDocumentOptions??source.documentOptions):undefined;
   const [notificationSent,setNotificationSent]=useState(false);
   const signatureLink=source.kind==="order"?source.signatureLink:undefined;
   const [showSignatureQr,setShowSignatureQr]=useState(Boolean(signatureLink));
@@ -348,7 +360,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       notifyAdmin("O navegador bloqueou a janela. Permita pop-ups da Union World e tente novamente.","error");
       return;
     }
-    onDetach?.(popup,signatureLink?currentSignatureDraft():undefined);
+    onDetach?.(popup,signatureLink?currentSignatureDraft():undefined,documentOptions);
     popup.focus();
     onClose();
   };
@@ -356,6 +368,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     {signatureLink&&<><AdminButton variant="secondary" size="sm" onClick={()=>setShowSignatureQr(value=>!value)}><QrCode size={15}/> {showSignatureQr?"Ocultar QR":"Mostrar QR"}</AdminButton><AdminButton variant="secondary" size="sm" onClick={()=>void navigator.clipboard.writeText(signatureLink).then(()=>notifyAdmin("Link copiado.","success")).catch(()=>notifyAdmin("Não foi possível copiar o link.","error"))}><ClipboardCopy size={15}/> Copiar link</AdminButton></>}
     {canDetach && <AdminButton variant="secondary" size="sm" aria-label="Destacar janela"
       title="Abrir o Atendimento WhatsApp em uma janela independente"
+      disabled={documentsLoading}
       onClick={detachOrder}>
       <ExternalLink size={15}/> <span className="hidden sm:inline">Destacar janela</span>
     </AdminButton>}
@@ -431,7 +444,8 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
             onChangeRecipient={source.kind==="order" && orderRecipients.length>1 && !signatureLink
               ? ()=>{setEmbeddedReady(false);setChosenRecipient(null);setState({status:"choosing",recipients:orderRecipients});}
               : undefined}
-            orderDocumentOptions={source.kind==="order" ? source.documentOptions : undefined}
+            orderDocumentOptions={documentOptions}
+            orderDocumentsLoading={documentsLoading}
             onPrepareOrderDocument={source.kind==="order" ? source.prepareDocument : undefined}
             onBack={onClose}
             onConfigure={() => {
@@ -449,7 +463,8 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         embeddedFullControls
         detachedWindow={detached}
         initialMessage={!notificationSent?source.initialMessage:undefined}
-        orderDocumentOptions={source.documentOptions}
+        orderDocumentOptions={documentOptions}
+        orderDocumentsLoading={documentsLoading}
         onPrepareOrderDocument={source.prepareDocument}
         embeddedDraft={{
           phone:state.phone || chosenRecipient?.phone || phone,
@@ -552,9 +567,9 @@ export function useWhatsAppConversationModal() {
     setContext(next);
   },[]);
   const closeWhatsAppConversation=useCallback(()=>setContext(null),[]);
-  const detachWhatsAppConversation=useCallback((popup:Window,draft?:string)=>{
+  const detachWhatsAppConversation=useCallback((popup:Window,draft?:string,options?:Array<{id:string;label:string}>)=>{
     if(!context || context.source.kind!=="order")return;
-    registerDetachedWhatsAppWindow(popup,context.source.signatureLink?{...context,source:{...context.source,initialMessage:draft??context.source.initialMessage}}:context);
+    registerDetachedWhatsAppWindow(popup,{...context,source:{...context.source,documentOptions:options??context.source.documentOptions,initialMessage:context.source.signatureLink?draft??context.source.initialMessage:context.source.initialMessage}});
     setContext(null);
   },[context]);
 
