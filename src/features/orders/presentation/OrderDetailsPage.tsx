@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 import { OrderDetailsSkeleton } from "./OrdersSkeletons";
 import { fiscalSourcePdfFilename } from "@/features/fiscal/domain/fiscal-source-filename.mjs";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
@@ -109,6 +111,9 @@ type Props = {
   getSituations: (serviceTypeId: string, currentSituationId?: string, currentSituation?: any) => any[];
   getSla: (serviceTypeId?: string, situationId?: string, relatedSituation?: any) => any;
   onEdit: (order: any) => void;
+  equipmentEditor?: ReactNode;
+  onReceiveEquipment?: (order: any) => void;
+  receivingLoading?: boolean;
   onClose?: () => void;
   monitorView?: boolean;
   monitorContact?: {
@@ -140,6 +145,7 @@ export function OrderDetailsPage(props: Props) {
   const [emailMessage, setEmailMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [solutionRecordsOpen, setSolutionRecordsOpen] = useState(false);
   const { detail, detailUsedItems, detailSolutionImages, closeDetail } = details;
+  const pendingEquipment = Boolean(detail && hasPendingEquipment(detail));
   const [terminalOutcome,setTerminalOutcome] = useState<OrderTerminalOutcome|null>(null);
   const [terminalInitialReason,setTerminalInitialReason] = useState("");
   const [terminalInitialAttempt,setTerminalInitialAttempt] = useState<UnrepairedReturnAttempt|null>(null);
@@ -171,7 +177,7 @@ export function OrderDetailsPage(props: Props) {
   // Apenas uma assinatura por OS: na aba de itens, a própria seção atualiza
   // o resumo. Na aba de detalhes, mantemos o badge sincronizado.
   useEffect(() => {
-    if (!visible || !detail?.id || detailSection !== "details") return;
+    if (!visible || !detail?.id || pendingEquipment || detailSection !== "details") return;
     let cancelled = false;
     const key = ["orders", "items-overview", detail.organization_id || "none", detail.id] as const;
     const refresh = async () => {
@@ -206,7 +212,7 @@ export function OrderDetailsPage(props: Props) {
         })
       .subscribe();
     return () => { cancelled = true; void supabase.removeChannel(channel); };
-  }, [visible, detail?.id, detailSection, queryClient]);
+  }, [visible, detail?.id, detailSection, pendingEquipment, queryClient]);
 
   const itemBadge = itemsOverview
     ? itemsOverview.pending > 0
@@ -265,10 +271,10 @@ export function OrderDetailsPage(props: Props) {
   const isDisposal = Boolean((detail?.service_type as any)?.is_disposal === true || workspace.serviceTypes.some((type: any) => type.id === detail?.service_type_id && type.is_disposal === true));
   // Expose the existing wizard on concluded orders; issuance eligibility is
   // still enforced by the fiscal workspace and server.
-  const canOpenFiscal = Boolean(!monitorView && detail?.completed_at && !detail.cancelled_at && !detail.return_root_id && !returnDiagnosisActive && !isDisposal);
+  const canOpenFiscal = Boolean(!pendingEquipment && !monitorView && detail?.completed_at && !detail.cancelled_at && !detail.return_root_id && !returnDiagnosisActive && !isDisposal);
   const returnRequiresQuote = Boolean(detail?.return_root_id &&
     ["unrelated", "not_covered"].includes(String(detail?.return_classification || "")));
-  const quoteWorkflowEnabled = Boolean(!monitorView && detail?.service_type_id &&
+  const quoteWorkflowEnabled = Boolean(!pendingEquipment && !monitorView && detail?.service_type_id &&
     (returnRequiresQuote || (!detail?.return_root_id &&
       ((detail.service_type as any)?.quote_workflow_enabled === true ||
         workspace.serviceTypes.some((type: any) =>
@@ -315,8 +321,9 @@ export function OrderDetailsPage(props: Props) {
   // Fail closed while loading; historical requests remain accessible for custody.
   const partsRequestEnabled = partsRuleReady && partsRule.rules.parts_request_required !== false;
   const hasExistingPartRequests = partRequests.detailPartRequests.some(request => request.service_order_id === detail?.id);
-  const canShowPartRequests = partsRequestEnabled || hasExistingPartRequests;
+  const canShowPartRequests = !pendingEquipment && (partsRequestEnabled || hasExistingPartRequests);
   const effectiveRouteSubpage = routeSubpage;
+  useEffect(() => { if (pendingEquipment) { setDetailSection("details"); setSolutionRecordsOpen(false); setTerminalOutcome(null); } }, [pendingEquipment, detail?.id]);
   const canOpenDocumentsPage = hasPermission("orders.section.images") || hasPermission("documents.signatures.view");
   const historyPageOpen = Boolean(detail) && effectiveRouteSubpage === "history" && hasPermission("orders.section.history");
   const documentsPageOpen = Boolean(detail) && effectiveRouteSubpage === "documents" && canOpenDocumentsPage;
@@ -327,7 +334,7 @@ export function OrderDetailsPage(props: Props) {
   const routedSubpageDenied = Boolean(detail && (
     (effectiveRouteSubpage === "history" && !hasPermission("orders.section.history"))
     || (effectiveRouteSubpage === "documents" && !canOpenDocumentsPage)
-    || (effectiveRouteSubpage === "part-requests" && (!hasPermission("orders.section.parts") || !quoteExecutionAllowed || (partsRuleReady && !canShowPartRequests)))
+    || (effectiveRouteSubpage === "part-requests" && (pendingEquipment || !hasPermission("orders.section.parts") || !quoteExecutionAllowed || (partsRuleReady && !canShowPartRequests)))
     || (effectiveRouteSubpage === "sla-records" && !hasPermission("orders.section.sla_cards"))
     || (effectiveRouteSubpage === "checklists" && !hasPermission("orders.section.checklists"))
   ));
@@ -777,7 +784,7 @@ export function OrderDetailsPage(props: Props) {
 
 
   return <>
-    {detail && !monitorView && terminalOutcome && <OrderTerminalExitDialog
+    {detail && !pendingEquipment && !monitorView && terminalOutcome && <OrderTerminalExitDialog
       key={detail.id+"-"+terminalOutcome}
       order={detail}
       outcome={terminalOutcome}
@@ -866,15 +873,15 @@ export function OrderDetailsPage(props: Props) {
       readOnly={monitorView}
     />
     <OrderSituationRecordsPage open={slaRecordsPageOpen} order={detail} visits={slaVisits.visits} loading={slaVisits.loading} error={slaVisits.error} onClose={onCloseSubpage} />
-    <OrderSolutionRecordsPage open={solutionRecordsOpen && Boolean(detail)} order={detail} attempts={solutionAttempts} loading={solutionHistoryLoading} error={solutionHistoryError} onClose={() => setSolutionRecordsOpen(false)} onViewImage={setViewImage} />
-    <OrderUndoSolutionDialog order={detail} open={Boolean(detail) && undoOpen} loading={undoSubmitting} onClose={() => setUndoOpen(false)} onConfirm={undoOrderSolution} />
+    <OrderSolutionRecordsPage open={!pendingEquipment && solutionRecordsOpen && Boolean(detail)} order={detail} attempts={solutionAttempts} loading={solutionHistoryLoading} error={solutionHistoryError} onClose={() => setSolutionRecordsOpen(false)} onViewImage={setViewImage} />
+    <OrderUndoSolutionDialog order={detail} open={!pendingEquipment && Boolean(detail) && undoOpen} loading={undoSubmitting} onClose={() => setUndoOpen(false)} onConfirm={undoOrderSolution} />
     <OrderHistoryPage open={historyPageOpen} order={detail} history={history} canCreate={hasPermission("orders.history.create")} formatDate={fmtDate} onClose={onCloseSubpage} />
     {detail && <OrderChecklistsPage open={checklistsPageOpen} order={detail} canManage={hasPermission("orders.checklists.manage")} canReopen={hasPermission("orders.checklists.reopen")} onClose={onCloseSubpage} />}
     {partRequestsPageOpen && detail && <AdminPage open onClose={onCloseSubpage} breadcrumb={`Ordens de Serviço > ${detail.os_number || "OS"} > Solicitações de peças`} title="Solicitações de peças" subtitle="Acompanhe os pedidos e o fluxo das peças desta OS" maxW="max-w-2xl"><div className="p-5"><OrderPartRequestsSection requests={detailPartRequests} assignedTo={detail.assigned_to} currentUserId={userId} hasPermission={hasPermission} formatDate={fmtDate} getCommittedQuantity={getTestCommittedQuantity} getPendingQuantity={getTestPendingQuantity} onApprove={openPartApproval} onReject={openPartRejection} onDelivery={openDeliveryRequest} onTestResult={openTestResult} /></div><AdminStickyToolbar><BtnSecondary onClick={onCloseSubpage}>Voltar para a OS</BtnSecondary></AdminStickyToolbar></AdminPage>}
     {visible && !routedSubpageOpen && !solutionRecordsOpen && <AdminPage open onClose={closePage} smoothMotion={false} breadcrumb="Ordens de Serviço" title={detail.os_number || "OS"} titleVariant="order-number" maxW="max-w-[1440px]">
       <div className="space-y-5 p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap items-center gap-2"><OrderReturnSwitcher order={detail} /><span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${getOrderStatusBadgeClass((detail.order_status as any)?.name)}`}>{(detail.order_status as any)?.name || "—"}</span>{!returnDiagnosisActive && !(detail.completed_at && detail.closure_outcome === "rejected_quote_return") && (detail.situation as any)?.name && <StatusBadge status={(detail.situation as any).name} color={(detail.situation as any)?.color} />}{showQuoteStatusBadge && <OrderQuoteStatusBadge status={quoteState!.status} />}{detail.completed_at ? <OrderLifecycleTag status="completed" /> : detail.is_solved ? <OrderLifecycleTag status="solved" /> : null}{detail.closure_outcome === "rejected_quote_return" && <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground">DEVOLVIDA SEM REPARO</span>}</div>
+          <div className="flex flex-wrap items-center gap-2"><OrderReturnSwitcher order={detail} /><span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${getOrderStatusBadgeClass((detail.order_status as any)?.name)}`}>{(detail.order_status as any)?.name || "—"}</span>{!returnDiagnosisActive && !(detail.completed_at && detail.closure_outcome === "rejected_quote_return") && (detail.situation as any)?.name && <StatusBadge status={(detail.situation as any).name} color={(detail.situation as any)?.color} />}{pendingEquipment && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">Equipamento pendente</span>}{showQuoteStatusBadge && <OrderQuoteStatusBadge status={quoteState!.status} />}{detail.completed_at ? <OrderLifecycleTag status="completed" /> : detail.is_solved ? <OrderLifecycleTag status="solved" /> : null}{detail.closure_outcome === "rejected_quote_return" && <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground">DEVOLVIDA SEM REPARO</span>}</div>
           <div className="flex w-full min-w-0 flex-col gap-2 border-t border-border pt-3 md:w-auto md:border-l md:border-t-0 md:pl-3 md:pt-0 md:flex-row md:flex-wrap md:items-center">
             <div className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2 max-md:[&>div>button]:h-full max-md:[&>div>button]:min-h-11 max-md:[&>div>button]:w-full max-md:[&>div>button]:flex-wrap max-md:[&>div>button]:whitespace-normal max-md:[&>div>button]:px-2 max-md:[&>div>button]:text-center max-md:[&>div>button]:text-xs md:flex md:w-auto md:flex-wrap">
               {(canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem onSelect={event => { event.preventDefault(); printLabel(); }} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><div key={"fiscal:"+d.id} className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-sm text-popover-foreground outline-none transition-colors hover:bg-muted/75 focus-within:bg-muted/60 dark:hover:bg-accent dark:focus-within:bg-accent">
@@ -949,7 +956,7 @@ export function OrderDetailsPage(props: Props) {
           </div>
         </div>
         {ORDER_EMAIL_ACTION_VISIBLE && emailMessage && <div className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs font-semibold ${emailMessage.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700"}`}><span>{emailMessage.text}</span><button type="button" onClick={() => setEmailMessage(null)} aria-label="Fechar aviso">×</button></div>}
-        {!returnDiagnosisActive && !isDisposal && <OrderDetailSectionTabs
+        {!pendingEquipment && !returnDiagnosisActive && !isDisposal && <OrderDetailSectionTabs
           value={detailSection}
           onChange={setDetailSection}
           itemBadge={quoteWorkflowEnabled ? null : itemBadge}
@@ -980,7 +987,7 @@ export function OrderDetailsPage(props: Props) {
             </>
           : <>
 
-        {detailSection === "products-services" && !isDisposal && quoteWorkflowEnabled ? <OrderQuoteWorkspace
+        {!pendingEquipment && detailSection === "products-services" && !isDisposal && quoteWorkflowEnabled ? <OrderQuoteWorkspace
           order={detail}
           canEdit={!monitorView && !awaitingTerminalExit && (hasPermission("orders.edit") || hasPermission("orders.update"))}
           canManagePhotos={!monitorView && hasPermission("orders.section.images")}
@@ -1014,7 +1021,7 @@ export function OrderDetailsPage(props: Props) {
              });
            }}
 
-        /> : detailSection === "products-services" && !isDisposal ? <OrderProductsServicesSection
+        /> : !pendingEquipment && detailSection === "products-services" && !isDisposal ? <OrderProductsServicesSection
           order={detail}
           canEdit={!monitorView && !awaitingTerminalExit && !detail.completed_at && !detail.cancelled_at && (hasPermission("orders.edit") || hasPermission("orders.update"))}
           formatCurrency={formatCurrency}
@@ -1024,6 +1031,9 @@ export function OrderDetailsPage(props: Props) {
           {!isDisposal && hasPermission("orders.section.sla_cards") && <ServiceOrderSlaCards order={detail} slaHours={getSlaForOrder(detail.service_type_id, detail.situation_id, detail.situation)?.hours ?? null} visits={slaVisits.visits} onOpenRecords={() => onOpenSubpage("sla-records")} />}
           <OrderDetailsContent
             detail={detail}
+            equipmentEditor={pendingEquipment ? props.equipmentEditor : undefined}
+            onReceiveEquipment={pendingEquipment && !monitorView && !detail.cancelled_at && !detail.completed_at && hasPermission("orders.edit") && props.onReceiveEquipment ? () => props.onReceiveEquipment?.(detail) : undefined}
+            receivingLoading={props.receivingLoading}
             formatDate={fmtDate}
             formatState={stateLabel}
             getSla={getSlaForOrder}
@@ -1035,8 +1045,8 @@ export function OrderDetailsPage(props: Props) {
               ? openOrderWhatsApp
               : undefined}
           />
-          {!isDisposal && <OrderFinancialSummary detail={detail} formatCurrency={formatCurrency} />}
-          {!isDisposal && <OrderSolutionSummary detail={detail} usedItems={detailUsedItems} solutionImages={detailSolutionImages} usedItemsTotal={detailUsedItemsTotal} solutionCount={solutionCount} activeAttempt={activeSolutionAttempt} canUndo={!monitorView && hasPermission("orders.solve") && !detail.completed_at} formatSolvedAt={formatSolvedAt} formatCurrency={formatCurrency} onViewImage={setViewImage} onOpenRecords={openSolutionRecords} onUndo={openUndoSolution} />}
+          {!pendingEquipment && !isDisposal && <OrderFinancialSummary detail={detail} formatCurrency={formatCurrency} />}
+          {!pendingEquipment && !isDisposal && <OrderSolutionSummary detail={detail} usedItems={detailUsedItems} solutionImages={detailSolutionImages} usedItemsTotal={detailUsedItemsTotal} solutionCount={solutionCount} activeAttempt={activeSolutionAttempt} canUndo={!monitorView && hasPermission("orders.solve") && !detail.completed_at} formatSolvedAt={formatSolvedAt} formatCurrency={formatCurrency} onViewImage={setViewImage} onOpenRecords={openSolutionRecords} onUndo={openUndoSolution} />}
         </>}
         </>}
       </div>
