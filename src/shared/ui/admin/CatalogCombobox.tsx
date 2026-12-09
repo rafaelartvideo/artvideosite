@@ -46,6 +46,7 @@ export function CatalogCombobox({
   helperText,
   selectionOnly = false,
   allowClear = true,
+  clearSelectionOnEmpty = false,
   showLabel = true,
   error,
 }: {
@@ -65,6 +66,8 @@ export function CatalogCombobox({
   /** Search existing records without changing the saved selection until confirmed. */
   selectionOnly?: boolean;
   allowClear?: boolean;
+  /** Opt-in: erasing the whole text also clears the stored selection. */
+  clearSelectionOnEmpty?: boolean;
   showLabel?: boolean;
   error?: string;
 }) {
@@ -122,7 +125,13 @@ export function CatalogCombobox({
             }}
             onChange={(event) => {
               const nextValue = event.target.value;
-              if (selectionOnly) setSearchDraft(nextValue);
+              if (selectionOnly) {
+                setSearchDraft(nextValue);
+                if (clearSelectionOnEmpty && allowClear && selectedId && !nextValue.trim()) {
+                  onSelect(null);
+                  onChange("");
+                }
+              }
               else {
                 onChange(nextValue);
                 if (selectedId && normalizeCatalogValue(selectedOption?.name) !== normalizeCatalogValue(nextValue)) onSelect(null);
