@@ -337,7 +337,7 @@ export function OrderSignatureRequestDialog({
         usedItems,
         partRequests,
         history,
-        printedBy,
+        hidePrintedBy: true,
         company,
       };
       const snapshot = buildOrderDocumentSignatureSnapshot(configuredTemplate, printContext);
