@@ -111,7 +111,7 @@ class AdapterTests(unittest.TestCase):
         policy={'schema_version':1}
         recording=SimpleNamespace(decorate=lambda agent,raw,scope: raw.replace(b'Dial(',b'Gosub(recording,outbound,1)\n same => n,Dial('))
         self.agent.recording_support=lambda:recording
-        source=b' same => n,Dial(PJSIP/${EXTEN}@${UWUT_ENDPOINT},30,b(owned-bind^s^1))\n'
+        source=b' same => n,Dial(PJSIP/${EXTEN}@${UWUT_ENDPOINT},,b(owned-bind^s^1))\n'
         result=adapter.render_routes(self.agent,Bundle(b'',source,()),{'organization_id':ORG})
         self.assertIn(b'Gosub(recording,outbound,1)',result)
         self.assertEqual(result.count(b'b(owned-bind^s^1)'),1)
