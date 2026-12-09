@@ -1,7 +1,7 @@
 begin;
 -- Store the resolved display identity separately from provider data. CRM names
 -- remain subject to customers.view; the public fallback never grants CRM access.
-create table public.union_whatsapp_resolved_names (
+create table if not exists public.union_whatsapp_resolved_names (
   conversation_id uuid not null references public.union_whatsapp_conversations(id) on delete cascade,
   audience text not null check(audience in ('inbox','crm')),
   name text not null check(length(btrim(name)) between 1 and 160),
@@ -16,25 +16,26 @@ alter table public.union_whatsapp_resolved_names enable row level security;
 revoke all on public.union_whatsapp_resolved_names from public,anon,authenticated;
 grant select on public.union_whatsapp_resolved_names to authenticated;
 grant select,insert,update,delete on public.union_whatsapp_resolved_names to service_role;
+drop policy if exists union_whatsapp_resolved_names_read on public.union_whatsapp_resolved_names;
 create policy union_whatsapp_resolved_names_read on public.union_whatsapp_resolved_names
 for select to authenticated using (
   exists (select 1 from public.union_whatsapp_conversations c
     where c.id=conversation_id and (audience='inbox' or
       private.has_effective_organization_permission(c.organization_id,'customers.view')))
 );
-create function private.wa_name_national(p text) returns text
+create or replace function private.wa_name_national(p text) returns text
 language sql immutable strict set search_path=pg_catalog as $$
   select case when length(d) in (12,13) and left(d,2)='55' then substring(d from 3) else d end
   from (select regexp_replace(p,'[^0-9]','','g') d) s
 $$;
-create function private.wa_name_phone_group(p text) returns text
+create or replace function private.wa_name_phone_group(p text) returns text
 language sql immutable strict set search_path=pg_catalog,private as $$
   select case when n ~ '^[1-9][0-9][0-9]{8,9}$' then left(n,2)||right(n,8) end
   from (select private.wa_name_national(p) n) s
 $$;
 -- Exact match wins; only the same ninth-digit alternatives as the original
 -- CRM resolver are allowed, and tied customers are never picked arbitrarily.
-create function private.wa_name_crm(p_org uuid,p_phone text)
+create or replace function private.wa_name_crm(p_org uuid,p_phone text)
 returns table(customer_id uuid,name text)
 language sql stable set search_path=pg_catalog,public,private as $$
   with n as (select private.wa_name_national(p_phone) as national),
@@ -53,7 +54,7 @@ language sql stable set search_path=pg_catalog,public,private as $$
   ), best as (select * from matches where priority=(select min(priority) from matches))
   select id,name from best where (select count(*) from best)=1
 $$;
-create function private.wa_refresh_resolved_name(p_id uuid,p_notify boolean default false)
+create or replace function private.wa_refresh_resolved_name(p_id uuid,p_notify boolean default false)
 returns void language plpgsql security definer set search_path=pg_catalog,public,private as $$
 declare c public.union_whatsapp_conversations%rowtype;
   k public.union_whatsapp_contacts%rowtype;
@@ -93,7 +94,7 @@ begin
     update public.union_whatsapp_conversations set updated_at=now() where id=c.id;
   end if;
 end $$;
-create function private.wa_resolved_conversation_event() returns trigger
+create or replace function private.wa_resolved_conversation_event() returns trigger
 language plpgsql security definer set search_path=pg_catalog,private as $$
 begin
   if tg_op='INSERT' then perform private.wa_refresh_resolved_name(new.id);
@@ -103,9 +104,10 @@ begin
   end if;
   return new;
 end $$;
+drop trigger if exists wa_resolved_conversation_event on public.union_whatsapp_conversations;
 create trigger wa_resolved_conversation_event after insert or update of organization_id,channel_id,account_phone,chat_jid,contact_phone,contact_name
 on public.union_whatsapp_conversations for each row execute function private.wa_resolved_conversation_event();
-create function private.wa_resolved_contact_event() returns trigger
+create or replace function private.wa_resolved_contact_event() returns trigger
 language plpgsql security definer set search_path=pg_catalog,public,private as $$
 declare v uuid;
 begin
@@ -121,10 +123,11 @@ begin
   end if;
   return null;
 end $$;
+drop trigger if exists wa_resolved_contact_event on public.union_whatsapp_contacts;
 create trigger wa_resolved_contact_event after insert or update of organization_id,channel_id,account_phone,chat_jid,display_name,device_name,imported_name,profile_name,wuzapi_verified_saved or delete
 on public.union_whatsapp_contacts for each row execute function private.wa_resolved_contact_event();
-create index wa_resolved_conversation_phone_group_idx on public.union_whatsapp_conversations(organization_id,private.wa_name_phone_group(contact_phone));
-create function private.wa_resolved_customer_event() returns trigger
+create index if not exists wa_resolved_conversation_phone_group_idx on public.union_whatsapp_conversations(organization_id,private.wa_name_phone_group(contact_phone));
+create or replace function private.wa_resolved_customer_event() returns trigger
 language plpgsql security definer set search_path=pg_catalog,public,private as $$
 declare v uuid; org uuid; groups text[]:='{}';
 begin
@@ -141,6 +144,7 @@ begin
   loop perform private.wa_refresh_resolved_name(v,true); end loop;
   return null;
 end $$;
+drop trigger if exists wa_resolved_customer_event on public.customers;
 create trigger wa_resolved_customer_event after insert or update of full_name,trade_name,legal_name,phone,whatsapp or delete
 on public.customers for each row execute function private.wa_resolved_customer_event();
 revoke all on function private.wa_refresh_resolved_name(uuid,boolean),private.wa_resolved_conversation_event(),private.wa_resolved_contact_event(),private.wa_resolved_customer_event(),private.wa_name_crm(uuid,text) from public,anon,authenticated;
