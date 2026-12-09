@@ -253,7 +253,7 @@ export function buildOrderDocumentSignatureSnapshot(
   const template = { ...sourceTemplate, selectedFields: normalizePrintSelectedFields(sourceTemplate.selectedFields) };
   const selectedFields = PRINT_FIELD_REGISTRY
     .flatMap(section => section.fields.map(field => field.key))
-    .filter(key => template.selectedFields.has(key));
+    .filter(key => key !== "system.printed_by" && template.selectedFields.has(key));
   const sections = PRINT_FIELD_REGISTRY
     .filter(section => section.key !== "system" && section.key !== "checklists")
     .map(section => ({
