@@ -840,8 +840,13 @@ export function TabOrders({
 
       closingRouteRef.current = null;
       setDetailInitialSection("details");
+      if(receivingOrderId===savedOrderId){
+        // Recebimento confirmado: atualize a mesma OS e o cache sem desmontar
+        // a página nem exibir o skeleton de carregamento novamente.
+        await detailsController.syncConfirmedOrderPatch(savedOrderId,updatedOrder);
+        receivingRequestRef.current=null;setReceivingOrderId(null);closeOrderForm();return;
+      }
       openFreshDetail(updatedOrder);
-      if(receivingOrderId===savedOrderId){receivingRequestRef.current=null;setReceivingOrderId(null);closeOrderForm();return;}
 
       if (onOrderRouteChange) {
         onOrderRouteChange(savedOrderId, null);
