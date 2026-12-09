@@ -1,3 +1,4 @@
+import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
@@ -187,6 +188,8 @@ export function TabOrders({
 
   const formState = useOrderFormState();
   const { formOpen, editingOS, form, setForm, closeOrderForm } = formState;
+  const [receivingOrderId,setReceivingOrderId]=useState<string|null>(null);
+  const receivingRequestRef=useRef<string|null>(null);
 
   const queueSettingsQuery = useQueueIntegrationSettings(workspaceBase.organizationId);
   const queueSettings = workspaceBase.organizationId ? queueSettingsQuery.data || null : null;
@@ -468,6 +471,8 @@ export function TabOrders({
     }
 
     if (routeSubpage !== "edit") openingEditRouteRef.current = null;
+    if (receivingOrderId && (!onOrderRouteChange || initialOrderId===receivingOrderId) && !routeSubpage && detail?.id===receivingOrderId) return () => { cancelled=true; };
+    if (receivingOrderId) {receivingRequestRef.current=null;setReceivingOrderId(null);}
 
     // Exibir uma OS existente não depende da carga de marcas, modelos,
     // produtos e permissões de edição. Busca direta da OS pode começar antes
@@ -586,7 +591,7 @@ export function TabOrders({
       });
 
     return () => { cancelled = true; };
-  }, [initialOrderId, initialCustomerId, routeSubpage, workspaceLoading, workspaceBase.organizationId, orders, detail?.id, formOpen, editingOS?.id, scopedReadOnly, completionFromListId, queueSettingsLoading, queueCodeRequired, queryClient]);
+  }, [initialOrderId, initialCustomerId, routeSubpage, workspaceLoading, workspaceBase.organizationId, orders, detail?.id, formOpen, editingOS?.id, scopedReadOnly, completionFromListId, queueSettingsLoading, queueCodeRequired, queryClient, receivingOrderId, onOrderRouteChange]);
 
   const openRoutedDetail = (order: any) => {
     closingRouteRef.current = null;
@@ -597,7 +602,7 @@ export function TabOrders({
   };
 
   const openCompletionFromList = (order: any) => {
-    if (!effectiveHasPermission("orders.complete")) return;
+    if (!effectiveHasPermission("orders.complete") || hasPendingEquipment(order)) return;
     if (completionController.open || completionFromListId) {
       setToast({ msg: "Já existe uma conclusão aberta ou sendo preparada. Conclua ou cancele a anterior antes de iniciar outra.", type: "error" });
       return;
@@ -653,6 +658,15 @@ export function TabOrders({
     void loadInitialCustomerForNewOrder();
   };
 
+  const openInlineReceipt = async (order:any) => {
+    if(!effectiveHasPermission("orders.edit") || !hasPendingEquipment(order) || receivingRequestRef.current || order.completed_at || order.cancelled_at)return;
+    receivingRequestRef.current=order.id;setReceivingOrderId(order.id);
+    const opened=await openEdit(order);
+    if(receivingRequestRef.current!==order.id)return;
+    receivingRequestRef.current=null;
+    if(!opened)setReceivingOrderId(null);
+  };
+  const cancelInlineReceipt=()=>{receivingRequestRef.current=null;setReceivingOrderId(null);closeOrderForm();if(detail?.id)void detailsController.retryDetailLoad();};
   const openRoutedEdit = async (order: any) => {
     if (!effectiveHasPermission("orders.edit")) return;
     editOriginRef.current = detail?.id === order.id ? "details" : "list";
@@ -827,6 +841,7 @@ export function TabOrders({
       closingRouteRef.current = null;
       setDetailInitialSection("details");
       openFreshDetail(updatedOrder);
+      if(receivingOrderId===savedOrderId){receivingRequestRef.current=null;setReceivingOrderId(null);closeOrderForm();return;}
 
       if (onOrderRouteChange) {
         onOrderRouteChange(savedOrderId, null);
@@ -978,12 +993,37 @@ export function TabOrders({
         getSituations={getSituationsForType}
         getSla={getSlaForOrder}
         onEdit={openRoutedEdit}
+        onReceiveEquipment={openInlineReceipt}
+        receivingLoading={receivingOrderId===detail?.id && !formOpen}
+        equipmentEditor={receivingOrderId===detail?.id && formOpen && editingOS?.id===detail?.id && !scopedReadOnly ? <OrderEditorPage
+        visible={true}
+        inlineReceipt
+        initialIntake={initialIntake}
+        saving={saving}
+        workspace={workspace}
+        formState={formState}
+        images={imagesController}
+        customers={customerSelection}
+        address={serviceAddress}
+        customerPersistence={customerPersistence}
+        hasPermission={effectiveHasPermission}
+        getSituations={getSituationsForType}
+        getSla={getSlaForOrder}
+        onSelectCustomer={selectCustomer}
+        onSave={saveRoutedOrder}
+        onClose={cancelInlineReceipt}
+        embeddedDialog={false}
+        detached={false}
+        onDetach={embeddedCreate ? detachedEditor.detach : undefined}
+        onReintegrate={detachedEditor.reintegrate}
+        onDraftInteraction={()=>{editorTouched.current=true;}}
+      /> : undefined}
         onClose={closeRoutedPage}
         monitorView={monitorView}
         monitorContact={monitorContact}
       />}
 
-      {!scopedReadOnly && <OrderEditorPage
+      {!scopedReadOnly && !receivingOrderId && <OrderEditorPage
         visible={editingContentReady || embeddedCreate}
         preparingEmbedded={embeddedCreate && !editingContentReady}
         initialIntake={initialIntake}
