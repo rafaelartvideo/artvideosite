@@ -46,7 +46,7 @@ import { WhatsAppContactAvatar, WhatsAppFormattedText, formatWhatsAppPhone, wait
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import {
   listUnionWhatsAppConversations, listUnionWhatsAppConversationCounts, listUnionWhatsAppUnansweredCount, listUnionWhatsAppMessages, listUnionWhatsAppProtocols, listUnionWhatsAppProtocolMarkers, getUnionWhatsAppConversation, findUnionWhatsAppConversationByContact, openBoundHistoricalConversation, isUnifiedHistoryPilotEnabled,
-  operateUnionWhatsAppInbox, startUnionWhatsAppWithFirstMessage, unionWhatsAppProtocolLabel, DEFAULT_WHATSAPP_QUEUE_SETTINGS, PROTOCOL_PAGE_SIZE,
+  operateUnionWhatsAppInbox, startUnionWhatsAppWithFirstAttachment, startUnionWhatsAppWithFirstMessage, unionWhatsAppProtocolLabel, DEFAULT_WHATSAPP_QUEUE_SETTINGS, PROTOCOL_PAGE_SIZE,
   type UnionWhatsAppInboxAction, type UnionWhatsAppParticipant, type UnionWhatsAppConversation, type UnionWhatsAppMessage, type UnionWhatsAppContact, type UnionWhatsAppProtocol, type UnionWhatsAppProtocolMarker, type UnionWhatsAppQueueSettings, type UnionWhatsAppConversationCounts, type UnionWhatsAppInboxFilter, type UnionWhatsAppMessageCursor,
 } from "../infrastructure/union-whatsapp-inbox.repository";
 
@@ -463,7 +463,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   onChangeRecipient?: () => void;
   initialMessage?:string;
   /** Read-only recipient resolved by the OS modal; the parent owns first send. */
-  embeddedDraft?: {phone:string;name:string;starting:boolean;error:string;onSend:(message:string)=>Promise<void>;onEditMessage:()=>void};
+  embeddedDraft?: {phone:string;name:string;starting:boolean;error:string;avatarIdentity?:{organizationId:string;accountPhone:string;chatJid:string;conversationId:null}|null;onSend:(message:string,attachment?:File|null)=>Promise<void>;onEditMessage:()=>void};
   onNotificationSent?:(conversationId:string,providerMessageId:string)=>void;
   /** The detached browser window uses a desktop composer at tablet widths. */
   detachedWindow?: boolean;
@@ -2426,21 +2426,23 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     if(newStartGate.current || !newDraftRef.current)return;
     newDraftRef.current=null;setNewConversationDraft(null);firstNewSendRef.current=null;setNewDraftError("");
     setDraft("");setQuickReplyHasOperator(false);setEmojiOpen(false);setActionPanel(null);
+    setAttachment(null);if(mediaPreview)previewUrls.release(mediaPreview);setMediaPreview(null);if(mediaInputRef.current)mediaInputRef.current.value="";
   };
-  const sendNewConversationFirstMessage=async(message:string)=>{
+  const sendNewConversationFirstMessage=async(message:string,file?:File|null)=>{
     const target=newDraftRef.current;
     if(!target || target.org!==activeOrganizationId || target.channel!==activeChannelId || target.account!==activeChannelPhone ||
-       newStartGate.current || !message.trim() || !canAction("start_new_conversation") ||
+       newStartGate.current || (!message.trim()&&!file) || !canAction("start_new_conversation") ||
        !canAction("start") || !canAction("send") || !hasPermission("whatsapp.inbox.send"))return;
     const {org,channel,account}=target;
     const currentScope=()=>organizationRef.current===org && accountRef.current===account && newDraftRef.current===target;
-    const key=org+":"+channel+":"+account+":"+target.phone+":"+message.trim();
+    const key=JSON.stringify([org,channel,account,target.phone,message.trim(),file?.name,file?.type,file?.size,file?.lastModified]);
     if(firstNewSendRef.current?.key!==key)firstNewSendRef.current={key,id:crypto.randomUUID()};
     newStartGate.current=true;setStarting(true);setNewDraftError("");
     try{
-      const id=await startUnionWhatsAppWithFirstMessage(org,target.phone,target.name,message,firstNewSendRef.current.id);
+      const id=file ? await startUnionWhatsAppWithFirstAttachment(org,target.phone,target.name,message,file,firstNewSendRef.current.id) : await startUnionWhatsAppWithFirstMessage(org,target.phone,target.name,message,firstNewSendRef.current.id);
       if(!currentScope())return;
       firstNewSendRef.current=null;newDraftRef.current=null;setNewConversationDraft(null);setDraft("");setQuickReplyHasOperator(false);
+      setAttachment(null);if(mediaPreview)previewUrls.release(mediaPreview);setMediaPreview(null);if(mediaInputRef.current)mediaInputRef.current.value="";
       setDepartmentFilter("all");setOperatorFilter("all");setQuery("");setDebouncedQuery("");setConversationPage(0);
       setProtocolFilter(null);setSelectedFallback(null);setFilter("in_att");setSelectedId(id);setEmojiOpen(false);setActionPanel(null);
       void getUnionWhatsAppConversation(org,id,channel,account).then(updated=>{
@@ -2630,7 +2632,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     }finally { if(organizationRef.current===org)setQuickLoading(false); }
   };
   const prepareOrderDocument = async (templateId:string) => {
-    if(!onPrepareOrderDocument || documentPreparing || !(canReply || canStartFinished))return;
+    if(!onPrepareOrderDocument || documentPreparing || !(canReply || canStartFinished || (embeddedDraft && canSend && canAction("start"))))return;
     const org=activeOrganizationId,threadId=selectedId,account=activeChannelPhone;
     setDocumentPreparing(templateId);
     try {
@@ -2908,7 +2910,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     const value=finished?finishedFirstMessage:draft;
     const osDraft=first&&!finished&&embedded?embeddedDraft:undefined;
     const busy=first&&(finished?sendingFinishedMessage:osDraft?osDraft.starting:starting);
-    const mediaEnabled=!first || finished;
+    const mediaEnabled=!first || finished || Boolean(canSend && canAction("start") && (osDraft || newConversationDraft));
     const firstError=first?(finished?finishedStartError:osDraft?osDraft.error:newDraftError):"";
     const customerName=finished?(selected?.contact_name||""):(first?osDraft?.name||newConversationDraft?.name||"":selected?.contact_name||"");
     const setValue=(next:string)=>{
@@ -2919,10 +2921,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       // The OS draft keeps its own authorized first-send flow. Preserve the
       // normal inbox and finished-conversation dispatch paths unchanged.
       if(osDraft){
-        if(!osDraft.starting&&value.trim())void osDraft.onSend(value.trim());
+        if(!osDraft.starting&&!imageOptimizing&&!recording&&(value.trim()||attachment))void osDraft.onSend(value.trim(),attachment);
         return;
       }
-      if(first){if(finished)void sendFinishedFirstMessage();else void sendNewConversationFirstMessage(value);}else sendText();
+      if(first){if(finished)void sendFinishedFirstMessage();else if(!imageOptimizing&&!recording)void sendNewConversationFirstMessage(value,attachment);}else sendText();
     };
     return <div className="mx-auto max-w-4xl">{firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}
                 {mediaEnabled && imageOptimizing && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
@@ -3377,7 +3379,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         <section className={`${embedded ? "relative flex h-full w-full overflow-hidden" : (selectedId || newConversationDraft) ? "fixed inset-x-0 bottom-0 top-[var(--admin-shell-header-height,4rem)] z-[45] flex w-full overflow-hidden overscroll-contain lg:relative lg:inset-auto lg:h-auto lg:w-auto" : "hidden lg:relative lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden bg-card`}>
           {embedded && embeddedDraft ? <>
             <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 py-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
-              <WhatsAppContactAvatar name={embeddedDraft.name||embeddedDraft.phone} size="header"/>
+              <WhatsAppContactAvatar name={embeddedDraft.name||embeddedDraft.phone} size="header" identity={embeddedDraft.avatarIdentity || (activeOrganizationId && activeChannelPhone && embeddedDraft.phone.replace(/\D/g,"").length>=12 ? {organizationId:activeOrganizationId,accountPhone:activeChannelPhone,chatJid:embeddedDraft.phone.replace(/\D/g,"")+"@s.whatsapp.net",conversationId:null} : null)}/>
               <div className="min-w-0 flex-1"><p className="truncate text-sm font-black text-foreground">{embeddedDraft.name||formatWhatsAppPhone(embeddedDraft.phone)}</p><p className="truncate text-xs text-muted-foreground">{formatWhatsAppPhone(embeddedDraft.phone)}</p></div>
               {onChangeRecipient && <AdminButton variant="secondary" size="sm" disabled={embeddedDraft.starting} onClick={onChangeRecipient}>Trocar número</AdminButton>}
             </header>
