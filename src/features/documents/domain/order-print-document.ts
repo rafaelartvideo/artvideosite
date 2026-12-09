@@ -263,7 +263,9 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
   const sectionHtml = sections.map((section) => {
     if (section.key === "signatures") {
       const signatures = section.fields.map(field => {
-        const cpf = field.key === "signatures.customer"
+        const isCustomer = field.key === "signatures.customer";
+        const showCpf = isCustomer ? template.layout.show_customer_signature_cpf !== false : template.layout.show_employee_signature_cpf === true;
+        const cpf = !showCpf ? null : isCustomer
           ? context.order?.customer?.document || context.order?.customer?.cpf || null
           : context.employeeCpf || null;
         return "<div class='signature'><div class='signature-line'></div>" +
@@ -308,7 +310,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
           escapeHtml(field.value)+"</strong></div>").join("")+"</div></section>";
     }
     if (section.key === "checklists") {
-      const stages = (context.checklist?.stages || []).filter(stage => template.selectedFields.has("checklists." + stage.stage_type_snapshot));
+      const stages = (context.checklist?.stages || []).filter(stage => template.selectedFields.has("checklists." + stage.stage_type_snapshot) && stage.items.length > 0);
       if (!stages.length) return "";
       const labels: Record<string, string> = { ok: "Conforme", not_ok: "Não conforme", yes: "Sim", no: "Não", confirmed: "Confirmado", na: "Não se aplica" };
       return [...stages].sort((a, b) => a.sort_order - b.sort_order).map(stage => {
