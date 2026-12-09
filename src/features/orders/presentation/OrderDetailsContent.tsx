@@ -1,3 +1,5 @@
+import { ProvisionalEquipmentPhoto } from "./OrderProvisionalEquipment";
+import { hasPendingEquipment, fieldIsProvisional, PROVISIONAL_TEXT } from "../domain/order-provisional-equipment";
 import { CustomerRecordings } from "@/features/customers/presentation/CustomerRecordings";
 import { CustomerSavedAvatar } from "@/features/customers/presentation/CustomerSavedAvatar";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
@@ -46,12 +48,14 @@ export function OrderEquipmentDetailsSection({
   const equipmentImages = orderImages.filter(image => image.kind !== "label" && image.kind !== "solution");
   return hasPermission("orders.section.equipment") ? (
 <Section title="Equipamento">
+          {hasPendingEquipment(detail) && <p className="mb-3 rounded-lg border border-border p-3 text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento. Edite a OS para completar os dados e registrar o recebimento.</p>}
+          {detail.equipment_received_at && <p className="mb-3 text-xs text-muted-foreground">Recebimento registrado em {new Date(detail.equipment_received_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>}
           <div className="grid gap-5 lg:grid-cols-2">
             <div className="grid min-w-0 content-start gap-3 sm:grid-cols-2">
-            <InfoRow label="Equipamento" value={(detail.equipment_type as any)?.name || undefined} />
-            <InfoRow label="Marca" value={(detail.equipment_brand as any)?.name || undefined} />
-            <InfoRow label="Modelo" value={(detail.equipment_model as any)?.name || detail.model || undefined} />
-            <InfoRow label="Número de série" value={detail.serial_number || undefined} />
+            <InfoRow label="Equipamento" value={(detail.equipment_type as any)?.name || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"equipment_type_id") ? PROVISIONAL_TEXT : undefined)} />
+            <InfoRow label="Marca" value={(detail.equipment_brand as any)?.name || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"equipment_brand_id") ? PROVISIONAL_TEXT : undefined)} />
+            <InfoRow label="Modelo" value={(detail.equipment_model as any)?.name || detail.model || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"equipment_model_id") ? PROVISIONAL_TEXT : undefined)} />
+            <InfoRow label="Número de série" value={detail.serial_number || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"serial_number") ? PROVISIONAL_TEXT : undefined)} />
             {technicalValues.map((value: any) => <InfoRow key={value.id || value.technical_field_id} label={value.label_snapshot} value={value.value_text ?? (value.value_number == null ? undefined : String(value.value_number))} />)}
             {isMobileDeviceType((detail.equipment_type as any)?.name) && hasPermission("orders.unlock.view") && <OrderDeviceUnlockReadOnly orderId={detail.id} />}
             </div>
@@ -62,14 +66,14 @@ export function OrderEquipmentDetailsSection({
                   <p className="text-[10px] font-black uppercase tracking-wider text-[#0057e7]">Foto da etiqueta</p>
                   <OrderImageDownloadMenu images={labelImages} label="foto da etiqueta" />
                 </div>
-                {labelImages.length > 0 ? <div className="flex flex-wrap gap-3">{labelImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : <AdminSectionEmpty compact>Nenhuma foto da etiqueta cadastrada.</AdminSectionEmpty>}
+                {labelImages.length > 0 ? <div className="flex flex-wrap gap-3">{labelImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_label") ? <ProvisionalEquipmentPhoto kind="label"/> : <AdminSectionEmpty compact>Nenhuma foto da etiqueta cadastrada.</AdminSectionEmpty>}
               </div>
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Fotos do equipamento</p>
                   <OrderImageDownloadMenu images={equipmentImages} label="fotos do equipamento" />
                 </div>
-                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : <AdminSectionEmpty compact>Nenhuma foto do equipamento cadastrada.</AdminSectionEmpty>}
+                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_equipment") ? <ProvisionalEquipmentPhoto kind="equipment"/> : <AdminSectionEmpty compact>Nenhuma foto do equipamento cadastrada.</AdminSectionEmpty>}
               </div>
             </div>
           )}
