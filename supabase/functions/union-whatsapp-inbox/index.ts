@@ -1337,7 +1337,7 @@ if(action==="contacts_groups_manage") {
           phone});
       }
       // Contatos adicionais são compartilhados com Cadastros pelo vínculo legado do cliente.
-      if(permissions.has("registrations.contacts.view") || permissions.has("registrations.contacts.manage")){
+      if((canSend && permissions.has("whatsapp.inbox.send")) || permissions.has("registrations.contacts.view") || permissions.has("registrations.contacts.manage")){
         const {data:entity,error:entityError}=await admin.from("entities")
           .select("id").eq("organization_id",org).eq("legacy_customer_id",order.customer_id).maybeSingle();
         if(entityError)throw entityError;
@@ -1415,7 +1415,7 @@ if(action==="contacts_groups_manage") {
         const additionalId=String(body.entity_contact_id||"");
         if(additionalId){
           if(linkedId || !uuid(additionalId) ||
-            !(permissions.has("registrations.contacts.view")||permissions.has("registrations.contacts.manage")))
+            !((canSend && permissions.has("whatsapp.inbox.send"))||permissions.has("registrations.contacts.view")||permissions.has("registrations.contacts.manage")))
             return json({success:false,error:"Contato adicional inválido ou acesso negado."},403);
           const {data:entity,error:entityError}=await admin.from("entities")
             .select("id").eq("organization_id",org).eq("legacy_customer_id",order.customer_id).maybeSingle();
