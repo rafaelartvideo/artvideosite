@@ -1601,7 +1601,7 @@ test("vincular OS indica o mesmo número e vínculo existente sem adivinhar iden
   assert.ok(edge.includes('already_linked:linkedIds.includes(order.id)'));
   assert.ok(inbox.includes('Mesmo número da OS'));
   assert.ok(inbox.includes('Já vinculada'));
-  assert.ok(inbox.includes('disabled={savingOrder||order.already_linked}'));
+  assert.ok(inbox.includes('disabled={savingOrder||order.already_linked||order.same_registered_number}'));
   assert.ok(sql.includes("^[1-9][0-9]9[6-9][0-9]{7}$"));
   assert.ok(sql.includes("^[1-9][0-9][6-9][0-9]{7}$"));
   assert.ok(sql.includes("where m.preference = (select min(preference) from matches)"));
@@ -1790,4 +1790,20 @@ test("Nomes persistidos chegam na mesma consulta e apenas contatos sem nome são
   assert.match(sql,/create trigger wa_resolved_contact_event/);
   assert.match(sql,/create trigger wa_resolved_conversation_event/);
   assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
+});
+
+test("número já cadastrado não gera vínculo documental redundante",()=>{
+  const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
+  const start=edge.indexOf("const sameRegisteredNumber=!unlink");
+  const end=edge.indexOf("if(unlink){",start);
+  const earlyReturn=edge.slice(start,end);
+  assert.match(earlyReturn,/if\(sameRegisteredNumber\)\{\s*return json\(\{success:true,service_order_id:thread.service_order_id\|\|null,same_registered_number:true\}\)/);
+  assert.doesNotMatch(earlyReturn,/\.upsert\(|\.update\(|\.delete\(/);
+  assert.match(inbox,/if\(!detail.sameRegisteredNumber\)/);
+  for(const ui of [inbox,modal]){
+    assert.match(ui,/sameRegisteredNumber:result.same_registered_number/);
+    assert.match(ui,/result.same_registered_number\?"OS criada com sucesso.":/);
+  }
 });
