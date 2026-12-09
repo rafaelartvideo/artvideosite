@@ -84,7 +84,9 @@ export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Pro
   const products=displayItems(orderItems.products,"Nenhum produto registrado na OS.");
   const financial= '<div class="financial-summary">'+warrantyFinancialRows(orderItems.financial).map(row=>'<div class="financial-row '+esc(row.kind)+'"><span>'+esc(row.label)+'</span><strong>'+esc(row.value)+'</strong></div>').join("")+'</div>'+(orderItems.financial.no_charge?'<p class="empty-items">Atendimento sem cobrança ao cliente.</p>':'');
   const customer='<div class="data-cols"><div>'+line("Cliente",d.customer_name)+line("CPF/CNPJ",documentMask(d.customer_document))+'</div><div>'+line("Telefone",phoneMask(d.customer_phone))+line("Cidade/UF",[d.customer_city,d.customer_state].filter(Boolean).join("/"))+'</div></div>';
-  const equipment='<div class="data-cols"><div>'+line("Equipamento",d.equipment_name)+line("Marca",d.equipment_brand)+'</div><div>'+line("Modelo",d.equipment_model)+line("Nº de série",d.serial_number)+line("Acessórios",d.accessories)+'</div></div>';
+  const accessories=String(d.accessories??"").trim();
+  const hasAccessories=Boolean(accessories)&&!/^(?:[-–—]+|n[aã]o|nenhum(?:a)?(?:\s+acess[oó]rios?)?|sem\s+acess[oó]rios?|n[aã]o\s+informad[oa]|n[aã]o\s+possui(?:\s+acess[oó]rios?)?)\.?$/iu.test(accessories);
+  const equipment='<div class="data-cols"><div>'+line("Equipamento",d.equipment_name)+line("Marca",d.equipment_brand)+'</div><div>'+line("Modelo",d.equipment_model)+line("Nº de série",d.serial_number)+(hasAccessories?line("Acessórios",accessories):"")+'</div></div>';
   const extraWarrantyRows=template.warranty_rows.split(/\r?\n/).map(row=>row.trim()).filter(Boolean).map(row=>{
     const [label,...parts]=row.split("|");
     return '<tr><td>'+esc(label.trim())+'</td><td>'+esc(parts.join("|").trim()||"—")+'</td></tr>';
