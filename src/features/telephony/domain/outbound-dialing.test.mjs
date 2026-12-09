@@ -27,7 +27,7 @@ test('discador externo preserva saída Union e exige autorização específica p
   assert.match(admin,/allowExternalCalls=\{isPlatformOperatorOrganization\}/);
   // O acesso ao discador depende de registro, estado ocioso e permissões;
   // não exigir que a lógica fique numa expressão inline específica.
-  assert.match(page,/const registeredAndIdle = registration === "registered" && callState === "idle" && !outputPending/);
+  assert.match(page,/const registeredAndIdle = registration === "registered" && \(callState === "idle" \|\| queueDeferred\) && !outputPending/);
   assert.match(page,/disabled=\{!registeredAndIdle \|\| !canMakeCalls/);
   assert.match(page,/onClick=\{dialMode === "external" && canUseExternal \? callExternal : callInternal\}/);
   assert.match(page,/const destination = normalizeNationalDestination\(externalTarget\)/);
