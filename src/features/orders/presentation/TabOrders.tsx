@@ -659,7 +659,7 @@ export function TabOrders({
   };
 
   const openInlineReceipt = async (order:any) => {
-    if(!effectiveHasPermission("orders.edit") || !hasPendingEquipment(order) || receivingRequestRef.current || order.completed_at || order.cancelled_at)return;
+    if(!effectiveHasPermission("orders.edit") || !hasPendingEquipment(order) || receivingOrderId || receivingRequestRef.current || order.completed_at || order.cancelled_at)return;
     receivingRequestRef.current=order.id;setReceivingOrderId(order.id);
     const opened=await openEdit(order);
     if(receivingRequestRef.current!==order.id)return;
@@ -668,7 +668,7 @@ export function TabOrders({
   };
   const cancelInlineReceipt=()=>{receivingRequestRef.current=null;setReceivingOrderId(null);closeOrderForm();if(detail?.id)void detailsController.retryDetailLoad();};
   const openRoutedEdit = async (order: any) => {
-    if (!effectiveHasPermission("orders.edit")) return;
+    if (!effectiveHasPermission("orders.edit") || receivingOrderId) return;
     editOriginRef.current = detail?.id === order.id ? "details" : "list";
     closingRouteRef.current = null;
 
