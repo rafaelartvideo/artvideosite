@@ -4,7 +4,8 @@ import { hasPendingEquipment, fieldIsProvisional, PROVISIONAL_TEXT } from "../do
 import { CustomerRecordings } from "@/features/customers/presentation/CustomerRecordings";
 import { CustomerSavedAvatar } from "@/features/customers/presentation/CustomerSavedAvatar";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
-import { FilePenLine, MapPin, PackageCheck } from "lucide-react";
+import { CircleHelp, FilePenLine, MapPin, PackageCheck } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { getAddressMapUrl, type Address } from "@/lib/address";
 import { formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
 import { AdminSectionEmpty, AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
@@ -50,8 +51,18 @@ export function OrderEquipmentDetailsSection({
   const labelImages = orderImages.filter(image => image.kind === "label");
   const equipmentImages = orderImages.filter(image => image.kind !== "label" && image.kind !== "solution");
   return hasPermission("orders.section.equipment") ? (
-<Section title={hasPendingEquipment(detail) ? "Preenchimento do equipamento" : "Equipamento"} actions={hasPendingEquipment(detail) && onReceiveEquipment ? <AdminButton onClick={onReceiveEquipment} loading={receivingLoading}><PackageCheck size={16}/> Preencher equipamento</AdminButton> : undefined}>
-          {hasPendingEquipment(detail) && <p className="mb-3 rounded-lg border border-border p-3 text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento. Complete os dados e as fotos para liberar o atendimento.</p>}
+<Section title={hasPendingEquipment(detail) ? <span className="inline-flex items-center gap-1.5">Preenchimento do equipamento
+          <Popover>
+            <PopoverTrigger asChild>
+              <button type="button" aria-label="Informações sobre o preenchimento do equipamento" className="inline-flex shrink-0 items-center rounded-full text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                <CircleHelp size={15} aria-hidden="true"/>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" sideOffset={6} className="z-[280] w-72 max-w-[calc(100vw-2rem)] text-sm font-normal normal-case leading-relaxed tracking-normal text-foreground">
+              Equipamento pendente de recebimento. Complete os dados e as fotos para liberar o atendimento.
+            </PopoverContent>
+          </Popover>
+        </span> : "Equipamento"} actions={hasPendingEquipment(detail) && onReceiveEquipment ? <AdminButton variant="tertiary" onClick={onReceiveEquipment} loading={receivingLoading}><PackageCheck size={16}/> Preencher equipamento</AdminButton> : undefined}>
           {detail.equipment_received_at && <p className="mb-3 text-xs text-muted-foreground">Recebimento registrado em {new Date(detail.equipment_received_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>}
           <div className="grid gap-5 lg:grid-cols-2">
             <div className="grid min-w-0 content-start gap-3 sm:grid-cols-2">
