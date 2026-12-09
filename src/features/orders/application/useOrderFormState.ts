@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { ServiceOrderTechnicalValue } from "@/features/equipment/domain/equipment";
 import type { DeviceUnlockType } from "../infrastructure/order-device-unlock.repository";
 
+import { readProvisionalFields, type ProvisionalField } from "../domain/order-provisional-equipment";
+
 type OrderType = "internal" | "external";
 
 // O modal compartilhado trabalha com horário local de Brasília.
@@ -33,6 +35,7 @@ const createEmptyOrderForm = () => ({
   brand_id: "",
   product_id: "",
   model: "",
+  equipment_provisional_fields: [] as ProvisionalField[],
   equipment_type_id: "",
   equipment_brand_id: "",
   equipment_model_id: "",
@@ -128,6 +131,7 @@ export function useOrderFormState() {
       brand_id: order.brand_id || "",
       product_id: order.product_id || "",
       model: order.model || "",
+      equipment_provisional_fields: readProvisionalFields(order.equipment_provisional_fields),
       equipment_type_id: order.equipment_type_id || "",
       equipment_brand_id: order.equipment_brand_id || "",
       equipment_model_id: order.equipment_model_id || "",
