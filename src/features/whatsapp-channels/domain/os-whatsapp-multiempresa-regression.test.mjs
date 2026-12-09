@@ -1569,6 +1569,8 @@ test("Nova OS e Pré-OS vinculam a conversa de origem após salvar, sem liberar 
   assert.ok(block.includes('.eq("operation","insert").eq("actor_user_id",actorId)'));
   assert.ok(block.includes('.eq("entity_id",target)'));
   assert.ok(block.includes('intake.conversation_id!==thread.id'));
+  assert.ok(block.includes('.select("conversation_id").eq("organization_id",org).eq("order_id",target)'));
+  assert.match(edge,/"order_options","order_link","order_created_link","presence_subscribe"/);
   assert.ok(block.includes('.eq("organization_id",org).eq("id",target)'));
   assert.ok(block.includes('onConflict:"organization_id,service_order_id,conversation_id"'));
   assert.doesNotMatch(block,/\.update\(\{(?:phone|whatsapp):/);
