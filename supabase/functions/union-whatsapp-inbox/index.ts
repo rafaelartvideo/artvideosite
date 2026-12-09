@@ -838,36 +838,20 @@ Deno.serve(async request => {
         [item.phone_e164,item.crm_name]));
     };
 
+    // Resolved names are maintained by database events, not by a request-time CRM scan.
+    const preferredResolvedName=(rows:any[])=>rows.find(row=>row.audience==="crm")||rows.find(row=>row.audience==="inbox");
     if(action==="contact_names_batch"){
       const ids=Array.isArray(body.conversation_ids)?body.conversation_ids:[];
       if(!ids.length || ids.length>100 || ids.some((id:unknown)=>!uuid(id)) ||
         new Set(ids).size!==ids.length)
         return json({success:false,error:"Selecione até 100 conversas válidas."},400);
       const {data:visible,error:visibleError}=await scoped.from("union_whatsapp_conversations")
-        .select("id,chat_jid,contact_phone,contact_name,channel_id,account_phone")
+        .select("id,contact_name,contact_phone,resolved_names:union_whatsapp_resolved_names(name,source,audience)")
         .eq("organization_id",org).in("id",ids);
       if(visibleError)throw visibleError;
-      if(!visible?.length)return json({success:true,display_names:[]});
-      // RLS already checked which conversations this caller can view.
-      const {data:manualContacts,error:contactError}=await admin.from("union_whatsapp_contacts")
-        .select("channel_id,account_phone,chat_jid,display_name,device_name,imported_name,profile_name,wuzapi_verified_saved")
-        .eq("organization_id",org)
-        .in("channel_id",[...new Set(visible.map(row=>row.channel_id))])
-        .in("chat_jid",[...new Set(visible.map(row=>row.chat_jid))]).limit(100);
-      if(contactError)throw contactError;
-      const byIdentity=new Map((manualContacts||[]).map(row=>
-        [row.channel_id+":"+row.account_phone+":"+row.chat_jid,row]));
-      const names=await crmNamesFor(visible.map(row=>row.contact_phone));
-      const displayNames=visible.map(row=>{
-        const known=byIdentity.get(row.channel_id+":"+row.account_phone+":"+row.chat_jid);
-        const finalName=String(known?.display_name ||
-          names.get(contactPhoneKey(row.contact_phone)) ||
-          known?.device_name ||
-          (known?.wuzapi_verified_saved?known.imported_name:null) ||
-          known?.profile_name || row.contact_name || row.contact_phone ||"Contato WhatsApp").trim();
-        return {id:row.id,name:finalName.slice(0,160)};
-      });
-      return json({success:true,display_names:displayNames});
+      return json({success:true,display_names:(visible||[]).map(row=>({
+        id:row.id,name:preferredResolvedName(row.resolved_names||[])?.name||row.contact_name||row.contact_phone||"Contato WhatsApp",
+      }))});
     }
 
     if(["contacts_list","contacts_import","contacts_import_device","contacts_import_batch","contacts_apply_names","contacts_save","contacts_avatar","contacts_groups","contacts_groups_avatar","contacts_groups_manage","contacts_crm_match","contacts_history"].includes(action)) {
@@ -2440,36 +2424,39 @@ if(action==="contacts_groups_manage") {
       } catch {return json({success:true,avatar_url:null});}
     }
     if(action==="resolve_contact") {
-      const {data:known,error:knownError}=await admin.from("union_whatsapp_contacts")
-        .select("display_name,device_name,imported_name,profile_name,wuzapi_verified_saved")
-        .eq("organization_id",org).eq("channel_id",thread.channel_id)
-        .eq("account_phone",thread.account_phone).eq("chat_jid",thread.chat_jid).maybeSingle();
-      if(knownError)throw knownError;
-      const {data:existing,error:existingError}=await admin.from("union_whatsapp_conversations")
-        .select("contact_name,contact_phone").eq("id",thread.id)
-        .eq("organization_id",org).maybeSingle();
+      const {data:existing,error:existingError}=await scoped.from("union_whatsapp_conversations")
+        .select("contact_name,contact_phone,resolved_names:union_whatsapp_resolved_names(name,source,audience)")
+        .eq("id",thread.id).eq("organization_id",org).maybeSingle();
       if(existingError)throw existingError;
-      const current=String(existing?.contact_name||"").trim();
-      const crmName=(await crmNamesFor([existing?.contact_phone])).get(
-        contactPhoneKey(existing?.contact_phone))||"";
-      const authoritative=String(known?.display_name || crmName ||
-        known?.device_name ||
-        (known?.wuzapi_verified_saved?known.imported_name:null) ||
-        known?.profile_name ||"").trim();
-      if(authoritative)return json({success:true,contact_name:authoritative});
-      const placeholder=!current || current==="Contato WhatsApp" ||
-        (existing?.contact_phone && current===existing.contact_phone);
-      if(!placeholder)return json({success:true,contact_name:current});
+      if(!existing)return json({success:false,error:"Conversa não encontrada."},404);
+      const resolved=preferredResolvedName(existing.resolved_names||[]);
+      if(resolved && resolved.source!=="phone")return json({success:true,contact_name:resolved.name});
+      const current=String(resolved?.name||existing.contact_name||existing.contact_phone||"Contato WhatsApp").trim();
       try{
         const value=await signedBridge(
           {id:thread.channel_id,organization_id:org},"",thread.chat_jid,crypto.randomUUID(),
           undefined,undefined,true
         );
         const cut=value.indexOf(":");
-        const candidate=cut>=0?value.slice(cut+1).trim():"";
-        if(candidate)return json({success:true,contact_name:candidate});
+        const candidate=cut>=0?value.slice(cut+1).trim().slice(0,160):"";
+        if(candidate && candidate!==current){
+          // Never turn a remote profile into a manually confirmed name.
+          // Create only the exact account/JID entry; concurrent manual edits win.
+          const identity={organization_id:org,channel_id:thread.channel_id,account_phone:thread.account_phone,chat_jid:thread.chat_jid};
+          const {error:insertError}=await admin.from("union_whatsapp_contacts").upsert({
+            ...identity,contact_phone:existing.contact_phone,profile_name:candidate,
+          },{onConflict:"channel_id,account_phone,chat_jid",ignoreDuplicates:true});
+          if(insertError)throw insertError;
+          const {error:profileError}=await admin.from("union_whatsapp_contacts")
+            .update({profile_name:candidate}).match(identity).is("profile_name",null);
+          if(profileError)throw profileError;
+          const {data:latest,error:latestError}=await scoped.from("union_whatsapp_resolved_names")
+            .select("name,source,audience").eq("conversation_id",thread.id);
+          if(latestError)throw latestError;
+          return json({success:true,contact_name:preferredResolvedName(latest||[])?.name||current});
+        }
       }catch{/* WuzAPI availability cannot block the inbox. */}
-      return json({success:true,contact_name:current||existing?.contact_phone||"Contato WhatsApp"});
+      return json({success:true,contact_name:current});
     }
     if(action==="media_view") {
       const messageId=String(body.message_id||"");
