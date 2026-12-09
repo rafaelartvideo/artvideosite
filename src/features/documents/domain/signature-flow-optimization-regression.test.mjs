@@ -57,7 +57,7 @@ test("both signature entry points are safe: the OS shortcut mounts only when ope
   const details = read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const section = read("src/features/orders/presentation/OrderSignatureRequestsSection.tsx");
   const dialog = read("src/features/orders/presentation/OrderSignatureRequestDialog.tsx");
-  assert.match(details, /detail && !monitorView && signatureRequestOpen && <OrderSignatureRequestDialog/);
+  assert.match(details, /detail && !monitorView && !pendingEquipment && signatureRequestOpen && <OrderSignatureRequestDialog/);
   assert.match(section, /existingRequests=\{requests\}/);
   assert.match(section, /requestsLoading=\{loading\}/);
   assert.match(dialog, /existingRequests\?: DocumentSignatureRequestSummary\[\]/);
