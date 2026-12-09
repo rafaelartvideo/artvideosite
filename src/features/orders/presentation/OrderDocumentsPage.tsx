@@ -1,3 +1,4 @@
+import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -350,8 +351,9 @@ export function OrderDocumentsPage({
   const [signatureSendRequestNonce, setSignatureSendRequestNonce] = useState(0);
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [browserBottomInset, setBrowserBottomInset] = useState(0);
-  const canViewSignatures = hasPermission("documents.signatures.view");
-  const canSendSignature = !readOnly && hasPermission("documents.signatures.send");
+  const pendingEquipment = Boolean(order && hasPendingEquipment(order));
+  const canViewSignatures = hasPermission("documents.signatures.view") && !pendingEquipment;
+  const canSendSignature = !readOnly && hasPermission("documents.signatures.send") && !pendingEquipment;
   const hasOnlineSignatureTemplate = signatureTemplates.some(template => template.is_active !== false && template.allow_online_signature === true && isOrderTerminalSignatureEligible(template.document_type,order));
 
   useEffect(() => {
@@ -374,8 +376,8 @@ export function OrderDocumentsPage({
   }, [open]);
 
   useEffect(() => {
-    if (!canViewSignatures && activeTab === "signatures") setActiveTab("attachments");
-  }, [canViewSignatures, activeTab]);
+    if ((!canViewSignatures && activeTab === "signatures") || (pendingEquipment && (activeTab === "checklist" || activeTab === "solution"))) setActiveTab("attachments");
+  }, [canViewSignatures, pendingEquipment, activeTab]);
 
   if (!open) return null;
 
@@ -400,9 +402,9 @@ export function OrderDocumentsPage({
           <nav className="flex items-center gap-6 overflow-x-auto" aria-label="Seções de documentos">
             <button type="button" onClick={() => setActiveTab("attachments")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "attachments" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Anexos</button>
             {canViewSignatures && <button type="button" onClick={() => setActiveTab("signatures")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "signatures" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Assinaturas</button>}
-            <button type="button" onClick={() => setActiveTab("checklist")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "checklist" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Checklist</button>
+            {!pendingEquipment && <button type="button" onClick={() => setActiveTab("checklist")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "checklist" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Checklist</button>}
             <button type="button" onClick={() => setActiveTab("situations")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "situations" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Situações</button>
-            <button type="button" onClick={() => setActiveTab("solution")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "solution" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Solução</button>
+            {!pendingEquipment && <button type="button" onClick={() => setActiveTab("solution")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "solution" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Solução</button>}
           </nav>
         </div>
 
@@ -432,7 +434,7 @@ export function OrderDocumentsPage({
                 </AdminCard>
               );
             })
-          ) : activeTab === "solution" ? (
+          ) : activeTab === "solution" && !pendingEquipment ? (
             <div className="min-w-0 max-w-full space-y-4 overflow-hidden">
               {solutionImages.length === 0 ? (
                 <AdminSectionEmpty>Nenhuma imagem da solução registrada nesta OS.</AdminSectionEmpty>
@@ -442,9 +444,9 @@ export function OrderDocumentsPage({
                 </div>
               )}
             </div>
-          ) : activeTab === "checklist" ? (
+          ) : activeTab === "checklist" && !pendingEquipment ? (
             <OrderChecklistDocumentsSection orderId={order.id} onView={onView} />
-          ) : activeTab === "signatures" ? (
+          ) : activeTab === "signatures" && canViewSignatures ? (
             <OrderSignatureRequestsSection
               order={order}
               templates={signatureTemplates}
@@ -471,7 +473,7 @@ export function OrderDocumentsPage({
         <div aria-hidden="true" className="h-[5.5rem] md:hidden" />
         <AdminStickyToolbar className="fixed inset-x-0 z-[70] block px-3 pt-3 md:sticky md:bottom-0 md:z-auto md:px-5 md:py-4" style={{ bottom: browserBottomInset ? `${browserBottomInset}px` : 0, paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}>
           <div className="mx-auto flex w-full max-w-6xl items-center gap-2">
-            {!readOnly && (controller.canUploadAttachment || hasPermission("orders.checklists.manage")) && <div className="order-last ml-auto hidden md:block"><OrderChecklistMobileBridge orderId={order.id} osNumber={order.os_number} scope="documents" /></div>}
+            {!readOnly && !pendingEquipment && (controller.canUploadAttachment || hasPermission("orders.checklists.manage")) && <div className="order-last ml-auto hidden md:block"><OrderChecklistMobileBridge orderId={order.id} osNumber={order.os_number} scope="documents" /></div>}
             <BtnSecondary onClick={onClose} className="w-auto shrink-0">Voltar</BtnSecondary>
             {activeTab === "attachments" && !readOnly && controller.canUploadAttachment && <BtnPrimary onClick={() => setNewAttachmentOpen(true)} className="ml-auto md:ml-0">Novo</BtnPrimary>}
             {activeTab === "signatures" && canSendSignature && <BtnPrimary disabled={!hasOnlineSignatureTemplate} onClick={() => setSignatureSendRequestNonce(current => current + 1)} className="ml-auto md:ml-0">{isLegacyRejectedQuoteReturn(order) ? "Termo complementar" : "Enviar"}</BtnPrimary>}
