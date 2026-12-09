@@ -1259,7 +1259,8 @@ test("Contatos tem um unico fluxo e abre a conversa global fora do filtro e pagi
   assert.match(contacts,/animate-spin text-primary/);
   assert.match(contacts,/openingConversation/);
   assert.match(inbox,/await findUnionWhatsAppConversationByContact/);
-  assert.match(inbox,/setSelectedFallback\(existing\)/);
+  assert.match(inbox,/setSelectedFallback\(withCachedContactName\(existing\)\)/);
+  assert.match(inbox,/setSelectedId\(existing\.id\)/);
   assert.match(inbox,/setProtocolFilter\(null\)/);
   assert.match(inbox,/setConversationPage\(0\)/);
   assert.doesNotMatch(groupChat,/group_command:"history"|history_available|setInterval/);
