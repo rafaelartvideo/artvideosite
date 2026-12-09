@@ -85,3 +85,26 @@ test("shared documents omit operator metadata and unregistered checklist section
   assert.match(orders, /buildOrderPrintDocumentHtml\(configuredTemplate, \{[^\n]*hidePrintedBy: true/);
   assert.match(signatures, /hidePrintedBy: true,\s*company,/);
 });
+
+
+test("signature CPF is independently configurable; employee is private by default", async () => {
+  const template = {
+    name: "OS", document_type: "OS", orientation: "portrait",
+    selectedFields: new Set(["signatures.customer", "signatures.employee", "checklists.entry"]),
+    layout: { font_family: "Arial", body_font_size: 10, label_font_size: 8,
+      section_title_font_size: 9, line_height: 1.2, section_spacing: 4, field_spacing: 2,
+      section_style: "lines", show_section_borders: true, show_field_borders: false },
+  };
+  const context = {order: {os_number: 1, customer: {document: "12345678909"}}, employeeCpf: "11111111111",
+    checklist: {stages: [{stage_type_snapshot:"entry",name_snapshot:"Entrada",sort_order:1,items:[]}]}};
+  const generate = layout => buildOrderPrintDocumentHtml({...template,layout:{...template.layout,...layout}},context);
+  assert.match(generate({}), /CPF: 123\.456\.789-09/);
+  assert.doesNotMatch(generate({}), /CPF: 111\.111\.111-11|Checklist · Entrada/);
+  assert.doesNotMatch(generate({show_customer_signature_cpf:false}), /CPF: 123\.456\.789-09|CPF: 111\.111\.111-11/);
+  assert.match(generate({show_employee_signature_cpf:true}), /CPF: 111\.111\.111-11/);
+  assert.match(generate({show_employee_signature_cpf:true,show_customer_signature_cpf:false}), /CPF: 111\.111\.111-11/);
+  assert.doesNotMatch(generate({show_employee_signature_cpf:true,show_customer_signature_cpf:false}), /CPF: 123\.456\.789-09/);
+  const helper = await readFile(new URL("../infrastructure/signature-employee-cpf.repository.ts", import.meta.url), "utf8");
+  assert.match(helper,/show_employee_signature_cpf !== true/);
+  assert.match(helper,/eq\("organization_id", order.organization_id\)/);
+});
