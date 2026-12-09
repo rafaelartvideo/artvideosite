@@ -1,3 +1,4 @@
+import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
 import type { PrintTemplate } from "@/features/documents/domain/print-template";
 import { openPrintWindow, renderOrderPrintDocument } from "@/features/documents/domain/order-print-document";
@@ -77,12 +78,14 @@ export async function printServiceOrderA4({
       ] as const),
     ));
 
+    const printOrder = {
+      ...order,
+      ...(fullOrderResult.data || {}),
+      technical_values: technicalValuesResult.data || [],
+    };
     renderOrderPrintDocument(popup, configuredTemplate, {
-      order: {
-        ...order,
-        ...(fullOrderResult.data || {}),
-        technical_values: technicalValuesResult.data || [],
-      },
+      order: printOrder,
+      employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, printOrder),
       checklist,
       checklistPhotoUrls,
       usedItems: usedItemsResult.data || [],
