@@ -26,7 +26,7 @@ test("recebimento reutiliza editor na própria OS e volta aos dados atualizados"
  const tab=read("presentation/TabOrders.tsx");
  const page=read("presentation/OrderEditorPage.tsx");
  assert.match(tab,/equipmentEditor=\{receivingOrderId===detail\?\.id/);
- assert.match(tab,/openFreshDetail\(updatedOrder\);\s*if\(receivingOrderId===savedOrderId\)/);
+ assert.match(tab,/if\(receivingOrderId===savedOrderId\)\{[\s\S]*?syncConfirmedOrderPatch\(savedOrderId,updatedOrder\)/);
  assert.match(page,/if \(inlineReceipt\) return/);
  assert.match(page,/Confirmar recebimento/);
 });
