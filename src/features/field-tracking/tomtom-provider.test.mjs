@@ -26,3 +26,16 @@ test("requests stop on exact result and enforce quotas",async()=>{
  await assert.rejects(tomtomGeocode(address,{key:"mock",reserve:async()=>false,fetcher:async()=>{throw Error("must not fetch")}}),/quota_reached/);
  await tomtomRoute([[-37.05,-10.9],[-37.04,-10.91],[-37.05,-10.9]],{key:"mock",reserve:async()=>true,fetcher:async(url)=>{assert.match(url,/computeBestOrder=false/);return {ok:true,json:async()=>response}}});
 });
+
+test("structured geocoding supplies the number independently and prefers a matching house over street",async()=>{
+ const urls=[];
+ const rows=await tomtomGeocode(address,{key:"mock",reserve:async()=>true,fetcher:async(url)=>{
+  urls.push(url);
+  return {ok:true,json:async()=>({results:urls.length===1?[{...row,type:"Street",address:{...row.address,streetNumber:undefined}}]:[row]})};
+ }});
+ assert.match(urls[0],/structuredGeocode\.json/);
+ assert.equal(new URL(urls[0]).searchParams.get("streetNumber"),"87");
+ assert.equal(new URL(urls[0]).searchParams.get("streetName"),"Rodovia Alfa");
+ assert.equal(rows[0].exact,true);
+ assert.equal(urls.length,2);
+});
