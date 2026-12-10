@@ -6,6 +6,7 @@ import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { adminPath } from "@/features/admin-shell/admin-routes";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -82,6 +83,8 @@ export type WhatsAppModalContext = {
         entityId?: string;
         entityContactId?: string;
         customerId?: string;
+        /** Manager-only phone entry from PABX; existing history is read under RLS. */
+        pbxPhone?: boolean;
       }
     | { kind: "conversation"; conversationId: string };
 };
@@ -128,7 +131,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     ? "conversation:"+source.conversationId
     : source.kind==="order"
       ? "order:"+source.orderId+":"+(source.customerId||"")
-      : "contact:"+(source.entityId||"")+":"+(source.entityContactId||"")+":"+(source.customerId||"");
+      : "contact:"+(source.entityId||"")+":"+(source.entityContactId||"")+":"+(source.customerId||"")+":"+(source.pbxPhone?phone:"");
   const { activeOrganizationId, hasPermission } = useAuth();
   const navigate = useNavigate();
   const canViewInbox = hasPermission("whatsapp.inbox.view");
@@ -246,6 +249,24 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       return () => { cancelled = true; };
     }
 
+    if(source.kind==="contact"&&source.pbxPhone){
+      void (async()=>{
+        try{
+          // Never use a service-role read or a guessed ninth digit. Verify current
+          // manager capability and scope the normal authenticated RLS lookup to the connected account.
+          const channel=await operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"channel_status");
+          if(cancelled)return;
+          if((channel.staff_role!=="manager"&&channel.staff_role!=="both")||!channel.capabilities?.view_all||!channel.capabilities?.send||!hasPermission("whatsapp.inbox.send")){set({status:"unauthorized",message:"Seu perfil não permite acessar o WhatsApp pelo PABX."});return;}
+          if(!channel.channel_connected||!channel.channel_id||!channel.channel_phone){set({status:"disconnected",message:"Canal WhatsApp não conectado."});return;}
+          const {data,error}=await supabase.from("union_whatsapp_conversations").select("id,chat_jid").eq("organization_id",organizationId).eq("channel_id",channel.channel_id).eq("account_phone",channel.channel_phone).in("contact_phone",candidates).or("chat_jid.like.%@s.whatsapp.net,chat_jid.like.%@lid").limit(3);
+          if(cancelled)return;if(error)throw error;
+          if((data??[]).length>1){set({status:"error",message:"Mais de uma conversa corresponde a este número. Confira o contato no Atendimento."});return;}
+          if(data?.[0]?.id){set({status:"ready",conversationId:data[0].id});return;}
+          set({status:"empty",canStart:channel.capabilities?.start===true,message:"Nenhuma conversa localizada para este número.",phone:candidates[0],contactName:customerName});
+        }catch(error){set({status:"error",message:systemErrorMessage(error,"Não foi possível consultar o atendimento WhatsApp.")});}
+      })();
+      return()=>{cancelled=true;};
+    }
     void (async () => {
       try {
         // Resolve the registered contact on the server before sharing a thread.
@@ -585,7 +606,7 @@ export function useWhatsAppConversationModal() {
     whatsAppModal:context ? <WhatsAppConversationModal
       key={context.source.kind==="conversation" ? context.source.conversationId
         : context.source.kind==="order" ? context.source.orderId+(context.source.signatureLink?":signature:"+context.source.signatureLink:"")
-        : context.source.entityContactId || context.source.entityId || context.source.customerId}
+        : context.source.entityContactId || context.source.entityId || context.source.customerId || context.source.phone}
       open context={context} onClose={closeWhatsAppConversation}
       onDetach={context.source.kind==="order" ? detachWhatsAppConversation : undefined}/> : null,
   };

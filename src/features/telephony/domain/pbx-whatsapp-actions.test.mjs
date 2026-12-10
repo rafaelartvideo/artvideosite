@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {transformWithEsbuild} from "vite";
+test("PABX WhatsApp uses the common conversation modal with manager and account guards",async()=>{
+ const operator=readFileSync("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx","utf8");
+ const directory=readFileSync("src/features/telephony/presentation/PbxContactDirectory.tsx","utf8");
+ const modal=readFileSync("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx","utf8");
+ for(const [name,source] of [["operator",operator],["directory",directory],["modal",modal]])await transformWithEsbuild(source,name+".tsx",{loader:"tsx"});
+ assert.ok(operator.includes('activity?.staffRole==="manager"||activity?.staffRole==="both"'));
+ assert.ok(operator.includes('!isOwnPbxLine(number,ownLineNumbers)'));
+ assert.ok(operator.includes('pbxPhone:true'));
+ assert.ok(operator.includes('event.stopPropagation();openWhatsApp(number,name)'));
+ assert.ok(directory.includes('renderWhatsApp?.(contact)'));
+ assert.ok(directory.includes('onDial(contact.number)'));
+ const branch=modal.slice(modal.indexOf('if(source.kind==="contact"&&source.pbxPhone)'),modal.indexOf('// Resolve the registered contact'));
+ assert.ok(branch.includes('"channel_status"'));
+ assert.ok(branch.includes('.eq("organization_id",organizationId).eq("channel_id",channel.channel_id).eq("account_phone",channel.channel_phone)'));
+ assert.ok(branch.includes('.in("contact_phone",candidates)'));
+ assert.doesNotMatch(branch,/startUnionWhatsAppWithFirstMessage|\.insert\(|\.upsert\(/);
+});
