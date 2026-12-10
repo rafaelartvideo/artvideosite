@@ -21,7 +21,7 @@ const direction:Record<RecordingScope,string>={internal:'Interna',inbound:'Entra
 const emptyFilters:RecordingFilters={employee:'',extension:'',customer:'',from:'',to:''};
 const scopes: [RecordingScope,string][] = [['internal','Internas'],['inbound','Recebidas'],['outbound','Realizadas']];
 
-export function UnionPbxRecordingsPage({ onBack }: { onBack: () => void }) {
+export function UnionPbxRecordingsPage({ onBack, onRecordingsTabChange }: { onBack: () => void; onRecordingsTabChange?: (active:boolean)=>void }) {
  const { activeOrganizationId, hasPermission, user } = useAuth();
  const manage = hasPermission('pbx.recordings.manage'); const view = hasPermission('pbx.recordings.view');
  // The shared audio prompt API requires pbx.manage; it does not grant recording access.
@@ -29,12 +29,13 @@ export function UnionPbxRecordingsPage({ onBack }: { onBack: () => void }) {
  const canSeeCustomers = hasPermission('customers.view');
  if (!manage && !view) return <p role="alert">Você não tem permissão para acessar gravações.</p>;
  if (!activeOrganizationId) return <p>Selecione uma empresa.</p>;
- return <RecordingsWorkspace key={`${activeOrganizationId}:${manage}:${view}:${canUpload}:${canSeeCustomers}:${user?.id||''}`} organizationId={activeOrganizationId} manage={manage} view={view} canUpload={canUpload} canSeeCustomers={canSeeCustomers} userId={user?.id||''} onBack={onBack} />;
+ return <RecordingsWorkspace key={`${activeOrganizationId}:${manage}:${view}:${canUpload}:${canSeeCustomers}:${user?.id||''}`} organizationId={activeOrganizationId} manage={manage} view={view} canUpload={canUpload} canSeeCustomers={canSeeCustomers} userId={user?.id||''} onBack={onBack} onRecordingsTabChange={onRecordingsTabChange} />;
 }
-function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCustomers, userId, onBack }: { organizationId: string; manage: boolean; view: boolean; canUpload:boolean; canSeeCustomers:boolean; userId:string; onBack: () => void }) {
+function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCustomers, userId, onBack, onRecordingsTabChange }: { organizationId: string; manage: boolean; view: boolean; canUpload:boolean; canSeeCustomers:boolean; userId:string; onBack: () => void; onRecordingsTabChange?: (active:boolean)=>void }) {
  const scope = useRef<AbortController | null>(null); const audio = useRef<HTMLAudioElement | null>(null); const operation = useRef(false);
  const mediaScope=useRef<AbortController|null>(null);
  const [tab,setTab]=useState<Tab>(manage?'general':'recordings');
+ useLayoutEffect(()=>{onRecordingsTabChange?.(tab==='recordings');return()=>onRecordingsTabChange?.(false);},[tab,onRecordingsTabChange]);
  const [policy, setPolicy] = useState<RecordingPolicy | null>(null); const [draft, setDraft] = useState<RecordingPolicyDraft>(newRecordingPolicy);
  const [prompts, setPrompts] = useState<RecordingPrompt[]>([]);
  const [acknowledged, setAcknowledged] = useState(false); const [loading, setLoading] = useState(manage); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [reload, setReload] = useState(0);
@@ -147,13 +148,13 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
   finally{uploadLock.current=false;if(!controller.signal.aborted)setUploading(false);}
  }
  const durationText=(value:number)=>{const seconds=Math.max(0,Number(value)||0);return durationUnit==='seconds'?Math.floor(seconds)+' s':durationUnit==='minutes'?(seconds/60).toLocaleString('pt-BR',{maximumFractionDigits:2})+' min':durationUnit==='hours'?(seconds/3600).toLocaleString('pt-BR',{maximumFractionDigits:3})+' h':formatRecordingDuration(seconds);};
- return <div className={embedded?"flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-hidden text-foreground":"min-w-0 space-y-3 text-foreground"}>
+ return <div className={embedded&&tab==='recordings'?"flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-hidden text-foreground":"min-w-0 space-y-3 text-foreground"}>
   {!embedded&&<PageHeader title="Gravações" subtitle="Gravação automática por empresa, com acesso e retenção controlados." actions={<AdminButton variant="secondary" onClick={onBack}>Voltar</AdminButton>}/>}
   <div className="shrink-0"><AdminSubsectionTabs<Tab> ariaLabel="Configurações de gravações" value={tab} onChange={changeTab} items={[
     ...(manage?[{id:'general' as const,label:'Geral',Icon:Settings2}]:[]),
     ...(view?[{id:'recordings' as const,label:'Gravação',Icon:Mic,count:recordings.data?total:undefined,countUnavailable:recordings.isError,countTone:'progress' as const}]:[]),
   ]}/></div>
-  {tab==='general'&&manage&&(loading?<PbxSettingsSpinner/>:<div className={embedded?"min-h-0 flex-1 space-y-4 overflow-y-auto":"space-y-4"}>
+  {tab==='general'&&manage&&(loading?<PbxSettingsSpinner/>:<div className="space-y-4">
    {policy?.enabled&&<p role="status" className="text-sm text-muted-foreground">{policy.status==='applied'&&policy.runtime_ready?'Gravação automática ativa':policy.status==='failed'?'Falha na aplicação':'Aguardando aplicação pela central'}</p>}
    {!policy?.runtime_ready&&<p className="text-xs text-muted-foreground">Central ainda não confirmou a disponibilidade para ativação.</p>}
    {policy?.last_error&&<p role="alert" className="text-sm text-destructive">A central informou falha na aplicação.</p>}

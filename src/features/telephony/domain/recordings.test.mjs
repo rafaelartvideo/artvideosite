@@ -101,3 +101,14 @@ test('recordings table plays inline with one persistent player and queries only 
  assert.ok(page.includes('countTone:'));assert.ok(page.includes('aria-label="Limpar filtros"'));
  assert.doesNotMatch(page,/Aplicar filtros|Total de gravações:/);
  });
+
+test('recordings dialog respects shell height and General retains intrinsic height',()=>{
+ const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');
+ const dialog=readFileSync('src/features/telephony/presentation/UnionPbxSettingsDialog.tsx','utf8');
+ assert.ok(dialog.includes('fixedRecordings=section==="gravacoes"&&recordingsTab'));
+ assert.ok(dialog.includes('min(740px,calc(100dvh_-_var(--admin-shell-header-height,4rem)'));
+ assert.ok(dialog.includes('onRecordingsTabChange={setRecordingsTab}'));
+ assert.ok(page.includes("onRecordingsTabChange?.(tab==='recordings')"));
+ assert.ok(page.includes("embedded&&tab==='recordings'"));
+ assert.doesNotMatch(dialog,/!max-h-\[calc\(100dvh-1\.5rem\)\]/);
+});
