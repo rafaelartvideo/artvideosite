@@ -109,7 +109,7 @@ test("agenda semanal de acesso permite vários intervalos sem sobreposição e s
   assert.match(registrations, /Preparando cadastro/);
   assert.match(modal, /Agenda semanal/);
   assert.match(modal, /Copiar horários de outro funcionário/);
-  assert.match(modal, /variant="secondary" disabled=\{busy\} onClick=\{onClose\}>Voltar/);
+  assert.match(modal, /variant="secondary" disabled=\{busy\} onClick=\{onClose\}>Fechar/);
   assert.match(registrations, /stagedAccessHours/);
   assert.match(registrations, /saveEmployeeAccessHours/);
   assert.match(auth, /checkMyEmployeeAccessWindow/);
