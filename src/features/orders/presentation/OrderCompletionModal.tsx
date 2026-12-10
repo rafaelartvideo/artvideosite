@@ -1,7 +1,7 @@
 import { AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useEffect, useMemo, useState } from "react";
-import { Check, FileCheck2, MapPin, Package, Printer, Wrench } from "lucide-react";
+import { CircleHelp, Check, FileCheck2, MapPin, Package, Printer, Wrench } from "lucide-react";
 import { getAddressMapUrl, type Address } from "@/lib/address";
 import {
   AdminButton,
@@ -11,6 +11,7 @@ import {
   BtnSecondary,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { FCurrencyInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { formatCnpj, formatCpf, formatNumber, formatPhone } from "@/shared/domain/formatters";
 import { phoneContactLinks } from "../domain/order-contact-actions";
@@ -479,7 +480,14 @@ export function OrderCompletionModal({
         <p className="rounded-lg border border-border bg-muted/30 p-3 text-sm font-semibold text-muted-foreground">
           Atendimento coberto: valor a pagar R$ 0,00. Não serão gerados recebimentos nem exigido comprovante de pagamento.
         </p>
-      ) : <Section title="Pagamento">
+      ) : <Section title={<span className="inline-flex items-center gap-2">Parcelas e formas
+        <Popover>
+          <PopoverTrigger asChild><button type="button" aria-label="Ajuda sobre parcelas e formas" className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:text-primary"><CircleHelp size={16}/></button></PopoverTrigger>
+          <PopoverContent align="start" sideOffset={8} className="z-[350] w-72 max-w-[85vw] text-sm font-normal normal-case tracking-normal leading-relaxed">
+            Informe as parcelas, formas de pagamento e os valores já pagos pelo cliente.
+          </PopoverContent>
+        </Popover>
+      </span>}>
         <OrderCompletionPaymentSection completion={completion} saving={saving} formatCurrency={formatCurrency} />
       </Section>}
       {(completion.paymentProofEnabled || completion.deliveryEvidenceEnabled) && (
