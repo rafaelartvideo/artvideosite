@@ -18,7 +18,7 @@ import { phoneContactLinks } from "../domain/order-contact-actions";
 import { OrderCallAction } from "./OrderCallAction";
 import type { useOrderCompletion } from "../application/useOrderCompletion";
 import type { OrderCommercialItem } from "../infrastructure/order-commercial-items.repository";
-import { OrderCompletionPaymentSection, OrderCompletionEvidenceSection } from "./OrderCompletionPaymentSection";
+import { OrderCompletionPaymentActions, OrderCompletionPaymentSection, OrderCompletionEvidenceSection } from "./OrderCompletionPaymentSection";
 import { OrderChecklistMobileBridge } from "@/features/checklists/presentation/OrderChecklistMobileBridge";
 import { OrderConclusionButton } from "./OrderConclusionButton";
 import { useAuth } from "@/lib/auth";
@@ -487,7 +487,7 @@ export function OrderCompletionModal({
             Informe as parcelas, formas de pagamento e os valores já pagos pelo cliente.
           </PopoverContent>
         </Popover>
-      </span>}>
+      </span>} actions={<OrderCompletionPaymentActions completion={completion} saving={saving}/>}>
         <OrderCompletionPaymentSection completion={completion} saving={saving} formatCurrency={formatCurrency} />
       </Section>}
       {(completion.paymentProofEnabled || completion.deliveryEvidenceEnabled) && (
