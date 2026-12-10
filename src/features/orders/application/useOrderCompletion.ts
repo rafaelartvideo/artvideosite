@@ -25,6 +25,7 @@ export type OrderCompletionDiscountMode = "percentage" | "amount";
 export type OrderCompletionInstallmentDraft = {
   id: string;
   amount: string;
+  cash_tendered?: string;
   due_date: string;
   payment_method_id: string;
   financial_account_id: string;
@@ -268,11 +269,11 @@ export function useOrderCompletion({
     if (!financeEnabled || finalTotal <= 0) return "";
     if (financeOptionsError) return `Não foi possível carregar as opções financeiras: ${financeOptionsError}`;
     if (installments.length === 0) return "Adicione ao menos uma parcela.";
-    if (installments.some(item => !item.due_date)) return "Informe o vencimento de todas as parcelas.";
     if (installments.some(item => !Number.isFinite(Number(item.amount)) || Number(item.amount) <= 0)) return "Todas as parcelas devem ter valor maior que zero.";
     if (Math.abs(installmentDifference) > 0.009) return "A soma das parcelas precisa ser igual ao valor final da OS.";
     const missingMethodIndex = installments.findIndex(item => !financeOptions.payment_methods.some(method => method.id === item.payment_method_id));
     if (missingMethodIndex >= 0) return installments.length === 1 ? "Selecione a forma de pagamento." : `Selecione a forma de pagamento da parcela ${missingMethodIndex + 1}.`;
+    if (installments.some(item => item.received && financeOptions.payment_methods.some(method=>method.id===item.payment_method_id && method.method_type==="cash") && item.cash_tendered?.trim() && Number(item.cash_tendered) + 0.009 < Number(item.amount))) return "O dinheiro entregue não pode ser inferior ao valor da parcela recebida.";
     const receivedWithoutDate = installments.find(item => item.received && !item.received_at);
     if (receivedWithoutDate) return "Informe a data de recebimento das parcelas recebidas.";
     if (installments.some(item => item.received && item.received_at > todayIsoDate())) return "A data de recebimento não pode ser futura. Desmarque Recebido se o cliente ainda não pagou.";
@@ -582,17 +583,20 @@ export function useOrderCompletion({
     }
     const template = installments[0];
     const firstDueDate = template?.due_date || todayIsoDate();
-    setInstallments(splitInstallments(finalTotal, count, firstDueDate, template));
+    const method=financeOptions.payment_methods.find(option=>option.id===template?.payment_method_id);
+    const card=method?.method_type==="credit_card" || method?.method_type==="debit_card";
+    const split=splitInstallments(finalTotal, count, firstDueDate, template);
+    setInstallments(card ? split.map(item=>({...item,due_date:todayIsoDate(),received:Boolean(template?.received),received_at:template?.received_at||todayIsoDate()})) : split);
   };
 
   const addInstallment = () => {
     const last = installments[installments.length - 1];
     const dueDate = last?.due_date ? addMonthsClamped(last.due_date, 1) : todayIsoDate();
-    setInstallments(current => [...current, emptyInstallment({
+    setInstallments(current => rebalanceInstallmentAmounts([...current, emptyInstallment({
       due_date: dueDate,
       payment_method_id: last?.payment_method_id || "",
       financial_account_id: last?.financial_account_id || "",
-    })]);
+    })], finalTotal));
   };
 
   const removeInstallment = (id: string) => {
@@ -610,6 +614,7 @@ export function useOrderCompletion({
 
       if (patch.payment_method_id !== undefined) {
         const method = financeOptions.payment_methods.find(option => option.id === patch.payment_method_id);
+        if(method?.method_type!=="cash")next.cash_tendered=undefined;
         next.financial_account_id = method?.default_financial_account_id
           || next.financial_account_id
           || financeOptions.accounts[0]?.id
@@ -617,6 +622,7 @@ export function useOrderCompletion({
       }
 
       if (patch.received === true && !next.received_at) next.received_at = todayIsoDate();
+      if (patch.received === false) next.cash_tendered=undefined;
       return next;
     }));
   };
@@ -627,7 +633,7 @@ export function useOrderCompletion({
 
     const installmentPayload = installments.map((item, index) => ({
       installment_number: index + 1,
-      due_date: item.due_date,
+      due_date: item.received ? (item.received_at || todayIsoDate()) : financeOptions.payment_methods.some(method=>method.id===item.payment_method_id && ["credit_card","debit_card"].includes(method.method_type)) ? todayIsoDate() : (item.due_date || todayIsoDate()),
       amount: Math.round(Number(item.amount || 0) * 100) / 100,
     }));
 
