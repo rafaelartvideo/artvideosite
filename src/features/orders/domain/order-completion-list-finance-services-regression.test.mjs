@@ -154,3 +154,21 @@ test("modal da conclusão fica aberto durante cobrança assíncrona e só limpa 
   assert.match(modal,/completion\.billingError/);
   assert.match(modal,/completion\.closeCompletion\(\)/);
 });
+
+
+test("pagamento da OS exibe troco em dinheiro sem confundir com divergência de parcelas", async () => {
+  const modal=read("src/features/orders/presentation/OrderCompletionModal.tsx");
+  const payment=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+  assert.match(modal,/Parcelas e formas/);
+  assert.match(modal,/aria-label="Ajuda sobre parcelas e formas"/);
+  assert.match(payment,/aria-label="Entenda o recebimento"/);
+  assert.match(payment,/z-\[350\] w-72/);
+  assert.match(payment,/method.method_type==="cash"/);
+  assert.match(payment,/const changeDue = Math.max\(0,cashDifference\)/);
+  assert.match(payment,/Troco para dar/);
+  assert.match(payment,/!differenceOk &&/);
+  assert.doesNotMatch(payment,/Diferença:|Soma:|Total final|<p[^>]*>Parcelas e formas<\/p>/);
+  for(const [path,source] of [["OrderCompletionModal.tsx",modal],["OrderCompletionPaymentSection.tsx",payment]]) {
+    assert.ok((await transformWithEsbuild(source,path,{loader:"tsx"})).code.length>0);
+  }
+});
