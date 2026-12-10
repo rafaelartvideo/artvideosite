@@ -6,7 +6,7 @@ import { transformWithEsbuild } from "vite";
 const read = path => readFileSync(path, "utf8");
 const addressSource = read("src/lib/address.ts");
 const compiled = await transformWithEsbuild(addressSource, "src/lib/address.ts", { loader: "ts", format: "esm" });
-const { validateCustomerAddress } = await import("data:text/javascript;base64," + Buffer.from(compiled.code).toString("base64"));
+const { validateCustomerAddress, getAddressMapUrl } = await import("data:text/javascript;base64," + Buffer.from(compiled.code).toString("base64"));
 
 test("endereço vazio exige CEP, rua, número, bairro, cidade e UF", () => {
   assert.deepEqual(Object.keys(validateCustomerAddress({})).sort(), [
@@ -93,4 +93,18 @@ test("lista de Cadastros mantém cache e volta à posição anterior", () => {
   assert.match(tab, /registrationsQuery\.isPending && !registrationsQuery\.data/);
   assert.match(admin, /customersListScrollRef\.current = contentRef\.current\?\.scrollTop/);
   assert.match(admin, /root\.scrollTop = customersListScrollRef\.current/);
+});
+
+
+test("mapa dos detalhes da OS prioriza o CEP exibido sem apagar o vínculo compartilhado", () => {
+  const source = read("src/features/orders/presentation/OrderDetailsContent.tsx");
+  assert.ok(source.includes("getAddressMapUrl(customerAddress ? { ...customerAddress, shared_map_url: undefined } : null)"));
+  assert.ok(source.includes("registeredAddressMapUrl || getAddressMapUrl(customerAddress)"));
+  const address = { street: "Rua Teste", number: "25", city: "Cidade Teste", state: "SE", zip_code: "49160-332", shared_map_url: "https://www.google.com/maps/search/?api=1&query=49153-148" };
+  const url = getAddressMapUrl({ ...address, shared_map_url: undefined });
+  const query = new URL(url).searchParams.get("query");
+  assert.ok(query.includes("49160-332"));
+  assert.ok(!query.includes("49153-148"));
+  assert.equal(getAddressMapUrl(address), address.shared_map_url);
+  assert.equal(getAddressMapUrl(null), "");
 });
