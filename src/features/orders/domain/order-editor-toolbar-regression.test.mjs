@@ -281,3 +281,35 @@ test("neutral gear and legacy outlined buttons use the same soft palette includi
  }
  for(const token of ['[data-admin-dialog-content="true"]','[class~="flex"]','[class~="admin-primary-gradient"]','[class~="border-transparent"]','[aria-pressed]','[role="combobox"]'])assert.ok(legacy.includes(token));
 });
+
+
+test("recebimento pendente usa a captura temporária e o catálogo compartilhado",async()=>{
+  const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
+  const equipment=read("src/features/orders/presentation/OrderEquipmentSection.tsx");
+  const modals=read("src/features/orders/presentation/OrderWorkflowModals.tsx");
+  const edge=read("supabase/functions/device-capture/index.ts");
+  assert.match(editor,/<OrderEquipmentSection inlineReceipt=\{inlineReceipt\}/);
+  assert.match(equipment,/actions=\{\(!editingOS \|\| receiving\) && showImages && canAddImages/);
+  assert.match(equipment,/standalonePhotos=\{receiving\}/);
+  assert.match(equipment,/showSerial && \(!editingOS \|\| canFillSerial\)/);
+  assert.match(equipment,/\(!editingOS \|\| receiving\) && hasPermission\("equipment.create"\)/);
+  assert.equal((equipment.match(/<CatalogCombobox/g)||[]).length,3);
+  assert.match(modals,/\{quickEquipment && <QuickEquipmentModal/);
+  assert.match(edge,/memberHasPermission\(admin, organizationId, userId, "orders.edit"\)/);
+  assert.ok((await transformWithEsbuild(equipment,"OrderEquipmentSection.tsx",{loader:"tsx"})).code.length>0);
+});
+
+test("WhatsApp distingue fotos do equipamento, etiqueta e solução pelo vínculo original",async()=>{
+  const source=read("src/features/orders/domain/order-image.ts");
+  const code=(await transformWithEsbuild(source,"order-image.ts",{loader:"ts"})).code;
+  const {orderImageKindFromSortOrder}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+  assert.equal(orderImageKindFromSortOrder(0),"equipment");
+  assert.equal(orderImageKindFromSortOrder(500),"label");
+  assert.equal(orderImageKindFromSortOrder(1000),"solution");
+  const gallery=read("src/features/whatsapp-channels/presentation/WhatsAppOrderImages.tsx");
+  assert.match(gallery,/orderImageKindFromSortOrder\(row.sort_order\)/);
+  assert.match(gallery,/label:"Foto da etiqueta"/);
+  assert.match(gallery,/equipment:"Foto do equipamento"/);
+  assert.doesNotMatch(gallery,/Equipamento \/ solução/);
+  assert.ok((await transformWithEsbuild(gallery,"WhatsAppOrderImages.tsx",{loader:"tsx"})).code.length>0);
+});
