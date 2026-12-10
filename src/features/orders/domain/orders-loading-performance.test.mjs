@@ -16,7 +16,7 @@ test("tabela de OS só espera lista paginada e não o RPC amplo de referências"
   assert.match(list, /filters\.error && !filteredOrders\.length && !loading/);
 });
 
-test("skeletons de OS acompanham tabela, Kanban, detalhes, editor e histórico sem substituir cache válido", async () => {
+test("skeletons de OS acompanham tabela, Kanban, detalhes e editor; histórico usa loading simples", async () => {
   const skeletons = read("src/features/orders/presentation/OrdersSkeletons.tsx");
   const table = read("src/features/orders/presentation/OrdersTable.tsx");
   const list = read("src/features/orders/presentation/OrdersListWorkspace.tsx");
@@ -250,4 +250,31 @@ test("OS original e retorno trocam sem remontar página ou piscar o skeleton", a
   assert.match(switcher, /queryClient\.prefetchQuery/);
   assert.match(switcher, /tabular-nums/);
   assert.doesNotMatch(skeleton, /title="Carregando OS"/);
+});
+
+
+test("navegação da OS distingue retorno de fechamento de modal", () => {
+  for (const path of [
+    "src/features/checklists/presentation/OrderChecklistsPage.tsx",
+    "src/features/orders/presentation/OrderHistoryPage.tsx",
+    "src/features/orders/presentation/OrderSituationRecordsPage.tsx",
+    "src/features/orders/presentation/OrderSolutionRecordsPage.tsx",
+    "src/features/orders/presentation/OrderDocumentsPage.tsx",
+    "src/features/orders/presentation/OrderDetailsPage.tsx",
+    "src/features/registrations/presentation/RegistrationDetails.tsx",
+    "src/features/customers/presentation/CustomerDetailsPage.tsx",
+    "src/features/terms/presentation/WarrantyTemplateEditor.tsx",
+  ]) {
+    const source=read(path);
+    assert.match(source, />Voltar<\/BtnSecondary>/, path);
+    assert.doesNotMatch(source, />Voltar para a OS<\/BtnSecondary>/, path);
+  }
+  const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
+  assert.match(actions,/ariaLabel="Voltar" title="Voltar"/);
+  assert.match(actions,/<ArrowLeft size=\{17\}/);
+  assert.match(read("src/features/orders/presentation/OrderFormActions.tsx"),/inDialog \? "Fechar" : "Voltar"/);
+  for (const path of [
+    "src/features/finance/presentation/FinanceCategoriesSection.tsx",
+    "src/features/finance/presentation/FinancePaymentMethodsSection.tsx",
+  ]) assert.match(read(path),/modalOpen \? "Voltar" : "Fechar"/);
 });
