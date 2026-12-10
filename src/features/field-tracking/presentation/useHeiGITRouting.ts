@@ -5,7 +5,7 @@ import {useAuth} from "@/lib/auth";
 import type {RoutePoint,RoutePlan} from "../infrastructure/logistics-routes.repository";
 import {planDestination} from "../infrastructure/logistics-routes.repository";
 export type HeiGITCandidate=RoutePoint&{label:string;confidence:number;exact:boolean;approximate?:boolean;provider?:"geoapify"|"heigit";buildingMatch?:boolean;postalMismatch?:boolean;matchedPostalCode?:string};
-export type HeiGITRoute={geometry:[number,number][];distance_m:number;duration_s:number;attribution:string;license:string};
+export type HeiGITRoute={geometry:[number,number][];way_points?:number[];distance_m:number;duration_s:number;attribution:string;license:string};
 type Status={configured:boolean;enabled:boolean;geocodingProvider?:"geoapify"|"heigit"};
 type Result={success:boolean;code?:string};
 const errorMessages:Record<string,string>={key_missing:"Chave HeiGIT não configurada.",approval_required:"Integração aguardando liberação de privacidade.",quota_reached:"Limite de consultas atingido. Utilize a navegação externa.",provider_key_rejected:"Chave HeiGIT recusada.",no_feasible_route:"Não foi possível encontrar uma sequência que respeite todos os horários.",provider_unavailable:"Roteamento temporariamente indisponível.",provider_timeout:"O HeiGIT excedeu o tempo limite.",provider_transport:"Falha de comunicação com o HeiGIT.",provider_invalid_request:"O HeiGIT recusou os parâmetros da consulta.",provider_endpoint_not_found:"Endpoint não encontrado no HeiGIT.",provider_invalid_response:"Resposta inválida do HeiGIT.",point_not_routable:"Não foi encontrada uma rua navegável próxima ao ponto.",route_not_found:"Não foi encontrada uma rota entre os pontos.",quota_unavailable:"Não foi possível consultar o controle de cotas.",invalid_route:"O HeiGIT não retornou uma rota válida."};
@@ -82,14 +82,14 @@ export function useHeiGITRoute(org:string,points:(RoutePoint|null|undefined)[],e
  const complete=enabled&&points.length>=2&&points.length<=32&&points.every(p=>p&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));
  const key=JSON.stringify(complete?points.map(p=>coordinate(p!)):[]);
  const stable=useDebouncedKey(key,900);
- return useQuery({queryKey:["heigit-route",org,user?.id,stable],queryFn:()=>call<HeiGITRoute>(org,"directions",{coordinates:JSON.parse(stable)}),enabled:Boolean(user?.id&&complete&&stable===key),staleTime:600000,gcTime:900000,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
+ return useQuery({queryKey:["heigit-route-v2",org,user?.id,stable],queryFn:()=>call<HeiGITRoute>(org,"directions",{coordinates:JSON.parse(stable)}),enabled:Boolean(user?.id&&complete&&stable===key),staleTime:600000,gcTime:900000,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
 }
 /** Driver/manager overview uses only the server-authorized saved plan, never arbitrary coordinates. */
 export function useSavedJourneyRoad(org:string,shift:string,plan:RoutePlan|undefined,enabled:boolean){
  const {user}=useAuth();
  const destination=plan?planDestination(plan):null;
  const ready=Boolean(enabled&&user?.id&&plan&&plan.origin_lat!=null&&plan.origin_lon!=null&&(plan.stops.length||destination?.mode==="address")&&plan.stops.every(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude)));
- return useQuery({queryKey:["saved-journey-road",org,user?.id,shift,plan?.id,plan?.origin_lat,plan?.origin_lon,plan?.destination],queryFn:()=>call<HeiGITRoute>(org,"journey_directions",{shift_id:shift,plan_id:plan!.id}),enabled:ready,staleTime:600000,gcTime:900000,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
+ return useQuery({queryKey:["saved-journey-road-v2",org,user?.id,shift,plan?.id,plan?.origin_lat,plan?.origin_lon,plan?.destination],queryFn:()=>call<HeiGITRoute>(org,"journey_directions",{shift_id:shift,plan_id:plan!.id}),enabled:ready,staleTime:600000,gcTime:900000,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
 }
 export async function testHeiGIT(org:string){return call<{connected:boolean}>(org,"test");}
 export async function optimizeHeiGIT(org:string,origin:RoutePoint,stops:{point:RoutePoint;serviceMinutes:number;window_start:string;window_end:string}[],departure:string,back:boolean,finalDestination?:RoutePoint){
