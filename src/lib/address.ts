@@ -67,17 +67,19 @@ export function getAddressMapUrl(address?: Partial<Address> | null) {
   const sharedUrl = normalizeSharedMapUrl(address?.shared_map_url);
   if (sharedUrl) return sharedUrl;
 
+  const clean = (value?: string | null) => String(value ?? "").trim();
+  const zip = clean(address?.zip_code).replace(/\D/g, "");
+  const postal = zip.length === 8 ? formatZipCode(zip) : "";
+  const street = [clean(address?.street), clean(address?.number)].filter(Boolean).join(", ");
   const query = [
-    address?.street,
-    address?.number,
-    address?.neighborhood,
-    address?.city,
-    address?.state,
-    address?.zip_code,
-  ].filter(Boolean).join(", ");
-
-  return query
-    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+    postal,
+    street,
+    clean(address?.neighborhood),
+    [clean(address?.city), clean(address?.state)].filter(Boolean).join(" - "),
+  ].filter(Boolean);
+  // O CEP vem antes dos logradouros ambíguos (Rua A, Rua J etc.).
+  return query.length
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([...query, "Brasil"].join(", "))}`
     : "";
 }
 
