@@ -46,7 +46,8 @@ test("geocoding preserves the house and expands UF even when retrying without CE
 test("exact requires house, street and city, but not absent postal metadata",()=>{
  const address="Rua Laranjeiras, 1190, Getúlio Vargas, Aracaju, SE, 49055-380";
  const candidate={label:"Rua Laranjeiras 1190, Aracaju, Sergipe",street:"Rua Laranjeiras",housenumber:"1190",locality:"Aracaju",region:"Sergipe",layer:"address",confidence:.95};
- assert.equal(classifyCandidate(address,candidate).exact,true);
+ assert.equal(classifyCandidate(address,candidate).exact,false);
+ assert.equal(classifyCandidate(address,{...candidate,postalcode:"49055-380"}).exact,true);
  assert.equal(classifyCandidate(address,{...candidate,housenumber:"100"}).exact,false);
  assert.equal(classifyCandidate(address,{...candidate,locality:"Outra cidade",label:"Rua Laranjeiras, Outra cidade, Sergipe"}).approximate,false);
  assert.equal(classifyCandidate(address,{...candidate,postalcode:"12345000"}).exact,false);
@@ -56,8 +57,8 @@ test("exact requires house, street and city, but not absent postal metadata",()=
 test("CEP-only origin can be shown but not used for routing",()=>{
  const ui=readFileSync(new URL("../presentation/RoutesWorkspace.tsx",import.meta.url),"utf8");
  const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
- assert.match(ui,/const routeOrigin=resolvedOrigin\?\?originLocated\.approximatePoint/);
- assert.match(fleet,/const routingOrigin=roadOrigin\?\?originLocated\.approximatePoint/);
+ assert.match(ui,/const routeOrigin=resolvedOrigin;/);
+ assert.match(fleet,/const routingOrigin=roadOrigin;/);
 });
 
 test("Geoapify structured search preserves house number and postal code",()=>{
@@ -119,11 +120,11 @@ test("active journey map keeps GPS visible and routes newly resolved stops witho
  assert.match(map,/const previewRoad=useHeiGITRoute/);
  assert.match(map,/canLocate&&located.enabled/);
  assert.match(map,/missing===0&&markers.length&&previewPoints.every\(Boolean\)/);
- assert.match(map,/dashArray:approximateRoad\?"8 6":undefined/);
- assert.match(map,/Rota aproximada/);
+ assert.match(map,/unconfirmed.length===0/);
+ assert.match(map,/rota viária não será calculada para um ponto aproximado/);
  assert.match(map,/Sem ponto no mapa:/);
  assert.match(map,/\.\.\.\(current\?\[current\]:\[\]\),\.\.\.trace.flatMap/);
- assert.match(map,/color:"#059669"/);
+ assert.match(map,/<JourneyRouteLines road=\{displayedRoad\}/);
  assert.match(support,/refetchInterval:shift\?\.ended_at\?false:15000/);
 });
 
@@ -136,4 +137,35 @@ test("driver tracker selection prefers linked Traccar and requires an explicit b
  assert.match(fleet,/driver&&tracker==="phone"&&<p role="alert"/);
  assert.match(support,/"journey-map-points",org,shiftId,shift\?\.tracker_id/);
  assert.match(driver,/"driver-trip",org,shift.id,shift.tracker_id/);
+});
+
+
+test("ida e retorno são separados pelos índices de passagem, mesmo em ruas sobrepostas",async()=>{
+ const {splitJourneyRoad}=await import("./journey-road.mjs");
+ const geometry=[[0,0],[1,1],[2,2],[1,1],[0,0]];
+ const result=splitJourneyRoad({geometry,way_points:[0,2,4]},true);
+ assert.deepEqual(result.outbound,[[0,0],[1,1],[2,2]]);
+ assert.deepEqual(result.returnPath,[[2,2],[1,1],[0,0]]);
+ assert.equal(splitJourneyRoad({geometry},true).unsplit,true);
+ assert.deepEqual(splitJourneyRoad({geometry},false).outbound,geometry);
+ const styles=readFileSync(new URL("../presentation/JourneyRouteLines.tsx",import.meta.url),"utf8");
+ assert.match(styles,/color:"#2563eb",weight:6/);
+ assert.match(styles,/color:"#9333ea",weight:3/);
+ assert.match(styles,/color:"#059669",weight:4,opacity:1,dashArray:"8 10"/);
+ const ui=readFileSync(new URL("../presentation/RoutesWorkspace.tsx",import.meta.url),"utf8");
+ assert.match(ui,/roadStops.every\(Boolean\)/);
+ assert.match(ui,/<JourneyRouteLines road=\{displayedRoad\}/);
+ const driver=readFileSync(new URL("../presentation/DriverPortal.tsx",import.meta.url),"utf8");
+ assert.match(driver,/Localização ainda não confirmada pela gestão/);
+ assert.match(driver,/maps\/search\/\?api=1&query=/);
+});
+
+test("busca completa inclui o bairro e o CEP, sem converter endereço aproximado em ponto exato",()=>{
+ const address="Rodovia Alfa, 87, Bairro Exemplo, Cidade Exemplo, SE, 49142-230";
+ const q=geoapifyQuery(address,"full_text");
+ assert.match(q.text,/Bairro Exemplo/);
+ assert.match(q.text,/49142-230/);
+ const p={street:"Rodovia Alfa",housenumber:"87",city:"Cidade Exemplo",state_code:"SE",country_code:"br",result_type:"building",rank:{confidence:.95,confidence_building_level:.95,match_type:"full_match"}};
+ assert.equal(classifyGeoapifyCandidate(address,p),null);
+ assert.equal(classifyGeoapifyCandidate(address,{...p,postcode:"49142-230"}).exact,true);
 });
