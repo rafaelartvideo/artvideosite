@@ -2,7 +2,7 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
 import type React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Ban, PackageCheck, PackagePlus, Pencil, Recycle, Wrench, X } from "lucide-react";
+import { ArrowLeft, Ban, PackageCheck, PackagePlus, Pencil, Recycle, Wrench } from "lucide-react";
 import { isAwaitingDisposal, isAwaitingUnrepairedReturn, type OrderTerminalOutcome } from "../infrastructure/order-terminal-exit.repository";
 import { AdminButton, AdminIconButton, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { AdminSelect } from "@/shared/ui/admin/AdminFormControls";
@@ -95,8 +95,8 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
     <AdminStickyToolbar className="fixed inset-x-0 z-[70] block px-3 pt-3 md:sticky md:bottom-0 md:z-auto md:px-5 md:py-4" style={{ bottom: browserBottomInset ? `${browserBottomInset}px` : 0, paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}>
       <div className="mx-auto flex w-full max-w-6xl flex-row items-center gap-1.5 md:justify-between md:gap-3">
         <div className={quoteMode ? "flex min-w-0 shrink-0 items-center gap-1.5 md:flex-initial md:flex-wrap md:gap-2" : "flex min-w-0 flex-1 items-center gap-1.5 md:flex-initial md:flex-wrap md:gap-2"}>
-          <AdminIconButton onClick={onClose} ariaLabel="Fechar detalhes da OS" title="Fechar" className="h-10 w-10 shrink-0 md:hidden"><X size={17} /></AdminIconButton>
-          <div className="hidden md:block"><BtnSecondary onClick={onClose}>Fechar</BtnSecondary></div>
+          <AdminIconButton onClick={onClose} ariaLabel="Voltar" title="Voltar" className="h-10 w-10 shrink-0 md:hidden"><ArrowLeft size={17} /></AdminIconButton>
+          <div className="hidden md:block"><BtnSecondary onClick={onClose}>Voltar</BtnSecondary></div>
           {canChangeSituation && <div className="min-w-0 flex-1 md:min-w-40 md:flex-none"><AdminSelect value={detail.situation_id || ""} onValueChange={value => { if (value) onSituationChange(value); }} options={[...(!detail.situation_id ? [{ value: "", label: "Selecionar situação" }] : []), ...situations.map(situation => ({ value: situation.id, label: situation.name }))]} className="min-h-10 w-full min-w-0 py-1.5 text-xs font-bold" ariaLabel="Alterar situação da OS" /></div>}
         </div>
         {(canRequestParts || canResolve || canComplete || canTerminalExit || canEditOrder || canCancel || (quoteMode && quoteFooterHostId) || returnAwaitingDiagnosis) && <div className={quoteMode ? "flex min-w-0 flex-1 items-center justify-end gap-1.5 md:flex-initial md:flex-wrap md:gap-2" : "flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1.5 md:flex-wrap md:gap-2"}>
