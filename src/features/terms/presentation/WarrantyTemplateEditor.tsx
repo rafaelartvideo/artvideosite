@@ -70,7 +70,7 @@ export function WarrantyTemplateEditor({
       </Section>)}
     </div>
     <AdminStickyToolbar className="justify-end">
-      <BtnSecondary onClick={onClose} disabled={saving}>Fechar</BtnSecondary>
+      <BtnSecondary onClick={onClose} disabled={saving}>Voltar</BtnSecondary>
       {canManage && <BtnPrimary onClick={()=>onSave(draft)} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
     </AdminStickyToolbar>
   </AdminPage>;
