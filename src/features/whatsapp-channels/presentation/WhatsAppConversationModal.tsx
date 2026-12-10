@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { ClipboardCopy, ExternalLink, PanelTop, Plus, QrCode, X } from "lucide-react";
+import { ClipboardCopy, ExternalLink, PanelTop, QrCode, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { adminPath } from "@/features/admin-shell/admin-routes";
@@ -377,12 +377,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       onClick={()=>onReintegrate(chosenRecipient,signatureLink?currentSignatureDraft():undefined)}>
       <PanelTop size={15}/> Reintegrar ao CRM
     </AdminButton>}
-    {!signatureLink && canCreateOrder && organizationId===activeOrganizationId && canViewInbox &&
-      <AdminButton variant="secondary" size="sm"
-        disabled={Boolean(newOrder)}
-        onClick={()=>void openNewOrder()}>
-        <Plus size={15}/> Nova OS
-      </AdminButton>}
+
   </>;
   const content=<>
     {state.status === "loading" ? <div className="flex h-full items-center justify-center">
@@ -444,6 +439,8 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
             onChangeRecipient={source.kind==="order" && orderRecipients.length>1 && !signatureLink
               ? ()=>{setEmbeddedReady(false);setChosenRecipient(null);setState({status:"choosing",recipients:orderRecipients});}
               : undefined}
+            onEmbeddedNewOrder={!signatureLink && canCreateOrder && organizationId===activeOrganizationId && canViewInbox ? openNewOrder : undefined}
+            embeddedNewOrderDisabled={Boolean(newOrder)}
             sourceOrderId={source.kind==="order"?source.orderId:undefined}
             orderDocumentOptions={documentOptions}
             orderDocumentsLoading={documentsLoading}
@@ -464,7 +461,9 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         embeddedFullControls
         detachedWindow={detached}
         initialMessage={source.kind==="order"&&!notificationSent?source.initialMessage:undefined}
-        sourceOrderId={source.kind==="order"?source.orderId:undefined}
+        onEmbeddedNewOrder={!signatureLink && canCreateOrder && organizationId===activeOrganizationId && canViewInbox ? openNewOrder : undefined}
+            embeddedNewOrderDisabled={Boolean(newOrder)}
+            sourceOrderId={source.kind==="order"?source.orderId:undefined}
             orderDocumentOptions={documentOptions}
         orderDocumentsLoading={documentsLoading}
         onPrepareOrderDocument={source.kind==="order"?source.prepareDocument:undefined}
