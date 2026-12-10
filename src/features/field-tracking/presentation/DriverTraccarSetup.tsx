@@ -8,7 +8,7 @@ import {systemErrorMessage} from "@/shared/domain/error-message";
 import {setupDriverTraccar,listFieldTrackingUnits,TRACCAR_INGEST_URL} from "../infrastructure/field-tracking.repository";
 import type {FieldTrackingUnit} from "../domain/field-tracking";
 import type {DriverPortalContext} from "../infrastructure/driver-portal.repository";
-const config=[["Precisão","Alta (Highest para maior fidelidade)"],["Distância","20 metros"],["Intervalo","15 segundos"],["Batimento parado","60 segundos"],["Detecção de parada","Ativada"],["Armazenamento offline","Ativado"],["Permissão GPS","Sempre permitir / segundo plano"],["Bateria","Sem restrições para o Traccar"]];
+const config=[["Precisão","Highest (máxima)"],["Distância","0 metros (Android)"],["Intervalo","30 segundos"],["Batimento parado","30 segundos"],["Detecção de parada","Desativada durante teste"],["Wake lock (Android)","Ativado"],["Armazenamento offline","Ativado"],["Permissão GPS","Sempre permitir / segundo plano"],["Bateria","Sem restrições para o Traccar"]];
 export function DriverTraccarSetup({org,driverId,profileId,units,onChanged}:{org:string;driverId:string;profileId:string|null;units:FieldTrackingUnit[];onChanged:()=>void}){
  const qc=useQueryClient();
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[existing,setExisting]=useState(""),[rotate,setRotate]=useState(false);
