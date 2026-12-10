@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Image as ImageIcon, LoaderCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { orderImageKindFromSortOrder, type OrderImageKind } from "@/features/orders/domain/order-image";
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
 import { listServiceOrderSolutionAttempts } from "@/features/orders/infrastructure/order-solution-history.repository";
 import { readCrmMediaRotations, rotatedThumbnailStyle, useCrmMediaRotation } from "@/shared/application/useCrmImageRotation";
@@ -19,15 +20,15 @@ async function loadOrderImages(org:string, orderId:string) {
   if(orderError)throw orderError;
   if(!order)throw Error("OS indisponível nesta empresa.");
   const mediaSelect="media:media(id,file_name,bucket_id,storage_path,mime_type)";
-  const rows=async (table:string, scoped:boolean)=>{
-    let query=(supabase as any).from(table).select("media_id,"+mediaSelect).eq("service_order_id",orderId);
+  const rows=async (table:string, scoped:boolean, withSortOrder=false)=>{
+    let query=(supabase as any).from(table).select("media_id,"+(withSortOrder?"sort_order,":"")+mediaSelect).eq("service_order_id",orderId);
     if(scoped)query=query.eq("organization_id",org);
     const {data,error}=await query;
     if(error)throw error;
-    return (data||[]) as Array<{media:Media|Media[]|null}>;
+    return (data||[]) as Array<{media:Media|Media[]|null;sort_order?:number|null}>;
   };
   const sources=await Promise.allSettled([
-    rows("service_order_media",false),
+    rows("service_order_media",false,true),
     rows("service_order_situation_media",true),
     rows("service_order_quote_photos",true),
     getOrderChecklist(orderId),
@@ -41,7 +42,8 @@ async function loadOrderImages(org:string, orderId:string) {
     if(mime?!mime.startsWith("image/"):!/\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i.test(media.file_name||media.storage_path))return;
     if(!found.has(media.id))found.set(media.id,{media,category});
   };
-  if(sources[0].status==="fulfilled")sources[0].value.forEach(row=>add(row.media,"Equipamento / solução"));
+  const imageLabels:Record<OrderImageKind,string>={equipment:"Foto do equipamento",label:"Foto da etiqueta",solution:"Foto da solução"};
+  if(sources[0].status==="fulfilled")sources[0].value.forEach(row=>add(row.media,imageLabels[orderImageKindFromSortOrder(row.sort_order)]));
   if(sources[1].status==="fulfilled")sources[1].value.forEach(row=>add(row.media,"Anexo / evidência"));
   if(sources[2].status==="fulfilled")sources[2].value.forEach(row=>add(row.media,"Orçamento"));
   if(sources[3].status==="fulfilled")sources[3].value?.stages.forEach(stage=>stage.items.forEach(item=>item.media?.forEach(row=>add(row.media,"Checklist"))));
