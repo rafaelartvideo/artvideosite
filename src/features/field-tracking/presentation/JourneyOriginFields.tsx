@@ -2,7 +2,7 @@ import {JourneyRouteLines} from "./JourneyRouteLines";
 import type {HeiGITRoute} from "./useHeiGITRouting";
 import {LogisticsTileLayer} from "./LogisticsTileLayer";
 import {useEffect,useRef,useState,type ReactNode} from "react";
-import {MapPin,LoaderCircle,X,Maximize2} from "lucide-react";
+import {MapPin,LoaderCircle,X,Maximize2,LocateFixed} from "lucide-react";
 import {FInput,FToggle} from "@/shared/ui/admin/AdminFormControls";
 import {AdminButton,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
 import {fetchAddressByZipCode,formatZipCode} from "@/lib/address";
@@ -63,7 +63,7 @@ function savedDraft(value:string):JourneyAddressDraft|null{
  const fields={street,number,neighborhood,city,state:state.toUpperCase()};
  return {zip,fields,missing:journeyAddressKeys.filter(k=>!fields[k])};
 }
-export function JourneyOriginFields({value,onChange,onMark,point,notice,requireCep=true}:{value:string;onChange:(v:string)=>void;onMark:()=>void;point?:RoutePoint|null;notice?:ReactNode;requireCep?:boolean}){
+export function JourneyOriginFields({value,onChange,onMark,point,notice,onUseTracker,requireCep=true}:{value:string;onChange:(v:string)=>void;onMark:()=>void;point?:RoutePoint|null;notice?:ReactNode;onUseTracker?:()=>void;requireCep?:boolean}){
  const addressCep=formatZipCode(value.match(/\b\d{5}-?\d{3}\b/g)?.at(-1)??"");
  const [zip,setZip]=useState(addressCep),[loading,setLoading]=useState(false),[error,setError]=useState(""),[draft,setDraft]=useState<JourneyAddressDraft|null>(()=>savedDraft(value));
  const generation=useRef(0),lastEmitted=useRef(value);
@@ -104,11 +104,11 @@ export function JourneyOriginFields({value,onChange,onMark,point,notice,requireC
  const incomplete=Boolean(draft&&(!draft.fields.street.trim()||!draft.fields.city.trim()||!draft.fields.state.trim()));
  return <div className="space-y-3">
  <div className="relative min-w-0">
- <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_86px_42px] items-end gap-2 sm:grid-cols-[105px_minmax(0,1fr)_80px_42px]">
+ <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_76px_auto] items-end gap-2 sm:grid-cols-[105px_minmax(0,1fr)_76px_auto]">
  <div className="col-span-3 sm:col-span-1"><FInput label="CEP" required={requireCep} value={zip} onChange={(e:any)=>void lookup(e.target.value)} inputMode="numeric" maxLength={9} placeholder="00000-000" rightAction={loading?<LoaderCircle size={16} className="mr-2 animate-spin text-primary" role="status" aria-label="Consultando CEP"/>:undefined}/></div>
  <FInput label="Endereço de saída" required value={draft?draft.fields.street:value} maxLength={250} onChange={(e:any)=>draft?updateField("street",e.target.value):editAddress(e.target.value)} placeholder="Rua / logradouro"/>
  <FInput label="Número" value={draft?.fields.number??""} maxLength={12} placeholder="S/N" disabled={!draft} onChange={(e:any)=>updateField("number",e.target.value)}/>
- <AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={loading||(requireCep&&zip.replace(/\D/g,"").length!==8)} onClick={onMark}><MapPin size={18}/></AdminIconButton>
+ <div className="flex items-center gap-2"><AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={loading||(requireCep&&zip.replace(/\D/g,"").length!==8)} onClick={onMark}><MapPin size={18}/></AdminIconButton>{onUseTracker&&<AdminIconButton ariaLabel="Usar posição do rastreador" title="Usar posição do rastreador" className="!h-[42px] !w-[42px]" onClick={onUseTracker}><LocateFixed size={18}/></AdminIconButton>}</div>
  </div>
  {notice&&<div className="absolute right-0 top-full z-30 mt-2 w-[min(100%,380px)] rounded-lg border border-amber-500/40 bg-card p-3 text-xs shadow-xl before:absolute before:-top-1.5 before:right-4 before:size-3 before:rotate-45 before:border-l before:border-t before:border-amber-500/40 before:bg-card" role="status">{notice}</div>}
  </div>
