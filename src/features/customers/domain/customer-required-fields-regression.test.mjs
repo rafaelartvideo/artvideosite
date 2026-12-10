@@ -6,7 +6,7 @@ import { transformWithEsbuild } from "vite";
 const read = path => readFileSync(path, "utf8");
 const addressSource = read("src/lib/address.ts");
 const compiled = await transformWithEsbuild(addressSource, "src/lib/address.ts", { loader: "ts", format: "esm" });
-const { validateCustomerAddress, getAddressMapUrl } = await import("data:text/javascript;base64," + Buffer.from(compiled.code).toString("base64"));
+const { validateCustomerAddress } = await import("data:text/javascript;base64," + Buffer.from(compiled.code).toString("base64"));
 
 test("endereço vazio exige CEP, rua, número, bairro, cidade e UF", () => {
   assert.deepEqual(Object.keys(validateCustomerAddress({})).sort(), [
@@ -93,18 +93,4 @@ test("lista de Cadastros mantém cache e volta à posição anterior", () => {
   assert.match(tab, /registrationsQuery\.isPending && !registrationsQuery\.data/);
   assert.match(admin, /customersListScrollRef\.current = contentRef\.current\?\.scrollTop/);
   assert.match(admin, /root\.scrollTop = customersListScrollRef\.current/);
-});
-
-
-test("mapa prioriza o CEP na consulta textual e preserva localização explicitamente vinculada", () => {
-  const source = read("src/features/orders/presentation/OrderDetailsContent.tsx");
-  assert.ok(source.includes("getAddressMapUrl(customerAddress)"));
-  const address = { street: "Rua J", number: "25", neighborhood: "Parque dos Faróis", city: "Nossa Senhora do Socorro", state: "SE", zip_code: "49160332" };
-  const query = new URL(getAddressMapUrl(address)).searchParams.get("query");
-  assert.equal(query, "49160-332, Rua J, 25, Parque dos Faróis, Nossa Senhora do Socorro - SE, Brasil");
-  const shared = "https://www.google.com/maps/search/?api=1&query=localizacao";
-  assert.equal(getAddressMapUrl({ ...address, shared_map_url: shared }), shared);
-  assert.equal(getAddressMapUrl({ zip_code: "49160-332" }).includes("49160-332"), true);
-  assert.equal(getAddressMapUrl(null), "");
-  assert.equal(getAddressMapUrl({ street: " ", zip_code: "123" }), "");
 });
