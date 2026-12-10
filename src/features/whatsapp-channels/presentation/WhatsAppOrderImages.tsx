@@ -141,7 +141,7 @@ export function WhatsAppOrderImages({organizationId,conversationId,orderId,linke
   if(orders.isPending)return <div role="status" className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground"><LoaderCircle size={15} className="animate-spin"/> Consultando OS do contato...</div>;
   if(orders.isError)return <div className="space-y-2 p-2 text-xs"><p role="alert" className="text-destructive">Não foi possível consultar as OS do contato.</p><button type="button" className="text-primary underline" onClick={()=>void orders.refetch()}>Tentar novamente</button></div>;
   const choices=orders.data||[];
-  const list=linkedOrderId&&!choices.some(order=>order.id===linkedOrderId)?[{id:linkedOrderId,os_number:"Vinculada"},...choices]:choices;
+  const list:OrderChoice[]=linkedOrderId&&!choices.some(order=>order.id===linkedOrderId)?[{id:linkedOrderId,os_number:"Vinculada"},...choices]:choices;
   return <div className="space-y-2">
     {!list.length&&<p className="py-4 text-center text-xs text-muted-foreground">Nenhuma OS vinculada ao contato.</p>}
     {list.map(order=><div key={order.id} className="rounded-md border border-border">
