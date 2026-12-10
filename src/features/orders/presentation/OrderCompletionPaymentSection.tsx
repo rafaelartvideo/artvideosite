@@ -173,36 +173,11 @@ export function OrderCompletionEvidenceSection({ completion, saving }: {
   </div>;
 }
 
-export function OrderCompletionPaymentSection({
-  completion,
-  saving,
-  formatCurrency,
-}: {
-  completion: CompletionController;
-  saving: boolean;
-  formatCurrency: (value: number) => string;
-}) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [cashTendered,setCashTendered]=useState("");
-  useEffect(()=>{setCashTendered("");},[completion.open,completion.paymentProofOrderId]);
-  const methods = completion.financeOptions.payment_methods;
-  const currentCount = completion.installments.length;
-  const differenceOk = Math.abs(completion.installmentDifference) <= 0.009;
-  const cashDue = Math.round(completion.installments.reduce((sum,item)=>item.received && methods.some(method=>method.id===item.payment_method_id && method.method_type==="cash") ? sum+Math.max(0,Number(item.amount)||0) : sum,0)*100)/100;
-  const tendered = cashTendered.trim()==="" ? cashDue : Math.max(0,Number(cashTendered)||0);
-  const cashDifference = Math.round((tendered-cashDue)*100)/100;
-  const changeDue = Math.max(0,cashDifference);
-  useEffect(()=>{if(cashDue<=0)setCashTendered("");},[cashDue]);
-  const missingMethod = (id: string) => completion.completionAttempted && completion.financeEnabled && completion.finalTotal > 0 && !completion.financeOptionsLoading && !completion.financeOptionsError && !methods.some(method => method.id === id);
-
-  return <div className="min-w-0 space-y-5">
-    {!completion.financeOptionsLoading && !completion.financeOptionsError && !completion.financeEnabled ? (
-      <div className="border-y border-border py-4 text-sm text-muted-foreground">
-        O módulo Financeiro está desativado para esta empresa. A OS será concluída sem gerar contas a receber.
-      </div>
-    ) : (
-      <div className="min-w-0 space-y-3">
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
+export function OrderCompletionPaymentActions({completion,saving}:{completion:CompletionController;saving:boolean}) {
+  const [moreOpen,setMoreOpen]=useState(false);
+  const currentCount=completion.installments.length;
+  if(!completion.financeEnabled || completion.financeOptionsLoading || completion.financeOptionsError)return null;
+  return <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
 
             {quickCounts.map(count => (
@@ -217,8 +192,8 @@ export function OrderCompletionPaymentSection({
                 className={cn(
                   "h-9 min-w-9 rounded-lg border px-2.5 text-xs font-bold transition-colors disabled:opacity-50",
                   currentCount === count
-                    ? "border-primary bg-primary-soft text-primary"
-                    : "border-border bg-card text-foreground hover:border-primary/40 hover:text-primary",
+                    ? "border-border bg-primary-soft text-primary"
+                    : "border-border bg-card text-foreground hover:bg-muted hover:text-primary",
                 )}
               >
                 {count}x
@@ -229,18 +204,18 @@ export function OrderCompletionPaymentSection({
               <button
                 type="button"
                 disabled={saving || completion.finalTotal <= 0}
-                onClick={() => setMoreOpen(value => !value)}
+                onClick={() => setMoreOpen(value => !value)} aria-expanded={moreOpen}
                 className={cn(
                   "inline-flex h-9 items-center gap-1 rounded-lg border px-3 text-xs font-bold transition-colors disabled:opacity-50",
                   moreCounts.includes(currentCount)
-                    ? "border-primary bg-primary-soft text-primary"
-                    : "border-border bg-card text-foreground hover:border-primary/40 hover:text-primary",
+                    ? "border-border bg-primary-soft text-primary"
+                    : "border-border bg-card text-foreground hover:bg-muted hover:text-primary",
                 )}
               >
                 Mais <ChevronDown size={13} />
               </button>
               {moreOpen && (
-                <div className="absolute right-0 top-[calc(100%+6px)] z-30 grid min-w-28 gap-1 rounded-lg border border-border bg-card p-1.5 shadow-xl">
+                <div className="absolute right-0 top-[calc(100%+6px)] z-[60] grid min-w-28 gap-1 rounded-lg border border-border bg-card p-1.5 shadow-xl">
                   {moreCounts.map(count => (
                     <button
                       key={count}
@@ -268,7 +243,30 @@ export function OrderCompletionPaymentSection({
               <Plus size={14} /> Parcela
             </AdminButton>
           </div>
-        </div>
+        </div>;
+}
+
+export function OrderCompletionPaymentSection({
+  completion,
+  saving,
+  formatCurrency,
+}: {
+  completion: CompletionController;
+  saving: boolean;
+  formatCurrency: (value: number) => string;
+}) {
+  const methods = completion.financeOptions.payment_methods;
+  const differenceOk = Math.abs(completion.installmentDifference) <= 0.009;
+  const missingMethod = (id: string) => completion.completionAttempted && completion.financeEnabled && completion.finalTotal > 0 && !completion.financeOptionsLoading && !completion.financeOptionsError && !methods.some(method => method.id === id);
+
+  return <div className="min-w-0 space-y-5">
+    {!completion.financeOptionsLoading && !completion.financeOptionsError && !completion.financeEnabled ? (
+      <div className="border-y border-border py-4 text-sm text-muted-foreground">
+        O módulo Financeiro está desativado para esta empresa. A OS será concluída sem gerar contas a receber.
+      </div>
+    ) : (
+      <div className="min-w-0 space-y-3">
+
 
         {completion.financeOptionsError && (
           <div className="border-y border-red-200 py-4 text-sm font-semibold text-red-700">
@@ -285,9 +283,14 @@ export function OrderCompletionPaymentSection({
         {completion.installments.length > 0 && (
           <div className="overflow-hidden rounded-xl border border-border">
             <div className="divide-y divide-border">
-              {completion.installments.map((installment, index) => (
+              {completion.installments.map((installment, index) => {
+                const cash=methods.some(method=>method.id===installment.payment_method_id && method.method_type==="cash");
+                const tendered=installment.cash_tendered?.trim()?Number(installment.cash_tendered):Number(installment.amount||0);
+                const cashDifference=Math.round((tendered-Number(installment.amount||0))*100)/100;
+                const changeDue=Math.max(0,cashDifference);
+                return (
                 <div key={installment.id} className="min-w-0 bg-card px-3 py-3 sm:px-4">
-                  <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(120px,0.75fr)_minmax(145px,0.8fr)_minmax(200px,1.15fr)_88px_minmax(145px,0.8fr)_42px] xl:items-end">
+                  <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(110px,0.75fr)_minmax(125px,0.85fr)_minmax(180px,1.15fr)_88px_minmax(140px,0.8fr)_42px] xl:items-end">
                     <FCurrencyInput
                       label={`Valor${completion.installments.length > 1 ? ` · ${index + 1}ª` : ""}`}
                       value={installment.amount}
@@ -295,13 +298,9 @@ export function OrderCompletionPaymentSection({
                       onChange={(event: any) => completion.updateInstallment(installment.id, { amount: event.target.value })}
                     />
 
-                    <FInput
-                      label="Vencimento"
-                      type="date"
-                      value={installment.due_date}
-                      disabled={saving}
-                      onChange={(event: any) => completion.updateInstallment(installment.id, { due_date: event.target.value })}
-                    />
+                    {cash ? <FCurrencyInput label="Dinheiro entregue" value={installment.cash_tendered??installment.amount}
+                      disabled={saving} onChange={(event:any)=>completion.updateInstallment(installment.id,{cash_tendered:event.target.value})}
+                      error={installment.received && cashDifference<0?"Valor insuficiente.":undefined}/> : <div className="hidden xl:block"/>}
 
                     <FSelect
                       label="Forma de pagamento"
@@ -334,8 +333,8 @@ export function OrderCompletionPaymentSection({
                         className={cn(
                           "flex h-[42px] w-full items-center justify-center rounded-lg border transition-colors disabled:opacity-50",
                           installment.received
-                            ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300"
-                            : "border-border bg-muted/30 text-muted-foreground hover:border-primary/30",
+                            ? "border-border bg-muted/30 text-emerald-700 dark:text-emerald-300"
+                            : "border-border bg-muted/30 text-muted-foreground hover:bg-muted",
                         )}
                       >
                         <span className={cn(
@@ -372,9 +371,10 @@ export function OrderCompletionPaymentSection({
                       </AdminIconButton>
                     </div>
                   </div>
+                  {cash && installment.received && <div className="mt-2 flex justify-end gap-2 text-sm font-semibold" aria-live="polite"><span className="text-muted-foreground">Troco para dar</span><span className="text-emerald-700 dark:text-emerald-300">{formatCurrency(changeDue)}</span></div>}
                   {missingMethod(installment.payment_method_id) && <p role="alert" className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">Selecione a forma de pagamento.</p>}
                 </div>
-              ))}
+              );})}
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2 border-t border-border bg-muted/30 px-4 py-3 text-sm font-semibold tabular-nums">
@@ -388,17 +388,7 @@ export function OrderCompletionPaymentSection({
                 A receber: <strong>{formatCurrency(completion.openAmount)}</strong>
               </span>
             </div>
-            {cashDue>0 && <div className="flex flex-wrap items-end justify-end gap-4 border-t border-border px-4 py-3">
-              <div className="min-w-0 w-full sm:w-48">
-                <FCurrencyInput label="Dinheiro entregue" value={cashTendered===""?String(cashDue):cashTendered}
-                  disabled={saving} onChange={(event:any)=>setCashTendered(event.target.value)}
-                  error={cashDifference<0?"Valor inferior ao pagamento em dinheiro.":undefined}/>
-              </div>
-              <div className="min-w-32 text-right" aria-live="polite">
-                <p className="text-sm font-semibold text-muted-foreground">Troco para dar</p>
-                <p className="text-xl font-black tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(changeDue)}</p>
-              </div>
-            </div>}
+
           </div>
         )}
 
@@ -414,7 +404,7 @@ export function OrderCompletionPaymentSection({
       </div>
     )}
 
-    <div className="min-w-0 border-t border-border pt-5">
+    <div className="grid min-w-0 gap-4 border-t border-border pt-4 lg:grid-cols-[minmax(0,1fr)_minmax(240px,0.7fr)] lg:items-center">
       <div className="min-w-0">
         <p className="mb-2 text-xs font-black uppercase tracking-[0.1em] text-foreground">Desconto</p>
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
@@ -478,8 +468,11 @@ export function OrderCompletionPaymentSection({
               : `Máximo permitido: ${formatCurrency(completion.maxDiscountAmount)}`}
         </p>
       </div>
-
-
+      <dl className="space-y-2 text-sm tabular-nums">
+        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Subtotal</dt><dd className="font-semibold">{formatCurrency(completion.subtotal)}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Desconto</dt><dd className="font-semibold text-red-600 dark:text-red-400">- {formatCurrency(completion.discountAmount)}</dd></div>
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-2"><dt className="font-bold">Total a pagar</dt><dd className="text-xl font-black text-emerald-700 dark:text-emerald-300">{formatCurrency(completion.finalTotal)}</dd></div>
+      </dl>
     </div>
 
   </div>;
