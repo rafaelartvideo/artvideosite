@@ -58,7 +58,7 @@ export function JobDistances({org,job,shift,kind}:{org:string;job:LogisticsJob;s
  const displacements=useQuery({queryKey:["logistics-jobs",org,"displacements",shiftId],enabled:Boolean(shiftId&&shift&&!shift.start_pending),staleTime:30000,refetchInterval:30000,refetchIntervalInBackground:false,retry:false,queryFn:async()=>{const {data,error}=await supabase.from("logistics_displacements").select("job_id,started_at").eq("organization_id",org).eq("shift_id",shiftId).limit(1000);if(error)throw error;return data??[];}});
  const history=useQuery({queryKey:["closed-journey-map",org,shiftId,false],enabled:Boolean(shiftId&&!shift&&job.arrived_at),staleTime:60000,retry:false,queryFn:async()=>{const {data,error}=await supabase.rpc("logistics_closed_map_points",{p_org:org,p_shift:shiftId,p_driver_only:false});if(error)throw error;return (data??[]) as JourneyGpsPoint[];}});
  const closedDisplacements=useQuery({queryKey:["logistics-jobs",org,"displacements-closed",shiftId],enabled:Boolean(shiftId&&!shift&&job.arrived_at),staleTime:60000,retry:false,queryFn:async()=>{const {data,error}=await supabase.from("logistics_displacements").select("job_id,started_at").eq("organization_id",org).eq("shift_id",shiftId).limit(1000);if(error)throw error;return data??[];}});
- const plan=plans.data?.[0],i=plan?.stops.findIndex(s=>s.id===job.id)??-1;
+ const plan=plans.data?.find(p=>p.stops.some(s=>s.id===job.id)),i=plan?.stops.findIndex(s=>s.id===job.id)??-1;
  const stop=i>=0?plan?.stops[i]:null;
  const previous=i>0?plan?.stops[i-1]:plan&&plan.origin_lat!=null&&plan.origin_lon!=null?{latitude:plan.origin_lat,longitude:plan.origin_lon}:null;
  const estimated:Metric=valid(stop)&&valid(previous)?{km:distanceKm(previous,stop),geographic:true}:empty;
