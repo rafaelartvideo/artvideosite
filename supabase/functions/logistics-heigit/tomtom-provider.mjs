@@ -30,12 +30,19 @@ async function request(path,params,{key,reserve,fetcher=fetch},endpoint){
 }
 export async function tomtomGeocode(address,options){
  const candidates=new Map();
- for(const variant of tomtomVariants(address)){
-  const data=await request("/search/2/geocode/"+encodeURIComponent(variant)+".json",{countrySet:"BR",limit:"5",language:"pt-BR"},options,"geocode");
+ const a=parseAddress(address);
+ const attempts=tomtomVariants(address).map(variant=>({path:"/search/2/geocode/"+encodeURIComponent(variant)+".json",params:{countrySet:"BR",limit:"5",language:"pt-BR"}}));
+ if(a.street&&a.house&&a.city&&a.region){
+  const base={countryCode:"BR",streetName:a.street,streetNumber:a.house,municipality:a.city,countrySubdivision:a.region,limit:"5",language:"pt-BR"};
+  attempts.unshift({path:"/search/2/structuredGeocode.json",params:{...base,...(a.cep?{postalCode:a.cep}:{}),...(a.neighbourhood?{municipalitySubdivision:a.neighbourhood}:{})}});
+  attempts.push({path:"/search/2/structuredGeocode.json",params:base});
+ }
+ for(const attempt of attempts){
+  const data=await request(attempt.path,attempt.params,options,"geocode");
   if(!Array.isArray(data.results))throw Error("provider_invalid_response");
   for(const row of data.results){
    const candidate=classifyTomTom(address,row);
-   if(candidate){const id=candidate.latitude+","+candidate.longitude;const old=candidates.get(id);if(!old||candidate.exact&&!old.exact)candidates.set(id,candidate);}
+   if(candidate){const id=candidate.latitude+","+candidate.longitude;const old=candidates.get(id);if(!old||candidate.exact&&!old.exact||candidate.buildingMatch&&!old.buildingMatch)candidates.set(id,candidate);}
   }
   if([...candidates.values()].some(c=>c.exact))break;
  }
