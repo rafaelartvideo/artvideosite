@@ -93,3 +93,20 @@ test("perdas consolida reprovação com encerramento antes de filtrar e mantém 
  assert.match(tab,/lossesCount/);
  for(const [name,source] of Object.entries({view,tabs,tab}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
 });
+
+
+test("detalhes das perdas apresentam proposta, autoria e valor renegociado sem modificar estados",async()=>{
+  const losses=read("src/features/finance/presentation/FinanceLossesSection.tsx");
+  const quote=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
+  assert.match(quote,/>Custo adicional<\/th>/);
+  assert.match(quote,/formatCurrency\(Number\(item.additional_cost\|\|0\)\)/);
+  assert.match(losses,/title=\{<span[\s\S]*?<FinanceServiceOrderLink orderId=\{selected.service_order_id\}/);
+  assert.doesNotMatch(losses,/label="Abrir ordem de serviço em nova aba"/);
+  assert.match(losses,/titleAccessory=\{isTerminalLoss\(selected\)\?<Popover>/);
+  assert.match(losses,/Date.parse\(quote.updated_at\)===Date.parse\(rejectedAt\)/);
+  assert.match(losses,/version\?\.submitted_by/);
+  assert.match(losses,/Valor aprovado na renegociação/);
+  assert.match(losses,/text-center text-xs text-muted-foreground">Nenhuma peça com saída rastreada nesta OS/);
+  assert.match(losses,/confirmed: \{ label: "Perda confirmada"/);
+  for(const [name,source] of [["FinanceLossesSection.tsx",losses],["OrderQuoteWorkspace.tsx",quote]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code.length>0);
+});
