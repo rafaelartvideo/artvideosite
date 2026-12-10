@@ -100,7 +100,7 @@ test("termos só ficam visíveis quando a OS foi fechada com a saída correspond
   const detail=read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const requests=read("src/features/orders/presentation/OrderSignatureRequestsSection.tsx");
   const send=read("src/features/orders/presentation/OrderSignatureRequestDialog.tsx");
-  assert.match(detail,/visiblePrintTemplates\.filter\(template => quoteWorkflowEnabled/);
+  assert.match(detail,/templatesForQuoteAvailability = \(available: boolean\) => documentTemplates\.filter/);
   assert.match(detail,/isOrderTerminalDocumentVisible\(template.document_type, detail\)/);
   assert.match(requests,/visibleRequests\.map\(request/);
   assert.match(requests,/isOrderTerminalSignatureEligible/);
@@ -108,4 +108,22 @@ test("termos só ficam visíveis quando a OS foi fechada com a saída correspond
   assert.match(send,/preferredDocumentType === template.document_type && isTerminalDocumentType\(preferredDocumentType\)/);
   // O encerramento ainda tem acesso ao modelo para colher assinaturas antes da confirmação.
   assert.match(detail,/templates=\{printTemplates.templates\}/);
+});
+
+
+test("orçamento só está disponível nos documentos da OS quando existe uma proposta imprimível", async () => {
+  const source=read("src/features/orders/domain/order-quote-document-availability.ts");
+  const {code}=await transformWithEsbuild(source,"order-quote-document-availability.ts",{loader:"ts"});
+  const {isPrintableQuoteStatus}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+  for(const status of [null,undefined,"draft","renegotiation",""]) assert.equal(isPrintableQuoteStatus(status),false);
+  for(const status of ["awaiting_approval","approved","rejected"]) assert.equal(isPrintableQuoteStatus(status),true);
+  const detail=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+  assert.match(detail,/quoteState\?\.orderId === detail\?\.id &&\s*isPrintableQuoteStatus\(quoteState\?\.status\)/);
+  assert.match(detail,/visiblePrintTemplates = templatesForQuoteAvailability/);
+  assert.match(detail,/visiblePrintTemplates\.map\(template =>/);
+  assert.match(detail,/templatesForQuoteAvailability\(available\)\.map/);
+  assert.match(detail,/available = isPrintableQuoteStatus\(quote\?\.status\)/);
+  assert.match(detail,/signatureTemplates=\{pendingEquipment \? \[\] : signatureTemplates\}/);
+  assert.match(detail,/!isPrintableQuoteStatus\(quote\?\.status\)/);
+  assert.ok((await transformWithEsbuild(detail,"OrderDetailsPage.tsx",{loader:"tsx"})).code.length>0);
 });
