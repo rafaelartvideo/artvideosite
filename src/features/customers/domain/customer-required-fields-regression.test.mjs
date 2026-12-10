@@ -96,15 +96,15 @@ test("lista de Cadastros mantém cache e volta à posição anterior", () => {
 });
 
 
-test("mapa dos detalhes da OS prioriza o CEP exibido sem apagar o vínculo compartilhado", () => {
+test("mapa prioriza o CEP na consulta textual e preserva localização explicitamente vinculada", () => {
   const source = read("src/features/orders/presentation/OrderDetailsContent.tsx");
-  assert.ok(source.includes("getAddressMapUrl(customerAddress ? { ...customerAddress, shared_map_url: undefined } : null)"));
-  assert.ok(source.includes("registeredAddressMapUrl || getAddressMapUrl(customerAddress)"));
-  const address = { street: "Rua Teste", number: "25", city: "Cidade Teste", state: "SE", zip_code: "49160-332", shared_map_url: "https://www.google.com/maps/search/?api=1&query=49153-148" };
-  const url = getAddressMapUrl({ ...address, shared_map_url: undefined });
-  const query = new URL(url).searchParams.get("query");
-  assert.ok(query.includes("49160-332"));
-  assert.ok(!query.includes("49153-148"));
-  assert.equal(getAddressMapUrl(address), address.shared_map_url);
+  assert.ok(source.includes("getAddressMapUrl(customerAddress)"));
+  const address = { street: "Rua J", number: "25", neighborhood: "Parque dos Faróis", city: "Nossa Senhora do Socorro", state: "SE", zip_code: "49160332" };
+  const query = new URL(getAddressMapUrl(address)).searchParams.get("query");
+  assert.equal(query, "49160-332, Rua J, 25, Parque dos Faróis, Nossa Senhora do Socorro - SE, Brasil");
+  const shared = "https://www.google.com/maps/search/?api=1&query=localizacao";
+  assert.equal(getAddressMapUrl({ ...address, shared_map_url: shared }), shared);
+  assert.equal(getAddressMapUrl({ zip_code: "49160-332" }).includes("49160-332"), true);
   assert.equal(getAddressMapUrl(null), "");
+  assert.equal(getAddressMapUrl({ street: " ", zip_code: "123" }), "");
 });
