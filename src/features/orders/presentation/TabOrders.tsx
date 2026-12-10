@@ -1053,7 +1053,7 @@ export function TabOrders({
       />}
 
       {!scopedReadOnly && <OrderWorkflowModals
-        canRotateOrderImages={Boolean((editingContentReady || embeddedCreate) && effectiveHasPermission(formState.editingOS ? "orders.edit" : "orders.create"))}
+        canRotateOrderImages={Boolean((editingContentReady || embeddedCreate || (receivingOrderId===detail?.id && formOpen && editingOS?.id===detail?.id)) && effectiveHasPermission(formState.editingOS ? "orders.edit" : "orders.create"))}
         initialIntake={initialIntake}
         detail={detail}
         saving={saving}
