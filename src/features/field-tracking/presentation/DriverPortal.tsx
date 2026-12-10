@@ -89,7 +89,7 @@ function DriverDay({org,context,tab,onTab,refresh}:{org:string;context:DriverPor
  const qc=useQueryClient();
  const jobs=useQuery({queryKey:["logistics-my-jobs",org,shift.id],queryFn:()=>myShiftJobs(org,shift.id),retry:false,refetchInterval:60000,refetchIntervalInBackground:false,staleTime:20000});
  const plans=useQuery({queryKey:["logistics-route-plans",org,shift.id],queryFn:()=>listRoutePlans(org,shift.id),retry:false,refetchInterval:60000,refetchIntervalInBackground:false,staleTime:20000});
- const trip=useQuery({queryKey:["driver-trip",org,shift.id],queryFn:()=>driverTrip(org,shift.id),enabled:tab==="home"||tab==="route",staleTime:120000,refetchInterval:120000,refetchIntervalInBackground:false,retry:false,refetchOnWindowFocus:false});
+ const trip=useQuery({queryKey:["driver-trip",org,shift.id,shift.tracker_id],queryFn:()=>driverTrip(org,shift.id),enabled:tab==="home"||tab==="route",staleTime:120000,refetchInterval:120000,refetchIntervalInBackground:false,retry:false,refetchOnWindowFocus:false});
  const gps=useMemo(()=>trip.data?summarizeFieldTrip(trip.data.points):null,[trip.data]);
  const [now,setNow]=useState(Date.now());
  useEffect(()=>{const id=window.setInterval(()=>setNow(Date.now()),15000);return()=>window.clearInterval(id);},[]);
