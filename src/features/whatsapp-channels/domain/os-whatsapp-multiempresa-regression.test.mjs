@@ -1849,3 +1849,24 @@ test("modais WhatsApp abrem antes da consulta fiscal e contatos da OS seguem per
  assert.match(join,/\.eq\("entity_id",entity.id\)/);
  assert.match(join,/\.eq\("id",additionalId\)\.eq\("is_active",true\)/);
 });
+
+
+test("Imagens da OS compartilham o compositor, com visualização e envio explícito", async () => {
+  const inbox = read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const gallery = read("src/features/whatsapp-channels/presentation/WhatsAppOrderImages.tsx");
+  assert.equal((modal.match(/sourceOrderId=\{source.kind==="order"\?source.orderId:undefined\}/g)||[]).length,2);
+  assert.match(inbox,/Enviar imagem da OS/);
+  assert.match(inbox,/orderId=\{sourceOrderId\}/);
+  assert.match(inbox,/await onChooseMedia\(file\)/);
+  assert.match(inbox,/orderImageGate.current===gate&&organizationRef.current===org&&selectedIdRef.current===threadId&&accountRef.current===account/);
+  assert.match(gallery,/aria-expanded=\{expanded===order.id\}/);
+  assert.match(gallery,/onClick=\{\(\)=>setViewer\(image\)\}/);
+  assert.match(gallery,/onClick=\{\(\)=>onPick\(image\)\}/);
+  assert.match(gallery,/<UnionWhatsAppMediaViewer/);
+  assert.match(gallery,/\.eq\("organization_id",org\)\.eq\("id",orderId\)/);
+  assert.match(gallery,/createSignedUrls/);
+  assert.match(gallery,/image\/jpeg","image\/png/);
+  assert.doesNotMatch(gallery,/send_media|send_text/);
+  for (const source of ["service_order_media","service_order_situation_media","service_order_quote_photos","getOrderChecklist","listServiceOrderSolutionAttempts"]) assert.ok(gallery.includes(source));
+  assert.ok((await transformWithEsbuild(gallery,"WhatsAppOrderImages.tsx",{loader:"tsx"})).code);
+});
