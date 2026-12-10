@@ -34,7 +34,8 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes, editor e histórico s
   assert.match(tab, /<OrderDetailsSkeleton/);
   assert.match(tab, /detailIsLoading && <OrderDetailsSkeleton/);
   assert.match(tab, /<OrderEditorSkeleton/);
-  assert.match(history, /<OrderHistorySkeleton/);
+  assert.doesNotMatch(history, /OrderHistorySkeleton/);
+  assert.match(history, /<LoadingState text="Carregando histórico\.\.\."/);
   assert.match(details, /detailHydrated:/);
   assert.match(tab, /!detailsController\.detailHydrated/);
   assert.match(skeletons, /motion-reduce:animate-none/);
