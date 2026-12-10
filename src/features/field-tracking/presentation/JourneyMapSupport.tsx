@@ -1,4 +1,4 @@
-import {useEffect,useMemo,type ReactNode} from "react";
+import {useEffect,useMemo,useState,type ReactNode} from "react";
 import {createPortal} from "react-dom";
 import {useQuery} from "@tanstack/react-query";
 import {CircleMarker,Tooltip,Popup,useMap} from "react-leaflet";
@@ -26,13 +26,17 @@ export function useJourneyGpsPoints(org:string,shiftId:string,shift?:Shift){
 }
 export const isCompletedMapJob=(j:{status:string;kind?:string})=>j.status==="received"||j.status==="delivered"||(j.kind==="pickup"&&j.status==="collected");
 export function useJourneyMapStats(jobs:{status:string;kind?:string}[],points?:JourneyGpsPoint[]){
- return useMemo(()=>{const active=jobs.filter(j=>j.status!=="cancelled");const completed=active.filter(isCompletedMapJob).length;const stationary=summarizeStationaryPeriods(points??[]) as {stops:StationaryStop[];totalSeconds:number};return {pending:active.length-completed,completed,...stationary};},[jobs,points]);
+ return useMemo(()=>{const active=jobs.filter(j=>j.status!=="cancelled");const completed=active.filter(isCompletedMapJob).length;const stationary=summarizeStationaryPeriods(points??[]) as {stops:StationaryStop[];totalSeconds:number};const lastFix=points?.reduce((latest,p)=>Math.max(latest,Date.parse(p.recorded_at)||0),0)??0;return {pending:active.length-completed,completed,lastFix,...stationary};},[jobs,points]);
 }
 const duration=(seconds:number)=>{const mins=Math.floor(seconds/60);return mins>=60?Math.floor(mins/60)+"h "+String(mins%60).padStart(2,"0")+"min":mins+" min";};
-export function JourneyMapStats({stats,hasGps}:{stats:ReturnType<typeof useJourneyMapStats>;hasGps:boolean}){
- return <div className="grid grid-cols-3 gap-2 text-xs sm:text-sm">{[{label:"Paradas pendentes",value:stats.pending,color:"text-blue-600 dark:text-blue-400"},{label:"Paradas concluídas",value:stats.completed,color:"text-emerald-600 dark:text-emerald-400"},{label:"Tempo parado (GPS)",value:hasGps?duration(stats.totalSeconds):"—",color:"text-amber-600 dark:text-amber-400"}].map(x=><div key={x.label} className="min-w-0 rounded-lg border border-border bg-muted/30 px-3 py-2"><p className="text-xs text-muted-foreground">{x.label}</p><strong className={"text-base tabular-nums "+x.color}>{x.value}</strong></div>)}</div>;
+export function JourneyMapStats({stats,hasGps,active=false}:{stats:ReturnType<typeof useJourneyMapStats>;hasGps:boolean;active?:boolean}){
+ const [now,setNow]=useState(Date.now());
+ useEffect(()=>{if(!active)return;setNow(Date.now());const t=setInterval(()=>setNow(Date.now()),15000);return()=>clearInterval(t);},[active]);
+ const age=stats.lastFix?Math.max(0,Math.floor((now-stats.lastFix)/1000)):null;
+ const stale=active&&(age===null||age>120);
+ return <div className="grid grid-cols-3 gap-2 text-xs sm:text-sm">{[{label:"Paradas pendentes",value:stats.pending,color:"text-blue-600 dark:text-blue-400"},{label:"Paradas concluídas",value:stats.completed,color:"text-emerald-600 dark:text-emerald-400"},{label:"Tempo parado (GPS)",value:hasGps?duration(stats.totalSeconds):"—",color:"text-amber-600 dark:text-amber-400"}].map(x=><div key={x.label} className="min-w-0 rounded-lg border border-border bg-muted/30 px-3 py-2"><p className="text-xs text-muted-foreground">{x.label}</p><strong className={"text-base tabular-nums "+x.color}>{x.value}</strong>{x.label==="Tempo parado (GPS)"&&stale&&<p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{age===null?"Aguardando GPS":"GPS sem atualização há "+duration(age)}. Tempo sem sinal não contabilizado.</p>}</div>)}</div>;
 }
 export function StationaryMarkers({stops}:{stops:StationaryStop[]}){
  return <>{stops.map(s=><CircleMarker key={s.startedAt} center={[s.latitude,s.longitude]} radius={10} pathOptions={{color:"#b45309",fillColor:"#f59e0b",fillOpacity:.9,weight:3}}><Tooltip permanent direction="top" offset={[0,-9]}>STOP · {duration(s.durationSeconds)}</Tooltip><Popup><strong>Parado por {duration(s.durationSeconds)}</strong><div>Início: {new Date(s.startedAt).toLocaleString("pt-BR")}</div><div>Último registro: {new Date(s.endedAt).toLocaleString("pt-BR")}</div><small>Estimativa pelo GPS.</small></Popup></CircleMarker>)}</>;
 }
-export function StationaryLegend(){return <span className="inline-flex items-center gap-1.5" title="Período observado de pelo menos 2 minutos em até 50 metros. Lacunas de GPS não são somadas."><span className="size-2.5 rounded-full bg-amber-500"/>STOP · tempo parado observado</span>;}
+export function StationaryLegend(){return <span className="inline-flex items-center gap-1.5" title="Período observado de pelo menos 1 minuto em até 50 metros. Lacunas de GPS não são somadas."><span className="size-2.5 rounded-full bg-amber-500"/>STOP · tempo parado observado</span>;}
