@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.112.3";
-import {searchVariants,classifyCandidate,geoapifyQuery,classifyGeoapifyCandidate} from "./geocoding.mjs";
+import {searchVariants,classifyCandidate,geoapifyQuery,classifyGeoapifyCandidate,classifyGeoapifyFallback} from "./geocoding.mjs";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const uuid=(x:unknown)=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
@@ -31,12 +31,12 @@ async function provider(endpoint:Endpoint,key:string,admin:ReturnType<typeof cre
  try{return await response.json();}catch{console.warn(JSON.stringify({event:"heigit_provider_invalid_response",endpoint,status:response.status}));throw new ProviderError("provider_invalid_response",502,response.status);}
 }
 type GeocodeCandidate={latitude:number;longitude:number;label:string;confidence:number;exact:boolean;approximate:boolean;provider?:"geoapify"|"heigit";buildingMatch?:boolean;postalMismatch?:boolean;matchedPostalCode?:string};
-async function geoapify(address:string,key:string,admin:ReturnType<typeof createClient>,variant:"structured"|"without_postcode"="structured"):Promise<GeocodeCandidate[]>{
+async function geoapify(address:string,key:string,admin:ReturnType<typeof createClient>,variant:"structured"|"without_postcode"|"street"|"postal"="structured"):Promise<GeocodeCandidate[]>{
  // Share the existing atomic, conservative geocoding quota (2400/day, 80/minute).
  const reservation=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:"geocode"});
  if(reservation.error)throw new ProviderError("quota_unavailable",503);
  if(reservation.data!==true)throw new ProviderError("quota_reached",429);
- const params=new URLSearchParams({...geoapifyQuery(address),apiKey:key});
+ const params=new URLSearchParams({...geoapifyQuery(address,variant),apiKey:key});
  if(variant==="without_postcode"){params.delete("postcode");if(params.has("text"))params.set("text",address.replace(/\b\d{5}-?\d{3}\b/g,"").replace(/,\s*$/,"").trim());}
  let response:Response;
  try{response=await fetch("https://api.geoapify.com/v1/geocode/search?"+params,{signal:AbortSignal.timeout(8000),redirect:"error"});}
@@ -49,10 +49,11 @@ async function geoapify(address:string,key:string,admin:ReturnType<typeof create
  const candidates:GeocodeCandidate[]=[];
  for(const p of (Array.isArray(data?.results)?data.results:[]).slice(0,5)){
   if(!brazil([p.lon,p.lat]))continue;
-  const quality=classifyGeoapifyCandidate(address,p);
+  const quality=variant==="street"||variant==="postal"?classifyGeoapifyFallback(address,p,variant):classifyGeoapifyCandidate(address,p);
   if(!quality)continue;
   candidates.push({latitude:p.lat,longitude:p.lon,label:String(p.formatted??"").slice(0,250),provider:"geoapify",...quality});
  }
+ console.info(JSON.stringify({event:"logistics_geoapify_candidates",variant,raw:Array.isArray(data?.results)?data.results.length:0,accepted:candidates.length}));
  return candidates.sort((a,b)=>Number(b.exact)-Number(a.exact)||Number(b.buildingMatch??false)-Number(a.buildingMatch??false)||b.confidence-a.confidence);
 }
 const fail=(code:string,status=400)=>json({success:false,code},status);
@@ -97,15 +98,16 @@ Deno.serve(async req=>{
    if(geoKey){
     // Preserve the complete street, house and municipality. Retry once
     // without the postcode when the first lookup fails or finds no building.
-    const variants:("structured"|"without_postcode")[]=["structured","without_postcode"];
+    const variants:("structured"|"without_postcode"|"street"|"postal")[]=["structured","without_postcode","street","postal"];
     for(const variant of variants){
-     if(variant==="without_postcode"&&!/\b\d{5}-?\d{3}\b/.test(address))break;
+     if((variant==="without_postcode"||variant==="postal")&&!/\b\d{5}-?\d{3}\b/.test(address))continue;
+     if((variant==="street"||variant==="postal")&&candidates.length)break;
      try{
       const primary=await geoapify(address,geoKey,admin,variant);
       successful=true;
       for(const p of primary)if(!candidates.some(c=>c.latitude===p.latitude&&c.longitude===p.longitude&&c.exact===p.exact))candidates.push(p);
       console.info(JSON.stringify({event:"logistics_geoapify_result",variant,count:primary.length,exact:primary.some(c=>c.exact),postalMismatch:primary.some(c=>c.buildingMatch&&c.postalMismatch)}));
-      if(primary.some(c=>c.exact||c.buildingMatch&&c.postalMismatch))return json({success:true,candidates:primary.slice(0,5)});
+      if(primary.some(c=>c.exact||c.buildingMatch&&c.postalMismatch)||((variant==="street"||variant==="postal")&&primary.length))return json({success:true,candidates:primary.slice(0,5)});
      }catch(e){
       lastError=e;
       if(e instanceof ProviderError&&["quota_reached","quota_unavailable"].includes(e.code))throw e;
