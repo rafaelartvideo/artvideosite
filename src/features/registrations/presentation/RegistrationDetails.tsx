@@ -237,7 +237,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
     </div>
 
     <AdminStickyToolbar className="flex-wrap justify-end gap-2">
-      <BtnSecondary onClick={onClose}>Fechar</BtnSecondary>
+      <BtnSecondary onClick={onClose}>Voltar</BtnSecondary>
       {canEdit && !preview && <BtnPrimary onClick={onEdit}>Editar</BtnPrimary>}
     </AdminStickyToolbar>
   </AdminPage>;
