@@ -65,9 +65,23 @@ export function summarizeStationaryPeriods(points,{radiusM=50,minSeconds=60,maxG
  const stops=[];let anchor=null,last=null,samples=0;
  const finish=()=>{if(anchor&&last&&samples>=3){const durationSeconds=(Date.parse(last.recorded_at)-Date.parse(anchor.recorded_at))/1000;if(durationSeconds>=minSeconds)stops.push({latitude:anchor.latitude,longitude:anchor.longitude,startedAt:anchor.recorded_at,endedAt:last.recorded_at,durationSeconds});}anchor=null;last=null;samples=0;};
  for(const p of points){
-  if(!valid(p)){finish();continue;}
+  if(!valid(p)||(p.speed_mps!=null&&Number.isFinite(Number(p.speed_mps))&&Number(p.speed_mps)>1.5)){finish();continue;}
   if(last){const gap=(Date.parse(p.recorded_at)-Date.parse(last.recorded_at))/1000;if(gap<=0)continue;if(gap>maxGapSeconds||distanceKm(anchor,p)*1000>radiusM){finish();}}
   if(!anchor){anchor=p;samples=0;}last=p;samples++;
  }
  finish();return {stops,totalSeconds:stops.reduce((n,s)=>n+s.durationSeconds,0)};
+}
+
+/** Time between reliable fixes that exceeds the permitted heartbeat gap.
+ * Report as missing observation, never as stationary or moving time. */
+export function summarizeGpsCoverage(points,maxGapSeconds=120){
+ let previous=null,missingSeconds=0,gaps=0;
+ for(const p of points){
+  if(!valid(p))continue;
+  const time=Date.parse(p.recorded_at);
+  if(previous!==null&&time<=previous)continue;
+  if(previous!==null&&(time-previous)/1000>maxGapSeconds){missingSeconds+=(time-previous)/1000;gaps++;}
+  previous=time;
+ }
+ return {missingSeconds,gaps,lastFix:previous??0};
 }
