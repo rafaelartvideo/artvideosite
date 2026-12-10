@@ -128,12 +128,14 @@ async function memberHasPermission(admin: AdminClient, organizationId: string, u
   return Boolean(roleResult.data?.length || overrideResult.data?.length);
 }
 
-async function canCreateOrders(admin: AdminClient, organizationId: string, userId: string) {
+async function canCaptureOrderPhotos(admin: AdminClient, organizationId: string, userId: string) {
   const { data: moduleRow, error: moduleError } = await admin.from("organization_modules")
     .select("is_enabled").eq("organization_id", organizationId).eq("module_key", "orders").maybeSingle();
   if (moduleError) throw moduleError;
   if (moduleRow?.is_enabled !== true) return false;
-  return memberHasPermission(admin, organizationId, userId, "orders.create");
+  // Capture sessions only stage photos/serials; saving the OS and checklist keeps its own authorization.
+  return (await memberHasPermission(admin, organizationId, userId, "orders.create"))
+    || (await memberHasPermission(admin, organizationId, userId, "orders.edit"));
 }
 
 async function canEditProducts(admin: AdminClient, organizationId: string, userId: string) {
@@ -157,7 +159,7 @@ async function canUseCapture(admin: AdminClient, session: CaptureSession, userId
   if(session.capture_context === "registration")return canCaptureRegistration(admin,session.organization_id,userId);
   return session.capture_context === "product"
     ? canEditProducts(admin, session.organization_id, userId)
-    : canCreateOrders(admin, session.organization_id, userId);
+    : canCaptureOrderPhotos(admin, session.organization_id, userId);
 }
 async function requireCaptureAccess(admin: AdminClient, session: CaptureSession) {
   if (!(await canUseCapture(admin, session, session.created_by))) {
@@ -244,7 +246,7 @@ Deno.serve(async (request) => {
       const captureContext = input.context === "registration" ? "registration" : input.context === "product" ? "product" : "order";
       const allowed = captureContext === "registration" ? await canCaptureRegistration(admin,organizationId,user.id) : captureContext === "product"
         ? await canEditProducts(admin, organizationId, user.id)
-        : await canCreateOrders(admin, organizationId, user.id);
+        : await canCaptureOrderPhotos(admin, organizationId, user.id);
       if (!allowed) {
         return json({ success: false, error: "Você não possui permissão para iniciar esta captura." }, 403);
       }
