@@ -311,7 +311,7 @@ test("financial registries edit in the same modal with actions in its footer", (
     const code = source(name);
     assert.match(code, /if \(modalOpen\) return <AdminDialog/);
     assert.match(code, /footer=\{open \? editorFooter : listingFooter\}/);
-    assert.match(code, /<ArrowLeft size=\{16\} \/> Voltar/);
+    assert.match(code, /modalOpen \? "Voltar" : "Fechar"/);
     assert.match(code, /<Plus size=\{16\} \/> Novo/);
     assert.match(code, /onClose=\{closeModal\}/);
     assert.match(code, />\{open \? editor : listing\}<\/AdminDialog>/);
