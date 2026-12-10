@@ -40,13 +40,15 @@ export function classifyCandidate(address,p){
 }
 
 /** Geoapify address lookup: use structured parameters when available, never mix them with text. */
-export function geoapifyQuery(address){
+export function geoapifyQuery(address,variant="structured"){
  const a=parseAddress(address);
  const base={format:"json",limit:"5",filter:"countrycode:br",lang:"pt"};
  if(!a.street||!a.city||!a.region)return {...base,text:address};
+ if(variant==="street")return {...base,street:a.street,city:a.city,state:a.region,country:"Brazil"};
+ if(variant==="postal")return {...base,postcode:a.cep,city:a.city,state:a.region,country:"Brazil"};
  return {...base,street:a.street,...(a.house?{housenumber:a.house}:{}),city:a.city,state:a.region,country:"Brazil",...(a.cep?{postcode:a.cep}:{})};
 }
-const normalizedStreet=s=>fold(s).replace(/^r /,"rua ").replace(/^av /,"avenida ").replace(/^trav /,"travessa ");
+const normalizedStreet=s=>fold(s).replace(/^r /,"rua ").replace(/^av /,"avenida ").replace(/^trav /,"travessa ").replace(/^rod /,"rodovia ").replace(/^estr /,"estrada ");
 /** A mismatching postal code never changes the customer's saved address or silently confirms a pin. */
 export function classifyGeoapifyCandidate(address,p){
  const a=parseAddress(address),label=String(p.formatted??""),confidence=Number(p.rank?.confidence??0);
@@ -64,4 +66,15 @@ export function classifyGeoapifyCandidate(address,p){
  if(a.neighbourhood&&!p.postcode&&!neighbourhoodMatch)return null;
  const exact=buildingMatch&&!postalMismatch;
  return {exact,approximate:!exact,buildingMatch,postalMismatch,matchedPostalCode:String(p.postcode??"").slice(0,12),confidence};
+}
+
+/** A fallback is never an exact building match. Require the same municipality and state. */
+export function classifyGeoapifyFallback(address,p,variant){
+ const a=parseAddress(address),confidence=Number(p.rank?.confidence??0);
+ if(!a.city||!a.region||String(p.country_code??"").toLowerCase()!=="br"||!Number.isFinite(confidence)||confidence<.5)return null;
+ if(![p.city,p.municipality,p.county].some(v=>same(v,a.city))||!(same(p.state_code,a.uf)||same(p.state,a.region)))return null;
+ const postalMatch=Boolean(a.cep&&p.postcode&&zip(a.cep)===zip(p.postcode));
+ const streetMatch=Boolean(normalizedStreet(p.street)&&normalizedStreet(p.street)===normalizedStreet(a.street));
+ if(variant==="postal"?!postalMatch:!streetMatch||!["street","building","amenity"].includes(p.result_type))return null;
+ return {exact:false,approximate:true,buildingMatch:false,postalMismatch:Boolean(a.cep&&p.postcode&&!postalMatch),matchedPostalCode:String(p.postcode??"").slice(0,12),confidence,precision:variant==="postal"?"postal":"street"};
 }
