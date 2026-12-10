@@ -11,6 +11,16 @@ export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[
   if(error) throw error;
   return (data??[]) as LogisticsJob[];
 }
+export async function listJourneyJobs(org:string,shiftId:string):Promise<LogisticsJob[]> {
+  const rows:LogisticsJob[]=[];
+  for(let start=0;;start+=200){
+    const {data,error}=await supabase.from("logistics_jobs").select(fields).eq("organization_id",org).eq("shift_id",shiftId).order("window_start").order("id").range(start,start+199);
+    if(error)throw error;
+    const page=(data??[]) as LogisticsJob[];
+    rows.push(...page);
+    if(page.length<200)return rows;
+  }
+}
 export const LOGISTICS_HISTORY_PAGE_SIZE=12;
 export type LogisticsHistoryFilter="all"|"completed"|"cancelled"|"unlinked";
 export async function listJobHistory(org:string,page:number,filter:LogisticsHistoryFilter="all",kind:"all"|JobKind="all") {
