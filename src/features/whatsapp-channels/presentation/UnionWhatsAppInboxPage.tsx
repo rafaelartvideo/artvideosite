@@ -26,6 +26,7 @@ import { FutureOpportunityEditor,FutureOpportunitiesWorkspace } from "./FutureOp
 import { countAvailableFutureOpportunities,futureOpportunityQueryKey,markFutureOpportunityConverted,type FutureOpportunity } from "../infrastructure/future-opportunities.repository";
 import { UnionWhatsAppMediaViewer, WhatsAppVideoPreview } from "./UnionWhatsAppMediaViewer";
 import { WhatsAppAttachmentPreview } from "./WhatsAppAttachmentPreview";
+import { WhatsAppOrderImages, prepareWhatsAppOrderImage, type OrderImageOption } from "./WhatsAppOrderImages";
 import { HistoricalMessageBody } from "./HistoricalMessageBody";
 import { HistoryPager, ProtocolStatus, protocolTitle } from "./UnionWhatsAppProtocolHistory";
 import { UnionWhatsAppStickerPicker } from "./UnionWhatsAppStickerPicker";
@@ -456,7 +457,7 @@ function WhatsAppIcon({size=19}:{size?:number}={}) {
     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.149-.67.149-.198.297-.768.966-.94 1.164-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.76-1.653-2.057-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.173.198-.298.297-.496.099-.198.05-.372-.025-.52-.074-.15-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.01-.372-.012-.57-.012s-.52.074-.793.372-1.04 1.016-1.04 2.479 1.065 2.875 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.71.306 1.263.489 1.695.625.712.226 1.36.194 1.872.118.571-.085 1.758-.718 2.006-1.412.248-.694.248-1.289.173-1.412-.074-.124-.272-.198-.57-.347zm-5.43 7.287h-.003a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.999-3.648-.236-.374a9.86 9.86 0 01-1.51-5.262c.002-5.442 4.429-9.87 9.874-9.87a9.81 9.81 0 016.986 2.895 9.81 9.81 0 012.89 6.99c-.002 5.444-4.43 9.87-9.866 9.87zm8.405-18.284A11.8 11.8 0 0012.04 0C5.495 0 .169 5.325.166 11.87a11.8 11.8 0 001.586 5.925L.064 23.968l6.318-1.657a11.86 11.86 0 005.653 1.44h.005c6.545 0 11.872-5.325 11.875-11.87a11.81 11.81 0 00-3.468-8.396z"/>
   </svg>;
 }
-export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, initialMessage, onNotificationSent, embeddedDraft }: {
+export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, sourceOrderId, initialMessage, onNotificationSent, embeddedDraft }: {
   onBack: () => void; onConfigure: () => void; onOpenCustomer?: (customerId:string) => void; onOpenOrder?: (orderId:string) => void;
   embedded?: boolean; embeddedFullControls?: boolean; compactSignatureControls?:boolean; initialConversationId?: string | null;
   onEmbeddedReady?: (ready: boolean) => void;
@@ -470,6 +471,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   orderDocumentOptions?: Array<{id:string;label:string}>;
   orderDocumentsLoading?: boolean;
   onPrepareOrderDocument?: (templateId:string) => Promise<File>;
+  sourceOrderId?: string;
 }) {
   const { activeOrganizationId, hasPermission, user, profile } = useAuth();
   const futureQueryClient=useQueryClient();
@@ -613,12 +615,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [finishedStartError,setFinishedStartError] = useState("");
   const [sendingFinishedMessage,setSendingFinishedMessage] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [actionPanel, setActionPanel] = useState<"actions"|"quick"|"documents"|null>(null);
+  const [actionPanel, setActionPanel] = useState<"actions"|"quick"|"documents"|"images"|null>(null);
   const [quickReplies,setQuickReplies] = useState<WhatsAppQuickReply[]>([]);
   const [quickReplyHasOperator,setQuickReplyHasOperator]=useState(false);
   const [quickLoading,setQuickLoading] = useState(false);
   const [quickError,setQuickError] = useState("");
   const [documentPreparing,setDocumentPreparing] = useState<string|null>(null);
+  const [orderImagePreparing,setOrderImagePreparing]=useState(false);
+  const orderImageGate=useRef<object|null>(null);
   const actionPanelRef=useRef<HTMLDivElement|null>(null);
   const [stickerOpen,setStickerOpen]=useState(false);
   const [stickers,setStickers]=useState<UnionWhatsAppSavedSticker[]>([]);
@@ -752,9 +756,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   useEffect(() => {
     if(!actionPanel)return;
     const onPointer=(event:PointerEvent)=>{
+      if((event.target as Element|null)?.closest?.("[data-crm-media-overlay]"))return;
       if(actionPanelRef.current && !actionPanelRef.current.contains(event.target as Node))setActionPanel(null);
     };
-    const onKey=(event:KeyboardEvent)=>{if(event.key==="Escape")setActionPanel(null);};
+    const onKey=(event:KeyboardEvent)=>{if(event.key==="Escape"&&!event.defaultPrevented)setActionPanel(null);};
     document.addEventListener("pointerdown",onPointer);
     document.addEventListener("keydown",onKey);
     return()=>{document.removeEventListener("pointerdown",onPointer);document.removeEventListener("keydown",onKey);};
@@ -766,6 +771,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   useEffect(()=>{
     setFinishedFirstMessage("");setFinishedStartError("");
     finishedSendRef.current=null;finishedSendGate.current=null;setSendingFinishedMessage(false);
+    orderImageGate.current=null;setOrderImagePreparing(false);setActionPanel(null);
     optimizeSeq.current++;setImageOptimizing(false);setAttachment(null);
     setMediaPreview(current=>{if(current && !pendingMediaPreviewUrlsRef.current.has(current))previewUrls.release(current);return null;});
   },[selectedId,activeOrganizationId,activeChannelId,activeChannelPhone]);
@@ -2647,6 +2653,24 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     }finally{setDocumentPreparing(null);}
   };
 
+  const prepareOrderImage = async (image:OrderImageOption) => {
+    if(orderImageGate.current || !hasPermission("orders.section.images") ||
+      !(canReply || canStartFinished || (embeddedDraft && canSend && canAction("start"))))return;
+    const gate={};orderImageGate.current=gate;setOrderImagePreparing(true);
+    const org=activeOrganizationId,threadId=selectedId,account=activeChannelPhone;
+    const isCurrent=()=>orderImageGate.current===gate&&organizationRef.current===org&&selectedIdRef.current===threadId&&accountRef.current===account;
+    try{
+      const file=await prepareWhatsAppOrderImage(image);
+      if(!isCurrent())return;
+      await onChooseMedia(file);
+      if(isCurrent())setActionPanel(null);
+    }catch(reason){
+      if(isCurrent())reportError(systemErrorMessage(reason,"Não foi possível anexar a imagem da OS."));
+    }finally{
+      if(orderImageGate.current===gate){orderImageGate.current=null;setOrderImagePreparing(false);}
+    }
+  };
+
   const sendText = () => {
     if (!selected || !activeOrganizationId || !canReply || submitGateRef.current || imageOptimizing || (!draft.trim() && !attachment)) return;
     if(replyTarget && attachment){
@@ -2910,7 +2934,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const renderConversationComposer=(first:boolean,finished=false)=>{
     const value=finished?finishedFirstMessage:draft;
     const osDraft=first&&!finished&&embedded?embeddedDraft:undefined;
-    const busy=first&&(finished?sendingFinishedMessage:osDraft?osDraft.starting:starting);
+    const busy=orderImagePreparing || (first&&(finished?sendingFinishedMessage:osDraft?osDraft.starting:starting));
     const mediaEnabled=!first || finished || Boolean(canSend && canAction("start") && (osDraft || newConversationDraft));
     const firstError=first?(finished?finishedStartError:osDraft?osDraft.error:newDraftError):"";
     const customerName=finished?(selected?.contact_name||""):(first?osDraft?.name||newConversationDraft?.name||"":selected?.contact_name||"");
@@ -2919,6 +2943,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       else{setDraft(next);if(first){if(osDraft)osDraft.onEditMessage();else setNewDraftError("");}}
     };
     const submit=()=>{
+      if(orderImagePreparing)return;
       // The OS draft keeps its own authorized first-send flow. Preserve the
       // normal inbox and finished-conversation dispatch paths unchanged.
       if(osDraft){
@@ -2928,7 +2953,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       if(first){if(finished)void sendFinishedFirstMessage();else if(!imageOptimizing&&!recording)void sendNewConversationFirstMessage(value,attachment);}else sendText();
     };
     return <div className="mx-auto max-w-4xl">{firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}
-                {mediaEnabled && imageOptimizing && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+                {mediaEnabled && (imageOptimizing || orderImagePreparing) && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
                   <LoaderCircle size={14} className="animate-spin"/> Otimizando imagem antes do envio...
                 </div>}
                 {mediaEnabled && recording && <div role="status" className="mb-2 flex items-center gap-2 text-xs font-semibold text-red-600">
@@ -3007,6 +3032,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                           className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
                           <FileText size={17}/> Enviar documento da OS
                         </button>}
+                        {mediaEnabled && !replyTarget && hasPermission("orders.details.view") && hasPermission("orders.section.images") &&
+                          (sourceOrderId || (!first && selectedId && hasPermission("customers.view"))) &&
+                          <button type="button" role="menuitem" onClick={()=>setActionPanel("images")}
+                            className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
+                            <ImageIcon size={17}/> Enviar imagem da OS
+                          </button>}
                       </div> : <div className="flex min-h-0 flex-1 flex-col">
                         <div className="mb-3 flex shrink-0 items-center gap-2">
                           <button type="button" onClick={()=>setActionPanel("actions")}
@@ -3014,10 +3045,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
                             <ChevronLeft size={18}/>
                           </button>
-                          <p className="text-sm font-bold">{actionPanel==="quick"?"Mensagens rápidas":"Documentos da OS"}</p>
+                          <p className="text-sm font-bold">{actionPanel==="quick"?"Mensagens rápidas":actionPanel==="images"?"Imagens da OS":"Documentos da OS"}</p>
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto">
-                        {actionPanel==="quick" ? quickLoading ?
+                        {actionPanel==="images" && activeOrganizationId ? <WhatsAppOrderImages
+                          key={JSON.stringify([activeOrganizationId,selectedId,sourceOrderId,activeChannelPhone])}
+                          organizationId={activeOrganizationId} conversationId={selectedId||null} orderId={sourceOrderId}
+                          linkedOrderId={selected?.service_order_id} busy={orderImagePreparing || imageOptimizing || Boolean(documentPreparing)}
+                          onPick={image=>void prepareOrderImage(image)}/> : actionPanel==="quick" ? quickLoading ?
                           <div role="status" aria-label="Carregando mensagens rápidas"
                             className="flex h-full min-h-16 items-center justify-center">
                             <LoaderCircle size={18} className="animate-spin text-muted-foreground"/>
@@ -3047,6 +3082,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                                 {documentPreparing===item.id && <LoaderCircle className="animate-spin" size={15}/>}
                               </button>)}
                           </div>}
+                        {actionPanel==="images" && <p className="mt-2 text-xs text-muted-foreground">Selecione a seta para anexar a foto. Revise antes de enviar.</p>}
                         {actionPanel==="documents" && <p className="mt-2 text-xs text-muted-foreground">
                           O PDF será anexado ao campo de mensagem. Revise antes de enviar.
                         </p>}
