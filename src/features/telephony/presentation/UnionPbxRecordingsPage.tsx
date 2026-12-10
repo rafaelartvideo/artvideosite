@@ -53,6 +53,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
    queryKey:['pbx','recordings',organizationId,userId,filter,filters,page,pageSize],
    // Fetch on entry to the recordings tab or explicit list actions, never on a timer.
    enabled:view&&tab==='recordings',staleTime:0,refetchOnMount:'always',refetchInterval:false,refetchOnWindowFocus:false,refetchOnReconnect:false,
+   placeholderData:previous=>previous,
    queryFn:({signal})=>createRecordingsApi(supabase,organizationId,signal).search(filter,page,pageSize,filters),
  });
  const listLoading=view&&tab==='recordings'&&recordings.isPending&&!recordings.data;
@@ -62,9 +63,9 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
  const [knownOptions,setKnownOptions]=useState<{employees:string[];extensions:string[]}>({employees:[],extensions:[]});
  useEffect(()=>{if(!recordings.data)return;setKnownOptions(old=>({employees:[...new Set([...old.employees,...recordings.data.rows.flatMap(r=>r.employee_name?[r.employee_name]:[])])],extensions:[...new Set([...old.extensions,...recordings.data.rows.flatMap(r=>r.extension_number==null?[]:[String(r.extension_number)])])]}));},[recordings.data]);
  const directory=useQuery({queryKey:['pbx','recording-filter-options',organizationId,userId],enabled:view&&tab==='recordings'&&filtersOpen,staleTime:300000,retry:false,refetchOnWindowFocus:false,queryFn:async({signal})=>{const [employees,extensions]=await Promise.all([supabase.from('employees').select('full_name').eq('organization_id',organizationId).order('full_name').limit(1000).abortSignal(signal),supabase.from('pbx_extensions').select('number,display_name').eq('organization_id',organizationId).order('number').limit(1000).abortSignal(signal)]);return {employees:employees.data??[],extensions:extensions.data??[],partial:Boolean(employees.error||extensions.error)};}});
- const employeeOptions=[...new Set([...knownOptions.employees,...(directory.data?.employees??[]).map(r=>r.full_name).filter((n):n is string=>Boolean(n)),...(filters.employee?[filters.employee]:[])])].sort((a,b)=>a.localeCompare(b,'pt-BR'));
- const extensionNames=new Map((directory.data?.extensions??[]).map(r=>[String(r.number),r.display_name]));
- const extensionOptions=[...new Set([...knownOptions.extensions,...extensionNames.keys(),...(filters.extension?[filters.extension]:[])])].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
+ const employeeOptions=[...new Set<string>([...knownOptions.employees,...(directory.data?.employees??[]).map(r=>r.full_name).filter((n):n is string=>Boolean(n)),...(filters.employee?[filters.employee]:[])])].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ const extensionNames=new Map<string,string>((directory.data?.extensions??[]).map(r=>[String(r.number),String(r.display_name??'')]));
+ const extensionOptions=[...new Set<string>([...knownOptions.extensions,...extensionNames.keys(),...(filters.extension?[filters.extension]:[])])].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
  useEffect(()=>{const value=customerSearch.trim();if(value===filters.customer)return;const timer=setTimeout(()=>{setFilters(f=>({...f,customer:value}));setPage(1);},350);return()=>clearTimeout(timer);},[customerSearch,filters.customer]);
  useEffect(()=>{if(!filtersOpen)return;const close=(event:PointerEvent)=>{const target=event.target;if(target instanceof Element&&!filterPanel.current?.contains(target)&&!target.closest('[data-slot="select-content"],[role="listbox"]'))setFiltersOpen(false);};const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!document.querySelector('[role="listbox"][data-state="open"]')){event.stopPropagation();setFiltersOpen(false);}};document.addEventListener('pointerdown',close);document.addEventListener('keydown',escape,true);return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',escape,true);};},[filtersOpen]);
  useEffect(()=>{const timer=setTimeout(()=>{setFilter(search.trim());setPage(1);},350);return()=>clearTimeout(timer);},[search]);
@@ -197,7 +198,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
      <input type="search" value={search} maxLength={100} onChange={event=>setSearch(event.target.value)} placeholder="Buscar por número, cliente, ramal ou funcionário" aria-label="Buscar gravações"
       className={INPUT+" h-10 w-full pl-9 pr-3 text-sm"}/>
     </label><div className="relative shrink-0"><AdminButton variant={hasFilters?'tertiary':'secondary'} aria-expanded={filtersOpen} aria-controls="pbx-recording-filters" onClick={()=>setFiltersOpen(open=>!open)}><Filter size={16}/> Filtros</AdminButton>{hasFilters&&<button type="button" aria-label="Limpar filtros" title="Limpar filtros" onClick={clearFilters} className="absolute -right-1.5 -top-1.5 z-10 grid size-5 place-items-center rounded-full border border-destructive/40 bg-card text-red-500 shadow-sm hover:bg-red-500/10"><X size={13} strokeWidth={2.5}/></button>}</div><AdminIconButton variant="tertiary" ariaLabel="Atualizar gravações" title="Atualizar gravações" loading={recordings.isFetching&&!listLoading} disabled={recordings.isFetching} onClick={()=>void recordings.refetch()}><RefreshCw size={16}/></AdminIconButton></div>
-    {filtersOpen&&<div id="pbx-recording-filters" role="region" aria-label="Filtros de gravações" className="absolute inset-x-0 top-full z-30 mt-2 rounded-lg border border-border bg-popover p-3 shadow-xl">
+    {filtersOpen&&<div id="pbx-recording-filters" role="region" aria-label="Filtros de gravações" className="absolute inset-x-0 top-full z-30 mt-2 max-h-[min(50dvh,380px)] overflow-y-auto rounded-lg border border-border bg-popover p-3 shadow-xl lg:max-h-none lg:overflow-visible">
      <div className="grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1fr)_minmax(290px,1.5fr)]">
       <div className="min-w-0"><AdminFieldLabel label="Funcionário"/><AdminSelect ariaLabel="Funcionário" value={filters.employee} loading={directory.isFetching} onValueChange={value=>changeFilter('employee',value)} options={[{value:'',label:'Todos'},...employeeOptions.map(value=>({value,label:value}))]}/></div>
       <div className="min-w-0"><AdminFieldLabel label="Ramal"/><AdminSelect ariaLabel="Ramal" value={filters.extension} loading={directory.isFetching} onValueChange={value=>changeFilter('extension',value)} options={[{value:'',label:'Todos'},...extensionOptions.map(value=>({value,label:extensionNames.get(value)?value+' · '+extensionNames.get(value):value}))]}/></div>
@@ -207,7 +208,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
      {directory.data?.partial&&<p className="mt-2 text-xs text-muted-foreground">Opções limitadas aos registros já consultados quando o cadastro não estiver acessível.</p>}
     </div>}
    </div>
-   {mediaError&&<p role="alert" className="text-sm text-destructive">{mediaError}</p>}
+   {mediaError&&<p role="alert" className="shrink-0 text-sm text-destructive">{mediaError}</p>}
    {listLoading?<div className="flex min-h-0 flex-1 items-center justify-center"><PbxSettingsSpinner/></div>:recordings.isError?<div className="space-y-2 text-center text-sm text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><AdminButton variant="secondary" onClick={()=>void recordings.refetch()}>Tentar novamente</AdminButton></div>:
    <section aria-label="Gravações da empresa" className={embedded?"flex min-h-0 flex-1 flex-col":"min-h-0"}><AdminCard square className={embedded?"flex min-h-0 flex-1 flex-col":""}>
     <div className={embedded?"min-h-0 flex-1 overflow-auto overscroll-contain":"max-h-[min(65dvh,650px)] overflow-auto"}>
