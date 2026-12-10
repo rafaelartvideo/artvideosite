@@ -57,7 +57,7 @@ test('recording list is server-paginated and both playback and download use auth
  for(const snippet of ['AdminSubsectionTabs<Tab>','label:\'Geral\'','label:\'Gravação\'','Buscar por número, cliente, ramal ou funcionário','PaginationBar','downloadBlobFile','extension_number','employee_name','contact_name'])assert.ok(page.includes(snippet),snippet);
 });
 
-test('recording duration and modal layout use shared components',async()=>{const api=await load();assert.equal(api.formatRecordingDuration(139.74000000000001),'2min 19s');assert.equal(api.formatRecordingDuration(3661),'1h 01min 01s');assert.equal(api.formatRecordingDuration(12.4),'12s');const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');for(const snippet of ['PbxSettingsFooter','<AdminCard square>','showFilteredTotal={hasFilters}','preparePbxPrompt','playOnLoad','variant="tertiary"','Cliente / Número'])assert.ok(page.includes(snippet),snippet);});
+test('recording duration and modal layout use shared components',async()=>{const api=await load();assert.equal(api.formatRecordingDuration(139.74000000000001),'2min 19s');assert.equal(api.formatRecordingDuration(3661),'1h 01min 01s');assert.equal(api.formatRecordingDuration(12.4),'12s');const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');for(const snippet of ['PbxSettingsFooter','<AdminCard square className=','showFilteredTotal={false}','preparePbxPrompt','playOnLoad','variant="tertiary"','Cliente / Número'])assert.ok(page.includes(snippet),snippet);});
 
 test('customer and PABX recordings reuse the CRM audio player while only the customer table scrolls progressively',async()=>{
  const customer=readFileSync('src/features/customers/presentation/CustomerRecordings.tsx','utf8');
@@ -91,3 +91,13 @@ test('recordings table plays inline with one persistent player and queries only 
  assert.match(modal,/section==="gravacoes"\?<Recordings/);
  assert.match(page,/Atualizar gravações/);
 });
+
+ test('recordings modal keeps the table as the only vertical scroller on the recordings tab',()=>{
+ const page=readFileSync('src/features/telephony/presentation/UnionPbxRecordingsPage.tsx','utf8');
+ const dialog=readFileSync('src/features/telephony/presentation/UnionPbxSettingsDialog.tsx','utf8');
+ assert.ok(page.includes('min-h-0 flex-1 overflow-auto overscroll-contain'));
+ assert.ok(dialog.includes('!pt-0 !overflow-hidden flex flex-col'));
+ assert.ok(page.includes('absolute inset-x-0 top-full'));
+ assert.ok(page.includes('countTone:'));assert.ok(page.includes('aria-label="Limpar filtros"'));
+ assert.doesNotMatch(page,/Aplicar filtros|Total de gravações:/);
+ });
