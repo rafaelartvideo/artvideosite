@@ -108,9 +108,7 @@ export function OrderCustomerDetailsSection({
   const customer = detail.customer as any;
   const whatsappContact = phoneContactLinks(customer?.whatsapp || customer?.phone);
   const customerAddress = (customer?.addresses || []).find((item: Address) => item.is_default) || customer?.addresses?.[0];
-  // O mapa dos detalhes deve corresponder ao endereço exibido, não a um vínculo antigo.
-  const registeredAddressMapUrl = getAddressMapUrl(customerAddress ? { ...customerAddress, shared_map_url: undefined } : null);
-  const customerMapUrl = detail.service_type?.is_disposal ? null : registeredAddressMapUrl || getAddressMapUrl(customerAddress);
+  const customerMapUrl = detail.service_type?.is_disposal ? null : getAddressMapUrl(customerAddress);
   const contactActionClass = "inline-flex !h-9 !min-h-9 w-9 shrink-0 items-center justify-center rounded-lg border !leading-none text-xs font-bold normal-case tracking-normal transition-colors sm:w-28 sm:gap-1.5 sm:px-2";
   const actionLabelClass = "hidden sm:inline";
   return hasPermission("orders.section.customer") ? (
@@ -125,7 +123,7 @@ export function OrderCustomerDetailsSection({
                 rel="noreferrer"
                 aria-label="Abrir endereço no mapa"
                 className={`${contactActionClass} admin-action-blue-outline`}
-                title={registeredAddressMapUrl ? "Abrir endereço cadastrado no mapa" : "Abrir localização compartilhada"}
+                title={customerAddress?.shared_map_url ? "Abrir localização enviada pelo cliente" : "Abrir endereço no mapa"}
               >
                 <MapPin size={14} /><span className={actionLabelClass}>Mapa</span>
               </a>
