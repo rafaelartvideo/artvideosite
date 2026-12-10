@@ -290,7 +290,7 @@ export function OrderCompletionPaymentSection({
                 const changeDue=Math.max(0,cashDifference);
                 return (
                 <div key={installment.id} className="min-w-0 bg-card px-3 py-3 sm:px-4">
-                  <div className={cn("grid min-w-0 gap-3 xl:items-end",cash?"xl:grid-cols-[minmax(110px,0.75fr)_minmax(125px,0.85fr)_minmax(180px,1.15fr)_88px_minmax(140px,0.8fr)_42px]":"xl:grid-cols-[minmax(140px,0.9fr)_minmax(200px,1.5fr)_88px_minmax(140px,0.8fr)_42px]")}>
+                  <div className={cn("grid min-w-0 items-start gap-3",cash?"xl:grid-cols-[minmax(110px,0.75fr)_minmax(125px,0.85fr)_minmax(180px,1.15fr)_88px_minmax(140px,0.8fr)_42px]":"xl:grid-cols-[minmax(140px,0.9fr)_minmax(200px,1.5fr)_88px_minmax(140px,0.8fr)_42px]")}>
                     <FCurrencyInput
                       label={`Valor${completion.installments.length > 1 ? ` · ${index + 1}ª` : ""}`}
                       value={installment.amount}
@@ -313,7 +313,7 @@ export function OrderCompletionPaymentSection({
                     />
 
                     <div className="min-w-0">
-                      <div className="mb-1.5 flex items-center gap-1 text-xs font-bold text-foreground">
+                      <div className="mb-1.5 flex h-4 items-center gap-1 text-xs font-bold text-foreground">
                         <span>Recebido</span>
                         <Popover>
                           <PopoverTrigger asChild><button type="button" aria-label="Entenda o recebimento" className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:text-primary"><CircleHelp size={14} /></button></PopoverTrigger>
@@ -358,7 +358,7 @@ export function OrderCompletionPaymentSection({
                       <div className="hidden xl:block" />
                     )}
 
-                    <div className="flex items-end justify-end">
+                    <div className="flex justify-end xl:pt-[22px]">
                       <AdminIconButton
                         ariaLabel="Remover parcela"
                         title="Remover parcela"
@@ -404,11 +404,11 @@ export function OrderCompletionPaymentSection({
       </div>
     )}
 
-    <div className="grid min-w-0 gap-4 border-t border-border pt-4 lg:grid-cols-[minmax(0,1fr)_minmax(240px,0.7fr)] lg:items-center">
+    <div className="grid min-w-0 gap-4 border-t border-border pt-4 lg:grid-cols-[minmax(0,1fr)_minmax(240px,0.7fr)] lg:items-start">
       <div className="min-w-0">
         <p className="mb-2 text-xs font-black uppercase tracking-[0.1em] text-foreground">Desconto</p>
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
-          <div className="flex shrink-0 rounded-lg border border-border bg-muted/35 p-1">
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
+          <div className="flex shrink-0 rounded-lg border border-border bg-muted/35 p-1 sm:mt-[22px]">
             <button
               type="button"
               disabled={saving}
