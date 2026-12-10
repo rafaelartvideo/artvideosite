@@ -1868,8 +1868,28 @@ test("Imagens da OS compartilham o compositor, com visualização e envio explí
   assert.match(gallery,/<UnionWhatsAppMediaViewer/);
   assert.match(gallery,/\.eq\("organization_id",org\)\.eq\("id",orderId\)/);
   assert.match(gallery,/createSignedUrls/);
-  assert.match(gallery,/image\/jpeg","image\/png/);
+  assert.match(gallery,/new File\(\[jpeg\],[\s\S]*?type:"image\/jpeg"/);
   assert.doesNotMatch(gallery,/send_media|send_text/);
   for (const source of ["service_order_media","service_order_situation_media","service_order_quote_photos","getOrderChecklist","listServiceOrderSolutionAttempts"]) assert.ok(gallery.includes(source));
+  assert.ok((await transformWithEsbuild(gallery,"WhatsAppOrderImages.tsx",{loader:"tsx"})).code);
+});
+
+
+test("fotos da OS identificam conteúdo real mesmo sem MIME de imagem no storage",async()=>{
+  const source=read("src/features/whatsapp-channels/domain/order-photo-mime.ts");
+  const {code}=await transformWithEsbuild(source,"order-photo-mime.ts",{loader:"ts"});
+  const {detectOrderPhotoMime}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+  const webp=Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA","base64");
+  assert.equal(detectOrderPhotoMime(webp),"image/webp");
+  assert.equal(detectOrderPhotoMime(Uint8Array.of(0xff,0xd8,0xff,0xe0)),"image/jpeg");
+  assert.equal(detectOrderPhotoMime(Uint8Array.of(0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a)),"image/png");
+  assert.equal(detectOrderPhotoMime(Buffer.from("%PDF-1.7")) ,null);
+  assert.equal(detectOrderPhotoMime(Buffer.from("<html>access denied</html>")),null);
+  assert.equal(detectOrderPhotoMime(Buffer.from("RIFF0000WAVE")),null);
+  const gallery=read("src/features/whatsapp-channels/presentation/WhatsAppOrderImages.tsx");
+  assert.match(gallery,/detectOrderPhotoMime\(new Uint8Array\(await blob.slice\(0,128\).arrayBuffer\(\)\)\)/);
+  assert.match(gallery,/await photo.decode\(\)/);
+  assert.match(gallery,/ctx.rotate\(rotation\*Math.PI\/180\)/);
+  assert.doesNotMatch(gallery,/!type.startsWith\("image\/"\)/);
   assert.ok((await transformWithEsbuild(gallery,"WhatsAppOrderImages.tsx",{loader:"tsx"})).code);
 });
