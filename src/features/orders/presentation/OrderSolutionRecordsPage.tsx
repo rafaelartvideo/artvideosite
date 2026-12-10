@@ -71,7 +71,7 @@ export function OrderSolutionRecordsPage({
       })}
     </div>
 
-    <AdminStickyToolbar><BtnSecondary onClick={onClose}>Voltar para a OS</BtnSecondary></AdminStickyToolbar>
+    <AdminStickyToolbar><BtnSecondary onClick={onClose}>Voltar</BtnSecondary></AdminStickyToolbar>
   </AdminPage>;
 }
 
