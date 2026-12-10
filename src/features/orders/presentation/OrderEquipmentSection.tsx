@@ -16,6 +16,7 @@ import type { OrderImageKind } from "../domain/order-image";
 
 export function OrderEquipmentSection({
   intakeMode = false,
+  inlineReceipt = false,
   disposalMode = false,
   form,
   rules,
@@ -43,6 +44,7 @@ export function OrderEquipmentSection({
   orderId,
 }: {
   intakeMode?: boolean;
+  inlineReceipt?: boolean;
   disposalMode?: boolean;
   form: any;
   rules: RuleSet;
@@ -84,7 +86,7 @@ export function OrderEquipmentSection({
   };
 
   const readSerialCode = async (file?: File) => {
-    if (!file || editing) return;
+    if (!file || (editing && !canFillSerial)) return;
     const generation = ++scanGeneration.current;
     setScanOpen(true);
     setScanBusy(true);
@@ -104,7 +106,7 @@ export function OrderEquipmentSection({
   };
 
   const editingOS = editing;
-  const receiving = Boolean(editingOS && !disposalMode && form.equipment_provisional_fields?.length && !form.equipment_received_at);
+  const receiving = Boolean(editingOS && !disposalMode && (inlineReceipt || form.equipment_provisional_fields?.length) && !form.equipment_received_at);
   const canFillSerial = receiving && !form.serial_number_original;
   const hasPermission = (permission: string) => permission === "equipment.create" && canCreate;
   const setQuickEquipment = (open: boolean) => {
@@ -170,10 +172,12 @@ export function OrderEquipmentSection({
   return (
     <Section
       title="Equipamento"
-      actions={!editingOS && showImages && canAddImages ? (
+      actions={(!editingOS || receiving) && showImages && canAddImages ? (
         <div className="hidden md:block">
           <DeviceCaptureBridge
-            onSerial={value => { if (showSerial) upF("serial_number", value); }}
+            standalonePhotos={receiving}
+            equipmentTypeId={receiving ? undefined : form.equipment_type_id}
+            onSerial={value => { if (showSerial && (!editingOS || canFillSerial)) upF("serial_number", value); }}
             onPhoto={(file, kind) => onAddImages([file], kind)}
           />
         </div>
@@ -279,7 +283,7 @@ export function OrderEquipmentSection({
             />
           </div>
 
-          {!editingOS && (
+          {(!editingOS || canFillSerial) && (
             <AdminButton
               variant="secondary"
               onClick={() => scannerInput.current?.click()}
