@@ -33,9 +33,11 @@ export function classifyCandidate(address,p){
  const cityMatch=[p.locality,p.localadmin,p.county,p.borough].some(v=>same(v,a.city))||contains(label,a.city);
  const regionMatch=!p.region&&!p.region_a||same(p.region,a.region)||same(p.region_a,a.uf)||contains(label,a.region);
  const postalMatch=!p.postalcode||!a.cep||zip(p.postalcode)===zip(a.cep);
+ const positivePostal=Boolean(a.cep&&p.postalcode&&zip(p.postalcode)===zip(a.cep));
+ const positiveNeighbourhood=Boolean(a.neighbourhood&&([p.neighbourhood,p.borough].some(v=>same(v,a.neighbourhood))||contains(label,a.neighbourhood)));
  const streetLayer=["address","street","venue"].includes(p.layer);
  const approximate=streetLayer&&streetMatch&&cityMatch&&regionMatch;
- const exact=Boolean(approximate&&postalMatch&&a.house&&p.layer==="address"&&same(p.housenumber,a.house)&&confidence>=.8&&p.match_type!=="fallback");
+ const exact=Boolean(approximate&&postalMatch&&(!a.cep&&!a.neighbourhood||positivePostal||positiveNeighbourhood)&&a.house&&p.layer==="address"&&same(p.housenumber,a.house)&&confidence>=.8&&p.match_type!=="fallback");
  return {exact,approximate:approximate&&!exact};
 }
 
@@ -44,6 +46,7 @@ export function geoapifyQuery(address,variant="structured"){
  const a=parseAddress(address);
  const base={format:"json",limit:"5",filter:"countrycode:br",lang:"pt"};
  if(!a.street||!a.city||!a.region)return {...base,text:address};
+ if(variant==="full_text")return {...base,text:[a.street,a.house,a.neighbourhood,a.city,a.region,a.cep,"Brasil"].filter(Boolean).join(", ")};
  if(variant==="street")return {...base,street:a.street,city:a.city,state:a.region,country:"Brazil"};
  if(variant==="postal")return {...base,postcode:a.cep,city:a.city,state:a.region,country:"Brazil"};
  return {...base,street:a.street,...(a.house?{housenumber:a.house}:{}),city:a.city,state:a.region,country:"Brazil",...(a.cep?{postcode:a.cep}:{})};
@@ -64,7 +67,8 @@ export function classifyGeoapifyCandidate(address,p){
  if(postalMismatch&&!(buildingMatch&&neighbourhoodMatch))return null;
  if(a.house&&p.result_type==="building"&&p.housenumber&&!same(p.housenumber,a.house))return null;
  if(a.neighbourhood&&!p.postcode&&!neighbourhoodMatch)return null;
- const exact=buildingMatch&&!postalMismatch;
+ const positivePostal=Boolean(a.cep&&p.postcode&&zip(a.cep)===zip(p.postcode));
+ const exact=buildingMatch&&!postalMismatch&&(!a.cep&&!a.neighbourhood||positivePostal||neighbourhoodMatch);
  return {exact,approximate:!exact,buildingMatch,postalMismatch,matchedPostalCode:String(p.postcode??"").slice(0,12),confidence};
 }
 
