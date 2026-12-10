@@ -427,7 +427,7 @@ export function OrderDetailsPage(props: Props) {
   // Um termo de devolução formal só é imprimível pelo PDF final assinado.
   // Nunca oferecer uma cópia genérica sem assinaturas como comprovante da entrega.
   const quoteDocumentAvailable = quoteWorkflowEnabled && quoteState?.orderId === detail?.id &&
-    isPrintableQuoteStatus(quoteState.status);
+    isPrintableQuoteStatus(quoteState?.status);
   const documentTemplates = printTemplates.templates.filter(template =>
     template.is_active !== false && !pendingEquipment && template.document_type !== "TERMO_DEVOLUCAO_SEM_REPARO"
       && isOrderTerminalDocumentVisible(template.document_type, detail));
