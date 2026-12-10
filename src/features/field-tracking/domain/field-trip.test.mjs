@@ -57,3 +57,13 @@ test("stationary periods require continuous nearby GPS samples and preserve sepa
  assert.equal(summarizeStationaryPeriods([point(0,0),point(60,0,{accuracy_m:150}),point(120,0),point(180,0)]).totalSeconds,0);
  assert.equal(summarizeStationaryPeriods([point(0,0),point(60,.001),point(120,.002)]).totalSeconds,0);
 });
+
+test("stationary time is recognized after one minute but never grows across a signal outage",()=>{
+ const samples=[0,9,16,23,46,54,69,74].map((seconds,i)=>point(seconds,i%2?.00003:0));
+ const observed=summarizeStationaryPeriods(samples);
+ assert.equal(observed.totalSeconds,74);
+ assert.equal(observed.stops.length,1);
+ assert.equal(summarizeStationaryPeriods([...samples,point(500,0)]).totalSeconds,74);
+ assert.equal(summarizeStationaryPeriods([point(0,0),point(30,0),point(59,0)]).totalSeconds,0);
+ assert.equal(summarizeStationaryPeriods([point(0,0),point(30,0),point(60,0)]).totalSeconds,60);
+});
