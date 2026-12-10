@@ -85,7 +85,7 @@ export function EmployeeAccessHoursDialog({ organizationId, entityId, employeeNa
     className="w-[min(97vw,1160px)] !max-w-[1160px]"
     bodyClassName="space-y-4 !p-3 sm:!p-5"
     footer={<div className="flex justify-end gap-2">
-      <AdminButton variant="secondary" disabled={busy} onClick={onClose}>Voltar</AdminButton>
+      <AdminButton variant="secondary" disabled={busy} onClick={onClose}>Fechar</AdminButton>
       {canEdit && <BtnPrimary loading={busy} loadingText="Salvando..." disabled={copying || Boolean(invalid) || Boolean(entityId && !stagedHours && detail.isPending)}
         onClick={() => void save()}>Salvar horários</BtnPrimary>}
     </div>}>
