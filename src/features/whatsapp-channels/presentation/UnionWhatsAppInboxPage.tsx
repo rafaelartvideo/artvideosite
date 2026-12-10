@@ -457,7 +457,7 @@ function WhatsAppIcon({size=19}:{size?:number}={}) {
     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.149-.67.149-.198.297-.768.966-.94 1.164-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.76-1.653-2.057-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.173.198-.298.297-.496.099-.198.05-.372-.025-.52-.074-.15-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.01-.372-.012-.57-.012s-.52.074-.793.372-1.04 1.016-1.04 2.479 1.065 2.875 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.71.306 1.263.489 1.695.625.712.226 1.36.194 1.872.118.571-.085 1.758-.718 2.006-1.412.248-.694.248-1.289.173-1.412-.074-.124-.272-.198-.57-.347zm-5.43 7.287h-.003a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.999-3.648-.236-.374a9.86 9.86 0 01-1.51-5.262c.002-5.442 4.429-9.87 9.874-9.87a9.81 9.81 0 016.986 2.895 9.81 9.81 0 012.89 6.99c-.002 5.444-4.43 9.87-9.866 9.87zm8.405-18.284A11.8 11.8 0 0012.04 0C5.495 0 .169 5.325.166 11.87a11.8 11.8 0 001.586 5.925L.064 23.968l6.318-1.657a11.86 11.86 0 005.653 1.44h.005c6.545 0 11.872-5.325 11.875-11.87a11.81 11.81 0 00-3.468-8.396z"/>
   </svg>;
 }
-export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, sourceOrderId, initialMessage, onNotificationSent, embeddedDraft }: {
+export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, sourceOrderId, onEmbeddedNewOrder, embeddedNewOrderDisabled=false, initialMessage, onNotificationSent, embeddedDraft }: {
   onBack: () => void; onConfigure: () => void; onOpenCustomer?: (customerId:string) => void; onOpenOrder?: (orderId:string) => void;
   embedded?: boolean; embeddedFullControls?: boolean; compactSignatureControls?:boolean; initialConversationId?: string | null;
   onEmbeddedReady?: (ready: boolean) => void;
@@ -472,6 +472,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   orderDocumentsLoading?: boolean;
   onPrepareOrderDocument?: (templateId:string) => Promise<File>;
   sourceOrderId?: string;
+  onEmbeddedNewOrder?: () => void;
+  embeddedNewOrderDisabled?: boolean;
 }) {
   const { activeOrganizationId, hasPermission, user, profile } = useAuth();
   const futureQueryClient=useQueryClient();
@@ -3421,6 +3423,9 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
               <div className="min-w-0 flex-1"><p className="truncate text-sm font-black text-foreground">{embeddedDraft.name||formatWhatsAppPhone(embeddedDraft.phone)}</p><p className="truncate text-xs text-muted-foreground">{formatWhatsAppPhone(embeddedDraft.phone)}</p></div>
               {onChangeRecipient && <AdminButton variant="secondary" size="sm" disabled={embeddedDraft.starting} onClick={onChangeRecipient} className="!h-8 !px-2.5" title="Escolher outro número desta OS" aria-label="Trocar número">Trocar número</AdminButton>}
             </header>
+            {onEmbeddedNewOrder && hasPermission("orders.create") && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-3 py-2">
+              <AdminButton variant="tertiary" size="sm" className="!h-7 !shrink-0 !rounded-md !px-2.5" aria-label="Nova OS pelo atendimento" onClick={onEmbeddedNewOrder} disabled={embeddedNewOrderDisabled}><Plus size={14}/> Nova OS</AdminButton>
+            </div>}
             <div className="relative min-h-0 flex-1 overflow-hidden"><div className="h-full overflow-y-auto overscroll-contain bg-muted/25 px-3 py-4 [scrollbar-gutter:stable] sm:px-5" style={{ backgroundImage: "url('/assets/crm/whatsapp-chat-pattern.svg')", backgroundRepeat:"repeat", backgroundSize:"270px 270px", overflowAnchor:"none" }} /></div>
             <footer className="relative z-30 shrink-0 border-t border-border bg-card px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-3 sm:pt-3 sm:pb-3">{renderConversationComposer(true)}</footer>
           </> : newConversationDraft && !selectedId ? <>
@@ -3569,13 +3574,16 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
               organizationId={activeOrganizationId || ""}
               canViewOrders={hasPermission("orders.details.view")}
               onOpenCustomer={onOpenCustomer}
-              onNewOrder={!embedded && hasPermission("orders.create") ? ()=>void openNewOrderFromConversation():undefined}
+              onNewOrder={hasPermission("orders.create") ? (embedded ? onEmbeddedNewOrder : ()=>void openNewOrderFromConversation()) : undefined}
               newOrderLoading={false}
-              newOrderDisabled={Boolean(newOrder&&!detachedNewOrder.detached)}
+              newOrderDisabled={embedded ? embeddedNewOrderDisabled : Boolean(newOrder&&!detachedNewOrder.detached)}
               onIntake={!embedded && canSend && hasPermission("orders.create") && activeOrganizationId ? ()=>setIntakeContext({org:activeOrganizationId,conversationId:selected.id}):undefined}
               onNewContact={hasPermission("registrations.contacts.manage") && canAction("create_contacts") ? ()=>void openNewContactFromConversation():undefined}
               newContactLoading={false}
             />}
+            {embedded && !compactSignatureControls && !hasPermission("customers.view") && onEmbeddedNewOrder && hasPermission("orders.create") && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-3 py-2">
+              <AdminButton variant="tertiary" size="sm" className="!h-7 !shrink-0 !rounded-md !px-2.5" aria-label="Nova OS pelo atendimento" onClick={onEmbeddedNewOrder} disabled={embeddedNewOrderDisabled}><Plus size={14}/> Nova OS</AdminButton>
+            </div>}
             {protocolFilter && <div className="flex items-center justify-between gap-2 border-b border-border bg-primary/5 px-4 py-2 text-xs">
               <span>Protocolo <strong>{protocolFilter.label}</strong></span>
               <button type="button" onClick={()=>setProtocolFilter(null)} className="font-bold text-primary hover:underline">Ver conversa completa</button>
