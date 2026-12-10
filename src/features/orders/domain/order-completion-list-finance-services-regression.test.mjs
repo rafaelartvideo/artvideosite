@@ -164,11 +164,26 @@ test("pagamento da OS exibe troco em dinheiro sem confundir com divergência de 
   assert.match(payment,/aria-label="Entenda o recebimento"/);
   assert.match(payment,/z-\[350\] w-72/);
   assert.match(payment,/method.method_type==="cash"/);
-  assert.match(payment,/const changeDue = Math.max\(0,cashDifference\)/);
+  assert.match(payment,/const changeDue=Math.max\(0,cashDifference\)/);
   assert.match(payment,/Troco para dar/);
   assert.match(payment,/!differenceOk &&/);
-  assert.doesNotMatch(payment,/Diferença:|Soma:|Total final|<p[^>]*>Parcelas e formas<\/p>/);
+  assert.doesNotMatch(payment,/Diferença:|Soma:|label="Vencimento"|<p[^>]*>Parcelas e formas<\/p>/);
   for(const [path,source] of [["OrderCompletionModal.tsx",modal],["OrderCompletionPaymentSection.tsx",payment]]) {
     assert.ok((await transformWithEsbuild(source,path,{loader:"tsx"})).code.length>0);
   }
+});
+
+
+test("conclusão coloca parcelamento no cabeçalho, dinheiro por linha e total junto ao desconto",()=>{
+  const modal=read("src/features/orders/presentation/OrderCompletionModal.tsx");
+  const payment=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+  const hook=read("src/features/orders/application/useOrderCompletion.ts");
+  assert.match(modal,/actions=\{<OrderCompletionPaymentActions/);
+  assert.match(payment,/label="Dinheiro entregue"/);
+  assert.match(payment,/installment.cash_tendered/);
+  assert.match(payment,/Total a pagar/);
+  assert.match(payment,/formatCurrency\(completion.discountAmount\)/);
+  assert.doesNotMatch(payment,/label="Vencimento"/);
+  assert.match(hook,/due_date: item.received \?/);
+  assert.match(hook,/dinheiro entregue não pode ser inferior/);
 });
