@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { distanceKm, summarizeFieldTrip, currentSpeedKmh, summarizeStationaryPeriods } from "./field-trip.mjs";
+import { distanceKm, summarizeFieldTrip, currentSpeedKmh, summarizeStationaryPeriods, summarizeGpsCoverage } from "./field-trip.mjs";
 
 const start = Date.parse("2026-11-25T10:00:00Z");
 const point = (seconds, longitude, extra = {}) => ({
@@ -66,4 +66,12 @@ test("stationary time is recognized after one minute but never grows across a si
  assert.equal(summarizeStationaryPeriods([...samples,point(500,0)]).totalSeconds,74);
  assert.equal(summarizeStationaryPeriods([point(0,0),point(30,0),point(59,0)]).totalSeconds,0);
  assert.equal(summarizeStationaryPeriods([point(0,0),point(30,0),point(60,0)]).totalSeconds,60);
+});
+
+test("GPS outages remain separate from observed stops and moving fixes do not count as stops",()=>{
+ const p=[point(0,0,{speed_mps:0}),point(30,0,{speed_mps:0}),point(60,0,{speed_mps:0}),point(90,0,{speed_mps:4}),point(600,0,{speed_mps:0}),point(630,0),point(660,0)];
+ assert.equal(summarizeStationaryPeriods(p).totalSeconds,120);
+ assert.equal(summarizeGpsCoverage(p).missingSeconds,510);
+ assert.equal(summarizeGpsCoverage(p).gaps,1);
+ assert.equal(summarizeGpsCoverage(p).lastFix,start+660000);
 });
