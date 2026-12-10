@@ -3033,7 +3033,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                           <FileText size={17}/> Enviar documento da OS
                         </button>}
                         {mediaEnabled && !replyTarget && hasPermission("orders.details.view") && hasPermission("orders.section.images") &&
-                          (sourceOrderId || (!first && selectedId && hasPermission("customers.view"))) &&
+                          (sourceOrderId || ((!first || finished) && selectedId && hasPermission("customers.view"))) &&
                           <button type="button" role="menuitem" onClick={()=>setActionPanel("images")}
                             className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
                             <ImageIcon size={17}/> Enviar imagem da OS
