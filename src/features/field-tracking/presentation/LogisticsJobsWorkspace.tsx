@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth";
 import { advanceJob, listJobs, listJourneyJobs, jobReference, listJobHistory, LOGISTICS_HISTORY_PAGE_SIZE, requestJob, type LogisticsHistoryFilter, type JobKind, type JobStatus, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
 import { NavigationLinks } from "./NavigationLinks";
 import { LogisticsJobTools } from "./LogisticsJobTools";
+import { LogisticsEvidence } from "./LogisticsEvidence";
 import {NewPreorderPickup,LinkPreorderPickup} from "./LogisticsPreorder";
 import { listFleet } from "../infrastructure/logistics.repository";
 import { AdminProgressiveScrollArea } from "@/shared/ui/admin/AdminProgressiveScrollArea";
@@ -195,6 +196,7 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
     <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground"><span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-blue-500"/> Coleta</span><span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-emerald-500"/> Entrega</span><span>{visible.length} operações</span></div>
     <div className="rounded-lg border border-border overflow-hidden"><AdminProgressiveScrollArea total={visible.length} resetKey={org+":"+scope+":"+shiftId+":"+filter+":"+search.trim()} label="Coletas e entregas" className="max-h-[min(48dvh,520px)]" initialCount={15} batchSize={15}>{limit=>renderTable(visible,limit)}</AdminProgressiveScrollArea></div>
     {detail&&<AdminDialog open={!selected} onClose={()=>setDetailJob(null)} title={title(detail.kind)+" · "+jobReference(detail)} className="max-w-2xl" footer={<AdminButton variant="secondary" onClick={()=>setDetailJob(null)}>Fechar</AdminButton>}>
+      <div className="mb-3 flex justify-end"><LogisticsEvidence org={org} job={detail}/></div>
       {renderCards([detail],1,"",Boolean(detailJob?.historical))}
       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2"><p>Chegada: {detail.arrived_at?date(detail.arrived_at):"—"}</p><p>Coleta: {detail.collected_at?date(detail.collected_at):"—"}</p><p>Conclusão: {detail.finished_at?date(detail.finished_at):"—"}</p><p>Responsável: {detail.recipient||"—"}</p>{detail.notes&&<p className="sm:col-span-2">Observações: {detail.notes}</p>}</div>
     </AdminDialog>}
