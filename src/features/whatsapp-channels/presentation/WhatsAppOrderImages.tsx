@@ -6,7 +6,7 @@ import { orderImageKindFromSortOrder, type OrderImageKind } from "@/features/ord
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
 import { listServiceOrderSolutionAttempts } from "@/features/orders/infrastructure/order-solution-history.repository";
 import { readCrmMediaRotations, rotatedThumbnailStyle, useCrmMediaRotation } from "@/shared/application/useCrmImageRotation";
-import { prepareImageForUpload, rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
+import { detectOrderPhotoMime } from "../domain/order-photo-mime";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { operateUnionWhatsAppInbox } from "../infrastructure/union-whatsapp-inbox.repository";
 import { UnionWhatsAppMediaViewer } from "./UnionWhatsAppMediaViewer";
@@ -39,7 +39,7 @@ async function loadOrderImages(org:string, orderId:string) {
     const media=Array.isArray(raw)?raw[0]:raw;
     if(!media?.id||media.bucket_id!=="service-images"||!media.storage_path)return;
     const mime=media.mime_type?.toLowerCase()||"";
-    if(mime?!mime.startsWith("image/"):!/\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i.test(media.file_name||media.storage_path))return;
+    if(!mime.startsWith("image/") && !((!mime || mime==="application/octet-stream" || mime==="binary/octet-stream") && /\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i.test(media.file_name||media.storage_path)))return;
     if(!found.has(media.id))found.set(media.id,{media,category});
   };
   const imageLabels:Record<OrderImageKind,string>={equipment:"Foto do equipamento",label:"Foto da etiqueta",solution:"Foto da solução"};
@@ -69,30 +69,33 @@ export async function prepareWhatsAppOrderImage(image:OrderImageOption):Promise<
   if(!response.ok)throw Error("Não foi possível acessar a imagem da OS.");
   const blob=await response.blob();
   if(!blob.size||blob.size>25*1024*1024)throw Error("Imagem vazia ou superior a 25 MB.");
-  const type=blob.type.split(";")[0];
-  if(!type.startsWith("image/"))throw Error("O arquivo não é uma imagem.");
-  let file=new File([blob],image.name,{type});
-  // WebP in the WhatsApp composer is a sticker. Convert OS photos to JPEG/PNG first.
-  if(image.degrees&&["image/jpeg","image/png","image/webp"].includes(type))file=await rotatePhotoFile(file,image.degrees);
-  file=await prepareImageForUpload(file,"whatsapp-image");
-  if(!["image/jpeg","image/png"].includes(file.type)){
-    const url=URL.createObjectURL(file);
-    try{
-      const photo=new Image();photo.src=url;await photo.decode();
-      const scale=Math.min(1,2560/Math.max(photo.naturalWidth,photo.naturalHeight));
-      const canvas=document.createElement("canvas");
-      canvas.width=Math.max(1,Math.round(photo.naturalWidth*scale));
-      canvas.height=Math.max(1,Math.round(photo.naturalHeight*scale));
-      const ctx=canvas.getContext("2d");
-      if(!ctx)throw Error("Não foi possível converter a foto.");
-      ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
-      ctx.drawImage(photo,0,0,canvas.width,canvas.height);
-      const jpeg=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/jpeg",0.86));
-      if(!jpeg||jpeg.type!=="image/jpeg")throw Error("Não foi possível converter a foto para JPEG.");
-      file=new File([jpeg],image.name.replace(/\.[^.]+$/,"")+".jpg",{type:"image/jpeg"});
-    }finally{URL.revokeObjectURL(url);}
-  }
-  return file;
+  const type=detectOrderPhotoMime(new Uint8Array(await blob.slice(0,128).arrayBuffer()));
+  if(!type)throw Error("O arquivo não contém uma imagem válida.");
+  // Signed storage URLs may return application/octet-stream for a valid WebP.
+  // Decode the verified bytes and export a normal WhatsApp photo, never a sticker.
+  const source=new Blob([blob],{type});
+  const url=URL.createObjectURL(source);
+  try{
+    const photo=new Image();photo.src=url;
+    try{await photo.decode();}catch{throw Error("Não foi possível abrir esta imagem. O formato pode não ser suportado pelo navegador.");}
+    if(!photo.naturalWidth||!photo.naturalHeight)throw Error("Imagem sem dimensões válidas.");
+    const scale=Math.min(1,2560/Math.max(photo.naturalWidth,photo.naturalHeight));
+    const w=Math.max(1,Math.round(photo.naturalWidth*scale));
+    const h=Math.max(1,Math.round(photo.naturalHeight*scale));
+    const rotation=((Math.round(image.degrees/90)*90)%360+360)%360;
+    const canvas=document.createElement("canvas");
+    const swapped=rotation===90||rotation===270;
+    canvas.width=swapped?h:w;canvas.height=swapped?w:h;
+    const ctx=canvas.getContext("2d");
+    if(!ctx)throw Error("Não foi possível converter a foto.");
+    ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.translate(canvas.width/2,canvas.height/2);
+    ctx.rotate(rotation*Math.PI/180);
+    ctx.drawImage(photo,-w/2,-h/2,w,h);
+    const jpeg=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/jpeg",0.9));
+    if(!jpeg||jpeg.type!=="image/jpeg"||!jpeg.size)throw Error("Não foi possível converter a foto para JPEG.");
+    return new File([jpeg],image.name.replace(/\.[^.]+$/,"")+".jpg",{type:"image/jpeg"});
+  }finally{URL.revokeObjectURL(url);}
 }
 
 function ImageViewer({image,onClose,onRotation}:{image:OrderImageOption;onClose:()=>void;onRotation:(degrees:number)=>void}){
