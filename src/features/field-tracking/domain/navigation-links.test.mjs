@@ -109,3 +109,20 @@ test("street and postal fallbacks are previews, not verified building coordinate
  assert.match(driver,/table:"logistics_route_plans",filter:"shift_id=eq."/);
  assert.match(driver,/refetchInterval:30000/);
 });
+
+
+test("active journey map keeps GPS visible and routes newly resolved stops without pretending approximate pins are confirmed",()=>{
+ const map=readFileSync(new URL("../presentation/JourneyMap.tsx",import.meta.url),"utf8");
+ const support=readFileSync(new URL("../presentation/JourneyMapSupport.tsx",import.meta.url),"utf8");
+ assert.match(map,/useAutomaticJourneyPoints\(unresolvedAddresses/);
+ assert.match(map,/const saved=savedCustomerPoint\(s.id\)/);
+ assert.match(map,/const previewRoad=useHeiGITRoute/);
+ assert.match(map,/canLocate&&located.enabled/);
+ assert.match(map,/missing===0&&markers.length&&previewPoints.every\(Boolean\)/);
+ assert.match(map,/dashArray:approximateRoad\?"8 6":undefined/);
+ assert.match(map,/Rota aproximada/);
+ assert.match(map,/Sem ponto no mapa:/);
+ assert.match(map,/\.\.\.\(current\?\[current\]:\[\]\),\.\.\.trace.flatMap/);
+ assert.match(map,/color:"#059669"/);
+ assert.match(support,/refetchInterval:shift\?\.ended_at\?false:15000/);
+});
