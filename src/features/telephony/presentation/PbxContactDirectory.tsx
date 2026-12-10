@@ -1,7 +1,7 @@
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ContactRound, LoaderCircle, Plus, Search } from "lucide-react";
+import { ContactRound, LoaderCircle, Plus, Search, Phone } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { formatPbxNumber } from "../domain/pbx-display";
@@ -13,9 +13,9 @@ const sourceText: Record<PbxDirectoryContact["source"],string> = {
   crm: "CRM", pbx: "PABX", whatsapp: "WhatsApp", ramal: "Ramal",
 };
 // Fetch photos in small groups only as the operator scrolls to them.
-function DirectoryRows({contacts,organizationId,active,revision,onSelect}:{
+function DirectoryRows({contacts,organizationId,active,revision,onSelect,onDial,callBusy,renderWhatsApp}:{
   contacts:PbxDirectoryContact[];organizationId:string|null;active:boolean;revision:number;
-  onSelect:(contact:PbxDirectoryContact)=>void;
+  onSelect:(contact:PbxDirectoryContact)=>void;onDial?:(number:string)=>void;callBusy?:boolean;renderWhatsApp?:(contact:PbxDirectoryContact)=>ReactNode;
 }) {
   const container=useRef<HTMLDivElement>(null);
   const [seen,setSeen]=useState(false);
@@ -46,16 +46,18 @@ function DirectoryRows({contacts,organizationId,active,revision,onSelect}:{
         <button type="button" onClick={()=>onSelect(contact)} className="flex min-w-0 flex-1 items-center gap-2 text-left"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{contact.name}</span>
           <span className="block text-xs text-muted-foreground">{formatPbxNumber(contact.number)}</span></span>
         <span className="shrink-0 text-[10px] text-muted-foreground">{sourceText[contact.source]}</span></button>
+        {onDial&&<button type="button" title="Ligar" aria-label={"Ligar para "+contact.name} disabled={callBusy} onClick={()=>onDial(contact.number)} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border text-primary hover:bg-primary/10 disabled:opacity-40"><Phone size={16}/></button>}
+        {renderWhatsApp?.(contact)}
       </div>;
     })}
   </div>;
 }
 export function PbxContactDirectory({
-  organizationId, active, revision, extensions, onSelect, onNew,
+  organizationId, active, revision, extensions, onSelect, onNew, onDial, callBusy, renderWhatsApp,
 }: {
   organizationId:string|null;active:boolean;revision:number;
   extensions:{number:number;display_name:string}[];
-  onSelect:(contact:PbxDirectoryContact)=>void;onNew:()=>void;
+  onSelect:(contact:PbxDirectoryContact)=>void;onNew:()=>void;onDial?:(number:string)=>void;callBusy?:boolean;renderWhatsApp?:(contact:PbxDirectoryContact)=>ReactNode;
 }) {
   const [search,setSearch]=useState("");
   const [debounced,setDebounced]=useState("");
@@ -127,7 +129,7 @@ export function PbxContactDirectory({
     {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
     <div className="max-h-[530px] space-y-1 overflow-y-auto">
       {Array.from({length:Math.ceil(all.length/12)},(_,i)=><DirectoryRows key={organizationId+":"+i}
-        contacts={all.slice(i*12,(i+1)*12)} organizationId={organizationId} active={active} revision={revision} onSelect={onSelect}/>)}
+        contacts={all.slice(i*12,(i+1)*12)} organizationId={organizationId} active={active} revision={revision} onSelect={onSelect} onDial={onDial} callBusy={callBusy} renderWhatsApp={renderWhatsApp}/>)}
       {!all.length&&<p className="py-8 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>}
     </div>
     <p className="text-[11px] text-muted-foreground">Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}{typeof matchedContacts==="number"&&matchedContacts>contacts.length?". Use a busca para localizar outros.":""}</p>
