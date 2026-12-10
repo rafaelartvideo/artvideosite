@@ -187,3 +187,16 @@ test("conclusão coloca parcelamento no cabeçalho, dinheiro por linha e total j
   assert.match(hook,/due_date: item.received \?/);
   assert.match(hook,/dinheiro entregue não pode ser inferior/);
 });
+
+
+test("mensagens de validação do pagamento não deslocam os campos na linha",async()=>{
+  const payment=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+  assert.match(payment,/grid min-w-0 items-start gap-3",cash\?/);
+  assert.match(payment,/mb-1\.5 flex h-4 items-center gap-1 text-xs/);
+  assert.match(payment,/flex justify-end xl:pt-\[22px\]/);
+  assert.match(payment,/sm:flex-row sm:items-start/);
+  assert.match(payment,/sm:mt-\[22px\]/);
+  assert.match(payment,/Valor insuficiente\./);
+  assert.doesNotMatch(payment,/grid min-w-0 gap-3 xl:items-end/);
+  assert.ok((await transformWithEsbuild(payment,"OrderCompletionPaymentSection.tsx",{loader:"tsx"})).code.length>0);
+});
