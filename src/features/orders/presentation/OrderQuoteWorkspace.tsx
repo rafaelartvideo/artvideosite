@@ -475,7 +475,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
         <div className="space-y-2">
           <h4 className="text-xs font-bold uppercase tracking-wide text-foreground">Produtos e serviços</h4>
           <div className="overflow-x-auto border border-border"><TopTableScrollbar />
-            <table className="w-full min-w-[480px] border-collapse text-left text-xs">
+            <table className="w-full min-w-[620px] border-collapse text-left text-xs">
               <thead className="bg-muted/45 text-muted-foreground"><tr>
                 <th scope="col" className="px-3 py-3">Produto / Serviço</th>
                 <th scope="col" className="px-3 py-3 text-right">Qtd.</th>
@@ -487,6 +487,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                   <td className="px-3 py-3 font-medium">{item.title_snapshot}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{item.quantity}</td>
                   <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{formatCurrency(Number(item.unit_price||0))}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{formatCurrency(Number(item.additional_cost||0))}</td>
                   <td className="whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums">
                     {formatCurrency(Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0))}
                   </td>
