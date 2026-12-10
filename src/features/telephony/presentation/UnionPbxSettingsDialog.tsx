@@ -31,8 +31,8 @@ export function UnionPbxSettingsDialog({section,onClose,canManage,canRecordings,
  (section==="entrada"?canManageInbound:section==="ramais"||section==="filas"||section==="fluxos"||section==="troncos")&&canManage;
  return <AdminDialog open={Boolean(section)} onClose={()=>{if(!flowSyncing&&!blockClose)onClose();}}
   title={section?sectionTitles[section]:"Configurações PABX"} description={section?descriptions[section]:undefined}
-  className={compactFlow?"!w-[calc(100vw-1.5rem)] !max-w-[460px]":section==="historico"||section==="gravacoes"?"!w-[calc(100vw-1.5rem)] !max-w-[1100px]":"!w-[calc(100vw-1.5rem)] !max-w-[900px]"}
-  bodyClassName={section==="gravacoes"||section==="fluxos"||section==="ramais"?"!pt-0":undefined} footer={!flowSyncing&&footerCount>0?<div ref={setFooterTarget} className="flex flex-wrap items-center justify-end gap-3"/>:undefined}
+  className={compactFlow?"!w-[calc(100vw-1.5rem)] !max-w-[460px]":section==="gravacoes"?"!w-[calc(100vw-1.5rem)] !max-w-[1100px] !h-[min(900px,calc(100dvh-1.5rem))] !max-h-[calc(100dvh-1.5rem)]":section==="historico"?"!w-[calc(100vw-1.5rem)] !max-w-[1100px]":"!w-[calc(100vw-1.5rem)] !max-w-[900px]"}
+  bodyClassName={section==="gravacoes"?"!pt-0 !overflow-hidden flex flex-col":section==="fluxos"||section==="ramais"?"!pt-0":undefined} footer={!flowSyncing&&footerCount>0?<div ref={setFooterTarget} className="flex flex-wrap items-center justify-end gap-3"/>:undefined}
   minimizable={false} closable={!flowSyncing&&!blockClose} hideHeader={compactFlow} transitionKey={section==="fluxos"?(compactFlow?"flow-sync":"flow-content"):undefined} preparing={Boolean(authorized&&section&&preparing)}
   preparingKey={organizationKey+":"+section} preparingText="Preparando informações...">
   <PbxSettingsPreparation.Provider value={setPreparing}>
