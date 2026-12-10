@@ -31,7 +31,7 @@ async function provider(endpoint:Endpoint,key:string,admin:ReturnType<typeof cre
  try{return await response.json();}catch{console.warn(JSON.stringify({event:"heigit_provider_invalid_response",endpoint,status:response.status}));throw new ProviderError("provider_invalid_response",502,response.status);}
 }
 type GeocodeCandidate={latitude:number;longitude:number;label:string;confidence:number;exact:boolean;approximate:boolean;provider?:"geoapify"|"heigit";buildingMatch?:boolean;postalMismatch?:boolean;matchedPostalCode?:string};
-async function geoapify(address:string,key:string,admin:ReturnType<typeof createClient>,variant:"structured"|"without_postcode"|"street"|"postal"="structured"):Promise<GeocodeCandidate[]>{
+async function geoapify(address:string,key:string,admin:ReturnType<typeof createClient>,variant:"structured"|"full_text"|"without_postcode"|"street"|"postal"="structured"):Promise<GeocodeCandidate[]>{
  // Share the existing atomic, conservative geocoding quota (2400/day, 80/minute).
  const reservation=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:"geocode"});
  if(reservation.error)throw new ProviderError("quota_unavailable",503);
@@ -98,7 +98,7 @@ Deno.serve(async req=>{
    if(geoKey){
     // Preserve the complete street, house and municipality. Retry once
     // without the postcode when the first lookup fails or finds no building.
-    const variants:("structured"|"without_postcode"|"street"|"postal")[]=["structured","without_postcode","street","postal"];
+    const variants:("structured"|"full_text"|"without_postcode"|"street"|"postal")[]=["structured","full_text","without_postcode","street","postal"];
     for(const variant of variants){
      if((variant==="without_postcode"||variant==="postal")&&!/\b\d{5}-?\d{3}\b/.test(address))continue;
      if((variant==="street"||variant==="postal")&&candidates.length)break;
@@ -107,7 +107,7 @@ Deno.serve(async req=>{
       successful=true;
       for(const p of primary)if(!candidates.some(c=>c.latitude===p.latitude&&c.longitude===p.longitude&&c.exact===p.exact))candidates.push(p);
       console.info(JSON.stringify({event:"logistics_geoapify_result",variant,count:primary.length,exact:primary.some(c=>c.exact),postalMismatch:primary.some(c=>c.buildingMatch&&c.postalMismatch)}));
-      if(primary.some(c=>c.exact||c.buildingMatch&&c.postalMismatch)||((variant==="street"||variant==="postal")&&primary.length))return json({success:true,candidates:primary.slice(0,5)});
+      if(primary.some(c=>c.exact))return json({success:true,candidates:primary.slice(0,5)});
      }catch(e){
       lastError=e;
       if(e instanceof ProviderError&&["quota_reached","quota_unavailable"].includes(e.code))throw e;
