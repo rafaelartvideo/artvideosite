@@ -47,9 +47,9 @@ export function JourneyDistanceCell({org,shift,kind}:{org:string;shift:Shift;kin
  const metrics=useJourneyDistances(org,shift);
  return <DistanceValue metric={metrics[kind]}/>;
 }
-export function JourneyDistanceDetails({org,shift}:{org:string;shift:Shift}){
+export function JourneyDistanceDetails({org,shift,inline=false}:{org:string;shift:Shift;inline?:boolean}){
  const m=useJourneyDistances(org,shift);
- return <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-xs text-muted-foreground">Distância percorrida (GPS)</p><strong><DistanceValue metric={m.actual}/></strong></div><div><p className="text-xs text-muted-foreground">Distância estimada</p><strong><DistanceValue metric={m.estimated}/></strong></div></div>;
+ return <div className={inline?"contents":"grid grid-cols-2 gap-3 text-sm"}><div><p className="text-xs text-muted-foreground">Distância percorrida (GPS)</p><strong><DistanceValue metric={m.actual}/></strong></div><div><p className="text-xs text-muted-foreground">Distância estimada</p><strong><DistanceValue metric={m.estimated}/></strong></div></div>;
 }
 export function JobDistances({org,job,shift,kind}:{org:string;job:LogisticsJob;shift?:Shift;kind:"actual"|"estimated"|"both"}){
  const shiftId=job.shift_id??"";
