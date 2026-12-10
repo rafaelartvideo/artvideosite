@@ -592,11 +592,11 @@ export function useOrderCompletion({
   const addInstallment = () => {
     const last = installments[installments.length - 1];
     const dueDate = last?.due_date ? addMonthsClamped(last.due_date, 1) : todayIsoDate();
-    setInstallments(current => rebalanceInstallmentAmounts([...current, emptyInstallment({
+    setInstallments(current => [...current, emptyInstallment({
       due_date: dueDate,
       payment_method_id: last?.payment_method_id || "",
       financial_account_id: last?.financial_account_id || "",
-    })], finalTotal));
+    })]);
   };
 
   const removeInstallment = (id: string) => {
