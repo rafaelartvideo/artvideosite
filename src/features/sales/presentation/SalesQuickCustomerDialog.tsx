@@ -67,7 +67,7 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
     className="w-[calc(100vw-1.25rem)] max-w-2xl"
     bodyClassName="max-h-[min(74dvh,690px)] overflow-y-auto"
     footer={<div className="flex w-full justify-end gap-2">
-      <AdminButton variant="secondary" size="sm" disabled={mutation.isPending} onClick={onClose}>Voltar</AdminButton>
+      <AdminButton variant="secondary" size="sm" disabled={mutation.isPending} onClick={onClose}>Fechar</AdminButton>
       <AdminButton size="sm" disabled={invalid||mutation.isPending||cepLoading}
         loading={mutation.isPending} onClick={()=>{setError(null);mutation.mutate();}}>
         <UserPlus size={15}/> Cadastrar e selecionar
