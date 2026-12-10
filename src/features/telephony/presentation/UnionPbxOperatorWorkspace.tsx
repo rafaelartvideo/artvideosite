@@ -1,3 +1,6 @@
+import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
+import { useWhatsAppActivity } from "@/features/whatsapp-channels/presentation/UnionWhatsAppActivityProvider";
+import { useWhatsAppConversationModal } from "@/features/whatsapp-channels/presentation/WhatsAppConversationModal";
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -83,7 +86,14 @@ export function UnionPbxOperatorWorkspace({
   directory, directoryLoading, onBack, onConnectionSettings, onDeviceSettings, onDirectoryChange,
   onSelectSection, onReturnCall, canManage, canManageInbound, canRecordings,
 }: Props) {
-  const { activeOrganizationId, user } = useAuth();
+  const { activeOrganizationId, user, hasPermission } = useAuth();
+  const activity=useWhatsAppActivity();
+  const {openWhatsAppConversation,closeWhatsAppConversation,whatsAppModal}=useWhatsAppConversationModal();
+  const canWhatsApp=hasPermission("whatsapp.inbox.view")&&hasPermission("whatsapp.inbox.send")&&(activity?.staffRole==="manager"||activity?.staffRole==="both")&&activity.capabilities.view_all===true&&activity.capabilities.send===true;
+  const validWhatsApp=(number:string)=>Boolean(canWhatsApp&&activeOrganizationId&&pbxContactPhoneKey(number)&&!isOwnPbxLine(number,ownLineNumbers));
+  const openWhatsApp=(number:string,name:string)=>{if(!activeOrganizationId||!validWhatsApp(number))return;openWhatsAppConversation({organizationId:activeOrganizationId,source:{kind:"contact",phone:pbxContactPhoneKey(number),customerName:name,pbxPhone:true}});};
+  useEffect(()=>{closeWhatsAppConversation();},[activeOrganizationId,user?.id,canWhatsApp,closeWhatsAppConversation]);
+  const whatsappAction=(number:string,name:string)=>validWhatsApp(number)?<button type="button" title="Abrir WhatsApp" aria-label={"Abrir WhatsApp de "+name} onClick={event=>{event.stopPropagation();openWhatsApp(number,name);}} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"><WhatsAppBrandIcon size={16}/></button>:null;
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<WorkspaceMode>("chamadas");
   const [contactsVisited, setContactsVisited] = useState(false);
@@ -426,7 +436,7 @@ export function UnionPbxOperatorWorkspace({
                     <td className="border-b border-border/60 px-1.5 py-2 text-center align-middle">
                       <CallOutcomeIcon row={row}/>
                     </td>
-                    <td className="border-b border-border/60 px-1.5 py-2 text-center align-middle">
+                    <td className="border-b border-border/60 px-1.5 py-2 text-center align-middle"><div className="flex items-center justify-center gap-1.5">
                       {['unanswered','queue_unanswered','busy','failed'].includes(callOutcome(row)) && number
                         ? <button type="button" title="Retornar chamada" aria-label={`Retornar chamada para ${formatPbxNumber(number)}`}
                             disabled={callState !== "idle"} onClick={event => {event.stopPropagation();onReturnCall(number);}}
@@ -438,7 +448,8 @@ export function UnionPbxOperatorWorkspace({
                             className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-primary">
                             <ContactRound size={16}/>
                           </button>}
-                    </td>
+                      {whatsappAction(number,name)}
+                    </div></td>
                   </tr>;
                 })}</tbody>
               </table>
@@ -469,6 +480,7 @@ export function UnionPbxOperatorWorkspace({
                          className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border text-primary hover:bg-primary/10 disabled:opacity-40">
                          <Phone size={16}/>
                        </button>
+                       {whatsappAction(number,name)}
                      </div>
                    </div>;
                 })}
@@ -489,7 +501,7 @@ export function UnionPbxOperatorWorkspace({
           </> : null}
           <div className={mode==="contatos" ? "contents" : "hidden"}>
             <PbxContactDirectory organizationId={activeOrganizationId} active={isActive && contactsVisited}
-              revision={contactRevision} extensions={directory} onNew={()=>openContactEditor()}
+              revision={contactRevision} extensions={directory} onNew={()=>openContactEditor()} onDial={onReturnCall} callBusy={callState!=="idle"} renderWhatsApp={item=>whatsappAction(item.number,item.name)}
               onSelect={item=>{setSelectedExternal(item);setSelectedExtension(null);setSelectedId(null);setDetailsOpen(true);}}/>
           </div>
         </section>
@@ -514,6 +526,7 @@ export function UnionPbxOperatorWorkspace({
               <div className="flex w-full min-w-0 items-center gap-2">
                 <AdminButton className="min-w-0 flex-1" variant="primary" disabled={callState !== "idle" || !selectedNumber}
                   onClick={() => onReturnCall(selectedNumber)}><Phone size={16}/> Ligar</AdminButton>
+                {validWhatsApp(selectedNumber)&&<AdminButton variant="secondary" className="min-w-0 flex-1 text-emerald-600 dark:text-emerald-400" onClick={()=>openWhatsApp(selectedNumber,selectedName)}><WhatsAppBrandIcon size={16}/> WhatsApp</AdminButton>}
                 {pbxContactPhoneKey(selectedNumber) && identitySource !== "crm" &&
                   <AdminButton variant="secondary" className="min-w-0 flex-1" onClick={() => openContactEditor(selectedNumber,selectedName)}>
                     <ContactRound size={16}/>
@@ -533,6 +546,7 @@ export function UnionPbxOperatorWorkspace({
 
       </div>
     </AdminDialog>
+    {canWhatsApp&&isActive&&whatsAppModal}
     <AdminDialog open={contactDialogOpen} onClose={()=>{if(!contactSaving)setContactDialogOpen(false);}}
       title="Contato telefônico" description="Salvo somente na agenda PABX. WhatsApp não é obrigatório."
       className="w-[min(500px,calc(100vw-1.5rem))]" minimizable={false}>
