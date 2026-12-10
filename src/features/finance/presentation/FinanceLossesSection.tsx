@@ -2,7 +2,7 @@ import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCcw, TrendingDown } from "lucide-react";
+import { CircleHelp, RefreshCcw, TrendingDown } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { formatCurrency } from "@/shared/domain/formatters";
@@ -14,6 +14,7 @@ import { FinanceTableRow } from "./FinanceTableRow";
 import { FinanceTableSurface } from "./FinanceTableSurface";
 import { STATUS_TONE_CLASSES, type StatusTone } from "@/shared/domain/status-tone";
 
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
@@ -82,6 +83,41 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
   const [pageSize] = useState(30);
   const [selected, setSelected] = useState<Loss | null>(null);
   useEffect(()=>{setSelected(null);setMetricFilter("all");},[organizationId]);
+  const quoteDetails = useQuery({
+    queryKey:[...["finance","losses",organizationId],"quote-details",selected?.id],
+    enabled:Boolean(selected && selected.organization_id===organizationId && (selected.quote_loss_id || !isTerminalLoss(selected))),
+    staleTime:60_000,retry:false,
+    queryFn:async()=>{
+      if(!selected || selected.organization_id!==organizationId)return null;
+      const {data:quote,error}=await (supabase as any).from("service_order_quote_proposals")
+        .select("version,status,versions,approved_at,approved_by,updated_at,updated_by,items,discount_type,discount_value")
+        .eq("organization_id",organizationId).eq("service_order_id",selected.service_order_id).maybeSingle();
+      if(error)throw error;
+      if(!quote)return null;
+      const version=(Array.isArray(quote.versions)?quote.versions:[]).find((v:any)=>Number(v.version)===Number(selected.quote_version));
+      const senderId=version?.submitted_by;
+      const rejectedAt=selected.rejected_at||selected.occurred_at;
+      const rejectId=quote.status==="rejected" && Number(quote.version)===Number(selected.quote_version)
+        && Date.parse(quote.updated_at)===Date.parse(rejectedAt) ? quote.updated_by : null;
+      const approverId=quote.status==="approved" && (Number(quote.version)===Number(selected.quote_version) || selected.status==="recovered") ? quote.approved_by:null;
+      const ids=[...new Set([senderId,rejectId,approverId].filter((id):id is string=>typeof id==="string" && Boolean(id)))];
+      const names:Record<string,string>={};
+      if(ids.length){
+        const [employees,profiles]=await Promise.all([
+          supabase.from("employees").select("profile_id,full_name").eq("organization_id",organizationId).in("profile_id",ids).order("updated_at",{ascending:false}),
+          supabase.from("profiles").select("id,full_name").in("id",ids),
+        ]);
+        for(const profile of profiles.data||[])if(profile.full_name)names[profile.id]=profile.full_name;
+        const seen=new Set<string>();
+        for(const employee of employees.data||[])if(employee.profile_id && employee.full_name && !seen.has(employee.profile_id)){names[employee.profile_id]=employee.full_name;seen.add(employee.profile_id);}
+      }
+      const subtotal=(Array.isArray(quote.items)?quote.items:[]).reduce((sum:number,item:any)=>sum+Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0),0);
+      const discount=quote.discount_type==="percentage"?subtotal*Number(quote.discount_value||0)/100:Number(quote.discount_value||0);
+      return {sentAt:version?.submitted_at||null,sender:names[senderId]||null,rejecter:names[rejectId]||null,
+        approver:names[approverId]||null,approvedAt:approverId||quote.status==="approved"&&selected.status==="recovered"?quote.approved_at:null,
+        approvedVersion:quote.version,approvedAmount:quote.status==="approved"&&selected.status==="recovered"?Math.max(0,subtotal-discount):null};
+    },
+  });
   const [signedDocumentUrl,setSignedDocumentUrl]=useState("");
   const [signedDocumentError,setSignedDocumentError]=useState("");
   const [signedDocumentLoading,setSignedDocumentLoading]=useState(false);
@@ -175,7 +211,7 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
         { id:"terminal",label:"Descarte e devolução", value:String(Number(terminalSummaryQuery.data?.disposal_count||0)+Number(terminalSummaryQuery.data?.unrepaired_return_count||0)), detail:`${terminalSummaryQuery.data?.disposal_count||0} descartes · ${terminalSummaryQuery.data?.unrepaired_return_count||0} devoluções` },
         { id:"confirmed",label:"Perda confirmada", value:formatCurrency(Number(summary.confirmed || 0)), detail:`${summary.confirmed_count || 0} perdas confirmadas` },
         { id:"pending_return",label:"Aguardando encerramento", value:formatCurrency(Number(summary.potential || 0)), detail:`${summary.pending_count || 0} orçamentos reprovados` },
-        { id:"recovered",label:"Valores recuperados", value:formatCurrency(Number(summary.recovered || 0)), detail:"Orçamentos posteriormente aprovados" },
+        { id:"recovered",label:"Orçamentos recuperados", value:formatCurrency(Number(summary.recovered || 0)), detail:"Valor original das propostas reprovadas" },
         { id:"quote",label:"Eventos de reprovação", value:String(summary.events || 0), detail:"Inclui versões e renegociações" },
       ].map(metric => <button type="button" key={metric.id} aria-pressed={metricFilter===metric.id} onClick={()=>selectMetric(metric.id)} className={`relative rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-primary/40 sm:p-4 ${metricFilter===metric.id?"border-primary ring-1 ring-primary":"border-border"}`}>
         {(summaryQuery.isFetching||terminalSummaryQuery.isFetching||metricFilter===metric.id&&listQuery.isFetching)&&<RefreshCcw size={14} className="absolute right-3 top-3 animate-spin text-muted-foreground" aria-label="Atualizando"/>}
@@ -223,25 +259,43 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
         
       </>}
     </AdminProgressiveTable>
-    {selected && <AdminDialog open onClose={closeDetail} title={`${isTerminalLoss(selected)?terminalLabel(selected):"Orçamento reprovado"} · OS ${selected.os_number}` }
-      description={isTerminalLoss(selected)?`Encerrado em ${formatDate(selected.occurred_at)}`:`Versão ${selected.quote_version} · ${formatDate(selected.occurred_at)}`}
+    {selected && <AdminDialog open onClose={closeDetail} title={<span className="inline-flex flex-wrap items-center gap-1.5">{isTerminalLoss(selected)?terminalLabel(selected):"Orçamento reprovado"} · <FinanceServiceOrderLink orderId={selected.service_order_id} number={selected.os_number}/></span>}
+      minimizedTitle={`${isTerminalLoss(selected)?terminalLabel(selected):"Orçamento reprovado"} · OS ${selected.os_number}`}
+      titleAccessory={isTerminalLoss(selected)?<Popover>
+        <PopoverTrigger asChild><button type="button" aria-label="Entenda este encerramento" className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground hover:text-primary"><CircleHelp size={16}/></button></PopoverTrigger>
+        <PopoverContent className="z-[350] w-80 max-w-[85vw] text-sm leading-relaxed" align="start">
+          Este encerramento não gerou conta a receber, pagamento ou movimentação de caixa. O valor indicado é a perda comercial do orçamento, não uma baixa financeira. Quantidades de peças só foram reintegradas ao estoque após conferência.
+        </PopoverContent>
+      </Popover>:undefined}
+      description={isTerminalLoss(selected)?`Encerrado em ${formatDate(selected.occurred_at)}`:`Registrado em ${formatDate(selected.occurred_at)}`}
       className="max-w-2xl"
       footer={<div className="flex justify-end"><BtnSecondary onClick={closeDetail}>Fechar</BtnSecondary></div>}>
       <div className="space-y-3 text-sm">
         <p><strong>Cliente:</strong> {selected.customer_name || "Não informado"}</p>
         <p><strong>Motivo:</strong> {selected.reason}</p>
         <p><strong>Situação:</strong> <LossBadge item={selected}/></p>
+        {(selected.quote_loss_id || !isTerminalLoss(selected)) && <section className="space-y-3 border-t border-border pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold">Proposta comercial</h3>
+            <span className="rounded-md bg-muted px-2 py-1 text-xs font-semibold">Versão {selected.quote_version}</span>
+          </div>
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div><dt className="text-xs text-muted-foreground">Enviado por</dt><dd className="font-semibold">{quoteDetails.isPending?"Consultando...":quoteDetails.data?.sender||"Não registrado"}</dd><dd className="text-xs text-muted-foreground">{quoteDetails.data?.sentAt?formatDate(quoteDetails.data.sentAt):"—"}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Reprovado por</dt><dd className="font-semibold">{quoteDetails.isPending?"Consultando...":quoteDetails.data?.rejecter||"Não registrado"}</dd><dd className="text-xs text-muted-foreground">{formatDate(selected.rejected_at||selected.occurred_at)}</dd></div>
+            {quoteDetails.data?.approvedAt&&<div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Aprovado por · Versão {quoteDetails.data.approvedVersion}</dt><dd className="font-semibold">{quoteDetails.data.approver||"Não registrado"}</dd><dd className="text-xs text-muted-foreground">{formatDate(quoteDetails.data.approvedAt)}</dd></div>}
+          </dl>
+          {quoteDetails.isError&&<p className="text-xs text-muted-foreground">Não foi possível consultar os responsáveis pela proposta.</p>}
+          {selected.quote_reason&&selected.quote_reason!==selected.reason&&<p className="text-xs"><strong>Motivo da reprovação:</strong> {selected.quote_reason}</p>}
+          {((selected.quote_items_snapshot||(!isTerminalLoss(selected)?selected.items_snapshot:[]))||[]).map((item,index)=><div key={index} className="flex items-start justify-between gap-3 border-t border-border pt-2 text-xs"><span className="min-w-0 break-words">{String(item.title_snapshot||"Item")} · Qtd. {String(item.quantity||1)}</span><strong className="shrink-0">{formatCurrency(Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0))}</strong></div>)}
+          <div className="flex justify-between gap-3 border-t border-border pt-3 font-bold"><span>Valor não aprovado</span><span className="text-red-700 dark:text-red-300">{formatCurrency(Number(selected.amount||0))}</span></div>
+          {quoteDetails.data?.approvedAmount!=null&&<div className="flex justify-between gap-3 font-bold"><span>Valor aprovado na renegociação</span><span className="text-emerald-700 dark:text-emerald-300">{formatCurrency(quoteDetails.data.approvedAmount)}</span></div>}
+        </section>}
         {isTerminalLoss(selected) ? <>
-          <p className="text-xs text-muted-foreground">
-            Este encerramento não gerou conta a receber, pagamento ou movimentação de caixa. O valor indicado é a perda comercial do orçamento, não uma baixa financeira.
-            Quantidades de peças só foram reintegradas ao estoque após conferência.
-          </p>
-          {selected.quote_loss_id&&<div className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">Orçamento v{selected.quote_version} · {selected.rejected_at?formatDate(selected.rejected_at):""}</p><p className="text-xs">{selected.quote_reason}</p><div className="mt-2 flex justify-between font-semibold"><span>Valor não aprovado</span><span className="text-red-700 dark:text-red-300">{formatCurrency(Number(selected.amount||0))}</span></div></div>}
-          <div className="rounded-lg border border-border">
+          <div className="border-t border-border pt-3">
             {(Array.isArray(selected.items_snapshot)?selected.items_snapshot:[]).length===0
-              ?<p className="p-3 text-xs text-muted-foreground">Nenhuma peça com saída rastreada nesta OS.</p>
+              ?<p className="py-3 text-center text-xs text-muted-foreground">Nenhuma peça com saída rastreada nesta OS.</p>
               :(Array.isArray(selected.items_snapshot)?selected.items_snapshot:[]).map((item,index)=>
-                <div key={index} className="flex items-center justify-between gap-2 border-b border-border p-3 text-xs last:border-0">
+                <div key={index} className="flex items-center justify-between gap-2 border-b border-border py-3 text-xs last:border-0">
                   <span className="break-words">{String(item.name||item.inventory_item_id||"Peça")}</span>
                   <strong>Estoque: {String(item.quantity_restored||0)} de {String(item.quantity_outstanding||0)} retornadas</strong>
                 </div>)}
@@ -255,21 +309,7 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
               className="block text-xs font-semibold text-primary underline">Abrir PDF assinado</a>}
             {signedDocumentError&&<p role="alert" className="text-xs text-destructive">{signedDocumentError}</p>}
           </div>}
-        </> : <>
-          <div className="rounded-lg border border-border">
-            {(Array.isArray(selected.items_snapshot)?selected.items_snapshot:[]).map((item,index)=>
-              <div key={index} className="flex items-start justify-between gap-3 border-b border-border p-3 last:border-0">
-                <span className="min-w-0 break-words">{String(item.title_snapshot||"Item")} · Qtd. {String(item.quantity||1)}</span>
-                <strong className="shrink-0">{formatCurrency(
-                  Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0))}</strong>
-              </div>)}
-          </div>
-          <div className="flex justify-between border-t border-border pt-3 font-black">
-            <span>Valor não aprovado (com desconto)</span><span>{formatCurrency(Number(selected.amount||0))}</span>
-          </div>
-        </>}
-        <FinanceServiceOrderLink orderId={selected.service_order_id} number={selected.os_number}
-          label="Abrir ordem de serviço em nova aba" />
+        </> : null}
       </div>
     </AdminDialog>}
   </div>;
