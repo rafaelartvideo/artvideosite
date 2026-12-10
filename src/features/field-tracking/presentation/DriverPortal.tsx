@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState,lazy,Suspense} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {House,Route,Wallet,CarFront,MapPin,Phone,MessageCircle,Navigation,CheckCircle2,Flag,Truck,ClipboardCheck,History,Download} from "lucide-react";
 import {useAuth} from "@/lib/auth";
+import {supabase} from "@/lib/supabase";
 import {AdminButton,AdminCard,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {OperationalShell,OperationalLoading,useOperationalManifest,type OperationalTab} from "@/shared/ui/operational/OperationalShell";
 import {systemErrorMessage} from "@/shared/domain/error-message";
@@ -38,6 +39,8 @@ export function DriverPortal(){
  const allowed=Boolean(activeOrganizationId&&user?.id&&employee?.id&&employee?.is_active!==false&&hasModule("field_tracking")&&hasPermission("field_tracking.share"));
  const org=activeOrganizationId??"";
  const q=useQuery({queryKey:["driver-portal",org,user?.id],queryFn:()=>driverPortalContext(org),enabled:allowed,staleTime:30000,refetchInterval:30000,refetchIntervalInBackground:false,retry:false});
+ const activeShiftId=q.data?.shift.id;
+ useEffect(()=>{if(!allowed||!activeShiftId)return;const refresh=()=>{void qc.invalidateQueries({queryKey:["driver-portal",org,user?.id]});void qc.invalidateQueries({queryKey:["logistics-route-plans",org,activeShiftId]});void qc.invalidateQueries({queryKey:["logistics-my-jobs",org,activeShiftId]});};const channel=supabase.channel("driver-schedule:"+org+":"+activeShiftId).on("postgres_changes",{event:"INSERT",schema:"public",table:"logistics_route_plans",filter:"shift_id=eq."+activeShiftId},refresh).on("postgres_changes",{event:"UPDATE",schema:"public",table:"logistics_shifts",filter:"id=eq."+activeShiftId},refresh).on("postgres_changes",{event:"UPDATE",schema:"public",table:"logistics_jobs",filter:"shift_id=eq."+activeShiftId},refresh).subscribe(status=>{if(status==="SUBSCRIBED")refresh();});return()=>{void supabase.removeChannel(channel);};},[allowed,org,user?.id,activeShiftId,qc]);
  const companyOptions=organizations.filter(o=>o.is_direct_member||o.organization_id===org);
  const company=<select aria-label="Empresa" className="w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground" value={org} onChange={e=>void setActiveOrganization(e.target.value)}>{companyOptions.map(o=><option key={o.organization_id} value={o.organization_id}>{o.organization_name}</option>)}</select>;
  return <OperationalShell title="Painel do motorista" subtitle={employee?.full_name??undefined} tabs={tabs} active={tab} onChange={t=>{setTab(t);window.scrollTo({top:0});}} company={companyOptions.length?company:undefined} headerActions={allowed&&dedicatedHost?<DriverInstallButton/>:undefined} onSignOut={()=>void signOut()}>
@@ -66,13 +69,13 @@ function DriverWaiting({org,context,tab,onStarted}:{org:string;context:DriverPor
  const {shift,vehicle}=context;
  const [busy,setBusy]=useState(false),[error,setError]=useState("");
  const jobs=useQuery({queryKey:["logistics-my-jobs",org,shift.id],queryFn:()=>myShiftJobs(org,shift.id),retry:false,refetchInterval:30000,refetchIntervalInBackground:false,staleTime:20000});
- const plans=useQuery({queryKey:["logistics-route-plans",org,shift.id],queryFn:()=>listRoutePlans(org,shift.id),retry:false,staleTime:20000});
+ const plans=useQuery({queryKey:["logistics-route-plans",org,shift.id],queryFn:()=>listRoutePlans(org,shift.id),retry:false,refetchInterval:30000,refetchIntervalInBackground:false,staleTime:20000});
  const order=plans.data?.[0]?.stops.map(s=>s.id)??[];
- const waitingPlan=plans.data?.[0];const waitingDestination=waitingPlan?planDestination(waitingPlan):null;
+ const waitingPlan=plans.data?.[0];const plannedDeparture=waitingPlan?.planned_departure??shift.planned_start_at;const waitingDestination=waitingPlan?planDestination(waitingPlan):null;
  const rows=[...(jobs.data??[])].filter(j=>j.status!=="cancelled").sort((a,b)=>(order.includes(a.id)?order.indexOf(a.id):999)-(order.includes(b.id)?order.indexOf(b.id):999));
  const start=async()=>{if(busy)return;setBusy(true);setError("");try{const position=context.tracker?.phone_tracking?await requestDriverPosition():undefined;await beginDriverJourney(org,shift.id,position);onStarted();}catch(e){setError(systemErrorMessage(e));setBusy(false);}};
  return <><AdminCard className="space-y-4 p-4"><div className="flex items-center gap-3"><div className="grid size-12 shrink-0 place-items-center rounded-xl bg-amber-500/10 text-amber-600"><Truck size={26}/></div><div className="min-w-0 flex-1"><h2 className="font-bold">{vehicle.name}</h2><p className="text-xs text-muted-foreground">{vehicle.plate}</p></div><span className="rounded-full bg-amber-500/10 px-2 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">Em espera</span></div>
- <p className="text-sm text-muted-foreground">{shift.planned_start_at?"Saída prevista: "+new Date(shift.planned_start_at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"Horário previsto não informado."}</p>
+ <p className="text-sm text-muted-foreground">{plannedDeparture?"Saída prevista: "+new Date(plannedDeparture).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"Horário previsto não informado."}</p>
  <p className="text-sm">Confira as operações atribuídas antes de iniciar. A duração e a quilometragem GPS serão contabilizadas a partir do início efetivo. {context.tracker?.phone_tracking?"Ao iniciar, autorize a localização precisa do celular.":context.tracker?.provider==="traccar_client"?"Ative o serviço no Traccar Client antes de sair e mantenha-o ativo durante a jornada.":"A posição será recebida do rastreador externo vinculado."}</p>
  {waitingPlan?.origin_mode==="gps"&&<p className="text-sm font-medium">A origem será registrada ao iniciar a jornada. Se o GPS estiver indisponível, ative o rastreamento e tente novamente.</p>}{waitingDestination&&waitingDestination.mode!=="none"&&<p className="text-sm">Destino final: {waitingDestination.mode==="address"?waitingDestination.name:"Origem da jornada"}</p>}<AdminButton className="min-h-12 w-full" loading={busy} disabled={busy||plans.isPending||plans.isError} onClick={()=>void start()}><Flag size={18}/> Iniciar jornada</AdminButton>
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</AdminCard>
