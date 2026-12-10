@@ -290,7 +290,7 @@ export function OrderCompletionPaymentSection({
                 const changeDue=Math.max(0,cashDifference);
                 return (
                 <div key={installment.id} className="min-w-0 bg-card px-3 py-3 sm:px-4">
-                  <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(110px,0.75fr)_minmax(125px,0.85fr)_minmax(180px,1.15fr)_88px_minmax(140px,0.8fr)_42px] xl:items-end">
+                  <div className={cn("grid min-w-0 gap-3 xl:items-end",cash?"xl:grid-cols-[minmax(110px,0.75fr)_minmax(125px,0.85fr)_minmax(180px,1.15fr)_88px_minmax(140px,0.8fr)_42px]":"xl:grid-cols-[minmax(140px,0.9fr)_minmax(200px,1.5fr)_88px_minmax(140px,0.8fr)_42px]")}>
                     <FCurrencyInput
                       label={`Valor${completion.installments.length > 1 ? ` · ${index + 1}ª` : ""}`}
                       value={installment.amount}
@@ -300,7 +300,7 @@ export function OrderCompletionPaymentSection({
 
                     {cash ? <FCurrencyInput label="Dinheiro entregue" value={installment.cash_tendered??installment.amount}
                       disabled={saving} onChange={(event:any)=>completion.updateInstallment(installment.id,{cash_tendered:event.target.value})}
-                      error={installment.received && cashDifference<0?"Valor insuficiente.":undefined}/> : <div className="hidden xl:block"/>}
+                      error={installment.received && cashDifference<0?"Valor insuficiente.":undefined}/> : null}
 
                     <FSelect
                       label="Forma de pagamento"
