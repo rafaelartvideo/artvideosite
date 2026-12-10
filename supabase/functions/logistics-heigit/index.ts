@@ -150,7 +150,9 @@ Deno.serve(async req=>{
    const data=await provider("directions",key,admin,{coordinates:routeCoordinates,instructions:false});
    const f=data?.features?.[0],summary=f?.properties?.summary,geometry=f?.geometry?.coordinates;
    if(!Array.isArray(geometry)||geometry.length<2||geometry.length>100000||!geometry.every(coordinate)||!Number.isFinite(summary?.distance)||!Number.isFinite(summary?.duration))return fail("invalid_route",502);
-   return json({success:true,geometry,distance_m:summary.distance,duration_s:summary.duration,attribution:"© openrouteservice by HeiGIT | © OpenStreetMap contributors",license:"CC BY-SA 4.0"});
+   const wayPoints=f?.properties?.way_points;
+   const validWayPoints=Array.isArray(wayPoints)&&wayPoints.length===(routeCoordinates as unknown[]).length&&wayPoints.every((v:unknown,i:number)=>Number.isInteger(v)&&Number(v)>=0&&Number(v)<geometry.length&&(i===0?Number(v)===0:Number(v)>=wayPoints[i-1]))&&wayPoints.at(-1)===geometry.length-1;
+   return json({success:true,geometry,way_points:validWayPoints?wayPoints:undefined,distance_m:summary.distance,duration_s:summary.duration,attribution:"© openrouteservice by HeiGIT | © OpenStreetMap contributors",license:"CC BY-SA 4.0"});
   }
   if(action==="matrix"){
    if(!coords(input.coordinates,2,31))return fail("invalid_coordinates");
