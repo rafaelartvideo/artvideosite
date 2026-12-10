@@ -183,9 +183,16 @@ export function OrderCompletionPaymentSection({
   formatCurrency: (value: number) => string;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [cashTendered,setCashTendered]=useState("");
+  useEffect(()=>{setCashTendered("");},[completion.open,completion.paymentProofOrderId]);
   const methods = completion.financeOptions.payment_methods;
   const currentCount = completion.installments.length;
   const differenceOk = Math.abs(completion.installmentDifference) <= 0.009;
+  const cashDue = Math.round(completion.installments.reduce((sum,item)=>item.received && methods.some(method=>method.id===item.payment_method_id && method.method_type==="cash") ? sum+Math.max(0,Number(item.amount)||0) : sum,0)*100)/100;
+  const tendered = cashTendered.trim()==="" ? cashDue : Math.max(0,Number(cashTendered)||0);
+  const cashDifference = Math.round((tendered-cashDue)*100)/100;
+  const changeDue = Math.max(0,cashDifference);
+  useEffect(()=>{if(cashDue<=0)setCashTendered("");},[cashDue]);
   const missingMethod = (id: string) => completion.completionAttempted && completion.financeEnabled && completion.finalTotal > 0 && !completion.financeOptionsLoading && !completion.financeOptionsError && !methods.some(method => method.id === id);
 
   return <div className="min-w-0 space-y-5">
@@ -195,18 +202,8 @@ export function OrderCompletionPaymentSection({
       </div>
     ) : (
       <div className="min-w-0 space-y-3">
-        <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-sm font-black text-foreground">Parcelas e formas</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Informe as parcelas, formas de pagamento e os valores já pagos pelo cliente.
-            </p>
-          </div>
-
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[11px] font-semibold text-muted-foreground">
-              Total: <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(completion.finalTotal)}</strong>
-            </span>
 
             {quickCounts.map(count => (
               <button
@@ -317,11 +314,11 @@ export function OrderCompletionPaymentSection({
                     />
 
                     <div className="min-w-0">
-                      <div className="mb-1.5 flex items-center gap-1 text-[11px] font-bold text-foreground">
+                      <div className="mb-1.5 flex items-center gap-1 text-xs font-bold text-foreground">
                         <span>Recebido</span>
                         <Popover>
                           <PopoverTrigger asChild><button type="button" aria-label="Entenda o recebimento" className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:text-primary"><CircleHelp size={14} /></button></PopoverTrigger>
-                          <PopoverContent className="w-72 max-w-[85vw] text-xs leading-relaxed" align="end">
+                          <PopoverContent className="z-[350] w-72 max-w-[85vw] text-sm leading-relaxed" align="end" side="top" sideOffset={8}>
                             <p className="mb-1 font-bold">Pagamento do cliente</p>
                             <p>Marque apenas quando o cliente tiver pago. No cartão, marque quando a transação for aprovada, mesmo que o repasse da operadora ocorra depois. Em parcelas futuras ainda não pagas, deixe desmarcado. A baixa será conferida no Financeiro; esta marcação não movimenta o caixa.</p>
                           </PopoverContent>
@@ -380,13 +377,10 @@ export function OrderCompletionPaymentSection({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t border-border bg-muted/30 px-4 py-2.5 text-[11px] font-semibold">
-              <span className="text-muted-foreground">
-                Soma: <strong className="text-foreground">{formatCurrency(completion.installmentTotal)}</strong>
-              </span>
-              <span className={differenceOk ? "text-muted-foreground" : "text-red-600"}>
-                Diferença: <strong>{formatCurrency(Math.abs(completion.installmentDifference))}</strong>
-              </span>
+            <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2 border-t border-border bg-muted/30 px-4 py-3 text-sm font-semibold tabular-nums">
+              {!differenceOk && <span role="alert" className="text-destructive">
+                {completion.installmentDifference > 0 ? "Falta distribuir" : "Excesso nas parcelas"}: <strong>{formatCurrency(Math.abs(completion.installmentDifference))}</strong>
+              </span>}
               <span className="text-emerald-700 dark:text-emerald-300">
                 Recebido: <strong>{formatCurrency(completion.totalPaidNow)}</strong>
               </span>
@@ -394,6 +388,17 @@ export function OrderCompletionPaymentSection({
                 A receber: <strong>{formatCurrency(completion.openAmount)}</strong>
               </span>
             </div>
+            {cashDue>0 && <div className="flex flex-wrap items-end justify-end gap-4 border-t border-border px-4 py-3">
+              <div className="min-w-0 w-full sm:w-48">
+                <FCurrencyInput label="Dinheiro entregue" value={cashTendered===""?String(cashDue):cashTendered}
+                  disabled={saving} onChange={(event:any)=>setCashTendered(event.target.value)}
+                  error={cashDifference<0?"Valor inferior ao pagamento em dinheiro.":undefined}/>
+              </div>
+              <div className="min-w-32 text-right" aria-live="polite">
+                <p className="text-sm font-semibold text-muted-foreground">Troco para dar</p>
+                <p className="text-xl font-black tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(changeDue)}</p>
+              </div>
+            </div>}
           </div>
         )}
 
@@ -409,7 +414,7 @@ export function OrderCompletionPaymentSection({
       </div>
     )}
 
-    <div className="grid min-w-0 gap-4 border-t border-border pt-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+    <div className="min-w-0 border-t border-border pt-5">
       <div className="min-w-0">
         <p className="mb-2 text-xs font-black uppercase tracking-[0.1em] text-foreground">Desconto</p>
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
@@ -474,16 +479,7 @@ export function OrderCompletionPaymentSection({
         </p>
       </div>
 
-      <div className="flex min-w-[220px] items-end justify-between gap-6 lg:justify-end">
-        <div className="text-right">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Subtotal</p>
-          <p className="mt-1 text-sm font-bold text-emerald-700 dark:text-emerald-300">{formatCurrency(completion.subtotal)}</p>
-        </div>
-        <div className="text-right">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total final</p>
-          <p className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-300">{formatCurrency(completion.finalTotal)}</p>
-        </div>
-      </div>
+
     </div>
 
   </div>;
