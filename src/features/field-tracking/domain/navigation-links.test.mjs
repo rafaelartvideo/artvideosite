@@ -126,3 +126,14 @@ test("active journey map keeps GPS visible and routes newly resolved stops witho
  assert.match(map,/color:"#059669"/);
  assert.match(support,/refetchInterval:shift\?\.ended_at\?false:15000/);
 });
+
+
+test("driver tracker selection prefers linked Traccar and requires an explicit browser fallback",()=>{
+ const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
+ const support=readFileSync(new URL("../presentation/JourneyMapSupport.tsx",import.meta.url),"utf8");
+ const driver=readFileSync(new URL("../presentation/DriverPortal.tsx",import.meta.url),"utf8");
+ assert.match(fleet,/setTracker\(preferred\?\.id\?\?""\)/);
+ assert.match(fleet,/driver&&tracker==="phone"&&<p role="alert"/);
+ assert.match(support,/"journey-map-points",org,shiftId,shift\?\.tracker_id/);
+ assert.match(driver,/"driver-trip",org,shift.id,shift.tracker_id/);
+});
