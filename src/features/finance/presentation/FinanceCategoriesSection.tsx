@@ -2,7 +2,7 @@ import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
-import { ArrowLeft, FolderTree, Pencil, Plus } from "lucide-react";
+import { FolderTree, Pencil, Plus } from "lucide-react";
 import { FInput, FSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
@@ -121,7 +121,7 @@ export function FinanceCategoriesSection({ createSignal = 0, modalOpen = false, 
     </details>
   </div>;
   const editorFooter = <div className="flex flex-wrap items-center justify-end gap-2">
-    <AdminButton variant="secondary" onClick={close} disabled={finance.saveCategory.isPending}><ArrowLeft size={16} /> Voltar</AdminButton>
+    <AdminButton variant="secondary" onClick={close} disabled={finance.saveCategory.isPending}>{modalOpen ? "Voltar" : "Fechar"}</AdminButton>
     <AdminButton onClick={() => void save()} loading={finance.saveCategory.isPending} loadingText="Salvando...">Salvar categoria</AdminButton>
   </div>;
   const listingFooter = <div className="flex flex-wrap items-center justify-end gap-2">
