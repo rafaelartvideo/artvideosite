@@ -101,7 +101,7 @@ export function SalesCommissionsSection({organizationId,month,sellers,canManage}
       className="max-w-lg"
       footer={<div className="flex flex-wrap justify-end gap-2">
         <AdminButton variant="secondary" size="sm" disabled={mutation.isPending}
-          onClick={()=>setSeller(null)}>Voltar</AdminButton>
+          onClick={()=>setSeller(null)}>Fechar</AdminButton>
         <AdminButton size="sm" disabled={mutation.isPending}
           loading={mutation.isPending} onClick={()=>mutation.mutate()}>Confirmar aprovação</AdminButton>
       </div>}>
