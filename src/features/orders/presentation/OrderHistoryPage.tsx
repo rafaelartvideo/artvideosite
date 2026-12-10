@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/auth";
 import { AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { cn } from "@/shared/domain/formatters";
 import { AdminCard, AdminDialog, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
-import { OrderHistorySkeleton } from "./OrdersSkeletons";
+import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { WorkItemDialog } from "@/features/work-items/presentation/WorkItemDialog";
@@ -164,7 +164,7 @@ export function OrderHistoryPage({
           </div>
         </AdminCard>
         {(history.loading || (sameOrganization && linkedWorkQuery.isLoading)) && entries.length === 0
-          ? <OrderHistorySkeleton />
+          ? <LoadingState text="Carregando histórico..." />
           : entries.length === 0
             ? <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nenhum registro encontrado.</div>
             : <div className="space-y-3">{entries.map(item => {
@@ -213,7 +213,7 @@ export function OrderHistoryPage({
         </div>}
       </div>
       <AdminStickyToolbar className="flex items-center justify-between gap-2 px-3 py-3 sm:px-5 sm:py-4">
-        <BtnSecondary onClick={onClose} className="w-auto shrink-0">Voltar para a OS</BtnSecondary>
+        <BtnSecondary onClick={onClose} className="w-auto shrink-0">Voltar</BtnSecondary>
         {(canCreate || canCreateWorkItem) && <DropdownMenu>
           <DropdownMenuTrigger
             type="button"
