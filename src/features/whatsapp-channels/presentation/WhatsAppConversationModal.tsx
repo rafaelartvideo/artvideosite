@@ -444,6 +444,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
             onChangeRecipient={source.kind==="order" && orderRecipients.length>1 && !signatureLink
               ? ()=>{setEmbeddedReady(false);setChosenRecipient(null);setState({status:"choosing",recipients:orderRecipients});}
               : undefined}
+            sourceOrderId={source.kind==="order"?source.orderId:undefined}
             orderDocumentOptions={documentOptions}
             orderDocumentsLoading={documentsLoading}
             onPrepareOrderDocument={source.kind==="order" ? source.prepareDocument : undefined}
@@ -463,7 +464,8 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         embeddedFullControls
         detachedWindow={detached}
         initialMessage={source.kind==="order"&&!notificationSent?source.initialMessage:undefined}
-        orderDocumentOptions={documentOptions}
+        sourceOrderId={source.kind==="order"?source.orderId:undefined}
+            orderDocumentOptions={documentOptions}
         orderDocumentsLoading={documentsLoading}
         onPrepareOrderDocument={source.kind==="order"?source.prepareDocument:undefined}
         embeddedDraft={{
