@@ -1,3 +1,4 @@
+import {LogisticsTileLayer} from "./LogisticsTileLayer";
 import { STATUS_TONE_CLASSES, STATUS_TONE_HEX } from "@/shared/domain/status-tone";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,7 +26,6 @@ import {
   MapContainer,
   Popup,
   Polyline,
-  TileLayer,
   useMap,
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -574,12 +574,9 @@ export function TabFieldTracking() {
                 scrollWheelZoom
                 className="field-tracking-map relative z-0 h-[clamp(360px,62vh,720px)] w-full bg-muted"
               >
-                <TileLayer
-                  attribution='&copy; OpenStreetMap contributors'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                />
+                <LogisticsTileLayer org={activeOrganizationId??""}/>
                 <MapViewport units={mappedUnits} selectedId={selectedId} />
-                {historyOpen && selectedUnit && !historyQuery.isError && trip && <Polyline positions={trip.segments as [number, number][][]} pathOptions={{ color: "#0131CD", weight: 4, opacity: 0.85 }} />}
+                {historyOpen && selectedUnit && !historyQuery.isError && trip && <Polyline positions={trip.segments as [number, number][][]} pathOptions={{ color: "#059669", weight: 4, opacity: 0.95, dashArray: "8 10" }} />}
                 {mappedUnits.map(unit => {
                   const status = unit.trackingStatus;
                   const color = statusColor(status);

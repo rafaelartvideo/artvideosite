@@ -56,8 +56,8 @@ test("exact requires house, street and city, but not absent postal metadata",()=
 test("CEP-only origin can be shown but not used for routing",()=>{
  const ui=readFileSync(new URL("../presentation/RoutesWorkspace.tsx",import.meta.url),"utf8");
  const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
- assert.match(ui,/const routeOrigin=resolvedOrigin\?\?originLocated\.approximatePoint/);
- assert.match(fleet,/const routingOrigin=roadOrigin\?\?originLocated\.approximatePoint/);
+ assert.match(ui,/const routeOrigin=resolvedOrigin;/);
+ assert.match(fleet,/const routingOrigin=roadOrigin;/);
 });
 
 test("Geoapify structured search preserves house number and postal code",()=>{
@@ -119,11 +119,11 @@ test("active journey map keeps GPS visible and routes newly resolved stops witho
  assert.match(map,/const previewRoad=useHeiGITRoute/);
  assert.match(map,/canLocate&&located.enabled/);
  assert.match(map,/missing===0&&markers.length&&previewPoints.every\(Boolean\)/);
- assert.match(map,/dashArray:approximateRoad\?"8 6":undefined/);
- assert.match(map,/Rota aproximada/);
+ assert.match(map,/markers.every\(m=>!m.approximate\)/);
+ assert.match(map,/Não calculamos rota até um endereço não confirmado/);
  assert.match(map,/Sem ponto no mapa:/);
  assert.match(map,/\.\.\.\(current\?\[current\]:\[\]\),\.\.\.trace.flatMap/);
- assert.match(map,/color:"#059669"/);
+ assert.match(map,/<JourneyRouteLines road=\{displayedRoad\}/);
  assert.match(support,/refetchInterval:shift\?\.ended_at\?false:15000/);
 });
 
@@ -136,4 +136,17 @@ test("driver tracker selection prefers linked Traccar and requires an explicit b
  assert.match(fleet,/driver&&tracker==="phone"&&<p role="alert"/);
  assert.match(support,/"journey-map-points",org,shiftId,shift\?\.tracker_id/);
  assert.match(driver,/"driver-trip",org,shift.id,shift.tracker_id/);
+});
+
+
+test("TomTom separates outbound and return even when paths overlap",async()=>{
+ const {splitJourneyRoad}=await import("./journey-road.mjs");
+ const geometry=[[-37,-10],[-37.1,-10.1],[-37,-10]];
+ const split=splitJourneyRoad({geometry,way_points:[0,1,2]},true);
+ assert.deepEqual(split.outbound,[[-10,-37],[-10.1,-37.1]]);
+ assert.deepEqual(split.returnPath,[[-10.1,-37.1],[-10,-37]]);
+ const lines=readFileSync(new URL("../presentation/JourneyRouteLines.tsx",import.meta.url),"utf8");
+ assert.match(lines,/color:"#2563eb"/);
+ assert.match(lines,/color:"#9333ea"/);
+ assert.match(lines,/color:"#059669".*dashArray:"8 10"/);
 });

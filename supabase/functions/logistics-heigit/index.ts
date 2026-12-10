@@ -1,5 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2.112.3";
 import {searchVariants,classifyCandidate,geoapifyQuery,classifyGeoapifyCandidate,classifyGeoapifyFallback} from "./geocoding.mjs";
+import {tomtomGeocode,tomtomRoute} from "./tomtom-provider.mjs";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const uuid=(x:unknown)=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
@@ -66,14 +67,14 @@ Deno.serve(async req=>{
   const raw=await req.text();if(raw.length>24000)return fail("payload_too_large",413);
   let input;try{input=JSON.parse(raw);}catch{return fail("invalid_json");}
   const org=input?.organization_id,action=input?.action;
-  if(!uuid(org)||!["status","test","geocode","directions","optimization","matrix","snap","journey_directions"].includes(action))return fail("invalid_request");
+  if(!uuid(org)||!["status","test","geocode","directions","optimization","matrix","snap","journey_directions","map_config"].includes(action))return fail("invalid_request");
   const scoped=createClient(url,pub,{global:{headers:{Authorization:bearer}},auth:{persistSession:false,autoRefreshToken:false}});
   const admin=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}});
   const auth=await scoped.auth.getUser();if(auth.error||!auth.data.user)return fail("unauthorized",401);
   const perms=await scoped.rpc("my_organization_permissions",{p_organization_id:org});
   const keys=new Set((Array.isArray(perms.data)?perms.data:[]).map((p:Record<string,unknown>)=>String(p.permission_key??"")));
   const manager=keys.has("field_tracking.view")&&keys.has("field_tracking.manage");
-  if(perms.error||(!manager&&!(action==="journey_directions"&&keys.has("field_tracking.share"))))return fail("forbidden",403);
+  if(perms.error||(!manager&&!(action==="journey_directions"&&keys.has("field_tracking.share"))&&!(action==="map_config"&&(keys.has("field_tracking.view")||keys.has("field_tracking.share")))))return fail("forbidden",403);
   const module=await admin.from("organization_modules").select("is_enabled").eq("organization_id",org).eq("module_key","field_tracking").maybeSingle();
   if(module.error||module.data?.is_enabled!==true)return fail("forbidden",403);
   const key=Deno.env.get("ORS_API_KEY")?.trim()??"";
@@ -81,15 +82,32 @@ Deno.serve(async req=>{
   // actual customer addresses or live GPS merely because a key exists.
   const approved=Deno.env.get("ORS_LOGISTICS_ENABLED")==="true";
   const geoKey=Deno.env.get("GEOAPIFY_API_KEY")?.trim()??"";
-  if(action==="status")return json({success:true,configured:Boolean(key),enabled:Boolean(key&&approved),geocodingProvider:geoKey?"geoapify":"heigit"});
-  if(!key)return fail("key_missing",503);
+  const tomtomKey=Deno.env.get("TOMTOM_API_KEY")?.trim()??"";
+  const mapKey=Deno.env.get("TOMTOM_MAP_API_KEY")?.trim()??"";
+  const useTomTom=input.map_provider==="tomtom";
+  const tomtomReady=Boolean(tomtomKey&&mapKey);
+  const tomtomOptions={key:tomtomKey,reserve:async(endpoint:string)=>{const q=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:endpoint});if(q.error)throw new ProviderError("quota_unavailable",503);return q.data===true;}};
+  const tomtomCall=async<T>(fn:()=>Promise<T>):Promise<T>=>{try{return await fn();}catch(e){if(e instanceof ProviderError)throw e;const code=e instanceof Error?e.message:"provider_unavailable";const safe=["key_missing","quota_reached","provider_key_rejected","provider_transport","provider_invalid_response","invalid_route","invalid_coordinates","provider_unavailable"].includes(code)?code:"provider_unavailable";throw new ProviderError(safe,safe==="quota_reached"?429:502);}};
+  if(action==="map_config")return json({success:true,provider:useTomTom&&tomtomReady?"tomtom":"osm",mapKey:useTomTom&&tomtomReady?mapKey:undefined});
+  if(action==="status")return json({success:true,configured:useTomTom?tomtomReady:Boolean(key),enabled:useTomTom?tomtomReady:Boolean(key&&approved),geocodingProvider:useTomTom?"tomtom":geoKey?"geoapify":"heigit"});
+  if(useTomTom&&["test","geocode","directions","journey_directions"].includes(action)&&!tomtomReady)return fail("key_missing",503);
+  if(useTomTom&&action==="test"){
+   const out=await tomtomCall(()=>tomtomRoute([[-37.045,-10.911],[-37.052,-10.921]],tomtomOptions));
+   return json({success:true,connected:Number.isFinite(out.distance_m),provider:"tomtom"});
+  }
+  if(useTomTom&&action==="geocode"){
+   if(!plain(input.address))return fail("invalid_address");
+   const candidates=await tomtomCall(()=>tomtomGeocode(String(input.address).trim(),tomtomOptions));
+   return json({success:true,candidates:candidates.slice(0,5)});
+  }
+  if(!key&&!(useTomTom&&["directions","journey_directions"].includes(action)))return fail("key_missing",503);
   if(action==="test"){
    // Two fixed public landmarks, never real customer data.
    const out=await provider("directions",key,admin,{coordinates:[[8.681495,49.41461],[8.686507,49.41943]]});
    const summary=out?.features?.[0]?.properties?.summary;
    return json({success:true,connected:Number.isFinite(summary?.distance)&&Number.isFinite(summary?.duration)});
   }
-  if(!approved)return fail("approval_required",403);
+  if(!approved&&!(useTomTom&&["directions","journey_directions"].includes(action)))return fail("approval_required",403);
   if(action==="geocode"){
    if(!plain(input.address))return fail("invalid_address");
    const address=String(input.address).trim();
@@ -147,6 +165,7 @@ Deno.serve(async req=>{
     routeCoordinates=[origin,...(p.stops??[]).map((s:any)=>[s.longitude,s.latitude]),...(final?[final]:[])];
    }
    if(!coords(routeCoordinates,2,32))return fail("invalid_coordinates");
+   if(useTomTom)return json({success:true,...await tomtomCall(()=>tomtomRoute(routeCoordinates,tomtomOptions))});
    const data=await provider("directions",key,admin,{coordinates:routeCoordinates,instructions:false});
    const f=data?.features?.[0],summary=f?.properties?.summary,geometry=f?.geometry?.coordinates;
    if(!Array.isArray(geometry)||geometry.length<2||geometry.length>100000||!geometry.every(coordinate)||!Number.isFinite(summary?.distance)||!Number.isFinite(summary?.duration))return fail("invalid_route",502);
