@@ -11,6 +11,7 @@ import { supabase } from "@/lib/supabase";
 import { listOrderCommercialItems } from "../infrastructure/order-commercial-items.repository";
 import { listOrderServiceTasks } from "../infrastructure/order-service-tasks.repository";
 import { readOrderQuote } from "../infrastructure/order-quote.repository";
+import { isPrintableQuoteStatus } from "../domain/order-quote-document-availability";
 import { readCrmMediaRotations } from "@/shared/application/useCrmImageRotation";
 import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
 import { listOrderQuotePhotos } from "../infrastructure/order-quote-photos.repository";
@@ -425,9 +426,14 @@ export function OrderDetailsPage(props: Props) {
   // para poder preparar e assinar o termo antes de fechar a OS.
   // Um termo de devolução formal só é imprimível pelo PDF final assinado.
   // Nunca oferecer uma cópia genérica sem assinaturas como comprovante da entrega.
-  const visiblePrintTemplates = printTemplates.templates.filter(template =>
+  const quoteDocumentAvailable = quoteWorkflowEnabled && quoteState?.orderId === detail?.id &&
+    isPrintableQuoteStatus(quoteState.status);
+  const documentTemplates = printTemplates.templates.filter(template =>
     template.is_active !== false && !pendingEquipment && template.document_type !== "TERMO_DEVOLUCAO_SEM_REPARO"
       && isOrderTerminalDocumentVisible(template.document_type, detail));
+  const templatesForQuoteAvailability = (available: boolean) => documentTemplates.filter(template => template.document_type !== "ORCAMENTO" || available);
+  const visiblePrintTemplates = templatesForQuoteAvailability(Boolean(quoteDocumentAvailable));
+  const signatureTemplates = printTemplates.templates.filter(template => template.document_type !== "ORCAMENTO" || quoteDocumentAvailable);
   const legacyReturn = isLegacyRejectedQuoteReturn(detail);
   const hasReturnOutcome = Boolean(detail?.completed_at
     && (detail.closure_outcome === "returned_unrepaired" || legacyReturn));
@@ -491,16 +497,27 @@ export function OrderDetailsPage(props: Props) {
     if (external.whatsapp) window.open(external.whatsapp, "_blank", "noopener,noreferrer");
   };
 
-  const getWhatsAppDocumentOptions = () => {
+  const getWhatsAppDocumentOptions = (available = Boolean(quoteDocumentAvailable)) => {
     if(!detail || pendingEquipment || !canPrintDocuments)return [];
     return [
       ...(detail.completed_at && generatesWarranty
         ? [{id:"warranty-certificate",label:"Certificado de garantia · PDF"}]:[]),
-      ...visiblePrintTemplates.map(template=>({id:template.id,label:template.name+" · "+(PRINT_TEMPLATE_TYPE_LABELS[template.document_type]||template.document_type)})),
+      ...templatesForQuoteAvailability(available).map(template=>({id:template.id,label:template.name+" · "+(PRINT_TEMPLATE_TYPE_LABELS[template.document_type]||template.document_type)})),
     ];
   };
   const loadWhatsAppDocumentOptions = async () => {
-    const localOptions=getWhatsAppDocumentOptions();
+    let available = Boolean(quoteDocumentAvailable);
+    if (quoteWorkflowEnabled && detail?.id && detail?.organization_id && canPrintDocuments) {
+      try {
+        const quote = await queryClient.fetchQuery({
+          queryKey: ["orders", "quote", detail.organization_id, detail.id],
+          staleTime: 2 * 60_000,
+          queryFn: () => readOrderQuote(detail.organization_id, detail.id),
+        });
+        available = isPrintableQuoteStatus(quote?.status);
+      } catch { available = false; }
+    }
+    const localOptions=getWhatsAppDocumentOptions(available);
     if(!detail || pendingEquipment || !canSendFiscalFiles)return localOptions;
     try{
       const fiscalFiles:OrderFiscalFile[]=await listFiscalFiles(detail.organization_id,detail.id,"send");
@@ -556,7 +573,7 @@ export function OrderDetailsPage(props: Props) {
     }
     const quote = template.document_type==="ORCAMENTO" || [...configuredTemplate.selectedFields].some(key=>key.startsWith("quote."))
       ? await readOrderQuote(detail.organization_id,detail.id) : null;
-    if (template.document_type==="ORCAMENTO" && (!quoteWorkflowEnabled || !quote || quote.status==="draft" || quote.status==="renegotiation"))
+    if (template.document_type==="ORCAMENTO" && (!quoteWorkflowEnabled || !isPrintableQuoteStatus(quote?.status)))
       throw new Error("Envie a proposta para aprovação antes de imprimir o orçamento.");
 
     const originalQuotePhotos = template.document_type === "ORCAMENTO"
@@ -619,7 +636,7 @@ export function OrderDetailsPage(props: Props) {
       if(!certificate) throw new Error("Certificado ainda não emitido. Emita-o explicitamente nos detalhes da OS.");
       return createWarrantyCertificatePdfFile(certificate,String(detail.os_number||"OS"));
     }
-    const template = visiblePrintTemplates.find(item => item.id === templateId);
+    const template = documentTemplates.find(item => item.id === templateId);
     if (!template) throw new Error("Documento não encontrado ou não está mais ativo.");
     const prepared = await prepareTemplateDocument(template);
     const frozen = await freezeOrderPrintPdf(prepared.configuredTemplate, { ...prepared.context, hidePrintedBy: true });
@@ -834,7 +851,7 @@ export function OrderDetailsPage(props: Props) {
     {detail && !monitorView && !pendingEquipment && signatureRequestOpen && <OrderSignatureRequestDialog
       open={signatureRequestOpen}
       order={detail}
-      templates={printTemplates.templates}
+      templates={signatureTemplates}
       preferredDocumentType={signaturePreferredDocType}
       prepareWhatsAppDraft
       usedItems={detailUsedItems}
@@ -857,7 +874,7 @@ export function OrderDetailsPage(props: Props) {
       currentSituationId={detail?.situation_id}
       controller={documents}
       solutionImages={detailSolutionImages}
-      signatureTemplates={pendingEquipment ? [] : printTemplates.templates}
+      signatureTemplates={pendingEquipment ? [] : signatureTemplates}
       onSignatureDraft={canUseWhatsAppModal&&hasPermission("whatsapp.inbox.send")?(draft,link)=>void openSignatureWhatsApp(draft,link):undefined}
       signatureContext={{ usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, printedBy: profileName }}
       hasPermission={hasPermission}
@@ -903,7 +920,7 @@ export function OrderDetailsPage(props: Props) {
                       <FileText size={16} className="shrink-0 text-primary"/>
                       <span className="min-w-0 flex-1"><span className="block truncate font-semibold">Emitir termo complementar</span><span className="block truncate text-[10px] text-muted-foreground">Assinatura necessária antes da impressão</span></span>
                     </DropdownMenuItem>
-                  : <DropdownMenuItem disabled>Termo assinado ainda não disponível</DropdownMenuItem>)}{canPrintDocuments&&<>{printTemplates.loading && <DropdownMenuItem disabled>Carregando modelos...</DropdownMenuItem>}{Boolean(printTemplates.error) && <DropdownMenuItem disabled className="text-red-600">Não foi possível carregar os modelos.</DropdownMenuItem>}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.filter(template => quoteWorkflowEnabled || template.document_type !== "ORCAMENTO").map(template => {
+                  : <DropdownMenuItem disabled>Termo assinado ainda não disponível</DropdownMenuItem>)}{canPrintDocuments&&<>{printTemplates.loading && <DropdownMenuItem disabled>Carregando modelos...</DropdownMenuItem>}{Boolean(printTemplates.error) && <DropdownMenuItem disabled className="text-red-600">Não foi possível carregar os modelos.</DropdownMenuItem>}{!printTemplates.loading && !printTemplates.error && visiblePrintTemplates.map(template => {
               const printingThis = printingTemplateId === template.id;
               const downloadingThis = downloadingTemplateId === template.id;
               const busy = Boolean(printingTemplateId || downloadingTemplateId);
