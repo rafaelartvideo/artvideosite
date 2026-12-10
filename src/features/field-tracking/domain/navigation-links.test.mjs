@@ -32,7 +32,7 @@ test("pilot UI does not call the paid Google Routes function",()=>{
   assert.doesNotMatch(repo,/functions\.invoke/);
 });
 
-import {parseAddress, searchVariants, classifyCandidate, geoapifyQuery, classifyGeoapifyCandidate} from "../../../../supabase/functions/logistics-heigit/geocoding.mjs";
+import {parseAddress, searchVariants, classifyCandidate, geoapifyQuery, classifyGeoapifyCandidate, classifyGeoapifyFallback} from "../../../../supabase/functions/logistics-heigit/geocoding.mjs";
 test("geocoding preserves the house and expands UF even when retrying without CEP",()=>{
  const address="Rua 28, 232, Parque dos Faróis, Nossa Senhora do Socorro, SE, 49160-442";
  assert.equal(parseAddress(address).house,"232");
@@ -82,4 +82,30 @@ test("independent destination is the last navigation leg rather than origin",()=
  const links=googleRouteLinks("Casa",["Cliente A","Cliente B"],false,{latitude:-10.9,longitude:-37.1}).map(x=>new URL(x));
  assert.equal(links[0].searchParams.get("origin"),"Casa");assert.equal(links.at(-1).searchParams.get("destination"),"-10.9,-37.1");assert.equal(links[0].searchParams.get("waypoints"),"Cliente A|Cliente B");
  assert.equal(new URL(googleRouteLinks("Casa",["Cliente"],false)[0]).searchParams.get("destination"),"Cliente");
+});
+
+
+test("street and postal fallbacks are previews, not verified building coordinates",()=>{
+ const address="Rodovia Alfa, 87, Bairro Exemplo, Cidade Exemplo, SE, 49142-230";
+ const street=geoapifyQuery(address,"street"),postal=geoapifyQuery(address,"postal");
+ assert.equal(street.housenumber,undefined);assert.equal(street.postcode,undefined);assert.equal(street.city,"Cidade Exemplo");
+ assert.equal(postal.postcode,"49142-230");assert.equal(postal.street,undefined);
+ const candidate={street:"Rod. Alfa",city:"Cidade Exemplo",state_code:"SE",postcode:"49142-230",country_code:"br",result_type:"street",rank:{confidence:.8}};
+ assert.equal(classifyGeoapifyFallback(address,candidate,"street").exact,false);
+ assert.equal(classifyGeoapifyFallback(address,candidate,"street").precision,"street");
+ assert.equal(classifyGeoapifyFallback(address,{...candidate,city:"Outra cidade"},"street"),null);
+ assert.equal(classifyGeoapifyFallback(address,{...candidate,postcode:"49000-000"},"postal"),null);
+ assert.equal(classifyGeoapifyFallback(address,candidate,"postal").exact,false);
+ const ui=readFileSync(new URL("../presentation/RoutesWorkspace.tsx",import.meta.url),"utf8");
+ const repo=readFileSync(new URL("../infrastructure/logistics-routes.repository.ts",import.meta.url),"utf8");
+ const driver=readFileSync(new URL("../presentation/DriverPortal.tsx",import.meta.url),"utf8");
+ assert.match(ui,/located.retry\(j.address\)/);
+ assert.match(ui,/useAutomaticJourneyPoints\(unresolvedAddresses/);
+ assert.match(ui,/manuallyConfirmed.current.add\(s.id\)/);
+ assert.match(ui,/saveJourneyCustomerPin\(org,address,s\)/);
+ assert.match(repo,/matches.length===1/);
+ assert.match(repo,/if\(address.shared_map_url\)return false/);
+ assert.match(driver,/waitingPlan\?\.planned_departure\?\?shift.planned_start_at/);
+ assert.match(driver,/table:"logistics_route_plans",filter:"shift_id=eq."/);
+ assert.match(driver,/refetchInterval:30000/);
 });
