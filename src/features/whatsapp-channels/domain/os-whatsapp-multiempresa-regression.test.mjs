@@ -817,11 +817,14 @@ test("WhatsApp abre a mesma Nova OS flutuante pela linha Dados do CRM, sem proto
   assert.match(open,/setNewOrder\(\{customerId,customerLookup/);
   assert.doesNotMatch(open,/await import\(/);
   assert.match(inbox,/initialCustomerLookup=\{newOrder\.customerLookup\}/);
-  assert.match(inbox,/!embedded && hasPermission\("orders\.create"\)/);
+  assert.match(inbox,/onNewOrder=\{hasPermission\("orders.create"\) \? \(embedded \? onEmbeddedNewOrder :/);
   assert.match(crm,/onNewOrder\?: \(\) => void/);
   assert.match(crm,/aria-label="Nova OS pelo atendimento"/);
   assert.match(crm,/disabled=\{Boolean\(newOrderLoading \|\| newOrderDisabled\)\}/);
-  assert.match(inbox,/newOrderDisabled=\{Boolean\(newOrder&&!detachedNewOrder\.detached\)\}/);
+  assert.match(inbox,/newOrderDisabled=\{embedded \? embeddedNewOrderDisabled : Boolean\(newOrder&&!detachedNewOrder\.detached\)\}/);
+  assert.equal((orderModal.match(/onEmbeddedNewOrder=\{/g)||[]).length,2);
+  const modalHeader=orderModal.slice(orderModal.indexOf("const headerActions="),orderModal.indexOf("const content="));
+  assert.doesNotMatch(modalHeader,/Nova OS|openNewOrder/);
   assert.match(inbox,/useEffect\(\(\)=>setNewOrder\(null\),\[activeOrganizationId\]\)/);
   assert.match(crm,/onClick=\{event=>\{event\.stopPropagation\(\);onNewOrder\(\);\}\}/);
   assert.match(crm,/<AdminButton variant="tertiary" size="sm"/);
