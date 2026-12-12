@@ -25,6 +25,7 @@ export function OrderEquipmentSection({
   equipmentModels,
   editing,
   canCreate,
+  canCorrectSerial = false,
   onFieldChange,
   onCreateEquipment,
   technicalFields,
@@ -53,6 +54,7 @@ export function OrderEquipmentSection({
   equipmentModels: any[];
   editing: boolean;
   canCreate: boolean;
+  canCorrectSerial?: boolean;
   onFieldChange: (field: string, value: any) => void;
   onCreateEquipment: () => void;
   technicalFields: EquipmentTypeTechnicalField[];
@@ -107,7 +109,7 @@ export function OrderEquipmentSection({
 
   const editingOS = editing;
   const receiving = Boolean(editingOS && !disposalMode && (inlineReceipt || form.equipment_provisional_fields?.length) && !form.equipment_received_at);
-  const canFillSerial = receiving && !form.serial_number_original;
+  const canFillSerial = canCorrectSerial || (receiving && !form.serial_number_original);
   const hasPermission = (permission: string) => permission === "equipment.create" && canCreate;
   const setQuickEquipment = (open: boolean) => {
     if (open) onCreateEquipment();
@@ -141,8 +143,8 @@ export function OrderEquipmentSection({
   const showSerial = intakeMode || disposalMode || (technicalFields.some(relation =>
     relation.technical_field?.field_key === "numero_serie"
       && relation.technical_field?.is_active !== false
-  ) || Boolean(editingOS && String(form.serial_number || "").trim()) || (receiving && form.equipment_provisional_fields.includes("serial_number")))
-    && (rules.fields.serial_number?.mode !== "hidden" || Boolean(editingOS && form.serial_number));
+  ) || Boolean(editingOS && String(form.serial_number || form.serial_number_original || "").trim()) || (receiving && form.equipment_provisional_fields.includes("serial_number")))
+    && (rules.fields.serial_number?.mode !== "hidden" || Boolean(editingOS && (form.serial_number || form.serial_number_original)));
   const showDeviceUnlock = !disposalMode && isMobileDeviceType(equipmentTypes.find(type => type.id === form.equipment_type_id)?.name)
     && (unlockCanManage || unlockCanView);
   const extraFieldCount = (showSerial ? 1 : 0) + displayedTechnicalFields.length;

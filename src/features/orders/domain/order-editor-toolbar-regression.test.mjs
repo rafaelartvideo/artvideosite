@@ -313,3 +313,16 @@ test("WhatsApp distingue fotos do equipamento, etiqueta e solução pelo víncul
   assert.doesNotMatch(gallery,/Equipamento \/ solução/);
   assert.ok((await transformWithEsbuild(gallery,"WhatsAppOrderImages.tsx",{loader:"tsx"})).code.length>0);
 });
+
+
+test("gestor pode corrigir a série na edição de OS aberta; recebimento continua permitido",()=>{
+ const equipment=read("src/features/orders/presentation/OrderEquipmentSection.tsx");
+ const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
+ const workflow=read("src/features/orders/application/useOrderEditorWorkflow.ts");
+ const form=read("src/features/orders/application/order-form.ts");
+ assert.ok(equipment.includes("const canFillSerial = canCorrectSerial || (receiving && !form.serial_number_original)"));
+ for(const source of [editor,workflow]) assert.ok(source.includes('hasPermission("orders.edit") && hasPermission("settings.update")'));
+ assert.ok(workflow.includes("Informe o número de série corrigido."));
+ assert.ok(form.includes("canCorrectSerial = false"));
+ assert.ok(form.includes('canCorrectSerial && String(form.serial_number || "").trim() !== String(editingOrder.serial_number || "").trim()'));
+});
