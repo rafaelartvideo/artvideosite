@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {inspectEditableDraft,draftSaveAllowed,reviseProductionDraft,checkProductionDraftSave} from "./fiscal-api-contract.mjs";
+import {inspectEditableDraft,draftSaveAllowed,reviseProductionDraft,checkProductionDraftSave,buildNfseDescriptionRepair} from "./fiscal-api-contract.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 const id="11111111-2222-4333-8444-555555555555",payload={model:"55",series:"889",commercial:{items:[{quantity:"1",unit_price:"10.00"}],payment:{type:"01",amount:"10.00"},customer:{name:"A"}}};
 const row={remote_id:id,remote_revision:1,state:"draft",profile_id:"p",profile_version:1,payload};
@@ -32,4 +32,16 @@ test("repair may use an unissued remote draft after consultation, without changi
  assert.equal(draftSaveAllowed(original,next,"p",1,true),true);
  assert.equal(draftSaveAllowed(original,{...next,commercial:{...next.commercial,competence:"2026-11"}},"p",1,true),false);
  assert.equal(draftSaveAllowed({...original,state:"authorized"},next,"p",1,true),false);
+});
+
+test("rejected NFS-e can correct only description and complementary text",()=>{
+ const original={...row,state:"validation_rejected",payload:{model:"NFSE",series:"53",commercial:{customer:{name:"A"},competence:"2026-12",service_location:"2800308",service_selection:{national_code:"140201"},additional_information:"Referência",items:[{description:"1 x A (R$ 300,00); 1 x B (R$ 400,00)",quantity:"1",unit_price:"700.00",discount:"0.00"}]}}};
+ const repaired=buildNfseDescriptionRepair(original,{description:"A; B",additional_information:"Referência"});
+ assert.equal(repaired.commercial.items[0].unit_price,"700.00");
+ assert.equal(draftSaveAllowed(original,repaired,"p",1,false,true),true);
+ assert.equal(draftSaveAllowed(original,repaired,"p",1),false);
+ for(const patch of [{issue_requested_at:"date"},{official_number:"1"},{rps_number:"1"},{state:"authorized"},{pending_save_payload:{}}])assert.equal(draftSaveAllowed({...original,...patch},repaired,"p",1,false,true),false);
+ for(const change of [{customer:{name:"B"}},{competence:"2026-11"},{items:[{...repaired.commercial.items[0],unit_price:"701.00"}]},{service_selection:{national_code:"999999"}}])assert.equal(draftSaveAllowed(original,{...repaired,commercial:{...repaired.commercial,...change}},"p",1,false,true),false);
+ assert.throws(()=>buildNfseDescriptionRepair(original,{description:"<b>texto</b>",additional_information:""}));
+ assert.throws(()=>buildNfseDescriptionRepair(original,{description:"a".repeat(501),additional_information:""}));
 });
