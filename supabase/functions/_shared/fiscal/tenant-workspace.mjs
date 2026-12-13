@@ -1,3 +1,4 @@
+import {partitionNfseBatch} from "./nfse-batch.mjs";
 import {remoteDraftActions,handleRemoteDraft} from "./remote-draft-actions.mjs";
 import {syncPendingStatus} from "./pending-status-sync.mjs";
 import {withAdditionalInformation,normalizeAdditionalInformation} from "./additional-information.mjs";
@@ -28,7 +29,7 @@ const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_reconcile","nfse_draft_retry_unsent"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
 const goodsDraftActions=["goods_draft_defaults","goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_edit_preview","goods_draft_save","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_recovery_list","goods_recovery_link"];
-const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link","avulsa_event_status","avulsa_event_prepare","avulsa_event_send","avulsa_event_process","avulsa_event_check","avulsa_event_discard","avulsa_event_download","avulsa_cancel_status","avulsa_cancel_send","avulsa_cancel_process","avulsa_cancel_download","avulsa_edit_preview","avulsa_edit_save","avulsa_delete","avulsa_reconcile","avulsa_local_edit","avulsa_local_discard","avulsa_retry_unsent"];
+const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_batch_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link","avulsa_event_status","avulsa_event_prepare","avulsa_event_send","avulsa_event_process","avulsa_event_check","avulsa_event_discard","avulsa_event_download","avulsa_cancel_status","avulsa_cancel_send","avulsa_cancel_process","avulsa_cancel_download","avulsa_edit_preview","avulsa_edit_save","avulsa_delete","avulsa_reconcile","avulsa_local_edit","avulsa_local_discard","avulsa_retry_unsent"];
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 const documentEventActions=["document_event_list","document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
@@ -414,7 +415,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const [g,n]=await Promise.all([scoped(ledger("55").select(opFields)).in("standalone_id",ids),scoped(ledger("NFSE").select(opFields+",issue_enabled")).in("standalone_id",ids)]);
      const ops=[...result(g),...result(n)];return rows.map(row=>present(row,ops.find(o=>o.standalone_id===row.id)??null));
    }
-   if(["avulsa_create","avulsa_local_edit"].includes(action)){
+   if(["avulsa_create","avulsa_local_edit","avulsa_batch_create"].includes(action)){
      if(body.confirm!==true||!uuid.test(body.draftId||"")||!models.includes(body.model)||typeof body.series!=="string"||!/^\d{1,3}$/.test(body.series))fail("INVALID_FIELD");
      const ident=x=>typeof x==="string"&&/^[A-Za-z0-9_.-]{1,80}$/.test(x)||Number.isSafeInteger(x)&&x>0;
      if(!ident(body.profileId)||!ident(body.profileVersion))fail("INVALID_PROFILE");
@@ -450,6 +451,27 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        commercial={...commercial,competence:date};
      }
      const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+     if(action==="avulsa_batch_create"){
+       if(body.model!=="NFSE"||!permitted("fiscal.issue.service"))fail("FISCAL_ACCESS_DENIED");
+       const groups=partitionNfseBatch(commercial,body.groups);
+       if(groups.reduce((sum,g)=>sum+g.total,0)!==total)fail("FISCAL_NFSE_BATCH_INVALID");
+       const ids=groups.map(g=>g.id);
+       if(ids[0]!==body.draftId)fail("FISCAL_NFSE_BATCH_INVALID");
+       const same=(r,g)=>!r.discarded_at&&r.session_revision===account.session_revision&&r.model==="NFSE"&&r.series===body.series&&String(r.profile_id)===String(g.profileId)&&String(r.profile_version)===String(g.profileVersion)&&Number(r.total_cents)===g.total&&JSON.stringify(canonical(r.commercial))===JSON.stringify(canonical(g.commercial));
+       const load=async()=>result(await scoped(table().select(fields)).in("id",ids));
+       const presentBatch=async rows=>{
+         if(rows.length!==groups.length||groups.some(g=>!rows.some(r=>r.id===g.id&&same(r,g))))fail("OPERATION_CONFLICT");
+         return Promise.all(groups.map(async g=>{const r=rows.find(x=>x.id===g.id);return present(r,await operation(r));}));
+       };
+       const existingRows=await load();
+       if(existingRows.length)return presentBatch(existingRows);
+       const opts=await providerCall("avulsa_options");
+       if(!opts.models?.NFSE?.ready||!opts.models.NFSE.series.includes(body.series)||groups.some(g=>!opts.profiles.some(p=>p.model==="NFSE"&&String(p.id)===String(g.profileId)&&String(p.version)===String(g.profileVersion))))fail("PROFILE_OR_SERIES_UNVERIFIED");
+       // Single INSERT: all local drafts or none. No provider write occurs.
+       const inserted=await table().insert(groups.map(g=>({id:g.id,organization_id:org,binding_id:b.id,account_id:b.account_id,cnpj:b.cnpj,model:"NFSE",commercial:g.commercial,profile_id:g.profileId,profile_version:g.profileVersion,series:body.series,total_cents:g.total,session_revision:account.session_revision,created_by:actorId}))).select(fields);
+       if(inserted.error?.code==="23505")return presentBatch(await load());
+       return presentBatch(result(inserted));
+     }
      const existing=result(await scoped(table().select(fields)).eq("id",body.draftId).maybeSingle());
      if(action==="avulsa_local_edit"){
        if(!existing||existing.discarded_at||existing.session_revision!==account.session_revision||!Number.isSafeInteger(body.expectedVersion)||existing.local_revision!==body.expectedVersion||await operation(existing))fail("OPERATION_CONFLICT");
