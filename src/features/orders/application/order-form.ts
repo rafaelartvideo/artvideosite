@@ -166,6 +166,7 @@ export function buildOrderPayload({
   selectedSellerIds,
   needsScheduling,
   serviceUseCustomerAddress,
+  canCorrectSerial = false,
 }: {
   form: OrderForm;
   editingOrder: any;
@@ -176,6 +177,7 @@ export function buildOrderPayload({
   selectedSellerIds: string[];
   needsScheduling: boolean;
   serviceUseCustomerAddress: boolean;
+  canCorrectSerial?: boolean;
 }) {
   const external = form.order_type === "external";
   return {
@@ -199,7 +201,7 @@ export function buildOrderPayload({
     product_id: form.product_id || null,
     model: form.model || null,
     ...(!editingOrder ? { equipment_provisional_fields: form.equipment_provisional_fields || [] } : {}),
-    ...(!editingOrder || (editingOrder.equipment_provisional_fields?.length && !editingOrder.equipment_received_at && !editingOrder.serial_number) ? {
+    ...(!editingOrder || (canCorrectSerial && String(form.serial_number || "").trim() !== String(editingOrder.serial_number || "").trim()) || (editingOrder.equipment_provisional_fields?.length && !editingOrder.equipment_received_at && !editingOrder.serial_number) ? {
       serial_number: String(form.serial_number || "").trim() || null,
     } : {}),
     external_os_number: String(form.external_os_number || "").trim() || null,
