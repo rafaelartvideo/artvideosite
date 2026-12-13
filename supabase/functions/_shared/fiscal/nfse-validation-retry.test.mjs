@@ -12,9 +12,9 @@ test("retry only an identified unnumbered draft",()=>{
 
 test("rejected NFS-e can be revalidated only with matching unsent remote snapshot",()=>{
  const commercial={items:[{description:"Assistência técnica",quantity:"1",unit_price:"700.00",discount:"0.00"}]};
- const row={...prior,state:"validation_rejected",payload:{model:"NFSE",series:"53",commercial}};
+ const row={...prior,state:"validation_rejected",issue_key:"22222222-3333-4444-8555-666666666666",payload:{model:"NFSE",series:"53",commercial}};
  const remote={...draft,series:"53",profile_id:"p",profile_version:"2",commercial,events:[]};
  assert.equal(canRetryRejectedNfse(remote,row,2541),true);
- for(const local of [{issue_requested_at:"2026-12-13"},{issue_key:"claimed"},{official_number:"1"},{access_key:"key"},{protocol:"p"},{rps_number:"3"},{cancel_state:"queued"},{pending_save_payload:{}},{state:"issue_uncertain"}])assert.equal(canRetryRejectedNfse(remote,{...row,...local},2541),false);
+ for(const local of [{issue_requested_at:"2026-12-13"},{official_number:"1"},{access_key:"key"},{protocol:"p"},{rps_number:"3"},{cancel_state:"queued"},{pending_save_payload:{}},{state:"issue_uncertain"}])assert.equal(canRetryRejectedNfse(remote,{...row,...local},2541),false);
  for(const change of [{revision:2},{state:"validated"},{events:[{}]},{number:1},{environment:2},{company_id:999},{series:"99"},{profile_version:"3"},{commercial:{items:[]}}])assert.equal(canRetryRejectedNfse({...remote,...change},row,2541),false);
 });
