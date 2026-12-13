@@ -24,7 +24,7 @@ type Payment={type:string;amount:string};
 const paymentTypes=[{value:"01",label:"Dinheiro"},{value:"03",label:"Cartão de crédito"},{value:"04",label:"Cartão de débito"},{value:"15",label:"Boleto"},{value:"17",label:"PIX"},{value:"90",label:"Sem pagamento"}];
 type Customer={name:string;tax_id:string;address:{street:string;number:string;district:string;city:string;uf:string;municipality:string;postal_code:string}};
 type Commercial={additional_information?:string;customer:Customer;items:Item[];competence?:string;payments?:Payment[];item_profiles?:Record<string,{id:string|number;version:string|number}>};
-type Operation={id:string;state:string;remote_revision?:number;official_number?:string|null;protocol?:string|null;access_key?:string|null;error_code?:string|null;issue_enabled?:boolean;cancel_state?:string|null;cancelOptions?:{code:string;label:string;restriction?:string;municipal?:boolean;requiresOperationNotCompleted?:boolean}[];diagnostic?:{validationMessage?:string;retryUnsent?:boolean}};
+type Operation={id:string;state:string;canConsolidateServices?:boolean;remote_revision?:number;official_number?:string|null;protocol?:string|null;access_key?:string|null;error_code?:string|null;issue_enabled?:boolean;cancel_state?:string|null;cancelOptions?:{code:string;label:string;restriction?:string;municipal?:boolean;requiresOperationNotCompleted?:boolean}[];diagnostic?:{validationMessage?:string;retryUnsent?:boolean}};
 export type StandaloneDraft={id:string;model:Model;commercial:Commercial;profileId:string|number;profileVersion:string|number;series:string;total:number;createdAt:string;localRevision?:number;discardedAt?:string|null;operation:Operation|null};
 type EditPreview={fingerprint:string;revision:number};
 type Preview={payload:{model:string;series:string;commercial:Commercial};profileLabel:string;profileVersion:string|number;fingerprint:string};
@@ -119,6 +119,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  const total=items.reduce((sum,i)=>sum+cents(i.unit_price)*Number(i.quantity)-discountCents(i),0);
  const serviceGroups=Array.from(new Set(items.map(i=>i.profileKey||profileKey))).map(key=>({key,profile:uniqueProfiles.find(p=>keyOf(p)===key),indexes:items.flatMap((i,index)=>(i.profileKey||profileKey)===key?[index]:[]),total:items.filter(i=>(i.profileKey||profileKey)===key).reduce((sum,i)=>sum+cents(i.unit_price)*Number(i.quantity)-discountCents(i),0)}));
  const splitServices=model==="NFSE"&&serviceGroups.length>1;
+ const effectiveProfile=model==="NFSE"&&serviceGroups.length===1?serviceGroups[0].profile:selected;
  const batchReady=!splitServices||!draft&&hasPermission("fiscal.drafts.create")&&hasPermission("fiscal.issue.service")&&serviceGroups.every(g=>!!g.profile&&Number.isSafeInteger(g.total)&&g.total>0);
  const fieldsReady=batchReady&&(model==="NFSE"||paymentsReady&&(payments[0].type==="90"||paymentTotal===total)&&profilesConsistent&&(!items[0].profileKey||items[0].profileKey===profileKey) )&&!cepLoading&&!cityQuery.isFetching&&!customerDetail.isFetching&&!!fiscalUfPrefixes[customer.address.uf]&&!!selected&&!!available?.ready&&available.series.includes(series)&&!!customer.name.trim()&&/^(?:\d{11}|\d{14})$/.test(customer.tax_id.replace(/\D/g,""))&&/^[0-9]{8}$/.test(customer.address.postal_code.replace(/\D/g,""))&&validFiscalCity(customer.address.uf,customer.address.municipality)&&[customer.address.street,customer.address.number,customer.address.district,customer.address.city].every(v=>v.trim())&&items.length>0&&items.every(i=>i.description.trim()&&/^[1-9]\d{0,3}$/.test(i.quantity)&&cents(i.unit_price)>0&&discountCents(i)>=0&&discountCents(i)<cents(i.unit_price)*Number(i.quantity)&&(model==="NFSE"?!!itemProfile(i):profiles.some(p=>p.catalogCode===i.catalog_code&&keyOf(p)===(i.profileKey||profileKey))))&&Number.isSafeInteger(total)&&total>0&&(model!=="NFSE"||!!competence);
  const refresh=()=>{void qc.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});};
@@ -133,7 +134,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
    let saved=draft;
    try{
      if(action==="create"&&batchRequest.current&&!splitServices)throw Error("O lote anterior pode ter sido salvo. Confira as emissões pendentes antes de criar outra nota.");
-     if(["create","local_edit"].includes(action)&&selected){
+     if(["create","local_edit"].includes(action)&&selected&&effectiveProfile){
        const item_profiles=Object.fromEntries(items.flatMap(i=>{const p=itemProfile(i);return p&&keyOf(p)!==profileKey?[[i.catalog_code,{id:p.id,version:p.version}]]:[];}));
        const commercial={customer,additional_information:additionalInformation,items:items.map(i=>({description:i.description,catalog_code:i.catalog_code,quantity:i.quantity,unit_price:(cents(i.unit_price)/100).toFixed(2),discount:(discountCents(i)/100).toFixed(2)})),...(model==="NFSE"?{competence}:{payments:payments.map(p=>({...p,amount:(cents(p.amount)/100).toFixed(2)})),item_profiles})};
        if(action==="create"&&splitServices){
@@ -146,7 +147,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
          const batch=await fiscalWorkspaceCall<StandaloneDraft[]>("avulsa_batch_create",organizationId,{draftId:ids[0],model:"NFSE",series,profileId:selected.id,profileVersion:selected.version,commercial,groups,confirm:true});
          if(batch.length!==groups.length)throw Error("Lote não confirmado. Consulte as emissões pendentes.");
          setBatchDrafts(batch);saved=batch[0];
-       }else saved=await fiscalWorkspaceCall<StandaloneDraft>(action==="local_edit"?"avulsa_local_edit":"avulsa_create",organizationId,{draftId:action==="local_edit"?draft!.id:requestId.current,model,series,profileId:selected.id,profileVersion:selected.version,commercial,confirm:true,...(action==="local_edit"?{expectedVersion:draft!.localRevision}:{} )});
+       }else saved=await fiscalWorkspaceCall<StandaloneDraft>(action==="local_edit"?"avulsa_local_edit":"avulsa_create",organizationId,{draftId:action==="local_edit"?draft!.id:requestId.current,model,series,profileId:effectiveProfile.id,profileVersion:effectiveProfile.version,commercial,confirm:true,...(action==="local_edit"?{expectedVersion:draft!.localRevision}:{} )});
        setDraft(saved);setOp(saved.operation);setEditingLocal(false);setPreview(null);setPrepareConfirm(false);refresh();if(action==="local_edit")return;
      }
      if(!saved)return;
@@ -195,7 +196,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
    finally{lock.current=false;setBusy(false);setPhase("");}
  }
  async function recoverServices(){
-   if(!draft||draft.model!=="NFSE"||op?.state!=="validation_rejected"||draft.commercial.items.length<2||busy||lock.current||!hasPermission("fiscal.drafts.edit"))return;
+   if(!draft||draft.model!=="NFSE"||!op||!["draft","validation_rejected"].includes(op.state)||!(op.canConsolidateServices??draft.commercial.items.length>1)||busy||lock.current||!hasPermission("fiscal.drafts.edit"))return;
    lock.current=true;setBusy(true);setError("");setPhase("Conferindo rascunho rejeitado");
    try{
      const args={draftId:draft.id,consolidateServices:true};
@@ -238,7 +239,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  {deleteOpen&&(canDiscardLocal||op?.state==="draft")&&<><AdminButton variant="secondary" disabled={busy} onClick={()=>{setDeleteOpen(false);setDeleteConfirmed(false);}}>Voltar</AdminButton><AdminButton disabled={busy||!deleteConfirmed} onClick={()=>void deleteRemote()}>{op?"Confirmar exclusão":"Confirmar descarte"}</AdminButton></>}
  {op?.state==="draft"&&hasPermission("fiscal.drafts.edit")&&!editCustomer&&!deleteOpen&&<AdminButton variant="secondary" disabled={busy} onClick={()=>{setEditCustomer(draft?.commercial.customer??null);setEditInformation(draft?.commercial.additional_information??"");setEditPreview(null);setEditConfirm(false);}}>Editar rascunho</AdminButton>}
  {editCustomer&&<><AdminButton variant="secondary" disabled={busy} onClick={()=>{setEditCustomer(null);setEditPreview(null);setEditConfirm(false);}}>Anterior</AdminButton>{editPreview?<AdminButton disabled={busy||!editConfirm} onClick={()=>void editRemote(true)}>Salvar rascunho</AdminButton>:<AdminButton disabled={busy} onClick={()=>void editRemote(false)}>Conferir alteração</AdminButton>}</>}
- {draft?.model==="NFSE"&&op?.state==="validation_rejected"&&draft.commercial.items.length>1&&hasPermission("fiscal.drafts.edit")&&!editCustomer&&!deleteOpen&&<AdminButton disabled={busy} onClick={()=>void recoverServices()}>Corrigir serviços</AdminButton>}
+ {draft?.model==="NFSE"&&op&&["draft","validation_rejected"].includes(op.state)&&(op.canConsolidateServices??(op.state==="validation_rejected"&&draft.commercial.items.length>1))&&hasPermission("fiscal.drafts.edit")&&!editCustomer&&!deleteOpen&&<AdminButton disabled={busy} onClick={()=>void recoverServices()}>Corrigir serviços</AdminButton>}
  {!editCustomer&&!deleteOpen&&canValidate&&<AdminButton disabled={busy||!prepareConfirm} onClick={()=>void run("validate")}>Validar nota</AdminButton>}
  {canIssue&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("issue")}>Emitir {modelLabel(model)}</AdminButton>}
  {op?.state==="queued"&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("process")}>Processar envio</AdminButton>}

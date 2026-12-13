@@ -122,7 +122,7 @@ export function inspectEditableDraft(raw,row,company,payload=row.payload){
 }
 export function draftSaveAllowed(row,payload,profileId,profileVersion,consolidateServices=false){
  let repair=false;
- if(consolidateServices&&row?.state==="validation_rejected"&&row.payload?.model==="NFSE"&&row.payload.commercial.items?.length>1){
+ if(consolidateServices&&["draft","validation_rejected"].includes(row?.state)&&row.payload?.model==="NFSE"&&row.payload.commercial.items?.length>1){
   try{repair=recoverySnapshot({...row.payload.commercial,items:consolidateNfseItems(row.payload.commercial.items)},payload.commercial)}catch{return false;}
  }
  return !!row&&(row.state==="draft"||repair)&&(!consolidateServices||repair)&&!row.cancel_state&&!row.issue_requested_at&&!row.official_number&&!row.access_key&&!row.protocol&&UUID.test(row.remote_id||"")&&Number.isSafeInteger(row.remote_revision)&&row.remote_revision>=0&&row.payload.model===payload.model&&String(row.payload.series)===String(payload.series)&&String(row.profile_id)===String(profileId)&&String(row.profile_version)===String(profileVersion)&&(repair||recoverySnapshot(row.payload.commercial.items,payload.commercial.items))&&recoverySnapshot(row.payload.commercial.payment,payload.commercial.payment)&&recoverySnapshot(row.payload.commercial.payments,payload.commercial.payments)&&recoverySnapshot(row.payload.item_profiles,payload.item_profiles)&&recoverySnapshot(row.payload.commercial.service_selection,payload.commercial.service_selection)&&recoverySnapshot(row.payload.commercial.service_location,payload.commercial.service_location);

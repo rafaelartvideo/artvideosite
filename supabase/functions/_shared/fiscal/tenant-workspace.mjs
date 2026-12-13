@@ -401,6 +401,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      // remote commercial snapshot, not an unconfirmed pending_save_payload.
      const address=payload?.commercial?.customer?.address;
      const customer=payload?.commercial?.customer?{...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:{...row.commercial.customer.address,...address}}:row.commercial.customer;
+     if(op&&row.model==="NFSE")operation.canConsolidateServices=["draft","validation_rejected"].includes(op.state)&&payload?.commercial?.items?.length>1;
      return {id:row.id,model:row.model,commercial:withAdditionalInformation({...row.commercial,customer},payload?.commercial?payload.commercial.additional_information:row.commercial.additional_information,row.model),profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,localRevision:row.local_revision,discardedAt:row.discarded_at,operation:op?operation:null};
    };
    if(action==="avulsa_options"){
@@ -507,7 +508,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    }
    if(["avulsa_edit_preview","avulsa_edit_save"].includes(action)){
      if(body.consolidateServices===true){
-       if(!nfse||op?.state!=="validation_rejected"||!permitted("fiscal.drafts.edit")||op.payload?.commercial?.items?.length<2)fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
+       if(!nfse||!["draft","validation_rejected"].includes(op?.state)||!permitted("fiscal.drafts.edit")||!(op?.payload?.commercial?.items?.length>1))fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
        // Use the persisted rejected payload, not editable browser fields.
        const command=action==="avulsa_edit_preview"?"nfse_draft_edit_preview":"nfse_draft_save";
        return providerCall(command,{...extra,consolidateServices:true,expectedVersion:body.expectedVersion},false,null,{...ctx,commercial:op.payload.commercial});
@@ -764,6 +765,10 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    // preparations require explicit selection; do not make a user reclassify
    // a document that already has a persisted fiscal identity.
    if(["nfse_draft_issue","nfse_draft_process","nfse_draft_validate","nfse_draft_retry_unsent"].includes(action))return providerCall(action,{confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
+   if(body.consolidateServices===true&&["nfse_draft_edit_preview","nfse_draft_save"].includes(action)){
+     if(!permitted("fiscal.drafts.edit"))fail("FISCAL_ACCESS_DENIED");
+     return providerCall(action,{consolidateServices:true,confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
+   }
    const commercialItems=buildNfseServiceItems(serviceItems,split?{...totals,products:0,discount:split.discount}:totals);
    const provenShape=commercialItems.length===1&&commercialItems[0].quantity==="1";
    const serviceIssuePermission=permitted("fiscal.homologation.issue");

@@ -25,3 +25,11 @@ test("only exact consolidation may repair an unissued rejected NFSE draft",()=>{
  assert.equal(draftSaveAllowed({...original,issue_requested_at:"date"},next,"p",1,true),false);
  assert.equal(draftSaveAllowed(original,{...next,commercial:{...next.commercial,customer:{name:"B"}}},"p",1,true),false);
 });
+
+test("repair may use an unissued remote draft after consultation, without changing any fiscal identity",()=>{
+ const original={...row,payload:{model:"NFSE",series:"53",commercial:{competence:"2026-12",service_location:"2800308",service_selection:{national_code:"140201"},items:[{description:"A",quantity:"1",unit_price:"300.00",discount:"0.00"},{description:"B",quantity:"1",unit_price:"400.00",discount:"0.00"}]}}};
+ const next={...original.payload,commercial:{...original.payload.commercial,items:consolidateNfseItems(original.payload.commercial.items)}};
+ assert.equal(draftSaveAllowed(original,next,"p",1,true),true);
+ assert.equal(draftSaveAllowed(original,{...next,commercial:{...next.commercial,competence:"2026-11"}},"p",1,true),false);
+ assert.equal(draftSaveAllowed({...original,state:"authorized"},next,"p",1,true),false);
+});

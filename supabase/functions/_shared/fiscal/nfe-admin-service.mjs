@@ -698,6 +698,16 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       if(!current)reject("OPERATION_NOT_AVAILABLE");
       return {...current,diagnostic:checked.diagnostic};
     }
+    if(body.consolidateServices===true&&["nfse_draft_edit_preview","nfse_draft_save"].includes(body.action)){
+      if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||previous.source_updated_at!==sourceUpdatedAt||previous.payload?.model!=="NFSE"||previous.payload.commercial.items?.length<2)reject("OPERATION_CONFLICT");
+      // Repair the exact persisted snapshot: never recalculate competence,
+      // municipality, profile, series, or recipient from today's defaults.
+      const old=previous.payload.commercial,items=consolidateNfseItems(old.items);
+      const commercial=withAdditionalInformation({...old,items},old.additional_information,"NFSE",{aracaju:old.service_location==="2800308",items});
+      const payload={...previous.payload,commercial};
+      const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,previous.id,previous.remote_revision,previous.source_updated_at]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
+      return reviseProductionDraft({provider,company:id,row:previous,payload,profileId:previous.profile_id,profileVersion:previous.profile_version,body,fingerprint,transition:editTransition,current:editCurrent});
+    }
     const data=await bootstrap(id,issuer.identity_source,true,1);
     const opts=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});
     if(opts?.environment!==1||norm(opts?.company?.cnpj)!==b.cnpj)reject("EMITTER_IDENTITY_UNVERIFIED");
