@@ -90,6 +90,25 @@ export function selectServiceLink(items,links){
  if(matched.some(l=>l.profile_id!==first.profile_id||l.profile_version!==first.profile_version))fail("FISCAL_GOODS_PROFILE_CONFLICT");
  return {id:first.profile_id,version:first.profile_version};
 }
+// Plan the service portion of an OS using its already allocated cent-level
+// discounts. A plan is read-only until multi-document source identity exists.
+export function planLinkedNfseGroups(serviceItems,commercialItems,links){
+ if(!Array.isArray(serviceItems)||!Array.isArray(commercialItems)||!Array.isArray(links)||serviceItems.length!==commercialItems.length||!serviceItems.length)fail("FISCAL_NFSE_SERVICE_TOTALS");
+ const groups=new Map();
+ for(let index=0;index<serviceItems.length;index++){
+   const source=serviceItems[index],item=commercialItems[index];
+   const profile=selectServiceLink([source],links);
+   const key=JSON.stringify([String(profile.id),String(profile.version)]);
+   const unit=cents(item.unit_price),discount=cents(item.discount),quantity=Number(item.quantity);
+   if(unit===null||discount===null||!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(unit*quantity)||unit*quantity<=discount)fail("FISCAL_NFSE_SERVICE_TOTALS");
+   const group=groups.get(key)??{profile,gross:0,discount:0,net:0,items:[]};
+   group.gross+=unit*quantity;group.discount+=discount;group.net+=unit*quantity-discount;
+   group.items.push({id:source.id,description:item.description,gross:unit*quantity,discount,net:unit*quantity-discount});
+   if(![group.gross,group.discount,group.net].every(Number.isSafeInteger))fail("FISCAL_NFSE_SERVICE_TOTALS");
+   groups.set(key,group);
+ }
+ return [...groups.values()];
+}
 export function splitMixedOrderItems(order,items,model){
  const plan=planOrderDocuments(order);
  if(!plan.mixed||!["55","NFSE"].includes(model)||!Array.isArray(items)||!items.length||items.length>100)fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
@@ -774,24 +793,32 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const serviceIssuePermission=permitted("fiscal.homologation.issue");
    const catalogItems=serviceItems.filter(i=>i.item_type==="service");
    if(serviceItems.some(i=>!["service","custom_service"].includes(i.item_type)))fail("FISCAL_PROFILE_LINK_REQUIRED");
-   let linkedProfile=null;
+   let linkedProfile=null,serviceGroups=[];
    if(catalogItems.length){
      if(catalogItems.some(i=>!uuid.test(i.general_service_id||"")))fail("FISCAL_PROFILE_LINK_REQUIRED");
      const allLinks=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","NFSE").eq("environment",1).in("target_id",[...new Set(catalogItems.map(i=>i.general_service_id))]));
      const links=(await checkedGroupLinks(allLinks,"NFSE",1)).filter(l=>l.session_revision===account.session_revision);
      // Preserve the existing mixed/multi-item link requirement. A single
      // service without a link can be classified explicitly for this note.
-     if(links.length||!provenShape||totals.mixed)linkedProfile=selectServiceLink(catalogItems,links);
+     if(links.length||!provenShape||totals.mixed){
+       if(catalogItems.length===serviceItems.length){
+         serviceGroups=planLinkedNfseGroups(serviceItems,commercialItems,links);
+         if(serviceGroups.length===1)linkedProfile=serviceGroups[0].profile;
+         else if(action!=="nfse_draft_defaults")fail("FISCAL_NFSE_LINKED_SPLIT_REQUIRED");
+       }else linkedProfile=selectServiceLink(catalogItems,links);
+     }
    }
    if(action==="nfse_draft_defaults"){
-     const availableProfiles=(await providerCall("fiscal_profile_catalog",{environment:1})).profiles.filter(p=>p.model==="NFSE"&&(!linkedProfile||String(p.id)===String(linkedProfile.id)&&String(p.version)===String(linkedProfile.version)));
+     const catalog=(await providerCall("fiscal_profile_catalog",{environment:1})).profiles.filter(p=>p.model==="NFSE");
+     const availableProfiles=catalog.filter(p=>!linkedProfile||String(p.id)===String(linkedProfile.id)&&String(p.version)===String(linkedProfile.version));
+     const servicePlan=serviceGroups.map(g=>{const match=catalog.find(p=>String(p.id)===String(g.profile.id)&&String(p.version)===String(g.profile.version));return {...g,label:match?.label??"Perfil fiscal não disponível",available:!!match};});
      const addresses=Array.isArray(order.customer?.addresses)?order.customer.addresses:[];
      const defaults=addresses.filter(a=>a.is_default===true);
      const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
      const date=new Date(order.completed_at);
      const parts=Number.isFinite(date.getTime())?new Intl.DateTimeFormat("en-CA",{timeZone:"America/Maceio",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date):[];
      const part=k=>parts.find(p=>p.type===k)?.value;
-     return {city:address?.city??null,uf:address?.state??null,competence:parts.length?[part("year"),part("month"),part("day")].join("-"):null,requiresExplicitProfile:true,linkedProfile,availableProfiles,preferredProfile:linkedProfile?null:(await suggestedPreference("NFSE",{profiles:availableProfiles})).profile};
+     return {city:address?.city??null,uf:address?.state??null,competence:parts.length?[part("year"),part("month"),part("day")].join("-"):null,requiresExplicitProfile:true,linkedProfile,servicePlan,requiresSplit:servicePlan.length>1,availableProfiles,preferredProfile:linkedProfile||servicePlan.length>1?null:(await suggestedPreference("NFSE",{profiles:availableProfiles})).profile};
    }
    if(!uuid.test(body.serviceProfileId||"")||typeof body.serviceProfileVersion!=="string"||!/^\d+$/.test(body.serviceProfileVersion))fail("FISCAL_PROFILE_LINK_REQUIRED");
    if(linkedProfile&&(String(linkedProfile.id)!==body.serviceProfileId||String(linkedProfile.version)!==body.serviceProfileVersion))fail("FISCAL_GOODS_PROFILE_CONFLICT");
