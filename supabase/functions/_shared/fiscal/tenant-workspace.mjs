@@ -420,7 +420,10 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      // remote commercial snapshot, not an unconfirmed pending_save_payload.
      const address=payload?.commercial?.customer?.address;
      const customer=payload?.commercial?.customer?{...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:{...row.commercial.customer.address,...address}}:row.commercial.customer;
-     if(op&&row.model==="NFSE")operation.canConsolidateServices=["draft","validation_rejected"].includes(op.state)&&payload?.commercial?.items?.length>1;
+     if(op&&row.model==="NFSE"){
+       operation.canConsolidateServices=["draft","validation_rejected"].includes(op.state)&&payload?.commercial?.items?.length>1;
+       operation.fiscalDescription=payload?.commercial?.items?.length===1?payload.commercial.items[0].description:null;
+     }
      return {id:row.id,model:row.model,commercial:withAdditionalInformation({...row.commercial,customer},payload?.commercial?payload.commercial.additional_information:row.commercial.additional_information,row.model),profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,localRevision:row.local_revision,discardedAt:row.discarded_at,operation:op?operation:null};
    };
    if(action==="avulsa_options"){
@@ -526,6 +529,11 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      return providerCall("avulsa_delete",{confirm:true,expectedVersion:body.expectedVersion},false,null,ctx);
    }
    if(["avulsa_edit_preview","avulsa_edit_save"].includes(action)){
+     if(body.repairDescription===true){
+       if(!nfse||body.consolidateServices===true||!["draft","validation_rejected"].includes(op?.state)||!permitted("fiscal.drafts.edit")||op?.payload?.commercial?.items?.length!==1)fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
+       const command=action==="avulsa_edit_preview"?"nfse_draft_edit_preview":"nfse_draft_save";
+       return providerCall(command,{...extra,repairDescription:true,commercial:{description:body.commercial?.description,additional_information:body.commercial?.additional_information},expectedVersion:body.expectedVersion},false,null,{...ctx,commercial:op.payload.commercial});
+     }
      if(body.consolidateServices===true){
        if(!nfse||!["draft","validation_rejected"].includes(op?.state)||!permitted("fiscal.drafts.edit")||!(op?.payload?.commercial?.items?.length>1))fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
        // Use the persisted rejected payload, not editable browser fields.
