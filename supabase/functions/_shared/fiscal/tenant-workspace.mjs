@@ -484,6 +484,12 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      return providerCall("avulsa_delete",{confirm:true,expectedVersion:body.expectedVersion},false,null,ctx);
    }
    if(["avulsa_edit_preview","avulsa_edit_save"].includes(action)){
+     if(body.consolidateServices===true){
+       if(!nfse||op?.state!=="validation_rejected"||!permitted("fiscal.drafts.edit")||op.payload?.commercial?.items?.length<2)fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
+       // Use the persisted rejected payload, not editable browser fields.
+       const command=action==="avulsa_edit_preview"?"nfse_draft_edit_preview":"nfse_draft_save";
+       return providerCall(command,{...extra,consolidateServices:true,expectedVersion:body.expectedVersion},false,null,{...ctx,commercial:op.payload.commercial});
+     }
      if(!op||op.state!=="draft")fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
      const input=body.commercial?.customer,address=input?.address;
      const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("INVALID_FIELD");return v.trim();};

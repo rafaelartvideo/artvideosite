@@ -9,6 +9,7 @@ const messages:Record<string,string>={
  FISCAL_PARTNER_CREDENTIAL_REQUIRED:"Autorize a aplicação parceira neste ambiente antes de consultar ou gravar dados.",
  FISCAL_PARTNER_OPERATION_UNAVAILABLE:"O provedor não confirmou esta operação para a credencial atual.",
  FISCAL_PARTNER_RESPONSE_UNRECOGNIZED:"O formato da resposta do provedor ainda não foi reconhecido. Nenhum dado fiscal foi presumido.",
+ FISCAL_NFSE_CONSOLIDATION_REQUIRED:"Não foi possível consolidar os serviços sem alterar dados fiscais ou exceder o limite da descrição. Separe os serviços em notas compatíveis.",
  FISCAL_ADDITIONAL_INFORMATION_INVALID:"Informe apenas texto simples, sem HTML, emojis ou caracteres de controle.",
  FISCAL_ADDITIONAL_INFORMATION_LIMIT:"Informações complementares excedem o limite fiscal. Em Aracaju, confira também a descrição do serviço e o separador.",
  FISCAL_PARTNER_DELETE_UNAVAILABLE:"O Fiscontrole não confirmou acesso à exclusão remota com a credencial atual. Nenhuma exclusão foi solicitada.",

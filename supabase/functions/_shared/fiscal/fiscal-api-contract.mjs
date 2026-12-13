@@ -1,3 +1,4 @@
+import {consolidateNfseItems} from "./nfse-consolidation.mjs";
 // Read-only stored-document fallback. Never use panel results to authorize
 // a new issue, process_pending, or an event. No credentials or raw errors escape.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -119,12 +120,16 @@ export function inspectEditableDraft(raw,row,company,payload=row.payload){
  if(doc.profile_id!=null&&String(doc.profile_id)!==String(row.profile_id)||doc.profile_version!=null&&String(doc.profile_version)!==String(row.profile_version))return null;
  return recoverySnapshot(payload.commercial,doc.commercial)?{revision:doc.revision}:null;
 }
-export function draftSaveAllowed(row,payload,profileId,profileVersion){
- return !!row&&row.state==="draft"&&!row.issue_requested_at&&!row.official_number&&!row.access_key&&!row.protocol&&UUID.test(row.remote_id||"")&&Number.isSafeInteger(row.remote_revision)&&row.remote_revision>=0&&row.payload.model===payload.model&&String(row.payload.series)===String(payload.series)&&String(row.profile_id)===String(profileId)&&String(row.profile_version)===String(profileVersion)&&recoverySnapshot(row.payload.commercial.items,payload.commercial.items)&&recoverySnapshot(row.payload.commercial.payment,payload.commercial.payment)&&recoverySnapshot(row.payload.commercial.payments,payload.commercial.payments)&&recoverySnapshot(row.payload.item_profiles,payload.item_profiles)&&recoverySnapshot(row.payload.commercial.service_selection,payload.commercial.service_selection)&&recoverySnapshot(row.payload.commercial.service_location,payload.commercial.service_location);
+export function draftSaveAllowed(row,payload,profileId,profileVersion,consolidateServices=false){
+ let repair=false;
+ if(consolidateServices&&row?.state==="validation_rejected"&&row.payload?.model==="NFSE"&&row.payload.commercial.items?.length>1){
+  try{repair=recoverySnapshot({...row.payload.commercial,items:consolidateNfseItems(row.payload.commercial.items)},payload.commercial)}catch{return false;}
+ }
+ return !!row&&(row.state==="draft"||repair)&&(!consolidateServices||repair)&&!row.issue_requested_at&&!row.official_number&&!row.access_key&&!row.protocol&&UUID.test(row.remote_id||"")&&Number.isSafeInteger(row.remote_revision)&&row.remote_revision>=0&&row.payload.model===payload.model&&String(row.payload.series)===String(payload.series)&&String(row.profile_id)===String(profileId)&&String(row.profile_version)===String(profileVersion)&&(repair||recoverySnapshot(row.payload.commercial.items,payload.commercial.items))&&recoverySnapshot(row.payload.commercial.payment,payload.commercial.payment)&&recoverySnapshot(row.payload.commercial.payments,payload.commercial.payments)&&recoverySnapshot(row.payload.item_profiles,payload.item_profiles)&&recoverySnapshot(row.payload.commercial.service_selection,payload.commercial.service_selection)&&recoverySnapshot(row.payload.commercial.service_location,payload.commercial.service_location);
 }
 export async function reviseProductionDraft({provider,company,row,payload,profileId,profileVersion,body,fingerprint,transition,current}){
  const fail=code=>{throw Error(code)};
- if(!draftSaveAllowed(row,payload,profileId,profileVersion))fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
+ if(!draftSaveAllowed(row,payload,profileId,profileVersion,body.consolidateServices===true))fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
  const remote=inspectEditableDraft(await provider.emission({operation:"detail",company,environment:1,payload:{id:row.remote_id}}),row,company);
  if(!remote||remote.revision!==row.remote_revision)fail("FISCAL_DRAFT_EDIT_CONFLICT");
  if(body.action.endsWith("_preview"))return {payload,profileVersion,fingerprint,revision:remote.revision};

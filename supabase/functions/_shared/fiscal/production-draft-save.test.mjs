@@ -9,3 +9,19 @@ test("draft save never edits reserved or fiscally changed notes",()=>{assert.equ
 test("save claims before writing, uses revision, never transmits",async()=>{const calls=[];const provider={emission:async a=>{calls.push(a.operation);if(a.operation==="save"){assert.equal(a.payload.revision,1);return {}}return calls.includes("save")?detail(edited,2):detail(payload)}};const transition=async(r,p)=>{calls.push("claim:"+p.state);return {...r,...p}};const result=await reviseProductionDraft({provider,company:2541,row,payload:edited,profileId:"p",profileVersion:1,body:{action:"goods_draft_save",confirm:true,requestKey:"f",expectedVersion:1},fingerprint:"f",transition,current:async()=>row});assert.deepEqual(calls,["detail","claim:editing","save","detail","claim:draft"]);assert.equal(result.remote_revision,2);assert.equal(result.pending_save_payload,null);});
 test("ambiguous save stays blocked; check only reconciles a newer matching draft",async()=>{const calls=[];const provider={emission:async a=>{calls.push(a.operation);if(a.operation==="save")throw Error("timeout");return detail(payload)}};const transition=async(r,p)=>({...r,...p});const result=await reviseProductionDraft({provider,company:2541,row,payload:edited,profileId:"p",profileVersion:1,body:{action:"goods_draft_save",confirm:true,requestKey:"f",expectedVersion:1},fingerprint:"f",transition,current:async()=>row});assert.equal(result.state,"edit_uncertain");assert.equal(calls.filter(x=>x==="save").length,1);const checked=await checkProductionDraftSave({provider:{emission:async()=>detail(edited,2)},company:2541,row:result,transition,current:async()=>result});assert.equal(checked.state,"draft");});
 test("production save requires dedicated adapter permission",async()=>{const args={operation:"save",company:2541,environment:1,payload:{id,revision:1,commercial:edited.commercial}};let calls=0;const fetchImpl=async()=>{calls++;return {ok:true,status:200,json:async()=>({ok:true,data:{}})}};assert.throws(()=>createFiscontroleProvider({token:"x",fetchImpl}).emission(args));await createFiscontroleProvider({token:"x",fetchImpl,allowProductionDraftSave:true}).emission(args);assert.equal(calls,1);});
+
+import {consolidateNfseItems} from "./nfse-consolidation.mjs";
+test("NFSE consolidation retains gross, discounts and item descriptions exactly",()=>{
+ const items=[{description:"Desinstalação",quantity:"1",unit_price:"300.00",discount:"0.00"},{description:"Instalação",quantity:"2",unit_price:"200.00",discount:"10.01"}];
+ const [item]=consolidateNfseItems(items);assert.equal(item.unit_price,"700.00");assert.equal(item.discount,"10.01");assert.equal(item.quantity,"1");assert.match(item.description,/Desinstalação/);assert.match(item.description,/Instalação/);
+ assert.throws(()=>consolidateNfseItems([...items,{...items[0],tax_code:"other"}]));
+ assert.throws(()=>consolidateNfseItems([{...items[0],description:"a".repeat(500)},items[1]]));
+});
+test("only exact consolidation may repair an unissued rejected NFSE draft",()=>{
+ const original={...row,state:"validation_rejected",payload:{model:"NFSE",series:"53",commercial:{customer:{name:"A"},items:[{description:"Desinstalação",quantity:"1",unit_price:"300.00",discount:"0.00"},{description:"Instalação",quantity:"1",unit_price:"400.00",discount:"0.00"}]}}};
+ const next={...original.payload,commercial:{...original.payload.commercial,items:consolidateNfseItems(original.payload.commercial.items)}};
+ assert.equal(draftSaveAllowed(original,next,"p",1,true),true);
+ assert.equal(draftSaveAllowed(original,next,"p",1),false);
+ assert.equal(draftSaveAllowed({...original,issue_requested_at:"date"},next,"p",1,true),false);
+ assert.equal(draftSaveAllowed(original,{...next,commercial:{...next.commercial,customer:{name:"B"}}},"p",1,true),false);
+});

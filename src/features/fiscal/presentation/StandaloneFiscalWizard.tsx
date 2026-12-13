@@ -171,6 +171,19 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
    }catch(e){setError(e instanceof Error?e.message:"Edição não confirmada. Consulte o mesmo documento.");if(save){try{const current=await fiscalWorkspaceCall<StandaloneDraft>("avulsa_get",organizationId,{draftId:draft.id});setDraft(current);setOp(current.operation);setEditCustomer(null);setEditPreview(null);refresh();}catch{/* preserve remote identity */}}}
    finally{lock.current=false;setBusy(false);setPhase("");}
  }
+ async function recoverServices(){
+   if(!draft||draft.model!=="NFSE"||op?.state!=="validation_rejected"||draft.commercial.items.length<2||busy||lock.current||!hasPermission("fiscal.drafts.edit"))return;
+   lock.current=true;setBusy(true);setError("");setPhase("Conferindo rascunho rejeitado");
+   try{
+     const args={draftId:draft.id,consolidateServices:true};
+     const check=await fiscalWorkspaceCall<EditPreview>("avulsa_edit_preview",organizationId,args);
+     if(!window.confirm("Consolidar os serviços em um único item fiscal, mantendo o valor total, perfil e dados da nota? O mesmo rascunho será corrigido, sem emitir a nota."))return;
+     setPhase("Corrigindo rascunho");
+     await fiscalWorkspaceCall("avulsa_edit_save",organizationId,{...args,confirm:true,requestKey:check.fingerprint,expectedVersion:check.revision});
+     const current=await fiscalWorkspaceCall<StandaloneDraft>("avulsa_get",organizationId,{draftId:draft.id});setDraft(current);setOp(current.operation);refresh();
+   }catch(e){setError(e instanceof Error?e.message:"Não foi possível confirmar a correção. Consulte o documento antes de repetir.");try{const current=await fiscalWorkspaceCall<StandaloneDraft>("avulsa_get",organizationId,{draftId:draft.id});setDraft(current);setOp(current.operation);refresh();}catch{/* keep identity */}}
+   finally{lock.current=false;setBusy(false);setPhase("");setPrepareConfirm(false);}
+ }
  async function cancelService(action:"status"|"send"|"process"){
    if(!draft||busy||lock.current||!hasPermission("fiscal.homologation.events")||(action!=="status"&&!cancelConfirm))return;
    lock.current=true;setBusy(true);setError("");setCancelOpen(true);
@@ -202,6 +215,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  {deleteOpen&&(canDiscardLocal||op?.state==="draft")&&<><AdminButton variant="secondary" disabled={busy} onClick={()=>{setDeleteOpen(false);setDeleteConfirmed(false);}}>Voltar</AdminButton><AdminButton disabled={busy||!deleteConfirmed} onClick={()=>void deleteRemote()}>{op?"Confirmar exclusão":"Confirmar descarte"}</AdminButton></>}
  {op?.state==="draft"&&hasPermission("fiscal.drafts.edit")&&!editCustomer&&!deleteOpen&&<AdminButton variant="secondary" disabled={busy} onClick={()=>{setEditCustomer(draft?.commercial.customer??null);setEditInformation(draft?.commercial.additional_information??"");setEditPreview(null);setEditConfirm(false);}}>Editar rascunho</AdminButton>}
  {editCustomer&&<><AdminButton variant="secondary" disabled={busy} onClick={()=>{setEditCustomer(null);setEditPreview(null);setEditConfirm(false);}}>Anterior</AdminButton>{editPreview?<AdminButton disabled={busy||!editConfirm} onClick={()=>void editRemote(true)}>Salvar rascunho</AdminButton>:<AdminButton disabled={busy} onClick={()=>void editRemote(false)}>Conferir alteração</AdminButton>}</>}
+ {draft?.model==="NFSE"&&op?.state==="validation_rejected"&&draft.commercial.items.length>1&&hasPermission("fiscal.drafts.edit")&&!editCustomer&&!deleteOpen&&<AdminButton disabled={busy} onClick={()=>void recoverServices()}>Corrigir serviços</AdminButton>}
  {!editCustomer&&!deleteOpen&&canValidate&&<AdminButton disabled={busy||!prepareConfirm} onClick={()=>void run("validate")}>Validar nota</AdminButton>}
  {canIssue&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("issue")}>Emitir {modelLabel(model)}</AdminButton>}
  {op?.state==="queued"&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("process")}>Processar envio</AdminButton>}
