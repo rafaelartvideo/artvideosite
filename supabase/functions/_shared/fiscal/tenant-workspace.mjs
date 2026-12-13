@@ -452,7 +452,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      }
      const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
      if(action==="avulsa_batch_create"){
-       if(body.model!=="NFSE"||!permitted("fiscal.issue.service"))fail("FISCAL_ACCESS_DENIED");
+       if(body.model!=="NFSE"||!permitted("fiscal.drafts.create")||!permitted("fiscal.issue.service"))fail("FISCAL_ACCESS_DENIED");
        const groups=partitionNfseBatch(commercial,body.groups);
        if(groups.reduce((sum,g)=>sum+g.total,0)!==total)fail("FISCAL_NFSE_BATCH_INVALID");
        const ids=groups.map(g=>g.id);
