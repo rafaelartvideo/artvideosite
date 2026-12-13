@@ -1,3 +1,4 @@
+import {FiscalServiceRecoveryDialog,type FiscalServiceRecoveryPreview} from "./FiscalServiceRecoveryDialog";
 import {FiscalReviewDetails,FiscalConfirmToggle} from "./FiscalReviewDetails";
 import {FiscalAdditionalInformation} from "./FiscalAdditionalInformation";
 import {useEffect,useRef,useState} from "react";
@@ -52,6 +53,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  const [draft,setDraft]=useState<StandaloneDraft|null>(initial??null);
  const [op,setOp]=useState<Operation|null>(initial?.operation??null);
  const [batchDrafts,setBatchDrafts]=useState<StandaloneDraft[]>([]);
+ const [serviceRecovery,setServiceRecovery]=useState<FiscalServiceRecoveryPreview|null>(null);
  const batchRequest=useRef<{signature:string;ids:string[]}|null>(null);
  const [editingLocal,setEditingLocal]=useState(initialAction==="edit"&&!!initial&&!initial.operation&&!initial.discardedAt&&hasPermission("fiscal.drafts.edit"));
  const formOpen=!draft||editingLocal;
@@ -195,13 +197,14 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
    }catch(e){setError(e instanceof Error?e.message:"Edição não confirmada. Consulte o mesmo documento.");if(save){try{const current=await fiscalWorkspaceCall<StandaloneDraft>("avulsa_get",organizationId,{draftId:draft.id});setDraft(current);setOp(current.operation);setEditCustomer(null);setEditPreview(null);refresh();}catch{/* preserve remote identity */}}}
    finally{lock.current=false;setBusy(false);setPhase("");}
  }
- async function recoverServices(){
+ async function recoverServices(confirmed?:FiscalServiceRecoveryPreview){
    if(!draft||draft.model!=="NFSE"||!op||!["draft","validation_rejected"].includes(op.state)||!(op.canConsolidateServices??draft.commercial.items.length>1)||busy||lock.current||!hasPermission("fiscal.drafts.edit"))return;
    lock.current=true;setBusy(true);setError("");setPhase("Conferindo rascunho rejeitado");
    try{
      const args={draftId:draft.id,consolidateServices:true};
-     const check=await fiscalWorkspaceCall<EditPreview>("avulsa_edit_preview",organizationId,args);
-     if(!window.confirm("Consolidar os serviços em um único item fiscal, mantendo o valor total, perfil e dados da nota? O mesmo rascunho será corrigido, sem emitir a nota."))return;
+     if(!confirmed){setServiceRecovery(await fiscalWorkspaceCall<FiscalServiceRecoveryPreview>("avulsa_edit_preview",organizationId,args));return;}
+     setServiceRecovery(null);
+     const check=confirmed;
      setPhase("Corrigindo rascunho");
      await fiscalWorkspaceCall("avulsa_edit_save",organizationId,{...args,confirm:true,requestKey:check.fingerprint,expectedVersion:check.revision});
      const current=await fiscalWorkspaceCall<StandaloneDraft>("avulsa_get",organizationId,{draftId:draft.id});setDraft(current);setOp(current.operation);refresh();
@@ -300,7 +303,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  </>}
  <Section title="Valor total"><p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">{draft&&!editingLocal?money(draft.total):Number.isFinite(total)?money(total):"—"}</p></Section>
 {error&&<p role="alert" className="text-destructive">{error}</p>}
- </div></FiscalEmissionWizard>{quickCustomerOpen&&canCreateCustomer&&formOpen&&<QuickCustomerModal description="Cadastre o cliente para a emissão fiscal." onClose={()=>setQuickCustomerOpen(false)} onSaved={c=>{if(c?.id){setCustomerId(c.id);setCustomerSearch(c.legal_name||c.full_name||c.trade_name||"");setQuickCustomerOpen(false);void qc.invalidateQueries({queryKey:["fiscal-avulsa-customers",organizationId]});}}}/>}</>;
+ </div></FiscalEmissionWizard>{serviceRecovery&&draft&&<FiscalServiceRecoveryDialog total={money(draft.total)} onClose={()=>setServiceRecovery(null)} onConfirm={()=>void recoverServices(serviceRecovery)}/>}{quickCustomerOpen&&canCreateCustomer&&formOpen&&<QuickCustomerModal description="Cadastre o cliente para a emissão fiscal." onClose={()=>setQuickCustomerOpen(false)} onSaved={c=>{if(c?.id){setCustomerId(c.id);setCustomerSearch(c.legal_name||c.full_name||c.trade_name||"");setQuickCustomerOpen(false);void qc.invalidateQueries({queryKey:["fiscal-avulsa-customers",organizationId]});}}}/>}</>;
 }
 export function StandaloneDrafts({organizationId}:{organizationId:string}){
  const qc=useQueryClient();const [selected,setSelected]=useState<StandaloneDraft|null>(null);
