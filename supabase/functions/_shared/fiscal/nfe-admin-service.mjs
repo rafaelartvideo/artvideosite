@@ -315,8 +315,9 @@ export function inspectNfseValidation(raw,previous,company){
  const retryAllowed=identity&&remoteState==="draft"&&Number.isSafeInteger(doc.revision)&&doc.revision>=previous.remote_revision&&["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(doc,k)&&unassigned(doc[k]));
  return {patch:{state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":state==="validation_rejected"?"FISCAL_PROVIDER_VALIDATION_REJECTED":null,...(identity&&Number.isSafeInteger(doc.revision)?{remote_revision:doc.revision}:{})},diagnostic:{identityMatched:identity,remoteState,retryAllowed,response:describeValidationResponse(raw)}};
 }
+// issue_key is allocated at draft creation; issue_requested_at records transmission intent.
 export function canRetryRejectedNfse(raw,previous,company){
- if(previous?.state!=="validation_rejected"||previous.issue_requested_at||previous.issue_key||previous.official_number||previous.access_key||previous.protocol||previous.rps_number||previous.cancel_state||previous.pending_save_payload)return false;
+ if(previous?.state!=="validation_rejected"||previous.issue_requested_at||previous.official_number||previous.access_key||previous.protocol||previous.rps_number||previous.cancel_state||previous.pending_save_payload)return false;
  const draft=inspectEditableDraft(raw,previous,company);
  return !!draft&&draft.revision===previous.remote_revision;
 }
