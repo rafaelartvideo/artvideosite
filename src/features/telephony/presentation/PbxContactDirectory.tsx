@@ -37,7 +37,7 @@ function DirectoryRows({contacts,organizationId,revision,cards,onSelect,onDial,c
         <button type="button" onClick={()=>onSelect(contact)} className="flex min-w-0 flex-1 items-center gap-2 text-left"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{displayName}</span>
           <span className="block text-xs text-muted-foreground">{formatPbxNumber(contact.number)}</span></span>
         <span className="shrink-0 text-[10px] text-muted-foreground">{sourceText[contact.source]}</span></button>
-        {onDial&&<button type="button" title="Ligar" aria-label={"Ligar para "+contact.name} disabled={callBusy} onClick={()=>onDial(contact.number)} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border text-primary hover:bg-primary/10 disabled:opacity-40"><Phone size={16}/></button>}
+        {onDial&&<button type="button" title="Ligar" aria-label={"Ligar para "+contact.name} disabled={callBusy} onClick={()=>onDial(contact.number)} className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-primary hover:bg-primary/10 disabled:opacity-40"><Phone size={16}/></button>}
         {renderWhatsApp?.(contact)}
       </div>;
     })}
