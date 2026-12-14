@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { formatPbxNumber } from "../domain/pbx-display";
 
 export type PbxSavedContactCard = { name: string | null; avatarUrl: string | null; source: "crm" | "pbx" | "whatsapp" | null };
 type CacheEntry = { value: PbxSavedContactCard; expiresAt: number };
@@ -79,7 +80,7 @@ export function usePbxSavedContactCards(
       const updates: Record<string, PbxSavedContactCard> = {};
       for (const key of fresh) {
         const row = byKey.get(key);
-        const identity = { name: row?.name || null, avatarUrl: row?.avatar_url || null, source: row?.source || null };
+        const identity = { name: row?.name===key ? formatPbxNumber(key) : row?.name || null, avatarUrl: row?.avatar_url || null, source: row?.source || null };
         cache.current.set(key, { value: identity, expiresAt: Date.now() + (row?.avatar_url ? CACHE_FOUND_MS : CACHE_MISSING_MS) });
         updates[key] = identity;
       }
