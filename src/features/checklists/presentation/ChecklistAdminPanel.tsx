@@ -166,14 +166,13 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   };
 
   if (!canView) return null;
-  if (query.isPending) return <OperationPreparing />;
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     {!editorOpen && <>
-      <OperationPageHeader title="Checklists" subtitle={`${profiles.length} checklist${profiles.length === 1 ? "" : "s"} cadastrado${profiles.length === 1 ? "" : "s"}`} onBack={onBack} actions={canManage && <BtnPrimary onClick={() => onRouteChange?.("new", null)}>Novo</BtnPrimary>} />
+      <OperationPageHeader title="Checklists" subtitle={query.isPending ? "Configure os checklists da operação." : `${profiles.length} checklist${profiles.length === 1 ? "" : "s"} cadastrado${profiles.length === 1 ? "" : "s"}`} onBack={onBack} actions={canManage && <BtnPrimary onClick={() => onRouteChange?.("new", null)}>Novo</BtnPrimary>} />
       <AdminCard>
-        {!profiles.length ? <div className="p-8"><EmptyState icon={ClipboardCheck} title="Nenhum checklist cadastrado" message="Crie o primeiro checklist para organizar Entrada, Diagnóstico e Saída/QC dos equipamentos." /></div> : <>
+        {query.isPending ? <OperationPreparing text="Preparando checklists..." /> : !profiles.length ? <div className="p-8"><EmptyState icon={ClipboardCheck} title="Nenhum checklist cadastrado" message="Crie o primeiro checklist para organizar Entrada, Diagnóstico e Saída/QC dos equipamentos." /></div> : <>
           <div className="overflow-x-auto"><TopTableScrollbar />
             <table className="min-w-[980px]">
               <thead><tr><th className="text-left">Checklist</th><th className="text-left">Descrição</th><th className="text-left">Versão</th><th className="text-left">Equipamentos</th><th className="text-left">Etapas</th><th className="text-left">Itens</th><th className="text-left">Status</th>{canManage && <th className="text-right">Ações</th>}</tr></thead>
