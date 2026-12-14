@@ -207,7 +207,7 @@ test("Operação usa preparação centralizada e cabeçalhos sem barra fixa", as
  for(const path of paths){
   const file="src/features/"+path+".tsx";
   const source=read(file);
-  assert.match(source, /<OperationPreparing\s*\/>/,file);
+  assert.match(source, /<OperationPreparing text="Preparando [^"]+\.\.\."\s*\/>/,file);
   assert.match(source, /<OperationPageHeader[\s\S]*?onBack=\{onBack\}/,file);
   assert.doesNotMatch(source, /<AdminWorkspaceSkeleton|<AdminStickyToolbar/,file);
   assert.ok((await transformWithEsbuild(source,file,{loader:"tsx"})).code.length>0,file);
@@ -219,8 +219,15 @@ test("Operação usa preparação centralizada e cabeçalhos sem barra fixa", as
  assert.ok(header.indexOf("<ChevronLeft")<header.indexOf("<h1"));
  assert.ok(header.indexOf("<h1")<header.indexOf("ml-auto"));
  assert.doesNotMatch(header,/sticky bottom-0|data-admin-sticky-toolbar/);
- assert.match(read("src/shared/ui/admin/AdminFeedback.tsx"),/LoadingState text="Preparando\.\.\."/);
- assert.match(read("src/app/Admin.tsx"),/operationModule \? <OperationPreparing/);
+ const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
+ assert.match(feedback,/OPERATION_LOADING_DELAY_MS = 700/);
+ assert.match(feedback,/window\.clearTimeout\(timer\)/);
+ assert.match(feedback,/visible && <LoadingState text=\{text\}/);
+ for(const file of paths){const source=read("src/features/"+file+".tsx");assert.doesNotMatch(source,/if \((?:loading|query\.isPending)\) return <OperationPreparing/);}
+ const audit=read("src/features/audit/presentation/TabAuditLog.tsx");
+ assert.ok(audit.indexOf("<AdminSearchPanel")<audit.indexOf("logsQuery.isPending ? <OperationPreparing"));
+ for(const file of ["general-services/presentation/GeneralServicesPanel","service-types/presentation/ServiceTypesAdminPanel"]){const source=read("src/features/"+file+".tsx");assert.ok(source.indexOf("<OperationPageHeader")<source.indexOf("loading ? <OperationPreparing"));}
+ assert.match(read("src/app/Admin.tsx"),/operationModule \? <div[^>]*><OperationPageHeader title=\{operationTitle\}/);
 });
 
 test("Painel do Técnico só libera resumo quando tarefas, agenda e conversas estão prontos", async () => {
