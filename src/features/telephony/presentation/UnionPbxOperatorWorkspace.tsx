@@ -383,7 +383,7 @@ export function UnionPbxOperatorWorkspace({
           </div>
           {dialer}
         </section>
-        <section ref={photoWindow.container} aria-label="Painel de chamadas" className="mx-auto flex h-[var(--pbx-card-height,65dvh)] w-full min-h-0 min-w-0 max-w-[760px] flex-col overflow-hidden rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:h-full xl:max-w-none xl:p-5">
+        <section ref={photoWindow.container} aria-label="Painel de chamadas" className="mx-auto flex h-[max(420px,var(--pbx-card-height,65dvh))] w-full min-h-0 min-w-0 max-w-[760px] flex-col overflow-hidden rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:h-full xl:max-w-none xl:p-5">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold">{mode === "chamadas" ? "Recentes" : "Contatos"}</h2>
