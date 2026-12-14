@@ -43,7 +43,7 @@ test("PABX reuses CRM query cache for history and customer details without leaki
   const history=read("src/features/telephony/presentation/UnionPbxHistoryPage.tsx");
   const directory=read("src/features/telephony/presentation/PbxContactDirectory.tsx");
   for(const file of [activity,context,operator,history,directory]){
-    assert.match(file,/useQuery/);
+    assert.match(file,/use(?:Infinite)?Query/);
     assert.match(file,/staleTime: (?:5 \* 60_000|30_000)/);
     assert.match(file,/user\?\.id/);
     assert.match(file,/(?:organizationId|activeOrganizationId)/);
@@ -182,8 +182,17 @@ test("own DID is not a verified inbound caller and cannot become a callback",asy
 test("PABX directory progressively reuses saved contact photographs and local-only fallback",async()=>{
   const directory=read("src/features/telephony/presentation/PbxContactDirectory.tsx");
   const edge=read("supabase/functions/union-pbx-contact-cards/index.ts");
-  assert.ok(directory.includes("usePbxSavedContactCards(organizationId,active&&seen"));
-  assert.ok(directory.includes("IntersectionObserver"));
+  const operator=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+  const visibility=read("src/features/telephony/presentation/usePbxVisibleContactNumbers.ts");
+  assert.ok(directory.includes("data-pbx-contact-phone={key}"));
+  assert.ok(operator.includes("cards={savedCards}"));
+  assert.ok(operator.includes("...photoWindow.numbers"));
+  assert.doesNotMatch(operator,/visibleRows\.map\(callNumber\)/);
+  assert.ok(visibility.includes("IntersectionObserver"));
+  assert.ok(visibility.includes('rootMargin:"120px 0px"'));
+  assert.ok(visibility.includes("near.delete(row)"));
+  assert.ok(visibility.includes('document.visibilityState==="hidden"'));
+  assert.ok((await transformWithEsbuild(visibility,"usePbxVisibleContactNumbers.ts",{loader:"ts"})).code.length>100);
   assert.ok(directory.includes("all.slice(i*12,(i+1)*12)"));
   assert.ok(edge.includes('from("union_whatsapp_avatar_cache")'));
   assert.ok(edge.includes('from("sac_digital_contacts")'));
