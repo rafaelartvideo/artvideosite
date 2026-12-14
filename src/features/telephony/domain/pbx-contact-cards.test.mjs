@@ -237,7 +237,7 @@ test("Missed queue calls are red and only after-hours calls are amber across his
  });
 
  test("PBX contacts persist from external calls and recordings use exact number permission scope",()=>{
- const sql=read("supabase/migrations/20261214183000_pbx_contact_recordings_and_directory.sql");
+ const sql=read("supabase/migrations/20261214191054_pbx_contact_recordings_and_directory_repair.sql");
  assert.match(sql,/after insert or update of source,destination,direction on public\.pbx_call_logs/);
  assert.match(sql,/on conflict\(organization_id,phone_key\) do nothing/);
  assert.match(sql,/not private\.pbx_is_own_number_v3/);
