@@ -5,49 +5,11 @@ import { useAuth } from "@/lib/auth";
 import { getServiceOrderWorkspace } from "../infrastructure/orders.repository";
 import { orderImageKindFromSortOrder, type OrderImage } from "../domain/order-image";
 
-export function useOrderDetails({
-  loadPartRequests,
-  clearPartRequests,
-  replaceOrderImages,
-  organizationIdOverride,
-  loadPartRequestsEnabled = true,
-  patchOrderList,
-}: {
-  loadPartRequests: (orderId: string) => Promise<void>;
-  clearPartRequests?: () => void;
-  replaceOrderImages: (images: OrderImage[]) => void;
-  organizationIdOverride?: string | null;
-  loadPartRequestsEnabled?: boolean;
-  patchOrderList?: (orderId:string,patch:Record<string,unknown>)=>void;
-}) {
-  const { activeOrganizationId } = useAuth();
-  const organizationId = organizationIdOverride || activeOrganizationId;
-  const queryClient = useQueryClient();
-  const [detail, setDetail] = useState<any>(null);
-  const [detailHistory, setDetailHistory] = useState<any[]>([]);
-  const [detailUsedItems, setDetailUsedItems] = useState<any[]>([]);
-  const [detailSolutionImages, setDetailSolutionImages] = useState<OrderImage[]>([]);
-  const [selectedOrder, setSelectedOrder] = useState<any>(null);
-  const [hydratedOrderId, setHydratedOrderId] = useState<string | null>(null);
-  const [lastHydratedOrderId, setLastHydratedOrderId] = useState<string | null>(null);
-  const selectedOrderBelongsToOrganization = Boolean(
-    selectedOrder?.id &&
-    organizationId &&
-    selectedOrder?.organization_id === organizationId,
-  );
-
-  const detailQuery = useQuery({
-    queryKey: [
-      ...queryKeys.orders.detail(selectedOrder?.id || ""),
-      organizationId || "none",
-    ],
-    enabled: selectedOrderBelongsToOrganization,
-    staleTime: 5 * 60_000,
-    queryFn: async () => {
+export async function loadOrderDetailWorkspace(organizationId:string,orderId:string) {
       const started = Date.now();
       let workspace: Awaited<ReturnType<typeof getServiceOrderWorkspace>>;
       try {
-        workspace = await getServiceOrderWorkspace(organizationId!, selectedOrder.id);
+        workspace = await getServiceOrderWorkspace(organizationId, orderId);
       } finally {
         const elapsed = Date.now() - started;
         if (elapsed >= 3000) console.warn("[PERF][OS] Detalhes da OS lentos", { duration_ms: elapsed });
@@ -100,7 +62,46 @@ export function useOrderDetails({
         situationDocuments: workspace.situation_documents || [],
         situationVisits: workspace.situation_visits || [],
       };
-    },
+}
+
+export function orderDetailWorkspaceOptions(organizationId:string,orderId:string){
+  return {queryKey:[...queryKeys.orders.detail(orderId),organizationId],staleTime:5*60_000,queryFn:()=>loadOrderDetailWorkspace(organizationId,orderId)};
+}
+
+export function useOrderDetails({
+  loadPartRequests,
+  clearPartRequests,
+  replaceOrderImages,
+  organizationIdOverride,
+  loadPartRequestsEnabled = true,
+  patchOrderList,
+}: {
+  loadPartRequests: (orderId: string) => Promise<void>;
+  clearPartRequests?: () => void;
+  replaceOrderImages: (images: OrderImage[]) => void;
+  organizationIdOverride?: string | null;
+  loadPartRequestsEnabled?: boolean;
+  patchOrderList?: (orderId:string,patch:Record<string,unknown>)=>void;
+}) {
+  const { activeOrganizationId } = useAuth();
+  const organizationId = organizationIdOverride || activeOrganizationId;
+  const queryClient = useQueryClient();
+  const [detail, setDetail] = useState<any>(null);
+  const [detailHistory, setDetailHistory] = useState<any[]>([]);
+  const [detailUsedItems, setDetailUsedItems] = useState<any[]>([]);
+  const [detailSolutionImages, setDetailSolutionImages] = useState<OrderImage[]>([]);
+  const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [hydratedOrderId, setHydratedOrderId] = useState<string | null>(null);
+  const [lastHydratedOrderId, setLastHydratedOrderId] = useState<string | null>(null);
+  const selectedOrderBelongsToOrganization = Boolean(
+    selectedOrder?.id &&
+    organizationId &&
+    selectedOrder?.organization_id === organizationId,
+  );
+
+  const detailQuery = useQuery({
+    ...orderDetailWorkspaceOptions(organizationId || "none",selectedOrder?.id || ""),
+    enabled: selectedOrderBelongsToOrganization,
   });
 
   useEffect(() => {
