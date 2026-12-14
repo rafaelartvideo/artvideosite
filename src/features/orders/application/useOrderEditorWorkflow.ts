@@ -3,6 +3,7 @@ import { collectProvisionalFields, hasPendingEquipment } from "../domain/order-p
 import { confirmOrderEquipmentReceipt } from "../infrastructure/orders.repository";
 import { buildOrderPayload, buildTechnicalValuesPayload, prepareOrderForm } from "./order-form";
 import { getOrderEditState, getOrderSubmissionStatus } from "./order-management";
+import { findActiveEquipmentWarranty,identifiableSerial } from "../infrastructure/order-active-warranty.repository";
 import { persistServiceOrder } from "./order-submission";
 import { uploadOrderImage } from "../infrastructure/order-images.repository";
 import { listServiceOrderTechnicalValues, saveServiceOrderTechnicalValues } from "../infrastructure/orders.repository";
@@ -37,6 +38,12 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
   const normalizedOrderForm = isDisposal ? { ...formState.form, order_type: "internal" as const, equipment_provisional_fields: [] } : editingOrder ? formState.form : {...formState.form,equipment_provisional_fields:formState.form.equipment_provisional_fields.includes("receipt") ? collectProvisionalFields(formState.form,effectiveRules,images.orderImages,technicalFields,technicalFields.some((relation:any)=>relation.technical_field?.field_key==="numero_serie"&&relation.technical_field?.is_active!==false)&&effectiveRules.fields.serial_number?.mode!=="hidden") : []};
   const provisionalCreate = !editingOrder && normalizedOrderForm.equipment_provisional_fields.length > 0;
   const provisionalEdit = Boolean(editingOrder && hasPendingEquipment(editingOrder));
+  if(!editingOrder && !isDisposal && !provisionalCreate && !formState.pendingCreatedOrderId && identifiableSerial(normalizedOrderForm.serial_number) && normalizedOrderForm.customer_id){
+    try {
+      const warranty=await findActiveEquipmentWarranty(organizationId,normalizedOrderForm.customer_id,normalizedOrderForm.serial_number);
+      if(warranty){showToast({msg:"Equipamento dentro da garantia da OS "+warranty.os_number+". Utilize Iniciar retorno na seção do equipamento.",type:"error"});return false;}
+    } catch(error){showToast({msg:"Não foi possível verificar a garantia do equipamento: "+formatError(error),type:"error"});return false;}
+  }
   if(!isDisposal && unlock.unlock_dirty){
     if(!hasPermission("orders.unlock.manage")){showToast({msg:"Você não possui permissão para registrar o desbloqueio.",type:"error"});return false;}
     if(unlock.unlock_type!=="none"){
