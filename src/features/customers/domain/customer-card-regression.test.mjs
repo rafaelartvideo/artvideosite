@@ -428,7 +428,7 @@ test("multichannel campaigns keep direct-contact checks conditional and store ma
  assert.match(sql,/primary key\(campaign_id,channel\)/);
  assert.match(ui,/const needsSegment=channels.includes\("whatsapp"\)/);
  assert.match(ui,/enabled:whatsapp,queryKey:\["crm-campaign-preview"/);
- assert.match(ui,/draft.channels.map\(channelLabel\)/);
+ assert.match(ui,/draft\.channels\.map\(v=><span key=\{v\}[^>]*><CrmChannelIcon channel=\{v\}\/>\{channelLabel\(v\)\}<\/span>\)/);
  assert.match(ui,/crm_campaign_channel_results/);
  assert.match(ui,/Dados informados manualmente/);
  assert.match(ui,/sem deduplicação de pessoas ou atribuição automática/);
