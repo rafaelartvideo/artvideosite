@@ -25,9 +25,10 @@ test("registration photos use private stored files in bounded batches",()=>{
   assert.match(list,/\["registration-photo-list", activeOrganizationId, user\?\.id, ids\]/);
   assert.match(list,/invalidateQueries\(\{queryKey:\["registration-photo-list",activeOrganizationId\]\}\)/);
 });
-test("progressive table hides the count strip if no legend is provided",()=>{
+test("progressive table keeps count strip opt-in by legend or CRM fade",()=>{
   const table=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
-  assert.match(table,/Boolean\(legend\) && countLabel && <div/);
+  assert.match(table,/\(Boolean\(legend\) \|\| fadeBottom\) && countLabel && <div/);
+  assert.match(table,/fadeBottom=false/);
   assert.match(table,/IntersectionObserver/);
   assert.match(table,/Voltar ao topo/);
 });
