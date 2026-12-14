@@ -1354,6 +1354,10 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
               <span className="text-muted-foreground">Total serviços</span>
               <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(nonNegativeNumber(pricing.service_price))}</strong>
             </div>
+            {nonNegativeNumber(order?.warranty_amount)>0&&<div className="flex items-center justify-between gap-4 border-b border-border py-2">
+              <span className="text-muted-foreground">Garantia adicional</span>
+              <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(nonNegativeNumber(order.warranty_amount))}</strong>
+            </div>}
             <div className="flex items-center justify-between gap-4 border-b border-border py-2">
               <span className="text-muted-foreground">Subtotal</span>
               <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(nonNegativeNumber(pricing.subtotal))}</strong>

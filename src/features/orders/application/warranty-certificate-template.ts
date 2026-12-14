@@ -74,7 +74,7 @@ export async function loadWarrantyCertificateOrderItems(organizationId: string, 
       .select("inventory_item_id,quantity,inventory_item:inventory_items(name,unit)")
       .eq("organization_id", organizationId).eq("service_order_id", serviceOrderId),
     supabase.from("service_orders")
-      .select("service_price,parts_total,subtotal,discount_amount,final_total,service_type:service_types(charge_customer),general_service:general_services(name),service:services(title)")
+      .select("service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,service_type:service_types(charge_customer),general_service:general_services(name),service:services(title)")
       .eq("organization_id", organizationId).eq("id", serviceOrderId).single(),
   ]);
   if (commercial.error) throw commercial.error;
@@ -82,7 +82,7 @@ export async function loadWarrantyCertificateOrderItems(organizationId: string, 
   if (order.error) throw order.error;
   const data = order.data;
   const noCharge = (data.service_type as unknown as {charge_customer?:boolean}|null)?.charge_customer === false && Number(data.final_total) === 0;
-  const financial = {service_price:data.service_price,parts_total:data.parts_total,subtotal:data.subtotal,discount_amount:data.discount_amount,final_total:data.final_total,no_charge:noCharge};
+  const financial = {service_price:data.service_price,parts_total:data.parts_total,warranty_amount:data.warranty_amount,subtotal:data.subtotal,discount_amount:data.discount_amount,final_total:data.final_total,no_charge:noCharge};
   const services: CertificateOrderItem[] = [];
   const products: CertificateOrderItem[] = [];
   for (const item of commercial.data ?? []) {

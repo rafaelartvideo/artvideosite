@@ -160,8 +160,8 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     name: type?.name || "",
     is_active: type?.is_active ?? true,
     checklist_profile_id: type?.checklist_profile_id ?? null,
-    warrantyOptions: type ? (warrantyOptionsQuery.data ?? []).filter(option => option.equipment_type_id === type.id).map(option => ({ label: option.label, warranty_days: option.warranty_days, is_default: option.is_default }))
-      : [{ label: "Garantia do serviço", warranty_days: 90, is_default: true }],
+    warrantyOptions: type ? (warrantyOptionsQuery.data ?? []).filter(option => option.equipment_type_id === type.id).map(option => ({ label: option.label, warranty_days: option.warranty_days, is_default: option.is_default, price: option.price ?? null }))
+      : [{ label: "Garantia do serviço", warranty_days: 90, is_default: true, price: null }],
     warrantyEdited: !type,
     checklistItems: (catalog?.equipmentChecklistItems ?? []).filter(item => item.equipment_type_id === type?.id).map(item => ({ ...item })),
     technicalFields: (catalog?.technicalFieldLinks ?? []).filter(link => link.equipment_type_id === type?.id).map(link => ({ technical_field_id: link.technical_field_id, required: link.required, sort_order: link.sort_order })),
@@ -474,6 +474,8 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
         const name = option.label.trim().toLocaleLowerCase("pt-BR");
         if (name.length < 2 || name.length > 100 || warrantyNames.has(name) || !Number.isInteger(Number(option.warranty_days)) || Number(option.warranty_days) < 1 || Number(option.warranty_days) > 3650)
           nextErrors["warranty-"+ti] = "Confira os nomes e os prazos (1 a 3650 dias), sem duplicações.";
+        if (option.price != null && (String(option.price).trim() === "" || !Number.isFinite(Number(option.price)) || Number(option.price) <= 0 || Number(option.price) > 999999999999.99 || option.is_default || Number(option.warranty_days) <= 90))
+          nextErrors["warranty-"+ti] = "Informe um valor positivo apenas para cobertura adicional acima de 90 dias. A garantia padrão deve ser sem preço.";
         warrantyNames.add(name);
       }
       if (draft.checklistItems.length && !draft.checklist_profile_id) {
@@ -589,10 +591,10 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           </Section>
 
           <Section title="Opções de garantia" actions={(type.id ? canEdit : canCreate) ? <AdminButton size="sm" variant="secondary" disabled={saving || (type.warrantyOptions?.length ?? 0) >= 10}
-            onClick={() => updateDraft(ti, { warrantyOptions: [...(type.warrantyOptions ?? []), { label: "", warranty_days: 90, is_default: !(type.warrantyOptions?.length) }], warrantyEdited: true })}>
+            onClick={() => updateDraft(ti, { warrantyOptions: [...(type.warrantyOptions ?? []), { label: "", warranty_days: 90, is_default: !(type.warrantyOptions?.length), price: null }], warrantyEdited: true })}>
             <Plus size={14} /> Adicionar prazo
           </AdminButton> : undefined}>
-            <p className="mb-3 text-xs text-muted-foreground">Cadastre diferentes prazos para este equipamento. O prazo padrão será sugerido ao concluir uma OS.</p>
+            <p className="mb-3 text-xs text-muted-foreground">Cadastre os prazos deste equipamento. A garantia padrão permanece sem preço; somente a cobertura adicional pode ser cobrada.</p>
             <div className="space-y-3">
               {(type.warrantyOptions ?? []).map((option, wi) => <div key={wi} className="grid grid-cols-[minmax(0,1fr)_100px_auto] items-end gap-2 rounded-xl border border-border p-3 sm:grid-cols-[minmax(0,1fr)_120px_115px_42px]">
                 <FInput label="Nome da garantia" required value={option.label} placeholder="Ex.: Serviço executado"
@@ -601,15 +603,24 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
                   onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, warranty_days: e.target.value as any } : current), warrantyEdited: true })}/>
                 <label className="col-span-2 flex h-10 cursor-pointer items-center gap-2 text-xs font-semibold text-foreground sm:col-span-1">
                   <input type="radio" name={"warranty-default-"+ti} checked={option.is_default} disabled={saving}
-                    onChange={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => ({ ...current, is_default: index === wi })), warrantyEdited: true })}/>
+                    onChange={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => ({ ...current, is_default: index === wi, price: index === wi ? null : current.price })), warrantyEdited: true })}/>
                   Padrão
                 </label>
                 <button type="button" title="Excluir prazo" disabled={saving} onClick={() => {
                     const remaining = type.warrantyOptions!.filter((_,index)=>index!==wi);
-                    if (option.is_default && remaining.length) remaining[0] = { ...remaining[0], is_default: true };
+                    if (option.is_default && remaining.length) { const free = remaining.findIndex(item => item.price == null); const first = free < 0 ? 0 : free; remaining[first] = { ...remaining[first], is_default: true, price: null }; }
                     updateDraft(ti, { warrantyOptions: remaining, warrantyEdited: true });
                   }}
                   className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/10"><Trash2 size={15}/></button>
+                <div className="col-span-full flex flex-wrap items-center gap-3">
+                  <label className="flex h-10 items-center gap-2 text-sm font-semibold text-foreground">
+                    <Checkbox checked={option.price == null} disabled={saving || option.is_default || Number(option.warranty_days) <= 90}
+                      onCheckedChange={checked => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current,index)=>index===wi ? {...current,price:checked===true?null:""}:current), warrantyEdited:true })}/>
+                    Sem preço
+                  </label>
+                  {option.price != null && <div className="w-40"><FCurrencyInput label="Valor da garantia" required value={option.price} disabled={saving}
+                    onChange={e=>updateDraft(ti,{warrantyOptions:type.warrantyOptions!.map((current,index)=>index===wi?{...current,price:e.target.value}:current),warrantyEdited:true})}/></div>}
+                </div>
               </div>)}
               {!type.warrantyOptions?.length && <p className="text-xs text-muted-foreground">Nenhum prazo configurado. Ao concluir uma OS, será sugerido o prazo de 90 dias.</p>}
               {hierarchyErrors["warranty-"+ti] && <p className="text-xs font-semibold text-red-600">{hierarchyErrors["warranty-"+ti]}</p>}

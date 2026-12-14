@@ -9,12 +9,12 @@ import { PrepareLinkedNfse, PrepareProductionNfe, type Draft } from "./FiscalTen
 import { FiscalEmissionWizard } from "./FiscalEmissionWizard";
 import { buildOrderFiscalPreview } from "../domain/order-fiscal-preview.mjs";
 
-const operationLabels:Record<string,string>={incomplete:"OS em andamento",disposal:"Descarte",unrepaired_return:"Devolução sem reparo",return_or_warranty:"Retorno / garantia",special_billing:"Cobrança especial ou não confirmada",commercial_values:"Valores comerciais incompletos",no_charge:"Sem cobrança",mixed_repair:"Serviço e mercadorias",service:"Prestação de serviço",goods:"Venda de mercadorias na OS"};
+const operationLabels:Record<string,string>={incomplete:"OS em andamento",disposal:"Descarte",unrepaired_return:"Devolução sem reparo",return_or_warranty:"Retorno / garantia",special_billing:"Cobrança especial ou não confirmada",paid_warranty_review:"Garantia adicional · revisar classificação fiscal",commercial_values:"Valores comerciais incompletos",no_charge:"Sem cobrança",mixed_repair:"Serviço e mercadorias",service:"Prestação de serviço",goods:"Venda de mercadorias na OS"};
 const brl=(cents:number|null)=>cents===null?"Não informado":(cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 async function loadPreview(organizationId:string,orderId:string){
   // Authenticated RLS queries only, scoped to the selected company/order.
   const order=await supabase.from("service_orders")
-    .select("id,organization_id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,customer:customers(id,customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(id,zip_code,street,number,complement,neighborhood,city,state,is_default)),service_type:service_types(id,charge_customer,is_disposal)")
+    .select("id,organization_id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,customer:customers(id,customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(id,zip_code,street,number,complement,neighborhood,city,state,is_default)),service_type:service_types(id,charge_customer,is_disposal)")
     .eq("organization_id",organizationId).eq("id",orderId).single();
   if(order.error||!order.data||order.data.organization_id!==organizationId)throw Error("OS indisponível.");
   const [items,used]=await Promise.all([
@@ -95,7 +95,7 @@ export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onC
         {kind==="product"&&p.consumedCount>0&&<p className="border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-5">{p.consumedCount} registro(s) de peças na resolução. Não somados novamente ao total comercial.</p>}
       </Section>)}
       <Section title="Resumo financeiro">
-        <div className="space-y-2 tabular-nums"><div className="flex justify-between gap-3"><span>Subtotal registrado</span><span>{brl(p.subtotal)}</span></div><div className="flex justify-between gap-3"><span>Desconto registrado</span><span className={(p.discount??0)>0?"text-destructive":""}>{(p.discount??0)>0?"− ":""}{brl(p.discount)}</span></div><div className="flex justify-between gap-3 border-t border-border pt-3 font-semibold"><span>Valor final da OS</span><span className="text-emerald-700 dark:text-emerald-400">{brl(p.final)}</span></div></div>
+        <div className="space-y-2 tabular-nums">{(p.warranty??0)>0&&<div className="flex justify-between gap-3"><span>Garantia adicional</span><span>{brl(p.warranty)}</span></div>}<div className="flex justify-between gap-3"><span>Subtotal registrado</span><span>{brl(p.subtotal)}</span></div><div className="flex justify-between gap-3"><span>Desconto registrado</span><span className={(p.discount??0)>0?"text-destructive":""}>{(p.discount??0)>0?"− ":""}{brl(p.discount)}</span></div><div className="flex justify-between gap-3 border-t border-border pt-3 font-semibold"><span>Valor final da OS</span><span className="text-emerald-700 dark:text-emerald-400">{brl(p.final)}</span></div></div>
       </Section>
       <Section title="Conferência antes da emissão">
         <div className="space-y-2">{p.issues.length?<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{p.issues.map((issue:string,index:number)=><li key={index}>{issue}</li>)}</ul>:<p className="text-sm text-muted-foreground">Dados comerciais conferidos. Ainda é necessária a validação dos perfis tributários.</p>}<p className="text-xs text-muted-foreground">A classificação do documento, o rateio de descontos e os tributos deverão ser confirmados na emissão fiscal.</p></div>

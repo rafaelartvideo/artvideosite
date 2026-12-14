@@ -5,16 +5,16 @@ import { loadWarrantyCertificateTemplate, loadWarrantyCertificateOrderItems, typ
 
 import { warrantyFinancialRows, warrantyMoney } from "../domain/warranty-financial";
 
-export type WarrantyOption = { id:string; organization_id:string; equipment_type_id:string; label:string; warranty_days:number; is_default:boolean; sort_order:number };
-export type WarrantyDraft = { label:string; warranty_days:number; is_default:boolean };
-export type WarrantyCertificate = { id:string; organization_id:string; service_order_id:string; certificate_number:number; warranty_option_label:string; warranty_days:number; starts_at:string; expires_at:string; issued_at:string; snapshot:Record<string,string|null> };
+export type WarrantyOption = { id:string; organization_id:string; equipment_type_id:string; label:string; warranty_days:number; is_default:boolean; price:number|null; sort_order:number };
+export type WarrantyDraft = { label:string; warranty_days:number; is_default:boolean; price?:number|string|null };
+export type WarrantyCertificate = { id:string; organization_id:string; service_order_id:string; certificate_number:number; warranty_option_label:string; warranty_days:number; warranty_amount?:number; starts_at:string; expires_at:string; issued_at:string; snapshot:Record<string,string|null> };
 
 export async function listWarrantyOptions(org:string):Promise<WarrantyOption[]> {
  const {data,error}=await supabase.from("equipment_warranty_options").select("*").eq("organization_id",org).order("sort_order");
  if(error)throw error;return data||[];
 }
 export async function saveWarrantyOptions(org:string,typeId:string,options:WarrantyDraft[]) {
- const {error}=await supabase.rpc("save_equipment_warranty_options_v1",{p_organization_id:org,p_equipment_type_id:typeId,p_options:options});if(error)throw error;
+ const {error}=await supabase.rpc("save_equipment_warranty_options_v1",{p_organization_id:org,p_equipment_type_id:typeId,p_options:options.map(option=>({...option,price:option.price==null?null:Number(option.price)}))});if(error)throw error;
 }
 export async function loadWarrantyCertificate(org:string,orderId:string):Promise<WarrantyCertificate|null> {
  const {data,error}=await supabase.from("service_order_warranty_certificates").select("*").eq("organization_id",org).eq("service_order_id",orderId).maybeSingle();

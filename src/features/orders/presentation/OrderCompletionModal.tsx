@@ -315,7 +315,7 @@ export function OrderCompletionModal({
     || completion.financeOptionsLoading
     || completion.commercialItemsLoading
     || (completion.generatesWarranty && completion.warrantyLoading)
-    || (completion.generatesWarranty && Boolean(completion.warrantyError))
+    || (completion.generatesWarranty && Boolean(completion.warrantyError || completion.warrantyPriceError))
     || (completion.commercialPricing && Boolean(completion.commercialItemsError))
     || completion.paymentProofRequirementLoading
     || Boolean(completion.paymentProofRequirementError)
@@ -389,6 +389,10 @@ export function OrderCompletionModal({
             {hasProducts && <div className="flex items-center justify-between gap-4 text-sm">
               <span className="text-muted-foreground">Produtos</span>
               <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(completion.partsTotal)}</strong>
+            </div>}
+            {completion.warrantyAmount>0 && <div className="flex items-center justify-between gap-4 text-sm">
+              <span className="text-muted-foreground">Garantia adicional</span>
+              <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(completion.warrantyAmount)}</strong>
             </div>}
             <div className="flex items-center justify-between gap-4 border-t border-border pt-3 text-sm">
               <span className="font-bold text-foreground">Subtotal</span>
@@ -469,9 +473,11 @@ export function OrderCompletionModal({
             <FSelect label="Prazo da garantia" value={completion.warrantyOptionId}
               disabled={saving} loading={completion.warrantyLoading}
               options={completion.warrantyOptions.length ? completion.warrantyOptions.map(option => ({
-                value: option.id, label: option.label + " · " + option.warranty_days + " dias" + (option.is_default ? " (padrão)" : ""),
+                value: option.id, label: option.label + " · " + option.warranty_days + " dias" + (option.price == null ? " · Sem preço" : " · " + formatCurrency(Number(option.price))) + (option.is_default ? " (padrão)" : ""),
               })) : [{ value: "", label: completion.warrantyLoading ? "Selecionar garantia..." : "Garantia padrão · 90 dias" }]}
               onChange={(event: any) => completion.setWarrantyOptionId(event.target.value)} />
+            {completion.selectedPaidWarranty && <FCurrencyInput label="Valor da garantia" value={completion.warrantyPriceInput} onChange={event=>completion.setWarrantyPriceInput(event.target.value)} disabled={saving || !completion.canEditWarrantyPrice} error={completion.warrantyPriceError || undefined} required/>}
+            {completion.selectedPaidWarranty && !completion.canEditWarrantyPrice && <p className="text-xs text-muted-foreground">Valor definido no equipamento. Seu perfil não permite alterá-lo.</p>}
             {completion.warrantyError && <p role="alert" className="text-sm font-semibold text-red-600">{completion.warrantyError}</p>}
           </div>
         </Section>}
