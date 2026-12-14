@@ -177,7 +177,7 @@ function QuoteItemPicker({ orderId, category, onAdd, disabled, onCustomClick }: 
   </Section>;
 }
 
-export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChange,disabled,photosOnly=false,canUploadPhotos=false,canRemovePhotos=false,photoBusy=false,onPrepareCapture,onUploadPhoto}: {
+export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChange,disabled,photosOnly=false,canUploadPhotos=false,canRemovePhotos=false,photoBusy=false,onPrepareCapture,onUploadPhoto,onRemoveCapturedPhoto}: {
   orderId: string;
   organizationId:string;
   photosOnly?:boolean;
@@ -185,7 +185,8 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
   canRemovePhotos?:boolean;
   photoBusy?:boolean;
   onPrepareCapture:(ids:string[])=>Promise<void>;
-  onUploadPhoto:(file:File,itemId:string)=>Promise<void>;
+  onUploadPhoto:(file:File,itemId:string,captureEventId?:number)=>Promise<void>;
+  onRemoveCapturedPhoto:(photoId:string,itemId:string)=>Promise<void>;
   draft: OrderQuoteDraft;
   onChange: (next: OrderQuoteDraft) => void;
   disabled: boolean;
@@ -196,9 +197,10 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
   const serviceTargets=draft.items.filter(item=>item.item_type!=="product"&&item.quote_item_id).map(item=>({id:item.quote_item_id!,label:item.title_snapshot}));
   const photoActions=<>
     {legacyCount>0&&<AdminButton variant="secondary" size="sm" ariaLabel="Fotos anteriores sem serviço vinculado" onClick={()=>setLegacyOpen(true)}><Image size={15}/> Fotos anteriores ({legacyCount})</AdminButton>}
-    {canUploadPhotos&&serviceTargets.length>0&&<DeviceCaptureBridge key={JSON.stringify(serviceTargets)} context="quote" standalonePhotos quoteTargets={serviceTargets} disabled={photoBusy}
+    {canUploadPhotos&&serviceTargets.length>0&&<DeviceCaptureBridge key={JSON.stringify(serviceTargets)} context="quote" standalonePhotos quoteTargets={serviceTargets} quoteOrderId={orderId} disabled={photoBusy}
       onBeforeStart={()=>onPrepareCapture(serviceTargets.map(target=>target.id))} onSerial={()=>undefined}
-      onPhoto={(file,_kind,itemId)=>{if(!itemId||!serviceTargets.some(target=>target.id===itemId))throw Error("Serviço não disponível nesta captura.");return onUploadPhoto(file,itemId);}}/>}
+      onRemoveQuotePhoto={onRemoveCapturedPhoto}
+      onPhoto={(file,_kind,itemId,captureEventId)=>{if(!itemId||!serviceTargets.some(target=>target.id===itemId))throw Error("Serviço não disponível nesta captura.");return onUploadPhoto(file,itemId,captureEventId);}}/>}
   </>;
   const legacyDialog=<AdminDialog open={legacyOpen} onClose={()=>setLegacyOpen(false)} title="Fotos anteriores do orçamento" description="Imagens cadastradas antes da vinculação por serviço. Nenhuma foi transferida automaticamente.">
     <OrderQuotePhotosSection organizationId={organizationId} orderId={orderId} quoteItemId={null} canUpload={false} canRemove={false}/>
