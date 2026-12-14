@@ -20,6 +20,7 @@ import { pbxContactPhoneKey, usePbxSavedContactCards, type PbxSavedContactCard }
 import { PbxCrmContactPanel } from "./PbxCrmContactPanel";
 import { PbxContactActivity } from "./PbxContactActivity";
 import { PbxConnectionButton, type PbxConnectionStatus } from "./PbxConnectionButton";
+import { usePbxVisibleContactNumbers } from "./usePbxVisibleContactNumbers";
 import { PbxContactDirectory, type PbxDirectoryContact } from "./PbxContactDirectory";
 import type { UnionPbxSection } from "./UnionPbxSectionTabs";
 
@@ -271,8 +272,9 @@ export function UnionPbxOperatorWorkspace({
   const selectedNumber = selectedExternal?.number || selectedExtension?.number.toString() || (selected ? callNumber(selected) : "");
   const currentCallerCard = selectedNumber && selectedNumber === inCallNumber ? callerCard : undefined;
   const hasDetails = Boolean(selected || selectedExtension || selectedExternal);
+  const photoWindow=usePbxVisibleContactNumbers(isActive,`${activeOrganizationId}:${user?.id}:${mode}:${recentFilter}:${numberSearch}`);
   const savedCards = usePbxSavedContactCards(activeOrganizationId, isActive,
-    [...(selectedNumber ? [selectedNumber] : []), ...visibleRows.map(callNumber)],contactRevision);
+    [...(detailsOpen&&selectedNumber ? [selectedNumber] : []), ...photoWindow.numbers],contactRevision);
   const contactCard = savedCards[pbxContactPhoneKey(selectedNumber)];
   // A seleção no modal prevalece sobre a chamada ativa: não misturar nomes de contatos distintos.
   const selectedName = currentCallerCard?.name
@@ -377,7 +379,7 @@ export function UnionPbxOperatorWorkspace({
           </div>
           {dialer}
         </section>
-        <section aria-label="Painel de chamadas" className="mx-auto flex w-full min-h-[300px] min-w-0 max-w-[760px] flex-col rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:min-h-[570px] xl:max-w-none xl:p-5">
+        <section ref={photoWindow.container} aria-label="Painel de chamadas" className="mx-auto flex w-full min-h-[300px] min-w-0 max-w-[760px] flex-col rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:min-h-[570px] xl:max-w-none xl:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold">{mode === "chamadas" ? "Recentes" : "Contatos"}</h2>
@@ -422,7 +424,7 @@ export function UnionPbxOperatorWorkspace({
                   const avatarKey = pbxContactPhoneKey(number);
                   const avatar = saved?.avatarUrl && !brokenAvatar[avatarKey + ":" + saved.avatarUrl] ? saved.avatarUrl : null;
                   const active = row.id === selectedId && !selectedExtension && !selectedExternal;
-                  return <tr key={row.id} onClick={() => { setSelectedId(row.id); setSelectedExtension(null); setSelectedExternal(null); setDetailsOpen(true); }}
+                  return <tr key={row.id} data-pbx-contact-phone={pbxContactPhoneKey(number)} onClick={() => { setSelectedId(row.id); setSelectedExtension(null); setSelectedExternal(null); setDetailsOpen(true); }}
                     className={`cursor-pointer hover:bg-muted/50 ${active ? "bg-primary/5" : ""}`}>
                     <td className="border-b border-border/60 px-1.5 py-2"><div className="flex items-center gap-2">
                       <ContactPhotoPreview url={avatar} name={name} className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
@@ -464,7 +466,7 @@ export function UnionPbxOperatorWorkspace({
                   const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Número não identificado";
                   const avatarKey=pbxContactPhoneKey(number);
                   const avatar=saved?.avatarUrl&&!brokenAvatar[avatarKey+":"+saved.avatarUrl]?saved.avatarUrl:null;
-                  return <div key={row.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-border p-2.5 sm:p-3">
+                  return <div key={row.id} data-pbx-contact-phone={pbxContactPhoneKey(number)} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-border p-2.5 sm:p-3">
                      <div className="flex min-w-0 items-start gap-2">
                        <ContactPhotoPreview url={avatar} name={name} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
                          {avatar?<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
@@ -497,7 +499,7 @@ export function UnionPbxOperatorWorkspace({
           </> : null}
           <div className={mode==="contatos" ? "contents" : "hidden"}>
             <PbxContactDirectory organizationId={activeOrganizationId} active={isActive && contactsVisited}
-              revision={contactRevision} extensions={directory} onNew={()=>openContactEditor()} onDial={onReturnCall} callBusy={callState!=="idle"} renderWhatsApp={item=>whatsappAction(item.number,item.name)}
+              revision={contactRevision} cards={savedCards} extensions={directory} onNew={()=>openContactEditor()} onDial={onReturnCall} callBusy={callState!=="idle"} renderWhatsApp={item=>whatsappAction(item.number,item.name)}
               onSelect={item=>{setSelectedExternal(item);setSelectedExtension(null);setSelectedId(null);setDetailsOpen(true);}}/>
           </div>
         </section>
