@@ -198,9 +198,16 @@ export function LoadingState({ text = "Carregando..." }: { text?: React.ReactNod
   </div>;
 }
 
-/** Carregamento de Operação sem placeholders, centralizado na área de conteúdo. */
-export function OperationPreparing() {
-  return <div className="flex min-h-[50vh] w-full items-center justify-center"><LoadingState text="Preparando..." /></div>;
+/** Keep the result area stable, without flashing a loader on a fast request. */
+export const OPERATION_LOADING_DELAY_MS = 700;
+export function OperationPreparing({ text = "Preparando operação..." }: { text?: string }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    setVisible(false);
+    const timer = window.setTimeout(() => setVisible(true), OPERATION_LOADING_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  return <div aria-busy="true" className="flex min-h-[180px] w-full items-center justify-center">{visible && <LoadingState text={text} />}</div>;
 }
 
 export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLabel = "Adicionar" }: {
