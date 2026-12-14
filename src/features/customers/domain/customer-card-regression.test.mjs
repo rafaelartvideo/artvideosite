@@ -566,3 +566,39 @@ test("reviewed suggestions become deduplicated internal activities only after co
  assert.match(ui,/onClick=\{\(\)=>void createActivity\(o.kind,o.label,o.last\)\}/);
  assert.match(ui,/Criar atividade para amanhã/);
 });
+
+test("CRM navigation groups existing routes and independently toggles the sidebar",()=>{
+ const sidebar=read("src/features/admin-shell/presentation/AdminSidebar.tsx");
+ const nav=read("src/features/customers/presentation/CrmNavigation.tsx");
+ const workspace=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
+ assert.match(sidebar,/setCrmExpanded\(v=>!v\)/);
+ assert.match(sidebar,/crmExpanded&&!collapsed/);
+ assert.match(nav,/sections:\["portfolio","segments"\]/);
+ assert.match(nav,/sections:\["leads","deals","goals"\]/);
+ assert.match(workspace,/CrmNavigationProvider/);
+ for(const name of ["CrmPortfolioWorkspace","CrmSegmentsWorkspace","CrmLeadsWorkspace","CrmDealsWorkspace","CrmGoalsWorkspace"])assert.match(read("src/features/customers/presentation/"+name+".tsx"),/<CrmSectionTabs\/>/);
+});
+test("CRM campaign editor uses brand marks, standard dialog and optional details",()=>{
+ const ui=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
+ const icons=read("src/features/customers/presentation/CrmChannelIcon.tsx");
+ const help=read("src/features/customers/presentation/CrmUi.tsx");
+ assert.match(ui,/CrmChannelIcon channel=\{ch.value\}/);
+ assert.match(ui,/aria-pressed=\{checked\}/);
+ assert.match(ui,/aria-expanded=\{advanced\}/);
+ assert.match(ui,/titleAccessory={<CrmHelp/);
+ assert.match(ui,/AdminRowActionsTrigger/);
+ assert.match(ui,/enabled:enabled&&!draft&&needsSegment/);
+ assert.match(icons,/Simple Icons/);
+ assert.match(icons,/linkedin/);
+ assert.match(help,/PopoverContent/);
+});
+test("commercial forms and tables use shared modal and progressive fade contracts",()=>{
+ const shared=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+ assert.match(shared,/fadeBottom && hasMore && !loadMoreError/);
+ for(const name of ["CrmCampaignsWorkspace","CrmCampaignContentCalendar","CrmCreativeLibrary","CrmPortfolioWorkspace","CrmSegmentsWorkspace","CrmLeadsWorkspace","CrmDealsWorkspace","CrmActivitiesWorkspace","CrmFollowupWorkspace"])assert.match(read("src/features/customers/presentation/"+name+".tsx"),/fadeBottom countLabel=/);
+ for(const name of ["CrmLeadsWorkspace","CrmDealsWorkspace","CrmGoalsWorkspace","CrmCampaignContentCalendar","CrmCreativeLibrary","CrmFollowupWorkspace"]) {
+  const ui=read("src/features/customers/presentation/"+name+".tsx");
+  assert.match(ui,/<AdminDialog open/);
+  assert.match(ui,/footer=\{/);
+ }
+});
