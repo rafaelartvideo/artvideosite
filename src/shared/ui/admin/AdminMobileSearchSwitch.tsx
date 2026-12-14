@@ -30,14 +30,14 @@ export function AdminMobileSearchSwitch<T extends string>({
 }) {
   const selected = options.find(option => option.value === value) || options[0];
 
-  return <div className={mobileOnly ? "admin-mobile-search-switch space-y-3 md:hidden" : "admin-mobile-search-switch space-y-3"}>
-    <div className="flex items-center gap-2">
+  return <div className={mobileOnly ? "admin-mobile-search-switch gap-3 md:hidden" : "admin-mobile-search-switch grid min-w-0 gap-3"}>
+    <div className="flex min-w-0 items-end gap-2">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
             aria-label={`Buscar por: ${selected?.label || ""}`}
-            className="flex h-[42px] min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 text-left text-xs font-bold text-foreground shadow-sm transition-colors hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/40"
+            className="admin-input admin-search-mode-trigger flex h-[42px] min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-border bg-input-background px-3 text-left text-xs font-semibold text-foreground shadow-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-muted-foreground"
           >
             <span className="min-w-0 truncate">
               <span className="font-medium text-muted-foreground">Buscar por:</span> {selected?.label}
