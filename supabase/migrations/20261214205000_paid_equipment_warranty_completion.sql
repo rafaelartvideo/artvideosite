@@ -52,17 +52,7 @@ begin
    v_days:=(v_option->>'warranty_days')::int;
    if v_days<1 or v_days>3650 then raise exception 'Prazo permitido: 1 a 3650 dias.' using errcode='22023'; end if;
    if v_option->>'price' is not null then
-     if (v_option->>'price') !~ '^[0-9]{1,12}([.][0-9]{1,2})?
- end loop;
- delete from public.equipment_warranty_options where organization_id=p_organization_id and equipment_type_id=p_equipment_type_id;
- for v_option in select value from jsonb_array_elements(p_options) loop
-   insert into public.equipment_warranty_options(organization_id,equipment_type_id,label,warranty_days,is_default,sort_order,price)
-   values(p_organization_id,p_equipment_type_id,trim(v_option->>'label'),(v_option->>'warranty_days')::int,
-     coalesce((v_option->>'is_default')::boolean,false),v_order,(v_option->>'price')::numeric);
-   v_order:=v_order+1;
- end loop;
-end $function$
- then raise exception 'Valor da garantia inválido.' using errcode='22023'; end if;
+     if (v_option->>'price') !~ '^[0-9]{1,12}([.][0-9]{1,2})?$' then raise exception 'Valor da garantia inválido.' using errcode='22023'; end if;
      v_price := (v_option->>'price')::numeric;
      if v_price<=0 or v_days<=90 or coalesce((v_option->>'is_default')::boolean,false) then
        raise exception 'A garantia padrão é sem preço. Só cobertura adicional pode ter valor positivo.' using errcode='22023';
@@ -71,9 +61,9 @@ end $function$
  end loop;
  delete from public.equipment_warranty_options where organization_id=p_organization_id and equipment_type_id=p_equipment_type_id;
  for v_option in select value from jsonb_array_elements(p_options) loop
-   insert into public.equipment_warranty_options(organization_id,equipment_type_id,label,warranty_days,is_default,sort_order)
+   insert into public.equipment_warranty_options(organization_id,equipment_type_id,label,warranty_days,is_default,sort_order,price)
    values(p_organization_id,p_equipment_type_id,trim(v_option->>'label'),(v_option->>'warranty_days')::int,
-     coalesce((v_option->>'is_default')::boolean,false),v_order);
+     coalesce((v_option->>'is_default')::boolean,false),v_order,(v_option->>'price')::numeric);
    v_order:=v_order+1;
  end loop;
 end $function$;
@@ -409,7 +399,32 @@ begin
 
   if v_warranty_payload is not null and v_warranty_payload <> 'null'::jsonb then
     if jsonb_typeof(v_warranty_payload)<>'object' or nullif(v_warranty_payload->>'option_id','') is null
-       or (v_warranty_payload->>'amount') is null or (v_warranty_payload->>'amount') !~ '^[0-9]{1,12}([.][0-9]{1,2})?
+       or (v_warranty_payload->>'amount') is null or (v_warranty_payload->>'amount') !~ '^[0-9]{1,12}([.][0-9]{1,2})?$' then
+      raise exception 'Dados da garantia inválidos.' using errcode='22023';
+    end if;
+    select * into v_warranty from public.equipment_warranty_options w
+      where w.id=(v_warranty_payload->>'option_id')::uuid and w.organization_id=v_order.organization_id
+      and w.equipment_type_id=v_order.equipment_type_id for share;
+    if not found or v_warranty.price is null or v_warranty.is_default or v_warranty.warranty_days<=90
+      or not exists(select 1 from public.service_types st where st.id=v_order.service_type_id
+        and st.organization_id=v_order.organization_id and st.generates_warranty and st.quote_workflow_enabled and st.charge_customer)
+      or not v_charge_customer or (v_order.return_root_id is not null and v_order.return_classification in ('covered','courtesy'))
+      or v_order.closure_outcome is not null then
+      raise exception 'Garantia adicional indisponível para esta OS.' using errcode='22023';
+    end if;
+    v_warranty_requested:=(v_warranty_payload->>'amount')::numeric;
+    if v_warranty_requested<=0 then raise exception 'Informe valor positivo para a garantia adicional.' using errcode='22023'; end if;
+    if v_warranty_requested<>v_warranty.price and not private.has_effective_organization_permission(v_order.organization_id,'orders.warranty.price.edit') then
+      raise exception 'Sem permissão para alterar o preço da garantia.' using errcode='42501';
+    end if;
+    if not exists(select 1 from public.organization_modules om where om.organization_id=v_order.organization_id and om.module_key='finance' and om.is_enabled) then
+      raise exception 'Habilite o Financeiro para contratar garantia adicional.' using errcode='22023';
+    end if;
+    v_warranty_amount:=v_warranty_requested;
+  end if;
+
+  if v_commercial_mode then
+    select
       coalesce(round(sum(case when item.item_type in ('service','custom_service') then coalesce(item.subtotal,0) else 0 end),2),0),
       coalesce(round(sum(case when item.item_type='product' then coalesce(item.subtotal,0) else 0 end),2),0)
     into v_service_price,v_commercial_parts_total
@@ -768,393 +783,6 @@ begin
     'service_price',v_service_price,
     'parts_total',v_parts_total,
     'warranty_amount',v_warranty_amount,
-    'subtotal',v_subtotal,
-    'discount_type',v_discount_type,
-    'discount_percentage',v_discount_percentage,
-    'discount_amount',v_discount_amount,
-    'final_total',v_final_total,
-    'financial_entry_id',v_entry_id,
-    'partner_receivable_pending',not v_charge_customer,
-    'charge_customer',v_charge_customer,
-    'settlement_ids',v_settlement_ids,
-    'received_now',v_paid_total,
-    'open_amount',greatest(round(v_final_total-v_paid_total,2),0)
-  );
-end;
-$function$
- then
-      raise exception 'Dados da garantia inválidos.' using errcode='22023';
-    end if;
-    select * into v_warranty from public.equipment_warranty_options w
-      where w.id=(v_warranty_payload->>'option_id')::uuid and w.organization_id=v_order.organization_id
-      and w.equipment_type_id=v_order.equipment_type_id for share;
-    if not found or v_warranty.price is null or v_warranty.is_default or v_warranty.warranty_days<=90
-      or not exists(select 1 from public.service_types st where st.id=v_order.service_type_id
-        and st.organization_id=v_order.organization_id and st.generates_warranty and st.quote_workflow_enabled and st.charge_customer)
-      or not v_charge_customer or (v_order.return_root_id is not null and v_order.return_classification in ('covered','courtesy'))
-      or v_order.closure_outcome is not null then
-      raise exception 'Garantia adicional indisponível para esta OS.' using errcode='22023';
-    end if;
-    v_warranty_requested:=(v_warranty_payload->>'amount')::numeric;
-    if v_warranty_requested<=0 then raise exception 'Informe valor positivo para a garantia adicional.' using errcode='22023'; end if;
-    if v_warranty_requested<>v_warranty.price and not private.has_effective_organization_permission(v_order.organization_id,'orders.warranty.price.edit') then
-      raise exception 'Sem permissão para alterar o preço da garantia.' using errcode='42501';
-    end if;
-    if not exists(select 1 from public.organization_modules om where om.organization_id=v_order.organization_id and om.module_key='finance' and om.is_enabled) then
-      raise exception 'Habilite o Financeiro para contratar garantia adicional.' using errcode='22023';
-    end if;
-    v_warranty_amount:=v_warranty_requested;
-  end if;
-
-  if v_commercial_mode then
-    select
-      coalesce(round(sum(case when item.item_type in ('service','custom_service') then coalesce(item.subtotal,0) else 0 end),2),0),
-      coalesce(round(sum(case when item.item_type='product' then coalesce(item.subtotal,0) else 0 end),2),0)
-    into v_service_price,v_commercial_parts_total
-    from public.service_order_items item
-    where item.service_order_id=p_service_order_id
-      and item.organization_id=v_order.organization_id;
-
-    select coalesce(round(sum(coalesce(
-      used.total_sale_price,
-      used.quantity*inventory.sale_price,
-      0
-    )),2),0)
-    into v_resolution_parts_total
-    from public.service_order_used_items used
-    left join public.inventory_items inventory
-      on inventory.id=used.inventory_item_id
-     and inventory.organization_id=v_order.organization_id
-    where used.service_order_id=p_service_order_id
-      and not exists (
-        select 1
-        from public.service_order_items item
-        where item.service_order_id=p_service_order_id
-          and item.organization_id=v_order.organization_id
-          and item.item_type='product'
-          and item.inventory_item_id=used.inventory_item_id
-      );
-
-    v_parts_total:=round(v_commercial_parts_total+v_resolution_parts_total,2);
-  else
-    if v_order.general_service_id is null and v_charge_customer then
-      raise exception 'A OS não possui um serviço geral vinculado.' using errcode='22023';
-    end if;
-
-    select * into v_service
-    from public.general_services
-    where id=v_order.general_service_id
-      and organization_id=v_order.organization_id;
-
-    if not found and v_charge_customer then
-      raise exception 'Serviço geral da OS não encontrado.' using errcode='P0002';
-    end if;
-
-    if not v_charge_customer then
-      -- Valor de referência opcional; não pedir preço de serviço numa garantia.
-      v_service_price:=coalesce(round(v_service.price,2),0);
-    elsif coalesce(v_service.price_at_completion,false) then
-      if p_service_price is null then
-        raise exception 'Informe o valor do serviço antes de concluir a OS.' using errcode='22023';
-      end if;
-      v_service_price:=round(p_service_price,2);
-      if v_service_price<0 then
-        raise exception 'O valor do serviço não pode ser negativo.' using errcode='22023';
-      end if;
-    else
-      if v_service.price is null then
-        raise exception 'Cadastre o valor do serviço geral antes de concluir a OS.' using errcode='22023';
-      end if;
-      v_service_price:=round(v_service.price,2);
-    end if;
-
-    select coalesce(round(sum(coalesce(
-      used.total_sale_price,
-      used.quantity*inventory.sale_price,
-      0
-    )),2),0)
-    into v_parts_total
-    from public.service_order_used_items used
-    left join public.inventory_items inventory on inventory.id=used.inventory_item_id
-    where used.service_order_id=p_service_order_id;
-  end if;
-
-  v_subtotal:=round(v_service_price+v_parts_total,2);
-  v_discount_type:=lower(coalesce(nullif(btrim(p_discount_type),''),'percentage'));
-  v_discount_value:=round(coalesce(p_discount_value,0),2);
-
-  if not v_charge_customer
-     or (v_order.return_root_id is not null and v_order.return_classification in ('covered','courtesy')) then
-    -- Cobertura integral: mantem os valores dos itens como referencia, sem cobrar o cliente.
-    v_discount_type:='amount';
-    v_discount_value:=v_subtotal;
-    v_discount_amount:=v_subtotal;
-    v_discount_percentage:=case when v_subtotal>0 then 100 else 0 end;
-  else
-  if v_discount_value<0 then
-    raise exception 'O desconto não pode ser negativo.' using errcode='22023';
-  end if;
-
-  if v_discount_type='percentage' then
-    if v_commercial_mode then
-      if v_discount_value>100 then
-        raise exception 'O desconto percentual não pode ser maior que 100%%.' using errcode='22023';
-      end if;
-      v_discount_percentage:=v_discount_value;
-      v_discount_amount:=round(v_subtotal*v_discount_percentage/100,2);
-    else
-      if v_discount_value>coalesce(v_service.max_discount_percentage,0) then
-        raise exception 'O desconto informado ultrapassa o máximo permitido de % por cento.',
-          coalesce(v_service.max_discount_percentage,0) using errcode='22023';
-      end if;
-      v_discount_percentage:=v_discount_value;
-      v_discount_amount:=round(v_service_price*v_discount_percentage/100,2);
-    end if;
-  elsif v_discount_type='amount' then
-    if v_commercial_mode then
-      if v_discount_value>v_subtotal then
-        raise exception 'O desconto não pode ser maior que o subtotal da OS.' using errcode='22023';
-      end if;
-      v_discount_amount:=v_discount_value;
-      v_discount_percentage:=case
-        when v_subtotal>0 then round(v_discount_amount*100/v_subtotal,2)
-        else 0
-      end;
-    else
-      if v_discount_value>coalesce(v_service.max_discount_amount,0) then
-        raise exception 'O desconto informado ultrapassa o máximo permitido de R$ %.',
-          to_char(coalesce(v_service.max_discount_amount,0),'FM999999990D00') using errcode='22023';
-      end if;
-      v_discount_amount:=v_discount_value;
-      v_discount_percentage:=case
-        when v_service_price>0 then round(v_discount_amount*100/v_service_price,2)
-        else 0
-      end;
-    end if;
-  else
-    raise exception 'Tipo de desconto inválido.' using errcode='22023';
-  end if;
-
-  if v_discount_amount>(case when v_commercial_mode then v_subtotal else v_service_price end) then
-    raise exception 'O desconto não pode ser maior que a base de cálculo da OS.' using errcode='22023';
-  end if;
-
-  end if;
-  v_final_total:=greatest(round(v_subtotal-v_discount_amount,2),0);
-  if not v_charge_customer then
-    -- Dados de cobrança do fabricante só serão definidos no Financeiro.
-    if v_final_total<>0 then
-      raise exception 'O atendimento sem cobrança deve ter valor zero ao cliente.' using errcode='22023';
-    end if;
-    if jsonb_array_length(coalesce(p_finance_payload->'payments','[]'::jsonb))>0
-       or jsonb_array_length(coalesce(p_finance_payload->'reported_receipts','[]'::jsonb))>0 then
-      raise exception 'Não informe recebimentos na conclusão de atendimento sem cobrança.' using errcode='22023';
-    end if;
-    if not exists(select 1 from public.organization_modules om
-      where om.organization_id=v_order.organization_id and om.module_key='finance' and om.is_enabled=true) then
-      raise exception 'O módulo Financeiro precisa estar habilitado para registrar a conta da garantia.' using errcode='22023';
-    end if;
-  end if;
-
-  select * into v_customer
-  from public.customers c
-  where c.id=v_order.customer_id
-    and c.organization_id=v_order.organization_id;
-
-  if found then
-    v_customer_name:=coalesce(
-      nullif(btrim(v_customer.trade_name),''),
-      nullif(btrim(v_customer.full_name),''),
-      nullif(btrim(v_customer.legal_name),''),
-      'Cliente'
-    );
-    v_customer_document:=coalesce(
-      nullif(btrim(v_customer.cnpj),''),
-      nullif(btrim(v_customer.document),'')
-    );
-  else
-    v_customer_name:='Cliente';
-    v_customer_document:=null;
-  end if;
-
-  if jsonb_typeof(v_installments)<>'array'
-    or jsonb_typeof(v_payments)<>'array'
-    or jsonb_typeof(v_reported_receipts)<>'array'
-    or jsonb_typeof(coalesce(p_finance_payload->'payment_plan','[]'::jsonb))<>'array'
-    or jsonb_typeof(coalesce(p_finance_payload->'payment_preferences','[]'::jsonb))<>'array' then
-    raise exception 'Dados financeiros da conclusão são inválidos.' using errcode='22023';
-  end if;
-
-  -- Guardar relatos por parcela para conferência financeira posterior, sem inserção
-  -- em financial_settlements, financial_movements ou alteração de settled_amount.
-  if v_final_total <= 0 and jsonb_array_length(v_reported_receipts) > 0 then
-    raise exception 'Uma OS de valor zero não pode ter recebimento informado.' using errcode='22023';
-  end if;
-  if jsonb_array_length(v_reported_receipts)>jsonb_array_length(v_installments) then
-    raise exception 'Há recebimentos informados para parcelas inexistentes.' using errcode='22023';
-  end if;
-  if (select count(*) from jsonb_array_elements(v_reported_receipts)) <>
-     (select count(distinct value->>'installment_number') from jsonb_array_elements(v_reported_receipts)) then
-    raise exception 'Uma parcela não pode ter dois recebimentos informados na conclusão.' using errcode='22023';
-  end if;
-  for v_payment in select value from jsonb_array_elements(v_reported_receipts) loop
-    begin
-      v_principal:=round((v_payment->>'principal_amount')::numeric,2);
-      v_installment_number:=(v_payment->>'installment_number')::integer;
-      v_occurred:=nullif(v_payment->>'occurred_at','')::timestamptz;
-    exception when others then
-      raise exception 'Há recebimento informado com dados inválidos.' using errcode='22023';
-    end;
-    if coalesce(v_principal,0)<=0 or coalesce(v_installment_number,0)<1 or v_occurred is null
-       or not exists (
-         select 1 from jsonb_array_elements(v_installments) part
-         where (part.value->>'installment_number')::integer=v_installment_number
-           and round((part.value->>'amount')::numeric,2)=v_principal
-       ) then
-      raise exception 'Recebimento informado não corresponde à parcela e à data cadastradas.' using errcode='22023';
-    end if;
-    if not exists (
-      select 1 from public.financial_payment_methods method
-      where method.id=nullif(v_payment->>'payment_method_id','')::uuid
-        and method.organization_id=v_order.organization_id and method.is_active
-    ) then
-      raise exception 'Forma de recebimento informada inválida ou inativa.' using errcode='23503';
-    end if;
-    if nullif(v_payment->>'financial_account_id','') is not null and not exists (
-      select 1 from public.financial_accounts account
-      where account.id=(v_payment->>'financial_account_id')::uuid
-        and account.organization_id=v_order.organization_id and account.is_active
-    ) then
-      raise exception 'Conta informada para recebimento é inválida ou inativa.' using errcode='23503';
-    end if;
-  end loop;
-
-  -- Validate optional forecasts by installment and tenant, without posting any payment.
-  if jsonb_array_length(v_preferences)>jsonb_array_length(v_installments)
-    or (select count(*) from jsonb_array_elements(v_preferences)) <>
-       (select count(distinct value->>'installment_number') from jsonb_array_elements(v_preferences)) then
-    raise exception 'Preferências de pagamento duplicadas ou parcelas inválidas.' using errcode='22023';
-  end if;
-  for v_payment in select value from jsonb_array_elements(v_preferences) loop
-    if not exists(select 1 from jsonb_array_elements(v_installments) i
-      where i.value->>'installment_number'=v_payment->>'installment_number') then
-      raise exception 'Forma de pagamento não corresponde à parcela.' using errcode='22023';
-    end if;
-    if nullif(v_payment->>'payment_method_id','') is not null and not exists(
-      select 1 from public.financial_payment_methods m where m.organization_id=v_order.organization_id
-        and m.id=nullif(v_payment->>'payment_method_id','')::uuid and m.is_active
-    ) then raise exception 'Forma de pagamento prevista inválida ou inativa.' using errcode='23503'; end if;
-    if nullif(v_payment->>'financial_account_id','') is not null and not exists(
-      select 1 from public.financial_accounts a where a.organization_id=v_order.organization_id
-        and a.id=nullif(v_payment->>'financial_account_id','')::uuid and a.is_active
-    ) then raise exception 'Conta financeira prevista inválida ou inativa.' using errcode='23503'; end if;
-  end loop;
-  -- Preserve method labels even when the payment method is later disabled or renamed.
-  select coalesce(jsonb_agg(pref.value || jsonb_build_object(
-    'payment_method_name_snapshot',m.name,'financial_account_name_snapshot',a.name
-  ) order by (pref.value->>'installment_number')::integer),'[]'::jsonb) into v_preferences
-  from jsonb_array_elements(v_preferences) pref(value)
-  left join public.financial_payment_methods m on m.organization_id=v_order.organization_id
-    and m.id=nullif(pref.value->>'payment_method_id','')::uuid
-  left join public.financial_accounts a on a.organization_id=v_order.organization_id
-    and a.id=nullif(pref.value->>'financial_account_id','')::uuid;
-
-  if v_final_total>0 then
-    if jsonb_array_length(v_installments)=0 then
-      v_installments:=jsonb_build_array(
-        jsonb_build_object('installment_number',1,'due_date',current_date,'amount',v_final_total)
-      );
-    end if;
-
-    v_entry_id:=private.create_integrated_financial_entry(
-      v_order.organization_id,
-      'receivable',
-      'service_order',
-      v_order.id::text,
-      'OS #'||v_order.os_number,
-      v_completed_at::date,
-      v_completed_at::date,
-      v_final_total,
-      null,
-      v_customer_name,
-      v_customer_document,
-      jsonb_build_object(
-        'service_order_id',v_order.id,
-        'os_number',v_order.os_number,
-        'general_service_id',case when v_commercial_mode then null else v_service.id end,
-        'general_service_name',case when v_commercial_mode then 'Produtos e Serviços da OS' else v_service.name end,
-        'service_price',v_service_price,
-        'parts_total',v_parts_total,
-        'subtotal',v_subtotal,
-        'discount_type',v_discount_type,
-        'discount_value',v_discount_value,
-        'discount_percentage',v_discount_percentage,
-        'discount_amount',v_discount_amount,
-        'final_total',v_final_total,
-        'reported_receipts',v_reported_receipts,
-        'payment_plan',v_payment_plan,
-        'payment_preferences',v_preferences
-      ),
-      v_installments,
-      'approved',
-      v_user_id
-    );
-
-    -- Recebimentos relatados são conferidos e baixados exclusivamente no Financeiro.
-  end if;
-
-  if not v_charge_customer then
-    -- Registro real a receber, ainda sem valor, fabricante ou vencimento.
-    -- A baixa financeira exige qualificar este título primeiro.
-    insert into public.financial_entries (
-      organization_id,entry_type,description,issue_date,competence_date,
-      original_amount,approval_status,required_approvals,origin_type,origin_reference,
-      source_details,created_by,updated_by
-    ) values (
-      v_order.organization_id,'receivable','Garantia de fabricante · OS #'||v_order.os_number,
-      v_completed_at::date,v_completed_at::date,
-      0,'draft',1,'service_order',v_order.id::text,
-      jsonb_build_object(
-        'service_order_id',v_order.id,
-        'os_number',v_order.os_number,
-        'service_type_id',v_order.service_type_id,
-        'service_type_name',v_type_title,
-        'billing_model','partner_warranty',
-        'receivable_status','pending_details',
-        'customer_amount',0
-      ),v_user_id,v_user_id
-    ) returning id into v_entry_id;
-    insert into public.financial_events(
-      organization_id,financial_entry_id,event_type,event_data,created_by
-    ) values (
-      v_order.organization_id,v_entry_id,'warranty_receivable_created',
-      jsonb_build_object('service_order_id',v_order.id,'awaiting_partner_details',true),
-      v_user_id
-    );
-  end if;
-
-  perform set_config('app.complete_service_order','true',true);
-
-  update public.service_orders
-  set completed_at=v_completed_at,
-      completed_by=v_user_id,
-      service_price=v_service_price,
-      parts_total=v_parts_total,
-      subtotal=v_subtotal,
-      discount_type=v_discount_type,
-      discount_percentage=v_discount_percentage,
-      discount_amount=v_discount_amount,
-      final_total=v_final_total,
-      updated_at=v_completed_at
-  where id=p_service_order_id;
-
-  return jsonb_build_object(
-    'success',true,
-    'service_order_id',p_service_order_id,
-    'completed_at',v_completed_at,
-    'completed_by',v_user_id,
-    'service_price',v_service_price,
-    'parts_total',v_parts_total,
     'subtotal',v_subtotal,
     'discount_type',v_discount_type,
     'discount_percentage',v_discount_percentage,
