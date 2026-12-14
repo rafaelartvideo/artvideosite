@@ -153,15 +153,22 @@ test("manual employee photo uploads are enforced by the existing storage write g
   assert.match(sql,/private\.can_write_registration_photo\(e\.organization_id,e\.id\)/);
   assert.match(sql,/storage\.foldername\(objects\.name\)/);
 });
-test("segmentation reads only active customer relationships in the selected company",()=>{
+test("dynamic segments include active unclassified customers and enforce finance permission for recency",()=>{
   const ui=read("src/features/customers/presentation/CrmSegmentsWorkspace.tsx");
+  const sql=read("supabase/migrations/20261214181153_crm_saved_segments_dynamic_audiences.sql");
   assert.match(list,/<CrmSegmentsWorkspace/);
   assert.match(ui,/activeOrganizationId===organizationId/);
-  assert.match(ui,/\.eq\("organization_id",organizationId\)\.eq\("entity.organization_id",organizationId\)\.eq\("entity.is_active",true\)/);
-  assert.match(ui,/\.eq\("lifecycle",lifecycle\)/);
-  assert.match(ui,/\.eq\("origin",origin\)/);
-  assert.match(ui,/\.contains\("tags",\[filters.tag\]\)/);
+  assert.match(ui,/rpc\("crm_segment_audience",\{p_org:organizationId,p_lifecycle:lifecycle,p_origin:origin,p_tag:filters.tag,p_search:filters.search,p_recency:effectiveRecency\}/);
   assert.match(ui,/useProgressiveItemsQuery/);
+  assert.match(sql,/with \(security_invoker=true\)/);
+  assert.match(sql,/p.is_active and private\.crm_customer_relationship_allowed/);
+  assert.match(sql,/c.organization_id=p_org/);
+  assert.match(sql,/c.tags @> array\[p_tag\]/);
+  assert.match(sql,/private\.can_access_finance\(p_org,'finance.receivables.view'\)/);
+  assert.match(sql,/alter table public\.crm_saved_segments enable row level security/);
+  assert.match(ui,/\.from\("crm_saved_segments"\)\.insert/);
+  assert.match(ui,/\.from\("crm_saved_segments"\)\.delete\(\)\.eq\("organization_id",organizationId\)/);
+  assert.doesNotMatch(ui,/sendMessage|send_text|send_media/);
 });
 
 test("persisted contact photos reuse verified number checks without guessing LID or crossing companies",()=>{
@@ -370,4 +377,16 @@ test("new operational documents are linked only after the existing creation flow
  assert.match(links,/Registro criado, mas não vinculado/);
  assert.match(dialogs,/context.onCreated\?\.\(orderId\)/);
  assert.match(sales,/onEmbeddedSaleCreated\?\.\(sale.id\)/);
+});
+
+test("commercial proposals use the existing editor with the customer locked and link only the confirmed proposal",()=>{
+  const editor=read("src/features/sales/presentation/SalesProposalEditorDialog.tsx");
+  const links=read("src/features/customers/presentation/CrmDealOperationalLinks.tsx");
+  assert.match(editor,/initialCustomer\|\|null/);
+  assert.match(editor,/!initialCustomer&&<button/);
+  assert.match(editor,/saved.id\),/);
+  assert.match(links,/initialCustomer=\{\{id:entity.data.id,name:entity.data.name\}\}/);
+  assert.match(links,/linkCreated\(id,"proposal"\)/);
+  assert.match(links,/action==="proposal"\?\{proposal_id:id\}/);
+  assert.match(links,/hasPermission\("sales.proposals.manage"\)/);
 });
