@@ -13,7 +13,7 @@ import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { pbxRequest } from "../application/pbx-request";
-import { callDuration, callOutcome, outcomeLabels, directionLabels, queryCallHistory, localHistoryDate, type CallHistoryRow, type HistoryFilters } from "../application/call-history";
+import { callDuration, callOutcome, outcomeLabels, directionLabels, queryCallHistory, historyFilterValues, localHistoryDate, type CallHistoryRow, type HistoryFilters } from "../application/call-history";
 import { formatPbxNumber, isOwnPbxLine } from "../domain/pbx-display";
 export { formatPbxNumber } from "../domain/pbx-display";
 import { pbxContactPhoneKey, usePbxSavedContactCards, type PbxSavedContactCard } from "../application/pbx-saved-contact-cards";
@@ -98,7 +98,7 @@ export function UnionPbxOperatorWorkspace({
   const validWhatsApp=(number:string)=>Boolean(canWhatsApp&&activeOrganizationId&&pbxContactPhoneKey(number)&&!isOwnPbxLine(number,ownLineNumbers));
   const openWhatsApp=(number:string,name:string)=>{if(!activeOrganizationId||!validWhatsApp(number))return;openWhatsAppConversation({organizationId:activeOrganizationId,source:{kind:"contact",phone:pbxContactPhoneKey(number),customerName:name,pbxPhone:true}});};
   useEffect(()=>{closeWhatsAppConversation();},[activeOrganizationId,user?.id,canWhatsApp,closeWhatsAppConversation]);
-  const whatsappAction=(number:string,name:string)=>validWhatsApp(number)?<button type="button" title="Abrir WhatsApp" aria-label={"Abrir WhatsApp de "+name} onClick={event=>{event.stopPropagation();openWhatsApp(number,name);}} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"><WhatsAppBrandIcon size={16}/></button>:null;
+  const whatsappAction=(number:string,name:string)=>validWhatsApp(number)?<button type="button" title="Abrir WhatsApp" aria-label={"Abrir WhatsApp de "+name} onClick={event=>{event.stopPropagation();openWhatsApp(number,name);}} className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"><WhatsAppBrandIcon size={16}/></button>:null;
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<WorkspaceMode>("chamadas");
   const [contactsVisited, setContactsVisited] = useState(false);
@@ -164,11 +164,17 @@ export function UnionPbxOperatorWorkspace({
     staleTime: 5 * 60_000,
     queryFn: async ({signal,pageParam}) => {
       const outcomes=recentFilter==="todas"?[]:recentFilter==="atendidas"?["answered"]:recentFilter==="perdidas"?["unanswered","queue_unanswered","busy","failed"]:recentFilter==="fora"?["after_hours"]:recentFilter==="feriado"?["holiday"]:["ivr"];
-      const {data,count,error} = await pbxRequest(requestSignal =>
-        queryCallHistory(supabase, activeOrganizationId!, {...initialHistoryFilters(),number:numberSearch}, pageParam, pageSize, requestSignal, [], true, outcomes),
-        "Chamadas recentes", {signal});
-      if(error) throw error;
-      return {rows:(data || []) as CallHistoryRow[], total:count || 0};
+      const filters={...initialHistoryFilters(),number:numberSearch};
+      const bounds=historyFilterValues(activeOrganizationId,filters);
+      const {data,error}=await pbxRequest(requestSignal=>supabase.functions.invoke<{success:boolean;rows:CallHistoryRow[];total:number}>("union-pbx-contact-cards",{
+        body:{action:"recent",organization_id:activeOrganizationId,...bounds,page:pageParam,page_size:pageSize,outcomes},signal:requestSignal,
+      }),"Chamadas recentes",{signal});
+      if(!error&&data?.success&&Array.isArray(data.rows))return {rows:data.rows,total:data.total};
+      // Keep history available during rolling edge deployments or transient identity failures.
+      if(signal.aborted)throw new DOMException("Aborted","AbortError");
+      const fallback=await pbxRequest(requestSignal=>queryCallHistory(supabase,activeOrganizationId!,filters,pageParam,pageSize,requestSignal,[],true,outcomes),"Chamadas recentes",{signal});
+      if(fallback.error)throw fallback.error;
+      return {rows:(fallback.data||[]) as CallHistoryRow[],total:fallback.count||0};
     },
   });
   // Keep raw CDRs available in the technical report. In the operator list an
@@ -176,7 +182,7 @@ export function UnionPbxOperatorWorkspace({
   const lineKey=ownLineNumbers.join("|");
   const loadedRows = useMemo(() => Array.from(new Map((recentHistoryQuery.data?.pages.flatMap(p=>p.rows) || EMPTY_CALL_ROWS).map(row=>[row.id,row] as const)).values()).map(row =>
     row.direction==="inbound"&&isOwnPbxLine(row.source,lineKey.split("|"))
-      ? {...row,source:""} : row
+      ? {...row,source:"",contact_name:null,contact_source:null} : row
   ),[recentHistoryQuery.data,lineKey]);
   const total = recentHistoryQuery.data?.pages[0]?.total || 0;
   const loading = recentHistoryQuery.isPending && !recentHistoryQuery.data;
@@ -281,18 +287,20 @@ export function UnionPbxOperatorWorkspace({
     [...(detailsOpen&&selectedNumber ? [selectedNumber] : []), ...photoWindow.numbers],contactRevision);
   const contactCard = savedCards[pbxContactPhoneKey(selectedNumber)];
   // A seleção no modal prevalece sobre a chamada ativa: não misturar nomes de contatos distintos.
+  const selectedRecordName=selected?.contact_name===pbxContactPhoneKey(selectedNumber)?formatPbxNumber(selectedNumber):selected?.contact_name;
   const selectedName = currentCallerCard?.name
     || selectedExtension?.display_name
     || (selectedExternal?.source === "crm" ? selectedExternal.name : null)
     || (contactCard?.source === "crm" ? contactCard.name : null)
-    || selectedExternal?.name || contactCard?.name
+    || (selected?.contact_source==="crm"?selectedRecordName:null)
+    || selectedExternal?.name || selectedRecordName || contactCard?.name
     || directory.find(item => String(item.number) === selectedNumber)?.display_name
     || (selectedNumber ? formatPbxNumber(selectedNumber) : selected ? "Número não identificado" : "");
   const selectedAvatarKey = pbxContactPhoneKey(selectedNumber);
   const avatarUrl = currentCallerCard?.avatarUrl || contactCard?.avatarUrl || null;
   const selectedAvatar = avatarUrl && !brokenAvatar[selectedAvatarKey + ":" + avatarUrl]
     ? avatarUrl : null;
-  const identitySource = currentCallerCard?.source || (selectedExternal?.source === "crm" ? "crm" : null) || contactCard?.source || selectedExternal?.source || null;
+  const identitySource = currentCallerCard?.source || (selectedExternal?.source === "crm" ? "crm" : null) || contactCard?.source || selectedExternal?.source || selected?.contact_source || null;
   useEffect(()=>setRecordingsOpen(false),[selectedNumber,activeOrganizationId,detailsOpen]);
 
 
@@ -392,7 +400,7 @@ export function UnionPbxOperatorWorkspace({
           </div>
           {mode === "chamadas" ? <>
             <div className="mt-4 flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2">
-              <div className="grid w-full min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3 xl:flex xl:flex-wrap xl:gap-2" role="group" aria-label="Filtrar chamadas">
+              <div className="flex min-w-0 max-w-full flex-wrap gap-1.5 xl:gap-2" role="group" aria-label="Filtrar chamadas">
                 {([["todas","Todas"],["atendidas","Atendidas"],["perdidas","Não atendidas"],["fora","Fora do horário"],["feriado","Feriados"],["ura","URA"]] as const).map(([value,label])=>
                   <button type="button" key={value} aria-pressed={recentFilter===value} onClick={()=>{setRecentFilter(value);}}
                     className={`inline-flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs font-semibold leading-tight xl:px-3 xl:py-2 ${recentFilter===value?"border-primary/20 bg-primary/10 text-primary":"border-border text-muted-foreground hover:bg-muted"}`}>
@@ -401,11 +409,11 @@ export function UnionPbxOperatorWorkspace({
                     {label}
                   </button>)}
               </div>
-              <label className="relative w-full min-w-0">
+              <label className="relative min-w-[min(100%,220px)] flex-1">
                 <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
                 <input type="tel" value={search} onChange={event => {setSearch(event.target.value);}}
                   placeholder="Buscar por número" aria-label="Buscar chamadas por número"
-                  className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm outline-none focus:border-primary"/>
+                  className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm outline-none focus:border-primary"/>
               </label>
             </div>
             <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col"><div className="mb-2 shrink-0 text-xs text-muted-foreground" aria-live="polite">{visibleRows.length} de {filteredTotal} chamadas</div>
@@ -413,18 +421,19 @@ export function UnionPbxOperatorWorkspace({
               <AdminProgressiveTable square loadedCount={visibleRows.length} totalCount={filteredTotal} hasMore={!!recentHistoryQuery.hasNextPage} loadingMore={recentHistoryQuery.isFetchingNextPage} loadMoreError={recentHistoryQuery.isFetchNextPageError} onLoadMore={()=>{if(recentHistoryQuery.hasNextPage&&!recentHistoryQuery.isFetchingNextPage)void recentHistoryQuery.fetchNextPage();}} onRetry={()=>void recentHistoryQuery.fetchNextPage()}>
               <table className="hidden w-full table-fixed xl:table border-separate border-spacing-0 text-left text-xs">
                 <thead><tr className="text-muted-foreground">
-                  <th className="w-[35%] border-b border-border px-1.5 py-2 font-medium">Contato / número</th>
+                  <th className="w-[32%] border-b border-border px-1.5 py-2 font-medium">Contato / número</th>
                   <th className="w-[11%] border-b border-border px-1.5 py-2 font-medium">Tipo</th>
-                  <th className="w-[25%] border-b border-border px-1.5 py-2 font-medium">Horário</th>
+                  <th className="w-[23%] border-b border-border px-1.5 py-2 font-medium">Horário</th>
                   <th className="w-[13%] border-b border-border px-1.5 py-2 font-medium">Duração</th>
                   <th className="w-[8%] border-b border-border px-1.5 py-2 text-center font-medium">Estado</th>
-                  <th className="w-[8%] border-b border-border px-1.5 py-2 text-center font-medium">Ações</th>
+                  <th className="w-[100px] border-b border-border px-1.5 py-2 text-center font-medium">Ações</th>
                 </tr></thead>
                 <tbody>{visibleRows.map(row => {
                   const number = callNumber(row);
                   const extension = directory.find(item => String(item.number) === number);
                   const saved = savedCards[pbxContactPhoneKey(number)];
-                  const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Número não identificado";
+                  const recordName=row.contact_name===pbxContactPhoneKey(number)?formatPbxNumber(number):row.contact_name;
+                  const name = extension?.display_name || (saved?.source==="crm"?saved.name:null) || (row.contact_source==="crm"?recordName:null) || saved?.name || recordName || formatPbxNumber(number) || "Número não identificado";
                   const avatarKey = pbxContactPhoneKey(number);
                   const avatar = saved?.avatarUrl && !brokenAvatar[avatarKey + ":" + saved.avatarUrl] ? saved.avatarUrl : null;
                   const active = row.id === selectedId && !selectedExtension && !selectedExternal;
@@ -449,12 +458,12 @@ export function UnionPbxOperatorWorkspace({
                       {['unanswered','queue_unanswered','busy','failed'].includes(callOutcome(row)) && number
                         ? <button type="button" title="Retornar chamada" aria-label={`Retornar chamada para ${formatPbxNumber(number)}`}
                             disabled={callState !== "idle"} onClick={event => {event.stopPropagation();onReturnCall(number);}}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border text-primary hover:bg-primary/10 disabled:opacity-40">
+                            className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-primary hover:bg-primary/10 disabled:opacity-40">
                             <Phone size={16}/>
                           </button>
                         : <button type="button" title="Ver detalhes" aria-label="Ver detalhes da chamada"
                             onClick={event => {event.stopPropagation();setSelectedId(row.id);setSelectedExtension(null);setSelectedExternal(null);setDetailsOpen(true);}}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-primary">
+                            className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-primary">
                             <ContactRound size={16}/>
                           </button>}
                       {whatsappAction(number,name)}
@@ -467,7 +476,8 @@ export function UnionPbxOperatorWorkspace({
                   const number = callNumber(row);
                   const extension = directory.find(item => String(item.number) === number);
                   const saved = savedCards[pbxContactPhoneKey(number)];
-                  const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Número não identificado";
+                  const recordName=row.contact_name===pbxContactPhoneKey(number)?formatPbxNumber(number):row.contact_name;
+                  const name = extension?.display_name || (saved?.source==="crm"?saved.name:null) || (row.contact_source==="crm"?recordName:null) || saved?.name || recordName || formatPbxNumber(number) || "Número não identificado";
                   const avatarKey=pbxContactPhoneKey(number);
                   const avatar=saved?.avatarUrl&&!brokenAvatar[avatarKey+":"+saved.avatarUrl]?saved.avatarUrl:null;
                   return <div key={row.id} data-pbx-contact-phone={pbxContactPhoneKey(number)} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-border p-2.5 sm:p-3">
@@ -486,7 +496,7 @@ export function UnionPbxOperatorWorkspace({
                      <div className="flex shrink-0 flex-col items-center gap-1.5" aria-label="Estado e ação da chamada">
                        <span className="flex h-8 w-9 items-center justify-center"><CallOutcomeIcon row={row} size={17}/></span>
                        <button type="button" title="Ligar" aria-label={`Ligar para ${formatPbxNumber(number)}`} disabled={callState !== "idle" || !number} onClick={() => onReturnCall(number)}
-                         className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border text-primary hover:bg-primary/10 disabled:opacity-40">
+                         className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-primary hover:bg-primary/10 disabled:opacity-40">
                          <Phone size={16}/>
                        </button>
                        {whatsappAction(number,name)}
