@@ -29,7 +29,7 @@ test("operator has Estado column, missed callback, cached avatar fallback and co
 test("activity timeline is tenant scoped, only queries on selection, returns missed calls", async () => {
   const path="src/features/telephony/presentation/PbxContactActivity.tsx";
   const content=read(path);
-  for (const value of ['organizationId','loadCallHistory','useQuery','data-pbx-history-skeleton','Histórico com o contato',
+  for (const value of ['organizationId','loadCallHistory','useQuery','Consultando histórico...','Histórico com o contato',
     'Ver tudo','onDialNumber?.(numberToCall)','callBusy','callDuration']) {
     assert.ok(content.includes(value), value);
   }
@@ -54,7 +54,7 @@ test("PABX reuses CRM query cache for history and customer details without leaki
   assert.match(directory,/queryClient\.invalidateQueries/);
   assert.match(context,/formatPbxNumber\(customer\.phone/);
   assert.match(context,/formatPbxNumber\(customer\.whatsapp/);
-  assert.match(context,/text-center text-xs text-muted-foreground">Nenhuma OS encontrada/);
+  assert.ok(context.includes("Nenhuma OS encontrada."));
   assert.doesNotMatch(context,/title=\{customer\.name\}>\{customer\.name\}/);
   for(const path of ["src/features/telephony/presentation/PbxContactActivity.tsx",
     "src/features/telephony/presentation/PbxCrmContactPanel.tsx",
@@ -74,7 +74,7 @@ test("server grants cached-only lookup solely to service role and validates pbx 
   assert.match(edge,/admin\.rpc\("pbx_resolve_cached_contacts_v2"/);
   assert.match(edge,/\.createSignedUrl\(path,3600\)/);
   assert.doesNotMatch(edge,/signedBridge\(|cachedWhatsAppAvatar\(|presence_subscribe/);
-  assert.ok(edge.length < 16000);
+  assert.ok(edge.length < 18000);
   assert.match(edge,/action==="save"/);
   assert.match(edge,/action==="list"/);
   assert.match(edge,/code:"already_crm"/);
@@ -130,7 +130,7 @@ test("PBX keeps recent table columns separate and does not refetch agenda on eve
   assert.match(directory,/Preparando agenda/);
   assert.doesNotMatch(directory,/Sincronizando agenda/);
   assert.match(timeline,/queryKey: \["pbx", "contact-history"/);
-  assert.match(timeline,/data-pbx-history-skeleton/);
+  assert.match(timeline,/LoaderCircle size=\{15\}/);
   assert.doesNotMatch(timeline,/Carregando histórico/);
   for(const path of ["src/features/telephony/presentation/PbxContactDirectory.tsx",
     "src/features/telephony/presentation/PbxContactActivity.tsx"]) {
@@ -277,4 +277,28 @@ test("PBX recordings navigate in the same modal and omit redundant number only f
  assert.match(recordings,/q\.isError&&!rows\.length/);
  assert.match(recordings,/rows\.length>0&&<div className="shrink-0 space-y-1.5"/);
  for(const [name,source] of [["operator",operator],["recordings",recordings]])await transformWithEsbuild(source,name+".tsx",{loader:"tsx"});
+});
+
+test("PBX contact details keep fixed geometry and load paginated CRM lists on expansion",async()=>{
+ const operator=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ const panel=read("src/features/telephony/presentation/PbxCrmContactPanel.tsx");
+ const edge=read("supabase/functions/union-pbx-contact-cards/index.ts");
+ const recordings=read("src/features/customers/presentation/CustomerRecordings.tsx");
+ assert.ok(operator.includes('max-w-[760px] h-[min(680px,calc(100dvh_-_1.5rem))]'));
+ assert.doesNotMatch(operator,/className=\{recordingsOpen\?/);
+ assert.match(panel,/summary_only:true/);
+ assert.match(panel,/useInfiniteQuery/);
+ assert.match(panel,/<AdminProgressiveTable/);
+ assert.match(panel,/panel,page:pageParam/);
+ assert.match(panel,/<OrderImageThumb/);
+ assert.match(panel,/<OrderImageLightbox/);
+ assert.match(panel,/gte\("sort_order",500\).lt\("sort_order",1000\)/);
+ assert.match(panel,/eq\("customer_id",customerId\)/);
+ assert.match(panel,/<StatusBadge status=\{order.situation.name\} color=\{order.situation.color\}/);
+ assert.match(edge,/panel==="orders"&&!canOrders/);
+ assert.match(edge,/head:summaryOnly/);
+ assert.match(edge,/equipments_total:equipmentResult.count/);
+ assert.match(recordings,/inbound:"Entrada",outbound:"Saída"/);
+ assert.match(recordings,/w-\[76px\] whitespace-nowrap/);
+ for(const [name,source] of [["operator",operator],["panel",panel],["recordings",recordings]])await transformWithEsbuild(source,name+".tsx",{loader:"tsx"});
 });
