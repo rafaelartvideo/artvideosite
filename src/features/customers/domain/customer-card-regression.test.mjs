@@ -433,3 +433,23 @@ test("multichannel campaigns keep direct-contact checks conditional and store ma
  assert.match(ui,/sem deduplicação de pessoas ou atribuição automática/);
  assert.doesNotMatch(ui,/sendMessage|send_text|send_media/);
 });
+
+test("campaign content calendar preserves channel and tenant scope and reports only explicitly attributed CRM outcomes",()=>{
+ const sql=read("supabase/migrations/20261214183151_crm_campaign_content_and_lead_attribution.sql");
+ const calendar=read("src/features/customers/presentation/CrmCampaignContentCalendar.tsx");
+ const campaigns=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
+ const leads=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+ assert.match(sql,/alter table public\.crm_campaign_content enable row level security/);
+ assert.match(sql,/foreign key\(organization_id,campaign_id\)/);
+ assert.match(sql,/new\.campaign_channel=any\(d.channels\)/);
+ assert.match(sql,/d\.origin_lead_id=l\.id/);
+ assert.match(sql,/where c\.organization_id=p_org and c\.id=p_campaign/);
+ assert.match(calendar,/\.eq\("organization_id",organizationId\)/);
+ assert.match(calendar,/Nenhuma publicação automática realizada/);
+ assert.match(campaigns,/<CrmCampaignContentCalendar/);
+ assert.match(campaigns,/url\.searchParams\.set\("utm_campaign",draft.id\)/);
+ assert.match(campaigns,/crm_campaign_crm_summary/);
+ assert.match(campaigns,/Não somar aos resultados manuais/);
+ assert.match(leads,/campaign_id:draft.campaign==="none"\?null:draft.campaign/);
+ assert.match(leads,/Campanha de origem/);
+});
