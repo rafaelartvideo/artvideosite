@@ -9,6 +9,7 @@ type Props = {
   countLabel?: string;
   hasActiveFilters?: boolean;
   square?: boolean;
+  fadeBottom?: boolean;
   fill?: boolean;
   loadedCount: number;
   totalCount: number;
@@ -85,11 +86,12 @@ export function AdminProgressiveTable({
   return <div ref={surface} className={fill?"relative flex min-w-0 flex-1 flex-col":"relative min-w-0"}>
     <AdminCard className={fill?`flex flex-1 flex-col ${className||""}`:className} square={square}>
     {legend}
-    {Boolean(legend) && countLabel && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros">
+    {(Boolean(legend) || fadeBottom) && countLabel && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros">
       {hasActiveFilters && <span className="font-semibold text-[var(--admin-link-text,var(--primary))]">Total do filtro: {totalCount.toLocaleString("pt-BR")} {countLabel}</span>}
       <span className="ml-auto tabular-nums" aria-live="polite">{loadedCount.toLocaleString("pt-BR")} de {totalCount.toLocaleString("pt-BR")} {countLabel}</span>
     </div>}
     {children}
+    {fadeBottom && hasMore && !loadMoreError && loadedCount>0 && <div aria-hidden="true" className="pointer-events-none relative z-10 -mt-6 h-6 bg-gradient-to-t from-card to-transparent"/>}
     {(hasMore || loadMoreError || (loadingMore && loadedCount > 0)) && <div
       ref={sentinel} className="flex min-h-12 items-center justify-center border-t border-border px-4 py-2"
       aria-busy={loadingMore}>
