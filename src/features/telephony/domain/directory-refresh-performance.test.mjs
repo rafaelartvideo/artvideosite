@@ -6,7 +6,8 @@ import { transformWithEsbuild } from 'vite';
 // Execute the real subscription effects with deterministic realtime/timer boundaries.
 async function directoryHarness({ open = true, registered = true } = {}) {
   const channels = [], pending = new Map(), cleanups = [];
-  let revision = 0, nextTimer = 0;
+  let revision = 0, nextTimer = 0, callRevision=0;
+  const invalidations=[];
   const setTimeout = callback => { pending.set(++nextTimer, callback); return nextTimer; };
   const clearTimeout = id => pending.delete(id);
   const supabase = {
@@ -24,8 +25,9 @@ async function directoryHarness({ open = true, registered = true } = {}) {
     supabase, activeOrganizationId: 'company-a', isPageOpen: open,
     registration: registered ? 'registered' : 'offline', isActive: open,
     setDirectoryRevision: update => { revision = update(revision); },
-    setRevision: () => {}, directoryCallback: { current: () => { revision++; } },
-    queryClient: { getQueryState: () => ({ dataUpdatedAt: Date.now() }) },
+    setRevision: update => {callRevision=update(callRevision);}, directoryCallback: { current: () => { revision++; } },
+    queryClient: { getQueryState: () => ({ dataUpdatedAt: Date.now() }), invalidateQueries: args => {invalidations.push(args.queryKey);} },
+    activeRecentQueryKey:{current:[]},
     historyQueryKey: [], user: { id: 'operator-a' }, historyToday: '2026-11-18',
     window: { addEventListener() {}, removeEventListener() {} },
     document: { addEventListener() {}, removeEventListener() {} },
@@ -52,6 +54,7 @@ async function directoryHarness({ open = true, registered = true } = {}) {
     cleanup() { cleanups.forEach(cleanup => cleanup()); },
     get revision() { return revision; },
     get timers() { return pending.size; },
+    get callRevision(){return callRevision;}, invalidations,
   };
 }
 
@@ -90,3 +93,14 @@ test('directory subscription retains registered background reception and cancels
   const offline = await directoryHarness({ open: false, registered: false });
   assert.equal(offline.channels.length, 0);
 });
+
+ test('call events coalesce recent history and invalidate only the tenant phonebook',async()=>{
+  const harness=await directoryHarness();
+  harness.emit('pbx_call_logs','other-company');
+  for(let i=0;i<10;i++)harness.emit('pbx_call_logs');
+  assert.equal(harness.callRevision,0);
+  harness.flush();
+  assert.equal(harness.callRevision,1);
+  assert.deepEqual(harness.invalidations,[['pbx','directory','company-a','operator-a']]);
+  assert.equal(harness.revision,0);
+ });

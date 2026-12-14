@@ -3,20 +3,24 @@ import { useWhatsAppActivity } from "@/features/whatsapp-channels/presentation/U
 import { useWhatsAppConversationModal } from "@/features/whatsapp-channels/presentation/WhatsAppConversationModal";
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ChevronLeft, ChevronRight, ContactRound, Headphones, LoaderCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ContactRound, Headphones, LoaderCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { AdminProgressiveViewport } from "@/shared/ui/admin/AdminProgressiveViewport";
+import { RecordingsList } from "@/features/customers/presentation/CustomerRecordings";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { pbxRequest } from "../application/pbx-request";
-import { callDuration, callOutcome, outcomeLabels, directionLabels, loadCallHistory, localHistoryDate, type CallHistoryRow, type HistoryFilters } from "../application/call-history";
+import { callDuration, callOutcome, outcomeLabels, directionLabels, queryCallHistory, localHistoryDate, type CallHistoryRow, type HistoryFilters } from "../application/call-history";
 import { formatPbxNumber, isOwnPbxLine } from "../domain/pbx-display";
 export { formatPbxNumber } from "../domain/pbx-display";
 import { pbxContactPhoneKey, usePbxSavedContactCards, type PbxSavedContactCard } from "../application/pbx-saved-contact-cards";
 import { PbxCrmContactPanel } from "./PbxCrmContactPanel";
 import { PbxContactActivity } from "./PbxContactActivity";
 import { PbxConnectionButton, type PbxConnectionStatus } from "./PbxConnectionButton";
+import { usePbxVisibleContactNumbers } from "./usePbxVisibleContactNumbers";
 import { PbxContactDirectory, type PbxDirectoryContact } from "./PbxContactDirectory";
 import type { UnionPbxSection } from "./UnionPbxSectionTabs";
 
@@ -101,8 +105,8 @@ export function UnionPbxOperatorWorkspace({
   const [recentFilter, setRecentFilter] = useState<RecentFilter>("todas");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const pageSize = 25;
+  const [recordingsOpen,setRecordingsOpen]=useState(false);
   const [revision, setRevision] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -143,18 +147,24 @@ export function UnionPbxOperatorWorkspace({
     };
   }, [settingsOpen]);
 
-  useEffect(() => { setPage(1); setSelectedId(null); setSelectedExtension(null); setSelectedExternal(null); setDetailsOpen(false); completedHandledRef.current=completedCall.sequence; setBrokenAvatar({}); }, [activeOrganizationId, user?.id]);
+  useEffect(() => { setSelectedId(null); setSelectedExtension(null); setSelectedExternal(null); setDetailsOpen(false); completedHandledRef.current=completedCall.sequence; setBrokenAvatar({}); }, [activeOrganizationId, user?.id]);
 
   // Cache central do CRM: a navegação entre seções reaproveita o recorte mais recente.
   const historyToday = localHistoryDate(new Date());
   const historyQueryKey = ["pbx", "recent-calls", activeOrganizationId, user?.id || "", historyToday] as const;
-  const recentHistoryQuery = useQuery({
-    queryKey: historyQueryKey,
+  const recentQueryKey=[...historyQueryKey,recentFilter,numberSearch] as const;
+  const activeRecentQueryKey=useRef(recentQueryKey);
+  activeRecentQueryKey.current=recentQueryKey;
+  const recentHistoryQuery = useInfiniteQuery({
+    queryKey: recentQueryKey,
+    initialPageParam:1,
+    getNextPageParam:(last,pages)=>last.rows.length&&pages.length*pageSize<last.total?pages.length+1:undefined,
     enabled: Boolean(activeOrganizationId && isActive),
     staleTime: 5 * 60_000,
-    queryFn: async ({signal}) => {
+    queryFn: async ({signal,pageParam}) => {
+      const outcomes=recentFilter==="todas"?[]:recentFilter==="atendidas"?["answered"]:recentFilter==="perdidas"?["unanswered","queue_unanswered","busy","failed"]:recentFilter==="fora"?["after_hours"]:recentFilter==="feriado"?["holiday"]:["ivr"];
       const {data,count,error} = await pbxRequest(requestSignal =>
-        loadCallHistory(supabase, activeOrganizationId!, initialHistoryFilters(), 1, 100, requestSignal, true),
+        queryCallHistory(supabase, activeOrganizationId!, {...initialHistoryFilters(),number:numberSearch}, pageParam, pageSize, requestSignal, [], true, outcomes),
         "Chamadas recentes", {signal});
       if(error) throw error;
       return {rows:(data || []) as CallHistoryRow[], total:count || 0};
@@ -163,11 +173,11 @@ export function UnionPbxOperatorWorkspace({
   // Keep raw CDRs available in the technical report. In the operator list an
   // echoed own DID must never resolve to a customer or become a callback.
   const lineKey=ownLineNumbers.join("|");
-  const loadedRows = useMemo(() => (recentHistoryQuery.data?.rows || EMPTY_CALL_ROWS).map(row =>
+  const loadedRows = useMemo(() => Array.from(new Map((recentHistoryQuery.data?.pages.flatMap(p=>p.rows) || EMPTY_CALL_ROWS).map(row=>[row.id,row] as const)).values()).map(row =>
     row.direction==="inbound"&&isOwnPbxLine(row.source,lineKey.split("|"))
       ? {...row,source:""} : row
-  ),[recentHistoryQuery.data?.rows,lineKey]);
-  const total = recentHistoryQuery.data?.total || 0;
+  ),[recentHistoryQuery.data,lineKey]);
+  const total = recentHistoryQuery.data?.pages[0]?.total || 0;
   const loading = recentHistoryQuery.isPending && !recentHistoryQuery.data;
   const error = recentHistoryQuery.isError && !recentHistoryQuery.data ? "Não foi possível consultar as chamadas." : "";
   useEffect(() => {
@@ -177,15 +187,8 @@ export function UnionPbxOperatorWorkspace({
     if (revision > 0 && activeOrganizationId) void queryClient.invalidateQueries({queryKey:historyQueryKey});
   },[revision, activeOrganizationId, user?.id, historyToday, queryClient]);
 
-  const rows = loadedRows.filter(row=>{
-    const number=numberSearch.replace(/\D/g,"");
-    const outcome=callOutcome(row);
-    const resultFilter=recentFilter==="todas"||(recentFilter==="atendidas"?outcome==='answered':recentFilter==="perdidas"?['unanswered','queue_unanswered','busy','failed'].includes(outcome):recentFilter==="fora"?outcome==='after_hours':recentFilter==="feriado"?outcome==='holiday':outcome==='ivr');
-    return resultFilter && (!number||
-      (row.source+row.destination).replace(/\D/g,"").includes(number));
-  });
-  const visibleRows=rows.slice((page-1)*pageSize,page*pageSize);
-  const filteredTotal=rows.length;
+  const visibleRows=loadedRows;
+  const filteredTotal=total;
 
   // Uma assinatura filtrada por empresa e atualização em lote para evitar consultas repetidas.
   useEffect(() => {
@@ -194,7 +197,7 @@ export function UnionPbxOperatorWorkspace({
     let callsChanged = false, directoryChanged = false;
     const flush = () => {
       timer = undefined;
-      if (callsChanged) setRevision(value => value + 1);
+      if (callsChanged) {setRevision(value => value + 1);void queryClient.invalidateQueries({queryKey:["pbx","directory",activeOrganizationId,user?.id || ""]});}
       if (directoryChanged) directoryCallback.current();
       callsChanged = false; directoryChanged = false;
     };
@@ -211,7 +214,7 @@ export function UnionPbxOperatorWorkspace({
       if (document.visibilityState === "hidden") return;
       // Foco/restabelecimento de assinatura não significa que há chamadas novas.
       // Consulte somente se o recorte salvo já passou da validade do cache.
-      const lastUpdated = queryClient.getQueryState(historyQueryKey)?.dataUpdatedAt || 0;
+      const lastUpdated = queryClient.getQueryState(activeRecentQueryKey.current)?.dataUpdatedAt || 0;
       if (Date.now() - lastUpdated >= 5 * 60_000) schedule("calls");
       schedule("directory");
     };
@@ -252,12 +255,13 @@ export function UnionPbxOperatorWorkspace({
     setRecentFilter("todas");
     setSearch("");
     setDebouncedSearch("");
-    setPage(1);
+    
     setSelectedId(matching.id);
   }, [isActive, completedCall, loadedRows]);
 
   useEffect(() => {
     if (!isActive || !completedCall.sequence) return;
+    setRecentFilter("todas");setSearch("");setDebouncedSearch("");
     setRevision(value => value + 1);
     // O CDR pode chegar após o evento SIP de encerramento; uma segunda leitura limitada resolve o atraso.
     const timer = setTimeout(() => setRevision(value => value + 1), 1800);
@@ -270,8 +274,9 @@ export function UnionPbxOperatorWorkspace({
   const selectedNumber = selectedExternal?.number || selectedExtension?.number.toString() || (selected ? callNumber(selected) : "");
   const currentCallerCard = selectedNumber && selectedNumber === inCallNumber ? callerCard : undefined;
   const hasDetails = Boolean(selected || selectedExtension || selectedExternal);
+  const photoWindow=usePbxVisibleContactNumbers(isActive,`${activeOrganizationId}:${user?.id}:${mode}:${recentFilter}:${numberSearch}`);
   const savedCards = usePbxSavedContactCards(activeOrganizationId, isActive,
-    [...visibleRows.map(callNumber), ...(selectedNumber ? [selectedNumber] : [])],contactRevision);
+    [...(detailsOpen&&selectedNumber ? [selectedNumber] : []), ...photoWindow.numbers],contactRevision);
   const contactCard = savedCards[pbxContactPhoneKey(selectedNumber)];
   // A seleção no modal prevalece sobre a chamada ativa: não misturar nomes de contatos distintos.
   const selectedName = currentCallerCard?.name
@@ -286,7 +291,7 @@ export function UnionPbxOperatorWorkspace({
   const selectedAvatar = avatarUrl && !brokenAvatar[selectedAvatarKey + ":" + avatarUrl]
     ? avatarUrl : null;
   const identitySource = currentCallerCard?.source || (selectedExternal?.source === "crm" ? "crm" : null) || contactCard?.source || selectedExternal?.source || null;
-  const pages = Math.max(1, Math.ceil(filteredTotal / pageSize));
+  useEffect(()=>setRecordingsOpen(false),[selectedNumber,activeOrganizationId,detailsOpen]);
 
 
   const openContactEditor=(number="",name="")=>{
@@ -376,10 +381,10 @@ export function UnionPbxOperatorWorkspace({
           </div>
           {dialer}
         </section>
-        <section aria-label="Painel de chamadas" className="mx-auto flex w-full min-h-[300px] min-w-0 max-w-[760px] flex-col rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:min-h-[570px] xl:max-w-none xl:p-5">
+        <section ref={photoWindow.container} aria-label="Painel de chamadas" className="mx-auto flex w-full min-h-[300px] min-w-0 max-w-[760px] flex-col rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:min-h-[570px] xl:max-w-none xl:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold">{mode === "chamadas" ? "Recentes" : "Contatos internos"}</h2>
+              <h2 className="text-base font-bold">{mode === "chamadas" ? "Recentes" : "Contatos"}</h2>
               <p className="text-xs text-muted-foreground">{mode === "chamadas" ? "Últimos 30 dias" : "Diretório da empresa"}</p>
             </div>
           </div>
@@ -387,7 +392,7 @@ export function UnionPbxOperatorWorkspace({
             <div className="mt-4 flex w-full min-w-0 flex-wrap items-center gap-2">
               <div className="grid w-full min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3 xl:flex xl:flex-wrap xl:gap-2" role="group" aria-label="Filtrar chamadas">
                 {([["todas","Todas"],["atendidas","Atendidas"],["perdidas","Não atendidas"],["fora","Fora do horário"],["feriado","Feriados"],["ura","URA"]] as const).map(([value,label])=>
-                  <button type="button" key={value} aria-pressed={recentFilter===value} onClick={()=>{setPage(1);setRecentFilter(value);}}
+                  <button type="button" key={value} aria-pressed={recentFilter===value} onClick={()=>{setRecentFilter(value);}}
                     className={`inline-flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs font-semibold leading-tight xl:px-3 xl:py-2 ${recentFilter===value?"border-primary/20 bg-primary/10 text-primary":"border-border text-muted-foreground hover:bg-muted"}`}>
                     {value==="atendidas"&&<PhoneIncoming size={15} className="text-emerald-600"/>}
                     {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600"/>}{value==="fora"&&<Clock size={15} className="text-amber-500"/>}{value==="feriado"&&<CalendarDays size={15} className="text-purple-500"/>}{value==="ura"&&<Network size={15} className="text-blue-500"/>}
@@ -396,12 +401,14 @@ export function UnionPbxOperatorWorkspace({
               </div>
               <label className="relative w-full min-w-0">
                 <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
-                <input type="tel" value={search} onChange={event => {setPage(1);setSearch(event.target.value);}}
+                <input type="tel" value={search} onChange={event => {setSearch(event.target.value);}}
                   placeholder="Buscar por número" aria-label="Buscar chamadas por número"
                   className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm outline-none focus:border-primary"/>
               </label>
             </div>
-            <div className="mt-3 min-w-0 flex-1">
+            <div className="mt-3 min-w-0"><div className="mb-2 text-xs text-muted-foreground" aria-live="polite">{visibleRows.length} de {filteredTotal} chamadas</div>
+              <AdminProgressiveViewport resetKey={activeOrganizationId+":"+recentFilter+":"+numberSearch}>
+              <AdminProgressiveTable square loadedCount={visibleRows.length} totalCount={filteredTotal} hasMore={!!recentHistoryQuery.hasNextPage} loadingMore={recentHistoryQuery.isFetchingNextPage} loadMoreError={recentHistoryQuery.isFetchNextPageError} onLoadMore={()=>{if(recentHistoryQuery.hasNextPage&&!recentHistoryQuery.isFetchingNextPage)void recentHistoryQuery.fetchNextPage();}} onRetry={()=>void recentHistoryQuery.fetchNextPage()}>
               <table className="hidden w-full table-fixed xl:table border-separate border-spacing-0 text-left text-xs">
                 <thead><tr className="text-muted-foreground">
                   <th className="w-[35%] border-b border-border px-1.5 py-2 font-medium">Contato / número</th>
@@ -419,7 +426,7 @@ export function UnionPbxOperatorWorkspace({
                   const avatarKey = pbxContactPhoneKey(number);
                   const avatar = saved?.avatarUrl && !brokenAvatar[avatarKey + ":" + saved.avatarUrl] ? saved.avatarUrl : null;
                   const active = row.id === selectedId && !selectedExtension && !selectedExternal;
-                  return <tr key={row.id} onClick={() => { setSelectedId(row.id); setSelectedExtension(null); setSelectedExternal(null); setDetailsOpen(true); }}
+                  return <tr key={row.id} data-pbx-contact-phone={pbxContactPhoneKey(number)} onClick={() => { setSelectedId(row.id); setSelectedExtension(null); setSelectedExternal(null); setDetailsOpen(true); }}
                     className={`cursor-pointer hover:bg-muted/50 ${active ? "bg-primary/5" : ""}`}>
                     <td className="border-b border-border/60 px-1.5 py-2"><div className="flex items-center gap-2">
                       <ContactPhotoPreview url={avatar} name={name} className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
@@ -461,7 +468,7 @@ export function UnionPbxOperatorWorkspace({
                   const name = extension?.display_name || saved?.name || formatPbxNumber(number) || "Número não identificado";
                   const avatarKey=pbxContactPhoneKey(number);
                   const avatar=saved?.avatarUrl&&!brokenAvatar[avatarKey+":"+saved.avatarUrl]?saved.avatarUrl:null;
-                  return <div key={row.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-border p-2.5 sm:p-3">
+                  return <div key={row.id} data-pbx-contact-phone={pbxContactPhoneKey(number)} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-border p-2.5 sm:p-3">
                      <div className="flex min-w-0 items-start gap-2">
                        <ContactPhotoPreview url={avatar} name={name} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
                          {avatar?<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
@@ -488,20 +495,13 @@ export function UnionPbxOperatorWorkspace({
               {!loading && !error && visibleRows.length === 0 && <p className="px-3 py-12 text-center text-sm text-muted-foreground">Nenhuma chamada encontrada para esse filtro.</p>}
               {loading && <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm font-medium text-primary"><LoaderCircle size={20} className="animate-spin"/> Carregando chamadas...</p>}
               {error && <p role="alert" className="py-6 text-center text-sm text-destructive">{error}</p>}
-            </div>
-            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-              <span>Mostrando {filteredTotal ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize,filteredTotal)} de {filteredTotal}{total>100?" (últimas 100)":""}</span>
-              <div className="flex items-center gap-2">
-                <button aria-label="Página anterior" type="button" disabled={loading || page === 1} onClick={() => setPage(p => p - 1)} className="rounded-md border border-border p-1.5 disabled:opacity-40"><ChevronLeft size={16}/></button>
-                <span className="tabular-nums">{page} / {pages}</span>
-                <button aria-label="Próxima página" type="button" disabled={loading || page >= pages} onClick={() => setPage(p => p + 1)} className="rounded-md border border-border p-1.5 disabled:opacity-40"><ChevronRight size={16}/></button>
-              </div>
+              </AdminProgressiveTable></AdminProgressiveViewport>
             </div>
 
           </> : null}
           <div className={mode==="contatos" ? "contents" : "hidden"}>
             <PbxContactDirectory organizationId={activeOrganizationId} active={isActive && contactsVisited}
-              revision={contactRevision} extensions={directory} onNew={()=>openContactEditor()} onDial={onReturnCall} callBusy={callState!=="idle"} renderWhatsApp={item=>whatsappAction(item.number,item.name)}
+              revision={contactRevision} cards={savedCards} extensions={directory} onNew={()=>openContactEditor()} onDial={onReturnCall} callBusy={callState!=="idle"} renderWhatsApp={item=>whatsappAction(item.number,item.name)}
               onSelect={item=>{setSelectedExternal(item);setSelectedExtension(null);setSelectedId(null);setDetailsOpen(true);}}/>
           </div>
         </section>
@@ -530,14 +530,17 @@ export function UnionPbxOperatorWorkspace({
                 {pbxContactPhoneKey(selectedNumber) && identitySource !== "crm" &&
                   <AdminButton variant="secondary" className="min-w-0 flex-1" onClick={() => openContactEditor(selectedNumber,selectedName)}>
                     <ContactRound size={16}/>
-                    {identitySource === "pbx" || identitySource === "whatsapp"
-                      ? "Editar" : "Salvar contato"}
+                    Editar contato
                   </AdminButton>}
               </div>
 
             </div>
             <PbxCrmContactPanel organizationId={activeOrganizationId} phone={selectedNumber}
               active={isActive && detailsOpen && Boolean(selectedNumber)} source={identitySource}/>
+            {canRecordings&&activeOrganizationId&&pbxContactPhoneKey(selectedNumber)&&!isOwnPbxLine(selectedNumber,ownLineNumbers)&&<section className="rounded-lg border border-border">
+              <button type="button" aria-expanded={recordingsOpen} onClick={()=>setRecordingsOpen(v=>!v)} className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold hover:bg-muted/50"><Headphones size={16} className="text-primary"/><span className="flex-1">Gravações</span><span className="text-xs text-muted-foreground">{recordingsOpen?"Recolher":"Ver gravações"}</span></button>
+              {recordingsOpen&&detailsOpen&&isActive&&<div className="border-t border-border p-3"><RecordingsList key={activeOrganizationId+":"+pbxContactPhoneKey(selectedNumber)} organizationId={activeOrganizationId} phone={pbxContactPhoneKey(selectedNumber)} inModal={false}/></div>}
+            </section>}
             <PbxContactActivity organizationId={activeOrganizationId} number={selectedNumber}
               active={isActive && detailsOpen} revision={revision} callBusy={callState !== "idle"} onDialNumber={onReturnCall}/>
           </> : <div className="flex min-h-56 flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
