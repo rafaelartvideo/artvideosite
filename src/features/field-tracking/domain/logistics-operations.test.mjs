@@ -17,3 +17,22 @@ test("incidents respect job access and cannot be resolved twice",()=>{
  assert.match(migration,/new.resolved_by:=auth.uid\(\)/);
  assert.doesNotMatch(migration,/grant delete/i);
 });
+
+test("order logistics uses colored status and single dialog navigation for history actions",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const tools=readFileSync(new URL("../presentation/LogisticsJobTools.tsx",import.meta.url),"utf8");
+ const evidence=readFileSync(new URL("../presentation/LogisticsEvidence.tsx",import.meta.url),"utf8");
+ assert.match(workspace,/motion-safe:animate-ping/);
+ assert.match(workspace,/requested:"pending".*received:"success".*cancelled:"danger"/);
+ assert.match(workspace,/embeddedAction=\{step as Exclude/);
+ assert.match(workspace,/job=\{actionJob\} embedded onBusyChange/);
+ assert.match(workspace,/aria-label="Voltar"[^>]*onClick=\{back\}/);
+ assert.match(workspace,/onAction\("cancel"\)/);
+ assert.match(workspace,/event\.actor\?names\[event\.actor\]/);
+ assert.match(tools,/if\(embeddedAction\)return content/);
+ assert.match(evidence,/embedded\?content:<AdminDialog/);
+ assert.match(repo,/job\.status==="requested"\|\|job\.status==="assigned"/);
+ assert.match(repo,/advanceJob\(org,job,"cancelled",\{notes:reason\.trim\(\)/);
+ assert.match(repo,/eq\("organization_id",org\)\.in\("profile_id"/);
+ assert.match(repo,/const orderHistoryFields=fields\+"[^"]*events"/);
+});
