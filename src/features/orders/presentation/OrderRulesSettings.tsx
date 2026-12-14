@@ -166,7 +166,7 @@ export const OrderRulesSettings = forwardRef<OrderRulesSettingsHandle, {
         if (savedAny) await client.invalidateQueries({ queryKey: ["organization-order-rules", organizationId] });
       }
     },
-  }), [changedEntries, canEdit, loading, rulesQuery.error, catalog.error, rows, organizationId, client, canRestore, selectedKey, scope, serviceKey, equipmentKey]);
+  }), [changedEntries, canEdit, loading, rulesQuery.error, catalog.error, rows, organizationId, client, canRestore, selectedKey, scope, serviceKey, equipmentKey, canModify, configured]);
 
   return <div className="space-y-3">
     <Section title={<span className="inline-flex items-center gap-1">Aplicação das regras<CrmHelp label="Aplicação das regras">Escolha o escopo das regras de estoque, campos e fotos. As regras específicas complementam ou substituem as gerais da empresa.</CrmHelp></span>}>
@@ -209,20 +209,20 @@ export const OrderRulesSettings = forwardRef<OrderRulesSettingsHandle, {
           {Object.entries(fieldLabels).map(([key, title]) => <div key={key} className="min-w-0 space-y-2 rounded-lg border border-border p-3">
             <div className="flex min-h-6 items-center gap-1"><h5 className="text-sm font-semibold text-foreground">{title}</h5><CrmHelp label={title}>{fieldDescriptions[key]}</CrmHelp></div>
             <div className="grid min-w-0 grid-cols-2 gap-2">
-              <label className="min-w-0 space-y-1">
+              <div className="min-w-0">
                 <AdminFieldLabel label="Exigência"/>
                 <AdminSelect ariaLabel={"Exigência: " + title} value={preview.fields[key]?.mode || "optional"}
                   disabled={!canModify} options={modes}
                   onValueChange={value => editRule("fields", key, { mode: value as RuleItem["mode"] })} />
-              </label>
-              <label className="min-w-0 space-y-1">
+              </div>
+              <div className="min-w-0">
                 <AdminFieldLabel label="Etapa"/>
                 <AdminSelect ariaLabel={"Etapa: " + title}
                   value={key === "diagnosis" || key === "solution" ? "finish" : preview.fields[key]?.stage || "create"}
                   disabled={!canModify || key === "diagnosis" || key === "solution"}
                   options={key === "diagnosis" || key === "solution" ? [stages[2]] : stages}
                   onValueChange={value => editRule("fields", key, { stage: value as RuleItem["stage"] })} />
-              </label>
+              </div>
             </div>
           </div>)}
         </div>
@@ -233,18 +233,18 @@ export const OrderRulesSettings = forwardRef<OrderRulesSettingsHandle, {
           {Object.entries(photoLabels).map(([key, title]) => <div key={key} className="min-w-0 space-y-2 rounded-lg border border-border p-3">
             <div className="flex min-h-6 items-center gap-1"><h5 className="text-sm font-semibold text-foreground">{title}</h5><CrmHelp label={title}>{photoDescriptions[key]}</CrmHelp></div>
             <div className="grid min-w-0 grid-cols-2 gap-2">
-              <label className="min-w-0 space-y-1">
+              <div className="min-w-0">
                 <AdminFieldLabel label="Exigência"/>
                 <AdminSelect ariaLabel={"Exigência: " + title} value={preview.photos[key]?.mode || "optional"}
                   disabled={!canModify} options={modes}
                   onValueChange={value => editRule("photos", key, { mode: value as RuleItem["mode"] })} />
-              </label>
-              <label className="min-w-0 space-y-1">
+              </div>
+              <div className="min-w-0">
                 <AdminFieldLabel label="Etapa"/>
                 <AdminSelect ariaLabel={"Etapa: " + title} value={preview.photos[key]?.stage || "create"}
                   disabled={!canModify} options={stages}
                   onValueChange={value => editRule("photos", key, { stage: value as RuleItem["stage"] })} />
-              </label>
+              </div>
             </div>
             <FIntegerInput label="Quantidade mínima" min={1} max={20} aria-label={"Quantidade mínima: " + title}
               disabled={!canModify} value={preview.photos[key]?.minCount || 1}
