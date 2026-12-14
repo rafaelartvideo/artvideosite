@@ -1,6 +1,6 @@
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import React, { useEffect, useState } from "react";
@@ -9,9 +9,9 @@ import { useAuth } from "@/lib/auth";
 import { cn } from "@/shared/domain/formatters";
 import { AdminSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
 import { DEFAULT_LABEL_LAYOUT, isValidOrderLabelLayout, readOrderLabelLayout, saveOrderLabelLayout, type OrderLabelLayout } from "@/features/orders/domain/order-label-print";
-import { AdminCard, AdminDialog, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminCard, AdminDialog, AdminIconButton, AdminPage, BtnPrimary, BtnSecondary, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
-import { EmptyState, LoadingState, StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { EmptyState, StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { PRINT_TEMPLATE_TYPE_LABELS } from "../domain/print-template";
 import { useDocuments } from "../application/useDocuments";
 import type { AttachmentTypeRecord } from "../infrastructure/documents.repository";
@@ -196,8 +196,10 @@ export function TabDocuments({ onBack, routeResourceId, routeSubpage, onRouteCha
 
   return <div className="min-w-0 space-y-5">
     {!editorRouteActive && <>
-      <PageHeader
+      <OperationPageHeader
         title="Documentos"
+        onBack={onBack}
+        actions={section === "printing" ? canCreate && <BtnPrimary onClick={openNewDocument}>Novo</BtnPrimary> : section === "attachments" ? canCreateAttachment && <BtnPrimary onClick={() => openTypeModal()}>Novo</BtnPrimary> : null}
         subtitle="Configure anexos, etiquetas e modelos de impressão das ordens de serviço."
       />
 
@@ -215,27 +217,23 @@ export function TabDocuments({ onBack, routeResourceId, routeSubpage, onRouteCha
 
       {canViewTable && (section === "printing" ? <>
         <AdminProgressiveTable loadedCount={pagedTemplates.length} totalCount={filteredTemplates.length} countLabel="modelos" hasActiveFilters={filteredTemplates.length !== templates.length} hasMore={safeTemplatePage < templateTotalPages} loadingMore={false} onLoadMore={() => setTemplatePage(p => Math.min(p + 1, templateTotalPages))} onRetry={() => undefined}>
-          {loading ? <AdminWorkspaceSkeleton columns={5} rows={templatePageSize} /> : filteredTemplates.length === 0 ? <div className="p-8"><EmptyState icon={FileText} title="Nenhum modelo configurado" /></div> : <>
+          {loading ? <OperationPreparing /> : filteredTemplates.length === 0 ? <div className="p-8"><EmptyState icon={FileText} title="Nenhum modelo configurado" /></div> : <>
             <div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[760px]"><thead><tr>{showModel && <th className="text-left">Modelo</th>}{showDocumentType && <th className="text-left">Tipo</th>}{showPaper && <th className="text-left">Papel</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedTemplates.map(template => <tr key={template.id}>{showModel && <td><p className="font-bold text-[#0d1b2e]">{template.name}</p><p className="text-xs text-[#5a6a82]">{template.description || "Sem descrição"}</p></td>}{showDocumentType && <td className="text-xs text-[#5a6a82]">{PRINT_TEMPLATE_TYPE_LABELS[template.document_type] || template.document_type}</td>}{showPaper && <td className="text-xs text-[#5a6a82]">{template.paper_size} · {template.orientation === "landscape" ? "Paisagem" : "Retrato"}</td>}{showStatus && <td><StatusBadge status={template.is_active ? "Ativo" : "Inativo"} /></td>}{showActions && <td><div className="flex items-center justify-end gap-1">{canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar modelo" title="Editar" disabled={openingEditor} onClick={() => openTemplateEditor(template)}><Edit2 size={14} /></AdminIconButton>}{canToggleActive && <AdminActiveStateButton active={template.is_active} entityLabel="modelo" onClick={() => { void toggleActive(template).then(() => notifyAdmin(template.is_active ? "Modelo desativado." : "Modelo ativado.", "success")).catch(error => notifyAdmin(systemErrorMessage(error, "Não foi possível alterar o modelo."), "error")); }} />}</div></td>}</tr>)}</tbody></table></div>
             
           </>}
         </AdminProgressiveTable>
       </> : section === "labels" ? <OrderLabelPrintSettings canEdit={canEdit} /> : section === "printers" ? <PrinterSetupPanel /> : <>
         <AdminProgressiveTable loadedCount={pagedAttachmentTypes.length} totalCount={attachmentTypes.length} countLabel="tipos" hasMore={safeAttachmentPage < attachmentTotalPages} loadingMore={false} onLoadMore={() => setAttachmentPage(p => Math.min(p + 1, attachmentTotalPages))} onRetry={() => undefined}>
-          {attachmentTypesLoading ? <AdminWorkspaceSkeleton columns={4} rows={attachmentPageSize} /> : attachmentTypes.length === 0 ? <div className="p-8"><EmptyState icon={Tag} title="Nenhum tipo de anexo" /></div> : <>
+          {attachmentTypesLoading ? <OperationPreparing /> : attachmentTypes.length === 0 ? <div className="p-8"><EmptyState icon={Tag} title="Nenhum tipo de anexo" /></div> : <>
             <div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[620px]"><thead><tr>{showAttachmentType && <th className="text-left">Tipo de anexo</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedAttachmentTypes.map(type => <tr key={type.id}>{showAttachmentType && <td className="font-bold text-[#0d1b2e]">{type.name}</td>}{showStatus && <td><StatusBadge status={type.is_active ? "Ativo" : "Inativo"} /></td>}{showActions && <td><div className="flex items-center justify-end gap-1">{canEditAttachment && <AdminIconButton ariaLabel="Editar tipo de anexo" title="Editar" onClick={() => openTypeModal(type)}><Edit2 size={14} /></AdminIconButton>}{canDeleteAttachment && <AdminIconButton ariaLabel="Excluir tipo de anexo" title="Excluir" variant="danger" onClick={() => deleteType(type)}><Trash2 size={14} /></AdminIconButton>}{canEditAttachment && <AdminActiveStateButton active={type.is_active} entityLabel="tipo de anexo" onClick={() => { void toggleAttachmentType(type.id, !type.is_active).then(() => notifyAdmin(type.is_active ? "Tipo de anexo desativado." : "Tipo de anexo ativado.", "success")).catch(error => notifyAdmin(systemErrorMessage(error, "Não foi possível alterar o tipo de anexo."), "error")); }} />}</div></td>}</tr>)}</tbody></table></div>
             
           </>}
         </AdminProgressiveTable>
       </>)}
-      <AdminStickyToolbar>
-        {onBack && <BtnSecondary onClick={onBack}>Voltar</BtnSecondary>}
-        {section === "printing" ? canCreate && <BtnPrimary onClick={openNewDocument}>Novo</BtnPrimary>
-          : section === "attachments" ? canCreateAttachment && <BtnPrimary onClick={() => openTypeModal()}>Novo</BtnPrimary> : null}
-      </AdminStickyToolbar>
+      
     </>}
 
-    {editorRouteActive && !editorOpen && <AdminCard className="p-8"><LoadingState /></AdminCard>}
+    {editorRouteActive && !editorOpen && <OperationPreparing />}
     {editorOpen && canViewDetails && <AdminPage open onClose={closeDocumentEditor} breadcrumb="Documentos > Impressão" title={editorValue.id ? "Configurar modelo" : "Novo modelo"} subtitle="Configure os dados e a apresentação do modelo de impressão" maxW="max-w-[1600px]" fullPage><PrintTemplateEditor key={editorValue.id || "new-document"} initialValue={editorValue} onCancel={closeDocumentEditor} onSave={saveDocument} saving={saving} /></AdminPage>}
 
     {typeModalOpen && <AdminDialog
