@@ -30,7 +30,7 @@ test("cadastro inclui botão Usar celular na toolbar com destino do código e fo
   assert.ok(ui.includes('handleProductMobilePhoto'));
   assert.ok(ui.includes('uploadMediaFile("product-images", file'));
   assert.ok(ui.includes('kind === "label" ? mediaId'));
-  assert.ok(bridge.includes('createDeviceCaptureSession(activeOrganizationId, currentEquipmentTypeId(), context,quoteTargets)'));
+  assert.ok(bridge.includes('createDeviceCaptureSession(activeOrganizationId, currentEquipmentTypeId(), context,quoteTargets,quoteOrderId)'));
   assert.ok(mobile.includes('result.capture_context === "product"'));
   assert.ok(mobile.includes('Foto da capa'));
   assert.ok(mobile.includes('Escanear código do produto'));
