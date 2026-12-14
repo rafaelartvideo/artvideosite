@@ -15,7 +15,7 @@ import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { OrdersWorkspaceSkeleton } from "@/features/orders/presentation/OrdersSkeletons";
-import { AdminDialog, AdminStickyToolbar, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
 import type { UnionPbxSection } from "@/features/telephony/presentation/UnionPbxSectionTabs";
 import { AdminDialogOwnerProvider, useAdminDialogManager } from "@/shared/ui/admin/AdminDialogManager";
 import { UnionWhatsAppActivityProvider } from "@/features/whatsapp-channels/presentation/UnionWhatsAppActivityProvider";
@@ -256,6 +256,7 @@ export function AdminDashboard({
       )
     : canAccessTab(activeTab);
   const operationModule = activeTab === "operation" || parentAdminTab(activeTab) === "operation";
+  const operationTitle = ({operation:"Operação",roles:"Funções e Permissões",equipment:"Equipamentos Técnicos",checklists:"Checklists",generalServices:"Serviços Gerais",serviceTypes:"Tipos de Atendimento",situations:"Situações da OS",orderStatuses:"Status da OS",documents:"Documentos",settings:"Dados da empresa",terms:"Termos/Garantia",audit:"Auditoria",integrations:"Integrações"} as Partial<Record<AdminTab,string>>)[activeTab] ?? "Operação";
   const siteModule = activeTab === "site" || parentAdminTab(activeTab) === "site";
   const mobileLabelModule = operationModule || siteModule || activeTab === "inventory" || activeTab === "sales" || activeTab === "pdv" || activeTab === "partnerCompanies" || activeTab === "serviceProviders" || activeTab === "finance" || activeTab === "audit" || (isPlatformOperatorOrganization && activeTab === "orders");
   const showCrmBackToolbar = crmMode
@@ -572,7 +573,7 @@ export function AdminDashboard({
       >
       <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
-          operationModule ? <OperationPreparing /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
+          operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><div className="rounded-lg border border-border bg-card"><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div></div> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
             ? <OrdersWorkspaceSkeleton displayMode="list" sharedView={false} hasPermission={hasPermission}
                 hasActiveFilters={false} pageSize={10} totalItems={0} />
             : <AdminWorkspaceSkeleton
