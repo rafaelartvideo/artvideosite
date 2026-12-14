@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, ImagePlus, Trash2, X } from "lucide-react";
-import { AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { OrderImageLightbox } from "./OrderImages";
 import { useCrmMediaRotation,rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
@@ -22,12 +22,12 @@ function PendingPhotoPreview({ file,onReplace }: { file: File;onReplace?:(file:F
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [file]);
-  return url ? <><button type="button" className="block w-full cursor-zoom-in" onClick={()=>setViewing(true)}><img src={url} alt={file.name} className="h-32 w-full object-contain"/></button>{viewing&&<OrderImageLightbox image={{key:url,url,file,name:file.name}} onClose={()=>setViewing(false)} onSaveRotation={onReplace?rotated=>{onReplace(rotated);setViewing(false);}:undefined}/>}</> : <div className="h-32 bg-muted"/>;
+  return url ? <><button type="button" className="block w-full cursor-zoom-in" onClick={()=>setViewing(true)}><img src={url} alt={file.name} className="h-20 w-24 object-contain"/></button>{viewing&&<OrderImageLightbox image={{key:url,url,file,name:file.name}} onClose={()=>setViewing(false)} onSaveRotation={onReplace?rotated=>{onReplace(rotated);setViewing(false);}:undefined}/>}</> : <div className="h-20 w-24 bg-muted"/>;
 }
 
 function QuotePhotoThumb({photo,index}:{photo:OrderQuotePhoto;index:number}){
  const rotation=useCrmMediaRotation(photo.mediaId);
- return <div className="relative h-36 w-full overflow-hidden" style={{containerType:"size"}}><img src={photo.url} alt={`Foto ${index+1} do orçamento`} style={rotatedThumbnailStyle(rotation.degrees)} className="object-contain" loading="lazy"/></div>;
+ return <div className="relative h-20 w-24 overflow-hidden" style={{containerType:"size"}}><img src={photo.url} alt={`Foto ${index+1} do orçamento`} style={rotatedThumbnailStyle(rotation.degrees)} className="object-contain" loading="lazy"/></div>;
 }
 
 export function OrderQuotePhotosSection({
@@ -120,23 +120,25 @@ export function OrderQuotePhotosSection({
 
   return <>
     <div className={inline?"space-y-2 border-t border-border/60 pt-3":"space-y-3"}>
-      <div className="space-y-3">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
         {inline && <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Fotos do serviço no orçamento</p>}
-        {canUpload && <div className="flex w-full min-w-0 flex-nowrap gap-2">
+        {canUpload && <div className="flex shrink-0 items-center gap-1">
           <input ref={fileRef} className="hidden" type="file" multiple
             accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
             onChange={event => { choose(event.target.files); event.currentTarget.value = ""; }} />
           <input ref={cameraRef} className="hidden" type="file" accept="image/*" capture="environment"
             onChange={event => { choose(event.target.files); event.currentTarget.value = ""; }} />
-          <BtnSecondary className="min-w-0 !gap-1.5 !px-2 text-[11px] md:!px-3 md:text-xs" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS}
-            aria-label="Adicionar fotos ao serviço" title="Adicionar fotos" onClick={() => fileRef.current?.click()}><ImagePlus size={15} className="shrink-0"/><span className="hidden md:inline">Adicionar</span></BtnSecondary>
-          <BtnSecondary className="md:hidden !px-2" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS} aria-label="Fotografar serviço" title="Usar câmera"
-            onClick={() => cameraRef.current?.click()}><Camera size={15} className="shrink-0"/></BtnSecondary>
+          <AdminButton variant="tertiary" size="sm" className="!gap-1 !px-2" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS}
+            aria-label="Selecionar fotos do serviço" title="Selecionar fotos" onClick={() => fileRef.current?.click()}><ImagePlus size={15} className="shrink-0"/><span className="hidden md:inline">Selecionar</span></AdminButton>
+          <AdminButton variant="tertiary" size="sm" className="md:hidden !px-2" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS} aria-label="Fotografar serviço" title="Usar câmera"
+            onClick={() => cameraRef.current?.click()}><Camera size={15} className="shrink-0"/></AdminButton>
         </div>}
+        </div>
         {selected.length > 0 && <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
           <p className="text-xs font-semibold">Prévia antes de enviar ({selected.length})</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-            {selected.map((file, index) => <div key={file.name + "-" + file.lastModified + "-" + index} className="relative min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+          <div className="flex flex-wrap gap-2">
+            {selected.map((file, index) => <div key={file.name + "-" + file.lastModified + "-" + index} className="relative w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-card">
               <PendingPhotoPreview file={file} onReplace={!uploading&&canUpload?rotated=>setSelected(old=>old.map((item,i)=>i===index?rotated:item)):undefined}/>
               <p className="truncate px-2 py-1.5 text-[11px] text-muted-foreground" title={file.name}>{file.name}</p>
               <button type="button" disabled={uploading} aria-label={`Retirar ${file.name} da seleção`}
@@ -158,14 +160,14 @@ export function OrderQuotePhotosSection({
           {systemErrorMessage(error, "Não foi possível carregar as fotos do orçamento.")}
         </p>}
         {!isLoading && !error && !photos.length && !selected.length &&
-          <p className="py-4 text-center text-xs text-muted-foreground">Nenhuma foto neste serviço.</p>}
-        {photos.length > 0 && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {photos.map((photo, index) => <div key={photo.id} className="relative min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+          <p className="py-2 text-center text-xs text-muted-foreground">Nenhuma foto neste serviço.</p>}
+        {photos.length > 0 && <div className="flex flex-wrap gap-2">
+          {photos.map((photo, index) => <div key={photo.id} className="relative w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-card">
             <button type="button" onClick={() => setViewing(photo)} className="block w-full"
               aria-label={`Visualizar foto ${index + 1} do orçamento`}>
               <QuotePhotoThumb photo={photo} index={index}/>
             </button>
-            <div className="flex items-center justify-between gap-2 px-2 py-2">
+            <div className="flex items-center justify-between gap-1 px-1.5 py-1">
               <span className="truncate text-[11px] text-muted-foreground" title={photo.fileName}>Foto {index + 1}</span>
               {canRemove && <button type="button" className="rounded-md p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 aria-label={`Remover foto ${index + 1}`} onClick={() => setRemoveTarget(photo)}>
