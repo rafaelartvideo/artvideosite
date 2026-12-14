@@ -390,3 +390,30 @@ test("commercial proposals use the existing editor with the customer locked and 
   assert.match(links,/action==="proposal"\?\{proposal_id:id\}/);
   assert.match(links,/hasPermission\("sales.proposals.manage"\)/);
 });
+
+test("campaign drafts preserve audience criteria and review only eligible contacts with auditable permission",()=>{
+ const sql=read("supabase/migrations/20261214181656_crm_campaign_drafts_and_contact_permission.sql");
+ const ui=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
+ const consent=read("src/features/customers/presentation/CustomerMarketingPermission.tsx");
+ const profile=read("src/features/customers/presentation/CustomerRelationshipSection.tsx");
+ const home=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
+ assert.match(sql,/alter table public\.crm_marketing_contact_events enable row level security/);
+ assert.match(sql,/alter table public\.crm_campaign_drafts enable row level security/);
+ assert.match(sql,/created_by=auth.uid\(\)/);
+ assert.match(sql,/c.organization_id=crm_marketing_contact_events.organization_id/);
+ assert.match(sql,/l\.decision='revoked'/);
+ assert.match(sql,/l\.decision='granted' and l\.entity_id=a\.entity_id/);
+ assert.match(sql,/group by 1 having count\(\*\)>1/);
+ assert.match(sql,/d\.organization_id=p_org and d\.id=p_campaign and not d\.archived/);
+ assert.match(sql,/security invoker/);
+ assert.doesNotMatch(sql,/grant (?:update|delete)[^;]* on public\.crm_marketing_contact_events/);
+ assert.match(ui,/segment_name:selected!.name,lifecycle:selected!.lifecycle/);
+ assert.match(ui,/crm_campaign_preview/);
+ assert.match(ui,/Nenhuma mensagem enviada/);
+ assert.match(ui,/unit\*Number\(q.data.eligible\)/);
+ assert.match(consent,/crm_register_marketing_contact/);
+ assert.match(consent,/useState\("revoked"\)/);
+ assert.match(profile,/<CustomerMarketingPermission/);
+ assert.match(home,/<CrmCampaignsWorkspace/);
+ assert.doesNotMatch(ui,/sendMessage|send_text|send_media/);
+});
