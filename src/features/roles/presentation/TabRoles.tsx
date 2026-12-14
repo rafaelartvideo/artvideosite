@@ -320,7 +320,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
 
   if (editorOpen) {
     if (routeResourceId !== "new" && !editing) {
-      return <AdminPage open onClose={closeEditor} breadcrumb="Operação > Funções e Permissões" title="Funções e Permissões"><OperationPreparing /></AdminPage>;
+      return <AdminPage open onClose={closeEditor} breadcrumb="Operação > Funções e Permissões" title="Funções e Permissões"><OperationPreparing text="Preparando funções e permissões..." /></AdminPage>;
     }
     const creating = routeResourceId === "new";
     return <AdminPage
@@ -352,7 +352,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
             canManage={canManagePermissions}
             onToggle={togglePermission}
             onToggleMany={toggleGroup}
-          /> : <LoadingState text="Carregando permissões da função..." />}
+          /> : <OperationPreparing text="Preparando permissões da função..." />}
         </Section>
       </div>
       <OperationActionFooter className="justify-end">
@@ -372,7 +372,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
     />
 
     {canViewTable && <AdminProgressiveTable loadedCount={pagedRoles.length} totalCount={roles.length} countLabel="perfis" hasActiveFilters={false} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>
-      {loading ? <OperationPreparing /> : roles.length === 0 ? <EmptyState icon={ShieldCheck} title="Nenhuma função cadastrada" message="Cadastre a primeira função para definir permissões." /> : <>
+      {loading ? <OperationPreparing text="Preparando funções e permissões..." /> : roles.length === 0 ? <EmptyState icon={ShieldCheck} title="Nenhuma função cadastrada" message="Cadastre a primeira função para definir permissões." /> : <>
         <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[720px]">
             <thead><tr><th className="text-left">Função</th><th className="text-left">Descrição</th><th className="text-left">Vinculados</th><th className="text-left">Status</th></tr></thead>
