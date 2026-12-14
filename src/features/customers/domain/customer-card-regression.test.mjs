@@ -507,3 +507,35 @@ test("campaign financial attribution excludes ambiguous links and reversed settl
  assert.match(ui,/Recebimentos líquidos de taxas/);
  assert.match(ui,/Não representa lucro, faturamento fiscal/);
 });
+
+test("customer purchase history uses scoped operational data and explainable opportunities",()=>{
+ const sql=read("supabase/migrations/20261214185745_crm_purchase_profile_and_commercial_productivity.sql");
+ const ui=read("src/features/customers/presentation/CustomerCommercialSummary.tsx");
+ assert.match(sql,/security invoker/);
+ assert.match(sql,/private\.crm_customer_relationship_allowed\(p_org,p_entity,false\)/);
+ assert.match(sql,/o\.organization_id=p_org and o\.cancelled_at is null/);
+ assert.match(sql,/coalesce\(o\.return_sequence,0\)=0/);
+ assert.match(sql,/count\(distinct r\.operation_id\)/);
+ assert.match(sql,/public\.pdv_sale_items/);
+ assert.match(ui,/enabled:enabled&&purchaseOpen/);
+ assert.match(ui,/r\.kind==="product"&&r\.operations>=2/);
+ assert.match(ui,/days>=180/);
+ assert.match(ui,/não previsão de falha/);
+});
+test("commercial productivity and owner suggestions preserve scope and manual confirmation",()=>{
+ const sql=read("supabase/migrations/20261214185745_crm_purchase_profile_and_commercial_productivity.sql");
+ const owner=read("supabase/migrations/20261214185918_crm_suggest_existing_commercial_owner.sql");
+ const goals=read("src/features/customers/presentation/CrmGoalsWorkspace.tsx");
+ const leads=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+ assert.match(sql,/private\.crm_pipeline_permission\(p_org,false\)/);
+ assert.match(sql,/p_end-p_start<=366/);
+ assert.match(sql,/d\.stage='won' and d\.closed_at/);
+ assert.match(goals,/enabled:enabled&&showProductivity&&validMonth/);
+ assert.match(goals,/atribuídos ao responsável atual/);
+ assert.match(owner,/private\.crm_pipeline_permission\(p_org,true\)/);
+ assert.match(owner,/e\.is_active and not e\.is_test/);
+ assert.match(owner,/order by coalesce\(l\.n,0\)\+coalesce\(d\.n,0\)/);
+ assert.match(leads,/rpc\("crm_suggest_lead_owner"/);
+ assert.match(leads,/setDraft\(d=>\(\{\.\.\.d,owner:suggestion.owner_id\}\)\)/);
+ assert.match(leads,/Salve para confirmar/);
+});
