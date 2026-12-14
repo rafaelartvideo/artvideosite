@@ -476,3 +476,34 @@ test("aftersales suggestions use eligible operational records, tenant permission
  assert.match(activities,/<CrmFollowupWorkspace/);
  assert.match(journey,/from\("crm_followup_feedback"\)/);
 });
+
+test("loyalty signals use verified posted receipts without changing manual relationship status",()=>{
+ const sql=read("supabase/migrations/20261214184713_crm_loyalty_and_campaign_receipts.sql");
+ const identity=read("supabase/migrations/20261214185331_crm_receivable_identity_query_pushdown.sql");
+ const ui=read("src/features/customers/presentation/CustomerCommercialSummary.tsx");
+ const portfolio=read("src/features/customers/presentation/CrmPortfolioWorkspace.tsx");
+ assert.match(sql,/with \(security_invoker=true\)/);
+ assert.match(sql,/count\(distinct e.id\) filter/);
+ assert.match(sql,/r\.positive_customers>=10/);
+ assert.match(sql,/r\.monetary_rank<=ceil\(r\.positive_customers\*0\.20\)/);
+ assert.match(identity,/f\.origin_reference=o\.id::text/);
+ assert.match(identity,/f\.counterpart_entity_id is null/);
+ assert.match(identity,/billing_model',''\)<>'partner_warranty'/);
+ assert.match(identity,/regexp_replace\(f\.counterpart_document_snapshot/);
+ assert.match(ui,/enabled:finance&&loyaltyOpen/);
+ assert.match(ui,/Valor histórico não é lucro nem LTV futuro/);
+ assert.match(portfolio,/effectiveLoyalty==="all"\?"crm_customer_portfolio":"crm_customer_loyalty"/);
+});
+test("campaign financial attribution excludes ambiguous links and reversed settlements",()=>{
+ const sql=read("supabase/migrations/20261214184934_crm_verified_legacy_receivable_identity.sql");
+ const ui=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
+ assert.match(sql,/having count\(distinct s\.deal_id\)=1/);
+ assert.match(sql,/having count\(distinct deal_id\)=1/);
+ assert.match(sql,/f\.resolved_entity_id=l\.entity_id/);
+ assert.match(sql,/f\.origin_reference=o\.id::text/);
+ assert.match(sql,/s\.settlement_status='posted' and s\.reversed_at is null/);
+ assert.match(sql,/private\.can_access_finance\(p_org,'finance.receivables.view'\)/);
+ assert.match(ui,/crm_campaign_financial_summary/);
+ assert.match(ui,/Recebimentos líquidos de taxas/);
+ assert.match(ui,/Não representa lucro, faturamento fiscal/);
+});
