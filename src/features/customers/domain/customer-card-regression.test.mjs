@@ -453,3 +453,26 @@ test("campaign content calendar preserves channel and tenant scope and reports o
  assert.match(leads,/campaign_id:draft.campaign==="none"\?null:draft.campaign/);
  assert.match(leads,/Campanha de origem/);
 });
+
+test("aftersales suggestions use eligible operational records, tenant permissions and actual feedback scores",()=>{
+ const sql=read("supabase/migrations/20261214184059_crm_followup_satisfaction.sql");
+ const retention=read("supabase/migrations/20261214184256_crm_followup_keep_open_cases.sql");
+ const ui=read("src/features/customers/presentation/CrmFollowupWorkspace.tsx");
+ const activities=read("src/features/customers/presentation/CrmActivitiesWorkspace.tsx");
+ const journey=read("src/features/customers/presentation/CustomerJourney.tsx");
+ assert.match(sql,/with \(security_invoker=true\)/);
+ assert.match(sql,/o\.is_solved is true and o\.closure_outcome is null/);
+ assert.match(sql,/o\.fulfillment_status='delivered'/);
+ assert.match(sql,/public\.pdv_sales/);
+ assert.match(sql,/primary key\(organization_id,source_kind,source_id\)/);
+ assert.match(sql,/alter table public\.crm_followup_feedback enable row level security/);
+ assert.match(sql,/s\.entity_id=p_entity and s\.source_kind=p_kind and s\.source_id=p_source/);
+ assert.match(sql,/recommendation_score between 0 and 10/);
+ assert.match(sql,/satisfaction_score between 1 and 5/);
+ assert.match(retention,/q\.updated_at is not null and q\.status in \('pending','no_response','issue'\)/);
+ assert.match(ui,/\.eq\("updated_at",editor.updated_at\)/);
+ assert.match(ui,/crm_followup_summary/);
+ assert.match(ui,/Não atribua notas sem uma resposta real/);
+ assert.match(activities,/<CrmFollowupWorkspace/);
+ assert.match(journey,/from\("crm_followup_feedback"\)/);
+});
