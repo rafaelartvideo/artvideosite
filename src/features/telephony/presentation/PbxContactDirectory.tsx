@@ -96,13 +96,13 @@ export function PbxContactDirectory({
     }),
   ];
   if (organizationId && active && agendaQuery.isPending && !agendaQuery.data) {
-    return <div role="status" className="flex min-h-[350px] flex-1 flex-col items-center justify-center gap-3 text-sm font-medium text-primary">
+    return <div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-sm font-medium text-primary">
       <LoaderCircle size={28} className="animate-spin"/>
       Preparando agenda...
     </div>;
   }
-  return <div className="mt-4 min-h-0 flex-1 space-y-3">
-    <div className="flex flex-wrap gap-2">
+  return <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3">
+    <div className="flex shrink-0 flex-wrap gap-2">
       <label className="relative min-w-[175px] flex-1">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
         <input type="search" autoComplete="off" value={search} onChange={event=>setSearch(event.target.value)}
@@ -114,13 +114,13 @@ export function PbxContactDirectory({
         <Plus size={16}/> Novo contato
       </button>
     </div>
-    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
       <span className="font-medium text-foreground">Total de contatos: {typeof totalContacts==="number"?formatCount(totalContacts):"—"}</span>
       <span>{extensions.length} {extensions.length===1?"ramal":"ramais"}</span>
       {debounced&&typeof matchedContacts==="number"&&<span className="w-full">{formatCount(matchedContacts)} {matchedContacts===1?"contato encontrado":"contatos encontrados"}</span>}
     </div>
     {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
-    <AdminProgressiveViewport resetKey={organizationId+":"+debounced}>
+    <AdminProgressiveViewport fill resetKey={organizationId+":"+debounced}>
     <AdminProgressiveTable square loadedCount={all.length} totalCount={(matchedContacts??contacts.length)+visibleExtensions.length} hasMore={!!agendaQuery.hasNextPage} loadingMore={agendaQuery.isFetchingNextPage} loadMoreError={agendaQuery.isFetchNextPageError} onLoadMore={()=>{if(agendaQuery.hasNextPage&&!agendaQuery.isFetchingNextPage)void agendaQuery.fetchNextPage();}} onRetry={()=>void agendaQuery.fetchNextPage()}>
     <div className="space-y-0">
       <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-2 text-xs font-semibold text-muted-foreground"><span>Contato / número</span><span>Origem / ações</span></div>
@@ -128,6 +128,6 @@ export function PbxContactDirectory({
         contacts={all.slice(i*12,(i+1)*12)} organizationId={organizationId} cards={cards} revision={revision} onSelect={onSelect} onDial={onDial} callBusy={callBusy} renderWhatsApp={renderWhatsApp}/>)}
       {!all.length&&<p className="py-8 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>}
     </div></AdminProgressiveTable></AdminProgressiveViewport>
-    <p className="text-[11px] text-muted-foreground">Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}</p>
+    <p className="shrink-0 text-[11px] text-muted-foreground">Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}</p>
   </div>;
 }

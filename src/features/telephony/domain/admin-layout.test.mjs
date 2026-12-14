@@ -118,3 +118,28 @@ test('filas tem ações no cabeçalho, atendentes recolhíveis e confirmações 
   assert.ok(page.includes('isPageOpen?"h-12 sm:h-14 xl:h-[60px]":"h-[60px]"'));
   assert.ok(page.includes('isPageOpen?"!w-full min-h-11 sm:min-h-12":"!w-full"'));
  });
+
+
+test('PABX sizes both cards to the CRM viewport rather than fixing the inner list height', async()=>{
+ const root='src/features/telephony/presentation/';
+ const nav=readFileSync(root+'UnionPbxOperatorWorkspace.tsx','utf8');
+ const contacts=readFileSync(root+'PbxContactDirectory.tsx','utf8');
+ const viewport=readFileSync('src/shared/ui/admin/AdminProgressiveViewport.tsx','utf8');
+ assert.match(nav,/ref=\{cardGridRef\}[^>]*xl:h-\[var\(--pbx-card-height,65dvh\)\]/);
+ assert.match(nav,/xl:grid-rows-\[minmax\(0,1fr\)\]/);
+ assert.match(nav,/Painel de chamadas[^>]*overflow-hidden[^>]*xl:h-full/);
+ for(const source of [nav,contacts])assert.match(source,/<AdminProgressiveViewport fill resetKey=/);
+ assert.match(viewport,/fill\?"min-h-0 flex-1 "/);
+ const path=root+'usePbxCardHeight.ts';
+ const source=readFileSync(path,'utf8').replace(/^import[^\n]*\n/,'').replace('export function','function');
+ const {code}=await transformWithEsbuild(source,path,{loader:'ts'});
+ let height=900,top=180,scroll=0,stored='',resize,cleanup;
+ const parent={getBoundingClientRect:()=>({top:90}),clientTop:0,get clientHeight(){return height-90;},get scrollTop(){return scroll;}};
+ const grid={parentElement:parent,getClientRects:()=>[{}],getBoundingClientRect:()=>({top:top-scroll}),style:{getPropertyValue:()=>stored,setProperty:(_key,value)=>{stored=value;}}};
+ const window={get innerHeight(){return height;},getComputedStyle:()=>({overflowY:'auto',paddingBottom:'24px'}),addEventListener:(_event,cb)=>{resize=cb;},removeEventListener(){}};
+ new Function('useRef','useLayoutEffect','window','ResizeObserver',code+'\nusePbxCardHeight(true);')(()=>({current:grid}),cb=>{cleanup=cb();},window,undefined);
+ assert.equal(stored,'696px');
+ scroll=100;resize();assert.equal(stored,'696px');
+ height=760;resize();assert.equal(stored,'556px');
+ cleanup();
+});
