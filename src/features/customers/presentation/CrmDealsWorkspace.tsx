@@ -1,3 +1,4 @@
+import { CrmSectionTabs } from "./CrmNavigation";
 import { CrmDealOperationalLinks } from "./CrmDealOperationalLinks";
 import { CrmPipelineSettings } from "./CrmPipelineSettings";
 import { useEffect, useState } from "react";
@@ -60,7 +61,7 @@ export function CrmDealsWorkspace({organizationId,onClose,onOpenCustomer}:{organ
  if(!enabled)return null;
  const totals=summary.data||[];const won=Number(totals.find(s=>s.stage==="won")?.quantity||0),lost=Number(totals.find(s=>s.stage==="lost")?.quantity||0);
  const action=(d:Deal)=><div className="flex flex-wrap gap-1"><BtnSecondary onClick={()=>onOpenCustomer(d.entity_id)}>Cliente</BtnSecondary><BtnSecondary onClick={()=>setLinkedDeal(d)}>Vínculos</BtnSecondary>{canWrite&&<><BtnSecondary disabled={busy} onClick={()=>start(d)}>Editar</BtnSecondary><AdminSelect ariaLabel="Alterar etapa" value={stageOf(d)} options={stages} onValueChange={v=>change(d,v)}/></>}</div>;
- return <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb="CRM" title="Negócios comerciais" subtitle="Negociações independentes dos leads" maxW="max-w-7xl"><div className="space-y-4 p-4 sm:p-5">
+ return <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb="CRM" title="Negócios comerciais" subtitle="Negociações independentes dos leads" maxW="max-w-7xl"><div className="space-y-4 p-4 sm:p-5"><CrmSectionTabs/>
  <Section title="Indicadores comerciais">{summary.isError?<p className="text-xs text-destructive">Indicadores indisponíveis.</p>:summary.isPending?<p className="text-xs text-muted-foreground">Consultando indicadores…</p>:<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[{label:"Negócios em aberto",value:String(totals.filter(s=>!["won","lost"].includes(s.stage)).reduce((a,s)=>a+Number(s.quantity),0))},{label:"Valor em negociação",value:money(totals.filter(s=>!["won","lost"].includes(s.stage)).reduce((a,s)=>a+Number(s.total),0))},{label:"Valor ganho estimado",value:money(Number(totals.find(s=>s.stage==="won")?.total||0))},{label:"Conversão dos negócios encerrados",value:won+lost?((won/(won+lost))*100).toFixed(1)+"%":"—"}].map(x=><div key={x.label} className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">{x.label}</p><p className="text-base font-semibold">{x.value}</p></div>)}</div>}<p className="mt-2 text-xs text-muted-foreground">Totais de todos os negócios acessíveis na empresa; valores estimados, não receita realizada.</p></Section>
  <CrmPipelineSettings organizationId={organizationId}/>
  {linkedDeal&&<CrmDealOperationalLinks key={linkedDeal.id} organizationId={organizationId} dealId={linkedDeal.id} entityId={linkedDeal.entity_id} title={linkedDeal.title} onClose={()=>setLinkedDeal(null)}/>}
