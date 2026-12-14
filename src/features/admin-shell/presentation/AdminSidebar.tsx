@@ -1,3 +1,5 @@
+import { useEffect,useState } from "react";
+import { crmGroups } from "@/features/customers/presentation/CrmNavigation";
 import { ArrowLeft, Building2, Globe, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plug, Settings, Wrench, ChevronDown, Users, UserRoundPlus, BriefcaseBusiness, Filter, ChartNoAxesCombined, ListTodo, Target, Megaphone } from "lucide-react";
 import type { AdminTab } from "../domain/admin.types";
 import { cn } from "@/shared/domain/formatters";
@@ -76,6 +78,9 @@ export function AdminSidebar({
   const selectedTab = isPlatformOperatorOrganization && (activeTab === "settings" || activeTab === "integrations")
     ? activeTab
     : activeTab === "fieldTracking" ? "tools" : (parentAdminTab(activeTab) || activeTab);
+  const [crmExpanded,setCrmExpanded]=useState(selectedTab==="crm");
+  useEffect(()=>{setCrmExpanded(selectedTab==="crm");},[selectedTab]);
+  const crmIcons={overview:ChartNoAxesCombined,portfolio:Users,leads:BriefcaseBusiness,activities:ListTodo,campaigns:Megaphone};
   const canAccessSite = siteItems.some(item => canAccessTab(item.id as AdminTab));
   const canAccessOperation = !isPlatformOperatorOrganization && hasPermission("operation.view") && operationItems.some(item =>
     hasPermission(item.permissionKey) && isAdminModuleEnabled(item.id as AdminTab, hasModule),
@@ -138,8 +143,8 @@ export function AdminSidebar({
   ]);
 
   const renderMainItem = (item: (typeof mainItems)[number]) => item.id==="crm"&&!isPlatformOperatorOrganization ? (
-    <div key="crm"><button type="button" title="CRM" aria-expanded={selectedTab==="crm"} onClick={()=>onNavigateCrm?.("overview")} className={cn("flex w-full items-center border-l-[4px] py-2 text-[13px] font-semibold transition-colors",collapsed?"justify-center":"gap-2 px-6 text-left",selectedTab==="crm"?"border-[var(--admin-menu-active-marker)] bg-[#1c3153] text-white":"border-transparent text-white/70 hover:bg-white/8 hover:text-white")}><LayoutGrid size={collapsed?18:16}/>{!collapsed&&<><span className="flex-1">CRM</span><ChevronDown size={13} className={selectedTab==="crm"?"":"-rotate-90"}/></>}</button>
-    {selectedTab==="crm"&&!collapsed&&<div className="space-y-0.5 py-1">{[{id:"overview",label:"Visão geral",icon:ChartNoAxesCombined},{id:"portfolio",label:"Carteira de clientes",icon:Users},{id:"leads",label:"Leads e oportunidades",icon:UserRoundPlus},{id:"deals",label:"Negócios",icon:BriefcaseBusiness},{id:"activities",label:"Atividades",icon:ListTodo},{id:"segments",label:"Segmentos",icon:Filter},{id:"campaigns",label:"Campanhas",icon:Megaphone},{id:"goals",label:"Metas comerciais",icon:Target}].map(s=><button type="button" key={s.id} aria-current={crmSection===s.id?"page":undefined} onClick={()=>onNavigateCrm?.(s.id)} className={cn("flex w-full items-center gap-2 py-2 pl-10 pr-3 text-left text-xs",crmSection===s.id?"bg-white/10 font-semibold text-white":"text-white/70 hover:bg-white/8 hover:text-white")}><s.icon size={14}/><span className="truncate">{s.label}</span></button>)}</div>}</div>
+    <div key="crm"><button type="button" title="CRM" aria-expanded={!collapsed&&crmExpanded} onClick={()=>{if(selectedTab==="crm"&&!collapsed)setCrmExpanded(v=>!v);else{setCrmExpanded(true);onNavigateCrm?.("overview");}}} className={cn("flex w-full items-center border-l-[4px] py-2 text-[13px] font-semibold transition-colors",collapsed?"justify-center":"gap-2 px-6 text-left",selectedTab==="crm"?"border-[var(--admin-menu-active-marker)] bg-[#1c3153] text-white":"border-transparent text-white/70 hover:bg-white/8 hover:text-white")}><LayoutGrid size={collapsed?18:16}/>{!collapsed&&<><span className="flex-1">CRM</span><ChevronDown size={13} className={crmExpanded?"":"-rotate-90"}/></>}</button>
+    {crmExpanded&&!collapsed&&<div className="space-y-0.5 py-1">{crmGroups.map(s=>{const Icon=crmIcons[s.id];const selected=selectedTab==="crm"&&(s.sections as readonly string[]).includes(crmSection||"overview");return <button type="button" key={s.id} aria-current={selected?"page":undefined} onClick={()=>onNavigateCrm?.(s.id)} className={cn("flex w-full items-center gap-2 py-2 pl-10 pr-3 text-left text-xs",selected?"bg-white/10 font-semibold text-white":"text-white/70 hover:bg-white/8 hover:text-white")}><Icon size={14}/><span className="truncate">{s.label}</span></button>;})}</div>}</div>
   ) : (
     <SidebarItem
       key={item.id}
