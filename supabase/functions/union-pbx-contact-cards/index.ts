@@ -26,7 +26,6 @@ function phoneKey(value:string):string {
   if (/^[1-9][0-9]{9,10}$/.test(digits)) return "55"+digits;
   return "";
 }
-type DirectoryEntry={number:string;name:string;source:"crm"|"pbx"|"whatsapp"};
 
 Deno.serve(async req => {
   if (req.method==="OPTIONS") return new Response(null,{status:204,headers:cors});
@@ -129,33 +128,13 @@ Deno.serve(async req => {
     if(action==="list") {
       const query=String(body.search||"").trim().replace(/[^\p{L}\p{N} ]/gu,"").slice(0,45);
       const safe=query.replace(/\s+/g," ").trim();
-      let crm=admin.from("customers").select("full_name,phone,whatsapp").eq("organization_id",organization_id)
-        .order("updated_at",{ascending:false}).limit(65);
-      let pbx=admin.from("pbx_contacts").select("display_name,phone").eq("organization_id",organization_id)
-        .order("updated_at",{ascending:false}).limit(65);
-      let wa=admin.from("union_whatsapp_contacts").select("display_name,imported_name,device_name,profile_name,contact_phone")
-        .eq("organization_id",organization_id).order("updated_at",{ascending:false}).limit(65);
-      if(safe) {
-        const fragment=safe.replace(/[%_]/g,"");
-        crm=crm.or(`full_name.ilike.%${fragment}%,phone.ilike.%${fragment}%,whatsapp.ilike.%${fragment}%`);
-        pbx=pbx.or(`display_name.ilike.%${fragment}%,phone.ilike.%${fragment}%`);
-        wa=wa.or(`display_name.ilike.%${fragment}%,contact_phone.ilike.%${fragment}%`);
-      }
-      const [c,p,w,counts]=await Promise.all([crm,pbx,wa,
-        admin.rpc("pbx_directory_contact_count_v1",{p_organization_id:organization_id,p_search:safe}),
-      ]);
-      if(c.error||p.error||w.error)throw c.error||p.error||w.error;
-      const map=new Map<string,DirectoryEntry>();
-      const add=(phone:string|undefined|null,name:string|undefined|null,source:DirectoryEntry["source"])=>{
-        const number=phoneKey(phone||"");
-        if(number && name?.trim() && !map.has(number))map.set(number,{number,name:name.trim(),source});
-      };
-      for(const row of c.data||[]) {add(row.whatsapp,row.full_name,"crm");add(row.phone,row.full_name,"crm");}
-      for(const row of p.data||[]) add(row.phone,row.display_name,"pbx");
-      for(const row of w.data||[]) add(row.contact_phone,row.display_name||row.device_name||row.imported_name||row.profile_name,"whatsapp");
-      return respond({success:true,contacts:Array.from(map.values()).slice(0,100),
-        total_contacts:counts.error?null:counts.data?.total??null,
-        matched_contacts:counts.error?null:counts.data?.matched??null});
+      const page=Math.max(1,Math.min(100000,Math.floor(Number(body.page)||1)));
+      const pageSize=Math.max(1,Math.min(50,Math.floor(Number(body.page_size)||25)));
+      const {data:directory,error:directoryError}=await admin.rpc("pbx_directory_page_v3",{
+        p_organization_id:organization_id,p_search:safe,p_page:page,p_page_size:pageSize,
+      });
+      if(directoryError)throw directoryError;
+      return respond({success:true,contacts:directory?.contacts||[],total_contacts:directory?.total??0,matched_contacts:directory?.matched??0});
     }
     const {data:rows,error:lookupError}=await admin.rpc("pbx_resolve_cached_contacts_v2",{
       p_organization_id:organization_id,p_numbers:numbers,
