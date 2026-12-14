@@ -1,3 +1,4 @@
+import { CrmSectionTabs } from "./CrmNavigation";
 import { useEffect, useState } from "react";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -45,7 +46,7 @@ export function CrmSegmentsWorkspace({organizationId,onClose,onOpenCustomer}:{or
   const remove=async()=>{if(!canWrite||busy||!confirmRemove||savedId==="none")return;setBusy(true);try{const {error}=await supabase.from("crm_saved_segments").delete().eq("organization_id",organizationId).eq("id",savedId).select("id").single();if(error)throw error;setSavedId("none");setConfirmRemove(false);void qc.invalidateQueries({queryKey:savedKey});notifyAdmin("Segmento removido. Nenhum cliente foi excluído.","success");}catch{notifyAdmin("Não foi possível remover o segmento.","error");}finally{setBusy(false);}};
   if(!enabled)return null;
   return <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb="CRM" title="Segmentação de clientes" subtitle="Consulte públicos por perfil comercial" maxW="max-w-7xl">
-    <div className="space-y-4 p-4 sm:p-5">
+    <div className="space-y-4 p-4 sm:p-5"><CrmSectionTabs/>
       <Section title="Selecionar público" actions={<BtnSecondary onClick={clear}>Limpar filtros</BtnSecondary>}>
         <p className="mb-3 text-xs text-muted-foreground">Todos os clientes ativos são considerados, inclusive os ainda não classificados. Os públicos são recalculados ao consultar. Nenhuma mensagem é enviada.</p>
         <div className="mb-3 flex flex-wrap items-end gap-2"><div className="min-w-[200px] flex-1"><p className="mb-1 text-xs font-semibold text-muted-foreground">Segmentos salvos</p><AdminSelect ariaLabel="Segmentos salvos" value={savedId} onValueChange={choose} options={[{value:"none",label:"Selecionar público"},...(saved.data||[]).filter(s=>finance||s.recency==="all").map(s=>({value:s.id,label:s.name}))]}/></div>{canWrite&&<BtnSecondary disabled={busy} onClick={()=>{setSaving(v=>!v);setConfirmRemove(false);}}>Salvar filtros</BtnSecondary>}{canWrite&&savedId!=="none"&&<BtnSecondary disabled={busy} onClick={()=>setConfirmRemove(v=>!v)}>Remover segmento</BtnSecondary>}</div>
