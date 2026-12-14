@@ -539,3 +539,30 @@ test("commercial productivity and owner suggestions preserve scope and manual co
  assert.match(leads,/setDraft\(d=>\(\{\.\.\.d,owner:suggestion.owner_id\}\)\)/);
  assert.match(leads,/Salve para confirmar/);
 });
+
+test("creative library keeps assets private and reuses files through tenant-scoped links",()=>{
+ const sql=read("supabase/migrations/20261214190308_crm_private_creative_library.sql");
+ const ui=read("src/features/customers/presentation/CrmCreativeLibrary.tsx");
+ const campaigns=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
+ assert.match(sql,/values\('crm-campaign-creatives','crm-campaign-creatives',false,26214400/);
+ assert.match(sql,/alter table public\.crm_creatives enable row level security/);
+ assert.match(sql,/alter table public\.crm_campaign_creative_links enable row level security/);
+ assert.match(sql,/foreign key\(organization_id,creative_id\)/);
+ assert.match(sql,/o\.owner_id=auth.uid\(\)::text/);
+ assert.match(sql,/not exists\(select 1 from public\.crm_creatives c where c.storage_path=objects.name\)/);
+ assert.match(ui,/upsert:false/);
+ assert.match(ui,/createSignedUrl\(asset.storage_path,900\)/);
+ assert.match(ui,/\.from\(BUCKET\)\.remove\(\[path\]\)/);
+ assert.match(campaigns,/<CrmCreativeLibrary/);
+ assert.match(campaigns,/Criativos vinculados/);
+});
+test("reviewed suggestions become deduplicated internal activities only after confirmation",()=>{
+ const sql=read("supabase/migrations/20261214190446_crm_reviewed_suggestion_to_activity.sql");
+ const ui=read("src/features/customers/presentation/CustomerCommercialSummary.tsx");
+ assert.match(sql,/private\.crm_customer_relationship_allowed\(p_org,p_entity,true\)/);
+ assert.match(sql,/public\.crm_customer_purchase_profile\(p_org,p_entity\)/);
+ assert.match(sql,/create unique index crm_activity_suggestion_once/);
+ assert.match(sql,/on conflict\(organization_id,entity_id,suggestion_key\) where suggestion_key is not null do nothing/);
+ assert.match(ui,/onClick=\{\(\)=>void createActivity\(o.kind,o.label,o.last\)\}/);
+ assert.match(ui,/Criar atividade para amanhã/);
+});
