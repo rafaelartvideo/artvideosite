@@ -84,7 +84,7 @@ test("identity lookup deduplicates visible numbers and expires signed-photo memo
   const path="src/features/telephony/application/pbx-saved-contact-cards.ts";
   const content=read(path);
   assert.match(content,/Array\.from\(new Set/);
-  assert.match(content,/\.slice\(0, 12\)/);
+  assert.match(content,/fresh\.slice\(i\*12,\(i\+1\)\*12\)/);
   assert.match(content,/CACHE_FOUND_MS = 15/);
   assert.match(content,/AbortController/);
   assert.match(content,/union-pbx-contact-cards/);
@@ -195,8 +195,8 @@ test("PABX directory progressively reuses saved contact photographs and local-on
 test("PBX directory shows the server-side unique contact total, independent of list limits",()=>{
   const directory=read("src/features/telephony/presentation/PbxContactDirectory.tsx");
   const edge=read("supabase/functions/union-pbx-contact-cards/index.ts");
-  assert.ok(edge.includes('admin.rpc("pbx_directory_contact_count_v1"'));
-  assert.ok(edge.includes('total_contacts:counts.error?null'));
+  assert.ok(edge.includes('admin.rpc("pbx_directory_page_v3"'));
+  assert.ok(edge.includes('total_contacts:directory?.total??0'));
   assert.ok(directory.includes("Total de contatos:"));
   assert.ok(directory.includes("data.total_contacts??null"));
 });
@@ -225,4 +225,17 @@ test("Missed queue calls are red and only after-hours calls are amber across his
   assert.ok(cards.includes('flex shrink-0 flex-col items-center gap-1.5'));
   assert.ok(cards.indexOf("<CallOutcomeIcon")>=0&&cards.indexOf("<CallOutcomeIcon")<cards.indexOf("onReturnCall(number)"));
   assert.ok(cards.includes('disabled={callState !== "idle" || !number}'));
+ });
+
+ test("PBX contacts persist from external calls and recordings use exact number permission scope",()=>{
+ const sql=read("supabase/migrations/20261214183000_pbx_contact_recordings_and_directory.sql");
+ assert.match(sql,/after insert or update of source,destination,direction on public\.pbx_call_logs/);
+ assert.match(sql,/on conflict\(organization_id,phone_key\) do nothing/);
+ assert.match(sql,/not private\.pbx_is_own_number_v3/);
+ assert.match(sql,/private\.pbx_recording_permission\(p_organization_id,'pbx.recordings.view'\)/);
+ assert.match(sql,/private\.pbx_phone_key_v3\(case when r.scope/);
+ const operator=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ const directory=read("src/features/telephony/presentation/PbxContactDirectory.tsx");
+ for(const content of [operator,directory]){assert.match(content,/useInfiniteQuery/);assert.match(content,/<AdminProgressiveViewport/);assert.match(content,/<AdminProgressiveTable/);}
+ assert.match(operator,/recordingsOpen&&detailsOpen&&isActive/);
  });
