@@ -12,7 +12,7 @@ import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/
 import { formatPhone } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { OrdersTableSkeleton } from "./OrdersSkeletons";
-import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { AdminLegendFilter, AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminButton, AdminDialog, AdminRowActionsTrigger } from "@/shared/ui/admin/AdminLayout";
 import {
   DropdownMenu,
@@ -38,7 +38,8 @@ function SituationDot({ color }: { color?: string | null }) {
   />;
 }
 
-export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, hasActiveFilters, hasPermission, onOpen, onSituationChange, getSituations, serviceTypes, onEdit, onComplete, formatDate, equipmentSummary, pageSize, hasMore, loadingMore, loadMoreError, onLoadMore, onRetryLoadMore }: {
+export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, hasActiveFilters, hasPermission, onOpen, onSituationChange, getSituations, serviceTypes, onEdit, onComplete, formatDate, equipmentSummary, pageSize, hasMore, loadingMore, loadMoreError, onLoadMore, onRetryLoadMore, legendStatuses = [], selectedStatusIds = [], onStatusToggle }: {
+  legendStatuses?: Array<{id:string;name:string}>; selectedStatusIds?: string[]; onStatusToggle?: (value:string)=>void;
   loading: boolean; filteredOrders: any[]; pagedOrders: any[]; totalItems: number; hasActiveFilters: boolean;
   hasPermission: (permission: string) => boolean; onOpen: (order: any) => void;
   onSituationChange: (order: any, situationId: string) => void | Promise<unknown>; getSituations: (serviceTypeId: string, situationId?: string, situation?: any) => any[];
@@ -264,15 +265,13 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       mode={returnTarget ? returnMode(returnTarget) : "reopen"}
       onClose={() => setReturnTarget(null)} />
     <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5"
-      legend={!loading && filtered.length > 0 ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 text-[11px] md:py-2 font-semibold text-muted-foreground" aria-label="Legenda dos indicadores da ordem de serviço">
+      legend={!loading ? <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-border px-4 py-2 text-[11px] font-semibold text-muted-foreground" aria-label="Legenda dos indicadores da ordem de serviço">
             <span className="font-bold text-foreground">Legenda:</span>
-            {(["Aberta", "Fechada", "Cancelada", "Retorno"] as const).map(status => (
-              <span key={status} className="inline-flex items-center gap-1.5">
-                <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex(status) }} aria-hidden="true" />
-                {status}
-              </span>
-            ))}
-            <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundImage: ORDER_PENDING_EQUIPMENT_GRADIENT }} aria-hidden="true" />Aberta · Equipamento pendente</span>
+            {(["Aberta", "Fechada", "Cancelada", "Retorno"] as const).map(status => {
+              const id=status==="Retorno"?"f0000000-0000-4000-8000-000000000001":legendStatuses.find(item=>getOrderStatusTone(item.name)===getOrderStatusTone(status))?.id;
+              return <AdminLegendFilter key={status} label={status} color={getOrderStatusHex(status)} selected={Boolean(id&&selectedStatusIds.includes(id))} onToggle={id&&onStatusToggle?()=>onStatusToggle(id):undefined}/>;
+            })}
+            <AdminLegendFilter label="Aberta · Equipamento pendente" gradient={ORDER_PENDING_EQUIPMENT_GRADIENT} selected={selectedStatusIds.includes("f0000000-0000-4000-8000-000000000002")} onToggle={onStatusToggle?()=>onStatusToggle("f0000000-0000-4000-8000-000000000002"):undefined}/>
             {hasActiveFilters && <span className="inline-flex items-center border-l border-border pl-4 font-normal text-[#0057e7]">Total do filtro: {totalItems} OS</span>}
             <span className="ml-auto tabular-nums font-normal" aria-live="polite">{pagedOrders.length} de {totalItems} OS</span>
           </div> : undefined}
