@@ -25,4 +25,14 @@ alter table public.device_capture_sessions drop constraint device_capture_sessio
 alter table public.device_capture_sessions add constraint device_capture_sessions_capture_context_check check(capture_context in ('order','product','registration','quote'));
 alter table public.device_capture_sessions add constraint device_capture_quote_targets_check check(jsonb_typeof(quote_targets)='array' and jsonb_array_length(quote_targets)<=100);
 alter table public.device_capture_events add column quote_item_id uuid;
+-- Enable the new print field by default in existing quotation templates.
+insert into public.print_template_sections(template_id,organization_id,section_key,title,sort_order,columns,is_enabled)
+select id,organization_id,'quote_service_photos','Fotos dos serviços do orçamento',90,1,true
+from public.print_templates where document_type='ORCAMENTO'
+on conflict(template_id,section_key) do nothing;
+insert into public.print_template_fields(template_section_id,field_key,label,sort_order,is_enabled)
+select s.id,'quote_service_photos.images','Fotos de cada serviço',0,true
+from public.print_template_sections s join public.print_templates t on t.id=s.template_id
+where t.document_type='ORCAMENTO' and s.section_key='quote_service_photos'
+on conflict(template_section_id,field_key) do nothing;
 commit;
