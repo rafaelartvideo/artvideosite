@@ -147,13 +147,12 @@ export function TabSettings({ onBack, identityOnly = false }: {
   };
 
   if (!canView) return null;
-  if (query.isPending) return <OperationPreparing />;
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     <OperationPageHeader
       onBack={onBack}
-      actions={canUpdate && <BtnPrimary onClick={save} loading={saveSettings.isPending} loadingText="Salvando...">Salvar</BtnPrimary>}
+      actions={canUpdate && <BtnPrimary onClick={save} disabled={query.isPending} loading={saveSettings.isPending} loadingText="Salvando...">Salvar</BtnPrimary>}
       title={<span className="inline-flex items-center gap-2">
         Dados da empresa
         {isPartnerOrganization && !identityOnly && <span className="relative inline-flex">
@@ -174,7 +173,7 @@ export function TabSettings({ onBack, identityOnly = false }: {
         options={[{ value: "data", label: "Dados" }, { value: "branding", label: "Identidade visual" }]}
         onChange={setSection} className="max-w-md grid-cols-2" />
     </div>}
-      <div className="min-w-0 space-y-5 p-4 sm:p-5">
+      {query.isPending ? <div className="rounded-lg border border-border"><OperationPreparing text="Preparando dados da empresa..." /></div> : <div className="min-w-0 space-y-5 p-4 sm:p-5">
         {!identityOnly && section === "data" && <>
         <Section title="Identificação"><div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
           <div className="min-w-0 w-full space-y-2">
@@ -209,8 +208,8 @@ export function TabSettings({ onBack, identityOnly = false }: {
           <ImageUpload photoActions bucket="public-assets" organizationId={activeOrganizationId} currentMediaId={form.company_logo_media_id} onUpload={(mediaId) => update("company_logo_media_id", mediaId)} onRemove={() => update("company_logo_media_id", "")} canUpload={canEditBranding && !busy} label="Logo utilizada nos documentos" />
           <ImageUpload photoActions bucket="public-assets" organizationId={activeOrganizationId} currentMediaId={form.company_menu_logo_media_id} onUpload={(mediaId) => update("company_menu_logo_media_id", mediaId)} onRemove={() => update("company_menu_logo_media_id", "")} canUpload={canEditBranding && !busy} label="Logo do menu" />
         </div></Section>}
-      </div>
-      {!identityOnly && section === "data" && activeOrganization?.is_owner && !activeOrganization.is_platform_operator && activeOrganizationId && <CompanySegmentsSettings organizationId={activeOrganizationId} />}
+      </div>}
+      {!query.isPending && !identityOnly && section === "data" && activeOrganization?.is_owner && !activeOrganization.is_platform_operator && activeOrganizationId && <CompanySegmentsSettings organizationId={activeOrganizationId} />}
       
   </div>;
 }
