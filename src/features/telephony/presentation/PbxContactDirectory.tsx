@@ -1,3 +1,4 @@
+import { preferredPbxContactIdentity } from "../domain/pbx-contact-identity";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminProgressiveViewport } from "@/shared/ui/admin/AdminProgressiveViewport";
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
@@ -22,8 +23,10 @@ function DirectoryRows({contacts,organizationId,revision,cards,onSelect,onDial,c
   const [broken,setBroken]=useState<Record<string,string>>({});
   useEffect(()=>{setBroken({});},[organizationId,revision]);
   return <div>
-    {contacts.map(contact=>{
-      const key=pbxContactPhoneKey(contact.number);
+    {contacts.map(item=>{
+      const key=pbxContactPhoneKey(item.number);
+      const identity=preferredPbxContactIdentity(item.number,item,cards[key]);
+      const contact={...item,name:identity?.name||formatPbxNumber(item.number)||item.name,source:identity?.source||item.source};
       const url=cards[key]?.avatarUrl;
       const photo=url&&broken[key]!==url?url:null;
       const displayName=contact.name===key?formatPbxNumber(contact.number):contact.name;

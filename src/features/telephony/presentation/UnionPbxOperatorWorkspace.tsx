@@ -1,3 +1,4 @@
+import { preferredPbxContactIdentity } from "../domain/pbx-contact-identity";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useWhatsAppActivity } from "@/features/whatsapp-channels/presentation/UnionWhatsAppActivityProvider";
 import { useWhatsAppConversationModal } from "@/features/whatsapp-channels/presentation/WhatsAppConversationModal";
@@ -287,20 +288,15 @@ export function UnionPbxOperatorWorkspace({
     [...(detailsOpen&&selectedNumber ? [selectedNumber] : []), ...photoWindow.numbers],contactRevision);
   const contactCard = savedCards[pbxContactPhoneKey(selectedNumber)];
   // A seleção no modal prevalece sobre a chamada ativa: não misturar nomes de contatos distintos.
-  const selectedRecordName=selected?.contact_name===pbxContactPhoneKey(selectedNumber)?formatPbxNumber(selectedNumber):selected?.contact_name;
-  const selectedName = currentCallerCard?.name
-    || selectedExtension?.display_name
-    || (selectedExternal?.source === "crm" ? selectedExternal.name : null)
-    || (contactCard?.source === "crm" ? contactCard.name : null)
-    || (selected?.contact_source==="crm"?selectedRecordName:null)
-    || selectedExternal?.name || selectedRecordName || contactCard?.name
+  const selectedIdentity=preferredPbxContactIdentity(selectedNumber,selectedExternal,{name:selected?.contact_name,source:selected?.contact_source},contactCard,currentCallerCard);
+  const selectedName = selectedExtension?.display_name || selectedIdentity?.name
     || directory.find(item => String(item.number) === selectedNumber)?.display_name
     || (selectedNumber ? formatPbxNumber(selectedNumber) : selected ? "Número não identificado" : "");
   const selectedAvatarKey = pbxContactPhoneKey(selectedNumber);
   const avatarUrl = currentCallerCard?.avatarUrl || contactCard?.avatarUrl || null;
   const selectedAvatar = avatarUrl && !brokenAvatar[selectedAvatarKey + ":" + avatarUrl]
     ? avatarUrl : null;
-  const identitySource = currentCallerCard?.source || (selectedExternal?.source === "crm" || selected?.contact_source==="crm" ? "crm" : null) || contactCard?.source || selectedExternal?.source || selected?.contact_source || null;
+  const identitySource = selectedIdentity?.source || (selectedExternal?.source === "crm" || selected?.contact_source==="crm" ? "crm" : null) || contactCard?.source || currentCallerCard?.source || selectedExternal?.source || selected?.contact_source || null;
   useEffect(()=>setRecordingsOpen(false),[selectedNumber,activeOrganizationId,detailsOpen]);
   const canOpenContactRecordings=Boolean(canRecordings&&activeOrganizationId&&pbxContactPhoneKey(selectedNumber)&&!isOwnPbxLine(selectedNumber,ownLineNumbers));
 
@@ -434,8 +430,8 @@ export function UnionPbxOperatorWorkspace({
                   const number = callNumber(row);
                   const extension = directory.find(item => String(item.number) === number);
                   const saved = savedCards[pbxContactPhoneKey(number)];
-                  const recordName=row.contact_name===pbxContactPhoneKey(number)?formatPbxNumber(number):row.contact_name;
-                  const name = extension?.display_name || (row.contact_source==="crm"?recordName:null) || (saved?.source==="crm"?saved.name:null) || saved?.name || recordName || formatPbxNumber(number) || "Número não identificado";
+                  const identity=preferredPbxContactIdentity(number,{name:row.contact_name,source:row.contact_source},saved);
+                  const name = extension?.display_name || identity?.name || formatPbxNumber(number) || "Número não identificado";
                   const avatarKey = pbxContactPhoneKey(number);
                   const avatar = saved?.avatarUrl && !brokenAvatar[avatarKey + ":" + saved.avatarUrl] ? saved.avatarUrl : null;
                   const active = row.id === selectedId && !selectedExtension && !selectedExternal;
@@ -478,8 +474,8 @@ export function UnionPbxOperatorWorkspace({
                   const number = callNumber(row);
                   const extension = directory.find(item => String(item.number) === number);
                   const saved = savedCards[pbxContactPhoneKey(number)];
-                  const recordName=row.contact_name===pbxContactPhoneKey(number)?formatPbxNumber(number):row.contact_name;
-                  const name = extension?.display_name || (row.contact_source==="crm"?recordName:null) || (saved?.source==="crm"?saved.name:null) || saved?.name || recordName || formatPbxNumber(number) || "Número não identificado";
+                  const identity=preferredPbxContactIdentity(number,{name:row.contact_name,source:row.contact_source},saved);
+                  const name = extension?.display_name || identity?.name || formatPbxNumber(number) || "Número não identificado";
                   const avatarKey=pbxContactPhoneKey(number);
                   const avatar=saved?.avatarUrl&&!brokenAvatar[avatarKey+":"+saved.avatarUrl]?saved.avatarUrl:null;
                   return <div key={row.id} data-pbx-contact-phone={pbxContactPhoneKey(number)} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-border p-2.5 sm:p-3">

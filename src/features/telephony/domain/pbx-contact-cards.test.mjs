@@ -302,3 +302,36 @@ test("PBX contact details keep fixed geometry and load paginated CRM lists on ex
  assert.match(recordings,/w-\[76px\] whitespace-nowrap/);
  for(const [name,source] of [["operator",operator],["panel",panel],["recordings",recordings]])await transformWithEsbuild(source,name+".tsx",{loader:"tsx"});
 });
+
+
+test("saved phone names share one tenant-scoped resolver and never require WhatsApp provider calls",async()=>{
+ const sql=read("supabase/migrations/20261214201805_shared_saved_contact_identity.sql");
+ assert.match(sql,/private\.pbx_saved_identities_v4\(p_organization_id,null\)/);
+ assert.match(sql,/private\.pbx_saved_identities_v4\(p_organization_id,coalesce/);
+ assert.match(sql,/r\.audience='inbox'/);
+ assert.match(sql,/c\.organization_id=p_org/);
+ assert.match(sql,/c\.matches=1/);
+ assert.match(sql,/private\.pbx_identity_name_v4\(c\.contact_name,c\.phone\)/);
+ assert.match(sql,/public\.crm_saved_avatar_paths_v1/);
+ assert.match(sql,/revoke all on function private\.pbx_identity_name_v4\(text,text\),private\.pbx_saved_identities_v4\(uuid,text\[\]\) from public,anon,authenticated/);
+ assert.match(sql,/if crm\.customer_id is not null then/);
+ const path="src/features/telephony/domain/pbx-contact-identity.ts";
+ const {code}=await transformWithEsbuild(read(path),path,{loader:"ts",format:"esm"});
+ const {preferredPbxContactIdentity:choose}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ const phone="5579999991111";
+ const crm={name:"Cliente confirmado",source:"crm"};
+ const manual={name:"Nome manual",source:"pbx"};
+ const wa={name:"Nome WhatsApp",source:"whatsapp"};
+ const placeholder={name:"(79) 99999-1111",source:"pbx"};
+ assert.deepEqual(choose(phone,placeholder,wa),wa);
+ assert.deepEqual(choose(phone,wa,manual,crm),crm);
+ assert.deepEqual(choose(phone,wa,manual),manual);
+ assert.deepEqual(choose(phone,{name:phone,source:"whatsapp"},wa),wa);
+ assert.deepEqual(choose(phone,wa,{name:"Nome antigo",source:"whatsapp"}),wa);
+ assert.equal(choose(phone,placeholder,{name:"Contato WhatsApp",source:"whatsapp"}),null);
+ for(const name of ["UnionPbxOperatorWorkspace","PbxContactDirectory"]){
+  const source=read("src/features/telephony/presentation/"+name+".tsx");
+  assert.match(source,/preferredPbxContactIdentity\(/);
+  await transformWithEsbuild(source,name+".tsx",{loader:"tsx"});
+ }
+});
