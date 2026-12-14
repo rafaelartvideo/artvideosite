@@ -1,3 +1,4 @@
+import { CustomerMarketingPermission } from "./CustomerMarketingPermission";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus, X } from "lucide-react";
@@ -107,6 +108,7 @@ export function CustomerRelationshipSection({organizationId,entityId,canEdit}:{o
           <div className="sm:col-span-2"><p className="mb-1 text-xs text-muted-foreground">Etiquetas</p><div className="flex flex-wrap gap-1">{data.tags.length?data.tags.map(t=><span key={t} className="rounded-full bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">{t}</span>):<span className="text-xs text-muted-foreground">Nenhuma etiqueta.</span>}</div></div>
           <div className="sm:col-span-2"><p className="text-xs text-muted-foreground">Observações comerciais</p><p className="whitespace-pre-wrap break-words text-sm">{data.notes||"—"}</p></div>
         </div>}
+      <CustomerMarketingPermission key={organizationId+":"+entityId} organizationId={organizationId} entityId={entityId} canEdit={canWrite}/>
     </Section>
     <Section title="Atividades do cliente" actions={canWrite&&!adding?<BtnSecondary onClick={()=>setAdding(true)}><Plus size={15}/> Nova atividade</BtnSecondary>:undefined}>
       {adding&&canWrite&&<div className="mb-4 space-y-3 rounded-lg border border-border p-3">
