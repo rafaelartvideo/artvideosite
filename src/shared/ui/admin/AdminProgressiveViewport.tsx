@@ -13,7 +13,7 @@ export function AdminProgressiveViewport({children,resetKey,className=""}:{child
   return()=>{el.removeEventListener("scroll",update);observer?.disconnect();};
  },[resetKey]);
  return <div className="relative min-h-0 min-w-0">
-  <div ref={scroll} className={"h-[clamp(300px,calc(100dvh_-_280px),680px)] overflow-y-auto overscroll-contain "+className}><div className="min-w-0">{children}</div></div>
+  <div ref={scroll} data-admin-progressive-scroll className={"h-[clamp(300px,calc(100dvh_-_280px),680px)] overflow-y-auto overscroll-contain "+className}><div className="min-w-0">{children}</div></div>
   {fade&&<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-8 bg-gradient-to-t from-card to-transparent"/>}
  </div>;
 }
