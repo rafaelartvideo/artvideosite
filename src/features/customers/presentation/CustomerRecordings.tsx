@@ -10,6 +10,7 @@ import { createRecordingsApi,formatRecordingDuration,type RecordingPage,type Rec
 import { formatPbxNumber } from "@/features/telephony/domain/pbx-display";
 
 const PAGE_SIZE=20;
+const LOADING_DELAY_MS=700;
 const directions={inbound:"Entrada",outbound:"Saída",internal:"Interna"};
 export function RecordingsList({organizationId,customerId,phone,inModal}:{organizationId:string;customerId?:string;phone?:string;inModal:boolean}){
  const {user}=useAuth();
@@ -22,6 +23,14 @@ export function RecordingsList({organizationId,customerId,phone,inModal}:{organi
    const {data,error}=await (phone?supabase.rpc("pbx_contact_recordings",{p_organization_id:organizationId,p_phone:phone,p_page:pageParam,p_page_size:PAGE_SIZE}):supabase.rpc("crm_customer_recordings",{p_organization_id:organizationId,p_customer_id:customerId,p_page:pageParam,p_page_size:PAGE_SIZE})).abortSignal(signal);
    if(error)throw error;return data as RecordingPage;
   },getNextPageParam:(last,pages)=>last.rows.length&&pages.length*PAGE_SIZE<(pages[0]?.total??0)?pages.length+1:undefined});
+ const [showLoading,setShowLoading]=useState(false);
+ const pending=q.isPending&&q.isFetching;
+ useEffect(()=>{
+  setShowLoading(false);
+  if(!pending)return;
+  const timer=window.setTimeout(()=>setShowLoading(true),LOADING_DELAY_MS);
+  return()=>window.clearTimeout(timer);
+ },[pending]);
  const rows=Array.from(new Map((q.data?.pages??[]).flatMap(p=>p.rows).map(row=>[row.id,row] as const)).values());
  const total=q.data?.pages[0]?.total??0;
  const updateFade=()=>{const el=scroll.current;if(el)setFade(el.scrollHeight-el.clientHeight-el.scrollTop>4);};
@@ -39,9 +48,9 @@ export function RecordingsList({organizationId,customerId,phone,inModal}:{organi
  const loadMore=()=>{if(q.hasNextPage&&!q.isFetchingNextPage&&!q.isFetchNextPageError)void q.fetchNextPage();};
  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
   <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">{!phone&&<span>Gravações dos números vinculados exclusivamente ao cliente.</span>}<span className="tabular-nums" aria-live="polite">{q.isPending||q.isError?"—":rows.length+" de "+total+" gravações"}</span></div>
-  <div className="relative min-h-0 flex-1">
+  <div className={"relative min-h-0 flex-1 "+(!inModal&&q.isPending?"min-h-24":"")}>
    <div ref={scroll} onScroll={updateFade} className={(inModal?"h-full":"max-h-[380px]")+" overflow-y-auto"} aria-busy={q.isPending}>
-    <AdminProgressiveTable square loadedCount={rows.length} totalCount={total} hasMore={!!q.hasNextPage} loadingMore={q.isFetchingNextPage} loadMoreError={q.isFetchNextPageError} onLoadMore={loadMore} onRetry={()=>void q.fetchNextPage()}>
+    {!q.isPending&&<AdminProgressiveTable square loadedCount={rows.length} totalCount={total} hasMore={!!q.hasNextPage} loadingMore={q.isFetchingNextPage} loadMoreError={q.isFetchNextPageError} onLoadMore={loadMore} onRetry={()=>void q.fetchNextPage()}>
      {rows.length>0&&<div className={phone?"min-w-0":"overflow-x-auto"}><table className={phone?"w-full table-fixed text-left text-xs [&_th]:!px-2 [&_th]:!py-2.5 [&_td]:!px-2 [&_td]:!py-2.5":"w-full min-w-[650px] text-left text-xs"}>
       <thead className="border-b border-border bg-muted/40 text-muted-foreground"><tr>{(phone?["Data / hora","Tipo","Duração","Funcionário","Ações"]:["Data / hora","Tipo","Número","Duração","Funcionário","Ações"]).map(label=><th key={label} scope="col" className={(phone?"px-1.5 py-3 break-words ":"whitespace-nowrap px-3 py-3 ")+"font-semibold "+(label==="Ações"?"text-right "+(phone?"w-[76px] whitespace-nowrap !text-center":""):phone&&label==="Data / hora"?"w-[27%]":phone&&label==="Duração"?"w-[18%]":phone&&label==="Tipo"?"w-[20%]":"")}>{label}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id} className={"border-b border-border/60 last:border-0 hover:bg-muted/40 "+(selected?.id===row.id?"bg-primary/5":"")}>
@@ -52,9 +61,10 @@ export function RecordingsList({organizationId,customerId,phone,inModal}:{organi
        <td className={(phone?"!px-2 text-center":"px-3 text-right")+" py-2.5"}><AdminIconButton ariaLabel={selected?.id===row.id&&playing?"Pausar gravação":"Reproduzir gravação"} title={selected?.id===row.id&&playing?"Pausar":"Reproduzir"} variant="tertiary" className="!size-9 shrink-0 !rounded-lg" disabled={!!busy} loading={busy===row.id} onClick={()=>void play(row)}>{selected?.id===row.id&&playing?<Pause size={16}/>:<Play size={16}/>}</AdminIconButton></td>
       </tr>)}</tbody>
      </table></div>}
-     {q.isPending?<p role="status" className="flex min-h-24 items-center justify-center gap-2 text-xs text-primary"><LoaderCircle size={16} className="animate-spin"/> Consultando gravações...</p>:q.isError&&!rows.length?<div className="flex flex-col items-center gap-2 py-6 text-xs text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><BtnSecondary onClick={()=>void q.refetch()}>Tentar novamente</BtnSecondary></div>:!q.isPending&&!rows.length?<p className="py-8 text-center text-sm text-muted-foreground">{phone?"Nenhuma gravação encontrada para este contato.":"Nenhuma gravação disponível."}</p>:null}
-    </AdminProgressiveTable>
+     {q.isError&&!rows.length?<div className="flex flex-col items-center gap-2 py-6 text-xs text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><BtnSecondary onClick={()=>void q.refetch()}>Tentar novamente</BtnSecondary></div>:!q.isPending&&!rows.length?<p className="py-8 text-center text-sm text-muted-foreground">{phone?"Nenhuma gravação encontrada para este contato.":"Nenhuma gravação disponível."}</p>:null}
+    </AdminProgressiveTable>}
    </div>
+   {pending&&showLoading&&<div role="status" aria-label="Consultando gravações" className="pointer-events-none absolute inset-0 flex items-center justify-center text-primary"><LoaderCircle aria-hidden="true" size={20} className="animate-spin"/></div>}
    {fade&&<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-card to-transparent"/>}
   </div>
   {rows.length>0&&<div className="shrink-0 space-y-1.5">
