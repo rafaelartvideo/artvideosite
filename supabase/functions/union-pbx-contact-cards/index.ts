@@ -39,7 +39,7 @@ Deno.serve(async req => {
     const body=await req.json() as Record<string,unknown>;
     const organization_id=body.organization_id;
     const action=String(body.action||"lookup");
-    if(!uuid(organization_id)||!["lookup","list","save","context"].includes(action))
+    if(!uuid(organization_id)||!["lookup","list","save","context","recent"].includes(action))
       return respond({success:false,error:"Parâmetros inválidos."},400);
     const raw=body.numbers;
     if(action==="lookup" && (!Array.isArray(raw)||raw.length<1||raw.length>12||
@@ -57,6 +57,40 @@ Deno.serve(async req => {
 
     const admin=createClient(base,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
 
+
+    if(action==="recent") {
+      const from=String(body.from||""),to=String(body.to||""),number=String(body.number||"");
+      const fromMs=Date.parse(from),toMs=Date.parse(to);
+      const page=Number(body.page),pageSize=Number(body.page_size);
+      const outcomes=body.outcomes;
+      const permitted=["answered","unanswered","queue_unanswered","busy","failed","after_hours","holiday","ivr"];
+      if(!Number.isFinite(fromMs)||!Number.isFinite(toMs)||toMs<=fromMs||toMs-fromMs>32*86400000||
+         !/^[+0-9#]{0,32}$/.test(number)||!Number.isInteger(page)||page<1||page>100000||
+         pageSize!==25||!Array.isArray(outcomes)||outcomes.some(v=>typeof v!=="string"||!permitted.includes(v)))
+        return respond({success:false,error:"Filtros inválidos."},400);
+      // Read calls using the operator session and existing row-level permissions.
+      let query=scoped.from("pbx_call_conversations").select("id,linked_id,started_at,answered_at,ended_at,source,destination,direction,disposition,duration_seconds,billable_seconds,call_outcome,source_extension,destination_extension",{count:"exact"})
+        .eq("organization_id",organization_id).gte("started_at",from).lt("started_at",to);
+      if(outcomes.length)query=query.in("call_outcome",outcomes);
+      if(number)query=query.or(`source.ilike.%${number}%,destination.ilike.%${number}%`);
+      const {data:rows,count,error}=await query.order("started_at",{ascending:false}).order("id",{ascending:false}).range((page-1)*pageSize,page*pageSize-1);
+      if(error)throw error;
+      // Resolve each unique external number once per page. Reuse saved identities;
+      // never sign or fetch an image in this list request.
+      const keyFor=(row:{direction:string;source:string;destination:string})=>row.direction==="internal"?"":phoneKey(row.direction==="inbound"?row.source:row.destination);
+      const keys=[...new Set((rows||[]).map(keyFor).filter(Boolean))];
+      const batches=Array.from({length:Math.ceil(keys.length/12)},(_,i)=>keys.slice(i*12,(i+1)*12));
+      const resolved=await Promise.all(batches.map(batch=>admin.rpc("pbx_resolve_cached_contacts_v2",{p_organization_id:organization_id,p_numbers:batch})));
+      const identities=new Map<string,IdentityRow>();
+      for(const result of resolved){
+        if(result.error)continue;
+        for(const row of (result.data||[]) as IdentityRow[])identities.set(phoneKey(row.number),row);
+      }
+      return respond({success:true,total:count??0,rows:(rows||[]).map(row=>{
+        const identity=identities.get(keyFor(row));
+        return {...row,contact_name:identity?.display_name||null,contact_source:identity?.source||null};
+      })});
+    }
 
     if(action==="context") {
       // Identical CRM customer matching semantics to the WhatsApp customer_match flow,

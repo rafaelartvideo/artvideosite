@@ -11,7 +11,8 @@ type EndpointResponse = {
 };
 
 const CACHE_FOUND_MS = 15 * 60 * 1000; // Well below the private Storage signed URL TTL.
-const CACHE_MISSING_MS = 60 * 1000;
+const CACHE_MISSING_MS = 15 * 60 * 1000; // A confirmed missing photo is a cached result too.
+const CACHE_ERROR_MS = 60 * 1000;
 
 /** Only Brazilian external numbers, never ramals, can map to CRM / WhatsApp contacts. */
 export function pbxContactPhoneKey(raw: string): string {
@@ -88,7 +89,7 @@ export function usePbxSavedContactCards(
         }catch{
           if(controller.signal.aborted)return;
           // Short negative cache prevents repeated requests during an outage.
-          for(const key of batch)cache.current.set(key,{value:{name:null,avatarUrl:null,source:null},expiresAt:Date.now()+CACHE_MISSING_MS});
+          for(const key of batch)cache.current.set(key,{value:{name:null,avatarUrl:null,source:null},expiresAt:Date.now()+CACHE_ERROR_MS});
         }
       }
     })();

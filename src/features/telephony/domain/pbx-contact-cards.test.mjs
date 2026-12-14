@@ -228,7 +228,7 @@ test("Missed queue calls are red and only after-hours calls are amber across his
 
  test("recent calls fit phones and tablets, with callback below status",()=>{
   const source=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
-  assert.ok(source.includes('grid w-full min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3'));
+  assert.ok(source.includes('flex min-w-0 max-w-full flex-wrap gap-1.5'));
   const cards=source.slice(source.indexOf('aria-label="Chamadas recentes em cartões"'),source.indexOf('Nenhuma chamada encontrada para esse filtro.'));
   assert.ok(cards.includes("grid-cols-[minmax(0,1fr)_auto]"));
   assert.ok(cards.includes('flex shrink-0 flex-col items-center gap-1.5'));
@@ -248,3 +248,20 @@ test("Missed queue calls are red and only after-hours calls are amber across his
  for(const content of [operator,directory]){assert.match(content,/useInfiniteQuery/);assert.match(content,/<AdminProgressiveViewport/);assert.match(content,/<AdminProgressiveTable/);}
  assert.match(operator,/recordingsOpen&&detailsOpen&&isActive/);
  });
+
+
+test("recent calls include persisted names before lazy photo requests and keep RLS",()=>{
+ const operator=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ const edge=read("supabase/functions/union-pbx-contact-cards/index.ts");
+ const recent=edge.slice(edge.indexOf('if(action==="recent")'),edge.indexOf('if(action==="context")'));
+ assert.ok(recent.includes('scoped.from("pbx_call_conversations")'));
+ assert.ok(recent.includes('.eq("organization_id",organization_id)'));
+ assert.ok(recent.includes('contact_name:identity?.display_name'));
+ assert.ok(recent.includes('pbx_resolve_cached_contacts_v2'));
+ assert.doesNotMatch(recent,/createSignedUrl|\.storage\./);
+ assert.match(operator,/action:"recent"/);
+ assert.match(operator,/row\.contact_name/);
+ assert.match(operator,/w-\[100px\][^>]*>Ações/);
+ assert.match(operator,/size-9 shrink-0 items-center justify-center rounded-lg/);
+ assert.match(operator,/\.\.\.photoWindow\.numbers/);
+});
