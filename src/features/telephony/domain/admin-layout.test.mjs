@@ -52,7 +52,7 @@ test('PABX usa console do operador e modais protegidos mantendo a chamada', asyn
   assert.ok((await transformWithEsbuild(connection, connectionPath, { loader: 'tsx' })).code);
   assert.match(nav, /truncate text-xs text-muted-foreground" title=\{lineLabel\}/);
   assert.match(nav, /role="group" aria-label="Filtrar chamadas"/);
-  assert.match(nav, /relative w-full min-w-0/);
+  assert.ok(nav.includes('className="relative min-w-[min(100%,220px)] flex-1"'));
   assert.match(nav, /border-b border-border\/60 px-1\.5 py-2/);
   assert.match(nav, /open=\{detailsOpen && isActive\}/);
   assert.match(nav, /title="Detalhes do contato"/);
