@@ -26,11 +26,12 @@ function formatWarrantyDate(value?: string) {
 }
 
 export function OrderReturnStartDialog({
-  order, open, onClose, mode = "return",
+  order, open, onClose, onStarted, mode = "return",
 }: {
   order: any | null;
   open: boolean;
   onClose: () => void;
+  onStarted?: () => void;
   mode?: "return" | "reopen";
 }) {
   const navigate = useNavigate();
@@ -95,6 +96,7 @@ export function OrderReturnStartDialog({
         ? "Retorno iniciado. Registre o diagnóstico antes de continuar."
         : "OS reaberta como novo atendimento, com numeração independente.", "success");
       onClose();
+      onStarted?.();
       navigate(adminPath("orders", newId));
     } catch (cause) {
       setError(systemErrorMessage(cause));
@@ -158,7 +160,7 @@ export function OrderReturnStartDialog({
         {processing ? "Reabrindo OS..." : "Confirmar"}
       </BtnPrimary>}
       {!isReopening && eligibility?.reason === "active_return" && eligibility.active_order_id &&
-        <BtnPrimary onClick={() => { onClose(); navigate(adminPath("orders", eligibility.active_order_id!)); }}>
+        <BtnPrimary onClick={() => { onClose(); onStarted?.(); navigate(adminPath("orders", eligibility.active_order_id!)); }}>
           Abrir retorno existente <ArrowUpRight size={15} />
         </BtnPrimary>}
     </div>}
