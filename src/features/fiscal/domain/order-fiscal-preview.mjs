@@ -16,13 +16,15 @@ export function buildOrderFiscalPreview(order,items,usedItems){
   if(operation.eligible)try{fiscalPlan=planOrderDocuments(order);}catch{/* Commercial totals require review. */}
   const service=fiscalCents(order.service_price);
   const products=fiscalCents(order.parts_total);
+  const warranty=fiscalCents(order.warranty_amount??0);
   const subtotal=fiscalCents(order.subtotal);
   const discount=fiscalCents(order.discount_amount);
   const final=fiscalCents(order.final_total);
   if(!order.completed_at)issues.push("A OS ainda não foi concluída. Valores podem mudar.");
   if(["disposal","unrepaired_return","return_or_warranty","special_billing"].includes(operation.code))issues.push("Atendimento especial: confira o tomador e a natureza da operação antes de qualquer emissão.");
-  if([service,products,subtotal,discount,final].some(v=>v===null))issues.push("Valores comerciais incompletos. Não é possível confirmar a composição fiscal.");
-  else if(service+products!==subtotal||discount>subtotal||subtotal-discount!==final)issues.push("Os totais gravados na OS não fecham. Revise a composição comercial.");
+  if(operation.code==="paid_warranty_review")issues.push("Garantia adicional cobrada: confirme o tratamento fiscal da cobertura antes de emitir uma nota. A cobrança não será classificada automaticamente como produto ou reparo.");
+  if([service,products,warranty,subtotal,discount,final].some(v=>v===null))issues.push("Valores comerciais incompletos. Não é possível confirmar a composição fiscal.");
+  else if(service+products+warranty!==subtotal||discount>subtotal||subtotal-discount!==final)issues.push("Os totais gravados na OS não fecham. Revise a composição comercial.");
   if(final===0)issues.push("OS sem valor a cobrar. Avalie o tratamento fiscal aplicável.");
   const grouped={service:[],product:[]};
   for(const item of items){
@@ -48,5 +50,5 @@ export function buildOrderFiscalPreview(order,items,usedItems){
   const primary=addresses.filter(a=>a.is_default===true);
   const address=primary.length===1?primary[0]:primary.length===0&&addresses.length===1?addresses[0]:null;
   if(!address||!["street","number","neighborhood","city","state","zip_code"].every(k=>String(address[k]??"").trim())||!(/^\d{8}$/.test(String(address?.zip_code??"").replace(/\D/g,""))))issues.push("Confira o endereço fiscal do cliente.");
-  return {service,products,subtotal,discount,final,grouped,sums,issues,operation,fiscalPlan,customer:{name,document,company,ie:company?customer?.state_registration??null:null,address},consumedCount:Array.isArray(usedItems)?usedItems.length:0};
+  return {service,products,warranty,subtotal,discount,final,grouped,sums,issues,operation,fiscalPlan,customer:{name,document,company,ie:company?customer?.state_registration??null:null,address},consumedCount:Array.isArray(usedItems)?usedItems.length:0};
 }
