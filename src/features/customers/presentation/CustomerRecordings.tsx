@@ -11,15 +11,15 @@ import { formatPbxNumber } from "@/features/telephony/domain/pbx-display";
 
 const PAGE_SIZE=20;
 const directions={inbound:"Recebida",outbound:"Realizada",internal:"Interna"};
-function RecordingsList({organizationId,customerId,inModal}:{organizationId:string;customerId:string;inModal:boolean}){
+export function RecordingsList({organizationId,customerId,phone,inModal}:{organizationId:string;customerId?:string;phone?:string;inModal:boolean}){
  const {user}=useAuth();
  const [url,setUrl]=useState(""),[selected,setSelected]=useState<RecordingRow|null>(null),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(""),[error,setError]=useState("");
  const [fade,setFade]=useState(false);
  const request=useRef<AbortController|null>(null),audio=useRef<HTMLAudioElement|null>(null),scroll=useRef<HTMLDivElement|null>(null);
  useEffect(()=>()=>{request.current?.abort();},[]);
- const q=useInfiniteQuery({queryKey:["crm-customer-recordings",organizationId,user?.id,customerId],initialPageParam:1,retry:false,staleTime:0,refetchOnMount:'always',refetchInterval:false,refetchOnWindowFocus:false,refetchOnReconnect:false,
+ const q=useInfiniteQuery({queryKey:["crm-customer-recordings",organizationId,user?.id,customerId,phone],initialPageParam:1,retry:false,staleTime:0,refetchOnMount:'always',refetchInterval:false,refetchOnWindowFocus:false,refetchOnReconnect:false,
   queryFn:async({signal,pageParam})=>{
-   const {data,error}=await supabase.rpc("crm_customer_recordings",{p_organization_id:organizationId,p_customer_id:customerId,p_page:pageParam,p_page_size:PAGE_SIZE}).abortSignal(signal);
+   const {data,error}=await (phone?supabase.rpc("pbx_contact_recordings",{p_organization_id:organizationId,p_phone:phone,p_page:pageParam,p_page_size:PAGE_SIZE}):supabase.rpc("crm_customer_recordings",{p_organization_id:organizationId,p_customer_id:customerId,p_page:pageParam,p_page_size:PAGE_SIZE})).abortSignal(signal);
    if(error)throw error;return data as RecordingPage;
   },getNextPageParam:(last,pages)=>last.rows.length&&pages.length*PAGE_SIZE<(pages[0]?.total??0)?pages.length+1:undefined});
  const rows=Array.from(new Map((q.data?.pages??[]).flatMap(p=>p.rows).map(row=>[row.id,row] as const)).values());
@@ -38,7 +38,7 @@ function RecordingsList({organizationId,customerId,inModal}:{organizationId:stri
  };
  const loadMore=()=>{if(q.hasNextPage&&!q.isFetchingNextPage&&!q.isFetchNextPageError)void q.fetchNextPage();};
  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>Gravações dos números vinculados exclusivamente ao cliente.</span><span className="tabular-nums" aria-live="polite">{q.isPending?"—":rows.length+" de "+total+" gravações"}</span></div>
+  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{phone?"Gravações deste número.":"Gravações dos números vinculados exclusivamente ao cliente."}</span><span className="tabular-nums" aria-live="polite">{q.isPending?"—":rows.length+" de "+total+" gravações"}</span></div>
   <div className="relative min-h-0 flex-1">
    <div ref={scroll} onScroll={updateFade} className={(inModal?"h-full":"max-h-[380px]")+" overflow-y-auto"} aria-busy={q.isPending}>
     <AdminProgressiveTable square loadedCount={rows.length} totalCount={total} hasMore={!!q.hasNextPage} loadingMore={q.isFetchingNextPage} loadMoreError={q.isFetchNextPageError} onLoadMore={loadMore} onRetry={()=>void q.fetchNextPage()}>
