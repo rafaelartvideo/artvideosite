@@ -20,7 +20,7 @@ export type PrintOrderContext = {
   quote?: { version?: number; status?: string; diagnosis?: string; proposed_solution?: string; valid_until?: string | null; items?: any[]; discount_type?: string; discount_value?: number } | null;
   checklist?: OrderChecklist | null;
   checklistPhotoUrls?: Record<string, string>;
-  quotePhotos?: Array<{ id: string; fileName: string; url: string }>;
+  quotePhotos?: Array<{ id: string; fileName: string; url: string; quoteItemId?:string|null }>;
   usedItems?: any[];
   partRequests?: any[];
   history?: any[];
@@ -226,10 +226,10 @@ export function openPrintWindow() {
 export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, context: PrintOrderContext, autoPrint = false) {
   template = { ...template, selectedFields: normalizePrintSelectedFields(template.selectedFields) };
   const sectionSequence = template.document_type === "ORCAMENTO"
-    ? ["customer", "order", "equipment", "quote_items", "quote", "signatures"]
+    ? ["customer", "order", "equipment", "quote_items", "quote", "quote_service_photos", "signatures"]
     : null;
   const sections = PRINT_FIELD_REGISTRY
-    .filter((section) => section.key !== "system")
+    .filter((section) => section.key !== "system" && section.key !== "quote_service_photos")
     .map((section) => ({
       ...section,
       fields: section.fields.filter((field) => template.selectedFields.has(field.key)),
@@ -412,17 +412,19 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     return "<section><h2>" + escapeHtml(section.label) + "</h2><div class='grid columns-" + columnCount + "'>" + fields + "</div></section>";
   }).join("");
 
-  // As fotos pertencem à proposta e aparecem automaticamente nos modelos ORCAMENTO,
-  // inclusive modelos antigos que não possuem campo de fotos no configurador.
+  // Only current commercial service ids; execution evidence is never included.
   const quotePhotos = template.document_type === "ORCAMENTO" ? context.quotePhotos || [] : [];
-  const quotePhotoHtml = quotePhotos.length
-    ? "<section class='quote-photos-section'><h2>Fotos do orçamento</h2><div class='quote-photos'>" +
-      quotePhotos.map((photo, index) =>
-        "<figure class='quote-photo'><img src='" + escapeHtml(photo.url) +
-        "' alt='Foto " + (index + 1) + " do orçamento' loading='eager'>" +
-        "<figcaption>Foto " + (index + 1) + "</figcaption></figure>",
-      ).join("") + "</div></section>"
-    : "";
+  const photoGrid=(photos:typeof quotePhotos)=>"<div class='quote-photos'>"+photos.map((photo,index)=>
+    "<figure class='quote-photo'><img src='"+escapeHtml(photo.url)+"' alt='Foto "+(index+1)+" do serviço' loading='eager'><figcaption>Foto "+(index+1)+"</figcaption></figure>"
+  ).join("")+"</div>";
+  const grouped=(context.quote?.items||[]).filter(item=>item.item_type!=="product"&&item.quote_item_id).flatMap(item=>{
+    const photos=quotePhotos.filter(photo=>photo.quoteItemId===item.quote_item_id);
+    return photos.length?["<div class='quote-service-photo-group'><h3>"+escapeHtml(item.title_snapshot)+"</h3>"+photoGrid(photos)+"</div>"]:[];
+  });
+  const legacy=quotePhotos.filter(photo=>!photo.quoteItemId);
+  const photoContent=(template.selectedFields.has("quote_service_photos.images")?grouped.join(""):"")+
+    (legacy.length?"<div class='quote-service-photo-group'><h3>Fotos anteriores sem serviço vinculado</h3>"+photoGrid(legacy)+"</div>":"");
+  const quotePhotoHtml=photoContent?"<section class='quote-photos-section'><h2>Fotos dos serviços do orçamento</h2>"+photoContent+"</section>":"";
   const sectionHtmlWithPhotos = !quotePhotoHtml ? sectionHtml
     : sectionHtml.includes("<section class='signature-section'>")
       ? sectionHtml.replace("<section class='signature-section'>", quotePhotoHtml + "<section class='signature-section'>")
