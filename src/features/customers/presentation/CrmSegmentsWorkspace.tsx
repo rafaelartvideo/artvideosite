@@ -1,3 +1,5 @@
+import { CrmHelp } from "./CrmUi";
+import { FilterX } from "lucide-react";
 import { CrmSectionTabs } from "./CrmNavigation";
 import { useEffect, useState } from "react";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
@@ -47,8 +49,8 @@ export function CrmSegmentsWorkspace({organizationId,onClose,onOpenCustomer}:{or
   if(!enabled)return null;
   return <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb="CRM" title="Segmentação de clientes" subtitle="Consulte públicos por perfil comercial" maxW="max-w-7xl">
     <div className="space-y-4 p-4 sm:p-5"><CrmSectionTabs/>
-      <Section title="Selecionar público" actions={<BtnSecondary onClick={clear}>Limpar filtros</BtnSecondary>}>
-        <p className="mb-3 text-xs text-muted-foreground">Todos os clientes ativos são considerados, inclusive os ainda não classificados. Os públicos são recalculados ao consultar. Nenhuma mensagem é enviada.</p>
+      <Section title={<span className="inline-flex items-center gap-1">Selecionar público<CrmHelp label="Selecionar público">Todos os clientes ativos são considerados, inclusive os ainda não classificados. Os públicos são recalculados ao consultar. Nenhuma mensagem é enviada.</CrmHelp></span>} actions={<BtnSecondary onClick={clear}><FilterX size={15}/> Limpar filtros</BtnSecondary>}>
+        
         <div className="mb-3 flex flex-wrap items-end gap-2"><div className="min-w-[200px] flex-1"><p className="mb-1 text-xs font-semibold text-muted-foreground">Segmentos salvos</p><AdminSelect ariaLabel="Segmentos salvos" value={savedId} onValueChange={choose} options={[{value:"none",label:"Selecionar público"},...(saved.data||[]).filter(s=>finance||s.recency==="all").map(s=>({value:s.id,label:s.name}))]}/></div>{canWrite&&<BtnSecondary disabled={busy} onClick={()=>{setSaving(v=>!v);setConfirmRemove(false);}}>Salvar filtros</BtnSecondary>}{canWrite&&savedId!=="none"&&<BtnSecondary disabled={busy} onClick={()=>setConfirmRemove(v=>!v)}>Remover segmento</BtnSecondary>}</div>
         {saved.isError&&<p className="mb-2 text-xs text-destructive">Não foi possível consultar segmentos salvos.</p>}
         {saving&&<div className="mb-3 flex flex-wrap items-end gap-2"><label className="flex-1 text-xs font-semibold">Nome do segmento<input className={INPUT+" mt-1 w-full"} value={name} maxLength={100} onChange={e=>setName(e.target.value)} placeholder="Ex.: Clientes recorrentes"/></label><BtnPrimary loading={busy} disabled={name.trim().length<2} onClick={()=>void save()}>Salvar</BtnPrimary></div>}
