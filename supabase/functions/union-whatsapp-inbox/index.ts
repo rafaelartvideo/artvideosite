@@ -1436,7 +1436,7 @@ if(action==="contacts_groups_manage") {
           return json({success:false,error:"Seu perfil não permite acessar o WhatsApp pelo PABX."},403);
         const {data:pbxAccess,error:pbxAccessError}=await scoped.rpc("pbx_contact_access_v1",{p_organization_id:org});
         if(pbxAccessError||pbxAccess!==true)return json({success:false,error:"Acesso ao PABX negado."},403);
-        if(typeof body.pbx_phone!=="string"||!/^55[1-9]\\d{9,10}$/.test(body.pbx_phone)||body.entity_id||body.entity_contact_id||body.customer_id)
+        if(typeof body.pbx_phone!=="string"||!/^55[1-9][0-9]{9,10}$/.test(body.pbx_phone)||body.entity_id||body.entity_contact_id||body.customer_id)
           return json({success:false,error:"Número do PABX inválido."},400);
         storedPhone=body.pbx_phone;
       }else{
