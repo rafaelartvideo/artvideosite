@@ -95,12 +95,7 @@ export function PbxContactDirectory({
       seen.add(key);return true;
     }),
   ];
-  if (organizationId && active && agendaQuery.isPending && !agendaQuery.data) {
-    return <div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-sm font-medium text-primary">
-      <LoaderCircle size={28} className="animate-spin"/>
-      Preparando agenda...
-    </div>;
-  }
+  const loading=Boolean(organizationId && active && agendaQuery.isPending && !agendaQuery.data);
   return <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3">
     <div className="flex shrink-0 flex-wrap gap-2">
       <label className="relative min-w-[175px] flex-1">
@@ -119,15 +114,14 @@ export function PbxContactDirectory({
       <span>{extensions.length} {extensions.length===1?"ramal":"ramais"}</span>
       {debounced&&typeof matchedContacts==="number"&&<span className="w-full">{formatCount(matchedContacts)} {matchedContacts===1?"contato encontrado":"contatos encontrados"}</span>}
     </div>
-    {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
-    <AdminProgressiveViewport fill resetKey={organizationId+":"+debounced}>
-    <AdminProgressiveTable square loadedCount={all.length} totalCount={(matchedContacts??contacts.length)+visibleExtensions.length} hasMore={!!agendaQuery.hasNextPage} loadingMore={agendaQuery.isFetchingNextPage} loadMoreError={agendaQuery.isFetchNextPageError} onLoadMore={()=>{if(agendaQuery.hasNextPage&&!agendaQuery.isFetchingNextPage)void agendaQuery.fetchNextPage();}} onRetry={()=>void agendaQuery.fetchNextPage()}>
-    <div className="space-y-0">
+    <AdminProgressiveViewport fill resetKey={organizationId+":"+debounced} pending={loading}>
+    <AdminProgressiveTable square fill loadedCount={loading?0:all.length} totalCount={(matchedContacts??contacts.length)+visibleExtensions.length} hasMore={!!agendaQuery.hasNextPage} loadingMore={agendaQuery.isFetchingNextPage} loadMoreError={agendaQuery.isFetchNextPageError} onLoadMore={()=>{if(agendaQuery.hasNextPage&&!agendaQuery.isFetchingNextPage)void agendaQuery.fetchNextPage();}} onRetry={()=>void agendaQuery.fetchNextPage()}>
+    <div className="flex flex-1 flex-col">
       <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-2 text-xs font-semibold text-muted-foreground"><span>Contato / número</span><span>Origem / ações</span></div>
-      {Array.from({length:Math.ceil(all.length/12)},(_,i)=><DirectoryRows key={organizationId+":"+i}
+      {!loading&&!error&&Array.from({length:Math.ceil(all.length/12)},(_,i)=><DirectoryRows key={organizationId+":"+i}
         contacts={all.slice(i*12,(i+1)*12)} organizationId={organizationId} cards={cards} revision={revision} onSelect={onSelect} onDial={onDial} callBusy={callBusy} renderWhatsApp={renderWhatsApp}/>)}
-      {!all.length&&<p className="py-8 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>}
+      {loading?<div role="status" className="flex min-h-24 flex-1 items-center justify-center gap-2 px-3 py-4 text-sm font-medium text-primary"><LoaderCircle size={20} className="animate-spin"/> Preparando agenda...</div>:error?<p role="alert" className="flex min-h-24 flex-1 items-center justify-center px-3 py-4 text-center text-sm text-destructive">{error}</p>:!all.length?<p className="flex min-h-24 flex-1 items-center justify-center px-3 py-4 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>:null}
     </div></AdminProgressiveTable></AdminProgressiveViewport>
-    <p className="shrink-0 text-[11px] text-muted-foreground">Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}</p>
+    <p className="shrink-0 text-[11px] text-muted-foreground">{loading?"Consultando contatos...":<>Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}</>}</p>
   </div>;
 }
