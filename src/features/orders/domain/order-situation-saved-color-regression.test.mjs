@@ -36,7 +36,9 @@ test("legenda de OS compartilha a cor da barra vertical, sem cores duplicadas", 
   const tones = read("src/shared/domain/status-tone.ts");
   assert.ok((await transformWithEsbuild(table, "OrdersTable.tsx", { loader: "tsx" })).code);
   assert.match(table, /\(\["Aberta", "Fechada", "Cancelada", "Retorno"\] as const\)\.map\(status =>/);
-  assert.match(table, /backgroundColor: getOrderStatusHex\(status\)/);
+  assert.match(table, /color=\{getOrderStatusHex\(status\)\}/);
+  const legend = read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  assert.match(legend, /backgroundColor:color,backgroundImage:gradient/);
   assert.equal((table.match(/backgroundColor: getOrderStatusHex\(\(o\.order_status as any\)\?\.name/g) || []).length, 2,
     "As barras vertical desktop e mobile devem consumir a mesma paleta da legenda.");
   assert.match(palette, /STATUS_TONE_HEX\[tone\]/);
@@ -82,7 +84,7 @@ test("OS aberta sem equipamento tem barra verde e amarela e legenda corresponden
  const palette=read("src/features/orders/domain/order-status-palette.ts");
  assert.match(palette,/STATUS_TONE_HEX.success\} 50%, \$\{STATUS_TONE_HEX.pending\} 50%/);
  assert.equal((table.match(/backgroundImage: isOpenPendingEquipment\(o\) \? ORDER_PENDING_EQUIPMENT_GRADIENT/g)||[]).length,2);
- assert.match(table,/backgroundImage: ORDER_PENDING_EQUIPMENT_GRADIENT[^\n]*Aberta · Equipamento pendente/);
+ assert.match(table,/label="Aberta · Equipamento pendente" gradient=\{ORDER_PENDING_EQUIPMENT_GRADIENT\}/);
  assert.match(table,/hasPendingEquipment\(order\) && !isCancelled\(order\) && !order.completed_at/);
  assert.match(table,/canPrint && !hasPendingEquipment\(order\)/);
 });
