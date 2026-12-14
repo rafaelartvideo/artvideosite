@@ -748,7 +748,7 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="min-w-0 space-y-5">
-{logsQuery.isPending ? <OperationPreparing /> : <>
+
       <OperationPageHeader
         title="Auditoria"
         subtitle="Histórico de alterações realizadas nos dados do CRM."
@@ -832,7 +832,7 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
       </AdminSearchPanel>
 
       <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...logsQuery.progressive} countLabel="registros" hasActiveFilters={hasFilters}>
-        {logsQuery.error ? (
+        {logsQuery.isPending ? <OperationPreparing text="Preparando auditoria..." /> : logsQuery.error ? (
           <div className="p-4 text-sm font-semibold text-red-700">
             Não foi possível carregar o histórico de auditoria.
           </div>
@@ -900,7 +900,6 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
           </>
         )}
       </AdminProgressiveTable>
-      </>}
 
       <AuditDetailsDialog
         entry={detailQuery.data || null}
