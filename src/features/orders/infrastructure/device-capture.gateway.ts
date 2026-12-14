@@ -4,6 +4,7 @@ import { prepareImageForUpload } from "@/shared/application/upload-file-optimize
 
 export type DeviceCapturePhotoKind = "label" | "equipment";
 export type QuoteCaptureTarget = {id:string;label:string};
+export type QuoteCapturePhoto = {id:number;quote_item_id:string;url:string;file_name:string;state:"pending"|"received"|"removing";remove_error?:string};
 
 export type DeviceCaptureSession = {
   id: string;
@@ -54,7 +55,7 @@ export type DeviceEntryChecklist = {
 
 export type DeviceCaptureEvent =
   | { id: number; type: "serial"; value: string; createdAt?: string }
-  | { id: number; type: "photo"; kind: DeviceCapturePhotoKind; quoteItemId?:string; signedUrl: string; fileName: string; mimeType: string; createdAt?: string };
+  | { id: number; type: "photo"; kind: DeviceCapturePhotoKind; quoteItemId?:string; captureEventId?:number; signedUrl: string; fileName: string; mimeType: string; createdAt?: string };
 
 export type DeviceChecklistEvent =
   | { id: number; type: "checklist"; itemKey: string; payload: DeviceChecklistPayload; createdAt?: string }
@@ -87,8 +88,9 @@ export async function createDeviceCaptureSession(
   equipmentTypeId?: string | null,
   context: "order" | "product" | "registration" | "quote" = "order",
   quoteTargets:QuoteCaptureTarget[] = [],
+  quoteOrderId?:string,
 ): Promise<DeviceCaptureSession> {
-  const data = await invoke({ action: "create", organization_id: organizationId, context, ...(context==="quote"?{quote_targets:quoteTargets}:{}) });
+  const data = await invoke({ action: "create", organization_id: organizationId, context, ...(context==="quote"?{quote_targets:quoteTargets,quote_order_id:quoteOrderId}:{}) });
   const session = {
     id: String(data.session.id),
     token: String(data.session.token),
@@ -123,6 +125,7 @@ export async function pollDeviceCaptureSession(sessionId: string, lastEventId: n
         id: Number(event.id),
         type: "photo" as const,
         kind: event.kind === "label" ? "label" as const : "equipment" as const,
+        captureEventId:event.quote_capture_link===true?Number(event.id):undefined,
         quoteItemId:typeof event.quote_item_id==="string"?event.quote_item_id:undefined,
         signedUrl: String(event.signed_url || ""),
         fileName: String(event.file_name || "foto.jpg"),
@@ -134,6 +137,7 @@ export async function pollDeviceCaptureSession(sessionId: string, lastEventId: n
     status: String(data.status || "active") as "active" | "closed" | "expired",
     expiresAt: String(data.expires_at || ""),
     events,
+    quoteRemovals:(data.quote_removals||[]) as Array<{event_id:number;photo_id:string;quote_item_id:string}>,
   };
 }
 
@@ -152,6 +156,13 @@ export async function syncProductCapturePhotos(sessionId: string, photoCount: nu
     photo_count: photoCount,
     has_cover: hasCover,
   });
+}
+
+export async function requestQuoteCapturePhotoRemoval(sessionId:string,token:string,eventId:number){
+  return invoke({action:"request_quote_photo_removal",session_id:sessionId,token,event_id:eventId});
+}
+export async function finishQuoteCapturePhotoRemoval(sessionId:string,eventId:number,error:string){
+  return invoke({action:"finish_quote_photo_removal",session_id:sessionId,event_id:eventId,error});
 }
 
 export async function connectDeviceCaptureSession(sessionId: string, token: string) {
