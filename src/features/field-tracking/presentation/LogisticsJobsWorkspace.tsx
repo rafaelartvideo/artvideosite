@@ -40,8 +40,16 @@ const next=(job:LogisticsJob):JobStatus|null=>{
   return ({assigned:"loaded",loaded:"arrived",arrived:"delivered"} as Partial<Record<JobStatus,JobStatus>>)[job.status]??null;
 };
 
+export function canManageOrderLogistics(hasPermission:(permission:string)=>boolean){
+ return hasPermission("field_tracking.view")&&hasPermission("field_tracking.manage");
+}
+export function allowedOrderLogisticsKinds(hasPermission:(permission:string)=>boolean):JobKind[]{
+ if(canManageOrderLogistics(hasPermission))return ["pickup","delivery"];
+ if(!hasPermission("orders.view")||!hasPermission("field_tracking.jobs.view"))return [];
+ return ([["pickup","field_tracking.jobs.request_pickup"],["delivery","field_tracking.jobs.request_delivery"]] as const).filter(([,key])=>hasPermission(key)).map(([kind])=>kind);
+}
 export function canUseOrderLogistics(order:any,org:string|null|undefined,hasModule:(module:string)=>boolean,hasPermission:(permission:string)=>boolean){
- return Boolean(org&&order?.organization_id===org&&!order.cancelled_at&&String(order.order_status?.name??"").toLowerCase()!=="cancelada"&&order.service_type?.is_disposal!==true&&hasModule("field_tracking")&&hasPermission("field_tracking.view")&&hasPermission("field_tracking.manage"));
+ return Boolean(org&&order?.organization_id===org&&!order.cancelled_at&&String(order.order_status?.name??"").toLowerCase()!=="cancelada"&&order.service_type?.is_disposal!==true&&hasModule("field_tracking")&&(canManageOrderLogistics(hasPermission)||(hasPermission("orders.view")&&hasPermission("field_tracking.jobs.view"))));
 }
 function orderAddressFields(order:any):Address{
  const snapshot=normalizeAddress({
@@ -67,19 +75,23 @@ const terminal=(j:LogisticsJob)=>["received","delivered","cancelled"].includes(j
 export function OrderLogisticsSection({order,menuOpen,onMenuClose}:{order:any;menuOpen?:boolean;onMenuClose?:()=>void}) {
  const {activeOrganizationId,hasPermission,hasModule}=useAuth();
  if(!activeOrganizationId||!canUseOrderLogistics(order,activeOrganizationId,hasModule,hasPermission))return null;
- return <OrderLogisticsDialog key={activeOrganizationId+":"+order.id} org={activeOrganizationId} order={order} menuOpen={menuOpen} onMenuClose={onMenuClose}/>;
+ const manager=canManageOrderLogistics(hasPermission),allowedKinds=allowedOrderLogisticsKinds(hasPermission);
+ return <OrderLogisticsDialog key={activeOrganizationId+":"+order.id+":"+manager+":"+allowedKinds.join(",")} org={activeOrganizationId} order={order} manager={manager} allowedKinds={allowedKinds} menuOpen={menuOpen} onMenuClose={onMenuClose}/>;
 }
-function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order:any;menuOpen?:boolean;onMenuClose?:()=>void}){
+function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClose}:{org:string;order:any;manager:boolean;allowedKinds:JobKind[];menuOpen?:boolean;onMenuClose?:()=>void}){
+ const canRequest=allowedKinds.length>0;
+ const initialStep=canRequest?"request":"history";
+ const initialKind=allowedKinds[0]??"pickup";
  const [localOpen,setLocalOpen]=useState(false);
  const open=menuOpen??localOpen;
- const [step,setStep]=useState<"request"|"history">("request");
+ const [step,setStep]=useState<"request"|"history">(initialStep);
  const dialogBodyRef=useRef<HTMLDivElement>(null);
  // Each view starts at the top; avoid interpolating a previous view's height,
  // which temporarily makes the dialog body overflow during the switch.
  useLayoutEffect(()=>{
   if(open&&dialogBodyRef.current)dialogBodyRef.current.scrollTop=0;
  },[open,step]);
- const [kind,setKind]=useState<JobKind>("pickup");
+ const [kind,setKind]=useState<JobKind>(initialKind);
  const [custom,setCustom]=useState(false),[address,setAddress]=useState<Address>({...emptyAddress});
  const [scheduledDate,setScheduledDate]=useState(""),[scheduledTime,setScheduledTime]=useState("");
  const scheduled=scheduledDate&&scheduledTime?scheduledDate+"T"+scheduledTime:"";
@@ -93,8 +105,8 @@ function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order
  const jobs=useQuery({queryKey:["logistics-jobs",org,order.id],queryFn:()=>listJobs(org,order.id),enabled:menuOpen===undefined||open,retry:false,refetchOnWindowFocus:false,staleTime:30000});
  const rows=[...(jobs.data??[])].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
  const active=rows.find(j=>!terminal(j));const latest=active??rows[0];
- const valid=!active&&addressValid&&destination.trim().length>=5&&Number.isFinite(Date.parse(scheduled))&&Date.parse(scheduled)>Date.now()&&jobs.isSuccess;
- const close=()=>{if(busy)return;setStep("request");setError("");setSuccess("");setScheduledDate("");setScheduledTime("");setCustom(false);setAddress({...emptyAddress});setKind("pickup");if(menuOpen!==undefined)onMenuClose?.();else setLocalOpen(false);};
+ const valid=canRequest&&allowedKinds.includes(kind)&&!active&&addressValid&&destination.trim().length>=5&&Number.isFinite(Date.parse(scheduled))&&Date.parse(scheduled)>Date.now()&&jobs.isSuccess;
+ const close=()=>{if(busy)return;setStep(initialStep);setError("");setSuccess("");setScheduledDate("");setScheduledTime("");setCustom(false);setAddress({...emptyAddress});setKind(initialKind);if(menuOpen!==undefined)onMenuClose?.();else setLocalOpen(false);};
  const save=async()=>{if(!valid||busy)return;setBusy(true);setError("");setSuccess("");try{
  const start=new Date(scheduled);
  // Keep the existing internal planning window: one hour from the requested appointment.
@@ -102,17 +114,17 @@ function OrderLogisticsDialog({org,order,menuOpen,onMenuClose}:{org:string;order
  setSuccess("Solicitação registrada.");setScheduledDate("");setScheduledTime("");await qc.invalidateQueries({queryKey:["logistics-jobs",org]});
  }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  return <>
- {menuOpen===undefined&&<div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={()=>{setStep("request");setLocalOpen(true);setError("");setSuccess("");}} className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Truck size={14}/> Logística{latest&&<span className={"max-w-28 truncate rounded-full px-1.5 py-0.5 text-[10px] "+(active?"bg-primary/10 text-primary":"bg-muted text-muted-foreground")} title={title(latest.kind)+" · "+labels[latest.status]}>{labels[latest.status]}</span>}</button></div>}
+ {menuOpen===undefined&&<div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={()=>{setStep(initialStep);setLocalOpen(true);setError("");setSuccess("");}} className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Truck size={14}/> Logística{latest&&<span className={"max-w-28 truncate rounded-full px-1.5 py-0.5 text-[10px] "+(active?"bg-primary/10 text-primary":"bg-muted text-muted-foreground")} title={title(latest.kind)+" · "+labels[latest.status]}>{labels[latest.status]}</span>}</button></div>}
  <AdminDialog open={open} onClose={close} title={step==="history"?"Histórico logístico":"Logística"} description={"OS "+(order.os_number??"—")} className="max-w-xl" bodyRef={dialogBodyRef} bodyClassName="overflow-x-hidden overscroll-contain" minimizable={!busy}
  headerActions={step==="request"&&<AdminIconButton variant="ghost" ariaLabel="Histórico logístico" title="Histórico logístico" disabled={busy} onClick={()=>{setStep("history");setError("");}}><History size={17}/></AdminIconButton>}
- footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={step==="history"?()=>setStep("request"):close}>{step==="history"?"Voltar":"Fechar"}</AdminButton>{step==="request"&&<AdminButton disabled={!valid||busy} loading={busy} onClick={()=>void save()}>Registrar</AdminButton>}</div>}>
+ footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={step==="history"&&canRequest?()=>setStep("request"):close}>{step==="history"&&canRequest?"Voltar":"Fechar"}</AdminButton>{step==="request"&&canRequest&&<AdminButton disabled={!valid||busy} loading={busy} onClick={()=>void save()}>Registrar</AdminButton>}</div>}>
  {step==="history"?<div className="space-y-3">
- {jobs.isError?<p role="alert" className="py-6 text-center text-sm text-muted-foreground">Não foi possível consultar o histórico.</p>:jobs.isPending?<p className="py-6 text-center text-sm text-muted-foreground">Carregando...</p>:!rows.length?<div className="py-10 text-center text-sm text-muted-foreground">Nenhum histórico logístico.</div>:rows.map(job=><div key={job.id} className="space-y-2 rounded-lg border border-border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{title(job.kind)}</strong><span className="rounded-full bg-muted px-2 py-1 text-xs font-semibold">{labels[job.status]}</span></div><p className="text-xs text-muted-foreground">Agendado: {date(job.window_start)}</p><p>{job.address}</p><LogisticsJobTools org={org} job={job} manager/></div>)}</div>:
+ {jobs.isError?<p role="alert" className="py-6 text-center text-sm text-muted-foreground">Não foi possível consultar o histórico.</p>:jobs.isPending?<p className="py-6 text-center text-sm text-muted-foreground">Carregando...</p>:!rows.length?<div className="py-10 text-center text-sm text-muted-foreground">Nenhum histórico logístico.</div>:rows.map(job=><div key={job.id} className="space-y-2 rounded-lg border border-border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{title(job.kind)}</strong><span className="rounded-full bg-muted px-2 py-1 text-xs font-semibold">{labels[job.status]}</span></div><p className="text-xs text-muted-foreground">Agendado: {date(job.window_start)}</p><p>{job.address}</p>{manager&&<LogisticsJobTools org={org} job={job} manager/>}</div>)}</div>:
  <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
  {latest&&<div className="rounded-lg border border-border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Status logístico {active?"atual":"mais recente"}</p><div className="mt-1 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">{title(latest.kind)} · {labels[latest.status]}</strong><span className="text-xs">{date(latest.window_start)}</span></div><p className="mt-1 text-xs text-muted-foreground">{latest.address}</p>{active&&<p className="mt-2 text-xs text-muted-foreground">Existe uma operação em andamento. Consulte o histórico para acompanhar ou reagendar.</p>}</div>}
  <FSelect label="Operação" required value={kind} disabled={Boolean(active)||busy}
    onChange={(e:any)=>setKind(e.target.value as JobKind)}
-   options={[{value:"pickup",label:"Solicitar coleta"},{value:"delivery",label:"Solicitar entrega"}]}/>
+   options={allowedKinds.map(value=>({value,label:value==="pickup"?"Solicitar coleta":"Solicitar entrega"}))}/>
  <Section title="Endereço" actions={<>
    {mapUrl&&<a href={mapUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir mapa" title="Abrir mapa"
      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-card-foreground transition-colors hover:bg-muted md:w-auto md:gap-1.5 md:px-3">

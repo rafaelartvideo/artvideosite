@@ -13,7 +13,7 @@ export type PermissionModuleGroup = { name: string; sections: PermissionSectionG
 const MODULE_LABELS: Record<string, string> = {
   internal_chat: "Chat interno",
   dashboard: "Dashboard", site: "Site", operation: "Operação", quotes: "Orçamentos", orders: "Ordens de Serviço", technician_panel: "Painel do Técnico",
-  customers: "Cadastros", customer_requests: "Pedidos Avulsos", registrations: "Cadastros", agenda: "Agenda", work_items: "Compromissos e Tarefas", field_tracking: "Mapa de Campo", inventory: "Estoque", products: "Estoque", sales: "Vendas", pdv: "PDV", finance: "Financeiro", fiscal: "Fiscal", nfse: "Notas de serviço", tools: "Ferramentas", queue: "Union Fila", pbx: "PABX Union", marketplace: "Marketplace Union", ai: "Union IA", sac_digital: "SAC Digital", categories: "Categorias",
+  customers: "Cadastros", customer_requests: "Pedidos Avulsos", registrations: "Cadastros", agenda: "Agenda", work_items: "Compromissos e Tarefas", field_tracking: "Logística", inventory: "Estoque", products: "Estoque", sales: "Vendas", pdv: "PDV", finance: "Financeiro", fiscal: "Fiscal", nfse: "Notas de serviço", tools: "Ferramentas", queue: "Union Fila", pbx: "PABX Union", marketplace: "Marketplace Union", ai: "Union IA", sac_digital: "SAC Digital", categories: "Categorias",
   brands: "Marcas", services: "Serviços do Site", site_settings: "Configurações do Site", settings: "Dados da Empresa",
   contact: "Contato", equipment: "Equipamentos", checklists: "Checklists", general_services: "Serviços Gerais", service_types: "Tipos de Atendimento",
   situations: "Situações da OS", terms: "Termos/Garantia", employees: "Cadastros — Acesso ao sistema", roles: "Funções e Permissões", documents: "Documentos", organizations: "Empresas Parceiras",
@@ -22,7 +22,6 @@ const MODULE_LABELS: Record<string, string> = {
 // Todos os recursos da central de Ferramentas usam o mesmo grupo visual,
 // sem compartilhar autorização entre integrações diferentes.
 const TOOL_MODULE_SECTIONS: Record<string, string> = {
-  field_tracking: "Mapa de Campo",
   queue: "Union Senhas",
   pbx: "PABX Union",
   marketplace: "Marketplace Union",
@@ -99,6 +98,12 @@ export function permissionModuleName(permission: PermissionRecord) {
 export function permissionSectionName(permission: PermissionRecord) {
   const key = String(permission.key || "");
   const module = key.split(".")[0];
+  if (module === "field_tracking") {
+    if (key.startsWith("field_tracking.jobs.")) return "Coletas e entregas";
+    if (key === "field_tracking.view") return "Acesso";
+    if (key === "field_tracking.share") return "Motoristas";
+    return "Gestão";
+  }
   if (key.startsWith("notifications.")) {
     const scope = key.split(".")[1];
     const labels: Record<string, string> = {
@@ -366,6 +371,9 @@ export function permissionDependencies(key: string) {
   if (key === "whatsapp.inbox.menu.view") return ["whatsapp.inbox.view"];
   // Sharing GPS (driver portal/reporter) is not permission to see other locations.
   if (key === "field_tracking.share") return ["tools.view"];
+  if (key === "field_tracking.jobs.view") return ["orders.view"];
+  if (key === "field_tracking.jobs.request_pickup" || key === "field_tracking.jobs.request_delivery") return ["field_tracking.jobs.view", "orders.view"];
+  if (key === "field_tracking.manage") return ["field_tracking.view", "tools.view"];
   if (key === "customers.menu.view") return ["customers.view"];
   if (key === "customers.module.create") return ["customers.menu.view", "customers.create", "customers.view"];
   if (key === "platform.catalog.view") return ["tools.view"];

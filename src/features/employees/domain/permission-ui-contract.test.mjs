@@ -279,10 +279,12 @@ test("funções exibem nomes resumidos e abrem lista completa sem editar o perfi
 });
 
 
-test("Ferramentas exposes independent Anatel and field-map access without treating GPS sharing as viewing",()=>{
+test("Ferramentas exposes independent Anatel and Logistics has a separate group without treating GPS sharing as viewing",()=>{
  const keys=["tools.view","tools.anatel.view","field_tracking.view","field_tracking.share","queue.view","pbx.view","marketplace.view","ai.view","whatsapp.inbox.menu.view","settings.channels.view"];
- const group=taxonomy.buildPermissionGroups(keys.map((key,id)=>({id:String(id),key}))).find(g=>g.name==="Ferramentas");
- assert.deepEqual(new Set(group.permissions.map(p=>p.key)),new Set(keys));
+ const groups=taxonomy.buildPermissionGroups(keys.map((key,id)=>({id:String(id),key})));
+ const group=groups.find(g=>g.name==="Ferramentas");
+ assert.deepEqual(new Set(group.permissions.map(p=>p.key)),new Set(keys.filter(key=>!key.startsWith("field_tracking."))));
+ assert.deepEqual(new Set(groups.find(g=>g.name==="Logística").permissions.map(p=>p.key)),new Set(["field_tracking.view","field_tracking.share"]));
  assert.equal(taxonomy.permissionSectionName({key:"tools.anatel.view"}),"Anatel");
  assert.equal(taxonomy.permissionPresentationKind({key:"tools.anatel.view"}),"visual");
  assert.deepEqual(taxonomy.permissionDependencies("field_tracking.share"),["tools.view"]);

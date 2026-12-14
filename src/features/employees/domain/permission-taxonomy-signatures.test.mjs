@@ -35,13 +35,14 @@ test("groups Ferramentas permissions by integrated module", () => {
   );
   const ferramentas = groups.find(group => group.name === "Ferramentas");
   assert.ok(ferramentas);
-  assert.equal(ferramentas.permissions.length, keys.length - 1);
+  assert.equal(ferramentas.permissions.length, keys.length - 2);
   assert.deepEqual(
     ferramentas.sections.map(section => section.name),
-    ["Acesso geral", "Mapa de Campo", "Marketplace Union", "PABX Union",
+    ["Acesso geral", "Marketplace Union", "PABX Union",
       "SAC Digital", "Union IA", "Union Senhas"],
   );
   assert.equal(groups.find(group => group.name === "Agenda")?.permissions.length, 1);
+  assert.equal(groups.find(group => group.name === "Logística")?.permissions.length, 1);
 });
 
 test("individual tool permissions require access to Ferramentas", () => {
@@ -52,4 +53,16 @@ test("individual tool permissions require access to Ferramentas", () => {
   ]) {
     assert.ok(taxonomy.permissionDependencies(key).includes("tools.view"), key);
   }
+});
+
+test("logistics requests are grouped separately and never require tracking management", () => {
+  const keys = ["field_tracking.view", "field_tracking.manage", "field_tracking.share", "field_tracking.jobs.view", "field_tracking.jobs.request_pickup", "field_tracking.jobs.request_delivery"];
+  const [group] = taxonomy.buildPermissionGroups(keys.map(key => ({id:key,key})));
+  assert.equal(group.name, "Logística");
+  assert.equal(group.permissions.length, 6);
+  assert.deepEqual(group.sections.find(section => section.name === "Coletas e entregas").permissions.map(p => p.key).sort(), keys.slice(3).sort());
+  for (const key of keys.slice(4)) {
+    assert.deepEqual(taxonomy.permissionDependencies(key), ["field_tracking.jobs.view", "orders.view"]);
+  }
+  assert.deepEqual(taxonomy.permissionDependencies("field_tracking.jobs.view"), ["orders.view"]);
 });

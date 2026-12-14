@@ -30,7 +30,7 @@ function findScrollRoot(node: HTMLElement) {
  * A camada de dados do módulo controla cursor/páginas, cache e permissões.
  */
 export function AdminProgressiveTable({
-  children, className, legend, countLabel, hasActiveFilters, square, fill = false, loadedCount, totalCount, hasMore, loadingMore,
+  children, className, legend, countLabel, hasActiveFilters, square, fadeBottom=false, fill = false, loadedCount, totalCount, hasMore, loadingMore,
   loadMoreError, onLoadMore, onRetry,
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
