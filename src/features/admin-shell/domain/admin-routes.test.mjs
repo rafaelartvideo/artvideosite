@@ -72,5 +72,5 @@ test("Auditoria está em Operação, mantém links antigos e possui Voltar no ca
   assert.ok(admin.includes('path="operation/audit/*" element={<TabAuditLog onBack='));
   assert.match(page, /title="Auditoria"/);
   assert.ok(page.includes('subtitle="Histórico de alterações realizadas nos dados do CRM."'));
-  assert.ok(page.includes('actions={<AdminButton variant="secondary" size="sm" onClick={onBack}>Voltar</AdminButton>}'));
+  assert.match(page, /<OperationPageHeader[\s\S]*?title="Auditoria"[\s\S]*?onBack=\{onBack\}/);
 });

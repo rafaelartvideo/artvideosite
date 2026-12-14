@@ -1,6 +1,6 @@
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useMemo, useState } from "react";
 import { ShieldCheck } from "lucide-react";
@@ -25,8 +25,8 @@ import {
   AdminPage,
   BtnPrimary,
   BtnSecondary,
-  AdminStickyToolbar,
-  PageHeader,
+  OperationActionFooter,
+  OperationPageHeader,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
@@ -320,7 +320,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
 
   if (editorOpen) {
     if (routeResourceId !== "new" && !editing) {
-      return <AdminPage open onClose={closeEditor} breadcrumb="Operação > Funções e Permissões" title="Carregando função"><LoadingState /></AdminPage>;
+      return <AdminPage open onClose={closeEditor} breadcrumb="Operação > Funções e Permissões" title="Funções e Permissões"><OperationPreparing /></AdminPage>;
     }
     const creating = routeResourceId === "new";
     return <AdminPage
@@ -355,22 +355,24 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
           /> : <LoadingState text="Carregando permissões da função..." />}
         </Section>
       </div>
-      <AdminStickyToolbar className="justify-end">
+      <OperationActionFooter className="justify-end">
         <BtnSecondary onClick={closeEditor}>Cancelar</BtnSecondary>
         {(creating ? canCreate : canEdit || canManagePermissions) && <BtnPrimary onClick={save} disabled={!permissionListReady || !catalogReady} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
-      </AdminStickyToolbar>
+      </OperationActionFooter>
     </AdminPage>;
   }
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-    <PageHeader
+    <OperationPageHeader
       title="Funções e Permissões"
+      onBack={onBack}
+      actions={canCreate && <BtnPrimary onClick={openNew}>Novo</BtnPrimary>}
       subtitle="Configure os perfis-base e os acessos herdados pelos funcionários."
     />
 
     {canViewTable && <AdminProgressiveTable loadedCount={pagedRoles.length} totalCount={roles.length} countLabel="perfis" hasActiveFilters={false} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>
-      {loading ? <AdminWorkspaceSkeleton columns={5} rows={pageSize} /> : roles.length === 0 ? <EmptyState icon={ShieldCheck} title="Nenhuma função cadastrada" message="Cadastre a primeira função para definir permissões." /> : <>
+      {loading ? <OperationPreparing /> : roles.length === 0 ? <EmptyState icon={ShieldCheck} title="Nenhuma função cadastrada" message="Cadastre a primeira função para definir permissões." /> : <>
         <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[720px]">
             <thead><tr><th className="text-left">Função</th><th className="text-left">Descrição</th><th className="text-left">Vinculados</th><th className="text-left">Status</th></tr></thead>
@@ -415,9 +417,6 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
         </li>)}
       </ul>
     </AdminDialog>
-    <AdminStickyToolbar>
-      <BtnSecondary onClick={onBack}>Voltar</BtnSecondary>
-      {canCreate && <BtnPrimary onClick={openNew}>Novo</BtnPrimary>}
-    </AdminStickyToolbar>
+    
   </div>;
 }

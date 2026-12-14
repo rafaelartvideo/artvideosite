@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { AlertCircle, ArrowLeft, GripHorizontal, LoaderCircle, MoreVertical, Pause, Play, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ChevronLeft, GripHorizontal, LoaderCircle, MoreVertical, Pause, Play, X } from "lucide-react";
 import { AdminBackContext, AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import { cn } from "@/shared/domain/formatters";
 import { activateAdminFloatingDialog, clampAdminDialogPosition, preventAdminDialogOutsideInteraction, resolveAdminBrowserBottomInset } from "@/shared/ui/admin/admin-dialog-behavior.mjs";
@@ -904,6 +904,27 @@ export function PageHeader({ title, subtitle, eyebrow, actions, className = "" }
       )}
     </header>
   );
+}
+
+/** Cabeçalho das páginas de Operação: navegação e ação principal na mesma linha. */
+export function OperationPageHeader({title, subtitle, actions, onBack, className = ""}: {
+  title: React.ReactNode; subtitle?: string; actions?: React.ReactNode; onBack?: () => void; className?: string;
+}) {
+  const contextualBack = React.useContext(AdminBackContext);
+  const back = onBack ?? contextualBack;
+  return <header className={cn("flex min-w-0 items-start gap-3 border-b border-border pb-5", className)}>
+    {back && <button type="button" onClick={back} aria-label="Voltar" title="Voltar" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><ChevronLeft size={20} aria-hidden="true" /></button>}
+    <div className="min-w-0 flex-1">
+      <h1 className="break-words text-xl font-bold leading-tight tracking-[-0.025em] text-foreground sm:text-2xl">{title}</h1>
+      {subtitle && <p className="mt-1 max-w-3xl break-words text-sm leading-relaxed text-muted-foreground">{subtitle}</p>}
+    </div>
+    {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
+  </header>;
+}
+
+/** Formulários mantêm as ações de confirmação, em fluxo normal, sem sobrepor conteúdo. */
+export function OperationActionFooter({className = "", children, ...props}: React.HTMLAttributes<HTMLDivElement>) {
+  return <div {...props} className={cn("flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-4 sm:px-5",className)}>{children}</div>;
 }
 
 export function BtnPrimary({ children, onClick, disabled, loading = false, loadingText, type = "button", className = "" }: {

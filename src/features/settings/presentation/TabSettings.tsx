@@ -1,10 +1,10 @@
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
 import { CircleHelp } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useCompanySettingsQuery, useSaveCompanySettingsMutation } from "./useCompanySettingsQuery";
-import { AdminSegmentedControl, AdminStickyToolbar, BtnPrimary, BtnSecondary, PageHeader, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminSegmentedControl, BtnPrimary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FPhoneInput } from "@/shared/ui/admin/AdminFormControls";
 import { Toast } from "@/shared/ui/admin/AdminFeedback";
 import { ImageUpload } from "@/shared/ui/admin/AdminMedia";
@@ -147,11 +147,13 @@ export function TabSettings({ onBack, identityOnly = false }: {
   };
 
   if (!canView) return null;
-  if (query.isPending) return <AdminWorkspaceSkeleton variant="details" rows={4} columns={4} />;
+  if (query.isPending) return <OperationPreparing />;
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-    <PageHeader
+    <OperationPageHeader
+      onBack={onBack}
+      actions={canUpdate && <BtnPrimary onClick={save} loading={saveSettings.isPending} loadingText="Salvando...">Salvar</BtnPrimary>}
       title={<span className="inline-flex items-center gap-2">
         Dados da empresa
         {isPartnerOrganization && !identityOnly && <span className="relative inline-flex">
@@ -209,6 +211,6 @@ export function TabSettings({ onBack, identityOnly = false }: {
         </div></Section>}
       </div>
       {!identityOnly && section === "data" && activeOrganization?.is_owner && !activeOrganization.is_platform_operator && activeOrganizationId && <CompanySegmentsSettings organizationId={activeOrganizationId} />}
-      <AdminStickyToolbar><BtnSecondary onClick={onBack} disabled={busy}>Voltar</BtnSecondary>{canUpdate && <BtnPrimary onClick={save} loading={saveSettings.isPending} loadingText="Salvando...">Salvar</BtnPrimary>}</AdminStickyToolbar>
+      
   </div>;
 }

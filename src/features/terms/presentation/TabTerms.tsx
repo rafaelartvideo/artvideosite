@@ -1,4 +1,4 @@
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
 import { Eye, Pencil } from "lucide-react";
@@ -10,10 +10,10 @@ import {
   AdminCardHeader,
   AdminIconButton,
   AdminPage,
-  AdminStickyToolbar,
+  OperationActionFooter,
   BtnPrimary,
   BtnSecondary,
-  PageHeader,
+  OperationPageHeader,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
 import { StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
@@ -194,13 +194,14 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
   };
 
   if (!canView) return null;
-  if (loading) return <AdminWorkspaceSkeleton pageHeader variant="table" rows={2} columns={6} extraDetails stickyToolbar />;
+  if (loading) return <OperationPreparing />;
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-    <PageHeader
+    <OperationPageHeader
       title="Termos/Garantia"
+      onBack={onBack}
       subtitle="Consulte os termos da Union World e personalize o certificado de garantia da empresa."
     />
 
@@ -276,9 +277,7 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
       </div>
     </AdminCard>
 
-    <AdminStickyToolbar>
-      <BtnSecondary onClick={onBack}>Voltar</BtnSecondary>
-    </AdminStickyToolbar>
+    
 
     {editor?.kind === "term" && <AdminPage
       open
@@ -325,10 +324,10 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
         </Section>
       </div>
 
-      <AdminStickyToolbar className="justify-end">
+      <OperationActionFooter className="justify-end">
         <BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>
         {canEditTerms && <BtnPrimary onClick={() => void saveTerm()} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
-      </AdminStickyToolbar>
+      </OperationActionFooter>
     </AdminPage>}
 
     {certificateOpen && <WarrantyTemplateEditor

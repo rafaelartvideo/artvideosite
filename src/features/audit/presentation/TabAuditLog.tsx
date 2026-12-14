@@ -1,13 +1,13 @@
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, History, RotateCcw } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { AdminButton, AdminCard, AdminDialog, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminDialog, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { EmptyState, LoadingState } from "@/shared/ui/admin/AdminFeedback";
@@ -748,12 +748,12 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="min-w-0 space-y-5">
-{logsQuery.isPending ? <AdminWorkspaceSkeleton pageHeader searchFields={7} columns={7} rows={pageSize} /> : <>
-      <PageHeader
+{logsQuery.isPending ? <OperationPreparing /> : <>
+      <OperationPageHeader
         title="Auditoria"
         subtitle="Histórico de alterações realizadas nos dados do CRM."
         className="flex-row items-center justify-between gap-3 sm:!items-center"
-        actions={<AdminButton variant="secondary" size="sm" onClick={onBack}>Voltar</AdminButton>}
+        onBack={onBack}
       />
 
       <AdminSearchPanel title="Buscar na auditoria" headerActions={<>

@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Eye, FileSignature } from "lucide-react";
 import { PRINT_FIELD_REGISTRY, normalizePrintSelectedFields } from "../domain/print-field-registry";
 import { cn } from "@/shared/domain/formatters";
 import { AdminSelect, FDecimalInput, FIntegerInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
-import { AdminCard, AdminCardContent, AdminCardHeader, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminCard, AdminCardContent, AdminCardHeader, OperationActionFooter, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 import { PrintTemplatePreview } from "./PrintTemplatePreview";
 import type { EmployeeSignatureSource, PrintTemplateEditorValue } from "../domain/print-template";
@@ -271,10 +271,10 @@ export function PrintTemplateEditor({ initialValue, onCancel, onSave, saving }: 
       </aside>
     </div>
 
-    <AdminStickyToolbar className="w-full flex-col-reverse gap-2 !rounded-none !border-x-0 border-t sm:mx-auto sm:w-1/2 sm:flex-row sm:justify-end sm:px-5">
+    <OperationActionFooter className="w-full flex-col-reverse gap-2 !rounded-none !border-x-0 border-t sm:mx-auto sm:w-1/2 sm:flex-row sm:justify-end sm:px-5">
       <BtnSecondary className="w-full sm:w-auto" onClick={onCancel} disabled={saving}>Cancelar</BtnSecondary>
       <BtnPrimary className="w-full sm:w-auto" onClick={() => { void save(); }} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>
-    </AdminStickyToolbar>
+    </OperationActionFooter>
   </div>;
 }
 

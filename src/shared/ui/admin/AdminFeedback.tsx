@@ -198,6 +198,11 @@ export function LoadingState({ text = "Carregando..." }: { text?: React.ReactNod
   </div>;
 }
 
+/** Carregamento de Operação sem placeholders, centralizado na área de conteúdo. */
+export function OperationPreparing() {
+  return <div className="flex min-h-[50vh] w-full items-center justify-center"><LoadingState text="Preparando..." /></div>;
+}
+
 export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLabel = "Adicionar" }: {
   icon?: React.ElementType;
   title: string;

@@ -1,5 +1,5 @@
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useState } from "react";
@@ -15,8 +15,8 @@ import {
   AdminPage,
   BtnPrimary,
   BtnSecondary,
-  AdminStickyToolbar,
-  PageHeader,
+  OperationActionFooter,
+  OperationPageHeader,
 } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { EmptyState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
@@ -166,12 +166,12 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   };
 
   if (!canView) return null;
-  if (query.isPending) return <AdminWorkspaceSkeleton rows={pageSize} columns={5} />;
+  if (query.isPending) return <OperationPreparing />;
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     {!editorOpen && <>
-      <PageHeader title="Checklists" subtitle={`${profiles.length} checklist${profiles.length === 1 ? "" : "s"} cadastrado${profiles.length === 1 ? "" : "s"}`} />
+      <OperationPageHeader title="Checklists" subtitle={`${profiles.length} checklist${profiles.length === 1 ? "" : "s"} cadastrado${profiles.length === 1 ? "" : "s"}`} onBack={onBack} actions={canManage && <BtnPrimary onClick={() => onRouteChange?.("new", null)}>Novo</BtnPrimary>} />
       <AdminCard>
         {!profiles.length ? <div className="p-8"><EmptyState icon={ClipboardCheck} title="Nenhum checklist cadastrado" message="Crie o primeiro checklist para organizar Entrada, Diagnóstico e Saída/QC dos equipamentos." /></div> : <>
           <div className="overflow-x-auto"><TopTableScrollbar />
@@ -196,10 +196,7 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           <PaginationBar page={safePage} pageSize={pageSize} totalItems={profiles.length} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
         </>}
       </AdminCard>
-      <AdminStickyToolbar>
-        <BtnSecondary onClick={onBack}>Voltar</BtnSecondary>
-        {canManage && <BtnPrimary onClick={() => onRouteChange?.("new", null)}>Novo</BtnPrimary>}
-      </AdminStickyToolbar>
+      
     </>}
 
     {editorOpen && draft && <AdminPage open onClose={closeEditor} breadcrumb="Operação > Checklists" title={draft.id ? "Editar checklist" : "Novo checklist"} subtitle="Configure etapas, situação vinculada, bloqueios e itens técnicos" maxW="max-w-7xl">
@@ -239,7 +236,7 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           </AdminCard>)}</div>
         </section>
       </div>
-      <AdminStickyToolbar className="justify-end gap-2"><BtnSecondary onClick={closeEditor}>Cancelar</BtnSecondary><BtnPrimary disabled={saving} onClick={() => void persist()}>{saving ? "Salvando..." : "Salvar"}</BtnPrimary></AdminStickyToolbar>
+      <OperationActionFooter className="justify-end gap-2"><BtnSecondary onClick={closeEditor}>Cancelar</BtnSecondary><BtnPrimary disabled={saving} onClick={() => void persist()}>{saving ? "Salvando..." : "Salvar"}</BtnPrimary></OperationActionFooter>
     </AdminPage>}
   </div>;
 }

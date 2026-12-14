@@ -12,6 +12,7 @@ import { PlatformCrmHub } from "@/features/admin-shell/presentation/PlatformCrmH
 import { isAdminModuleEnabled, operationItems, permissionForTab, siteItems } from "@/features/admin-shell/navigation-config";
 import { adminPath, parentAdminTab, resolveAdminRoute } from "@/features/admin-shell/admin-routes";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { OrdersWorkspaceSkeleton } from "@/features/orders/presentation/OrdersSkeletons";
 import { AdminDialog, AdminStickyToolbar, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
@@ -571,7 +572,7 @@ export function AdminDashboard({
       >
       <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
-          activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
+          operationModule ? <OperationPreparing /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
             ? <OrdersWorkspaceSkeleton displayMode="list" sharedView={false} hasPermission={hasPermission}
                 hasActiveFilters={false} pageSize={10} totalItems={0} />
             : <AdminWorkspaceSkeleton

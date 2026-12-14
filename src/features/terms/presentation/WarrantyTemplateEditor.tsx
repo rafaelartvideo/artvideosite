@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminPage, OperationActionFooter, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import type { WarrantyCertificateTemplate } from "@/features/orders/application/warranty-certificate-template";
 
@@ -69,9 +69,9 @@ export function WarrantyTemplateEditor({
         </div>}
       </Section>)}
     </div>
-    <AdminStickyToolbar className="justify-end">
+    <OperationActionFooter className="justify-end">
       <BtnSecondary onClick={onClose} disabled={saving}>Voltar</BtnSecondary>
       {canManage && <BtnPrimary onClick={()=>onSave(draft)} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
-    </AdminStickyToolbar>
+    </OperationActionFooter>
   </AdminPage>;
 }
