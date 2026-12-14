@@ -240,7 +240,10 @@ test("OS original e retorno trocam sem remontar página ou piscar o skeleton", a
   assert.match(tab, /transitionPending=\{switchingRoutedOrder\}/);
   assert.doesNotMatch(page, /data-order-switch-overlay/);
   assert.doesNotMatch(page, /<OrderDetailsContentSkeleton/);
-  assert.match(page, /if \(visible && transitionPending\) return <OrderDetailsSkeleton/);
+  assert.match(page, /\{transitionPending \? <div[^>]*aria-busy="true"/);
+  assert.match(page, /Preparando OS\.\.\./);
+  assert.match(page, /\{!transitionPending && <>/);
+  assert.doesNotMatch(page, /if \(visible && transitionPending\) return <OrderDetailsSkeleton/);
   assert.match(page, /!returnDiagnosisActive && !isDisposal && <OrderDetailSectionTabs/);
   assert.doesNotMatch(page, /showSwitchLoading/);
   assert.match(skeleton, /export function OrderDetailsContentSkeleton/);

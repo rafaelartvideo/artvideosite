@@ -570,7 +570,7 @@ export function TabOrders({
     const routeOrganizationId = workspaceBase.organizationId;
     void queryClient.fetchQuery({
       queryKey: ["orders", "route-preview", routeOrganizationId, initialOrderId],
-      staleTime: 30_000,
+      staleTime: 5 * 60_000,
       queryFn: () => getServiceOrderForRoute(routeOrganizationId, initialOrderId),
     }).then(order => {
         if (!order) {
