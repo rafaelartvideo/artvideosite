@@ -74,7 +74,7 @@ test("server grants cached-only lookup solely to service role and validates pbx 
   assert.match(edge,/admin\.rpc\("pbx_resolve_cached_contacts_v2"/);
   assert.match(edge,/\.createSignedUrl\(path,3600\)/);
   assert.doesNotMatch(edge,/signedBridge\(|cachedWhatsAppAvatar\(|presence_subscribe/);
-  assert.ok(edge.length < 20000);
+  assert.ok(edge.length < 16000);
   assert.match(edge,/action==="save"/);
   assert.match(edge,/action==="list"/);
   assert.match(edge,/code:"already_crm"/);
