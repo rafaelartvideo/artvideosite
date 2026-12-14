@@ -1,9 +1,12 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { Section } from "@/shared/ui/admin/AdminLayout";
 import { formatDateTime } from "@/shared/domain/formatters";
 type Consumption={os_count:number|null;sales_count:number|null;last_operation_at:string|null;paid_entries:number|null;received_gross:number|null;last_receipt_at:string|null;days_since_receipt:number|null};
+type Loyalty={frequency_365:number;received_365:number;historical_received:number;days_since_receipt:number|null;loyalty_segment:string};
+const loyaltyLabels:Record<string,string>={vip:"VIP sugerido",recurring:"Recorrente",recent:"Recente",followup:"Acompanhar",reactivation:"Possível reativação",no_history:"Sem recebimento registrado"};
 const money=(value:number)=>Number(value).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 export function CustomerCommercialSummary({organizationId,entityId}:{organizationId:string;entityId:string}){
  const {user,activeOrganizationId,hasPermission}=useAuth();
@@ -18,6 +21,8 @@ export function CustomerCommercialSummary({organizationId,entityId}:{organizatio
   if(open.error||won.error||recent.error)throw Error("Negócios indisponíveis");
   return {open:open.count||0,won:won.count||0,recent:recent.data||[]};
  }});
+ const [loyaltyOpen,setLoyaltyOpen]=useState(false);
+ const loyalty=useQuery({queryKey:["crm-loyalty-profile",organizationId,user?.id,entityId],enabled:finance&&loyaltyOpen,staleTime:60000,retry:false,queryFn:async()=>{const {data,error}=await supabase.from("crm_customer_loyalty").select("frequency_365,received_365,historical_received,days_since_receipt,loyalty_segment").eq("organization_id",organizationId).eq("id",entityId).maybeSingle();if(error)throw error;return data as Loyalty|null;}});
  const receipts=useQuery({queryKey:["crm-customer-receipts",organizationId,user?.id,entityId],enabled:finance,staleTime:30000,retry:false,queryFn:async()=>{
   const {data,error}=await supabase.rpc("crm_customer_receipts_summary",{p_organization_id:organizationId,p_entity_id:entityId});if(error)throw error;
   return ((data||[])[0]||null) as {receipts_count:number;received_gross:number;last_receipt_at:string|null}|null;
@@ -41,5 +46,6 @@ export function CustomerCommercialSummary({organizationId,entityId}:{organizatio
  {profile.last_operation_at&&<div><p className="text-xs text-muted-foreground">Última operação disponível</p><p className="text-sm font-semibold">{formatDateTime(profile.last_operation_at,"—")}</p></div>}
  {finance&&profile.paid_entries!=null&&<><div><p className="text-xs text-muted-foreground">Lançamentos com recebimento</p><p className="text-sm font-semibold">{profile.paid_entries}</p></div><div><p className="text-xs text-muted-foreground">Recência de recebimento</p><p className="text-sm font-semibold">{days==null?"—":days+" dias"}</p></div><div><p className="text-xs text-muted-foreground">Sugestão comercial</p><p className="text-sm font-semibold">{relationship}</p></div></>}
  </div>{finance&&profile.paid_entries!=null&&<p className="text-xs text-muted-foreground">Sugestão baseada na última baixa: até 90 dias, de 91 a 180 dias ou acima de 180 dias. Não é uma classificação de satisfação nem uma previsão de compra.</p>}</div>}
+ {finance&&<details open={loyaltyOpen} onToggle={e=>setLoyaltyOpen(e.currentTarget.open)} className="mt-4 border-t border-border pt-3"><summary className="cursor-pointer text-xs font-semibold text-primary">Fidelização e valor histórico</summary>{loyaltyOpen&&<div className="mt-3 space-y-2">{loyalty.isError?<p className="text-xs text-destructive">Não foi possível consultar fidelização.</p>:loyalty.isPending?<p className="text-xs text-muted-foreground">Consultando…</p>:loyalty.data?<><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-muted-foreground">Perfil sugerido</p><p className="text-sm font-semibold">{loyaltyLabels[loyalty.data.loyalty_segment]||"—"}</p></div><div><p className="text-xs text-muted-foreground">Lançamentos recebidos (365 dias)</p><p className="text-sm font-semibold">{loyalty.data.frequency_365}</p></div><div><p className="text-xs text-muted-foreground">Recebimentos brutos (365 dias)</p><p className="text-sm font-semibold">{money(loyalty.data.received_365)}</p></div><div><p className="text-xs text-muted-foreground">Valor histórico recebido</p><p className="text-sm font-semibold">{money(loyalty.data.historical_received)}</p></div></div><p className="text-xs text-muted-foreground">VIP sugerido: entre os 20% de maior valor recebido no último ano (mínimo de 10 clientes com valor positivo), com dois ou mais lançamentos recebidos e última baixa até 90 dias. Empates podem ampliar o grupo. A frequência conta lançamentos, não compras. Valor histórico não é lucro nem LTV futuro.</p></>:<p className="text-xs text-muted-foreground">Perfil disponível apenas para clientes ativos e com permissão financeira.</p>}</div>}</details>}
  {deals.data?.recent.length? <div className="mt-3 divide-y divide-border">{deals.data.recent.map(d=><div key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"><span className="font-semibold">{d.title}</span><span className="text-muted-foreground">{stages[d.stage]||d.stage} · {money(d.estimated_value)} estimados</span></div>)}</div>:deals.isSuccess?<p className="mt-2 text-xs text-muted-foreground">Nenhum negócio registrado.</p>:null}</Section>;
 }
