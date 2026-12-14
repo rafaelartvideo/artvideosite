@@ -29,7 +29,7 @@ export function usePbxSavedContactCards(
   const cacheRevision = useRef(revision);
   const [cards, setCards] = useState<Record<string, PbxSavedContactCard>>({});
   const [refreshTick,setRefreshTick]=useState(0);
-  const keys = Array.from(new Set(numbers.map(pbxContactPhoneKey).filter(Boolean))).slice(0, 12).sort().join("|");
+  const keys = Array.from(new Set(numbers.map(pbxContactPhoneKey).filter(Boolean))).sort().join("|");
 
   // A contact that stays selected must not retain a missing/expired avatar forever.
   // Only refresh stored contact cards while the workspace is visible, never WuzAPI.
@@ -60,13 +60,22 @@ export function usePbxSavedContactCards(
     setCards(old => ({ ...old, ...fromCache }));
     if (!fresh.length) return () => controller.abort();
 
-    void supabase.functions.invoke<EndpointResponse>("union-pbx-contact-cards", {
-      body: { organization_id: organizationId, numbers: fresh },
-      signal: controller.signal,
-    }).then(({ data, error }) => {
-      if (controller.signal.aborted) return;
-      if (error || !data?.success || !Array.isArray(data.contacts)) throw new Error("Consulta de contatos indisponível.");
-      const byKey = new Map(data.contacts.map(row => [pbxContactPhoneKey(row.number || ""), row]));
+    const batches=Array.from({length:Math.ceil(fresh.length/12)},(_,i)=>fresh.slice(i*12,(i+1)*12));
+    void (async()=>{
+      // Requests remain bounded and only uncached numbers are fetched as pages appear.
+      const contacts:NonNullable<EndpointResponse["contacts"]>=[];
+      for(const batch of batches){
+        if(controller.signal.aborted)return;
+        const {data,error}=await supabase.functions.invoke<EndpointResponse>("union-pbx-contact-cards",{
+          body:{organization_id:organizationId,numbers:batch},signal:controller.signal,
+        });
+        if(error||!data?.success||!Array.isArray(data.contacts))throw new Error("Consulta de contatos indisponível.");
+        contacts.push(...data.contacts);
+      }
+      return contacts;
+    })().then(contacts => {
+      if (controller.signal.aborted || !contacts) return;
+      const byKey = new Map(contacts.map(row => [pbxContactPhoneKey(row.number || ""), row]));
       const updates: Record<string, PbxSavedContactCard> = {};
       for (const key of fresh) {
         const row = byKey.get(key);
