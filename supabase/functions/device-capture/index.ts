@@ -26,6 +26,7 @@ type CaptureSession = {
   created_by: string;
   capture_context: "order" | "product" | "registration" | "quote";
   quote_targets: Array<{id:string;label:string}>;
+  service_order_id:string|null;
   product_photo_count: number;
   product_has_cover: boolean;
   token_hash: string;
@@ -36,7 +37,7 @@ type CaptureSession = {
   last_seen_at: string | null;
 };
 
-const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,capture_context,product_photo_count,product_has_cover,quote_targets";
+const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,capture_context,product_photo_count,product_has_cover,quote_targets,service_order_id";
 
 function randomToken() {
   const bytes = new Uint8Array(32);
@@ -253,14 +254,21 @@ Deno.serve(async (request) => {
         return json({ success: false, error: "Você não possui permissão para iniciar esta captura." }, 403);
       }
 
+      let quoteOrderId:string|null=null;
       const quoteTargets: Array<{id:string;label:string}>=[];
       if(captureContext==="quote"){
         if(!Array.isArray(input.quote_targets)||!input.quote_targets.length||input.quote_targets.length>100)return json({success:false,error:"Selecione os serviços do orçamento."},400);
+        quoteOrderId=String(input.quote_order_id||"").trim()||null;
         const ids=new Set<string>();
         for(const target of input.quote_targets){
           const id=String(target?.id||"");const label=String(target?.label||"").trim().slice(0,180);
           if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||!label||ids.has(id))return json({success:false,error:"Serviço de captura inválido."},400);
           ids.add(id);quoteTargets.push({id,label});
+        }
+        if(quoteOrderId){
+          const client=createClient(supabaseUrl,anonKey,{global:{headers:{Authorization:request.headers.get("Authorization")||""}},auth:{persistSession:false}});
+          const {data:proposal,error}=await client.from("service_order_quote_proposals").select("items,status").eq("organization_id",organizationId).eq("service_order_id",quoteOrderId).maybeSingle();
+          if(error||!proposal||!["draft","renegotiation"].includes(proposal.status)||!Array.isArray(proposal.items)||quoteTargets.some(target=>!proposal.items.some((item:any)=>item.quote_item_id===target.id&&["service","custom_service"].includes(item.item_type))))return json({success:false,error:"Serviços do orçamento indisponíveis."},403);
         }
       }
       const now = new Date();
@@ -290,6 +298,7 @@ Deno.serve(async (request) => {
             purpose: "capture",
             capture_context: captureContext,
             quote_targets:quoteTargets,
+            ...(quoteOrderId?{service_order_id:quoteOrderId}:{}),
             expires_at: expiresAt,
           })
           .select("id,expires_at")
@@ -367,7 +376,7 @@ Deno.serve(async (request) => {
       const lastEventId = Math.max(0, Number(input.last_event_id || 0) || 0);
       const { data: events, error } = await admin
         .from("device_capture_events")
-        .select("id,event_type,serial_value,photo_kind,storage_path,file_name,mime_type,size_bytes,created_at,quote_item_id")
+        .select("id,event_type,serial_value,photo_kind,storage_path,file_name,mime_type,size_bytes,created_at,quote_item_id,quote_received_at")
         .eq("session_id", session.id)
         .in("event_type", ["serial", "photo"])
         .gt("id", lastEventId)
@@ -380,6 +389,7 @@ Deno.serve(async (request) => {
           outputEvents.push({ id: event.id, type: "serial", value: event.serial_value, created_at: event.created_at });
           continue;
         }
+        if(session.capture_context==="quote"&&session.service_order_id&&event.quote_received_at)continue;
         if (event.storage_path) {
           const { data: signed, error: signedError } = await admin.storage
             .from("service-images")
@@ -393,6 +403,7 @@ Deno.serve(async (request) => {
             type: "photo",
             kind: event.photo_kind,
             quote_item_id:event.quote_item_id,
+            quote_capture_link:session.capture_context==="quote"&&Boolean(session.service_order_id),
             signed_url: signed.signedUrl,
             file_name: event.file_name,
             mime_type: event.mime_type,
@@ -402,6 +413,16 @@ Deno.serve(async (request) => {
         }
       }
 
+      const quoteRemovals:Record<string,unknown>[]=[];
+      if(session.capture_context==="quote"&&session.service_order_id&&session.status==="active"&&!isExpired){
+        const {data:requested,error}=await admin.from("device_capture_events").select("id,quote_item_id").eq("session_id",session.id).eq("quote_remove_requested",true);
+        if(error)throw error;
+        if(requested?.length){
+          const {data:links,error:linkError}=await admin.from("service_order_quote_photos").select("id,capture_event_id,quote_item_id").eq("organization_id",session.organization_id).eq("service_order_id",session.service_order_id).in("capture_event_id",requested.map(row=>row.id));
+          if(linkError)throw linkError;
+          for(const link of links||[])quoteRemovals.push({event_id:link.capture_event_id,photo_id:link.id,quote_item_id:link.quote_item_id});
+        }
+      }
       const lastSeen = session.last_seen_at ? new Date(session.last_seen_at).getTime() : 0;
       const connected = Boolean(session.connected_at) && Date.now() - lastSeen < 35_000 && !isExpired && session.status === "active";
       return json({
@@ -410,6 +431,7 @@ Deno.serve(async (request) => {
         connected,
         expires_at: session.expires_at,
         events: outputEvents,
+        quote_removals:quoteRemovals,
       });
     }
 
@@ -449,6 +471,36 @@ Deno.serve(async (request) => {
       return json({ success: true, photo_count: count, has_cover: hasCover });
     }
 
+    if(action==="request_quote_photo_removal"){
+      const session=await sessionByToken(admin,String(input.session_id||""),String(input.token||""));
+      if(!session||session.capture_context!=="quote"||!session.service_order_id)return json({success:false,error:"Sessão de orçamento inválida ou expirada."},403);
+      await requireCaptureAccess(admin,session);
+      if(!await memberHasPermission(admin,session.organization_id,session.created_by,"orders.documents.remove"))return json({success:false,error:"Sem permissão para remover fotos."},403);
+      const eventId=Number(input.event_id);
+      if(!Number.isSafeInteger(eventId)||eventId<=0)return json({success:false,error:"Foto inválida."},400);
+      const {data:event,error}=await admin.from("device_capture_events").select("id,quote_item_id,quote_received_at").eq("session_id",session.id).eq("id",eventId).eq("event_type","photo").maybeSingle();
+      if(error)throw error;
+      if(!event?.quote_received_at||!session.quote_targets.some(target=>target.id===event.quote_item_id))return json({success:false,error:"Aguarde a confirmação da foto no orçamento."});
+      const {data:link,error:linkError}=await admin.from("service_order_quote_photos").select("id").eq("capture_event_id",eventId).eq("organization_id",session.organization_id).eq("service_order_id",session.service_order_id).eq("quote_item_id",event.quote_item_id).maybeSingle();
+      if(linkError)throw linkError;
+      if(link){
+        const {error:updateError}=await admin.from("device_capture_events").update({quote_remove_requested:true,quote_remove_error:null}).eq("id",eventId).eq("session_id",session.id);
+        if(updateError)throw updateError;
+      }
+      return json({success:true});
+    }
+
+    if(action==="finish_quote_photo_removal"){
+      const user=await authenticatedUser(request,supabaseUrl,anonKey);
+      if(!user)return json({success:false,error:"Usuário não autenticado."},401);
+      const session=await ownedSession(admin,String(input.session_id||""),user.id);
+      if(!session||session.capture_context!=="quote")return json({success:false,error:"Sessão inválida."},403);
+      await requireCaptureAccess(admin,session);
+      const {error}=await admin.from("device_capture_events").update({quote_remove_requested:false,quote_remove_error:String(input.error||"Não foi possível remover a foto.").slice(0,250)}).eq("session_id",session.id).eq("id",Number(input.event_id)).eq("quote_remove_requested",true);
+      if(error)throw error;
+      return json({success:true});
+    }
+
     if (action === "status") {
       const sessionId = String(input.session_id || "").trim();
       const token = String(input.token || "").trim();
@@ -468,7 +520,29 @@ Deno.serve(async (request) => {
         if (error) throw error;
         photoCount = count || 0;
       }
-      return json({ success: true, expires_at: session.expires_at, photo_count: photoCount,
+      let quotePhotos:Record<string,unknown>[]=[];
+      let quoteCanRemove=false;
+      if(session.capture_context==="quote"){
+        const {data:events,error}=await admin.from("device_capture_events").select("id,quote_item_id,storage_path,file_name,quote_received_at,quote_remove_requested,quote_remove_error").eq("session_id",session.id).eq("event_type","photo").order("id");
+        if(error)throw error;
+        const received=(events||[]).filter(event=>event.quote_received_at);
+        const links=new Set<number>();
+        if(received.length&&session.service_order_id){
+          const {data,error:linkError}=await admin.from("service_order_quote_photos").select("capture_event_id").eq("organization_id",session.organization_id).eq("service_order_id",session.service_order_id).in("capture_event_id",received.map(event=>event.id));
+          if(linkError)throw linkError;
+          for(const row of data||[])links.add(Number(row.capture_event_id));
+        }
+        const visible=(events||[]).filter(event=>session.quote_targets.some(target=>target.id===event.quote_item_id)&&(!event.quote_received_at||links.has(Number(event.id))));
+        if(visible.length){
+          const {data:signed,error:signError}=await admin.storage.from("service-images").createSignedUrls(visible.map(event=>event.storage_path),300);
+          if(signError)throw signError;
+          const urls=new Map((signed||[]).map(row=>[row.path,row.signedUrl]));
+          quotePhotos=visible.map(event=>({id:event.id,quote_item_id:event.quote_item_id,file_name:event.file_name,url:urls.get(event.storage_path)||"",state:event.quote_remove_requested?"removing":event.quote_received_at?"received":"pending",remove_error:event.quote_remove_error}));
+        }
+        photoCount=visible.length;
+        quoteCanRemove=Boolean(session.service_order_id)&&await memberHasPermission(admin,session.organization_id,session.created_by,"orders.documents.remove");
+      }
+      return json({ success: true, expires_at: session.expires_at, photo_count: photoCount, quote_photos:quotePhotos,quote_can_remove:quoteCanRemove,
         has_cover: Boolean(session.product_has_cover), capture_context: session.capture_context, quote_targets:session.capture_context==="quote"?session.quote_targets:[] });
     }
 
@@ -529,6 +603,15 @@ Deno.serve(async (request) => {
           .eq("session_id", session.id).eq("event_type", "photo");
         if (result.error) throw result.error;
         count = result.count || 0;
+        if(session.capture_context==="quote"&&session.service_order_id){
+          const {data:received,error}=await admin.from("device_capture_events").select("id").eq("session_id",session.id).not("quote_received_at","is",null);
+          if(error)throw error;
+          if(received?.length){
+            const {count:linked,error:linkError}=await admin.from("service_order_quote_photos").select("id",{count:"exact",head:true}).eq("service_order_id",session.service_order_id).eq("organization_id",session.organization_id).in("capture_event_id",received.map(row=>row.id));
+            if(linkError)throw linkError;
+            count=Math.max(0,count-received.length+(linked||0));
+          }
+        }
         const limit=session.capture_context==="quote"?20:MAX_PHOTOS;
         if (count >= limit) {
           return json({ success: false, error: `Limite de ${limit} fotos atingido nesta captura.` });
