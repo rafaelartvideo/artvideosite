@@ -25,6 +25,7 @@ export function assessOrderFiscalOperation(order){
  if(["returned_unrepaired","rejected_quote_return"].includes(order.closure_outcome))return blocked("unrepaired_return");
  if(order.return_root_id)return blocked("return_or_warranty");
  if(order.service_type?.charge_customer!==true)return blocked("special_billing");
+ if(Number(order.warranty_amount||0)>0)return blocked("paid_warranty_review");
  let service,goods;
  try{service=moneyCents(order.service_price);goods=moneyCents(order.parts_total);}catch{return blocked("commercial_values");}
  if(service+goods===0)return blocked("no_charge");
