@@ -4,6 +4,7 @@ import { uploadServiceOrderMediaFile } from "@/shared/infrastructure/media.repos
 export type OrderQuotePhoto = {
   id: string;
   mediaId: string;
+  quoteItemId: string | null;
   fileName: string;
   url: string;
 };
@@ -11,12 +12,13 @@ export type OrderQuotePhoto = {
 type PhotoRow = {
   id: string;
   media_id: string;
+  quote_item_id: string | null;
   media: { file_name: string | null; bucket_id: string; storage_path: string } | { file_name: string | null; bucket_id: string; storage_path: string }[] | null;
 };
 
 export async function listOrderQuotePhotos(organizationId: string, orderId: string): Promise<OrderQuotePhoto[]> {
   const { data, error } = await supabase.from("service_order_quote_photos")
-    .select("id,media_id,media:media(file_name,bucket_id,storage_path)")
+    .select("id,media_id,quote_item_id,media:media(file_name,bucket_id,storage_path)")
     .eq("organization_id", organizationId)
     .eq("service_order_id", orderId)
     .order("created_at", { ascending: true });
@@ -25,6 +27,7 @@ export async function listOrderQuotePhotos(organizationId: string, orderId: stri
     .map(row => ({
       id: row.id,
       mediaId: row.media_id,
+      quoteItemId: row.quote_item_id,
       media: Array.isArray(row.media) ? row.media[0] : row.media,
     }))
     .filter(row => row.media?.bucket_id === "service-images" && Boolean(row.media.storage_path));
@@ -38,7 +41,7 @@ export async function listOrderQuotePhotos(organizationId: string, orderId: stri
     .map(link => [link.path, link.signedUrl] as const));
   return rows.flatMap(row => {
     const url = byPath.get(row.media!.storage_path);
-    return url ? [{ id: row.id, mediaId: row.mediaId, fileName: row.media!.file_name || "Foto do orçamento", url }] : [];
+    return url ? [{ id: row.id, mediaId: row.mediaId, quoteItemId: row.quoteItemId, fileName: row.media!.file_name || "Foto do orçamento", url }] : [];
   });
 }
 
@@ -54,13 +57,14 @@ export function validateOrderQuotePhoto(file: File) {
   }
 }
 
-export async function addOrderQuotePhoto(organizationId: string, orderId: string, file: File) {
+export async function addOrderQuotePhoto(organizationId: string, orderId: string, file: File, quoteItemId?: string) {
   validateOrderQuotePhoto(file);
   // O otimizador/compressor é o mesmo utilizado nos anexos das OS.
   const mediaId = await uploadServiceOrderMediaFile(orderId, "attachments/quote", file, organizationId);
   try {
     const { error } = await supabase.from("service_order_quote_photos").insert({
       organization_id: organizationId, service_order_id: orderId, media_id: mediaId,
+      ...(quoteItemId ? {quote_item_id:quoteItemId} : {}),
     });
     if (error) throw error;
   } catch (error) {
