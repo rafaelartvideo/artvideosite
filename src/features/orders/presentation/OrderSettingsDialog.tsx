@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
-import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { AdminDialog, AdminSegmentedControl, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
+import { CrmHelp } from "@/features/customers/presentation/CrmUi";
+import { RotateCcw } from "lucide-react";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useCompanySettingsQuery, useSaveCompanySettingsMutation } from "@/features/settings/presentation/useCompanySettingsQuery";
 import { OrderRulesSettings, type OrderRulesSettingsHandle } from "./OrderRulesSettings";
@@ -24,6 +25,7 @@ export function OrderSettingsDialog({
   const loadedOrganizationRef = useRef<string | null>(null);
   const [requireProof, setRequireProof] = useState(false);
   const [requireDeliveryEvidence, setRequireDeliveryEvidence] = useState(false);
+  const [canRestore, setCanRestore] = useState(false);
   const [rulesDirty, setRulesDirty] = useState(false);
   const [rulesLoading, setRulesLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -81,10 +83,11 @@ export function OrderSettingsDialog({
     onRetryPreparing={() => { void companySettings.refetch(); }}
     onClose={close}
     title="Configurações das Ordens de Serviço"
-    description="Defina as exigências de conclusão, os campos e as evidências desta empresa."
+    titleAccessory={<CrmHelp label="Configurações das Ordens de Serviço">Defina as exigências de conclusão e as regras de campos, fotos e estoque desta empresa. As alterações só são aplicadas ao salvar.</CrmHelp>}
     className="w-[calc(100vw-1.5rem)] max-w-5xl"
-    bodyClassName="space-y-6 px-4 py-5 sm:px-6"
-    footer={<div className="flex w-full justify-end gap-2">
+    bodyClassName="space-y-3 p-3 sm:p-4"
+    footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">
+      {canEdit && <div className="mr-auto flex items-center gap-1"><BtnSecondary disabled={!canRestore || busy || rulesLoading} onClick={() => { rulesRef.current?.restoreDefaults(); setFeedback(null); }}><RotateCcw size={15}/> Restaurar padrão</BtnSecondary><CrmHelp label="Restaurar padrão">Restaura somente as regras do escopo selecionado (geral, atendimento, equipamento ou combinação). Não altera as exigências de conclusão. Clique em Salvar para aplicar.</CrmHelp></div>}
       <BtnSecondary onClick={close} disabled={busy}>Fechar</BtnSecondary>
       {canEdit && <BtnPrimary
         disabled={!anyChanges || busy || rulesLoading || companySettings.isPending || Boolean(companySettings.error)}
@@ -93,36 +96,20 @@ export function OrderSettingsDialog({
       >Salvar</BtnPrimary>}
     </div>}
   >
-    <section className="space-y-3 border-b border-border pb-5">
-      <h3 className="text-sm font-bold text-foreground">Conclusão da OS</h3>
-      {companySettings.isPending ? <LoadingState text="Carregando configuração de conclusão..." /> :
-        companySettings.error ? <p role="alert" className="text-sm text-destructive">{systemErrorMessage(companySettings.error, "Não foi possível carregar a configuração de comprovante.")}</p> :
-        <label className="flex min-w-0 items-start gap-3">
-          <input
-            type="checkbox"
-            checked={requireProof}
-            onChange={event => { setRequireProof(event.target.checked); setFeedback(null); }}
-            disabled={!canEdit || busy}
-            className="mt-1 h-4 w-4 shrink-0 accent-primary disabled:opacity-50"
-          />
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold text-foreground">Exigir comprovante de pagamento para concluir a OS</span>
-            <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-              Quando ativado, o comprovante é obrigatório nos tipos de atendimento que habilitam este anexo. Quando desativado, será opcional.
-            </span>
-          </span>
-        </label>}
-      {!companySettings.isPending && !companySettings.error && <label className="flex min-w-0 items-start gap-3">
-        <input type="checkbox" checked={requireDeliveryEvidence}
-          onChange={event => { setRequireDeliveryEvidence(event.target.checked); setFeedback(null); }}
-          disabled={!canEdit || busy}
-          className="mt-1 h-4 w-4 shrink-0 accent-primary disabled:opacity-50" />
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold text-foreground">Exigir evidência de entrega para concluir a OS</span>
-          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">Quando ativado, a evidência de entrega é obrigatória nos tipos de atendimento que habilitam este anexo. Caso contrário, será opcional.</span>
-        </span>
-      </label>}
-    </section>
+    <Section title="Conclusão da OS">
+      <div className="grid min-w-0 gap-4 md:grid-cols-2">
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-1"><h4 className="text-sm font-semibold text-foreground">Comprovante de pagamento</h4><CrmHelp label="Exigir comprovante de pagamento para concluir a OS">Quando ativado, o comprovante é obrigatório nos tipos de atendimento que habilitam este anexo. Quando desativado, é opcional.</CrmHelp></div>
+          <AdminSegmentedControl value={requireProof ? "on" : "off"} options={[{value:"off",label:"Desativado"},{value:"on",label:"Ativado"}]}
+            onChange={value=>{setRequireProof(value==="on");setFeedback(null);}} disabled={!canEdit || busy || companySettings.isPending || Boolean(companySettings.error)} className="grid-cols-2"/>
+        </div>
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-1"><h4 className="text-sm font-semibold text-foreground">Evidência de entrega</h4><CrmHelp label="Exigir evidência de entrega para concluir a OS">Quando ativado, a evidência é obrigatória nos tipos de atendimento que habilitam este anexo. Quando desativado, é opcional.</CrmHelp></div>
+          <AdminSegmentedControl value={requireDeliveryEvidence ? "on" : "off"} options={[{value:"off",label:"Desativado"},{value:"on",label:"Ativado"}]}
+            onChange={value=>{setRequireDeliveryEvidence(value==="on");setFeedback(null);}} disabled={!canEdit || busy || companySettings.isPending || Boolean(companySettings.error)} className="grid-cols-2"/>
+        </div>
+      </div>
+    </Section>
     <OrderRulesSettings
       ref={rulesRef}
       organizationId={organizationId}
@@ -130,6 +117,7 @@ export function OrderSettingsDialog({
       disabled={busy}
       onDirtyChange={setRulesDirty}
       onLoadingChange={setRulesLoading}
+      onRestoreAvailableChange={setCanRestore}
     />
     {feedback && <p role="status" className={feedback.type === "error" ? "text-sm text-destructive" : "text-sm text-emerald-600 dark:text-emerald-400"}>
       {feedback.message}
