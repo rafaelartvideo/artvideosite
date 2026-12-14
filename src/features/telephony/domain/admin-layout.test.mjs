@@ -144,3 +144,26 @@ test('PABX sizes both cards to the CRM viewport rather than fixing the inner lis
  height=760;resize();assert.equal(stored,'556px');
  cleanup();
 });
+
+
+test('PABX table fills the same viewport while loading, empty or populated',async()=>{
+ const base='src/features/telephony/presentation/';
+ const nav=readFileSync(base+'UnionPbxOperatorWorkspace.tsx','utf8');
+ const contacts=readFileSync(base+'PbxContactDirectory.tsx','utf8');
+ const viewport=readFileSync('src/shared/ui/admin/AdminProgressiveViewport.tsx','utf8');
+ const table=readFileSync('src/shared/ui/admin/AdminProgressiveTable.tsx','utf8');
+ for(const source of [nav,contacts]){
+  assert.match(source,/<AdminProgressiveViewport fill resetKey=[^>]*pending=\{loading\}/);
+  assert.match(source,/<AdminProgressiveTable square fill/);
+  assert.match(source,/role="status" className="flex min-h-24 flex-1 items-center justify-center/);
+ }
+ assert.ok(nav.includes('loading?"Consultando chamadas..."'));
+ assert.doesNotMatch(contacts,/if \(organizationId && active && agendaQuery\.isPending/);
+ assert.ok(viewport.includes('flex min-h-full min-w-0 flex-col'));
+ assert.ok(viewport.includes('(fade||pending)'));
+ assert.ok(viewport.includes('absolute inset-x-px bottom-px'));
+ assert.ok(table.includes('fill = false'));
+ assert.ok(table.includes('relative flex min-w-0 flex-1 flex-col'));
+ assert.ok(table.includes('flex flex-1 flex-col'));
+ for(const [name,source] of [['nav',nav],['contacts',contacts],['viewport',viewport],['table',table]])await transformWithEsbuild(source,name+'.tsx',{loader:'tsx'});
+});
