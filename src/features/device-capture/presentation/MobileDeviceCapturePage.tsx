@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { Camera, CheckCircle2, Download, Hash, ImagePlus, Loader2, RotateCcw, RotateCw, ScanLine, Send, Smartphone, Unplug, Wifi, WifiOff } from "lucide-react";
+import { Camera, CheckCircle2, Download, Hash, ImagePlus, Loader2, RotateCcw, RotateCw, ScanLine, Send, Smartphone, Trash2, Unplug, Wifi, WifiOff } from "lucide-react";
 import { useLocation, useParams } from "react-router";
 import { pairMobileOrderEditCode } from "@/features/orders/infrastructure/order-mobile-edit.gateway";
 import { pairMobileOrderChecklistCode } from "@/features/checklists/infrastructure/order-mobile-checklist.gateway";
@@ -13,6 +13,8 @@ import {
   uploadDeviceCapturePhoto,
   type DeviceCapturePhotoKind,
   type QuoteCaptureTarget,
+  type QuoteCapturePhoto,
+  requestQuoteCapturePhotoRemoval,
 } from "@/features/orders/infrastructure/device-capture.gateway";
 
 const SERIAL_BARCODE_FORMATS = [
@@ -194,6 +196,11 @@ export function MobileDeviceCapturePage() {
   const [hasCover, setHasCover] = useState(false);
   const [quoteTargets,setQuoteTargets]=useState<QuoteCaptureTarget[]>([]);
   const [quoteItemId,setQuoteItemId]=useState("");
+  const [quotePhotos,setQuotePhotos]=useState<QuoteCapturePhoto[]>([]);
+  const [quoteCanRemove,setQuoteCanRemove]=useState(false);
+  const [removingQuotePhoto,setRemovingQuotePhoto]=useState<number|null>(null);
+  const [viewQuotePhoto,setViewQuotePhoto]=useState<QuoteCapturePhoto|null>(null);
+  const applyQuotePhotoState=(state:any)=>{setQuotePhotos(Array.isArray(state.quote_photos)?state.quote_photos:[]);setQuoteCanRemove(state.quote_can_remove===true);setPhotoCount(Number(state.photo_count||0));};
   const quoteCameraRef=useRef<HTMLInputElement>(null);
   const quoteGalleryRef=useRef<HTMLInputElement>(null);
   const [serial, setSerial] = useState("");
@@ -319,6 +326,7 @@ export function MobileDeviceCapturePage() {
         setPhotoCount(Number(result.photo_count || 0));
         setHasCover(Boolean(result.has_cover));
         setQuoteTargets(Array.isArray(result.quote_targets)?result.quote_targets:[]);
+        applyQuotePhotoState(result);
         setQuoteItemId(current=>Array.isArray(result.quote_targets)&&result.quote_targets.some((target:QuoteCaptureTarget)=>target.id===current)?current:"");
         setCaptureContext(result.capture_context === "quote" ? "quote" : result.capture_context === "registration" ? "registration" : result.capture_context === "product" ? "product" : "order");
         keepFixedCaptureUrl();
@@ -370,6 +378,7 @@ export function MobileDeviceCapturePage() {
       try {
         const state = await connectDeviceCaptureSession(pairing.sessionId, pairing.token);
         if (cancelled) return;
+        if(state.capture_context==="quote")applyQuotePhotoState(state);
         if (state.capture_context === "product") {
           setPhotoCount(Number(state.photo_count || 0));
           setHasCover(Boolean(state.has_cover));
@@ -543,9 +552,10 @@ export function MobileDeviceCapturePage() {
       if(captureContext==="quote"&&!quoteItemId)throw Error("Selecione o serviço antes de enviar.");
       const result = await uploadDeviceCapturePhoto(pairing.sessionId, pairing.token, kind, file,captureContext==="quote"?quoteItemId:undefined);
       setPhotoCount(result.photoCount);
+      if(captureContext==="quote"){try{applyQuotePhotoState(await connectDeviceCaptureSession(pairing.sessionId,pairing.token));}catch{/* Próxima atualização da sessão recupera a galeria. */}}
       if (captureContext === "product") setHasCover(result.hasCover);
       setNotice({
-        text: captureContext === "quote" ? "Foto enviada ao serviço selecionado." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do equipamento enviada para o computador.",
+        text: captureContext === "quote" ? "Foto enviada. Aguardando confirmação do computador." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do equipamento enviada para o computador.",
         type: "success",
       });
       return true;
@@ -743,16 +753,40 @@ export function MobileDeviceCapturePage() {
           </div>
         </section>}
 
-        {captureContext==="quote" ? <section className="space-y-4 rounded-2xl border border-[#0d1b2e]/8 bg-white p-4">
+        {captureContext==="quote" ? <section className="space-y-3 rounded-2xl border border-[#0d1b2e]/8 bg-white p-4">
           <h2 className="text-sm font-black text-[#0d1b2e]">Selecione o serviço do orçamento</h2>
-          <div className="grid gap-2">{quoteTargets.map(target=><button type="button" key={target.id} disabled={uploadingKind!==null} aria-pressed={quoteItemId===target.id} onClick={()=>setQuoteItemId(target.id)} className={`rounded-xl border p-3 text-left text-sm font-semibold ${quoteItemId===target.id?"border-[#0057e7] bg-blue-50 text-[#0057e7]":"border-[#0d1b2e]/15 text-[#0d1b2e]"}`}>{target.label}</button>)}</div>
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" disabled={!quoteItemId||uploadingKind!==null||photoCount>=20} onClick={()=>quoteCameraRef.current?.click()} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#0057e7] text-sm font-bold text-white disabled:opacity-45"><Camera size={18}/> Fotografar</button>
-            <button type="button" disabled={!quoteItemId||uploadingKind!==null||photoCount>=20} onClick={()=>quoteGalleryRef.current?.click()} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0d1b2e]/15 text-sm font-bold text-[#0d1b2e] disabled:opacity-45"><ImagePlus size={18}/> Adicionar</button>
-          </div>
+          <div className="grid gap-3">{quoteTargets.map(target=>{
+            const photos=quotePhotos.filter(photo=>photo.quote_item_id===target.id);
+            const selected=quoteItemId===target.id;
+            return <article key={target.id} className={`min-w-0 space-y-2 rounded-xl border p-3 ${selected?"border-[#0057e7] bg-blue-50/40":"border-[#0d1b2e]/15"}`}>
+              <button type="button" disabled={uploadingKind!==null} aria-pressed={selected} onClick={()=>setQuoteItemId(target.id)} className="flex w-full items-center justify-between gap-2 text-left text-sm font-semibold text-[#0d1b2e]"><span>{target.label}</span>{selected&&<CheckCircle2 size={16} className="shrink-0 text-[#0057e7]"/>}</button>
+              {selected&&<div className="flex items-center gap-2">
+                <button type="button" disabled={uploadingKind!==null||photoCount>=20} onClick={()=>quoteCameraRef.current?.click()} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-[#0057e7]/25 text-xs font-bold text-[#0057e7] disabled:opacity-45"><Camera size={16}/> Fotografar</button>
+                <button type="button" disabled={uploadingKind!==null||photoCount>=20} onClick={()=>quoteGalleryRef.current?.click()} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-[#0057e7]/25 text-xs font-bold text-[#0057e7] disabled:opacity-45"><ImagePlus size={16}/> Selecionar</button>
+              </div>}
+              <div className="flex flex-wrap items-start gap-2">
+                {photos.map(photo=><div key={photo.id} className="relative w-24 shrink-0 overflow-hidden rounded-lg border border-[#0d1b2e]/15 bg-white">
+                  <button type="button" className="block h-20 w-full" aria-label="Visualizar foto do serviço" onClick={()=>setViewQuotePhoto(photo)}><img src={photo.url} alt={photo.file_name} className="h-full w-full object-contain"/></button>
+                  <div className="flex min-h-7 items-center justify-between gap-1 px-1.5 text-[9px] font-semibold text-[#5a6a82]">
+                    {photo.state==="received"?<span className="inline-flex items-center gap-0.5 text-emerald-700"><CheckCircle2 size={11}/> Enviada</span>:<span className="inline-flex items-center gap-0.5"><Loader2 size={11} className="animate-spin"/>{photo.state==="removing"?"Removendo":"Enviando"}</span>}
+                    {quoteCanRemove&&photo.state==="received"&&<button type="button" aria-label="Remover foto do orçamento" disabled={removingQuotePhoto!==null} onClick={async()=>{
+                      if(!pairing)return;
+                      setRemovingQuotePhoto(photo.id);setNotice(null);
+                      try{await requestQuoteCapturePhotoRemoval(pairing.sessionId,pairing.token,photo.id);setQuotePhotos(current=>current.map(item=>item.id===photo.id?{...item,state:"removing",remove_error:undefined}:item));}
+                      catch(error){setNotice({text:error instanceof Error?error.message:"Não foi possível remover a foto.",type:"error"});}
+                      finally{setRemovingQuotePhoto(null);}
+                    }} className="rounded p-1 text-red-600 disabled:opacity-50">{removingQuotePhoto===photo.id?<Loader2 size={13} className="animate-spin"/>:<Trash2 size={13}/>}</button>}
+                  </div>
+                  {photo.remove_error&&<p role="alert" className="px-1 pb-1 text-[9px] text-red-700">Falha ao remover. Tente novamente.</p>}
+                </div>)}
+                {selected&&uploadingKind&&<div role="status" className="flex h-24 w-24 flex-col items-center justify-center gap-1 rounded-lg border border-[#0d1b2e]/15 bg-white text-[10px] font-bold text-[#0057e7]"><Loader2 size={19} className="animate-spin"/> Enviando...</div>}
+              </div>
+              {!photos.length&&!(selected&&uploadingKind)&&<p className="text-xs text-[#5a6a82]">Nenhuma foto enviada.</p>}
+            </article>;
+          })}</div>
           <input ref={quoteCameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event=>{const file=event.target.files?.[0];event.currentTarget.value="";void uploadPhoto("equipment",file);}}/>
           <input ref={quoteGalleryRef} type="file" accept="image/*" className="hidden" onChange={event=>{const file=event.target.files?.[0];event.currentTarget.value="";void uploadPhoto("equipment",file);}}/>
-          {uploadingKind&&<p role="status" className="text-center text-sm text-[#5a6a82]">Enviando foto...</p>}
+          {viewQuotePhoto&&<div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 p-4" onClick={()=>setViewQuotePhoto(null)}><img src={viewQuotePhoto.url} alt={viewQuotePhoto.file_name} className="max-h-[80vh] max-w-full object-contain"/><button type="button" className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#0d1b2e]" onClick={()=>setViewQuotePhoto(null)}>Fechar</button></div>}
         </section> : <section className="rounded-2xl border border-[#0d1b2e]/8 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eef5ff] text-[#0057e7]"><Camera size={18}/></span>

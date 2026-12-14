@@ -177,7 +177,7 @@ function QuoteItemPicker({ orderId, category, onAdd, disabled, onCustomClick }: 
   </Section>;
 }
 
-export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChange,disabled,photosOnly=false,canUploadPhotos=false,canRemovePhotos=false,photoBusy=false,onPrepareCapture,onUploadPhoto}: {
+export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChange,disabled,photosOnly=false,canUploadPhotos=false,canRemovePhotos=false,photoBusy=false,onPrepareCapture,onUploadPhoto,onRemoveCapturedPhoto}: {
   orderId: string;
   organizationId:string;
   photosOnly?:boolean;
@@ -185,7 +185,8 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
   canRemovePhotos?:boolean;
   photoBusy?:boolean;
   onPrepareCapture:(ids:string[])=>Promise<void>;
-  onUploadPhoto:(file:File,itemId:string)=>Promise<void>;
+  onUploadPhoto:(file:File,itemId:string,captureEventId?:number)=>Promise<void>;
+  onRemoveCapturedPhoto:(photoId:string,itemId:string)=>Promise<void>;
   draft: OrderQuoteDraft;
   onChange: (next: OrderQuoteDraft) => void;
   disabled: boolean;
@@ -196,9 +197,10 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
   const serviceTargets=draft.items.filter(item=>item.item_type!=="product"&&item.quote_item_id).map(item=>({id:item.quote_item_id!,label:item.title_snapshot}));
   const photoActions=<>
     {legacyCount>0&&<AdminButton variant="secondary" size="sm" ariaLabel="Fotos anteriores sem serviço vinculado" onClick={()=>setLegacyOpen(true)}><Image size={15}/> Fotos anteriores ({legacyCount})</AdminButton>}
-    {canUploadPhotos&&serviceTargets.length>0&&<DeviceCaptureBridge key={JSON.stringify(serviceTargets)} context="quote" standalonePhotos quoteTargets={serviceTargets} disabled={photoBusy}
+    {canUploadPhotos&&serviceTargets.length>0&&<DeviceCaptureBridge key={JSON.stringify(serviceTargets)} context="quote" standalonePhotos quoteTargets={serviceTargets} quoteOrderId={orderId} disabled={photoBusy}
       onBeforeStart={()=>onPrepareCapture(serviceTargets.map(target=>target.id))} onSerial={()=>undefined}
-      onPhoto={(file,_kind,itemId)=>{if(!itemId||!serviceTargets.some(target=>target.id===itemId))throw Error("Serviço não disponível nesta captura.");return onUploadPhoto(file,itemId);}}/>}
+      onRemoveQuotePhoto={onRemoveCapturedPhoto}
+      onPhoto={(file,_kind,itemId,captureEventId)=>{if(!itemId||!serviceTargets.some(target=>target.id===itemId))throw Error("Serviço não disponível nesta captura.");return onUploadPhoto(file,itemId,captureEventId);}}/>}
   </>;
   const legacyDialog=<AdminDialog open={legacyOpen} onClose={()=>setLegacyOpen(false)} title="Fotos anteriores do orçamento" description="Imagens cadastradas antes da vinculação por serviço. Nenhuma foi transferida automaticamente.">
     <OrderQuotePhotosSection organizationId={organizationId} orderId={orderId} quoteItemId={null} canUpload={false} canRemove={false}/>
@@ -262,7 +264,7 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
 
   if(photosOnly){const visible=draft.items.filter(item=>item.item_type!=="product"&&item.quote_item_id&&(quotePhotos.data||[]).some(photo=>photo.quoteItemId===item.quote_item_id));
     if(!visible.length&&!legacyCount)return null;
-    return <><Section title="Itens do orçamento" actions={photoActions} flush><div className="grid gap-3 p-3 xl:grid-cols-2">{visible.map(item=><article key={item.quote_item_id} className="rounded-xl border border-border bg-card p-3"><strong className="text-sm">{item.title_snapshot}</strong>{renderServicePhotos(item)}</article>)}</div></Section>{legacyDialog}</>;
+    return <><Section title="Itens do orçamento" actions={photoActions} flush><div className="grid items-start gap-3 p-3 xl:grid-cols-2">{visible.map(item=><article key={item.quote_item_id} className="rounded-xl border border-border bg-card p-3"><strong className="text-sm">{item.title_snapshot}</strong>{renderServicePhotos(item)}</article>)}</div></Section>{legacyDialog}</>;
   }
   return <div className="space-y-4">
     {legacyDialog}
@@ -277,7 +279,7 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
         ? <div className="flex min-h-24 items-center justify-center p-5 text-center text-sm text-muted-foreground">
           Nenhum produto ou serviço foi adicionado a este orçamento.
         </div>
-        : <div className="grid min-w-0 grid-cols-1 gap-3 p-3 sm:gap-4 sm:p-4 xl:grid-cols-2">
+        : <div className="grid min-w-0 grid-cols-1 items-start gap-3 p-3 sm:gap-4 sm:p-4 xl:grid-cols-2">
           {draft.items.map((item,index)=>({item,index}))
             .sort((a,b)=>Number(Boolean(b.item.pinned))-Number(Boolean(a.item.pinned))||a.index-b.index)
             .map(({item,index})=>{
@@ -308,7 +310,7 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
                     }}><Trash2 size={15}/></AdminIconButton>}
                 </div>
               </header>
-              <div className="flex min-w-0 flex-1 flex-col justify-center p-3.5 sm:p-4">
+              <div className="flex min-w-0 flex-col p-3.5 sm:p-4">
                 <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center">
                   <strong className="min-w-0 break-words text-sm font-bold text-foreground">{item.title_snapshot}</strong>
                   <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border"/>

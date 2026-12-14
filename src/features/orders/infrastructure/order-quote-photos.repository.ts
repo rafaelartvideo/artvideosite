@@ -57,7 +57,7 @@ export function validateOrderQuotePhoto(file: File) {
   }
 }
 
-export async function addOrderQuotePhoto(organizationId: string, orderId: string, file: File, quoteItemId?: string) {
+export async function addOrderQuotePhoto(organizationId: string, orderId: string, file: File, quoteItemId?: string, captureEventId?:number) {
   validateOrderQuotePhoto(file);
   // O otimizador/compressor é o mesmo utilizado nos anexos das OS.
   const mediaId = await uploadServiceOrderMediaFile(orderId, "attachments/quote", file, organizationId);
@@ -65,6 +65,7 @@ export async function addOrderQuotePhoto(organizationId: string, orderId: string
     const { error } = await supabase.from("service_order_quote_photos").insert({
       organization_id: organizationId, service_order_id: orderId, media_id: mediaId,
       ...(quoteItemId ? {quote_item_id:quoteItemId} : {}),
+      ...(captureEventId ? {capture_event_id:captureEventId} : {}),
     });
     if (error) throw error;
   } catch (error) {

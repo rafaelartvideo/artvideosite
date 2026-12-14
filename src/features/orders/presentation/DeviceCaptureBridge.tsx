@@ -21,6 +21,7 @@ import {
   syncProductCapturePhotos,
   pollDeviceCaptureSession,
   pollDeviceChecklistEvents,
+  finishQuoteCapturePhotoRemoval,
   type DeviceCapturePhotoKind,
   type QuoteCaptureTarget,
   type DeviceCaptureSession,
@@ -51,6 +52,8 @@ export function DeviceCaptureBridge({
   productPhotoCount,
   productHasCover,
   quoteTargets = [],
+  quoteOrderId,
+  onRemoveQuotePhoto,
   onBeforeStart,
 }: {
   disabled?: boolean;
@@ -58,10 +61,12 @@ export function DeviceCaptureBridge({
   equipmentTypeId?: string | null;
   standalonePhotos?: boolean;
   onSerial: (serial: string) => void;
-  onPhoto: (file: File, kind: DeviceCapturePhotoKind, quoteItemId?:string) => void | Promise<void>;
+  onPhoto: (file: File, kind: DeviceCapturePhotoKind, quoteItemId?:string,captureEventId?:number) => void | Promise<void>;
   productPhotoCount?: number;
   productHasCover?: boolean;
   quoteTargets?:QuoteCaptureTarget[];
+  quoteOrderId?:string;
+  onRemoveQuotePhoto?:(photoId:string,itemId:string)=>Promise<void>;
   onBeforeStart?:()=>Promise<void>;
 }) {
   const { activeOrganizationId } = useAuth();
@@ -83,6 +88,8 @@ export function DeviceCaptureBridge({
   const errorRef = useRef("");
   const onSerialRef = useRef(onSerial);
   const onPhotoRef = useRef(onPhoto);
+  const onRemoveQuotePhotoRef=useRef(onRemoveQuotePhoto);
+  onRemoveQuotePhotoRef.current=onRemoveQuotePhoto;
   const photoSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   sessionRef.current = session;
@@ -112,7 +119,7 @@ export function DeviceCaptureBridge({
         await closeDeviceCaptureSession(sessionRef.current.id, sessionRef.current.token).catch(() => undefined);
       }
       await onBeforeStart?.();
-      const nextSession = await createDeviceCaptureSession(activeOrganizationId, currentEquipmentTypeId(), context,quoteTargets);
+      const nextSession = await createDeviceCaptureSession(activeOrganizationId, currentEquipmentTypeId(), context,quoteTargets,quoteOrderId);
       sessionRef.current = nextSession;
       setSession(nextSession);
     } catch (nextError) {
@@ -121,7 +128,7 @@ export function DeviceCaptureBridge({
     } finally {
       setCreating(false);
     }
-  }, [activeOrganizationId, disabled, creating, equipmentTypeId, context, standalonePhotos,quoteTargets,onBeforeStart]);
+  }, [activeOrganizationId, disabled, creating, equipmentTypeId, context, standalonePhotos,quoteTargets,quoteOrderId,onBeforeStart]);
 
   const openBridge = () => {
     setOpen(true);
@@ -241,7 +248,7 @@ export function DeviceCaptureBridge({
 
             try {
               const file = await signedUrlToFile(event.signedUrl, event.fileName, event.mimeType, event.id);
-              await onPhotoRef.current(file, event.kind, event.quoteItemId);
+              await onPhotoRef.current(file, event.kind, event.quoteItemId,event.captureEventId);
               setReceivedPhotos(current => current + 1);
               lastEventIdRef.current = event.id;
             } catch (photoError) {
@@ -251,6 +258,11 @@ export function DeviceCaptureBridge({
             }
           }
 
+          for(const removal of captureResult.quoteRemovals){
+            if(cancelled||!onRemoveQuotePhotoRef.current)break;
+            try{await onRemoveQuotePhotoRef.current(removal.photo_id,removal.quote_item_id);}
+            catch(error){await finishQuoteCapturePhotoRemoval(session.id,removal.event_id,error instanceof Error?error.message:"Não foi possível remover a foto.").catch(()=>undefined);}
+          }
           for (const event of checklistEvents) {
             if (cancelled || event.id <= lastChecklistEventIdRef.current) continue;
             if (event.type === "checklist") {
