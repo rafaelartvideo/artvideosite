@@ -1,3 +1,4 @@
+import { CrmNavigationProvider } from "./CrmNavigation";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BriefcaseBusiness, Users, UserRoundPlus, Filter, ChartNoAxesCombined, ListTodo, Target, Megaphone } from "lucide-react";
@@ -12,13 +13,10 @@ import { CrmCampaignsWorkspace } from "./CrmCampaignsWorkspace";
 export const commercialSections=["overview","portfolio","leads","deals","activities","segments","goals","campaigns"] as const;
 export type CommercialSection=typeof commercialSections[number];
 const items=[
- {id:"portfolio",label:"Carteira de clientes",icon:Users,description:"Responsáveis, classificações e carteira individual."},
- {id:"leads",label:"Leads e oportunidades",icon:UserRoundPlus,description:"Interessados, conversão e oportunidades dos atendimentos."},
- {id:"deals",label:"Negócios",icon:BriefcaseBusiness,description:"Negociações, Kanban e indicadores comerciais."},
- {id:"activities",label:"Atividades",icon:ListTodo,description:"Tarefas pendentes, atrasadas e concluídas."},
- {id:"goals",label:"Metas comerciais",icon:Target,description:"Metas mensais da empresa e dos responsáveis."},
- {id:"campaigns",label:"Campanhas",icon:Megaphone,description:"Prepare públicos, mensagens e estimativas de envio."},
- {id:"segments",label:"Segmentos",icon:Filter,description:"Públicos por classificação, origem e etiquetas."},
+ {id:"portfolio",label:"Clientes",icon:Users,description:"Carteira e segmentos."},
+ {id:"leads",label:"Comercial",icon:BriefcaseBusiness,description:"Leads, negócios, metas e produtividade."},
+ {id:"activities",label:"Atividades",icon:ListTodo,description:"Tarefas, retornos e pós-venda."},
+ {id:"campaigns",label:"Marketing",icon:Megaphone,description:"Campanhas, calendário e criativos."},
 ];
 export function CommercialCrmWorkspace({section,onSection,onOpenCustomer,onOpenOrder}:{section:string|null;onSection:(section:CommercialSection)=>void;onOpenCustomer:(id:string)=>void;onOpenOrder?:(id:string,customerId?:string)=>void}){
  const {activeOrganizationId,user,hasPermission}=useAuth();
@@ -42,13 +40,13 @@ export function CommercialCrmWorkspace({section,onSection,onOpenCustomer,onOpenO
  }});
  if(!enabled)return null;
  if(current==="campaigns")return <CrmCampaignsWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")}/>;
- if(current==="goals")return <CrmGoalsWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")}/>;
+ if(current==="goals")return <CrmNavigationProvider section={current} onSelect={s=>onSection(s as CommercialSection)}><CrmGoalsWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")}/></CrmNavigationProvider>;
  if(current==="activities")return <CrmActivitiesWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")} onOpenCustomer={onOpenCustomer}/>;
- if(current!=="overview")return <TabRegistrations crmSection={current} onCloseCrm={()=>onSection("overview")} routeResourceId={editor?.id||null} routeSubpage={editor?.subpage||null} onRouteChange={(id,subpage)=>{
+ if(current!=="overview")return <CrmNavigationProvider section={current} onSelect={s=>{setEditor(null);onSection(s as CommercialSection);}}><TabRegistrations crmSection={current} onCloseCrm={()=>onSection("overview")} routeResourceId={editor?.id||null} routeSubpage={editor?.subpage||null} onRouteChange={(id,subpage)=>{
    if(id==="new")setEditor({id,subpage:subpage||null});
    else if(id){setEditor(null);onOpenCustomer(id);}
    else setEditor(null);
- }} onOpenOrder={onOpenOrder}/>;
+ }} onOpenOrder={onOpenOrder}/></CrmNavigationProvider>;
  return <div className="space-y-4"><div className="rounded-lg border border-border bg-card p-4"><h2 className="text-sm font-semibold">O que precisa de atenção</h2><div className="mt-3 grid gap-2 sm:grid-cols-3">{([{label:"Leads prioritários",section:"leads",index:4},{label:"Atividades atrasadas",section:"activities",index:5},{label:"Negócios com prazo até hoje",section:"deals",index:6}] as const).map(a=><button key={a.section} type="button" onClick={()=>onSection(a.section)} className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-3 text-left hover:bg-muted/50"><span className="text-xs font-semibold">{a.label}</span><span className="text-sm font-bold text-primary">{summary.isError?"—":summary.data?.[a.index]??"…"}</span></button>)}</div><p className="mt-2 text-xs text-muted-foreground">Prioridades calculadas com os registros atuais, sem enviar mensagens automaticamente.</p></div><AdminHubPage title="CRM" description="Gestão de relacionamento e oportunidades comerciais" items={items} onSelect={id=>onSection(id as CommercialSection)}/>
  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{["Clientes na carteira","Leads registrados","Negócios em aberto","Atividades pendentes"].map((label,i)=><div key={label} className="rounded-lg border border-border bg-card p-4"><div className="flex items-center gap-2 text-xs text-muted-foreground"><ChartNoAxesCombined size={15}/>{label}</div><p className="mt-2 text-lg font-semibold">{summary.isError?"—":summary.data?.[i]??"…"}</p></div>)}</div>
  {summary.isError&&<p className="text-xs text-destructive">Não foi possível consultar os indicadores.</p>}</div>;
