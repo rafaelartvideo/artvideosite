@@ -23,7 +23,7 @@ export function usePbxVisibleContactNumbers(active:boolean,scope:string){
    },50);
   };
   const measure=()=>{
-   if(!root)return;
+   if(!root){near.clear();publish();return;}
    const bounds=root.getBoundingClientRect();
    near.clear();
    if(document.visibilityState!=="hidden")for(const row of observed){
@@ -59,13 +59,13 @@ export function usePbxVisibleContactNumbers(active:boolean,scope:string){
   };
   const resume=()=>{if(document.visibilityState==="hidden"){if(timer)clearTimeout(timer);setWindowState({scope,numbers:[]});}else{sync();measure();}};
   const resize=()=>{sync();measure();};
-  const mutation=new MutationObserver(sync);
-  mutation.observe(panel,{childList:true,subtree:true,attributes:true,attributeFilter:["data-pbx-contact-phone"]});
+  const mutation=typeof MutationObserver==="undefined"?null:new MutationObserver(sync);
+  mutation?.observe(panel,{childList:true,subtree:true,attributes:true,attributeFilter:["data-pbx-contact-phone"]});
   window.addEventListener("resize",resize);
   document.addEventListener("visibilitychange",resume);
   sync();
   return ()=>{
-   mutation.disconnect();disconnect();if(timer)clearTimeout(timer);
+   mutation?.disconnect();disconnect();if(timer)clearTimeout(timer);
    window.removeEventListener("resize",resize);
    document.removeEventListener("visibilitychange",resume);
   };
