@@ -1,3 +1,4 @@
+import { Images } from "lucide-react";
 import {useEffect,useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {AdminButton,AdminDialog,AdminSectionEmpty} from "@/shared/ui/admin/AdminLayout";
@@ -23,7 +24,7 @@ export function LogisticsEvidence({org,job,controlledOpen,onOpenChange}:{org:str
  const statement=(job.kind==="pickup"?"Confirmo a entrega do aparelho ao motorista":"Confirmo o recebimento do aparelho")+" — "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())+".";
  const save=async(kind:"photo"|"signature",prepare:()=>Promise<Blob>)=>{if(busy||!canUpload)return;setBusy(true);setError("");setSuccess("");try{await uploadEvidence(org,job.id,kind,await prepare());setSuccess("Evidência registrada.");setSigning(false);setSigner("");setAccepted(false);setInk(false);await qc.invalidateQueries({queryKey:["logistics-evidence",org,job.id]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);if(fileInput.current)fileInput.current.value="";}};
  const view=async(row:Evidence)=>{setError("");try{setPreview({key:row.path,name:row.kind==="signature"?"Confirmação de recebimento.png":row.kind==="label"?"Foto da etiqueta.jpg":"Evidência logística.jpg",url:await evidenceUrl(row.path),...(row.kind!=="signature"?{storageImage:{bucket:"logistics-evidence",path:row.path}}:{})});}catch(e){setError(systemErrorMessage(e));}};
- return <>{controlledOpen===undefined&&<AdminButton variant="secondary" onClick={()=>{setOpen(true);setError("");setSuccess("");}}>Evidências</AdminButton>}
+ return <>{controlledOpen===undefined&&<AdminButton variant="secondary" size="sm" onClick={()=>{setOpen(true);setError("");setSuccess("");}}><Images size={15}/> Evidências</AdminButton>}
  <AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={"Evidências · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())} className="max-w-xl">
  <div className="space-y-3">
  <p className="text-xs text-muted-foreground">{canUpload?"Registre a condição do aparelho e a confirmação do cliente antes de confirmar a coleta ou entrega.":"Novos anexos são permitidos somente na etapa de chegada ao cliente."}</p>
