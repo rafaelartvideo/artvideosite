@@ -175,6 +175,10 @@ export function useOrderDetails({
 
   const openDetail = (order: any) => {
     if (!organizationId || order?.organization_id !== organizationId) return;
+    // A rota pode ser reconciliada várias vezes enquanto o workspace está em cache.
+    // Não invalide a hidratação da mesma seleção sem mudar a chave da consulta.
+    if (selectionRef.current.orderId === order.id && selectionRef.current.organizationId === organizationId) return;
+    selectionRef.current = {orderId:order.id,organizationId};
     setHydratedOrderId(null);
     setSelectedOrder(order);
     // Ao alternar OS original e retorno, mantém a página anterior montada
@@ -184,6 +188,7 @@ export function useOrderDetails({
 
   const openFreshDetail = (order: any) => {
     if (!organizationId || order?.organization_id !== organizationId) return;
+    selectionRef.current = {orderId:order.id,organizationId};
     queryClient.removeQueries({
       queryKey: [...queryKeys.orders.detail(order.id), organizationId],
       exact: true,
@@ -194,6 +199,7 @@ export function useOrderDetails({
   };
 
   const closeDetail = () => {
+    selectionRef.current = {orderId:null,organizationId};
     setDetail(null);
     setSelectedOrder(null);
     setHydratedOrderId(null);
