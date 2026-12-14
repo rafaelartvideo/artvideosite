@@ -9,8 +9,9 @@ import {OrderImageLightbox,type OrderImage} from "@/features/orders/presentation
 import {listEvidence,evidenceUrl,evidenceUrls,uploadEvidence,prepareEvidencePhoto,prepareSignature,type Evidence} from "../infrastructure/logistics-evidence.repository";
 import type {LogisticsJob} from "../infrastructure/logistics-jobs.repository";
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
-export function LogisticsEvidence({org,job,controlledOpen,onOpenChange}:{org:string;job:LogisticsJob;controlledOpen?:boolean;onOpenChange?:(v:boolean)=>void}){
- const [localOpen,setLocalOpen]=useState(false);const open=controlledOpen??localOpen;const setOpen=(v:boolean)=>{if(controlledOpen===undefined)setLocalOpen(v);else onOpenChange?.(v);};const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
+export function LogisticsEvidence({org,job,controlledOpen,onOpenChange,embedded=false,onBusyChange}:{org:string;job:LogisticsJob;controlledOpen?:boolean;onOpenChange?:(v:boolean)=>void;embedded?:boolean;onBusyChange?:(busy:boolean)=>void}){
+ const [localOpen,setLocalOpen]=useState(false);const open=embedded||(controlledOpen??localOpen);const setOpen=(v:boolean)=>{if(controlledOpen===undefined)setLocalOpen(v);else onOpenChange?.(v);};const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
+ useEffect(()=>{onBusyChange?.(busy);return()=>onBusyChange?.(false);},[busy,onBusyChange]);
  useEffect(()=>{if(open){setError("");setSuccess("");}},[open]);
  const [signing,setSigning]=useState(false);const [signer,setSigner]=useState("");const [accepted,setAccepted]=useState(false);const [ink,setInk]=useState(false);
  const [preview,setPreview]=useState<OrderImage|null>(null);
@@ -24,9 +25,7 @@ export function LogisticsEvidence({org,job,controlledOpen,onOpenChange}:{org:str
  const statement=(job.kind==="pickup"?"Confirmo a entrega do aparelho ao motorista":"Confirmo o recebimento do aparelho")+" — "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())+".";
  const save=async(kind:"photo"|"signature",prepare:()=>Promise<Blob>)=>{if(busy||!canUpload)return;setBusy(true);setError("");setSuccess("");try{await uploadEvidence(org,job.id,kind,await prepare());setSuccess("Evidência registrada.");setSigning(false);setSigner("");setAccepted(false);setInk(false);await qc.invalidateQueries({queryKey:["logistics-evidence",org,job.id]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);if(fileInput.current)fileInput.current.value="";}};
  const view=async(row:Evidence)=>{setError("");try{setPreview({key:row.path,name:row.kind==="signature"?"Confirmação de recebimento.png":row.kind==="label"?"Foto da etiqueta.jpg":"Evidência logística.jpg",url:await evidenceUrl(row.path),...(row.kind!=="signature"?{storageImage:{bucket:"logistics-evidence",path:row.path}}:{})});}catch(e){setError(systemErrorMessage(e));}};
- return <>{controlledOpen===undefined&&<AdminButton variant="secondary" size="sm" onClick={()=>{setOpen(true);setError("");setSuccess("");}}><Images size={15}/> Evidências</AdminButton>}
- <AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={"Evidências · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())} className="max-w-xl">
- <div className="space-y-3">
+ const content=( <div className="space-y-3">
  <p className="text-xs text-muted-foreground">{canUpload?"Registre a condição do aparelho e a confirmação do cliente antes de confirmar a coleta ou entrega.":"Novos anexos são permitidos somente na etapa de chegada ao cliente."}</p>
  {canUpload&&<><input ref={fileInput} type="file" accept="image/*" className="sr-only" aria-label="Adicionar foto" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void save("photo",()=>prepareEvidencePhoto(f));}}/>
  <button type="button" disabled={busy} onClick={()=>fileInput.current?.click()} className="w-full rounded-lg border border-dashed border-border p-3 text-sm disabled:opacity-50">Adicionar foto</button>
@@ -39,6 +38,9 @@ export function LogisticsEvidence({org,job,controlledOpen,onOpenChange}:{org:str
  {q.isPending?<p className="text-sm">Carregando evidências...</p>:q.isError?<p role="alert" className="text-sm">Não foi possível consultar as evidências.</p>:!rows.length?<AdminSectionEmpty className="min-h-32">Nenhuma evidência registrada.</AdminSectionEmpty>:<><div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{rows.map(row=><button key={row.path} type="button" onClick={()=>void view(row)} className="overflow-hidden rounded-lg border border-border text-left">
  {thumbs.data?.[row.path]?<div className="relative h-24 w-full overflow-hidden bg-white" style={{containerType:"size"}}><img src={thumbs.data[row.path]} alt={row.kind==="signature"?"Assinatura":row.kind==="label"?"Foto da etiqueta":"Foto do aparelho"} loading="lazy" style={rotatedThumbnailStyle(rotations.degrees[row.path]||0)} className="object-contain"/></div>:<div className="flex h-24 items-center justify-center bg-muted text-xs">Visualizar</div>}
  <div className="p-2 text-xs"><strong>{row.kind==="signature"?"Assinatura":row.kind==="label"?"Etiqueta":"Foto"}</strong><p className="text-muted-foreground">{new Date(row.created_at).toLocaleString("pt-BR")}</p></div></button>)}</div>{q.data!.length>50&&<p className="text-xs">Exibindo as últimas 50 evidências.</p>}</>}
- </div></AdminDialog>
+ </div>);
+ return <>{!embedded&&controlledOpen===undefined&&<AdminButton variant="secondary" size="sm" onClick={()=>{setOpen(true);setError("");setSuccess("");}}><Images size={15}/> Evidências</AdminButton>}
+ {embedded?content:<AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={"Evidências · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())} className="max-w-xl">
+ {content}</AdminDialog>}
  {preview&&<OrderImageLightbox image={preview} onClose={()=>setPreview(null)}/>}</>;
 }
