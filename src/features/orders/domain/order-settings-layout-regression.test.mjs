@@ -31,7 +31,7 @@ test("engrenagem das OS aparece junto do título, não no grupo de ações", asy
   assert.equal((header.match(/<Settings size=\{20\} strokeWidth=\{2\}/g) || []).length, 1);
 });
 
-test("campos da OS são apresentados em duas colunas com descrições e selects padrão", async () => {
+test("campos da OS são apresentados em duas colunas com ajuda contextual e selects padrão", async () => {
   const rules = read("src/features/orders/presentation/OrderRulesSettings.tsx");
   assert.ok((await transformWithEsbuild(rules, "OrderRulesSettings.tsx", { loader: "tsx" })).code);
   assert.match(rules, /sm:grid-cols-2/);
@@ -58,4 +58,28 @@ test("salvamento único grava somente alterações de regras e evidências de co
   assert.match(rules, /Object\.entries\(drafts\)/);
   assert.match(rules, /setDrafts\(previous/);
   assert.match(rules, /saveChanges: async \(\) =>/);
+});
+
+
+test("modal de configuração usa seções, controles segmentados e restauração do escopo no rodapé",async()=>{
+ const dialog=read("src/features/orders/presentation/OrderSettingsDialog.tsx");
+ const rules=read("src/features/orders/presentation/OrderRulesSettings.tsx");
+ const custom=read("src/features/orders/presentation/OrderCustomFieldsEditor.tsx");
+ for(const [name,source] of [["dialog",dialog],["rules",rules],["custom",custom]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+ assert.match(dialog,/<Section title="Conclusão da OS">/);
+ assert.match(dialog,/md:grid-cols-2/);
+ assert.equal((dialog.match(/<AdminSegmentedControl/g)||[]).length,2);
+ assert.match(dialog,/value=\{requireDeliveryEvidence \? "on" : "off"\}/);
+ assert.doesNotMatch(dialog,/type="checkbox"/);
+ assert.match(dialog,/footer=\{[\s\S]*?rulesRef\.current\?\.restoreDefaults\(\)[\s\S]*?Restaurar padrão/);
+ assert.match(rules,/restoreDefaults: \(\) => \{ if \(canRestore\) editCurrent\(\{\}\); \}/);
+ assert.match(rules,/\[selectedKey\]: \{ scope, serviceId: serviceKey, equipmentId: equipmentKey, rules: next \}/);
+ assert.doesNotMatch(rules,/>Restaurar padrão</);
+ assert.match(rules,/<CrmHelp label=\{title\}>\{fieldDescriptions\[key\]\}/);
+ assert.match(rules,/<CrmHelp label=\{title\}>\{photoDescriptions\[key\]\}/);
+ assert.match(rules,/label:scope==="company"\?"Padrão":"Herdar"/);
+ assert.match(rules,/delete next\.parts_request_required/);
+ assert.match(custom,/<Section title=/);
+ assert.match(custom,/<CrmHelp label="Campos extras"/);
+ assert.doesNotMatch(custom,/<select\b/);
 });
