@@ -280,7 +280,7 @@ function OrderNumbersField({
   // Mesmo padrão visual do campo Data inicial / Data final: label discreto,
   // duas buscas independentes e uma divisória no centro.
   // OS interna mantém busca exata; OS externa mantém busca parcial.
-  const inputClass = "h-full w-full min-w-0 border-0 bg-transparent pr-1.5 text-[11px] text-foreground outline-none placeholder:text-muted-foreground/70 focus:bg-primary/5 lg:pr-2 xl:text-xs";
+  const inputClass = "h-full w-full min-w-0 border-0 bg-transparent pr-1.5 text-[11px] text-foreground outline-none placeholder:text-muted-foreground/70 focus:bg-transparent lg:pr-2 xl:text-xs";
   const osInputId = mobile ? "order-search-exact-mobile" : "order-search-exact-desktop";
   const externalInputId = mobile ? "order-search-external-mobile" : "order-search-external-desktop";
   return <div className="min-w-0">
@@ -288,7 +288,7 @@ function OrderNumbersField({
       <span className="min-w-0 flex-1 pr-2">Número da OS</span>
       <span className="min-w-0 flex-1 pl-2">OS externa</span>
     </div>
-    <div className={cn("flex w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors hover:border-primary/30 focus-within:border-primary focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/20", mobile ? "h-[42px]" : "h-9")}>
+    <div className={cn("admin-search-composite flex w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors focus-within:bg-card", mobile ? "h-[42px]" : "h-9")}>
       <div className="relative h-full min-w-0 flex-1">
         <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#5a6a82]" aria-hidden="true" />
         <input id={osInputId} type="text" autoComplete="off" aria-label="Número da OS (exato)"
@@ -313,13 +313,13 @@ function OrderDateRangeField({
   onDateToChange: (value: string) => void;
   mobile?: boolean;
 }) {
-  const dateInputClass = "h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-primary/5 lg:px-2 xl:text-xs";
+  const dateInputClass = "h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-transparent lg:px-2 xl:text-xs";
   return <div className="min-w-0">
     <div className="mb-1 flex min-w-0 text-[11px] font-bold uppercase tracking-wider text-[#5a6a82]">
       <span className="min-w-0 flex-1 pr-2">Data inicial</span>
       <span className="min-w-0 flex-1 pl-2">Data final</span>
     </div>
-    <div className={cn("flex w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors hover:border-primary/30 focus-within:border-primary focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/20", mobile ? "h-[42px]" : "h-9")}>
+    <div className={cn("admin-search-composite flex w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors focus-within:bg-card", mobile ? "h-[42px]" : "h-9")}>
       <input type="date" aria-label="Data inicial" value={dateFrom} onChange={event => onDateFromChange(event.target.value)} className={dateInputClass} />
       <span className="h-6 w-px shrink-0 bg-border" aria-hidden="true" />
       <input type="date" aria-label="Data final" value={dateTo} onChange={event => onDateToChange(event.target.value)} className={dateInputClass} />

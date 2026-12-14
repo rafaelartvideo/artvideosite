@@ -196,6 +196,9 @@ export function OrdersListWorkspace(props: Props) {
       pagedOrders={pagedOrders}
       totalItems={totalItems}
       hasActiveFilters={hasActiveFilters}
+      legendStatuses={statuses}
+      selectedStatusIds={selectedStatusIds}
+      onStatusToggle={sharedView?undefined:value=>{setSelectedStatusIds(current=>current.includes(value)?current.filter(id=>id!==value):[...current,value]);setPage(1);}}
       hasPermission={hasPermission}
       onOpen={openDetail}
       onSituationChange={updateOrderSituation}

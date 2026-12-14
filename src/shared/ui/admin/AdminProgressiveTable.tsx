@@ -108,3 +108,13 @@ export function AdminProgressiveTable({
     </div>
   </div>;
 }
+
+/** Interactive legends reuse the module's actual filters, never filter a partial page locally. */
+export function AdminLegendFilter({label,color,gradient,selected=false,onToggle}:{label:string;color?:string;gradient?:string;selected?:boolean;onToggle?:()=>void}) {
+  const dot=<span className="h-3 w-3 shrink-0 rounded-full" style={{backgroundColor:color,backgroundImage:gradient}} aria-hidden="true"/>;
+  if(!onToggle)return <span className="inline-flex items-center gap-1.5 px-2 py-1">{dot}{label}</span>;
+  return <button type="button" aria-pressed={selected} onClick={onToggle}
+    className={"inline-flex min-h-6 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary "+(selected?"border-primary bg-primary-soft text-[var(--admin-link-text,var(--primary))] dark:border-[var(--primary-light)]":"border-transparent text-muted-foreground hover:border-border hover:bg-muted/50")}>
+    {dot}{label}
+  </button>;
+}

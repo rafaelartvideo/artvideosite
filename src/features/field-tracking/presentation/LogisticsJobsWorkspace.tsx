@@ -17,7 +17,7 @@ import { LogisticsJobTools } from "./LogisticsJobTools";
 import { LogisticsEvidence } from "./LogisticsEvidence";
 import {NewPreorderPickup,LinkPreorderPickup} from "./LogisticsPreorder";
 import { listFleet } from "../infrastructure/logistics.repository";
-import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { AdminLegendFilter, AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
 const labels:Record<JobStatus,string>={requested:"Solicitada",assigned:"Atribuída",loaded:"Carregada",arrived:"Chegada ao cliente",collected:"Coletada · em transporte",received:"Recebida na assistência",delivered:"Entregue ao cliente",cancelled:"Cancelada"};
@@ -157,9 +157,20 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
   const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,retry:false,refetchOnWindowFocus:false});
   const qc=useQueryClient();
   const [filter,setFilter]=useState<"all"|"pickup"|"delivery"|"unlinked">("all");
+  const [legendKinds,setLegendKinds]=useState<JobKind[]>([]);
+  const toggleKind=(value:JobKind)=>{
+    const next=legendKinds.includes(value)?legendKinds.filter(item=>item!==value):[...legendKinds,value];
+    setLegendKinds(next);
+    setFilter(next.length===1?next[0]:"all");
+  };
+  const changeOperationFilter=(value:typeof filter)=>{
+    setFilter(value);
+    setLegendKinds(value==="pickup"||value==="delivery"?[value]:[]);
+  };
+  useLayoutEffect(()=>{setLegendKinds([]);setFilter("all");},[org,scope,shiftId]);
   const [search,setSearch]=useState("");
   const [operationLimit,setOperationLimit]=useState(20);
-  useLayoutEffect(()=>{setOperationLimit(20);},[org,scope,shiftId,filter,search]);
+  useLayoutEffect(()=>{setOperationLimit(20);},[org,scope,shiftId,filter,search,legendKinds]);
   const [historyOpen,setHistoryOpen]=useState(false),[historyPage,setHistoryPage]=useState(0),[historyFilter,setHistoryFilter]=useState<LogisticsHistoryFilter>("all"),[historyKind,setHistoryKind]=useState<"all"|JobKind>("all");
   const history=useQuery({queryKey:["logistics-jobs",org,"history",historyPage,historyFilter,historyKind],queryFn:()=>listJobHistory(org,historyPage,historyFilter,historyKind),enabled:scope==="all"&&historyOpen,staleTime:30000,retry:false,refetchOnWindowFocus:false});
   const historyEquipment=useLogisticsEquipment(org,historyOpen?history.data?.rows??[]:[]);
@@ -185,7 +196,7 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
   const {drivers,employees,vehicles,activeShifts}=fleet.data;
   const scoped=(jobs.data??[]).filter(j=>scope==="all"||scope==="journey"?(scope==="all"||j.shift_id===shiftId):!j.shift_id||!activeShifts.some(s=>s.id===j.shift_id)||terminal(j));
   const operational=scope==="all"?scoped.filter(j=>!terminal(j)):scoped;
-  const visible=operational.filter(j=>(filter==="all"||(filter==="unlinked"?!j.order_id&&j.status==="received":j.kind===filter))&&[j.order_number,j.pickup_contact,j.pickup_equipment,j.address].join(" ").toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR")));
+  const visible=operational.filter(j=>(filter==="all"||(filter==="unlinked"?!j.order_id&&j.status==="received":j.kind===filter))&&(!legendKinds.length||legendKinds.includes(j.kind))&&[j.order_number,j.pickup_contact,j.pickup_equipment,j.address].join(" ").toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR")));
   const shiftName=(id:string)=>{const s=activeShifts.find(x=>x.id===id);return s?(employees.find(e=>e.id===drivers.find(d=>d.id===s.driver_id)?.employee_id)?.full_name??"Motorista")+" · "+(vehicles.find(v=>v.id===s.vehicle_id)?.name??"Veículo"):"Jornada indisponível";};
   const detail=detailJob?(detailJob.historical?history.data?.rows:jobs.data)?.find(j=>j.id===detailJob.id):undefined;
   const renderTable=(rows:LogisticsJob[],limit:number,historical=false)=><Table aria-label="Coletas e entregas" className="min-w-[780px]"><TableHeader><TableRow>{["Operação","Cliente","Agendamento","Situação","Jornada","Percorrida","Estimada","Ações"].map(h=><TableHead key={h} className="!h-auto !text-[10px] !font-bold !text-muted-foreground">{h}</TableHead>)}</TableRow></TableHeader><TableBody>
@@ -215,11 +226,11 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
   </>;
   return <div className="min-w-0 space-y-4">
     {scope!=="journey"&&<AdminCard square><AdminCardHeader className="!border-b-0"><h3 className="min-w-0 flex-1 break-words text-xs font-black uppercase leading-tight tracking-[0.12em] text-foreground">{scope==="waiting"?"Em espera":"Coletas e entregas"}</h3>{<div className="flex shrink-0 flex-wrap items-center justify-end gap-2 [&_button]:!h-9 [&_button]:!min-h-9 [&_button]:!w-9 [&_button]:!min-w-9 [&_button]:!justify-center [&_button]:!gap-0 [&_button]:!px-0 [&_button]:!text-[0px] md:[&_button]:!w-auto md:[&_button]:!min-w-0 md:[&_button]:!gap-1.5 md:[&_button]:!px-3 md:[&_button]:!text-xs">{scope==="all"&&<AdminButton variant="secondary" size="sm" onClick={()=>{setHistoryPage(0);setHistoryFilter("all");setHistoryKind("all");setHistoryOpen(true);}}><History size={16}/> Histórico</AdminButton>}<NewPreorderPickup org={org}/></div>}</AdminCardHeader>
-      {<AdminCardToolbar className="!min-h-0 !border-b-0 !py-3"><div className="grid w-full min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_210px]"><FInput value={search} onChange={(e:any)=>setSearch(e.target.value)} placeholder="Buscar OS, cliente ou endereço" aria-label="Buscar operação"/><FSelect value={filter} onChange={(e:any)=>setFilter(e.target.value as typeof filter)} options={[{value:"all",label:"Todas as operações"},{value:"pickup",label:"Coletas"},{value:"delivery",label:"Entregas"},...(scope==="all"?[]:[{value:"unlinked",label:"Aguardando vínculo à OS"}])]}/></div></AdminCardToolbar>}
+      {<AdminCardToolbar className="!min-h-0 !border-b-0 !py-3"><div className="grid w-full min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_210px]"><FInput value={search} onChange={(e:any)=>setSearch(e.target.value)} placeholder="Buscar OS, cliente ou endereço" aria-label="Buscar operação"/><FSelect value={filter} onChange={(e:any)=>changeOperationFilter(e.target.value as typeof filter)} options={[{value:"all",label:"Todas as operações"},{value:"pickup",label:"Coletas"},{value:"delivery",label:"Entregas"},...(scope==="all"?[]:[{value:"unlinked",label:"Aguardando vínculo à OS"}])]}/></div></AdminCardToolbar>}
     </AdminCard>}
       <div role="region" aria-label="Lista de coletas e entregas" className={scope==="journey"?"min-w-0":"min-w-0 max-h-[min(75dvh,900px)] overflow-y-auto overscroll-y-auto"}>
       <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" loadedCount={Math.min(operationLimit,visible.length)} totalCount={visible.length} hasMore={operationLimit<visible.length} loadingMore={false} onLoadMore={()=>setOperationLimit(n=>n+20)} onRetry={()=>setOperationLimit(n=>n+20)}
-        legend={scope==="journey"?undefined:<div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 text-[11px] md:py-2 font-semibold text-muted-foreground" aria-label="Legenda das coletas e entregas"><span className="font-bold text-foreground">Legenda:</span><span className="inline-flex items-center gap-1.5"><span className="size-3 shrink-0 rounded-full bg-blue-500" aria-hidden="true"/> Coleta</span><span className="inline-flex items-center gap-1.5"><span className="size-3 shrink-0 rounded-full bg-emerald-500" aria-hidden="true"/> Entrega</span>{(filter!=="all"||search.trim())&&<span className="font-normal text-primary">Total do filtro: {visible.length} operações</span>}{onDragJob&&<span title="Arraste uma operação solicitada até uma jornada ou use Atribuir jornada nos detalhes." className="inline-flex items-center gap-1 font-normal"><GripVertical size={13}/> Arraste para atribuir</span>}<span className="ml-auto font-normal tabular-nums" aria-live="polite">{Math.min(operationLimit,visible.length)} de {visible.length} operações{scope!=="journey"&&(jobs.data??[]).length===200?"+":""}</span></div>}>
+        legend={scope==="journey"?undefined:<div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 text-[11px] md:py-2 font-semibold text-muted-foreground" aria-label="Legenda das coletas e entregas"><span className="font-bold text-foreground">Legenda:</span><AdminLegendFilter label="Coleta" color="#3b82f6" selected={legendKinds.includes("pickup")} onToggle={()=>toggleKind("pickup")}/><AdminLegendFilter label="Entrega" color="#10b981" selected={legendKinds.includes("delivery")} onToggle={()=>toggleKind("delivery")}/>{(filter!=="all"||legendKinds.length>0||search.trim())&&<span className="font-normal text-primary">Total do filtro: {visible.length} operações</span>}{onDragJob&&<span title="Arraste uma operação solicitada até uma jornada ou use Atribuir jornada nos detalhes." className="inline-flex items-center gap-1 font-normal"><GripVertical size={13}/> Arraste para atribuir</span>}<span className="ml-auto font-normal tabular-nums" aria-live="polite">{Math.min(operationLimit,visible.length)} de {visible.length} operações{scope!=="journey"&&(jobs.data??[]).length===200?"+":""}</span></div>}>
         {scope==="journey"?compactJourneyTable(visible,operationLimit):renderTable(visible,operationLimit)}
       </AdminProgressiveTable>
       </div>

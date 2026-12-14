@@ -1723,9 +1723,44 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
   --admin-field-border: rgba(148, 163, 184, 0.22);
   --admin-field-border-hover: rgba(148, 163, 184, 0.34);
 }
-:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="popover-content"]) :is(button.admin-input, button[role="combobox"], [data-slot="select-trigger"], button[aria-haspopup="listbox"], select):not([aria-invalid="true"],[class~="border-red-500"],[class~="border-destructive"]) {
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="popover-content"]) :is(input.admin-input, textarea.admin-input, button.admin-input, button[role="combobox"], [data-slot="select-trigger"], button[aria-haspopup="listbox"], select, .admin-search-composite, .admin-search-mode-trigger):not([aria-invalid="true"],[class~="border-red-500"],[class~="border-destructive"]) {
   border-color: var(--admin-field-border) !important;
 }
-:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="popover-content"]) :is(button.admin-input, button[role="combobox"], [data-slot="select-trigger"], button[aria-haspopup="listbox"], select):not([aria-invalid="true"],[class~="border-red-500"],[class~="border-destructive"]):hover:not(:disabled) {
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="popover-content"]) :is(input.admin-input, textarea.admin-input, button.admin-input, button[role="combobox"], [data-slot="select-trigger"], button[aria-haspopup="listbox"], select, .admin-search-composite, .admin-search-mode-trigger):not([aria-invalid="true"],[class~="border-red-500"],[class~="border-destructive"]):hover:not(:disabled) {
+  border-color: var(--admin-field-border-hover) !important;
+}
+
+/* Compact search uses one horizontal row on desktop; touch/tablet stays stacked. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .admin-crm .admin-mobile-search-switch:not(.md\:hidden) {
+    display: grid;
+    grid-template-columns: minmax(220px, 28%) minmax(0, 1fr);
+    align-items: end;
+    gap: 12px;
+  }
+  .admin-crm .admin-mobile-search-switch .admin-search-mode-trigger,
+  .admin-crm .admin-mobile-search-switch .admin-search-composite {
+    height: 36px;
+    min-height: 36px;
+  }
+}
+@media (max-width: 1023px), (pointer: coarse) {
+  .admin-crm .admin-mobile-search-switch {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="popover-content"]) :is(input.admin-input,textarea.admin-input,button.admin-input,[data-slot="select-trigger"],button[role="combobox"],button[aria-haspopup="listbox"],.admin-search-composite,.admin-search-mode-trigger):not([aria-invalid="true"],[class~="border-red-500"],[class~="border-destructive"]):is(:focus,:focus-visible,:focus-within) {
+  border-color: var(--admin-field-border-hover) !important;
+  box-shadow: none !important;
+  outline: 2px solid var(--admin-field-border-hover);
+  outline-offset: 1px;
+}
+.admin-crm .admin-search-mode-trigger {
+  box-shadow: none !important;
+  border-color: var(--admin-field-border) !important;
+}
+.admin-crm .admin-search-mode-trigger:hover {
   border-color: var(--admin-field-border-hover) !important;
 }
