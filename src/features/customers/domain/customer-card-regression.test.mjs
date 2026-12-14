@@ -407,7 +407,7 @@ test("campaign drafts preserve audience criteria and review only eligible contac
  assert.match(sql,/d\.organization_id=p_org and d\.id=p_campaign and not d\.archived/);
  assert.match(sql,/security invoker/);
  assert.doesNotMatch(sql,/grant (?:update|delete)[^;]* on public\.crm_marketing_contact_events/);
- assert.match(ui,/segment_name:selected!.name,lifecycle:selected!.lifecycle/);
+ assert.match(ui,/segment_name:segment.name,lifecycle:segment.lifecycle/);
  assert.match(ui,/crm_campaign_preview/);
  assert.match(ui,/Nenhuma mensagem enviada/);
  assert.match(ui,/unit\*Number\(q.data.eligible\)/);
@@ -415,5 +415,21 @@ test("campaign drafts preserve audience criteria and review only eligible contac
  assert.match(consent,/useState\("revoked"\)/);
  assert.match(profile,/<CustomerMarketingPermission/);
  assert.match(home,/<CrmCampaignsWorkspace/);
+ assert.doesNotMatch(ui,/sendMessage|send_text|send_media/);
+});
+
+test("multichannel campaigns keep direct-contact checks conditional and store manual metrics per channel",()=>{
+ const sql=read("supabase/migrations/20261214182806_crm_campaign_multichannel_planning_results.sql");
+ const ui=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
+ assert.match(sql,/alter table public\.crm_campaign_channel_results enable row level security/);
+ assert.match(sql,/crm_campaign_channel_results.channel=any\(d.channels\)/);
+ assert.match(sql,/d.organization_id=crm_campaign_channel_results.organization_id/);
+ assert.match(sql,/primary key\(campaign_id,channel\)/);
+ assert.match(ui,/const needsSegment=channels.includes\("whatsapp"\)/);
+ assert.match(ui,/enabled:whatsapp,queryKey:\["crm-campaign-preview"/);
+ assert.match(ui,/draft.channels.map\(channelLabel\)/);
+ assert.match(ui,/crm_campaign_channel_results/);
+ assert.match(ui,/Dados informados manualmente/);
+ assert.match(ui,/sem deduplicação de pessoas ou atribuição automática/);
  assert.doesNotMatch(ui,/sendMessage|send_text|send_media/);
 });
