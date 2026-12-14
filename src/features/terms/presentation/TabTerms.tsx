@@ -194,7 +194,6 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
   };
 
   if (!canView) return null;
-  if (loading) return <OperationPreparing />;
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
@@ -215,7 +214,7 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
         <span className="shrink-0 text-xs font-bold text-muted-foreground">2 documentos</span>
       </AdminCardHeader>
 
-      <div className="overflow-x-auto"><TopTableScrollbar />
+      {loading ? <OperationPreparing text="Preparando termos..." /> : <div className="overflow-x-auto"><TopTableScrollbar />
         <table className="min-w-[820px]">
           <thead>
             <tr>
@@ -255,7 +254,7 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
             })}
           </tbody>
         </table>
-      </div>
+      </div>}
     </AdminCard>
 
     <AdminCard>
@@ -267,14 +266,14 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
           </p>
         </div>
         <AdminIconButton ariaLabel={canManage ? "Personalizar certificado" : "Visualizar modelo"}
-          title={canManage ? "Personalizar certificado" : "Visualizar modelo"} onClick={() => setCertificateOpen(true)}>
+          title={canManage ? "Personalizar certificado" : "Visualizar modelo"} disabled={loading} onClick={() => setCertificateOpen(true)}>
           {canManage ? <Pencil size={14} /> : <Eye size={14} />}
         </AdminIconButton>
       </AdminCardHeader>
-      <div className="px-5 py-4 text-sm text-foreground">
+      {loading ? <OperationPreparing text="Preparando certificado de garantia..." /> : <div className="px-5 py-4 text-sm text-foreground">
         <strong>{certificateConfig.title}</strong>
         <p className="mt-1 text-xs text-muted-foreground">Cabeçalho, serviços, produtos, coberturas, exclusões, assinaturas e rodapé.</p>
-      </div>
+      </div>}
     </AdminCard>
 
     
