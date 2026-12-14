@@ -715,7 +715,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      return {rows,page,hasMore:start+sales.length<(fetched.count??0),candidates:fetched.count??0};
    }
    let query=acting.from("service_orders")
-    .select("id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,customer:customers(full_name,legal_name),service_type:service_types!inner(charge_customer,is_disposal)",{count:"exact"})
+    .select("id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,customer:customers(full_name,legal_name),service_type:service_types!inner(charge_customer,is_disposal)",{count:"exact"})
     .eq("organization_id",org).not("completed_at","is",null).is("cancelled_at",null).is("return_root_id",null).gt("final_total",0)
     .eq("service_type.charge_customer",true).eq("service_type.is_disposal",false)
     .or("closure_outcome.is.null,closure_outcome.not.in.(returned_unrepaired,rejected_quote_return)");
@@ -777,7 +777,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!uuid.test(body.draftId||""))fail("FISCAL_DRAFT_NOT_FOUND");
    const draft=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).eq("id",body.draftId).eq("model","NFSE").eq("state","review").maybeSingle());
    if(!draft)fail("FISCAL_DRAFT_NOT_FOUND");
-   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,addresses:customer_addresses(street,number,complement,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,addresses:customer_addresses(street,number,complement,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    if(["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(action))return providerCall(action,{eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest,municipalRequirementsConfirmed:body.municipalRequirementsConfirmed,operationNotCompleted:body.operationNotCompleted,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    if(["nfse_recovery_list","nfse_recovery_link"].includes(action))return providerCall(action,{remoteId:body.remoteId,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
@@ -877,7 +877,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!uuid.test(body.draftId||"")||!production&&body.confirm!==true)fail("CONFIRMATION_REQUIRED");
    const draft=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).eq("id",body.draftId).eq("model","55").eq("state","review").maybeSingle());
    if(!draft)fail("FISCAL_DRAFT_NOT_FOUND");
-   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(street,number,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(street,number,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    if(production){
      const context={orderId:order.id,sourceUpdatedAt:draft.source_updated_at};
@@ -915,7 +915,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
  }
  if(action==="fiscal_order_plan"){
    if(!uuid.test(body.orderId||""))fail("INVALID_ORDER_ID");
-   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal)").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal)").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    const plan=planOrderDocuments(order);
    const [goods,services]=await Promise.all([
@@ -943,7 +943,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
  if(action==="draft_save"){
    validateModel();
    if(!uuid.test(body.orderId||""))fail("INVALID_ORDER_ID");
-   const order=result(await acting.from("service_orders").select("id,organization_id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal)").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal)").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    const summary=orderDraftSummary(order,body.model);
    const existing=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).eq("service_order_id",order.id).eq("model",body.model).eq("state","review").maybeSingle());
