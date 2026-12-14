@@ -246,7 +246,7 @@ test("Missed queue calls are red and only after-hours calls are amber across his
  const operator=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
  const directory=read("src/features/telephony/presentation/PbxContactDirectory.tsx");
  for(const content of [operator,directory]){assert.match(content,/useInfiniteQuery/);assert.match(content,/<AdminProgressiveViewport/);assert.match(content,/<AdminProgressiveTable/);}
- assert.match(operator,/recordingsOpen&&detailsOpen&&isActive/);
+ assert.match(operator,/recordingsOpen&&canOpenContactRecordings&&activeOrganizationId&&detailsOpen&&isActive/);
  });
 
 
@@ -264,4 +264,17 @@ test("recent calls include persisted names before lazy photo requests and keep R
  assert.match(operator,/w-\[100px\][^>]*>Ações/);
  assert.match(operator,/size-9 shrink-0 items-center justify-center rounded-lg/);
  assert.match(operator,/\.\.\.photoWindow\.numbers/);
+});
+
+test("PBX recordings navigate in the same modal and omit redundant number only for phone scope",async()=>{
+ const operator=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ const recordings=read("src/features/customers/presentation/CustomerRecordings.tsx");
+ assert.ok(operator.includes("Gravações do contato"));
+ assert.ok(operator.includes("Voltar aos detalhes do contato"));
+ assert.match(operator,/headerActions=\{!recordingsOpen&&canOpenContactRecordings/);
+ assert.ok(recordings.includes('phone?["Data / hora","Tipo","Duração","Funcionário","Ações"]'));
+ assert.ok(recordings.includes("Nenhuma gravação encontrada para este contato."));
+ assert.match(recordings,/q\.isError&&!rows\.length/);
+ assert.match(recordings,/rows\.length>0&&<div className="shrink-0 space-y-1.5"/);
+ for(const [name,source] of [["operator",operator],["recordings",recordings]])await transformWithEsbuild(source,name+".tsx",{loader:"tsx"});
 });
