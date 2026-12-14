@@ -18,7 +18,7 @@ import {
 } from "../infrastructure/order-quote.repository";
 import { OrderQuoteCommercialEditor } from "./OrderQuoteCommercialEditor";
 import { OrderQuoteComments } from "./OrderQuoteComments";
-import { addOrderQuotePhoto } from "../infrastructure/order-quote-photos.repository";
+import { addOrderQuotePhoto, removeOrderQuotePhoto, listOrderQuotePhotos } from "../infrastructure/order-quote-photos.repository";
 import { OrderProductsServicesSection } from "./OrderProductsServicesSection";
 import { listOrderCommercialItems, type OrderCommercialItem } from "../infrastructure/order-commercial-items.repository";
 import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
@@ -214,9 +214,16 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     try{return await operation();}finally{photoOperationRef.current=false;setPhotoBusy(false);}
   };
   const preparePhotoCapture=(ids:string[])=>withPhotoOperation(()=>persistServicePhotoTargets(ids));
-  const uploadServicePhoto=(file:File,itemId:string)=>withPhotoOperation(async()=>{
+  const uploadServicePhoto=(file:File,itemId:string,captureEventId?:number)=>withPhotoOperation(async()=>{
     await persistServicePhotoTargets([itemId]);
-    await addOrderQuotePhoto(org,orderId,file,itemId);
+    await addOrderQuotePhoto(org,orderId,file,itemId,captureEventId);
+    await queryClient.invalidateQueries({queryKey:["orders","quote-photos",org,orderId]});
+  });
+  const removeCapturedPhoto=(photoId:string,itemId:string)=>withPhotoOperation(async()=>{
+    if(!editable||!canRemovePhotos)throw Error("Sem permissão para remover a foto neste orçamento.");
+    const photos=await queryClient.fetchQuery({queryKey:["orders","quote-photos",org,orderId],queryFn:()=>listOrderQuotePhotos(org,orderId),staleTime:0});
+    if(!photos.some(photo=>photo.id===photoId&&photo.quoteItemId===itemId))return;
+    await removeOrderQuotePhoto(photoId);
     await queryClient.invalidateQueries({queryKey:["orders","quote-photos",org,orderId]});
   });
   const openAction = (action: QuoteAction) => {
@@ -382,7 +389,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     <OrderQuoteCommercialEditor key={orderId} organizationId={org} orderId={orderId} draft={draft} onChange={setDraft}
       disabled={!editable} photosOnly={proposal?.status==="approved"} canUploadPhotos={editable&&canManagePhotos&&!busy}
       canRemovePhotos={editable&&canRemovePhotos&&!busy} photoBusy={photoBusy}
-      onPrepareCapture={preparePhotoCapture} onUploadPhoto={uploadServicePhoto}/>
+      onPrepareCapture={preparePhotoCapture} onUploadPhoto={uploadServicePhoto} onRemoveCapturedPhoto={removeCapturedPhoto}/>
     {!!renegotiations.length&&<div className="space-y-4" aria-labelledby="quote-renegotiation-history">
       <AdminCard square>
         <AdminCardHeader>
