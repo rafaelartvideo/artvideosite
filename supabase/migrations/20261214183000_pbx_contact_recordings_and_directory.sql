@@ -35,7 +35,7 @@ on conflict(organization_id,phone_key) do nothing;
 
 -- Authoritative, paged directory; deduplicate before search/pagination.
 create function public.pbx_directory_page_v3(p_organization_id uuid,p_search text default '',p_page integer default 1,p_page_size integer default 25)
-returns jsonb language sql stable security invoker set search_path='' as $$
+returns jsonb language sql stable security definer set search_path='' as $
  with entries as (
  select private.pbx_phone_key_v3(v.phone) number,c.full_name name,'crm' source,1 priority,c.updated_at
  from public.customers c cross join lateral(values(c.phone),(c.whatsapp)) v(phone) where c.organization_id=p_organization_id
@@ -89,4 +89,52 @@ returns jsonb language sql stable security invoker set search_path='' as $$selec
 revoke all on function public.pbx_contact_recordings(uuid,text,integer,integer) from public,anon;
 grant execute on function public.pbx_contact_recordings(uuid,text,integer,integer) to authenticated;
 
+CREATE OR REPLACE FUNCTION public.pbx_resolve_cached_contacts_v2(p_organization_id uuid, p_numbers text[])
+ RETURNS TABLE(number text, display_name text, source text, avatar_path text)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+with input as (
+ select distinct left(btrim(raw),32) as number,
+  public.customer_whatsapp_canonical_v1(raw) as canonical
+ from unnest(p_numbers) as raw
+ where cardinality(p_numbers) between 1 and 12
+  and char_length(raw) between 10 and 32
+  and public.customer_whatsapp_canonical_v1(raw) is not null
+)
+select input.number,
+  coalesce(nullif(btrim(customer.full_name),''),
+           nullif(nullif(btrim(pbx.display_name),''),input.canonical),
+           nullif(btrim(whatsapp.display_name),''),
+           nullif(btrim(whatsapp.device_name),''),
+           nullif(btrim(whatsapp.imported_name),''),
+           nullif(btrim(whatsapp.profile_name),''),nullif(btrim(pbx.display_name),'')) as display_name,
+  case when customer.id is not null then 'crm'
+       when pbx.id is not null and pbx.display_name<>input.canonical then 'pbx'
+       when whatsapp.id is not null then 'whatsapp' when pbx.id is not null then 'pbx' else null end as source,
+  avatar.storage_path
+from input
+left join lateral (
+ select c.id,c.full_name from public.customers c
+ where c.organization_id=p_organization_id
+  and (public.customer_whatsapp_canonical_v1(c.whatsapp)=input.canonical
+       or public.customer_whatsapp_canonical_v1(c.phone)=input.canonical)
+ order by c.updated_at desc nulls last limit 1
+) customer on true
+left join lateral (
+ select c.id,c.display_name from public.pbx_contacts c
+ where c.organization_id=p_organization_id and c.phone_key=input.canonical
+ limit 1
+) pbx on true
+left join lateral (
+ select c.id,c.channel_id,c.account_phone,c.chat_jid,
+  c.display_name,c.device_name,c.imported_name,c.profile_name
+ from public.union_whatsapp_contacts c
+ where c.organization_id=p_organization_id
+  and public.customer_whatsapp_canonical_v1(c.contact_phone)=input.canonical
+ order by c.updated_at desc limit 1
+) whatsapp on true
+left join public.crm_saved_avatar_paths_v1(p_organization_id,p_numbers) avatar on avatar.number=input.canonical;
+$function$;
 commit;
