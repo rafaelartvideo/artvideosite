@@ -294,7 +294,10 @@ test("compact search is horizontal only on desktop and uses neutral field outlin
  assert.match(switcher,/shadow-none/);
  assert.doesNotMatch(switcher,/shadow-sm|hover:border-primary|focus:ring-primary/);
  assert.match(css,/@media \(min-width: 1024px\) and \(pointer: fine\)/);
- assert.match(css,/grid-template-columns: minmax\(220px, 28%\) minmax\(0, 1fr\)/);
+ assert.match(css,/grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+ assert.match(switcher,/<AdminFieldLabel label="Buscar por" htmlFor=\{triggerId\}/);
+ assert.match(switcher,/id=\{triggerId\}/);
+ assert.doesNotMatch(switcher,/>Buscar por:<\/span>/);
  assert.match(css,/grid-template-columns: minmax\(0, 1fr\)/);
  assert.match(css,/input\.admin-input, textarea\.admin-input/);
  assert.match(filters,/admin-search-composite/);
