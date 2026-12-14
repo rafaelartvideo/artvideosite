@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Clock, Network, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing } from "lucide-react";
+import { CalendarDays, LoaderCircle, ChevronLeft, ChevronRight, CircleHelp, Clock, Network, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { pbxRequest } from "../application/pbx-request";
@@ -94,16 +94,7 @@ export function PbxContactActivity({ organizationId, number, active, revision, o
         {expanded ? "Ver menos" : "Ver tudo"}
       </button>}
     </div>
-    {!ready && !failed && <div role="status" aria-label="Preparando histórico" className="space-y-2 py-2" data-pbx-history-skeleton="true">
-      <span className="sr-only">Preparando histórico...</span>
-      {[0,1,2].map(item => <div key={item} className="flex animate-pulse items-center gap-2 rounded-lg p-2">
-        <span className="h-9 w-9 shrink-0 rounded-full bg-muted"/>
-        <span className="min-w-0 flex-1 space-y-2">
-          <span className="block h-3 w-2/3 rounded bg-muted"/>
-          <span className="block h-2.5 w-4/5 rounded bg-muted"/>
-        </span>
-      </div>)}
-    </div>}
+    {!ready && !failed && <p role="status" className="flex min-h-16 items-center justify-center gap-2 py-4 text-center text-xs text-primary"><LoaderCircle size={15} className="animate-spin"/> Consultando histórico...</p>}
     {failed && !ready && <p role="status" className="text-xs text-muted-foreground">Histórico indisponível no momento.</p>}
     {ready && !failed && currentRows.length === 0 && <p className="py-5 text-center text-xs text-muted-foreground">Nenhuma chamada encontrada com este contato.</p>}
     {ready && !failed && <div className="space-y-1.5">
