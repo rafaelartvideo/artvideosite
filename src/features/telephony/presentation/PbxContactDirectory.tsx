@@ -38,14 +38,15 @@ function DirectoryRows({contacts,organizationId,active,revision,onSelect,onDial,
       const key=pbxContactPhoneKey(contact.number);
       const url=cards[key]?.avatarUrl;
       const photo=url&&broken[key]!==url?url:null;
-      const initials=contact.name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase();
+      const displayName=contact.name===key?formatPbxNumber(contact.number):contact.name;
+      const initials=displayName.trim().split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase();
       return <div key={contact.source+":"+contact.number}
-        className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-transparent p-2.5 text-left transition-colors hover:border-border hover:bg-muted/60">
-        <ContactPhotoPreview url={photo} name={contact.name} className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
+        className="flex w-full min-w-0 items-center gap-3 border-b border-border/60 px-3 py-2.5 text-left transition-colors hover:bg-muted/60">
+        <ContactPhotoPreview url={photo} name={displayName} className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
           {photo?<img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover"
             onError={()=>setBroken(old=>({...old,[key]:photo}))}/>:initials||<ContactRound size={17}/>}
         </ContactPhotoPreview>
-        <button type="button" onClick={()=>onSelect(contact)} className="flex min-w-0 flex-1 items-center gap-2 text-left"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{contact.name}</span>
+        <button type="button" onClick={()=>onSelect(contact)} className="flex min-w-0 flex-1 items-center gap-2 text-left"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{displayName}</span>
           <span className="block text-xs text-muted-foreground">{formatPbxNumber(contact.number)}</span></span>
         <span className="shrink-0 text-[10px] text-muted-foreground">{sourceText[contact.source]}</span></button>
         {onDial&&<button type="button" title="Ligar" aria-label={"Ligar para "+contact.name} disabled={callBusy} onClick={()=>onDial(contact.number)} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border text-primary hover:bg-primary/10 disabled:opacity-40"><Phone size={16}/></button>}
@@ -133,7 +134,8 @@ export function PbxContactDirectory({
     {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
     <AdminProgressiveViewport resetKey={organizationId+":"+debounced}>
     <AdminProgressiveTable square loadedCount={all.length} totalCount={(matchedContacts??contacts.length)+visibleExtensions.length} hasMore={!!agendaQuery.hasNextPage} loadingMore={agendaQuery.isFetchingNextPage} loadMoreError={agendaQuery.isFetchNextPageError} onLoadMore={()=>{if(agendaQuery.hasNextPage&&!agendaQuery.isFetchingNextPage)void agendaQuery.fetchNextPage();}} onRetry={()=>void agendaQuery.fetchNextPage()}>
-    <div className="space-y-1">
+    <div className="space-y-0">
+      <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-2 text-xs font-semibold text-muted-foreground"><span>Contato / número</span><span>Origem / ações</span></div>
       {Array.from({length:Math.ceil(all.length/12)},(_,i)=><DirectoryRows key={organizationId+":"+i}
         contacts={all.slice(i*12,(i+1)*12)} organizationId={organizationId} active={active} revision={revision} onSelect={onSelect} onDial={onDial} callBusy={callBusy} renderWhatsApp={renderWhatsApp}/>)}
       {!all.length&&<p className="py-8 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>}
