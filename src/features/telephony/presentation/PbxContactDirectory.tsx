@@ -1,6 +1,8 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { AdminProgressiveViewport } from "@/shared/ui/admin/AdminProgressiveViewport";
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ContactRound, LoaderCircle, Plus, Search, Phone } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
@@ -68,13 +70,15 @@ export function PbxContactDirectory({
     const timer=setTimeout(()=>setDebounced(search.trim()),400);
     return ()=>clearTimeout(timer);
   },[search]);
-  const agendaQuery = useQuery({
+  const agendaQuery = useInfiniteQuery({
+    initialPageParam:1,
+    getNextPageParam:(last,pages)=>last.contacts.length&&pages.reduce((n,p)=>n+p.contacts.length,0)<(last.matched??0)?pages.length+1:undefined,
     queryKey: ["pbx", "directory", organizationId, user?.id || "", debounced],
     enabled: Boolean(organizationId && active),
     staleTime: 5 * 60_000,
-    queryFn: async ({signal}) => {
+    queryFn: async ({signal,pageParam}) => {
       const {data,error} = await supabase.functions.invoke<{success?:boolean;contacts?:PbxDirectoryContact[];total_contacts?:number|null;matched_contacts?:number|null}>("union-pbx-contact-cards",{
-        body:{action:"list",organization_id:organizationId,search:debounced},signal,
+        body:{action:"list",organization_id:organizationId,search:debounced,page:pageParam,page_size:25},signal,
       });
       if(error || !data?.success || !Array.isArray(data.contacts)) throw new Error("Não foi possível consultar a agenda telefônica.");
       return {contacts:data.contacts,total:data.total_contacts??null,matched:data.matched_contacts??null};
@@ -85,12 +89,12 @@ export function PbxContactDirectory({
     lastRevisionRef.current = revision;
     void queryClient.invalidateQueries({queryKey:["pbx", "directory", organizationId, user?.id || ""]});
   },[active,organizationId,user?.id,revision,queryClient]);
-  const contacts = agendaQuery.data?.contacts || EMPTY_DIRECTORY_CONTACTS;
-  const totalContacts=agendaQuery.data?.total;
-  const matchedContacts=agendaQuery.data?.matched;
+  const contacts = Array.from(new Map((agendaQuery.data?.pages.flatMap(p=>p.contacts) || EMPTY_DIRECTORY_CONTACTS).map(item=>[item.number,item] as const)).values());
+  const totalContacts=agendaQuery.data?.pages[0]?.total;
+  const matchedContacts=agendaQuery.data?.pages[0]?.matched;
   const formatCount=(count:number)=>count.toLocaleString("pt-BR");
   const error = agendaQuery.isError && !agendaQuery.data ? "Não foi possível consultar a agenda telefônica." : "";
-  const normalizedSearch=search.trim().toLowerCase();
+  const normalizedSearch=debounced.toLowerCase();
   const visibleExtensions=extensions.filter(item=>!normalizedSearch||
     item.display_name.toLowerCase().includes(normalizedSearch)||String(item.number).includes(normalizedSearch));
   const seen=new Set(visibleExtensions.map(item=>String(item.number)));
@@ -108,7 +112,7 @@ export function PbxContactDirectory({
       Preparando agenda...
     </div>;
   }
-  return <div className="mt-4 flex-1 space-y-3">
+  return <div className="mt-4 min-h-0 flex-1 space-y-3">
     <div className="flex flex-wrap gap-2">
       <label className="relative min-w-[175px] flex-1">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
@@ -127,11 +131,13 @@ export function PbxContactDirectory({
       {debounced&&typeof matchedContacts==="number"&&<span className="w-full">{formatCount(matchedContacts)} {matchedContacts===1?"contato encontrado":"contatos encontrados"}</span>}
     </div>
     {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
-    <div className="max-h-[530px] space-y-1 overflow-y-auto">
+    <AdminProgressiveViewport resetKey={organizationId+":"+debounced}>
+    <AdminProgressiveTable square loadedCount={all.length} totalCount={(matchedContacts??contacts.length)+visibleExtensions.length} hasMore={!!agendaQuery.hasNextPage} loadingMore={agendaQuery.isFetchingNextPage} loadMoreError={agendaQuery.isFetchNextPageError} onLoadMore={()=>{if(agendaQuery.hasNextPage&&!agendaQuery.isFetchingNextPage)void agendaQuery.fetchNextPage();}} onRetry={()=>void agendaQuery.fetchNextPage()}>
+    <div className="space-y-1">
       {Array.from({length:Math.ceil(all.length/12)},(_,i)=><DirectoryRows key={organizationId+":"+i}
         contacts={all.slice(i*12,(i+1)*12)} organizationId={organizationId} active={active} revision={revision} onSelect={onSelect} onDial={onDial} callBusy={callBusy} renderWhatsApp={renderWhatsApp}/>)}
       {!all.length&&<p className="py-8 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>}
-    </div>
-    <p className="text-[11px] text-muted-foreground">Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}{typeof matchedContacts==="number"&&matchedContacts>contacts.length?". Use a busca para localizar outros.":""}</p>
+    </div></AdminProgressiveTable></AdminProgressiveViewport>
+    <p className="text-[11px] text-muted-foreground">Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}</p>
   </div>;
 }
