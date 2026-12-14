@@ -22,6 +22,7 @@ import {
   pollDeviceCaptureSession,
   pollDeviceChecklistEvents,
   type DeviceCapturePhotoKind,
+  type QuoteCaptureTarget,
   type DeviceCaptureSession,
 } from "../infrastructure/device-capture.gateway";
 
@@ -49,15 +50,19 @@ export function DeviceCaptureBridge({
   onPhoto,
   productPhotoCount,
   productHasCover,
+  quoteTargets = [],
+  onBeforeStart,
 }: {
   disabled?: boolean;
-  context?: "order" | "product" | "registration";
+  context?: "order" | "product" | "registration" | "quote";
   equipmentTypeId?: string | null;
   standalonePhotos?: boolean;
   onSerial: (serial: string) => void;
-  onPhoto: (file: File, kind: DeviceCapturePhotoKind) => void | Promise<void>;
+  onPhoto: (file: File, kind: DeviceCapturePhotoKind, quoteItemId?:string) => void | Promise<void>;
   productPhotoCount?: number;
   productHasCover?: boolean;
+  quoteTargets?:QuoteCaptureTarget[];
+  onBeforeStart?:()=>Promise<void>;
 }) {
   const { activeOrganizationId } = useAuth();
   const [open, setOpen] = useState(false);
@@ -106,7 +111,8 @@ export function DeviceCaptureBridge({
       if (sessionRef.current) {
         await closeDeviceCaptureSession(sessionRef.current.id, sessionRef.current.token).catch(() => undefined);
       }
-      const nextSession = await createDeviceCaptureSession(activeOrganizationId, currentEquipmentTypeId(), context);
+      await onBeforeStart?.();
+      const nextSession = await createDeviceCaptureSession(activeOrganizationId, currentEquipmentTypeId(), context,quoteTargets);
       sessionRef.current = nextSession;
       setSession(nextSession);
     } catch (nextError) {
@@ -115,7 +121,7 @@ export function DeviceCaptureBridge({
     } finally {
       setCreating(false);
     }
-  }, [activeOrganizationId, disabled, creating, equipmentTypeId, context, standalonePhotos]);
+  }, [activeOrganizationId, disabled, creating, equipmentTypeId, context, standalonePhotos,quoteTargets,onBeforeStart]);
 
   const openBridge = () => {
     setOpen(true);
@@ -235,7 +241,7 @@ export function DeviceCaptureBridge({
 
             try {
               const file = await signedUrlToFile(event.signedUrl, event.fileName, event.mimeType, event.id);
-              await onPhotoRef.current(file, event.kind);
+              await onPhotoRef.current(file, event.kind, event.quoteItemId);
               setReceivedPhotos(current => current + 1);
               lastEventIdRef.current = event.id;
             } catch (photoError) {
@@ -328,13 +334,13 @@ export function DeviceCaptureBridge({
         connected={connected}
         disabled={disabled || !activeOrganizationId}
         onClick={openBridge}
-        title={context === "registration" ? "Fotografar o cadastro pelo celular" : standalonePhotos ? "Fotografar o veículo pelo celular" : context === "product" ? "Fotografar o produto e escanear seus códigos pelo celular" : "Usar a câmera do celular nesta OS"}
+        title={context === "quote" ? "Fotografar serviços do orçamento pelo celular" : context === "registration" ? "Fotografar o cadastro pelo celular" : standalonePhotos ? "Fotografar o veículo pelo celular" : context === "product" ? "Fotografar o produto e escanear seus códigos pelo celular" : "Usar a câmera do celular nesta OS"}
       />
 
       <AdminDialog
         open={open}
         onClose={() => setOpen(false)}
-        title={context === "registration" ? "Conectar celular ao cadastro" : standalonePhotos ? "Conectar celular ao veículo" : context === "product" ? "Conectar celular ao produto" : "Conectar celular à Nova OS"}
+        title={context === "quote" ? "Conectar celular ao orçamento" : context === "registration" ? "Conectar celular ao cadastro" : standalonePhotos ? "Conectar celular ao veículo" : context === "product" ? "Conectar celular ao produto" : "Conectar celular à Nova OS"}
         description="No celular, abra a página fixa de captura. Conecte escaneando o QR ou digitando o código exibido abaixo."
         className="max-w-md"
       >
@@ -359,7 +365,7 @@ export function DeviceCaptureBridge({
             </div>
             <div className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${connected ? "border-emerald-200 bg-emerald-50" : "border-[#0057e7]/20 bg-[#eef5ff]"}`}>
               <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${connected ? "bg-emerald-600 text-white" : "bg-[#0057e7] text-white"}`}>{connected ? <Wifi size={17} /> : <Smartphone size={17} />}</span>
-              <div className="min-w-0 flex-1"><p className={`text-sm font-black ${connected ? "text-emerald-700" : "text-[#0d1b2e]"}`}>{connected ? "Celular conectado" : "Aguardando o celular"}</p><p className="mt-0.5 text-xs text-[#5a6a82]">{connected ? (context === "registration" ? "A foto aparece automaticamente no cadastro." : standalonePhotos ? "Use Etiqueta para a placa e Equipamento para as demais fotos do veículo." : context === "product" ? "Fotos e códigos aparecem automaticamente no cadastro do produto." : "Série, fotos e checklist aparecem automaticamente nesta OS.") : <>Abra <strong>{fixedCaptureUrl}</strong> no celular e use o QR ou o código.</>}</p></div>
+              <div className="min-w-0 flex-1"><p className={`text-sm font-black ${connected ? "text-emerald-700" : "text-[#0d1b2e]"}`}>{connected ? "Celular conectado" : "Aguardando o celular"}</p><p className="mt-0.5 text-xs text-[#5a6a82]">{connected ? (context === "quote" ? "Selecione o serviço no celular. As fotos aparecem no card correspondente." : context === "registration" ? "A foto aparece automaticamente no cadastro." : standalonePhotos ? "Use Etiqueta para a placa e Equipamento para as demais fotos do veículo." : context === "product" ? "Fotos e códigos aparecem automaticamente no cadastro do produto." : "Série, fotos e checklist aparecem automaticamente nesta OS.") : <>Abra <strong>{fixedCaptureUrl}</strong> no celular e use o QR ou o código.</>}</p></div>
             </div>
 
             <div className={`grid gap-2 ${standalonePhotos ? "grid-cols-2" : "grid-cols-3"}`}>

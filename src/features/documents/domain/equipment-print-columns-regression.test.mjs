@@ -32,7 +32,7 @@ test("orçamento organiza problema/diagnóstico e solução/validade em duas col
   assert.match(printer, /row\(\["quote\.discount_amount","quote\.total"\],2,"final"\)/);
   assert.match(printer, /\.quote-row-final \.field:last-child\{background:#f0f4f8\}/);
   assert.match(printer, /\.quote-row\.columns-3\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
-  assert.match(editor, /!\["quote_items","signatures","used_parts","checklists"\]\.includes\(section\.key\)/);
+  assert.match(editor, /!\["quote_items","quote_service_photos","signatures","used_parts","checklists"\]\.includes\(section\.key\)/);
   assert.match(editor, /\[section\.key\]:columns==="3"\?3:2/);
 });
 

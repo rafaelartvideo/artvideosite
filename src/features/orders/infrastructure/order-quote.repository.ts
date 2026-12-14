@@ -4,6 +4,8 @@ import { createMediaRecord } from "@/shared/infrastructure/media.repository";
 import { extensionForUploadFile, prepareFileForUpload } from "@/shared/application/upload-file-optimizer";
 
 export type OrderQuoteItem = {
+  /** Identidade comercial estável; não é o id do item de execução técnica. */
+  quote_item_id?: string;
   item_type: "product" | "service" | "custom_service";
   inventory_item_id: string | null;
   general_service_id: string | null;

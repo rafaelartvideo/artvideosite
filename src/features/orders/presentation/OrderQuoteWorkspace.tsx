@@ -18,7 +18,7 @@ import {
 } from "../infrastructure/order-quote.repository";
 import { OrderQuoteCommercialEditor } from "./OrderQuoteCommercialEditor";
 import { OrderQuoteComments } from "./OrderQuoteComments";
-import { OrderQuotePhotosSection } from "./OrderQuotePhotosSection";
+import { addOrderQuotePhoto } from "../infrastructure/order-quote-photos.repository";
 import { OrderProductsServicesSection } from "./OrderProductsServicesSection";
 import { listOrderCommercialItems, type OrderCommercialItem } from "../infrastructure/order-commercial-items.repository";
 import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
@@ -54,7 +54,7 @@ function snapshot(d:OrderQuoteProposal):OrderQuoteDraft {
   return {
     diagnosis:d.diagnosis||"",proposed_solution:d.proposed_solution||"",
     commercial_conditions:d.commercial_conditions||"",valid_until:d.valid_until||null,
-    items:Array.isArray(d.items)?d.items:[],
+    items:Array.isArray(d.items)?d.items.map(item=>item.item_type!=="product"&&!item.quote_item_id?{...item,quote_item_id:crypto.randomUUID()}:item):[],
     discount_type:d.discount_type==="percentage"?"percentage":"amount",
     discount_value:Number(d.discount_value||0),
   };
@@ -110,6 +110,10 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     const cached = queryClient.getQueryData<OrderQuoteProposal | null>(quoteKey);
     return cached ? snapshot(cached) : emptyOrderQuoteDraft();
   });
+  const draftRef=useRef(draft);draftRef.current=draft;
+  const proposalRef=useRef(proposal);proposalRef.current=proposal;
+  const photoOperationRef=useRef(false);
+  const [photoBusy,setPhotoBusy]=useState(false);
   const [reason,setReason]=useState("");
   const [startReturnOnReject,setStartReturnOnReject]=useState(false);
   const [startDisposalOnReject,setStartDisposalOnReject]=useState(false);
@@ -195,7 +199,28 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
   const awaitingReturn=isAwaitingUnrepairedReturn(order)||isAwaitingDisposal(order);
   const editable=canEdit&&!awaitingReturn&&!order.completed_at&&!order.cancelled_at&&
     (!proposal||proposal.status==="draft"||proposal.status==="renegotiation");
+  const persistServicePhotoTargets=async(ids:string[])=>{
+    if(!editable||!canManagePhotos||submissionLocked.current)throw Error("O orçamento não está disponível para editar fotos.");
+    const current=draftRef.current;
+    if(ids.some(id=>!current.items.some(item=>item.item_type!=="product"&&item.quote_item_id===id)))throw Error("O serviço foi removido do orçamento.");
+    const stored=proposalRef.current;
+    if(stored&&ids.every(id=>stored.items.some(item=>item.item_type!=="product"&&item.quote_item_id===id)))return;
+    const saved=await changeOrderQuote(org,orderId,"save",current as unknown as Record<string,unknown>);
+    proposalRef.current=saved;setProposal(saved);queryClient.setQueryData(quoteKey,saved);
+  };
+  const withPhotoOperation=async<T,>(operation:()=>Promise<T>):Promise<T>=>{
+    if(photoOperationRef.current||submissionLocked.current)throw Error("Aguarde o envio em andamento.");
+    photoOperationRef.current=true;setPhotoBusy(true);
+    try{return await operation();}finally{photoOperationRef.current=false;setPhotoBusy(false);}
+  };
+  const preparePhotoCapture=(ids:string[])=>withPhotoOperation(()=>persistServicePhotoTargets(ids));
+  const uploadServicePhoto=(file:File,itemId:string)=>withPhotoOperation(async()=>{
+    await persistServicePhotoTargets([itemId]);
+    await addOrderQuotePhoto(org,orderId,file,itemId);
+    await queryClient.invalidateQueries({queryKey:["orders","quote-photos",org,orderId]});
+  });
   const openAction = (action: QuoteAction) => {
+    if(photoOperationRef.current){notifyAdmin("Aguarde o envio das fotos do serviço.","error");return;}
     if(busy || submissionLocked.current || awaitingReturn)return;
     setModalFeedback(null);
     setConfirmationAction(action);
@@ -226,6 +251,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     setModalFeedback(null);
   };
   const act=async(action:QuoteAction)=>{
+    if(photoOperationRef.current){setModalFeedback({type:"error",message:"Aguarde o envio das fotos do serviço."});return;}
     if(busy || submissionLocked.current || !canEdit || awaitingReturn || confirmationAction!==action ||
       modalFeedback?.type==="success")return;
     if(action==="submit"){
@@ -349,16 +375,14 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
       </div>
     </Section>
     {editable && <UnionQuoteAiUsage organizationId={org}/>}
-    {proposal?.status==="approved"
-      ? <OrderProductsServicesSection
+    {proposal?.status==="approved" && <OrderProductsServicesSection
           order={order} canEdit={canEdit} commercialLocked formatCurrency={formatCurrency}
           onPricingChange={onPricingChange} onOverviewChange={onOverviewChange}
-        />
-      : <OrderQuoteCommercialEditor orderId={orderId} draft={draft} onChange={setDraft} disabled={!editable}/>}
-
-    <OrderQuotePhotosSection organizationId={org} orderId={orderId}
-      canUpload={canManagePhotos && !order.completed_at && !order.cancelled_at}
-      canRemove={canRemovePhotos && !order.completed_at && !order.cancelled_at}/>
+        />}
+    <OrderQuoteCommercialEditor key={orderId} organizationId={org} orderId={orderId} draft={draft} onChange={setDraft}
+      disabled={!editable} photosOnly={proposal?.status==="approved"} canUploadPhotos={editable&&canManagePhotos&&!busy}
+      canRemovePhotos={editable&&canRemovePhotos&&!busy} photoBusy={photoBusy}
+      onPrepareCapture={preparePhotoCapture} onUploadPhoto={uploadServicePhoto}/>
     {!!renegotiations.length&&<div className="space-y-4" aria-labelledby="quote-renegotiation-history">
       <AdminCard square>
         <AdminCardHeader>

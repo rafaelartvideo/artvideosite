@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle, Pencil, Pin, Plus, Search, Trash2 } from "lucide-react";
+import { Image, LoaderCircle, Pencil, Pin, Plus, Search, Trash2 } from "lucide-react";
 import { AdminButton, AdminDialog, AdminIconButton, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { AdminSelect, FCurrencyInput, FInput, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { cn, formatCurrency } from "@/shared/domain/formatters";
@@ -9,6 +9,9 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { CatalogResults, NumberStepper } from "./OrderCommercialControls";
 import { searchOrderProducts, searchOrderServices, listOrderRelatedProducts, type OrderCatalogOption } from "../infrastructure/order-commercial-items.repository";
 import { CompatibleProductCarousel } from "@/features/products/presentation/CompatibleProductCarousel";
+import { DeviceCaptureBridge } from "./DeviceCaptureBridge";
+import { OrderQuotePhotosSection } from "./OrderQuotePhotosSection";
+import { listOrderQuotePhotos } from "../infrastructure/order-quote-photos.repository";
 import type { OrderQuoteDraft, OrderQuoteItem } from "../infrastructure/order-quote.repository";
 
 function positiveInteger(value: unknown) {
@@ -174,12 +177,34 @@ function QuoteItemPicker({ orderId, category, onAdd, disabled, onCustomClick }: 
   </Section>;
 }
 
-export function OrderQuoteCommercialEditor({orderId,draft,onChange,disabled}: {
+export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChange,disabled,photosOnly=false,canUploadPhotos=false,canRemovePhotos=false,photoBusy=false,onPrepareCapture,onUploadPhoto}: {
   orderId: string;
+  organizationId:string;
+  photosOnly?:boolean;
+  canUploadPhotos?:boolean;
+  canRemovePhotos?:boolean;
+  photoBusy?:boolean;
+  onPrepareCapture:(ids:string[])=>Promise<void>;
+  onUploadPhoto:(file:File,itemId:string)=>Promise<void>;
   draft: OrderQuoteDraft;
   onChange: (next: OrderQuoteDraft) => void;
   disabled: boolean;
 }) {
+  const [legacyOpen,setLegacyOpen]=useState(false);
+  const quotePhotos=useQuery({queryKey:["orders","quote-photos",organizationId,orderId],queryFn:()=>listOrderQuotePhotos(organizationId,orderId),enabled:Boolean(organizationId&&orderId),staleTime:120_000,refetchOnWindowFocus:false});
+  const legacyCount=(quotePhotos.data||[]).filter(photo=>!photo.quoteItemId).length;
+  const serviceTargets=draft.items.filter(item=>item.item_type!=="product"&&item.quote_item_id).map(item=>({id:item.quote_item_id!,label:item.title_snapshot}));
+  const photoActions=<>
+    {legacyCount>0&&<AdminButton variant="secondary" size="sm" ariaLabel="Fotos anteriores sem serviço vinculado" onClick={()=>setLegacyOpen(true)}><Image size={15}/> Fotos anteriores ({legacyCount})</AdminButton>}
+    {canUploadPhotos&&serviceTargets.length>0&&<DeviceCaptureBridge key={JSON.stringify(serviceTargets)} context="quote" standalonePhotos quoteTargets={serviceTargets} disabled={photoBusy}
+      onBeforeStart={()=>onPrepareCapture(serviceTargets.map(target=>target.id))} onSerial={()=>undefined}
+      onPhoto={(file,_kind,itemId)=>{if(!itemId||!serviceTargets.some(target=>target.id===itemId))throw Error("Serviço não disponível nesta captura.");return onUploadPhoto(file,itemId);}}/>}
+  </>;
+  const legacyDialog=<AdminDialog open={legacyOpen} onClose={()=>setLegacyOpen(false)} title="Fotos anteriores do orçamento" description="Imagens cadastradas antes da vinculação por serviço. Nenhuma foi transferida automaticamente.">
+    <OrderQuotePhotosSection organizationId={organizationId} orderId={orderId} quoteItemId={null} canUpload={false} canRemove={false}/>
+  </AdminDialog>;
+  const renderServicePhotos=(item:OrderQuoteItem)=>item.item_type!=="product"&&item.quote_item_id?<OrderQuotePhotosSection key={item.quote_item_id} organizationId={organizationId} orderId={orderId} quoteItemId={item.quote_item_id} inline
+    canUpload={canUploadPhotos&&!photoBusy} canRemove={canRemovePhotos&&!photoBusy} onUpload={onUploadPhoto}/>:null;
   const [customOpen,setCustomOpen]=useState(false);
   const [editingCustomIndex,setEditingCustomIndex]=useState<number|null>(null);
   const [customName,setCustomName]=useState("");
@@ -210,7 +235,7 @@ export function OrderQuoteCommercialEditor({orderId,draft,onChange,disabled}: {
     }else{
       if(customPrice.trim()==="")return;
       patch({items:[...draft.items,{
-        item_type:"custom_service",inventory_item_id:null,general_service_id:null,
+        item_type:"custom_service",quote_item_id:crypto.randomUUID(),inventory_item_id:null,general_service_id:null,
         title_snapshot:name,description_snapshot:customDescription.trim(),
         quantity:positiveInteger(customQuantity),unit_price:nonNegativeNumber(customPrice),
         additional_cost:0,catalog_price_fixed:false,
@@ -221,7 +246,7 @@ export function OrderQuoteCommercialEditor({orderId,draft,onChange,disabled}: {
   };
   const add=(category:"product"|"service",option:OrderCatalogOption,quantity:number,price:number)=>{
     patch({items:[...draft.items,{
-      item_type:category,title_snapshot:option.name,description_snapshot:option.description||"",
+      item_type:category,...(category==="service"?{quote_item_id:crypto.randomUUID()}:{}),title_snapshot:option.name,description_snapshot:option.description||"",
       quantity,unit_price:price,additional_cost:0,
       general_service_id:category==="service"?option.id:null,
       inventory_item_id:category==="product"?option.id:null,
@@ -235,14 +260,19 @@ export function OrderQuoteCommercialEditor({orderId,draft,onChange,disabled}: {
   const subtotal=products+services;
   const discount=draft.discount_type==="percentage"?subtotal*nonNegativeNumber(draft.discount_value)/100:nonNegativeNumber(draft.discount_value);
 
+  if(photosOnly){const visible=draft.items.filter(item=>item.item_type!=="product"&&item.quote_item_id&&(quotePhotos.data||[]).some(photo=>photo.quoteItemId===item.quote_item_id));
+    if(!visible.length&&!legacyCount)return null;
+    return <><Section title="Itens do orçamento" actions={photoActions} flush><div className="grid gap-3 p-3 xl:grid-cols-2">{visible.map(item=><article key={item.quote_item_id} className="rounded-xl border border-border bg-card p-3"><strong className="text-sm">{item.title_snapshot}</strong>{renderServicePhotos(item)}</article>)}</div></Section>{legacyDialog}</>;
+  }
   return <div className="space-y-4">
+    {legacyDialog}
     {!disabled && <div className="grid gap-4 lg:grid-cols-2">
       <QuoteItemPicker orderId={orderId} category="product" onAdd={(o,q,p)=>add("product",o,q,p)} disabled={disabled}/>
       <QuoteItemPicker orderId={orderId} category="service" onAdd={(o,q,p)=>add("service",o,q,p)} disabled={disabled} onCustomClick={openNewCustom}/>
     </div>}
     <Section title={<span className="inline-flex items-center gap-2">Itens do orçamento
       <span className="inline-flex min-w-6 items-center justify-center rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[11px] font-bold text-primary">{draft.items.length}</span>
-    </span>} flush>
+    </span>} actions={photoActions} flush>
       {draft.items.length === 0
         ? <div className="flex min-h-24 items-center justify-center p-5 text-center text-sm text-muted-foreground">
           Nenhum produto ou serviço foi adicionado a este orçamento.
@@ -253,7 +283,7 @@ export function OrderQuoteCommercialEditor({orderId,draft,onChange,disabled}: {
             .map(({item,index})=>{
             const fixedPrice = item.item_type==="service" ||
               item.catalog_price_fixed === true || (item.item_type==="product" && Boolean(item.inventory_item_id) && item.catalog_price_fixed !== false);
-            return <article key={index} aria-label={item.title_snapshot}
+            return <article key={item.quote_item_id||index} aria-label={item.title_snapshot}
               className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card transition-colors duration-200 hover:border-primary/40 focus-within:border-primary/50">
               <header className="flex min-w-0 items-center justify-between gap-3 border-b border-border bg-muted/30 px-3 py-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -311,6 +341,7 @@ export function OrderQuoteCommercialEditor({orderId,draft,onChange,disabled}: {
                     <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Descrição</p>
                     <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">{item.description_snapshot}</p>
                   </div>}
+                {renderServicePhotos(item)}
               </div>
             </article>;
           })}

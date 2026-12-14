@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {transformWithEsbuild} from "vite";
+const read=p=>readFileSync(p,"utf8");
+test("quote photos are linked to commercial services, not execution tasks",async()=>{
+ const workspace=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
+ const editor=read("src/features/orders/presentation/OrderQuoteCommercialEditor.tsx");
+ const section=read("src/features/orders/presentation/OrderQuotePhotosSection.tsx");
+ const mobile=read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
+ const sql=read("supabase/migrations/20261214215000_quote_service_photo_targets.sql");
+ const print=read("src/features/documents/domain/order-print-document.ts");
+ assert.doesNotMatch(workspace,/<OrderQuotePhotosSection/);
+ assert.match(editor,/actions=\{photoActions\} flush/);
+ assert.match(editor,/quoteItemId=\{item.quote_item_id\}/);
+ assert.match(section,/photo.quoteItemId===quoteItemId/);
+ assert.match(mobile,/Selecione o serviço do orçamento/);
+ assert.match(sql,/i->>'quote_item_id'=new.quote_item_id::text/);
+ assert.match(print,/photo.quoteItemId===item.quote_item_id/);
+ for(const [name,source] of [["workspace",workspace],["editor",editor],["section",section],["mobile",mobile],["print",print]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code,name);
+});

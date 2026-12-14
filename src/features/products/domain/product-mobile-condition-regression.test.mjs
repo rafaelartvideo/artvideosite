@@ -30,7 +30,7 @@ test("cadastro inclui botão Usar celular na toolbar com destino do código e fo
   assert.ok(ui.includes('handleProductMobilePhoto'));
   assert.ok(ui.includes('uploadMediaFile("product-images", file'));
   assert.ok(ui.includes('kind === "label" ? mediaId'));
-  assert.ok(bridge.includes('createDeviceCaptureSession(activeOrganizationId, currentEquipmentTypeId(), context)'));
+  assert.ok(bridge.includes('createDeviceCaptureSession(activeOrganizationId, currentEquipmentTypeId(), context,quoteTargets)'));
   assert.ok(mobile.includes('result.capture_context === "product"'));
   assert.ok(mobile.includes('Foto da capa'));
   assert.ok(mobile.includes('Escanear código do produto'));
@@ -41,10 +41,10 @@ test("sessão de produto verifica permissões separadas da OS e nunca dá acesso
   const gateway = read("src/features/orders/infrastructure/device-capture.gateway.ts");
   const edge = read("supabase/functions/device-capture/index.ts");
   const migration = read("supabase/migrations/20261107171000_product_mobile_capture_context.sql");
-  // Registration is a third capture context; only OS may attach a checklist.
-  assert.ok(gateway.includes('context: "order" | "product" | "registration" = "order"'));
+  // Registration and quote are independent capture contexts; only OS may attach a checklist.
+  assert.ok(gateway.includes('context: "order" | "product" | "registration" | "quote" = "order"'));
   assert.ok(gateway.includes('context !== "order" ? null : equipmentTypeId'));
-  assert.ok(edge.includes('capture_context: "order" | "product" | "registration"'));
+  assert.ok(edge.includes('capture_context: "order" | "product" | "registration" | "quote"'));
   assert.ok(edge.includes('async function canEditProducts'));
   assert.ok(edge.includes('canUseCapture(admin, session, session.created_by)'));
   assert.ok(edge.includes('capture_context: captureContext'));
@@ -54,6 +54,8 @@ test("sessão de produto verifica permissões separadas da OS e nunca dá acesso
   assert.match(edge, /session\.capture_context === "registration"\)return canCaptureRegistration/);
   assert.match(edge, /session\.capture_context === "product"\s*\? canEditProducts/);
   assert.match(edge, /captureContext === "registration" \? await canCaptureRegistration/);
+  assert.ok(edge.includes('session.quote_targets.some'));
+  assert.ok(edge.includes('session.capture_context==="quote"'));
   const bridge = read("src/features/orders/presentation/DeviceCaptureBridge.tsx");
   assert.ok(bridge.includes('context === "order" && !standalonePhotos ? subscribeNewOrderEntryChecklistDraft'));
   assert.ok(bridge.includes('context === "order" && !standalonePhotos && Boolean(currentEquipmentTypeId())'));

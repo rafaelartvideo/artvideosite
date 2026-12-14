@@ -214,7 +214,7 @@ export function PrintTemplateEditor({ initialValue, onCancel, onSave, saving }: 
             <div><h3 className="font-black text-[#0d1b2e]">Campos</h3><p className="mt-1 text-xs text-[#5a6a82]">Selecione os campos em ordem alfabética. Equipamento reúne automaticamente os dados e campos extras do tipo; a exibição do CPF nas assinaturas é definida na configuração do modelo.</p></div>
             <span className="rounded-full bg-[#edf3ff] px-2.5 py-1 text-xs font-bold text-[#0057e7]">{selectedCount} selecionados</span>
           </AdminCardHeader>
-          <div className="divide-y divide-[#0d1b2e]/7">{alphabeticalSections.map(section => {
+          <div className="divide-y divide-[#0d1b2e]/7">{alphabeticalSections.filter(section=>section.key!=="quote_service_photos"||value.document_type==="ORCAMENTO").map(section => {
             const open = expanded.has(section.key);
             const count = section.fields.filter(field => value.selectedFields.has(field.key)).length;
             const allSelected = count === section.fields.length;
@@ -230,7 +230,7 @@ export function PrintTemplateEditor({ initialValue, onCancel, onSave, saving }: 
                   <span className="min-w-0"><span className="font-bold text-[#0d1b2e]">{section.label}</span><span className="ml-2 text-xs text-[#7a889c]">{count}/{section.fields.length}</span></span>
                   {open ? <ChevronDown size={16} className="shrink-0 text-[#5a6a82]" /> : <ChevronRight size={16} className="shrink-0 text-[#5a6a82]" />}
                 </button>
-                {!["quote_items","signatures","used_parts","checklists"].includes(section.key) && <div className="w-[108px] shrink-0">
+                {!["quote_items","quote_service_photos","signatures","used_parts","checklists"].includes(section.key) && <div className="w-[108px] shrink-0">
                   <AdminSelect
                     ariaLabel={`Colunas em ${section.label}`}
                     value={String(value.layout.section_columns?.[section.key] ?? Math.max(2,section.defaultColumns))}

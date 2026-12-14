@@ -3,6 +3,7 @@ import { getNewOrderEntryChecklistDraft } from "@/features/checklists/applicatio
 import { prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
 
 export type DeviceCapturePhotoKind = "label" | "equipment";
+export type QuoteCaptureTarget = {id:string;label:string};
 
 export type DeviceCaptureSession = {
   id: string;
@@ -53,7 +54,7 @@ export type DeviceEntryChecklist = {
 
 export type DeviceCaptureEvent =
   | { id: number; type: "serial"; value: string; createdAt?: string }
-  | { id: number; type: "photo"; kind: DeviceCapturePhotoKind; signedUrl: string; fileName: string; mimeType: string; createdAt?: string };
+  | { id: number; type: "photo"; kind: DeviceCapturePhotoKind; quoteItemId?:string; signedUrl: string; fileName: string; mimeType: string; createdAt?: string };
 
 export type DeviceChecklistEvent =
   | { id: number; type: "checklist"; itemKey: string; payload: DeviceChecklistPayload; createdAt?: string }
@@ -84,9 +85,10 @@ export async function bindDeviceCaptureChecklist(sessionId: string, equipmentTyp
 export async function createDeviceCaptureSession(
   organizationId: string,
   equipmentTypeId?: string | null,
-  context: "order" | "product" | "registration" = "order",
+  context: "order" | "product" | "registration" | "quote" = "order",
+  quoteTargets:QuoteCaptureTarget[] = [],
 ): Promise<DeviceCaptureSession> {
-  const data = await invoke({ action: "create", organization_id: organizationId, context });
+  const data = await invoke({ action: "create", organization_id: organizationId, context, ...(context==="quote"?{quote_targets:quoteTargets}:{}) });
   const session = {
     id: String(data.session.id),
     token: String(data.session.token),
@@ -121,6 +123,7 @@ export async function pollDeviceCaptureSession(sessionId: string, lastEventId: n
         id: Number(event.id),
         type: "photo" as const,
         kind: event.kind === "label" ? "label" as const : "equipment" as const,
+        quoteItemId:typeof event.quote_item_id==="string"?event.quote_item_id:undefined,
         signedUrl: String(event.signed_url || ""),
         fileName: String(event.file_name || "foto.jpg"),
         mimeType: String(event.mime_type || "image/jpeg"),
@@ -164,6 +167,7 @@ export async function uploadDeviceCapturePhoto(
   token: string,
   kind: DeviceCapturePhotoKind,
   file: File,
+  quoteItemId?:string,
 ) {
   const preparedFile = await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
   const body = new FormData();
@@ -171,6 +175,7 @@ export async function uploadDeviceCapturePhoto(
   body.append("session_id", sessionId);
   body.append("token", token);
   body.append("kind", kind);
+  if(quoteItemId)body.append("quote_item_id",quoteItemId);
   body.append("file", preparedFile, preparedFile.name);
   const { data, error } = await supabase.functions.invoke("device-capture", { body });
   if (error) throw new Error("Não foi possível enviar a foto.");

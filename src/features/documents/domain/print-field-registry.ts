@@ -153,6 +153,13 @@ export const PRINT_FIELD_REGISTRY: PrintSectionDefinition[] = [
     ],
   },
   {
+    key: "quote_service_photos",
+    label: "Fotos dos serviços do orçamento",
+    description: "Imagens comerciais agrupadas pelo serviço, sem fotos da execução técnica.",
+    defaultColumns: 1,
+    fields: [{key:"quote_service_photos.images",label:"Fotos de cada serviço",kind:"image"}],
+  },
+  {
     key: "resolution",
     label: "Solução",
     description: "Diagnóstico e solução técnica registrados ao solucionar a OS.",

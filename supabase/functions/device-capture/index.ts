@@ -24,7 +24,8 @@ type CaptureSession = {
   id: string;
   organization_id: string;
   created_by: string;
-  capture_context: "order" | "product" | "registration";
+  capture_context: "order" | "product" | "registration" | "quote";
+  quote_targets: Array<{id:string;label:string}>;
   product_photo_count: number;
   product_has_cover: boolean;
   token_hash: string;
@@ -35,7 +36,7 @@ type CaptureSession = {
   last_seen_at: string | null;
 };
 
-const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,capture_context,product_photo_count,product_has_cover";
+const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,capture_context,product_photo_count,product_has_cover,quote_targets";
 
 function randomToken() {
   const bytes = new Uint8Array(32);
@@ -156,6 +157,7 @@ async function canCaptureRegistration(admin: AdminClient, org: string, user: str
   return data===true;
 }
 async function canUseCapture(admin: AdminClient, session: CaptureSession, userId: string) {
+  if(session.capture_context === "quote")return (await canCaptureOrderPhotos(admin,session.organization_id,userId)) && (await memberHasPermission(admin,session.organization_id,userId,"orders.section.images"));
   if(session.capture_context === "registration")return canCaptureRegistration(admin,session.organization_id,userId);
   return session.capture_context === "product"
     ? canEditProducts(admin, session.organization_id, userId)
@@ -243,14 +245,24 @@ Deno.serve(async (request) => {
       if (!user) return json({ success: false, error: "Usuário não autenticado." });
       const organizationId = String(input.organization_id || "").trim();
       if (!organizationId) return json({ success: false, error: "Empresa ativa não informada." });
-      const captureContext = input.context === "registration" ? "registration" : input.context === "product" ? "product" : "order";
-      const allowed = captureContext === "registration" ? await canCaptureRegistration(admin,organizationId,user.id) : captureContext === "product"
+      const captureContext = input.context === "quote" ? "quote" : input.context === "registration" ? "registration" : input.context === "product" ? "product" : "order";
+      const allowed = captureContext === "quote" ? (await canCaptureOrderPhotos(admin,organizationId,user.id)) && (await memberHasPermission(admin,organizationId,user.id,"orders.section.images")) : captureContext === "registration" ? await canCaptureRegistration(admin,organizationId,user.id) : captureContext === "product"
         ? await canEditProducts(admin, organizationId, user.id)
         : await canCaptureOrderPhotos(admin, organizationId, user.id);
       if (!allowed) {
         return json({ success: false, error: "Você não possui permissão para iniciar esta captura." }, 403);
       }
 
+      const quoteTargets: Array<{id:string;label:string}>=[];
+      if(captureContext==="quote"){
+        if(!Array.isArray(input.quote_targets)||!input.quote_targets.length||input.quote_targets.length>100)return json({success:false,error:"Selecione os serviços do orçamento."},400);
+        const ids=new Set<string>();
+        for(const target of input.quote_targets){
+          const id=String(target?.id||"");const label=String(target?.label||"").trim().slice(0,180);
+          if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||!label||ids.has(id))return json({success:false,error:"Serviço de captura inválido."},400);
+          ids.add(id);quoteTargets.push({id,label});
+        }
+      }
       const now = new Date();
       await admin
         .from("device_capture_sessions")
@@ -277,6 +289,7 @@ Deno.serve(async (request) => {
             pairing_code_hash: await pairingCodeHash(pairingCode),
             purpose: "capture",
             capture_context: captureContext,
+            quote_targets:quoteTargets,
             expires_at: expiresAt,
           })
           .select("id,expires_at")
@@ -354,7 +367,7 @@ Deno.serve(async (request) => {
       const lastEventId = Math.max(0, Number(input.last_event_id || 0) || 0);
       const { data: events, error } = await admin
         .from("device_capture_events")
-        .select("id,event_type,serial_value,photo_kind,storage_path,file_name,mime_type,size_bytes,created_at")
+        .select("id,event_type,serial_value,photo_kind,storage_path,file_name,mime_type,size_bytes,created_at,quote_item_id")
         .eq("session_id", session.id)
         .in("event_type", ["serial", "photo"])
         .gt("id", lastEventId)
@@ -379,6 +392,7 @@ Deno.serve(async (request) => {
             id: event.id,
             type: "photo",
             kind: event.photo_kind,
+            quote_item_id:event.quote_item_id,
             signed_url: signed.signedUrl,
             file_name: event.file_name,
             mime_type: event.mime_type,
@@ -455,7 +469,7 @@ Deno.serve(async (request) => {
         photoCount = count || 0;
       }
       return json({ success: true, expires_at: session.expires_at, photo_count: photoCount,
-        has_cover: Boolean(session.product_has_cover), capture_context: session.capture_context });
+        has_cover: Boolean(session.product_has_cover), capture_context: session.capture_context, quote_targets:session.capture_context==="quote"?session.quote_targets:[] });
     }
 
     if (action === "send_serial") {
@@ -464,7 +478,7 @@ Deno.serve(async (request) => {
       const session = await sessionByToken(admin, sessionId, token);
       if (!session) return json({ success: false, error: "A conexão expirou ou foi encerrada." });
       await requireCaptureAccess(admin, session);
-      if(session.capture_context === "registration")return json({success:false,error:"Esta sessão recebe somente fotos."},400);
+      if(session.capture_context === "registration"||session.capture_context==="quote")return json({success:false,error:"Esta sessão recebe somente fotos."},400);
       const serial = cleanSerial(input.serial);
       if (!serial) return json({ success: false, error: "Número de série vazio." });
       const { error } = await admin.from("device_capture_events").insert({
@@ -496,6 +510,9 @@ Deno.serve(async (request) => {
         return json({ success: false, error: "A foto deve ter no máximo 10 MB." });
       }
 
+      const quoteItemId=String(input.quote_item_id||"").trim();
+      if(session.capture_context==="quote"&&(!quoteItemId||!session.quote_targets.some(target=>target.id===quoteItemId)))return json({success:false,error:"Serviço fora da sessão de captura."},400);
+      if(session.capture_context!=="quote"&&quoteItemId)return json({success:false,error:"Destino de foto inválido."},400);
       if (session.capture_context === "registration" && kind !== "label") return json({success:false,error:"Envie a foto do cadastro."},400);
       if (session.capture_context === "product" && kind !== "label") {
         return json({ success: false, error: "No cadastro de produto, envie apenas a foto da capa." });
@@ -512,8 +529,9 @@ Deno.serve(async (request) => {
           .eq("session_id", session.id).eq("event_type", "photo");
         if (result.error) throw result.error;
         count = result.count || 0;
-        if (count >= MAX_PHOTOS) {
-          return json({ success: false, error: "Limite de 5 fotos atingido nesta captura." });
+        const limit=session.capture_context==="quote"?20:MAX_PHOTOS;
+        if (count >= limit) {
+          return json({ success: false, error: `Limite de ${limit} fotos atingido nesta captura.` });
         }
       }
 
@@ -530,6 +548,7 @@ Deno.serve(async (request) => {
         session_id: session.id,
         event_type: "photo",
         photo_kind: kind,
+        quote_item_id:session.capture_context==="quote"?quoteItemId:null,
         storage_path: path,
         file_name: name,
         mime_type: file.type,
