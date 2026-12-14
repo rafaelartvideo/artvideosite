@@ -4,7 +4,7 @@ import { useWhatsAppConversationModal } from "@/features/whatsapp-channels/prese
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ContactRound, Headphones, LoaderCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ChevronLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ContactRound, Headphones, LoaderCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminProgressiveViewport } from "@/shared/ui/admin/AdminProgressiveViewport";
 import { RecordingsList } from "@/features/customers/presentation/CustomerRecordings";
@@ -302,6 +302,7 @@ export function UnionPbxOperatorWorkspace({
     ? avatarUrl : null;
   const identitySource = currentCallerCard?.source || (selectedExternal?.source === "crm" || selected?.contact_source==="crm" ? "crm" : null) || contactCard?.source || selectedExternal?.source || selected?.contact_source || null;
   useEffect(()=>setRecordingsOpen(false),[selectedNumber,activeOrganizationId,detailsOpen]);
+  const canOpenContactRecordings=Boolean(canRecordings&&activeOrganizationId&&pbxContactPhoneKey(selectedNumber)&&!isOwnPbxLine(selectedNumber,ownLineNumbers));
 
 
   const openContactEditor=(number="",name="")=>{
@@ -520,7 +521,11 @@ export function UnionPbxOperatorWorkspace({
         </section>
       </div>
     <AdminDialog open={detailsOpen && isActive} onClose={() => setDetailsOpen(false)}
-      title="Detalhes do contato" className="w-[min(640px,calc(100vw-1.5rem))] max-w-[640px]" minimizable={false}>
+      title={recordingsOpen?<span className="flex min-w-0 items-center gap-2"><button type="button" aria-label="Voltar aos detalhes do contato" title="Voltar" onClick={()=>setRecordingsOpen(false)} className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border hover:bg-muted"><ChevronLeft size={18}/></button>Gravações do contato</span>:"Detalhes do contato"}
+      headerActions={!recordingsOpen&&canOpenContactRecordings?<AdminButton variant="secondary" size="sm" onClick={()=>setRecordingsOpen(true)}><Headphones size={16}/> Gravações</AdminButton>:undefined}
+      className={recordingsOpen?"w-[min(640px,calc(100vw-1.5rem))] max-w-[640px] h-[min(560px,calc(100dvh_-_1.5rem))]":"w-[min(640px,calc(100vw-1.5rem))] max-w-[640px]"}
+      bodyClassName={recordingsOpen?"flex min-h-0 flex-col !overflow-hidden":undefined} minimizable={false}>
+      {recordingsOpen&&canOpenContactRecordings&&activeOrganizationId&&detailsOpen&&isActive?<RecordingsList key={activeOrganizationId+":"+pbxContactPhoneKey(selectedNumber)} organizationId={activeOrganizationId} phone={pbxContactPhoneKey(selectedNumber)} inModal/>:
       <div className="min-w-0 space-y-3 p-1">
           {hasDetails ? <>
             <div className="flex flex-col items-stretch gap-3">
@@ -550,17 +555,13 @@ export function UnionPbxOperatorWorkspace({
             </div>
             <PbxCrmContactPanel organizationId={activeOrganizationId} phone={selectedNumber}
               active={isActive && detailsOpen && Boolean(selectedNumber)} source={identitySource}/>
-            {canRecordings&&activeOrganizationId&&pbxContactPhoneKey(selectedNumber)&&!isOwnPbxLine(selectedNumber,ownLineNumbers)&&<section className="rounded-lg border border-border">
-              <button type="button" aria-expanded={recordingsOpen} onClick={()=>setRecordingsOpen(v=>!v)} className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold hover:bg-muted/50"><Headphones size={16} className="text-primary"/><span className="flex-1">Gravações</span><span className="text-xs text-muted-foreground">{recordingsOpen?"Recolher":"Ver gravações"}</span></button>
-              {recordingsOpen&&detailsOpen&&isActive&&<div className="border-t border-border p-3"><RecordingsList key={activeOrganizationId+":"+pbxContactPhoneKey(selectedNumber)} organizationId={activeOrganizationId} phone={pbxContactPhoneKey(selectedNumber)} inModal={false}/></div>}
-            </section>}
             <PbxContactActivity organizationId={activeOrganizationId} number={selectedNumber}
               active={isActive && detailsOpen} revision={revision} callBusy={callState !== "idle"} onDialNumber={onReturnCall}/>
           </> : <div className="flex min-h-56 flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
             <ContactRound size={32}/><p>Selecione uma chamada ou ramal para ver os detalhes.</p>
           </div>}
 
-      </div>
+      </div>}
     </AdminDialog>
     {canWhatsApp&&isActive&&whatsAppModal}
     <AdminDialog open={contactDialogOpen} onClose={()=>{if(!contactSaving)setContactDialogOpen(false);}}

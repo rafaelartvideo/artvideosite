@@ -1428,6 +1428,17 @@ if(action==="contacts_groups_manage") {
           if(!contact)return json({success:false,error:"Contato não pertence ao cadastro desta OS ou está inativo."},403);
           storedPhone=String(contact[field]||"");
         }else storedPhone=String(customer[field]||customer.whatsapp||customer.phone||"");
+      }else if(body.pbx_phone!==undefined){
+        // PBX uses the same conversation resolution/join as OS; the supplied number
+        // is not a customer identifier or permission grant. Require the existing PBX
+        // access guard and the same manager/send capabilities as the PBX UI.
+        if(!canRead||(staffRole!=="manager"&&staffRole!=="both")||!allowed("view_all")||!allowed("send"))
+          return json({success:false,error:"Seu perfil não permite acessar o WhatsApp pelo PABX."},403);
+        const {data:pbxAccess,error:pbxAccessError}=await scoped.rpc("pbx_contact_access_v1",{p_organization_id:org});
+        if(pbxAccessError||pbxAccess!==true)return json({success:false,error:"Acesso ao PABX negado."},403);
+        if(typeof body.pbx_phone!=="string"||!/^55[1-9][0-9]{9,10}$/.test(body.pbx_phone)||body.entity_id||body.entity_contact_id||body.customer_id)
+          return json({success:false,error:"Número do PABX inválido."},400);
+        storedPhone=body.pbx_phone;
       }else{
         if(!canRead) return json({success:false,error:"Sem acesso aos atendimentos."},403);
         const entityId=String(body.entity_id||"");

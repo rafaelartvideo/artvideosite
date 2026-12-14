@@ -6,7 +6,6 @@ import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { adminPath } from "@/features/admin-shell/admin-routes";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useAuth } from "@/lib/auth";
-import { supabase } from "@/lib/supabase";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -83,7 +82,7 @@ export type WhatsAppModalContext = {
         entityId?: string;
         entityContactId?: string;
         customerId?: string;
-        /** Manager-only phone entry from PABX; existing history is read under RLS. */
+        /** Manager-only phone entry from PABX; the server validates PBX access and uses the shared conversation join. */
         pbxPhone?: boolean;
       }
     | { kind: "conversation"; conversationId: string };
@@ -249,24 +248,6 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       return () => { cancelled = true; };
     }
 
-    if(source.kind==="contact"&&source.pbxPhone){
-      void (async()=>{
-        try{
-          // Never use a service-role read or a guessed ninth digit. Verify current
-          // manager capability and scope the normal authenticated RLS lookup to the connected account.
-          const channel=await operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"channel_status");
-          if(cancelled)return;
-          if((channel.staff_role!=="manager"&&channel.staff_role!=="both")||!channel.capabilities?.view_all||!channel.capabilities?.send||!hasPermission("whatsapp.inbox.send")){set({status:"unauthorized",message:"Seu perfil não permite acessar o WhatsApp pelo PABX."});return;}
-          if(!channel.channel_connected||!channel.channel_id||!channel.channel_phone){set({status:"disconnected",message:"Canal WhatsApp não conectado."});return;}
-          const {data,error}=await supabase.from("union_whatsapp_conversations").select("id,chat_jid").eq("organization_id",organizationId).eq("channel_id",channel.channel_id).eq("account_phone",channel.channel_phone).in("contact_phone",candidates).or("chat_jid.like.%@s.whatsapp.net,chat_jid.like.%@lid").limit(3);
-          if(cancelled)return;if(error)throw error;
-          if((data??[]).length>1){set({status:"error",message:"Mais de uma conversa corresponde a este número. Confira o contato no Atendimento."});return;}
-          if(data?.[0]?.id){set({status:"ready",conversationId:data[0].id});return;}
-          set({status:"empty",canStart:channel.capabilities?.start===true,message:"Nenhuma conversa localizada para este número.",phone:candidates[0],contactName:customerName});
-        }catch(error){set({status:"error",message:systemErrorMessage(error,"Não foi possível consultar o atendimento WhatsApp.")});}
-      })();
-      return()=>{cancelled=true;};
-    }
     void (async () => {
       try {
         // Resolve the registered contact on the server before sharing a thread.
@@ -274,7 +255,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         const found = await operateUnionWhatsAppInbox(
           organizationId, crypto.randomUUID(),
           source.kind==="order" ? "os_join" : "contact_join",
-          source.kind==="order" ? { service_order_id: source.orderId } : {
+          source.kind==="order" ? { service_order_id: source.orderId } : source.pbxPhone ? {pbx_phone:candidates[0]} : {
             entity_id: source.entityId,
             entity_contact_id: source.entityContactId,
             customer_id: source.customerId,
@@ -288,7 +269,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
           set({ status: "empty", message: found.can_start === false
             ? "O cliente não possui um WhatsApp válido para iniciar o atendimento."
             : "Este cliente ainda não possui uma conversa no WhatsApp da empresa.",
-            canStart: found.can_start === true });
+            canStart: found.can_start === true,phone:candidates[0],contactName:customerName });
         }
       } catch (error) {
         set({ status: "error", message: systemErrorMessage(error, "Não foi possível abrir o atendimento WhatsApp.") });

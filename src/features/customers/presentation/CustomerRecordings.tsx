@@ -38,30 +38,30 @@ export function RecordingsList({organizationId,customerId,phone,inModal}:{organi
  };
  const loadMore=()=>{if(q.hasNextPage&&!q.isFetchingNextPage&&!q.isFetchNextPageError)void q.fetchNextPage();};
  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{phone?"Gravações deste número.":"Gravações dos números vinculados exclusivamente ao cliente."}</span><span className="tabular-nums" aria-live="polite">{q.isPending?"—":rows.length+" de "+total+" gravações"}</span></div>
+  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">{!phone&&<span>Gravações dos números vinculados exclusivamente ao cliente.</span>}<span className="tabular-nums" aria-live="polite">{q.isPending||q.isError?"—":rows.length+" de "+total+" gravações"}</span></div>
   <div className="relative min-h-0 flex-1">
    <div ref={scroll} onScroll={updateFade} className={(inModal?"h-full":"max-h-[380px]")+" overflow-y-auto"} aria-busy={q.isPending}>
     <AdminProgressiveTable square loadedCount={rows.length} totalCount={total} hasMore={!!q.hasNextPage} loadingMore={q.isFetchingNextPage} loadMoreError={q.isFetchNextPageError} onLoadMore={loadMore} onRetry={()=>void q.fetchNextPage()}>
-     <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs">
-      <thead className="border-b border-border bg-muted/40 text-muted-foreground"><tr>{["Data / hora","Tipo","Número","Duração","Funcionário","Ações"].map(label=><th key={label} scope="col" className={"whitespace-nowrap px-3 py-3 font-semibold "+(label==="Ações"?"text-right":"")}>{label}</th>)}</tr></thead>
+     {rows.length>0&&<div className={phone?"min-w-0":"overflow-x-auto"}><table className={phone?"w-full table-fixed text-left text-xs":"w-full min-w-[650px] text-left text-xs"}>
+      <thead className="border-b border-border bg-muted/40 text-muted-foreground"><tr>{(phone?["Data / hora","Tipo","Duração","Funcionário","Ações"]:["Data / hora","Tipo","Número","Duração","Funcionário","Ações"]).map(label=><th key={label} scope="col" className={(phone?"px-1.5 py-3 break-words ":"whitespace-nowrap px-3 py-3 ")+"font-semibold "+(label==="Ações"?"text-right "+(phone?"w-12":""):phone&&label==="Data / hora"?"w-[30%]":phone&&label==="Duração"?"w-[17%]":"")}>{label}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id} className={"border-b border-border/60 last:border-0 hover:bg-muted/40 "+(selected?.id===row.id?"bg-primary/5":"")}>
-       <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{new Date(row.started_at).toLocaleString("pt-BR")}</td>
-       <td className="px-3 py-2.5">{directions[row.scope]??"—"}</td><td className="whitespace-nowrap px-3 py-2.5">{row.contact_number?formatPbxNumber(row.contact_number):"—"}</td>
-       <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{formatRecordingDuration(row.duration_seconds)}</td>
-       <td className="px-3 py-2.5">{row.employee_name||"—"}</td>
-       <td className="px-3 py-2.5 text-right"><AdminIconButton ariaLabel={selected?.id===row.id&&playing?"Pausar gravação":"Reproduzir gravação"} title={selected?.id===row.id&&playing?"Pausar":"Reproduzir"} variant="tertiary" disabled={!!busy} loading={busy===row.id} onClick={()=>void play(row)}>{selected?.id===row.id&&playing?<Pause size={16}/>:<Play size={16}/>}</AdminIconButton></td>
+       <td className={(phone?"break-words px-1.5":"whitespace-nowrap px-3")+" py-2.5 tabular-nums"}>{new Date(row.started_at).toLocaleString("pt-BR")}</td>
+       <td className={(phone?"break-words px-1.5":"px-3")+" py-2.5"}>{directions[row.scope]??"—"}</td>{!phone&&<td className="whitespace-nowrap px-3 py-2.5">{row.contact_number?formatPbxNumber(row.contact_number):"—"}</td>}
+       <td className={(phone?"px-1.5":"whitespace-nowrap px-3")+" py-2.5 tabular-nums"}>{formatRecordingDuration(row.duration_seconds)}</td>
+       <td className={(phone?"break-words px-1.5":"px-3")+" py-2.5"}>{row.employee_name||"—"}</td>
+       <td className={(phone?"px-1":"px-3")+" py-2.5 text-right"}><AdminIconButton ariaLabel={selected?.id===row.id&&playing?"Pausar gravação":"Reproduzir gravação"} title={selected?.id===row.id&&playing?"Pausar":"Reproduzir"} variant="tertiary" disabled={!!busy} loading={busy===row.id} onClick={()=>void play(row)}>{selected?.id===row.id&&playing?<Pause size={16}/>:<Play size={16}/>}</AdminIconButton></td>
       </tr>)}</tbody>
-     </table></div>
-     {q.isError&&!rows.length?<div className="flex flex-col items-center gap-2 py-6 text-xs text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><BtnSecondary onClick={()=>void q.refetch()}>Tentar novamente</BtnSecondary></div>:!q.isPending&&!rows.length?<p className="py-8 text-center text-sm text-muted-foreground">Nenhuma gravação disponível.</p>:null}
+     </table></div>}
+     {q.isError&&!rows.length?<div className="flex flex-col items-center gap-2 py-6 text-xs text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><BtnSecondary onClick={()=>void q.refetch()}>Tentar novamente</BtnSecondary></div>:!q.isPending&&!rows.length?<p className="py-8 text-center text-sm text-muted-foreground">{phone?"Nenhuma gravação encontrada para este contato.":"Nenhuma gravação disponível."}</p>:null}
     </AdminProgressiveTable>
    </div>
    {fade&&<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-card to-transparent"/>}
   </div>
-  <div className="shrink-0 space-y-1.5">
+  {rows.length>0&&<div className="shrink-0 space-y-1.5">
    <div className="min-h-[16px] truncate text-xs font-medium text-muted-foreground">{selected?new Date(selected.started_at).toLocaleString("pt-BR")+" · "+(selected.employee_name??directions[selected.scope]):"Reprodução"}</div>
    <AdminRecordingPlayer src={url} durationSeconds={selected?.duration_seconds??0} audioRef={audio} playOnLoad onPlayingChange={setPlaying} onError={()=>setError("Áudio indisponível. Selecione a gravação novamente.")}/>
    <p className="min-h-[16px] text-xs text-destructive" role="status">{error}</p>
-  </div>
+  </div>}
  </div>;
 }
 export function CustomerRecordings({organizationId,customerId,asButton=false,className,labelClassName}:{organizationId:string;customerId?:string|null;asButton?:boolean;className?:string;labelClassName?:string}){

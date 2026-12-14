@@ -1,9 +1,9 @@
 begin;
 -- Use the same Brazilian phone identity for incoming/outgoing calls and the address book.
-create function private.pbx_phone_key_v3(p_phone text) returns text language sql immutable set search_path='' as $$
+create or replace function private.pbx_phone_key_v3(p_phone text) returns text language sql immutable set search_path='' as $$
  select public.customer_whatsapp_canonical_v1(regexp_replace(regexp_replace(coalesce(p_phone,''),'[^0-9]','','g'),'^0(?=(55[1-9][0-9]{9,10}|[1-9][0-9]{9,10})$)',''));
 $$;
-create function private.pbx_is_own_number_v3(p_org uuid,p_phone text) returns boolean language sql stable security definer set search_path='' as $$
+create or replace function private.pbx_is_own_number_v3(p_org uuid,p_phone text) returns boolean language sql stable security definer set search_path='' as $$
  select exists(select 1 from private.pbx_universal_configs c cross join lateral jsonb_array_elements(c.document->'dids') d
  where c.organization_id=p_org and private.pbx_phone_key_v3(d->>'number')=private.pbx_phone_key_v3(p_phone))
  or exists(select 1 from private.pbx_operator_line_aliases a where a.organization_id=p_org and private.pbx_phone_key_v3(p_phone) in(private.pbx_phone_key_v3(a.configured_number),private.pbx_phone_key_v3(a.public_number)))
@@ -11,7 +11,7 @@ create function private.pbx_is_own_number_v3(p_org uuid,p_phone text) returns bo
 $$;
 revoke all on function private.pbx_phone_key_v3(text),private.pbx_is_own_number_v3(uuid,text) from public,anon,authenticated;
 -- Persist external parties from call events, never overwrite a manually saved name or notes.
-create function private.pbx_remember_call_contact_v3() returns trigger language plpgsql security definer set search_path='' as $$
+create or replace function private.pbx_remember_call_contact_v3() returns trigger language plpgsql security definer set search_path='' as $$
 declare k text;
 begin
  if new.direction not in ('inbound','outbound') then return new; end if;
@@ -23,7 +23,7 @@ begin
  return new;
 end $$;
 revoke all on function private.pbx_remember_call_contact_v3() from public,anon,authenticated;
-create trigger pbx_remember_call_contact_v3 after insert or update of source,destination,direction on public.pbx_call_logs
+create or replace trigger pbx_remember_call_contact_v3 after insert or update of source,destination,direction on public.pbx_call_logs
  for each row execute function private.pbx_remember_call_contact_v3();
 -- Recover historical calls once, including unanswered calls. Existing contacts stay intact.
 insert into public.pbx_contacts(organization_id,phone,display_name)
@@ -34,8 +34,8 @@ select distinct organization_id,k,k from (
 on conflict(organization_id,phone_key) do nothing;
 
 -- Authoritative, paged directory; deduplicate before search/pagination.
-create function public.pbx_directory_page_v3(p_organization_id uuid,p_search text default '',p_page integer default 1,p_page_size integer default 25)
-returns jsonb language sql stable security definer set search_path='' as $
+create or replace function public.pbx_directory_page_v3(p_organization_id uuid,p_search text default '',p_page integer default 1,p_page_size integer default 25)
+returns jsonb language sql stable security definer set search_path='' as $$
  with entries as (
  select private.pbx_phone_key_v3(v.phone) number,c.full_name name,'crm' source,1 priority,c.updated_at
  from public.customers c cross join lateral(values(c.phone),(c.whatsapp)) v(phone) where c.organization_id=p_organization_id
@@ -62,7 +62,7 @@ revoke all on function public.pbx_directory_page_v3(uuid,text,integer,integer) f
 grant execute on function public.pbx_directory_page_v3(uuid,text,integer,integer) to service_role;
 grant execute on function private.pbx_phone_key_v3(text),private.pbx_is_own_number_v3(uuid,text) to service_role;
 
-create function private.pbx_contact_recordings(p_organization_id uuid,p_phone text,p_page integer,p_page_size integer)
+create or replace function private.pbx_contact_recordings(p_organization_id uuid,p_phone text,p_page integer,p_page_size integer)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare result jsonb; lim integer:=greatest(1,least(coalesce(p_page_size,20),50)); offst bigint:=(greatest(coalesce(p_page,1),1)::bigint-1)*lim;
 begin
@@ -84,7 +84,7 @@ begin
 end $$;
 revoke all on function private.pbx_contact_recordings(uuid,text,integer,integer) from public,anon;
 grant execute on function private.pbx_contact_recordings(uuid,text,integer,integer) to authenticated;
-create function public.pbx_contact_recordings(p_organization_id uuid,p_phone text,p_page integer default 1,p_page_size integer default 20)
+create or replace function public.pbx_contact_recordings(p_organization_id uuid,p_phone text,p_page integer default 1,p_page_size integer default 20)
 returns jsonb language sql stable security invoker set search_path='' as $$select private.pbx_contact_recordings(p_organization_id,p_phone,p_page,p_page_size);$$;
 revoke all on function public.pbx_contact_recordings(uuid,text,integer,integer) from public,anon;
 grant execute on function public.pbx_contact_recordings(uuid,text,integer,integer) to authenticated;
