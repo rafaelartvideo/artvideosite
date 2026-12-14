@@ -166,7 +166,7 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
     setFilter(value);
     setLegendKinds(value==="pickup"||value==="delivery"?[value]:[]);
   };
-  useEffect(()=>{setLegendKinds([]);setFilter("all");},[org,scope,shiftId]);
+  useLayoutEffect(()=>{setLegendKinds([]);setFilter("all");},[org,scope,shiftId]);
   const [search,setSearch]=useState("");
   const [operationLimit,setOperationLimit]=useState(20);
   useLayoutEffect(()=>{setOperationLimit(20);},[org,scope,shiftId,filter,search,legendKinds]);
