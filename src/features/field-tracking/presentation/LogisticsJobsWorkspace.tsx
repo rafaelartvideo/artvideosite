@@ -2,18 +2,20 @@ import {JobDistances} from "./JourneyDistances";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/shared/ui/primitives/table";
 import {LogisticsEquipmentDetails,useLogisticsEquipment} from "./LogisticsEquipmentDetails";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Truck, History, Pencil, MapPin, RotateCcw, PackagePlus, PackageCheck, GripVertical, ChevronLeft, ChevronRight, UserRound, CircleCheck, CircleX } from "lucide-react";
+import { Truck, History, Pencil, MapPin, RotateCcw, PackagePlus, PackageCheck, GripVertical, ChevronLeft, ChevronRight, UserRound, CircleCheck, CircleX, CircleHelp, CalendarClock, LoaderCircle, Images, AlertTriangle } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminButton, AdminCard, AdminDialog, AdminIconButton, Section, AdminCardToolbar, AdminCardHeader, AdminCardContent, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
+import { STATUS_TONE_CLASSES, type StatusTone } from "@/shared/domain/status-tone";
+import { Popover, PopoverTrigger, PopoverContent } from "@/shared/ui/primitives/popover";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { FInput, FSelect, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AddressFields, normalizeAddress } from "@/shared/ui/address/AddressFields";
 import { emptyAddress, formatZipCode, getAddressMapUrl, validateCustomerAddress, type Address } from "@/lib/address";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useAuth } from "@/lib/auth";
-import { advanceJob, listJobs, listJourneyJobs, jobReference, listJobHistory, LOGISTICS_HISTORY_PAGE_SIZE, requestJob, type LogisticsHistoryFilter, type JobKind, type JobStatus, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
+import { advanceJob, listJobs, listLogisticsActorNames, canCancelLogisticsJob, listJourneyJobs, jobReference, listJobHistory, LOGISTICS_HISTORY_PAGE_SIZE, requestJob, type LogisticsHistoryFilter, type JobKind, type JobStatus, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
 import { NavigationLinks } from "./NavigationLinks";
-import { LogisticsJobTools } from "./LogisticsJobTools";
+import { LogisticsJobTools, type LogisticsAction } from "./LogisticsJobTools";
 import { LogisticsEvidence } from "./LogisticsEvidence";
 import {NewPreorderPickup,LinkPreorderPickup} from "./LogisticsPreorder";
 import { listFleet } from "../infrastructure/logistics.repository";
@@ -72,6 +74,35 @@ function formatDestination(address:Address){
   .map(value=>String(value||"").trim()).filter(Boolean).join(", ");
 }
 const terminal=(j:LogisticsJob)=>["received","delivered","cancelled"].includes(j.status);
+const logisticsTone:Record<JobStatus,StatusTone>={requested:"pending",assigned:"progress",loaded:"review",arrived:"info",collected:"progress",received:"success",delivered:"success",cancelled:"danger"};
+function LogisticsStatusBadge({job,compact=false}:{job:LogisticsJob;compact?:boolean}){
+ const tone=STATUS_TONE_CLASSES[logisticsTone[job.status]];
+ return <span title={title(job.kind)+" · "+labels[job.status]} className={"inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full border font-bold "+(compact?"px-1.5 py-0.5 text-[10px]":"px-2.5 py-1 text-xs")+" "+tone.badge}>
+  {!terminal(job)?<span aria-hidden="true" className="relative inline-flex size-2 shrink-0"><span className={"absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping "+tone.dot}/><span className={"relative size-2 rounded-full "+tone.dot}/></span>:job.status==="cancelled"?<CircleX size={12} aria-hidden="true" className="shrink-0"/>:<CircleCheck size={12} aria-hidden="true" className="shrink-0"/>}
+  <span className="truncate">{compact&&job.status==="collected"?"Em transporte":labels[job.status]}</span>
+ </span>;
+}
+function LogisticsHelp({active}:{active:boolean}){
+ return <Popover><PopoverTrigger asChild><button type="button" aria-label="Ajuda: status logístico" className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-primary"><CircleHelp size={15}/></button></PopoverTrigger><PopoverContent align="start" className="z-[350] w-72 max-w-[calc(100vw-2rem)] border-border bg-popover p-3 text-xs leading-relaxed">{active?"Existe uma operação em andamento. Acompanhe as etapas no histórico. Uma nova solicitação só poderá ser registrada após o encerramento da atual.":"Este é o último registro de logística da OS. Consulte o histórico para acompanhar as etapas e evidências."}</PopoverContent></Popover>;
+}
+const actionTitles:Record<LogisticsAction,string>={evidence:"Evidências",incident:"Ocorrências",schedule:"Reagendar",cancel:"Cancelar operação"};
+function OrderLogisticsHistoryCard({job,manager,names,onAction}:{job:LogisticsJob;manager:boolean;names:Record<string,string>;onAction:(action:LogisticsAction)=>void}){
+ const events=job.events??[];
+ const hasEvents=events.some(event=>Boolean(event.at||event.notes||event.recipient));
+ return <div className="overflow-hidden rounded-lg border border-border bg-card text-sm">
+  <div className="space-y-3 p-3 sm:p-4">
+   <div className="flex flex-wrap items-center justify-between gap-2"><strong className="flex items-center gap-2">{job.kind==="pickup"?<PackagePlus size={17} className="text-primary"/>:<Truck size={17} className="text-primary"/>}{title(job.kind)}</strong><LogisticsStatusBadge job={job}/></div>
+   <div className="flex items-start gap-2 text-xs text-muted-foreground"><CalendarClock size={15} className="shrink-0"/> <span>Agendado: {date(job.window_start)}</span></div>
+   <div className="flex items-start gap-2"><MapPin size={15} className="mt-0.5 shrink-0 text-muted-foreground"/><p className="min-w-0 break-words">{job.address}</p></div>
+   {hasEvents?<div className="space-y-2 border-t border-border pt-3">{events.map((event,i)=>{
+    const label=event.action==="rescheduled"?"Reagendada":event.status?labels[event.status]:event.action==="linked"?"OS vinculada":"Atualização";
+    const person=event.actor?names[event.actor]:undefined;
+    return <div key={i} className="flex gap-2 text-xs"><span className="mt-1.5 size-2 shrink-0 rounded-full bg-muted-foreground/50"/><div className="min-w-0 flex-1 space-y-1"><div className="flex flex-wrap items-center justify-between gap-1"><strong>{label}</strong>{event.at&&<span className="text-muted-foreground">{date(event.at)}</span>}</div>{person&&<p className="text-muted-foreground">Registrado por: {person}</p>}{event.recipient&&<p className="break-words">{event.status==="collected"?"Entregou ao motorista":event.status==="delivered"?"Recebeu a entrega":event.status==="received"?"Recebeu na assistência":"Responsável informado"}: {event.recipient}</p>}{event.notes&&<p className="break-words text-muted-foreground">{event.status==="cancelled"?"Motivo: ":""}{event.notes}</p>}</div></div>;
+   })}</div>:<div className="space-y-1 text-xs text-muted-foreground">{job.collected_at&&<p>Coletada em: {date(job.collected_at)}</p>}{job.finished_at&&<p>Encerrada em: {date(job.finished_at)}</p>}{job.last_actor&&names[job.last_actor]&&<p>Registrado por: {names[job.last_actor]}</p>}{job.recipient&&<p>Responsável informado: {job.recipient}</p>}{job.notes&&<p className="break-words">{job.notes}</p>}</div>}
+  </div>
+  {manager&&<div className="flex flex-wrap items-center justify-center gap-2 border-t border-border p-3"><AdminButton variant="secondary" size="sm" onClick={()=>onAction("evidence")}><Images size={15}/> Evidências</AdminButton><AdminButton variant="secondary" size="sm" onClick={()=>onAction("incident")}><AlertTriangle size={15}/> Ocorrências</AdminButton>{["requested","assigned","arrived","loaded"].includes(job.status)&&<AdminButton variant="secondary" size="sm" onClick={()=>onAction("schedule")}><CalendarClock size={15}/> Reagendar</AdminButton>}{canCancelLogisticsJob(job)&&<AdminButton variant="quaternary" size="sm" onClick={()=>onAction("cancel")}><CircleX size={15}/> Cancelar</AdminButton>}</div>}
+ </div>;
+}
 export function OrderLogisticsSection({order,menuOpen,onMenuClose}:{order:any;menuOpen?:boolean;onMenuClose?:()=>void}) {
  const {activeOrganizationId,hasPermission,hasModule}=useAuth();
  if(!activeOrganizationId||!canUseOrderLogistics(order,activeOrganizationId,hasModule,hasPermission))return null;
@@ -84,7 +115,9 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  const initialKind=allowedKinds[0]??"pickup";
  const [localOpen,setLocalOpen]=useState(false);
  const open=menuOpen??localOpen;
- const [step,setStep]=useState<"request"|"history">(initialStep);
+ const [step,setStep]=useState<"request"|"history"|LogisticsAction>(initialStep);
+ const [actionJobId,setActionJobId]=useState<string|null>(null);
+ const [actionBusy,setActionBusy]=useState(false);
  const dialogBodyRef=useRef<HTMLDivElement>(null);
  // Each view starts at the top; avoid interpolating a previous view's height,
  // which temporarily makes the dialog body overflow during the switch.
@@ -105,8 +138,14 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  const jobs=useQuery({queryKey:["logistics-jobs",org,order.id],queryFn:()=>listJobs(org,order.id),enabled:menuOpen===undefined||open,retry:false,refetchOnWindowFocus:false,staleTime:30000});
  const rows=[...(jobs.data??[])].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
  const active=rows.find(j=>!terminal(j));const latest=active??rows[0];
+ const actionJob=rows.find(j=>j.id===actionJobId);
+ const inAction=step!=="request"&&step!=="history";
+ const actorIds=Array.from(new Set(rows.flatMap(job=>[job.last_actor,...(job.events??[]).map(event=>event.actor)]).filter((id):id is string=>Boolean(id)))).sort();
+ const actorNames=useQuery({queryKey:["logistics-actor-names",org,actorIds],queryFn:()=>listLogisticsActorNames(org,actorIds),enabled:open&&step==="history"&&manager&&actorIds.length>0,staleTime:300000,retry:false});
+ const back=()=>{if(busy||actionBusy)return;setError("");if(inAction){setActionJobId(null);setStep("history");}else setStep("request");};
+ const goAction=(job:LogisticsJob,action:LogisticsAction)=>{setActionJobId(job.id);setStep(action);setError("");};
  const valid=canRequest&&allowedKinds.includes(kind)&&!active&&addressValid&&destination.trim().length>=5&&Number.isFinite(Date.parse(scheduled))&&Date.parse(scheduled)>Date.now()&&jobs.isSuccess;
- const close=()=>{if(busy)return;setStep(initialStep);setError("");setSuccess("");setScheduledDate("");setScheduledTime("");setCustom(false);setAddress({...emptyAddress});setKind(initialKind);if(menuOpen!==undefined)onMenuClose?.();else setLocalOpen(false);};
+ const close=()=>{if(busy||actionBusy)return;setActionJobId(null);setStep(initialStep);setError("");setSuccess("");setScheduledDate("");setScheduledTime("");setCustom(false);setAddress({...emptyAddress});setKind(initialKind);if(menuOpen!==undefined)onMenuClose?.();else setLocalOpen(false);};
  const save=async()=>{if(!valid||busy)return;setBusy(true);setError("");setSuccess("");try{
  const start=new Date(scheduled);
  // Keep the existing internal planning window: one hour from the requested appointment.
@@ -114,14 +153,15 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  setSuccess("Solicitação registrada.");setScheduledDate("");setScheduledTime("");await qc.invalidateQueries({queryKey:["logistics-jobs",org]});
  }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  return <>
- {menuOpen===undefined&&<div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={()=>{setStep(initialStep);setLocalOpen(true);setError("");setSuccess("");}} className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Truck size={14}/> Logística{latest&&<span className={"max-w-28 truncate rounded-full px-1.5 py-0.5 text-[10px] "+(active?"bg-primary/10 text-primary":"bg-muted text-muted-foreground")} title={title(latest.kind)+" · "+labels[latest.status]}>{labels[latest.status]}</span>}</button></div>}
- <AdminDialog open={open} onClose={close} title={step==="history"?"Histórico logístico":"Logística"} description={"OS "+(order.os_number??"—")} className="max-w-xl" bodyRef={dialogBodyRef} bodyClassName="overflow-x-hidden overscroll-contain" minimizable={!busy}
- headerActions={step==="request"&&<AdminIconButton variant="ghost" ariaLabel="Histórico logístico" title="Histórico logístico" disabled={busy} onClick={()=>{setStep("history");setError("");}}><History size={17}/></AdminIconButton>}
- footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={step==="history"&&canRequest?()=>setStep("request"):close}>{step==="history"&&canRequest?"Voltar":"Fechar"}</AdminButton>{step==="request"&&canRequest&&<AdminButton disabled={!valid||busy} loading={busy} onClick={()=>void save()}>Registrar</AdminButton>}</div>}>
- {step==="history"?<div className="space-y-3">
- {jobs.isError?<p role="alert" className="py-6 text-center text-sm text-muted-foreground">Não foi possível consultar o histórico.</p>:jobs.isPending?<p className="py-6 text-center text-sm text-muted-foreground">Carregando...</p>:!rows.length?<div className="py-10 text-center text-sm text-muted-foreground">Nenhum histórico logístico.</div>:rows.map(job=><div key={job.id} className="space-y-2 rounded-lg border border-border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{title(job.kind)}</strong><span className="rounded-full bg-muted px-2 py-1 text-xs font-semibold">{labels[job.status]}</span></div><p className="text-xs text-muted-foreground">Agendado: {date(job.window_start)}</p><p>{job.address}</p>{manager&&<LogisticsJobTools org={org} job={job} manager/>}</div>)}</div>:
+ {menuOpen===undefined&&<div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={()=>{setStep(initialStep);setLocalOpen(true);setError("");setSuccess("");}} className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Truck size={14}/> Logística{latest&&<LogisticsStatusBadge job={latest} compact/>}</button></div>}
+ <AdminDialog open={open} onClose={close} title={<span className="flex min-w-0 items-center gap-2">{(inAction||(step==="history"&&canRequest))&&<button type="button" aria-label="Voltar" title="Voltar" disabled={busy||actionBusy} onClick={back} className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border hover:bg-muted disabled:opacity-50"><ChevronLeft size={18}/></button>}{step==="history"?"Histórico logístico":step==="request"?"Logística":actionTitles[step]}</span>} description={"OS "+(order.os_number??"—")} className="max-w-xl" bodyRef={dialogBodyRef} bodyClassName="overflow-x-hidden overscroll-contain" minimizable={!busy&&!actionBusy}
+ headerActions={step==="request"&&<AdminButton variant="secondary" size="sm" aria-label="Histórico logístico" title="Histórico logístico" disabled={busy} onClick={()=>{setStep("history");setError("");}}><History size={16}/>{latest&&<LogisticsStatusBadge job={latest} compact/>}</AdminButton>}
+ footer={inAction?undefined:<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={close}>Fechar</AdminButton>{step==="request"&&canRequest&&!active&&<AdminButton disabled={!valid||busy} loading={busy} onClick={()=>void save()}>Registrar</AdminButton>}</div>}>
+ {inAction?(actionJob?(step==="evidence"?<LogisticsEvidence key={actionJob.id} org={org} job={actionJob} embedded onBusyChange={setActionBusy}/>:<LogisticsJobTools key={actionJob.id+":"+step} org={org} job={actionJob} manager={manager} embeddedAction={step as Exclude<LogisticsAction,"evidence">} onBack={()=>{setActionJobId(null);setStep("history");}} onBusyChange={setActionBusy}/>):<p className="py-8 text-center text-sm text-muted-foreground">Operação indisponível.</p>):step==="history"?<div className="space-y-3">
+ {jobs.isError?<p role="alert" className="py-6 text-center text-sm text-muted-foreground">Não foi possível consultar o histórico.</p>:jobs.isPending?<div role="status" aria-label="Consultando histórico" className="flex min-h-32 items-center justify-center text-primary"><LoaderCircle size={20} className="animate-spin"/></div>:!rows.length?<div className="py-10 text-center text-sm text-muted-foreground">Nenhum histórico logístico.</div>:rows.map(job=><OrderLogisticsHistoryCard key={job.id} job={job} manager={manager} names={actorNames.data??{}} onAction={action=>goAction(job,action)}/>)}</div>:
  <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
- {latest&&<div className="rounded-lg border border-border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Status logístico {active?"atual":"mais recente"}</p><div className="mt-1 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">{title(latest.kind)} · {labels[latest.status]}</strong><span className="text-xs">{date(latest.window_start)}</span></div><p className="mt-1 text-xs text-muted-foreground">{latest.address}</p>{active&&<p className="mt-2 text-xs text-muted-foreground">Existe uma operação em andamento. Consulte o histórico para acompanhar ou reagendar.</p>}</div>}
+ {latest&&<div className="space-y-2 rounded-lg border border-border p-3"><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">Status logístico <LogisticsHelp active={Boolean(active)}/></span><LogisticsStatusBadge job={latest}/></div><div className="flex flex-wrap items-center justify-between gap-2"><strong className="flex items-center gap-2 text-sm"><Truck size={16} className="text-primary"/>{title(latest.kind)}</strong><span className="flex items-center gap-1 text-xs text-muted-foreground"><CalendarClock size={14}/>{date(latest.window_start)}</span></div><p className="flex items-start gap-2 break-words text-xs text-muted-foreground"><MapPin size={14} className="shrink-0"/>{latest.address}</p>{active&&<div className="flex justify-end border-t border-border pt-2"><AdminButton variant="secondary" size="sm" onClick={()=>setStep("history")}><History size={15}/> Acompanhar operação</AdminButton></div>}</div>}
+ {!active&&<>
  <FSelect label="Operação" required value={kind} disabled={Boolean(active)||busy}
    onChange={(e:any)=>setKind(e.target.value as JobKind)}
    options={allowedKinds.map(value=>({value,label:value==="pickup"?"Solicitar coleta":"Solicitar entrega"}))}/>
@@ -145,7 +185,7 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  <div className="grid grid-cols-2 gap-3">
    <FInput id="logistics-scheduled-date" label={kind==="pickup"?"Data da coleta":"Data da entrega"} type="date" required disabled={Boolean(active)||busy} value={scheduledDate} onChange={(e:any)=>setScheduledDate(e.target.value)}/>
    <FInput id="logistics-scheduled-time" label="Horário" type="time" required disabled={Boolean(active)||busy} value={scheduledTime} onChange={(e:any)=>setScheduledTime(e.target.value)}/>
- </div>
+ </div></>}
  {jobs.isError&&<p role="alert" className="text-xs text-red-600">Não foi possível consultar o status logístico.</p>}
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{success&&<p role="status" className="text-sm text-emerald-600">{success}</p>}
  </form>}
