@@ -262,7 +262,7 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
 
   if(photosOnly){const visible=draft.items.filter(item=>item.item_type!=="product"&&item.quote_item_id&&(quotePhotos.data||[]).some(photo=>photo.quoteItemId===item.quote_item_id));
     if(!visible.length&&!legacyCount)return null;
-    return <><Section title="Itens do orçamento" actions={photoActions} flush><div className="grid gap-3 p-3 xl:grid-cols-2">{visible.map(item=><article key={item.quote_item_id} className="rounded-xl border border-border bg-card p-3"><strong className="text-sm">{item.title_snapshot}</strong>{renderServicePhotos(item)}</article>)}</div></Section>{legacyDialog}</>;
+    return <><Section title="Itens do orçamento" actions={photoActions} flush><div className="grid items-start gap-3 p-3 xl:grid-cols-2">{visible.map(item=><article key={item.quote_item_id} className="rounded-xl border border-border bg-card p-3"><strong className="text-sm">{item.title_snapshot}</strong>{renderServicePhotos(item)}</article>)}</div></Section>{legacyDialog}</>;
   }
   return <div className="space-y-4">
     {legacyDialog}
@@ -277,7 +277,7 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
         ? <div className="flex min-h-24 items-center justify-center p-5 text-center text-sm text-muted-foreground">
           Nenhum produto ou serviço foi adicionado a este orçamento.
         </div>
-        : <div className="grid min-w-0 grid-cols-1 gap-3 p-3 sm:gap-4 sm:p-4 xl:grid-cols-2">
+        : <div className="grid min-w-0 grid-cols-1 items-start gap-3 p-3 sm:gap-4 sm:p-4 xl:grid-cols-2">
           {draft.items.map((item,index)=>({item,index}))
             .sort((a,b)=>Number(Boolean(b.item.pinned))-Number(Boolean(a.item.pinned))||a.index-b.index)
             .map(({item,index})=>{
@@ -308,7 +308,7 @@ export function OrderQuoteCommercialEditor({orderId,organizationId,draft,onChang
                     }}><Trash2 size={15}/></AdminIconButton>}
                 </div>
               </header>
-              <div className="flex min-w-0 flex-1 flex-col justify-center p-3.5 sm:p-4">
+              <div className="flex min-w-0 flex-col p-3.5 sm:p-4">
                 <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center">
                   <strong className="min-w-0 break-words text-sm font-bold text-foreground">{item.title_snapshot}</strong>
                   <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border"/>
