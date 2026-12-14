@@ -37,7 +37,7 @@ test("produto permite capturar somente a capa por câmera ou galeria com contado
   assert.ok(editor.includes('key={`product-capture-${editItem?.id || "new"}`}'), "Cada produto precisa de sessão de captura isolada");
   assert.ok(editor.includes("onPhoto={(file, kind) => handleProductMobilePhoto(file, kind)}"), "Deve aguardar o upload real");
   const bridge = read("src/features/orders/presentation/DeviceCaptureBridge.tsx");
-  assert.ok(bridge.includes("await onPhotoRef.current(file, event.kind)"), "A ordem de eventos deve aguardar o processamento");
+  assert.ok(bridge.includes("await onPhotoRef.current(file, event.kind, event.quoteItemId,event.captureEventId)"), "A ordem de eventos deve aguardar o processamento");
   assert.ok(bridge.includes("onPhotoRef.current = onPhoto"));
   assert.ok(bridge.includes("onSerialRef.current = onSerial"));
   assert.ok(!bridge.includes("context, onPhoto, onSerial]"), "Receber foto não deve recriar a assinatura Realtime");
