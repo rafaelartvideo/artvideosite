@@ -16,6 +16,7 @@ export function callOutcome(row:CallHistoryRow):CallOutcome {
 }
 export type CallHistoryRow = {
   call_outcome?: CallOutcome; call_stage?:string|null;
+  contact_name?:string|null; contact_source?:"crm"|"pbx"|"whatsapp"|null;
   id: string; linked_id: string; started_at: string; answered_at: string | null; ended_at: string;
   source: string; destination: string; direction: string; disposition: string;
   duration_seconds: number; billable_seconds: number;
