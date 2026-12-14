@@ -20,6 +20,7 @@ import { pbxContactPhoneKey, usePbxSavedContactCards, type PbxSavedContactCard }
 import { PbxCrmContactPanel } from "./PbxCrmContactPanel";
 import { PbxContactActivity } from "./PbxContactActivity";
 import { PbxConnectionButton, type PbxConnectionStatus } from "./PbxConnectionButton";
+import { usePbxCardHeight } from "./usePbxCardHeight";
 import { usePbxVisibleContactNumbers } from "./usePbxVisibleContactNumbers";
 import { PbxContactDirectory, type PbxDirectoryContact } from "./PbxContactDirectory";
 import type { UnionPbxSection } from "./UnionPbxSectionTabs";
@@ -274,6 +275,7 @@ export function UnionPbxOperatorWorkspace({
   const selectedNumber = selectedExternal?.number || selectedExtension?.number.toString() || (selected ? callNumber(selected) : "");
   const currentCallerCard = selectedNumber && selectedNumber === inCallNumber ? callerCard : undefined;
   const hasDetails = Boolean(selected || selectedExtension || selectedExternal);
+  const cardGridRef=usePbxCardHeight(isActive);
   const photoWindow=usePbxVisibleContactNumbers(isActive,`${activeOrganizationId}:${user?.id}:${mode}:${recentFilter}:${numberSearch}`);
   const savedCards = usePbxSavedContactCards(activeOrganizationId, isActive,
     [...(detailsOpen&&selectedNumber ? [selectedNumber] : []), ...photoWindow.numbers],contactRevision);
@@ -371,8 +373,8 @@ export function UnionPbxOperatorWorkspace({
         <AdminButton variant="secondary" size="sm" onClick={onBack}><ArrowLeft size={16}/> Voltar</AdminButton>
       </div>
     </div>
-    <div className="grid min-w-0 items-stretch gap-2 xl:grid-cols-[minmax(320px,390px)_minmax(0,1fr)]">
-        <section aria-label="Discador" className="mx-auto w-full min-w-0 max-w-[760px] rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5 xl:max-w-none xl:p-4">
+    <div ref={cardGridRef} className="grid min-w-0 items-stretch gap-2 xl:h-[var(--pbx-card-height,65dvh)] xl:min-h-0 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[minmax(320px,390px)_minmax(0,1fr)]">
+        <section aria-label="Discador" className="mx-auto w-full min-w-0 max-w-[760px] rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5 xl:min-h-0 xl:max-w-none xl:overflow-y-auto xl:p-4">
 
           <div className="mb-3 flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 sm:mb-4">
             <div className="min-w-0 flex-1"><h2 className="text-sm font-bold">Telefone</h2><p className="truncate text-xs text-muted-foreground" title={lineLabel}>{lineLabel}</p></div>
@@ -381,15 +383,15 @@ export function UnionPbxOperatorWorkspace({
           </div>
           {dialer}
         </section>
-        <section ref={photoWindow.container} aria-label="Painel de chamadas" className="mx-auto flex w-full min-h-[300px] min-w-0 max-w-[760px] flex-col rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:min-h-[570px] xl:max-w-none xl:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <section ref={photoWindow.container} aria-label="Painel de chamadas" className="mx-auto flex h-[var(--pbx-card-height,65dvh)] w-full min-h-0 min-w-0 max-w-[760px] flex-col overflow-hidden rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4 xl:h-full xl:max-w-none xl:p-5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold">{mode === "chamadas" ? "Recentes" : "Contatos"}</h2>
               <p className="text-xs text-muted-foreground">{mode === "chamadas" ? "Últimos 30 dias" : "Diretório da empresa"}</p>
             </div>
           </div>
           {mode === "chamadas" ? <>
-            <div className="mt-4 flex w-full min-w-0 flex-wrap items-center gap-2">
+            <div className="mt-4 flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2">
               <div className="grid w-full min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3 xl:flex xl:flex-wrap xl:gap-2" role="group" aria-label="Filtrar chamadas">
                 {([["todas","Todas"],["atendidas","Atendidas"],["perdidas","Não atendidas"],["fora","Fora do horário"],["feriado","Feriados"],["ura","URA"]] as const).map(([value,label])=>
                   <button type="button" key={value} aria-pressed={recentFilter===value} onClick={()=>{setRecentFilter(value);}}
@@ -406,8 +408,8 @@ export function UnionPbxOperatorWorkspace({
                   className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm outline-none focus:border-primary"/>
               </label>
             </div>
-            <div className="mt-3 min-w-0"><div className="mb-2 text-xs text-muted-foreground" aria-live="polite">{visibleRows.length} de {filteredTotal} chamadas</div>
-              <AdminProgressiveViewport resetKey={activeOrganizationId+":"+recentFilter+":"+numberSearch}>
+            <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col"><div className="mb-2 shrink-0 text-xs text-muted-foreground" aria-live="polite">{visibleRows.length} de {filteredTotal} chamadas</div>
+              <AdminProgressiveViewport fill resetKey={activeOrganizationId+":"+recentFilter+":"+numberSearch}>
               <AdminProgressiveTable square loadedCount={visibleRows.length} totalCount={filteredTotal} hasMore={!!recentHistoryQuery.hasNextPage} loadingMore={recentHistoryQuery.isFetchingNextPage} loadMoreError={recentHistoryQuery.isFetchNextPageError} onLoadMore={()=>{if(recentHistoryQuery.hasNextPage&&!recentHistoryQuery.isFetchingNextPage)void recentHistoryQuery.fetchNextPage();}} onRetry={()=>void recentHistoryQuery.fetchNextPage()}>
               <table className="hidden w-full table-fixed xl:table border-separate border-spacing-0 text-left text-xs">
                 <thead><tr className="text-muted-foreground">
