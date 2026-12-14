@@ -1,13 +1,22 @@
 import { supabase } from "@/lib/supabase";
 export type JobKind = "pickup" | "delivery";
 export type JobStatus = "requested"|"assigned"|"loaded"|"arrived"|"collected"|"received"|"delivered"|"cancelled";
-export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string;window_end:string;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null};
-const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment_type_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes";
+export type LogisticsJobEvent={status?:JobStatus;action?:string;at?:string;actor?:string;recipient?:string|null;notes?:string|null;previous_start?:string;previous_end?:string;window_start?:string;window_end?:string};
+export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string;window_end:string;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null;events?:LogisticsJobEvent[];loaded_at?:string|null;last_actor?:string|null};
+const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment_type_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes,loaded_at,last_actor,events";
 export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[]> {
   let query=supabase.from("logistics_jobs").select(fields).eq("organization_id",org);
-  if(orderId) query=query.eq("order_id",orderId);
+  if(orderId){
+    const rows:LogisticsJob[]=[];
+    for(let start=0;;start+=100){
+      const {data,error}=await supabase.from("logistics_jobs").select(fields).eq("organization_id",org).eq("order_id",orderId).order("created_at",{ascending:false}).order("id",{ascending:false}).range(start,start+99);
+      if(error)throw error;
+      const page=(data??[]) as LogisticsJob[];
+      rows.push(...page);if(page.length<100)return rows;
+    }
+  }
   else query=query.or("status.not.in.(received,delivered,cancelled),and(status.eq.received,order_id.is.null)");
-  const {data,error}=await query.order("window_start").limit(orderId?50:200);
+  const {data,error}=await query.order("window_start").limit(200);
   if(error) throw error;
   return (data??[]) as LogisticsJob[];
 }
@@ -74,4 +83,20 @@ export async function findPickupOrder(org:string,number:string){
 }
 export async function linkPickupOrder(org:string,job:string,order:string){
  const {data,error}=await supabase.from("logistics_jobs").update({order_id:order}).eq("organization_id",org).eq("id",job).eq("status","received").is("order_id",null).select("id");if(error)throw error;if(data?.length!==1)throw Error("Coleta já vinculada ou indisponível.");
+}
+
+// Only resolve the employee names recorded in this order's events; RLS remains authoritative.
+export async function listLogisticsActorNames(org:string,actors:string[]):Promise<Record<string,string>>{
+ const names:Record<string,string>={};
+ for(let i=0;i<actors.length;i+=50){
+  const {data,error}=await supabase.from("employees").select("profile_id,full_name").eq("organization_id",org).in("profile_id",actors.slice(i,i+50));
+  if(error)throw error;
+  for(const employee of data??[])if(employee.profile_id&&employee.full_name)names[employee.profile_id]=employee.full_name;
+ }
+ return names;
+}
+export function canCancelLogisticsJob(job:LogisticsJob){return job.status==="requested"||job.status==="assigned";}
+export async function cancelLogisticsJob(org:string,job:LogisticsJob,reason:string){
+ if(!canCancelLogisticsJob(job)||!reason.trim()||reason.trim().length>1000)throw Error("Informe um motivo válido. Esta operação precisa estar solicitada ou atribuída.");
+ await advanceJob(org,job,"cancelled",{notes:reason.trim(),...(job.recipient?{recipient:job.recipient}:{})});
 }
