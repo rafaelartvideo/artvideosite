@@ -7,7 +7,7 @@ import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { Plus, Users, LayoutGrid, List, Link2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { AdminPage, Section, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminDialog, AdminPage, Section, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -129,8 +129,7 @@ export function CrmLeadsWorkspace({organizationId,onClose,onOpenCustomer,onCreat
       <Section title={source==="manual"?"Gestão de leads":"Oportunidades registradas no atendimento"} actions={source==="manual"&&canWrite&&!adding?<BtnPrimary disabled={busy} onClick={()=>{setDraft(blank);setEditingDetails(null);setAdding(true);setEditing(null);setConverting(null);}}><Plus size={15}/> Novo lead</BtnPrimary>:undefined}>
         {source==="manual"&&<CrmHelp label="Leads">Cadastre interessados sem criar automaticamente um cliente. O vínculo com um cliente preserva o lead e é independente da etapa comercial. Nenhuma OS ou venda é criada automaticamente.</CrmHelp>}
         {source==="whatsapp"&&<CrmHelp label="Leads">Consulta dos registros já existentes nos atendimentos, sem duplicação. A edição continua no módulo de atendimento.</CrmHelp>}
-        {adding&&source==="manual"&&<div className="mb-4 space-y-3 rounded-lg border border-border p-3">
-          <p className="text-sm font-bold">{editingDetails?"Editar lead":"Novo lead"}</p>
+        {adding&&source==="manual"&&<AdminDialog open title={editingDetails?"Editar lead":"Novo lead"} onClose={()=>{if(!busy){setAdding(false);setEditingDetails(null);setDraft(blank);}}} className="max-w-3xl" footer={<div className="flex justify-end gap-2"><BtnSecondary disabled={busy} onClick={()=>{setAdding(false);setEditingDetails(null);setDraft(blank);}}>Cancelar</BtnSecondary><BtnPrimary disabled={draft.name.trim().length<2||draft.interest.trim().length<2} loading={busy} onClick={()=>void save()}>{editingDetails?"Salvar":"Cadastrar"}</BtnPrimary></div>}><div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs font-bold text-muted-foreground">Nome<input className={INPUT+" mt-1 w-full"} maxLength={160} value={draft.name} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label>
             <label className="block text-xs font-bold text-muted-foreground">Telefone<input className={INPUT+" mt-1 w-full"} inputMode="tel" maxLength={32} value={draft.phone} onChange={e=>setDraft(d=>({...d,phone:e.target.value}))}/></label>
@@ -145,8 +144,7 @@ export function CrmLeadsWorkspace({organizationId,onClose,onOpenCustomer,onCreat
             <label className="block text-xs font-bold text-muted-foreground sm:col-span-2">Necessidade e qualificação<textarea className={INPUT+" mt-1 w-full min-h-20 py-2"} maxLength={2000} value={draft.notes} onChange={e=>setDraft(d=>({...d,notes:e.target.value}))}/></label>
             <label className="block text-xs font-bold text-muted-foreground">Valor estimado (R$)<input className={INPUT+" mt-1 w-full"} inputMode="decimal" maxLength={16} value={draft.value} onChange={e=>setDraft(d=>({...d,value:e.target.value}))}/></label>
             </div></details>
-          </div><div className="flex justify-end gap-2"><BtnSecondary disabled={busy} onClick={()=>{setAdding(false);setEditingDetails(null);setDraft(blank);}}>Cancelar</BtnSecondary><BtnPrimary disabled={draft.name.trim().length<2||draft.interest.trim().length<2} loading={busy} onClick={()=>void save()}>{editingDetails?"Salvar":"Cadastrar"}</BtnPrimary></div>
-        </div>}
+          </div></div></AdminDialog>}
         {editing&&source==="manual"&&<div className="mb-4 space-y-3 rounded-lg border border-border p-3"><p className="text-sm font-bold">Alterar etapa · {editing.name}</p><AdminSelect ariaLabel="Nova etapa" value={nextStage} options={stages} onValueChange={setNextStage}/>{nextStage==="lost"&&<label className="block text-xs font-bold text-muted-foreground">Motivo da perda<input className={INPUT+" mt-1 w-full"} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>}<div className="flex justify-end gap-2"><BtnSecondary disabled={busy} onClick={()=>setEditing(null)}>Cancelar</BtnSecondary><BtnPrimary loading={busy} disabled={nextStage===editing.stage||(nextStage==="lost"&&reason.trim().length<2)} onClick={()=>void changeStage()}>Salvar</BtnPrimary></div></div>}
         {converting&&source==="manual"&&<div className="mb-4 space-y-3 rounded-lg border border-border p-3">
           <p className="text-sm font-bold">Converter lead · {converting.name}</p>
