@@ -1,3 +1,4 @@
+import { CrmSectionTabs } from "./CrmNavigation";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
@@ -122,7 +123,7 @@ export function CrmLeadsWorkspace({organizationId,onClose,onOpenCustomer,onCreat
   const current=source==="manual"?q:wa;
   const total=current.data?.total||0;
   return <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb="CRM" title="Leads e oportunidades" subtitle="Acompanhe os contatos e as etapas comerciais" maxW="max-w-7xl">
-    <div className="space-y-4 p-4 sm:p-5">
+    <div className="space-y-4 p-4 sm:p-5"><CrmSectionTabs/>
       <div className="flex flex-wrap items-center gap-2">{[{value:"manual",label:"Leads comerciais"},{value:"whatsapp",label:"Oportunidades do WhatsApp"}].filter(s=>s.value==="manual"||hasPermission("whatsapp.inbox.view")).map(s=><button key={s.value} type="button" aria-pressed={source===s.value} className={"rounded-lg border px-3 py-2 text-xs font-bold "+(source===s.value?"border-primary text-primary":"border-border text-muted-foreground")} onClick={()=>{setSource(s.value as "manual"|"whatsapp");setSearch("");setStage("all");setQualification("all");setOwnerFilter("all");setPriorityOnly(false);setAdding(false);setEditing(null);setEditingDetails(null);setConverting(null);setSelectedCustomer(null);setDraft(blank);}} disabled={busy}>{s.label}</button>)}</div>
       <Section title={source==="manual"?"Gestão de leads":"Oportunidades registradas no atendimento"} actions={source==="manual"&&canWrite&&!adding?<BtnPrimary disabled={busy} onClick={()=>{setDraft(blank);setEditingDetails(null);setAdding(true);setEditing(null);setConverting(null);}}><Plus size={15}/> Novo lead</BtnPrimary>:undefined}>
         {source==="manual"&&<p className="mb-3 text-xs text-muted-foreground">Cadastre interessados sem criar automaticamente um cliente. O vínculo com um cliente preserva o lead e é independente da etapa comercial. Nenhuma OS ou venda é criada automaticamente.</p>}
