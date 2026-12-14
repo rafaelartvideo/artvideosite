@@ -49,7 +49,7 @@ export function historyFilterValues(organizationId: string | null, filters: Hist
 
 // The explicit organization filter is defense in depth; database RLS authorizes it.
 export function queryCallHistory(client: any, organizationId: string | null, filters: HistoryFilters,
-  page: number, pageSize: number, signal: AbortSignal, extensionIds: string[] = [], grouped = false) {
+  page: number, pageSize: number, signal: AbortSignal, extensionIds: string[] = [], grouped = false, outcomes: string[] = []) {
   const {from,to,number}=historyFilterValues(organizationId,filters);
   if (extensionIds.length > 1 || extensionIds.some(id => !/^[a-f0-9-]{36}$/i.test(id))) throw new Error('Ramal inválido.');
   if (!Number.isInteger(page) || page < 1 || ![10, 25, 50, 100].includes(pageSize)) throw new Error('Página inválida.');
@@ -60,6 +60,10 @@ export function queryCallHistory(client: any, organizationId: string | null, fil
     .eq('organization_id', organizationId).gte('started_at', from).lt('started_at', to);
   if (filters.direction) query = query.eq('direction', filters.direction);
   if (filters.disposition) query = query.eq(grouped && Object.hasOwn(outcomeLabels,filters.disposition) ? 'call_outcome' : 'disposition', filters.disposition);
+  if (outcomes.length) {
+    if (!grouped || outcomes.some(value=>!Object.hasOwn(outcomeLabels,value))) throw new Error('Resultado inválido.');
+    query=query.in('call_outcome',outcomes);
+  }
   if (number) query = query.or([`source.ilike.%${number}%`, `destination.ilike.%${number}%`,
     ...extensionIds.flatMap(id => [`source_extension_id.eq.${id}`, `destination_extension_id.eq.${id}`])].join(','));
   return query.order('started_at', { ascending: false }).order('id', { ascending: false })
