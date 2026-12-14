@@ -979,4 +979,28 @@ begin
  return jsonb_build_object('order',v_order,'items',v_items,'photos',v_photos,
    'documents',v_documents,'certificate',v_certificate,'situations',v_situations);
 end $function$;
+create or replace function public.paid_warranty_sales_summary_v1(p_organization_id uuid,p_from date,p_to date)
+returns jsonb language plpgsql stable security invoker set search_path=''
+as $$
+declare v_summary jsonb;
+begin
+ if auth.uid() is null or not private.is_organization_member(p_organization_id)
+  or not private.has_effective_organization_permission(p_organization_id,'finance.dashboard.view')
+  or not private.has_effective_organization_permission(p_organization_id,'finance.receivables.view')
+  or not private.has_effective_organization_permission(p_organization_id,'orders.view_all') then
+   raise exception 'Sem permissão para consultar as garantias vendidas.' using errcode='42501';
+ end if;
+ if p_from is null or p_to is null or p_to<p_from then raise exception 'Período inválido.' using errcode='22023'; end if;
+ select jsonb_build_object('count',count(*),'amount',coalesce(sum(warranty_amount),0)) into v_summary
+ from public.service_orders o
+ where o.organization_id=p_organization_id and o.warranty_amount>0 and o.cancelled_at is null
+  and o.completed_at >= (p_from::timestamp at time zone 'America/Sao_Paulo')
+  and o.completed_at < ((p_to+1)::timestamp at time zone 'America/Sao_Paulo');
+ return v_summary;
+end;
+$$;
+revoke all on function public.paid_warranty_sales_summary_v1(uuid,date,date) from public,anon;
+grant execute on function public.paid_warranty_sales_summary_v1(uuid,date,date) to authenticated;
+create index service_orders_paid_warranty_period_idx on public.service_orders(organization_id,completed_at) where warranty_amount>0 and cancelled_at is null;
+
 commit;
