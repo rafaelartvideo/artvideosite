@@ -181,15 +181,18 @@ test("Realtime conectado não dispara polling contínuo nem tempestade de assina
   assert.match(source, /Promise\.allSettled\(missing\.map/);
 });
 
-test("fotos do orçamento são independentes da aprovação e aparecem na impressão e no PDF", () => {
+test("fotos dos serviços do orçamento ficam nos cards e aparecem na impressão e no PDF", () => {
   const workspace = read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
   const details = read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const photos = read("src/features/orders/presentation/OrderQuotePhotosSection.tsx");
   const repository = read("src/features/orders/infrastructure/order-quote-photos.repository.ts");
   const printer = read("src/features/documents/domain/order-print-document.ts");
   const migration = read("supabase/migrations/20261029163040_order_quote_photos.sql");
-  assert.match(workspace, /<OrderQuotePhotosSection/);
-  assert.match(workspace, /canUpload=\{canManagePhotos && !order\.completed_at && !order\.cancelled_at\}/);
+  const editor = read("src/features/orders/presentation/OrderQuoteCommercialEditor.tsx");
+  assert.doesNotMatch(workspace, /<OrderQuotePhotosSection/);
+  assert.match(workspace, /canUploadPhotos=\{editable&&canManagePhotos&&!busy\}/);
+  assert.match(editor, /quoteItemId=\{item.quote_item_id\}/);
+  assert.match(editor, /photosOnly/);
   assert.match(details, /quotePhotos,/);
   assert.match(details, /listOrderQuotePhotos\(detail\.organization_id, detail\.id\)/);
   assert.match(photos, /validateOrderQuotePhoto/);
@@ -240,7 +243,10 @@ test("OS original e retorno trocam sem remontar página ou piscar o skeleton", a
   assert.match(tab, /transitionPending=\{switchingRoutedOrder\}/);
   assert.doesNotMatch(page, /data-order-switch-overlay/);
   assert.doesNotMatch(page, /<OrderDetailsContentSkeleton/);
-  assert.match(page, /if \(visible && transitionPending\) return <OrderDetailsSkeleton/);
+  assert.match(page, /\{transitionPending \? <div[^>]*aria-busy="true"/);
+  assert.match(page, /Preparando OS\.\.\./);
+  assert.match(page, /\{!transitionPending && <>/);
+  assert.doesNotMatch(page, /if \(visible && transitionPending\) return <OrderDetailsSkeleton/);
   assert.match(page, /!returnDiagnosisActive && !isDisposal && <OrderDetailSectionTabs/);
   assert.doesNotMatch(page, /showSwitchLoading/);
   assert.match(skeleton, /export function OrderDetailsContentSkeleton/);
