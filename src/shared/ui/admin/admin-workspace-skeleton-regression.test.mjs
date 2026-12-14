@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
 const read = path => readFileSync(path, "utf8");
-const migratedFiles = ["src/features/customer-requests/presentation/TabCustomerRequests.tsx","src/features/customers/presentation/CustomersList.tsx","src/features/customers/presentation/PartnerCustomersList.tsx","src/features/registrations/presentation/TabRegistrations.tsx","src/features/inventory/presentation/TabInventoryV2.tsx","src/features/products/presentation/TabProducts.tsx","src/features/quotes/presentation/TabQuotes.tsx","src/features/sales/presentation/TabSales.tsx","src/features/sales/presentation/SalesOrdersPage.tsx","src/features/sales/presentation/SalesProposalsPage.tsx","src/features/sales/presentation/SalesManagementPage.tsx","src/features/sales/presentation/SalesCommissionsSection.tsx","src/features/pdv/presentation/TabPdv.tsx","src/features/pdv/presentation/PdvSalesHistory.tsx","src/features/finance/presentation/FinanceMovementsSection.tsx","src/features/finance/presentation/FinanceEntriesSection.tsx","src/features/finance/presentation/FinanceOverviewFoundation.tsx","src/features/finance/presentation/FinanceAccountsSection.tsx","src/features/finance/presentation/FinanceReportsSection.tsx","src/features/audit/presentation/TabAuditLog.tsx","src/features/work-items/presentation/TabWorkItems.tsx","src/features/dashboard/presentation/TabDashboard.tsx","src/features/appointments/presentation/AgendaCalendarView.tsx","src/features/technician-panel/presentation/TechnicianPanel.tsx","src/features/technician-panel/presentation/TechnicianOrdersTable.tsx","src/features/partner-companies/presentation/PartnerInventoryData.tsx","src/features/settings/presentation/TabSettings.tsx","src/features/settings/presentation/TabSiteSettings.tsx","src/features/settings/presentation/SiteShippingZones.tsx","src/features/settings/presentation/SiteStoreOrdersPage.tsx","src/features/finance/presentation/FinanceCollectionsPanel.tsx","src/features/finance/presentation/FinanceDocumentsPanel.tsx","src/features/finance/presentation/FinanceSettingsSection.tsx"];
+const migratedFiles = ["src/features/customer-requests/presentation/TabCustomerRequests.tsx","src/features/customers/presentation/CustomersList.tsx","src/features/customers/presentation/PartnerCustomersList.tsx","src/features/registrations/presentation/TabRegistrations.tsx","src/features/inventory/presentation/TabInventoryV2.tsx","src/features/products/presentation/TabProducts.tsx","src/features/quotes/presentation/TabQuotes.tsx","src/features/sales/presentation/TabSales.tsx","src/features/sales/presentation/SalesOrdersPage.tsx","src/features/sales/presentation/SalesProposalsPage.tsx","src/features/sales/presentation/SalesManagementPage.tsx","src/features/sales/presentation/SalesCommissionsSection.tsx","src/features/pdv/presentation/TabPdv.tsx","src/features/pdv/presentation/PdvSalesHistory.tsx","src/features/finance/presentation/FinanceMovementsSection.tsx","src/features/finance/presentation/FinanceEntriesSection.tsx","src/features/finance/presentation/FinanceOverviewFoundation.tsx","src/features/finance/presentation/FinanceAccountsSection.tsx","src/features/finance/presentation/FinanceReportsSection.tsx","src/features/work-items/presentation/TabWorkItems.tsx","src/features/dashboard/presentation/TabDashboard.tsx","src/features/appointments/presentation/AgendaCalendarView.tsx","src/features/technician-panel/presentation/TechnicianPanel.tsx","src/features/technician-panel/presentation/TechnicianOrdersTable.tsx","src/features/partner-companies/presentation/PartnerInventoryData.tsx","src/features/settings/presentation/TabSiteSettings.tsx","src/features/settings/presentation/SiteShippingZones.tsx","src/features/settings/presentation/SiteStoreOrdersPage.tsx","src/features/finance/presentation/FinanceCollectionsPanel.tsx","src/features/finance/presentation/FinanceDocumentsPanel.tsx","src/features/finance/presentation/FinanceSettingsSection.tsx"];
 
 test("skeleton unificado é neutro e substitui integralmente filtros e tabela", async () => {
   const source=read("src/shared/ui/admin/AdminWorkspaceSkeleton.tsx");
@@ -190,29 +190,37 @@ test("tabelas restauram a seleção de linhas antes da primeira consulta sem sal
   }
 });
 
-test("Serviços Gerais e Tipos de Atendimento carregam cabeçalho e tabela juntos", async () => {
-  const files=[
-    "src/features/general-services/presentation/GeneralServicesPanel.tsx",
-    "src/features/service-types/presentation/ServiceTypesAdminPanel.tsx",
-  ];
-  for(const file of files){
-    const source=read(file);
-    assert.match(source, /!routeResourceId && <>\{loading && canViewTable \? <AdminWorkspaceSkeleton pageHeader/);
-    assert.match(source, /stickyToolbar columns=\{skeletonColumns\} rows=\{pageSize\}/);
-    assert.match(source, /initialPageSize\(/);
-    assert.doesNotMatch(source, /<LoadingState(?:\s|\/|>)/);
-    assert.ok((await transformWithEsbuild(source,file,{loader:"tsx"})).code.length>0);
-  }
-  const shared=read("src/shared/ui/admin/AdminWorkspaceSkeleton.tsx");
-  assert.match(shared, /\{pageHeader && <div/);
-  assert.match(shared, /rowIndices\.map/);
-  assert.match(shared, /columnIndices\.map/);
-});
-
-test("Termos/Garantia carrega página inteira inicialmente", async () => {
-  const terms=read("src/features/terms/presentation/TabTerms.tsx");
-  assert.match(terms,/if \(loading\) return <AdminWorkspaceSkeleton pageHeader variant="table"/);
-  assert.ok((await transformWithEsbuild(terms, "TabTerms.tsx",{loader:"tsx"})).code.length>0);
+test("Operação usa preparação centralizada e cabeçalhos sem barra fixa", async () => {
+ const paths=[
+  "equipment/presentation/EquipmentAdminPanel",
+  "checklists/presentation/ChecklistAdminPanel",
+  "general-services/presentation/GeneralServicesPanel",
+  "service-types/presentation/ServiceTypesAdminPanel",
+  "order-situations/presentation/OSSituationsView",
+  "order-statuses/presentation/OrderStatusesAdminPanel",
+  "roles/presentation/TabRoles",
+  "documents/presentation/TabDocuments",
+  "settings/presentation/TabSettings",
+  "terms/presentation/TabTerms",
+  "audit/presentation/TabAuditLog",
+ ];
+ for(const path of paths){
+  const file="src/features/"+path+".tsx";
+  const source=read(file);
+  assert.match(source, /<OperationPreparing\s*\/>/,file);
+  assert.match(source, /<OperationPageHeader[\s\S]*?onBack=\{onBack\}/,file);
+  assert.doesNotMatch(source, /<AdminWorkspaceSkeleton|<AdminStickyToolbar/,file);
+  assert.ok((await transformWithEsbuild(source,file,{loader:"tsx"})).code.length>0,file);
+ }
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const header=layout.slice(layout.indexOf("export function OperationPageHeader"),layout.indexOf("export function BtnPrimary"));
+ assert.match(header,/aria-label="Voltar"/);
+ assert.match(header,/<ChevronLeft/);
+ assert.ok(header.indexOf("<ChevronLeft")<header.indexOf("<h1"));
+ assert.ok(header.indexOf("<h1")<header.indexOf("ml-auto"));
+ assert.doesNotMatch(header,/sticky bottom-0|data-admin-sticky-toolbar/);
+ assert.match(read("src/shared/ui/admin/AdminFeedback.tsx"),/LoadingState text="Preparando\.\.\."/);
+ assert.match(read("src/app/Admin.tsx"),/operationModule \? <OperationPreparing/);
 });
 
 test("Painel do Técnico só libera resumo quando tarefas, agenda e conversas estão prontos", async () => {
@@ -255,7 +263,6 @@ test("Demais listagens exibem header e resultados no primeiro skeleton", () => {
     ["src/features/customer-requests/presentation/TabCustomerRequests.tsx","<AdminWorkspaceSkeleton pageHeader"],
     ["src/features/pdv/presentation/PdvSalesHistory.tsx","<AdminWorkspaceSkeleton pageHeader"],
     ["src/features/pdv/presentation/TabPdv.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/audit/presentation/TabAuditLog.tsx","<AdminWorkspaceSkeleton pageHeader"],
     ["src/features/work-items/presentation/TabWorkItems.tsx","<AdminWorkspaceSkeleton pageHeader"],
   ];
   for(const [path,needle] of expected)assert.ok(read(path).includes(needle),path);
