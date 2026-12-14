@@ -55,7 +55,8 @@ test('PABX usa console do operador e modais protegidos mantendo a chamada', asyn
   assert.ok(nav.includes('className="relative min-w-[min(100%,220px)] flex-1"'));
   assert.match(nav, /border-b border-border\/60 px-1\.5 py-2/);
   assert.match(nav, /open=\{detailsOpen && isActive\}/);
-  assert.match(nav, /title="Detalhes do contato"/);
+  assert.ok(nav.includes('"Detalhes do contato"}')); 
+  assert.ok(nav.includes("Gravações do contato"));
   assert.doesNotMatch(nav, /aria-label="Detalhes da seleção"/);
   assert.doesNotMatch(nav, /Navegação do operador|<PageHeader/);
   for (const item of ['"chamadas"', '"contatos"', '"historico"', '"gravacoes"', '"fluxos"', '"troncos"', '"entrada"']) {
