@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Mic,Play,Pause } from "lucide-react";
+import { Mic,Play,Pause,ArrowDownLeft,ArrowUpRight,LoaderCircle } from "lucide-react";
 import { supabase,supabaseUrl } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { AdminDialog,AdminIconButton,BtnSecondary,Section } from "@/shared/ui/admin/AdminLayout";
@@ -10,7 +10,7 @@ import { createRecordingsApi,formatRecordingDuration,type RecordingPage,type Rec
 import { formatPbxNumber } from "@/features/telephony/domain/pbx-display";
 
 const PAGE_SIZE=20;
-const directions={inbound:"Recebida",outbound:"Realizada",internal:"Interna"};
+const directions={inbound:"Entrada",outbound:"Saída",internal:"Interna"};
 export function RecordingsList({organizationId,customerId,phone,inModal}:{organizationId:string;customerId?:string;phone?:string;inModal:boolean}){
  const {user}=useAuth();
  const [url,setUrl]=useState(""),[selected,setSelected]=useState<RecordingRow|null>(null),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(""),[error,setError]=useState("");
@@ -42,17 +42,17 @@ export function RecordingsList({organizationId,customerId,phone,inModal}:{organi
   <div className="relative min-h-0 flex-1">
    <div ref={scroll} onScroll={updateFade} className={(inModal?"h-full":"max-h-[380px]")+" overflow-y-auto"} aria-busy={q.isPending}>
     <AdminProgressiveTable square loadedCount={rows.length} totalCount={total} hasMore={!!q.hasNextPage} loadingMore={q.isFetchingNextPage} loadMoreError={q.isFetchNextPageError} onLoadMore={loadMore} onRetry={()=>void q.fetchNextPage()}>
-     {rows.length>0&&<div className={phone?"min-w-0":"overflow-x-auto"}><table className={phone?"w-full table-fixed text-left text-xs":"w-full min-w-[650px] text-left text-xs"}>
-      <thead className="border-b border-border bg-muted/40 text-muted-foreground"><tr>{(phone?["Data / hora","Tipo","Duração","Funcionário","Ações"]:["Data / hora","Tipo","Número","Duração","Funcionário","Ações"]).map(label=><th key={label} scope="col" className={(phone?"px-1.5 py-3 break-words ":"whitespace-nowrap px-3 py-3 ")+"font-semibold "+(label==="Ações"?"text-right "+(phone?"w-12":""):phone&&label==="Data / hora"?"w-[30%]":phone&&label==="Duração"?"w-[17%]":"")}>{label}</th>)}</tr></thead>
+     {rows.length>0&&<div className={phone?"min-w-0":"overflow-x-auto"}><table className={phone?"w-full table-fixed text-left text-xs [&_th]:!px-2 [&_th]:!py-2.5 [&_td]:!px-2 [&_td]:!py-2.5":"w-full min-w-[650px] text-left text-xs"}>
+      <thead className="border-b border-border bg-muted/40 text-muted-foreground"><tr>{(phone?["Data / hora","Tipo","Duração","Funcionário","Ações"]:["Data / hora","Tipo","Número","Duração","Funcionário","Ações"]).map(label=><th key={label} scope="col" className={(phone?"px-1.5 py-3 break-words ":"whitespace-nowrap px-3 py-3 ")+"font-semibold "+(label==="Ações"?"text-right "+(phone?"w-[76px] whitespace-nowrap !text-center":""):phone&&label==="Data / hora"?"w-[27%]":phone&&label==="Duração"?"w-[18%]":phone&&label==="Tipo"?"w-[20%]":"")}>{label}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id} className={"border-b border-border/60 last:border-0 hover:bg-muted/40 "+(selected?.id===row.id?"bg-primary/5":"")}>
        <td className={(phone?"break-words px-1.5":"whitespace-nowrap px-3")+" py-2.5 tabular-nums"}>{new Date(row.started_at).toLocaleString("pt-BR")}</td>
-       <td className={(phone?"break-words px-1.5":"px-3")+" py-2.5"}>{directions[row.scope]??"—"}</td>{!phone&&<td className="whitespace-nowrap px-3 py-2.5">{row.contact_number?formatPbxNumber(row.contact_number):"—"}</td>}
+       <td className={(phone?"break-words px-1.5":"px-3")+" py-2.5"}><span className="inline-flex items-center gap-1 whitespace-nowrap">{row.scope==="inbound"?<ArrowDownLeft size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400"/>:row.scope==="outbound"?<ArrowUpRight size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400"/>:null}{directions[row.scope]??"—"}</span></td>{!phone&&<td className="whitespace-nowrap px-3 py-2.5">{row.contact_number?formatPbxNumber(row.contact_number):"—"}</td>}
        <td className={(phone?"px-1.5":"whitespace-nowrap px-3")+" py-2.5 tabular-nums"}>{formatRecordingDuration(row.duration_seconds)}</td>
        <td className={(phone?"break-words px-1.5":"px-3")+" py-2.5"}>{row.employee_name||"—"}</td>
-       <td className={(phone?"px-1":"px-3")+" py-2.5 text-right"}><AdminIconButton ariaLabel={selected?.id===row.id&&playing?"Pausar gravação":"Reproduzir gravação"} title={selected?.id===row.id&&playing?"Pausar":"Reproduzir"} variant="tertiary" disabled={!!busy} loading={busy===row.id} onClick={()=>void play(row)}>{selected?.id===row.id&&playing?<Pause size={16}/>:<Play size={16}/>}</AdminIconButton></td>
+       <td className={(phone?"!px-2 text-center":"px-3 text-right")+" py-2.5"}><AdminIconButton ariaLabel={selected?.id===row.id&&playing?"Pausar gravação":"Reproduzir gravação"} title={selected?.id===row.id&&playing?"Pausar":"Reproduzir"} variant="tertiary" className="!size-9 shrink-0 !rounded-lg" disabled={!!busy} loading={busy===row.id} onClick={()=>void play(row)}>{selected?.id===row.id&&playing?<Pause size={16}/>:<Play size={16}/>}</AdminIconButton></td>
       </tr>)}</tbody>
      </table></div>}
-     {q.isError&&!rows.length?<div className="flex flex-col items-center gap-2 py-6 text-xs text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><BtnSecondary onClick={()=>void q.refetch()}>Tentar novamente</BtnSecondary></div>:!q.isPending&&!rows.length?<p className="py-8 text-center text-sm text-muted-foreground">{phone?"Nenhuma gravação encontrada para este contato.":"Nenhuma gravação disponível."}</p>:null}
+     {q.isPending?<p role="status" className="flex min-h-24 items-center justify-center gap-2 text-xs text-primary"><LoaderCircle size={16} className="animate-spin"/> Consultando gravações...</p>:q.isError&&!rows.length?<div className="flex flex-col items-center gap-2 py-6 text-xs text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><BtnSecondary onClick={()=>void q.refetch()}>Tentar novamente</BtnSecondary></div>:!q.isPending&&!rows.length?<p className="py-8 text-center text-sm text-muted-foreground">{phone?"Nenhuma gravação encontrada para este contato.":"Nenhuma gravação disponível."}</p>:null}
     </AdminProgressiveTable>
    </div>
    {fade&&<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-card to-transparent"/>}

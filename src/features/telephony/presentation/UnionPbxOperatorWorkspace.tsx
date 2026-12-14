@@ -523,7 +523,7 @@ export function UnionPbxOperatorWorkspace({
     <AdminDialog open={detailsOpen && isActive} onClose={() => setDetailsOpen(false)}
       title={recordingsOpen?<span className="flex min-w-0 items-center gap-2"><button type="button" aria-label="Voltar aos detalhes do contato" title="Voltar" onClick={()=>setRecordingsOpen(false)} className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border hover:bg-muted"><ChevronLeft size={18}/></button>Gravações do contato</span>:"Detalhes do contato"}
       headerActions={!recordingsOpen&&canOpenContactRecordings?<AdminButton variant="secondary" size="sm" onClick={()=>setRecordingsOpen(true)}><Headphones size={16}/> Gravações</AdminButton>:undefined}
-      className={recordingsOpen?"w-[min(640px,calc(100vw-1.5rem))] max-w-[640px] h-[min(560px,calc(100dvh_-_1.5rem))]":"w-[min(640px,calc(100vw-1.5rem))] max-w-[640px]"}
+      className="w-[min(760px,calc(100vw-1.5rem))] max-w-[760px] h-[min(680px,calc(100dvh_-_1.5rem))]"
       bodyClassName={recordingsOpen?"flex min-h-0 flex-col !overflow-hidden":undefined} minimizable={false}>
       {recordingsOpen&&canOpenContactRecordings&&activeOrganizationId&&detailsOpen&&isActive?<RecordingsList key={activeOrganizationId+":"+pbxContactPhoneKey(selectedNumber)} organizationId={activeOrganizationId} phone={pbxContactPhoneKey(selectedNumber)} inModal/>:
       <div className="min-w-0 space-y-3 p-1">

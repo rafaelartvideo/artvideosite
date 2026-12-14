@@ -113,20 +113,24 @@ Deno.serve(async req => {
         return respond({success:true,customer:null,equipments:[],crm_orders:[],
           ambiguous:Array.isArray(matches)&&matches.length>1});
       const customerId=String(matches[0].customer_id);
+      const panel=body.panel==="equipments"||body.panel==="orders"?body.panel:null;
+      const summaryOnly=body.summary_only===true;
+      const page=Number(body.page??1), pageSize=10;
+      if(!Number.isInteger(page)||page<1||page>100000)return respond({success:false,error:"Página inválida."},400);
+      const canOrders=permissions.has("orders.details.view");
+      if(panel==="orders"&&!canOrders)return respond({success:false,error:"Acesso às OS negado."},403);
+      const from=(page-1)*pageSize,to=page*pageSize-1;
+      const equipmentQuery=admin.from("customer_equipments")
+        .select("id,equipment_type_name,equipment_brand_name,equipment_model_name,serial_number,technical_values,created_at,updated_at",{count:"exact",head:summaryOnly})
+        .eq("organization_id",organization_id).eq("customer_id",customerId).order("updated_at",{ascending:false}).order("id");
+      const orderQuery=admin.from("service_orders")
+        .select("id,os_number,created_at,completed_at,cancelled_at,return_root_id,model,order_status:order_statuses(name,color),situation:os_situations(name,color),customer_equipment:customer_equipments(equipment_type_name,equipment_brand_name,equipment_model_name),equipment_type:equipment_types(name),equipment_brand:equipment_brands(name),equipment_model:equipment_models(name)",{count:"exact",head:summaryOnly})
+        .eq("organization_id",organization_id).eq("customer_id",customerId).order("created_at",{ascending:false}).order("id");
       const [customerResult,equipmentResult,orderResult]=await Promise.all([
-        admin.from("customers")
-          .select("id,customer_type,document,cnpj,trade_name,legal_name,email,phone,whatsapp,state_registration,municipal_registration,addresses:customer_addresses(id,street,number,complement,neighborhood,city,state,zip_code,reference,is_default)")
+        admin.from("customers").select("id,customer_type,document,cnpj,trade_name,legal_name,email,phone,whatsapp,state_registration,municipal_registration,addresses:customer_addresses(id,street,number,complement,neighborhood,city,state,zip_code,reference,is_default)")
           .eq("organization_id",organization_id).eq("id",customerId).maybeSingle(),
-        admin.from("customer_equipments")
-          .select("id,equipment_type_name,equipment_brand_name,equipment_model_name,serial_number,technical_values,created_at,updated_at")
-          .eq("organization_id",organization_id).eq("customer_id",customerId)
-          .order("updated_at",{ascending:false}).limit(30),
-        permissions.has("orders.details.view")
-          ? admin.from("service_orders")
-              .select("id,os_number,created_at,completed_at,cancelled_at,return_root_id,model,order_status:order_statuses(name,color),situation:os_situations(name,color),customer_equipment:customer_equipments(equipment_type_name,equipment_brand_name,equipment_model_name),equipment_type:equipment_types(name),equipment_brand:equipment_brands(name),equipment_model:equipment_models(name)")
-              .eq("organization_id",organization_id).eq("customer_id",customerId)
-              .order("created_at",{ascending:false}).limit(10)
-          : Promise.resolve({data:[],error:null}),
+        panel==="orders"?Promise.resolve({data:[],error:null,count:0}):equipmentQuery.range(from,panel||summaryOnly?to:29),
+        canOrders&&panel!=="equipments"?orderQuery.range(from,to):Promise.resolve({data:[],error:null,count:0}),
       ]);
       if(customerResult.error||equipmentResult.error||orderResult.error)
         throw customerResult.error||equipmentResult.error||orderResult.error;
@@ -137,6 +141,7 @@ Deno.serve(async req => {
       return respond({success:true,customer:{...customerResult.data,
           name:matches[0].customer_name,addresses},
         equipments:equipmentResult.data||[],crm_orders:orderResult.data||[],
+        equipments_total:equipmentResult.count??0,orders_total:orderResult.count??0,
         can_view_orders:permissions.has("orders.details.view")});
     }
 
