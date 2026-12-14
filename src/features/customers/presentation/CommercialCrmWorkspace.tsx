@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BriefcaseBusiness, Users, UserRoundPlus, Filter, ChartNoAxesCombined, ListTodo, Target } from "lucide-react";
+import { BriefcaseBusiness, Users, UserRoundPlus, Filter, ChartNoAxesCombined, ListTodo, Target, Megaphone } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminHubPage } from "@/features/admin-shell/presentation/AdminNavigation";
@@ -8,7 +8,8 @@ import { TabRegistrations } from "@/features/registrations/presentation/TabRegis
 
 import { CrmActivitiesWorkspace } from "./CrmActivitiesWorkspace";
 import { CrmGoalsWorkspace } from "./CrmGoalsWorkspace";
-export const commercialSections=["overview","portfolio","leads","deals","activities","segments","goals"] as const;
+import { CrmCampaignsWorkspace } from "./CrmCampaignsWorkspace";
+export const commercialSections=["overview","portfolio","leads","deals","activities","segments","goals","campaigns"] as const;
 export type CommercialSection=typeof commercialSections[number];
 const items=[
  {id:"portfolio",label:"Carteira de clientes",icon:Users,description:"Responsáveis, classificações e carteira individual."},
@@ -16,6 +17,7 @@ const items=[
  {id:"deals",label:"Negócios",icon:BriefcaseBusiness,description:"Negociações, Kanban e indicadores comerciais."},
  {id:"activities",label:"Atividades",icon:ListTodo,description:"Tarefas pendentes, atrasadas e concluídas."},
  {id:"goals",label:"Metas comerciais",icon:Target,description:"Metas mensais da empresa e dos responsáveis."},
+ {id:"campaigns",label:"Campanhas",icon:Megaphone,description:"Prepare públicos, mensagens e estimativas de envio."},
  {id:"segments",label:"Segmentos",icon:Filter,description:"Públicos por classificação, origem e etiquetas."},
 ];
 export function CommercialCrmWorkspace({section,onSection,onOpenCustomer,onOpenOrder}:{section:string|null;onSection:(section:CommercialSection)=>void;onOpenCustomer:(id:string)=>void;onOpenOrder?:(id:string,customerId?:string)=>void}){
@@ -39,6 +41,7 @@ export function CommercialCrmWorkspace({section,onSection,onOpenCustomer,onOpenO
   return [portfolio.count,leads.count,deals.count,tasks.count,priority.count,overdue.count,closing.count];
  }});
  if(!enabled)return null;
+ if(current==="campaigns")return <CrmCampaignsWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")}/>;
  if(current==="goals")return <CrmGoalsWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")}/>;
  if(current==="activities")return <CrmActivitiesWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")} onOpenCustomer={onOpenCustomer}/>;
  if(current!=="overview")return <TabRegistrations crmSection={current} onCloseCrm={()=>onSection("overview")} routeResourceId={editor?.id||null} routeSubpage={editor?.subpage||null} onRouteChange={(id,subpage)=>{
