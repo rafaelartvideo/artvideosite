@@ -153,6 +153,8 @@ export function UnionPbxOperatorWorkspace({
   const historyToday = localHistoryDate(new Date());
   const historyQueryKey = ["pbx", "recent-calls", activeOrganizationId, user?.id || "", historyToday] as const;
   const recentQueryKey=[...historyQueryKey,recentFilter,numberSearch] as const;
+  const activeRecentQueryKey=useRef(recentQueryKey);
+  activeRecentQueryKey.current=recentQueryKey;
   const recentHistoryQuery = useInfiniteQuery({
     queryKey: recentQueryKey,
     initialPageParam:1,
@@ -212,7 +214,7 @@ export function UnionPbxOperatorWorkspace({
       if (document.visibilityState === "hidden") return;
       // Foco/restabelecimento de assinatura não significa que há chamadas novas.
       // Consulte somente se o recorte salvo já passou da validade do cache.
-      const lastUpdated = queryClient.getQueryState(recentQueryKey)?.dataUpdatedAt || 0;
+      const lastUpdated = queryClient.getQueryState(activeRecentQueryKey.current)?.dataUpdatedAt || 0;
       if (Date.now() - lastUpdated >= 5 * 60_000) schedule("calls");
       schedule("directory");
     };
@@ -224,7 +226,7 @@ export function UnionPbxOperatorWorkspace({
       window.removeEventListener("focus", resume);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [activeOrganizationId, isActive, user?.id, historyToday, recentFilter, numberSearch, queryClient]);
+  }, [activeOrganizationId, isActive, user?.id, historyToday, queryClient]);
 
   // Seleciona apenas a ligação que realmente acabou, nunca o primeiro item do histórico.
   useEffect(() => {
