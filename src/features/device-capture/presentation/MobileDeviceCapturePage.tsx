@@ -12,6 +12,7 @@ import {
   sendDeviceCaptureSerial,
   uploadDeviceCapturePhoto,
   type DeviceCapturePhotoKind,
+  type QuoteCaptureTarget,
 } from "@/features/orders/infrastructure/device-capture.gateway";
 
 const SERIAL_BARCODE_FORMATS = [
@@ -184,13 +185,17 @@ export function MobileDeviceCapturePage() {
     : null;
 
   const [pairing, setPairing] = useState<Pairing | null>(() => initialPairing);
-  const [captureContext, setCaptureContext] = useState<"order" | "product" | "registration">(initialParams.get("context") === "registration" ? "registration" : initialParams.get("context") === "product" ? "product" : "order");
+  const [captureContext, setCaptureContext] = useState<"order" | "product" | "registration" | "quote">(initialParams.get("context") === "quote" ? "quote" : initialParams.get("context") === "registration" ? "registration" : initialParams.get("context") === "product" ? "product" : "order");
   const [connectionState, setConnectionState] = useState<"idle" | "checking" | "connected" | "expired">(
     initialPairing ? "checking" : "idle",
   );
   const [expiresAt, setExpiresAt] = useState("");
   const [photoCount, setPhotoCount] = useState(0);
   const [hasCover, setHasCover] = useState(false);
+  const [quoteTargets,setQuoteTargets]=useState<QuoteCaptureTarget[]>([]);
+  const [quoteItemId,setQuoteItemId]=useState("");
+  const quoteCameraRef=useRef<HTMLInputElement>(null);
+  const quoteGalleryRef=useRef<HTMLInputElement>(null);
   const [serial, setSerial] = useState("");
   const [serialSending, setSerialSending] = useState(false);
   const [serialPhotoReading, setSerialPhotoReading] = useState(false);
@@ -313,7 +318,9 @@ export function MobileDeviceCapturePage() {
         setExpiresAt(String(result.expires_at || ""));
         setPhotoCount(Number(result.photo_count || 0));
         setHasCover(Boolean(result.has_cover));
-        setCaptureContext(result.capture_context === "registration" ? "registration" : result.capture_context === "product" ? "product" : "order");
+        setQuoteTargets(Array.isArray(result.quote_targets)?result.quote_targets:[]);
+        setQuoteItemId(current=>Array.isArray(result.quote_targets)&&result.quote_targets.some((target:QuoteCaptureTarget)=>target.id===current)?current:"");
+        setCaptureContext(result.capture_context === "quote" ? "quote" : result.capture_context === "registration" ? "registration" : result.capture_context === "product" ? "product" : "order");
         keepFixedCaptureUrl();
       } catch (error) {
         if (cancelled) return;
@@ -533,11 +540,12 @@ export function MobileDeviceCapturePage() {
     setUploadingKind(kind);
     setNotice(null);
     try {
-      const result = await uploadDeviceCapturePhoto(pairing.sessionId, pairing.token, kind, file);
+      if(captureContext==="quote"&&!quoteItemId)throw Error("Selecione o serviço antes de enviar.");
+      const result = await uploadDeviceCapturePhoto(pairing.sessionId, pairing.token, kind, file,captureContext==="quote"?quoteItemId:undefined);
       setPhotoCount(result.photoCount);
       if (captureContext === "product") setHasCover(result.hasCover);
       setNotice({
-        text: captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do equipamento enviada para o computador.",
+        text: captureContext === "quote" ? "Foto enviada ao serviço selecionado." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do equipamento enviada para o computador.",
         type: "success",
       });
       return true;
@@ -682,7 +690,7 @@ export function MobileDeviceCapturePage() {
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0057e7]"><Smartphone size={20} /></span>
-            <div className="min-w-0"><p className="text-sm font-black">Union World • {captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Cadastro de produto" : "Captura da OS"}</p><p className="mt-0.5 text-xs text-white/65">Celular conectado ao computador</p></div>
+            <div className="min-w-0"><p className="text-sm font-black">Union World • {captureContext === "quote" ? "Fotos dos serviços" : captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Cadastro de produto" : "Captura da OS"}</p><p className="mt-0.5 text-xs text-white/65">Celular conectado ao computador</p></div>
           </div>
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-black text-emerald-300"><Wifi size={12} /> CONECTADO</span>
         </div>
@@ -691,14 +699,14 @@ export function MobileDeviceCapturePage() {
       <main className="mx-auto max-w-lg space-y-4 p-4">
         <div className="rounded-2xl border border-[#0d1b2e]/8 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-3">
-            <div><p className="text-xs font-black uppercase tracking-wider text-[#5a6a82]">Sessão ativa</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{photoCount} de {captureContext === "product" ? 4 : 5} fotos enviadas</p></div>
+            <div><p className="text-xs font-black uppercase tracking-wider text-[#5a6a82]">Sessão ativa</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{photoCount} de {captureContext === "quote" ? 20 : captureContext === "product" ? 4 : 5} fotos enviadas</p></div>
             {expiryLabel && <div className="text-right"><p className="text-[10px] font-bold uppercase text-[#5a6a82]">Expira</p><p className="text-sm font-black text-[#0d1b2e]">{expiryLabel}</p></div>}
           </div>
         </div>
 
         {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.text}</div>}
 
-        {captureContext !== "registration" && <section className="overflow-hidden rounded-2xl border border-[#0d1b2e]/8 bg-white shadow-sm">
+        {captureContext !== "registration" && captureContext !== "quote" && <section className="overflow-hidden rounded-2xl border border-[#0d1b2e]/8 bg-white shadow-sm">
           <div className="border-b border-[#0d1b2e]/8 p-4">
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e8eef8] text-[#0057e7]"><ScanLine size={18} /></span>
@@ -735,7 +743,17 @@ export function MobileDeviceCapturePage() {
           </div>
         </section>}
 
-        <section className="rounded-2xl border border-[#0d1b2e]/8 bg-white p-4 shadow-sm">
+        {captureContext==="quote" ? <section className="space-y-4 rounded-2xl border border-[#0d1b2e]/8 bg-white p-4">
+          <h2 className="text-sm font-black text-[#0d1b2e]">Selecione o serviço do orçamento</h2>
+          <div className="grid gap-2">{quoteTargets.map(target=><button type="button" key={target.id} disabled={uploadingKind!==null} aria-pressed={quoteItemId===target.id} onClick={()=>setQuoteItemId(target.id)} className={`rounded-xl border p-3 text-left text-sm font-semibold ${quoteItemId===target.id?"border-[#0057e7] bg-blue-50 text-[#0057e7]":"border-[#0d1b2e]/15 text-[#0d1b2e]"}`}>{target.label}</button>)}</div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" disabled={!quoteItemId||uploadingKind!==null||photoCount>=20} onClick={()=>quoteCameraRef.current?.click()} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#0057e7] text-sm font-bold text-white disabled:opacity-45"><Camera size={18}/> Fotografar</button>
+            <button type="button" disabled={!quoteItemId||uploadingKind!==null||photoCount>=20} onClick={()=>quoteGalleryRef.current?.click()} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0d1b2e]/15 text-sm font-bold text-[#0d1b2e] disabled:opacity-45"><ImagePlus size={18}/> Adicionar</button>
+          </div>
+          <input ref={quoteCameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event=>{const file=event.target.files?.[0];event.currentTarget.value="";void uploadPhoto("equipment",file);}}/>
+          <input ref={quoteGalleryRef} type="file" accept="image/*" className="hidden" onChange={event=>{const file=event.target.files?.[0];event.currentTarget.value="";void uploadPhoto("equipment",file);}}/>
+          {uploadingKind&&<p role="status" className="text-center text-sm text-[#5a6a82]">Enviando foto...</p>}
+        </section> : <section className="rounded-2xl border border-[#0d1b2e]/8 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eef5ff] text-[#0057e7]"><Camera size={18}/></span>
             <div className="min-w-0 flex-1">
@@ -798,7 +816,7 @@ export function MobileDeviceCapturePage() {
               </div>
             )}
           </>}
-        </section>
+        </section>}
 
         {captureContext === "order" && <MobileEntryChecklist sessionId={pairing.sessionId} token={pairing.token} />}
 
