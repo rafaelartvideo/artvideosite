@@ -26,19 +26,20 @@ type ProposalCartItem = {
 };
 
 export function SalesProposalEditorDialog({
-  organizationId, initial, cartItems = [], onClose, onSaved,
+  organizationId, initial, initialCustomer, cartItems = [], onClose, onSaved,
 }: {
   organizationId: string;
   initial?: SalesProposalDetail | null;
+  initialCustomer?: {id:string;name:string;document?:string|null};
   cartItems?: ProposalCartItem[];
   onClose: () => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, proposalId:string) => void;
 }) {
   const { hasPermission } = useAuth();
   const [quickCustomerOpen,setQuickCustomerOpen]=useState(false);
   const [customer, setCustomer] = useState<{ id: string; name: string; document?: string | null } | null>(
     initial ? { id: initial.customer_id, name: initial.customer_name_snapshot,
-      document: initial.customer_document_snapshot } : null);
+      document: initial.customer_document_snapshot } : initialCustomer||null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [productSearch, setProductSearch] = useState("");
@@ -129,7 +130,7 @@ export function SalesProposalEditorDialog({
       items:lines.map(line=>({productId:line.productId,quantity:line.quantity,expectedUnitPrice:line.price})),
     }),
     onSuccess: saved => onSaved("Proposta #"+saved.proposal_number+
-      (initial ? " atualizada." : " criada. Envie ao cliente e registre a resposta.")),
+      (initial ? " atualizada." : " criada. Envie ao cliente e registre a resposta."),saved.id),
     onError: error => setErrorText(systemErrorMessage(error,"Não foi possível salvar a proposta.")),
   });
 
@@ -151,7 +152,7 @@ export function SalesProposalEditorDialog({
       <section className="space-y-2">
 <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><UserRound size={16}/> Cliente</h3>
-          {hasPermission("sales.quick_customer")&&<button type="button" onClick={()=>setQuickCustomerOpen(true)}
+          {!initialCustomer&&hasPermission("sales.quick_customer")&&<button type="button" onClick={()=>setQuickCustomerOpen(true)}
             className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
             <Plus size={14}/> Novo cliente
           </button>}
@@ -161,8 +162,8 @@ export function SalesProposalEditorDialog({
             <p className="truncate text-sm font-semibold">{customer.name}</p>
             {customer.document && <p className="text-xs text-muted-foreground">{customer.document}</p>}
           </div>
-          <button type="button" className="text-xs font-semibold text-primary"
-            onClick={()=>{setCustomer(null);setSearch("");}}>Alterar</button>
+          {!initialCustomer&&<button type="button" className="text-xs font-semibold text-primary"
+            onClick={()=>{setCustomer(null);setSearch("");}}>Alterar</button>}
         </div> : <>
           <div className="relative">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
