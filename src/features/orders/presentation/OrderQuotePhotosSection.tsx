@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, ImagePlus, Trash2, X } from "lucide-react";
-import { AdminDialog, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { OrderImageLightbox } from "./OrderImages";
 import { useCrmMediaRotation,rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
@@ -31,12 +31,15 @@ function QuotePhotoThumb({photo,index}:{photo:OrderQuotePhoto;index:number}){
 }
 
 export function OrderQuotePhotosSection({
-  organizationId, orderId, canUpload, canRemove,
+  organizationId, orderId, canUpload, canRemove, quoteItemId, onUpload, inline = false,
 }: {
   organizationId: string;
   orderId: string;
   canUpload: boolean;
   canRemove: boolean;
+  quoteItemId?: string | null;
+  onUpload?: (file:File, itemId:string)=>Promise<void>;
+  inline?: boolean;
 }) {
   const queryClient = useQueryClient();
   const queryKey = ["orders", "quote-photos", organizationId, orderId] as const;
@@ -54,7 +57,7 @@ export function OrderQuotePhotosSection({
     setRemoveTarget(null);
   }, [organizationId, orderId]);
 
-  const { data: photos = [], isLoading, error } = useQuery({
+  const { data: allPhotos = [], isLoading, error } = useQuery({
     queryKey,
     queryFn: () => listOrderQuotePhotos(organizationId, orderId),
     enabled: Boolean(organizationId && orderId),
@@ -62,13 +65,14 @@ export function OrderQuotePhotosSection({
     refetchOnWindowFocus: false,
   });
 
+  const photos=quoteItemId===undefined ? allPhotos : allPhotos.filter(photo=>photo.quoteItemId===quoteItemId);
   const choose = (files: FileList | null) => {
     const next = Array.from(files || []);
     if (!next.length) return;
     try {
       next.forEach(validateOrderQuotePhoto);
       if (photos.length + selected.length + next.length > MAX_PHOTOS) {
-        throw new Error(`São permitidas até ${MAX_PHOTOS} fotos por orçamento.`);
+        throw new Error(`São permitidas até ${MAX_PHOTOS} fotos por serviço.`);
       }
       setSelected(previous => [...previous, ...next]);
     } catch (error) {
@@ -82,7 +86,8 @@ export function OrderQuotePhotosSection({
     let sent = 0;
     try {
       for (const file of selected) {
-        await addOrderQuotePhoto(organizationId, orderId, file);
+        if(quoteItemId && onUpload) await onUpload(file,quoteItemId);
+        else await addOrderQuotePhoto(organizationId, orderId, file,quoteItemId||undefined);
         sent++;
       }
       setSelected([]);
@@ -114,21 +119,19 @@ export function OrderQuotePhotosSection({
   };
 
   return <>
-    <Section title="Fotos do orçamento">
+    <div className={inline?"space-y-2 border-t border-border/60 pt-3":"space-y-3"}>
       <div className="space-y-3">
-        <p className="text-xs text-muted-foreground">
-          As imagens anexadas aqui serão incluídas automaticamente na impressão e no PDF do orçamento.
-        </p>
+        {inline && <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Fotos do serviço no orçamento</p>}
         {canUpload && <div className="flex w-full min-w-0 flex-nowrap gap-2">
           <input ref={fileRef} className="hidden" type="file" multiple
             accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
             onChange={event => { choose(event.target.files); event.currentTarget.value = ""; }} />
           <input ref={cameraRef} className="hidden" type="file" accept="image/*" capture="environment"
             onChange={event => { choose(event.target.files); event.currentTarget.value = ""; }} />
-          <BtnSecondary className="w-full min-w-0 flex-1 !gap-1.5 !px-2 text-[11px] sm:!px-4 sm:text-sm" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS}
-            onClick={() => fileRef.current?.click()}><ImagePlus size={15} className="shrink-0"/> Adicionar fotos</BtnSecondary>
-          <BtnSecondary className="w-full min-w-0 flex-1 !gap-1.5 !px-2 text-[11px] sm:!px-4 sm:text-sm" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS}
-            onClick={() => cameraRef.current?.click()}><Camera size={15} className="shrink-0"/> Usar câmera</BtnSecondary>
+          <BtnSecondary className="min-w-0 !gap-1.5 !px-2 text-[11px] md:!px-3 md:text-xs" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS}
+            aria-label="Adicionar fotos ao serviço" title="Adicionar fotos" onClick={() => fileRef.current?.click()}><ImagePlus size={15} className="shrink-0"/><span className="hidden md:inline">Adicionar</span></BtnSecondary>
+          <BtnSecondary className="md:hidden !px-2" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS} aria-label="Fotografar serviço" title="Usar câmera"
+            onClick={() => cameraRef.current?.click()}><Camera size={15} className="shrink-0"/></BtnSecondary>
         </div>}
         {selected.length > 0 && <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
           <p className="text-xs font-semibold">Prévia antes de enviar ({selected.length})</p>
@@ -155,7 +158,7 @@ export function OrderQuotePhotosSection({
           {systemErrorMessage(error, "Não foi possível carregar as fotos do orçamento.")}
         </p>}
         {!isLoading && !error && !photos.length && !selected.length &&
-          <p className="py-4 text-center text-xs text-muted-foreground">Nenhuma foto adicionada ao orçamento.</p>}
+          <p className="py-4 text-center text-xs text-muted-foreground">Nenhuma foto neste serviço.</p>}
         {photos.length > 0 && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {photos.map((photo, index) => <div key={photo.id} className="relative min-w-0 overflow-hidden rounded-lg border border-border bg-card">
             <button type="button" onClick={() => setViewing(photo)} className="block w-full"
@@ -172,7 +175,7 @@ export function OrderQuotePhotosSection({
           </div>)}
         </div>}
       </div>
-    </Section>
+    </div>
     {viewing&&<OrderImageLightbox image={{key:viewing.id,mediaId:viewing.mediaId,url:viewing.url,name:viewing.fileName}} description="Foto do orçamento" onClose={()=>setViewing(null)}/>}
     <AdminDialog open={Boolean(removeTarget)} onClose={() => { if (!removing) setRemoveTarget(null); }}
       title="Remover foto" description="A foto será retirada deste orçamento."
