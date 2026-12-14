@@ -159,8 +159,9 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
   const [filter,setFilter]=useState<"all"|"pickup"|"delivery"|"unlinked">("all");
   const [legendKinds,setLegendKinds]=useState<JobKind[]>([]);
   const toggleKind=(value:JobKind)=>{
-    setLegendKinds(current=>current.includes(value)?current.filter(item=>item!==value):[...current,value]);
-    setFilter("all");
+    const next=legendKinds.includes(value)?legendKinds.filter(item=>item!==value):[...legendKinds,value];
+    setLegendKinds(next);
+    setFilter(next.length===1?next[0]:"all");
   };
   const changeOperationFilter=(value:typeof filter)=>{
     setFilter(value);
