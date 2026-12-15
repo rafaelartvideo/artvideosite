@@ -60,7 +60,7 @@ function OrderStatusesAdminPanelContent({ routeResourceId, routeSubpage, onRoute
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.orderStatuses.all });
   const openNew = () => { if (!canCreate) return; setEditItem(null); setFieldErrors({}); setForm({ name: "", color: "#1032DC", sort_order: String(items.length) }); setFormOpen(true); };
   const openEdit = (item: any) => { if (!canEdit) return; setEditItem(item); setFieldErrors({}); setForm({ name: item.name || "", color: item.color || "#1032DC", sort_order: String(item.sort_order ?? 0) }); setFormOpen(true); };
-  const closeForm = () => { if (saving) return; setFormOpen(false); onRouteChange?.(null, null); };
+  const closeForm = () => { if (saving) return; setFormOpen(false); if (routeResourceId) onRouteChange?.(null, null); };
   const openNewPage = () => canCreate && openNew();
   const openEditPage = (item: any) => canEdit && openEdit(item);
 
@@ -84,7 +84,7 @@ function OrderStatusesAdminPanelContent({ routeResourceId, routeSubpage, onRoute
     setSaving(true);
     try {
       await saveOrderStatus({ name: form.name.trim(), color: form.color.trim().toUpperCase(), sort_order: sortOrder }, editItem?.id);
-      setFormOpen(false); onRouteChange?.(null, null); setToast({ msg: editItem ? "Status atualizado." : "Status criado.", type: "success" }); void refresh();
+      setFormOpen(false); if (routeResourceId) onRouteChange?.(null, null); setToast({ msg: editItem ? "Status atualizado." : "Status criado.", type: "success" }); void refresh();
     } catch (error) { setToast({ msg: `Erro ao salvar status: ${systemErrorMessage(error)}`, type: "error" }); }
     finally { setSaving(false); }
   };

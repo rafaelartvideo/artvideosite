@@ -63,7 +63,7 @@ export function OSSituationsView({ onBack, routeResourceId, routeSubpage, onRout
 
   const openNew = () => { if (!canCreate) return; setEditItem(null); setFieldErrors({}); setForm({ name: "", color: "", hours: "", is_active: true, sort_order: items.length }); setDrawerOpen(true); };
   const openEdit = (item: any) => { if (!canEdit) return; setEditItem(item); setFieldErrors({}); setForm({ name: item.name || "", color: item.color || "", hours: item.hours == null ? "" : String(item.hours), is_active: item.is_active, sort_order: item.sort_order }); setDrawerOpen(true); };
-  const closeEditor = () => { if (saving) return; setDrawerOpen(false); onRouteChange?.(null, null); };
+  const closeEditor = () => { if (saving) return; setDrawerOpen(false); if (routeResourceId) onRouteChange?.(null, null); };
   const openNewPage = () => canCreate && openNew();
   const openEditPage = (item: any) => canEdit && openEdit(item);
 
@@ -91,11 +91,11 @@ export function OSSituationsView({ onBack, routeResourceId, routeSubpage, onRout
         : await generateUniqueSlug("os_situations", form.name, editItem?.id);
       const payload = { name: form.name.trim(), slug, color: form.color.trim().toUpperCase() || null, hours: form.hours === "" ? null : Number(form.hours), is_active: form.is_active, sort_order: Number(form.sort_order) };
       if (editItem && Object.entries(payload).every(([key, value]) => JSON.stringify(value ?? null) === JSON.stringify(editItem[key] ?? null))) {
-        setDrawerOpen(false); onRouteChange?.(null, null); setToast({ msg: "Nenhuma alteração necessária.", type: "success" });
+        setDrawerOpen(false); if (routeResourceId) onRouteChange?.(null, null); setToast({ msg: "Nenhuma alteração necessária.", type: "success" });
         return;
       }
       if (editItem) await updateOrderSituation(editItem.id, payload); else await createOrderSituation(payload);
-      setDrawerOpen(false); onRouteChange?.(null, null); setToast({ msg: editItem ? "Situação atualizada." : "Situação criada.", type: "success" }); void refresh();
+      setDrawerOpen(false); if (routeResourceId) onRouteChange?.(null, null); setToast({ msg: editItem ? "Situação atualizada." : "Situação criada.", type: "success" }); void refresh();
     } catch (error) { setToast({ msg: `Erro ao salvar situação: ${systemErrorMessage(error, "Erro desconhecido")}`, type: "error" }); }
     finally { setSaving(false); }
   };

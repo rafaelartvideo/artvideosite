@@ -91,7 +91,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
     setForm({ title: item.title || "", description: item.description || "", forecast_days: item.forecast_days == null ? "" : String(item.forecast_days), is_active: item.is_active !== false, quote_workflow_enabled: item.quote_workflow_enabled === true, is_disposal: item.is_disposal === true, generates_warranty: item.quote_workflow_enabled === true && item.generates_warranty === true, charge_customer: item.charge_customer !== false, default_partner_id: item.default_partner_id || "", enable_payment_proof_on_completion: item.enable_payment_proof_on_completion !== false, enable_delivery_evidence_on_completion: item.enable_delivery_evidence_on_completion === true, selectedSituations: links.map(link => ({ situation_id: link.situation_id, use_default_hours: link.use_default_hours !== false, sla_hours: link.sla_hours == null ? "" : String(link.sla_hours) })) });
     setFormOpen(true);
   };
-  const closeForm = () => { if (saving) return; setFormOpen(false); onRouteChange?.(null, null); };
+  const closeForm = () => { if (saving) return; setFormOpen(false); if (routeResourceId) onRouteChange?.(null, null); };
   const openNewPage = () => canCreate && openNew();
   const openEditPage = (item: any) => canViewDetails && canEdit && openEdit(item);
 
@@ -173,7 +173,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
         currentType: editItem ?? undefined,
         currentLinks: editItem?.id ? situationLinks.filter(link => link.service_type_id === editItem.id) : undefined,
       });
-      setFormOpen(false); onRouteChange?.(null, null); setToast({ msg: editItem ? "Tipo atualizado." : "Tipo criado.", type: "success" }); void refresh();
+      setFormOpen(false); if (routeResourceId) onRouteChange?.(null, null); setToast({ msg: editItem ? "Tipo atualizado." : "Tipo criado.", type: "success" }); void refresh();
     } catch (error) { setToast({ msg: `Erro ao salvar tipo: ${systemErrorMessage(error)}`, type: "error" }); }
     finally { setSaving(false); }
   };

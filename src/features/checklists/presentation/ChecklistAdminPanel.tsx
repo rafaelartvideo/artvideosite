@@ -198,7 +198,7 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       
     </>}
 
-    {editorOpen && draft && <AdminDialog className="max-w-6xl" footer={<div className="flex justify-end gap-2"><BtnSecondary onClick={closeEditor}>Cancelar</BtnSecondary><BtnPrimary disabled={saving} onClick={() => void persist()}>{saving ? "Salvando..." : "Salvar"}</BtnPrimary></div>} open onClose={closeEditor} title={draft.id ? "Editar checklist" : "Novo checklist"} description="Configure etapas, situação vinculada, bloqueios e itens técnicos">
+    {editorOpen && draft && <AdminDialog className="max-w-6xl" footer={<div className="flex justify-end gap-2"><BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary><BtnPrimary disabled={saving} onClick={() => void persist()}>{saving ? "Salvando..." : "Salvar"}</BtnPrimary></div>} open onClose={() => { if (!saving) closeEditor(); }} title={draft.id ? "Editar checklist" : "Novo checklist"} description="Configure etapas, situação vinculada, bloqueios e itens técnicos">
       <div className="space-y-5 p-5">
         <section className="overflow-hidden rounded-2xl border border-[#0d1b2e]/10 bg-white">
           <div className="flex flex-col gap-3 border-b border-[#0d1b2e]/8 bg-[#f8fafc] p-4 sm:flex-row sm:items-center sm:justify-between">

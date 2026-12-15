@@ -98,7 +98,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
 
   const [localEditorId, setLocalEditorId] = useState<string | null>(null);
   const editorId = localEditorId || routeResourceId;
-  const editorOpen = Boolean(editorId);
+  const editorOpen = Boolean(editorId) && (editorId === "new" ? canCreate : canViewDetails);
   const roleBeingEdited = roles.find(item => item.id === editorId) ?? null;
   const catalogReady = !loading && permissions.length > 0;
   const activeCompany = organizations.find(organization => organization.organization_id === activeOrganizationId);
@@ -320,15 +320,15 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
   const renderEditor = () => {
     if (!editorOpen) return null;
     if (editorId !== "new" && !editing) {
-      return <AdminDialog open onClose={closeEditor} title="Funções e Permissões" preparing preparingText="Preparando funções e permissões..."><div /></AdminDialog>;
+      return <AdminDialog open onClose={() => { if (!saving) closeEditor(); }} title="Funções e Permissões" preparing preparingText="Preparando funções e permissões..."><div /></AdminDialog>;
     }
     const creating = editorId === "new";
     return <AdminDialog className="max-w-5xl" footer={<div className="flex justify-end gap-2">
-        <BtnSecondary onClick={closeEditor}>Cancelar</BtnSecondary>
+        <BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>
         {(creating ? canCreate : canEdit || canManagePermissions) && <BtnPrimary onClick={save} disabled={!permissionListReady || !catalogReady} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
       </div>}
       open
-      onClose={closeEditor}
+      onClose={() => { if (!saving) closeEditor(); }}
       title={creating ? "Nova função" : form.name || "Editar função"}
       description="Defina o perfil-base e as permissões herdadas pelos usuários vinculados."
     >

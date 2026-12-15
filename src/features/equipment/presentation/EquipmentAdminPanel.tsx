@@ -204,7 +204,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const updateTechnicalFieldRequired = (ti: number, fieldId: string, required: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => i === ti ? { ...type, technicalFields: type.technicalFields.map(field => field.technical_field_id === fieldId ? { ...field, required } : field) } : type)); };
   const openNewField = () => { if (!canManageFields) return; setEditingField(null); setFieldForm({ label: "", is_active: true }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
   const openEditField = (field: TechnicalField) => { if (!canManageFields) return; setEditingField(field); setFieldForm({ label: field.label, is_active: field.is_active }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
-  const closeEditor = () => { setServiceDraftIndex(null); setFormOpen(false); setFieldFormOpen(false); onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
+  const closeEditor = () => { setServiceDraftIndex(null); setFormOpen(false); setFieldFormOpen(false); if (routeResourceId && routeResourceId !== "fields" && routeResourceId !== "brands") onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
   const openNewPage = () => canCreate && openNew();
   const openEditPage = (type: EquipmentTypeRow) => canViewDetails && canEdit && openEdit(type);
   const openFieldsPage = () => { if (!canViewFields) return; if (onRouteChange) onRouteChange("fields", null); else setActiveArea("fields"); };
@@ -509,7 +509,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       refresh();
       setActiveArea("registered");
       setFormOpen(false);
-      onRouteChange?.(null, null);
+      if (routeResourceId) onRouteChange?.(null, null);
     } catch (error) { setToast({ msg: `Erro ao salvar estrutura: ${systemErrorMessage(error)}`, type: "error" }); }
     finally { setSaving(false); }
   };

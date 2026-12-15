@@ -128,7 +128,7 @@ function GeneralServicesPanelContent({ onBack, routeResourceId, routeSubpage, on
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.generalServices.all });
   const openNew = () => { if (!canCreate) return; loadPublication(null); setEditItem(null); setFieldErrors({}); setName(""); setDescription(""); setPrice(""); setMaxDiscountPercentage(""); setMaxDiscountAmount(""); setPriceAtCompletion(false); setNoPrice(false); setActive(true); setPendingCreatedId(null); setFormOpen(true); loadEquipmentLinks(null); };
   const openEdit = (item: GeneralService) => { if (!(canViewDetails && canEdit)) return; loadPublication(item.id); setEditItem(item); setFieldErrors({}); setName(item.name || ""); setDescription(item.description || ""); setPrice(item.price == null || Number(item.price) === 0 ? "" : String(item.price)); setMaxDiscountPercentage(item.max_discount_percentage == null ? "" : String(item.max_discount_percentage)); setMaxDiscountAmount(item.max_discount_amount == null ? "" : String(item.max_discount_amount)); setPriceAtCompletion(Boolean(item.price_at_completion)); setNoPrice(!item.price_at_completion && (item.price == null || Number(item.price) === 0)); setActive(item.is_active !== false); setPendingCreatedId(null); setFormOpen(true); loadEquipmentLinks(item.id); };
-  const closeForm = () => { if (saving) return; publicationRequestId.current += 1; equipmentRequestId.current += 1; setFormOpen(false); onRouteChange?.(null, null); };
+  const closeForm = () => { if (saving) return; publicationRequestId.current += 1; equipmentRequestId.current += 1; setFormOpen(false); if (routeResourceId) onRouteChange?.(null, null); };
   const openNewPage = () => canCreate && openNew();
   const openEditPage = (item: GeneralService) => canViewDetails && canEdit && openEdit(item);
 
@@ -199,7 +199,7 @@ function GeneralServicesPanelContent({ onBack, routeResourceId, routeSubpage, on
       equipmentRequestId.current += 1;
       publicationRequestId.current += 1;
       setFormOpen(false);
-      onRouteChange?.(null, null);
+      if (routeResourceId) onRouteChange?.(null, null);
       setToast({ msg: equipmentError
         ? "Serviço salvo. Os vínculos de equipamentos não foram alterados."
         : editItem ? "Serviço geral atualizado." : "Serviço geral criado.", type: "success" });
