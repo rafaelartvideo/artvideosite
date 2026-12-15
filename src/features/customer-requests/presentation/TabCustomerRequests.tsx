@@ -247,7 +247,7 @@ export function TabCustomerRequests() {
   );
 
   return <div className="min-w-0 space-y-5">
-    {loading ? <AdminWorkspaceSkeleton pageHeader searchFields={6} columns={8} rows={pageSize} /> : <>
+
     <PageHeader title="Pedidos Avulsos"
       subtitle={`${String(overallTotal)} pedidos realizados`}
       actions={canCreate ? <BtnPrimary onClick={() => { resetForm(); setOpen(true); }}>Novo</BtnPrimary> : undefined} />
@@ -329,7 +329,7 @@ export function TabCustomerRequests() {
     </AdminSearchPanel>
 
     <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...listQuery.progressive} countLabel="pedidos" hasActiveFilters={hasFilters}>
-      {listQuery.isError && !listQuery.data
+      {loading ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} /> : listQuery.isError && !listQuery.data
         ? <div role="alert" className="space-y-3 p-4 text-sm text-destructive">
             <p>Não foi possível carregar os pedidos.</p>
             <AdminButton variant="secondary" size="sm" onClick={() => void listQuery.refetch()}>Tentar novamente</AdminButton>
@@ -383,7 +383,6 @@ export function TabCustomerRequests() {
         </>}
       
     </AdminProgressiveTable>
-    </>}
 
     <AdminDialog open={open} onClose={closeForm} title="Novo pedido" className="max-w-xl"
       footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

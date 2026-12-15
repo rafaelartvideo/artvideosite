@@ -342,7 +342,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
 
   const Icon = isReceivable ? BanknoteArrowUp : BanknoteArrowDown;
   return <div className="space-y-4">
-{finance.entriesQuery.isLoading ? <AdminWorkspaceSkeleton searchFields={8} columns={9} rows={pageSize} /> : <>
+
     <AdminSearchPanel
       title={isReceivable ? "Buscar contas a receber" : "Buscar contas a pagar"}
       allowOverflow={isReceivable}
@@ -457,7 +457,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
       </div>
     </AdminSearchPanel>
       <AdminProgressiveTable {...finance.entriesQuery.progressive} square countLabel="lançamentos" hasActiveFilters={hasFilters} className="[&_th]:md:py-2 [&_td]:md:py-2.5">
-      {finance.entriesQuery.error ? <div className="m-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{finance.entriesQuery.error instanceof Error ? finance.entriesQuery.error.message : "Não foi possível carregar os lançamentos."}</div> : entries.length === 0 ? <div className="p-10"><EmptyState icon={Icon} title={`Nenhum lançamento ${isReceivable ? "a receber" : "a pagar"}`} /></div> : <>
+      {finance.entriesQuery.isLoading ? <AdminWorkspaceSkeleton columns={9} rows={pageSize} /> : finance.entriesQuery.error ? <div className="m-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{finance.entriesQuery.error instanceof Error ? finance.entriesQuery.error.message : "Não foi possível carregar os lançamentos."}</div> : entries.length === 0 ? <div className="p-10"><EmptyState icon={Icon} title={`Nenhum lançamento ${isReceivable ? "a receber" : "a pagar"}`} /></div> : <>
         <div className="md:hidden">
           <div className="divide-y divide-border">
             {entries.map(entry => <div key={entry.id}><div role="button" tabIndex={0}
@@ -533,7 +533,6 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
         </FinanceTableSurface>
       </>}
       </AdminProgressiveTable>
-      </>}
 
 
     {cancelRecurringEntry && <AdminDialog open

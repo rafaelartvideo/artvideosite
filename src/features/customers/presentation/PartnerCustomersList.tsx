@@ -104,7 +104,7 @@ export function PartnerCustomersList({
   </DropdownMenu>;
 
   return <>
-    {loading ? <AdminWorkspaceSkeleton pageHeader searchFields={2} columns={6} rows={pageSize} /> : <>
+
     <PageHeader
       title="Clientes"
       subtitle={`${totalItems} cliente${totalItems !== 1 ? "s" : ""} cadastrado${totalItems !== 1 ? "s" : ""}`}
@@ -144,7 +144,7 @@ export function PartnerCustomersList({
     </AdminSearchPanel>
 
     <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...progressive} countLabel="clientes" hasActiveFilters={Boolean(nameSearch || documentSearch || orderSort)}>
-      {filtered.length === 0 ? (
+      {loading ? <AdminWorkspaceSkeleton columns={6} rows={pageSize} /> : filtered.length === 0 ? (
         <EmptyState icon={Users} title="Nenhum cliente encontrado" message="Ajuste os filtros para localizar o cliente desejado." />
       ) : <>
         <div className="divide-y divide-[#0d1b2e]/8 md:hidden">
@@ -201,7 +201,6 @@ export function PartnerCustomersList({
       </>}
       
     </AdminProgressiveTable>
-    </>}
   </>;
 }
 

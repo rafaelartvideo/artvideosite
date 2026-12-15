@@ -161,7 +161,7 @@ export function PdvSalesHistory({
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-    {salesQuery.isPending ? <AdminWorkspaceSkeleton pageHeader={!embedded} searchFields={2} columns={8} rows={pageSize} /> : <>
+
     {!embedded && <PageHeader
       title="Vendas do PDV"
       subtitle="Consulte vendas concluídas e canceladas, abra o comprovante e faça estornos quando necessário."
@@ -226,7 +226,7 @@ export function PdvSalesHistory({
     </AdminSearchPanel>
 
     <AdminCard>
-      {sales.length === 0 ? (
+      {salesQuery.isPending ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} /> : sales.length === 0 ? (
         <EmptyState
           icon={ReceiptText}
           title={debouncedSearch || status ? "Nenhuma venda encontrada" : "Nenhuma venda registrada"}
@@ -280,7 +280,6 @@ export function PdvSalesHistory({
         />
       </>}
     </AdminCard>
-    </>}
 
     <AdminDialog
       open={Boolean(selectedSaleId)}
