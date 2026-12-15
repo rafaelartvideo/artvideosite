@@ -484,7 +484,7 @@ Deno.serve(async (request) => {
       const {data:link,error:linkError}=await admin.from("service_order_quote_photos").select("id").eq("capture_event_id",eventId).eq("organization_id",session.organization_id).eq("service_order_id",session.service_order_id).eq("quote_item_id",event.quote_item_id).maybeSingle();
       if(linkError)throw linkError;
       if(link){
-        const {error:updateError}=await admin.from("device_capture_events").update({quote_remove_requested:true,quote_remove_error:null}).eq("id",eventId).eq("session_id",session.id);
+        const {error:updateError}=await admin.from("device_capture_events").update({quote_remove_requested:true,quote_remove_error:null,quote_remove_requested_at:new Date().toISOString()}).eq("id",eventId).eq("session_id",session.id);
         if(updateError)throw updateError;
       }
       return json({success:true});
@@ -496,7 +496,7 @@ Deno.serve(async (request) => {
       const session=await ownedSession(admin,String(input.session_id||""),user.id);
       if(!session||session.capture_context!=="quote")return json({success:false,error:"Sessão inválida."},403);
       await requireCaptureAccess(admin,session);
-      const {error}=await admin.from("device_capture_events").update({quote_remove_requested:false,quote_remove_error:String(input.error||"Não foi possível remover a foto.").slice(0,250)}).eq("session_id",session.id).eq("id",Number(input.event_id)).eq("quote_remove_requested",true);
+      const {error}=await admin.from("device_capture_events").update({quote_remove_requested:false,quote_remove_requested_at:null,quote_remove_error:String(input.error||"Não foi possível remover a foto.").slice(0,250)}).eq("session_id",session.id).eq("id",Number(input.event_id)).eq("quote_remove_requested",true);
       if(error)throw error;
       return json({success:true});
     }
@@ -523,6 +523,9 @@ Deno.serve(async (request) => {
       let quotePhotos:Record<string,unknown>[]=[];
       let quoteCanRemove=false;
       if(session.capture_context==="quote"){
+        // A disconnected/hidden desktop must not leave a photo permanently busy.
+        const {error:timeoutError}=await admin.from("device_capture_events").update({quote_remove_requested:false,quote_remove_requested_at:null,quote_remove_error:"O computador não confirmou a remoção. Tente novamente."}).eq("session_id",session.id).eq("quote_remove_requested",true).lt("quote_remove_requested_at",new Date(Date.now()-30000).toISOString());
+        if(timeoutError)throw timeoutError;
         const {data:events,error}=await admin.from("device_capture_events").select("id,quote_item_id,storage_path,file_name,quote_received_at,quote_remove_requested,quote_remove_error").eq("session_id",session.id).eq("event_type","photo").order("id");
         if(error)throw error;
         const received=(events||[]).filter(event=>event.quote_received_at);
@@ -542,7 +545,21 @@ Deno.serve(async (request) => {
         photoCount=visible.length;
         quoteCanRemove=Boolean(session.service_order_id)&&await memberHasPermission(admin,session.organization_id,session.created_by,"orders.documents.remove");
       }
-      return json({ success: true, expires_at: session.expires_at, photo_count: photoCount, quote_photos:quotePhotos,quote_can_remove:quoteCanRemove,
+      // Session-scoped gallery for the other standard capture contexts. These
+      // events are not durable media links; never expose unrelated record photos.
+      let capturePhotos:Record<string,unknown>[]=[];
+      if(session.capture_context!=="quote"){
+        const {data:events,error}=await admin.from("device_capture_events").select("id,photo_kind,storage_path,file_name").eq("session_id",session.id).eq("event_type","photo").order("id");
+        if(error)throw error;
+        const visible=(events||[]).filter(event=>event.storage_path);
+        if(visible.length){
+          const {data:signed,error:signError}=await admin.storage.from("service-images").createSignedUrls(visible.map(event=>event.storage_path),300);
+          if(signError)throw signError;
+          const urls=new Map((signed||[]).map(row=>[row.path,row.signedUrl]));
+          capturePhotos=visible.map(event=>({id:event.id,quote_item_id:"",file_name:event.file_name,url:urls.get(event.storage_path)||"",state:"received",kind:event.photo_kind}));
+        }
+      }
+      return json({ success: true, expires_at: session.expires_at, photo_count: photoCount, quote_photos:quotePhotos,quote_can_remove:quoteCanRemove,capture_photos:capturePhotos,
         has_cover: Boolean(session.product_has_cover), capture_context: session.capture_context, quote_targets:session.capture_context==="quote"?session.quote_targets:[] });
     }
 
