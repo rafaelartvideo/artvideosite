@@ -6,6 +6,7 @@ import { formatZipCode } from "@/lib/address";
 import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { Section } from "@/shared/ui/admin/AdminLayout";
 import { OrderAddressSelect } from "./OrderFormControls";
+import { CrmHelp } from "@/features/customers/presentation/CrmUi";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 
 type OrderType = "internal" | "external";
@@ -76,7 +77,15 @@ export function OrderServiceLocationSection({
     else toggleAddress(false);
   };
   return (
-<Section title="Posse do equipamento">
+<Section title={<span className="inline-flex items-center gap-1">Posse do equipamento<CrmHelp label="Posse do equipamento"><div className="space-y-2 normal-case font-normal tracking-normal">
+  <p>Indica onde o equipamento está no momento da abertura da OS.</p>
+  <p><strong>Interna:</strong> o aparelho já está na assistência.</p>
+  <p><strong>Externa:</strong> o aparelho está com o cliente. Selecione a forma de atendimento:</p>
+  <p><strong>Coleta do equipamento:</strong> a assistência buscará o aparelho no endereço informado.</p>
+  <p><strong>Cliente levará à assistência:</strong> aguarda a entrada do equipamento, sem endereço de atendimento.</p>
+  <p><strong>Atendimento em domicílio:</strong> o técnico atende no endereço do cliente, sem necessidade de entrada na loja.</p>
+  <p>Quando a automação estiver ativa, a situação será definida pelo sistema conforme essas informações.</p>
+</div></CrmHelp></span>}>
               <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                 <FSelect label="Posse" required disabled={fixedIntake} value={form.order_type} onChange={(e: any) => {
@@ -97,19 +106,18 @@ export function OrderServiceLocationSection({
                     <span className="text-sm font-semibold text-foreground">Usar endereço cadastrado do cliente</span>
                     <AdminActiveStateButton active={serviceUseCustomerAddress} disabled={!serviceUseCustomerAddress && !validCustomerAddress} entityLabel="uso do endereço cadastrado" onClick={()=>toggleAddress(!serviceUseCustomerAddress)}/>
                   </div>
-                  {serviceAddressMessage && <p className="text-xs text-[#5a6a82]">{serviceAddressMessage}</p>}
+                  {serviceAddressMessage && <p role="status" className="text-xs text-muted-foreground">{serviceAddressMessage}</p>}
                   {serviceUseCustomerAddress && serviceAddressPreview ? <div className="rounded-lg border border-border bg-muted p-3 text-xs text-[#5a6a82]">
                     <p className="mb-1 font-bold text-[#0d1b2e]">Endereço que será usado</p>
                     <p>{[serviceAddressPreview.zip_code, [serviceAddressPreview.street, serviceAddressPreview.number].filter(Boolean).join(", "), serviceAddressPreview.complement, serviceAddressPreview.neighborhood, [serviceAddressPreview.city, serviceAddressPreview.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ")}</p>
                   </div> : <div className="grid sm:grid-cols-2 gap-4">
                     <div>
                       <FInput label="CEP" required loading={serviceZipLoading} value={form.service_zip_code} onChange={(e: any) => { const value = formatZipCode(String(e?.target?.value ?? "")); setForm(current => ({ ...current, service_zip_code: value })); }} />
-                      {serviceAddressMessage && <p className="mt-1 text-xs text-red-600">{serviceAddressMessage}</p>}
-                      {!form.service_zip_code.trim() && <p className="mt-1 text-xs text-red-600">Informe o CEP.</p>}
+                      
                     </div>
                     <div>
                       <OrderAddressSelect label="Estado" value={form.service_state} loading={ibgeStatesLoading} onChange={value => { upF("service_state", value); upF("service_city", ""); void loadIbgeCities(value); }} placeholder="Selecionar estado..." options={ibgeStates.map(state => ({ value: state.sigla, label: `${state.sigla} — ${state.nome}` }))} />
-                      {!form.service_state.trim() && <p className="mt-1 text-xs text-red-600">Informe o estado.</p>}
+                      
                     </div>
                     <div>
                       {form.service_state && !ibgeCitiesLoading && ibgeCities.length===0
@@ -118,12 +126,12 @@ export function OrderServiceLocationSection({
                           ...(form.service_city&&!ibgeCities.some(city=>city.nome===form.service_city)?[{value:form.service_city,label:form.service_city}]:[]),
                           ...ibgeCities.map(city => ({ value: city.nome, label: city.nome })),
                         ]} />}
-                      {!form.service_city.trim() && <p className="mt-1 text-xs text-red-600">Informe a cidade.</p>}
+                      
                     </div>
                     <FInput label="Bairro" value={form.service_neighborhood} onChange={(e: any) => upF("service_neighborhood", e.target.value)} />
                     <div className="sm:col-span-2 grid sm:grid-cols-[1fr_10rem] gap-4">
-                      <div><FInput label="Rua" required value={form.service_street} onChange={(e: any) => upF("service_street", e.target.value)} />{!form.service_street.trim() && <p className="mt-1 text-xs text-red-600">Informe a rua.</p>}</div>
-                      <div><FInput label="Número" required value={form.service_number} onChange={(e: any) => upF("service_number", e.target.value)} />{!form.service_number.trim() && <p className="mt-1 text-xs text-red-600">Informe o número.</p>}</div>
+                      <div><FInput label="Rua" required value={form.service_street} onChange={(e: any) => upF("service_street", e.target.value)} /></div>
+                      <div><FInput label="Número" required value={form.service_number} onChange={(e: any) => upF("service_number", e.target.value)} /></div>
                     </div>
                     <div className="sm:col-span-2"><FInput label="Complemento" value={form.service_complement} onChange={(e: any) => upF("service_complement", e.target.value)} /></div>
                   </div>}

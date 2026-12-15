@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const read=p=>readFileSync(p,"utf8");
+test("Nova OS omite completamente o campo de situação quando a automação está ativa",()=>{
+ const info=read("src/features/orders/presentation/OrderInformationSection.tsx");
+ const payload=read("src/features/orders/application/order-form.ts");
+ assert.match(info,/const autoInitial = !editingOS && !isDisposal && flowSettings.data\?\.automatic_order_situations === true/);
+ assert.match(info,/\{!autoInitial && <div><FSelect label="Situação"/);
+ assert.doesNotMatch(info,/Situação inicial|autoKey\.label/);
+ assert.match(payload,/!\(!editingOrder && form.automatic_initial_situation === true\)/);
+});
+test("endereço exibe somente a obrigatoriedade e valida ao salvar; consulta CEP tem mensagem única",()=>{
+ const loc=read("src/features/orders/presentation/OrderServiceLocationSection.tsx");
+ const payload=read("src/features/orders/application/order-form.ts");
+ assert.match(loc,/<CrmHelp label="Posse do equipamento">/);
+ for(const text of ["Interna:","Externa:","Coleta do equipamento:","Cliente levará à assistência:","Atendimento em domicílio:"]) assert.ok(loc.includes(text),text);
+ assert.doesNotMatch(loc,/!form\.service_\w+\.trim\(\) && <p/);
+ assert.equal((loc.match(/\{serviceAddressMessage && <p/g)||[]).length,1);
+ assert.match(payload,/Informe CEP, estado, cidade, rua e número/);
+ assert.match(loc,/<FInput label="CEP" required/);
+});
