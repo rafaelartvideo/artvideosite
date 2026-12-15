@@ -332,5 +332,5 @@ test("subseções de módulos compartilham indicador ativo e navegação sem bar
     assert.match(source, /<AdminSubsectionTabs/, path);
     assert.ok((await transformWithEsbuild(source, path, { loader: "tsx" })).code.length > 0, path);
   }
-  assert.match(read("src/features/equipment/presentation/EquipmentAdminPanel.tsx"), /border-b-\[3px\]/);
+  assert.match(read("src/features/equipment/presentation/EquipmentAdminPanel.tsx"), /<AdminSubsectionTabs/);
 });

@@ -10,7 +10,8 @@ test("garantia adicional exige valor e autorização, e não modifica a garantia
  const ui=read("src/features/equipment/presentation/EquipmentAdminPanel.tsx");
  const hook=read("src/features/orders/application/useOrderCompletion.ts");
  const modal=read("src/features/orders/presentation/OrderCompletionModal.tsx");
- assert.match(ui,/checked=\{option\.price == null\}/);
+ assert.match(ui,/<AdminActiveStateButton active=\{option\.price == null\}/);
+ assert.match(ui,/disabled=\{saving \|\| option\.is_default \|\| Number\(option\.warranty_days\) <= 90\}/);
  assert.match(ui,/option\.price != null && <div/);
  assert.match(ui,/is_default: !\(type\.warrantyOptions\?\.length\), price: null/);
  assert.match(sql,/price>0 and warranty_days>90 and not is_default/);

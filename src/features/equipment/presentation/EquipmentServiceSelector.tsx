@@ -1,16 +1,22 @@
 import { Plus } from "lucide-react";
+import { useState } from "react";
+import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import type { EquipmentServiceSettings } from "../infrastructure/equipment.repository";
 
-/** Abre o cadastro completo do serviço, sem campo redundante no cabeçalho. */
+/** Permite informar o nome antes de abrir o cadastro completo do serviço. */
 export function EquipmentServiceCreate({ onCreate, disabled }: {
   onCreate: (name: string) => void;
   disabled?: boolean;
 }) {
-  return <AdminButton variant="tertiary" size="sm" disabled={disabled}
-    onClick={() => onCreate("")}><Plus size={14} /> Adicionar</AdminButton>;
+  const [name, setName] = useState("");
+  const create = () => { if (disabled) return; onCreate(name.trim()); setName(""); };
+  return <div className="flex min-w-0 items-center gap-2">
+    <input className={`${INPUT} h-9 w-full sm:w-48`} aria-label="Nome do serviço" placeholder="Nome do serviço" value={name} disabled={disabled} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); create(); } }}/>
+    <AdminButton variant="tertiary" size="sm" className="shrink-0" disabled={disabled} onClick={create}><Plus size={14} /> Adicionar</AdminButton>
+  </div>;
 }
 
 type Props = {
