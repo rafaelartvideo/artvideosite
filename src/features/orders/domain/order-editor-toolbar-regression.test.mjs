@@ -105,7 +105,10 @@ test("endereço reaparece nas OS normais e retorno continua com motivo informado
   assert.match(details, /!isReturnOrder && !isDisposal && hasPermission\("orders\.section\.service_location"\)/);
   assert.match(gate, /Motivo do retorno: <span/);
   assert.doesNotMatch(summary, /Descrição do problema/);
-  assert.match(details, /<Section title="Local do atendimento">/);
+  assert.match(details, /<Section title=\{detail\.order_intake_mode \? "Posse do equipamento" : "Local do atendimento"\}>/);
+  const location = read("src/features/orders/presentation/OrderServiceLocationSection.tsx");
+  assert.match(location, /<Section title="Posse do equipamento">/);
+  assert.match(details, /detail\.order_type === "external" && <InfoRow label="CEP"/);
 });
 
 test("solucionar OS não duplica os títulos dos campos de diagnóstico e solução", async () => {
