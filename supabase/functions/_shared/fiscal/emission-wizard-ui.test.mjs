@@ -209,3 +209,14 @@ test("fiscal authorizations have no nested card and the issue status sits in the
  assert.match(standalone,/disabled=\{busy\|\|!issueConfirm\} onClick=\{\(\)=>void run\("issue"\)\}/);
  for(const name of ["StandaloneFiscalWizard.tsx","FiscalReviewDetails.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
 });
+
+test("authorized standalone fiscal result uses status tag and standard cancellation and download actions",async()=>{
+ const source=read("StandaloneFiscalWizard.tsx");
+ assert.match(source,/authorized:"success"/);
+ assert.match(source,/Situação <FiscalOperationStatus state=\{op.state\}/);
+ assert.match(source,/variant=\{op.cancel_state\?"tertiary":"quaternary"\}/);
+ assert.match(source,/<Ban size=\{16\}\/>\} \{op.cancel_state\?"Consultar cancelamento":"Cancelar nota"\}/);
+ assert.match(source,/download\("pdf"\)\}><FileText size=\{16\}\/> Baixar PDF/);
+ assert.match(source,/download\("authorized"\)\}><CodeXml size=\{16\}\/> Baixar XML/);
+ assert.ok((await transformWithEsbuild(source,"StandaloneFiscalWizard.tsx",{loader:"tsx"})).code.length>0);
+});
