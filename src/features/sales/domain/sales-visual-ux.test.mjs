@@ -56,8 +56,12 @@ test("Busca uniforme e criação direta de proposta preservam ação em uma tela
   }
   assert.match(proposals,/setCreating\(true\)/);
   assert.match(proposals,/creating&&<SalesProposalEditorDialog/);
-  // A navegação agora passa um callback de prontidão para o loading por subseção.
-  assert.match(tab,/<SalesProposalsPage onInitialReady=\{markSalesSectionReady\} \/>/);
+  // O cabeçalho e a navegação permanecem montados; a lista de propostas controla o próprio loading.
+  assert.match(tab,/currentView === "proposals"\s*\? <SalesProposalsPage \/>/);
+  assert.match(tab,/<AdminSubsectionTabs/);
+  assert.doesNotMatch(tab,/markSalesSectionReady/);
+  assert.match(proposals,/proposalsQuery\.isPending \? <AdminWorkspaceSkeleton/);
+  assert.match(proposals,/creating&&<SalesProposalEditorDialog/);
 });
 
 test("Checkout e gestão apresentam informações importantes sem rolagem horizontal no celular",()=>{
