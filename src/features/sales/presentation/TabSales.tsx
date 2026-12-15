@@ -1,6 +1,6 @@
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
 import {
@@ -232,14 +232,6 @@ export function TabSales({embeddedCustomer,onEmbeddedComplete,onEmbeddedSaleCrea
   const totalFiltered=Number(productsQuery.data?.total_count||0);
   const totalProducts=Number(categoriesQuery.data?.total_products||0);
   const totalPages=Math.max(1,Math.ceil(totalFiltered/40));
-  // A vitrine e as três subseções são preparadas sem desmontar o cabeçalho.
-  // A primeira entrada completa fica registrada apenas para este usuário/empresa.
-  const [,setReadyViews]=useState<Record<string,true>>({});
-  const markSalesSectionReady=useCallback((view:"orders"|"proposals"|"management")=>{
-    if(!organizationId)return;
-    const key=`${organizationId}:${view}`;
-    setReadyViews(previous=>previous[key]?previous:{...previous,[key]:true});
-  },[organizationId]);
   // Model compatibility and catalog rows settle together to avoid jumping cards.
   const catalogResultsLoading = (productsQuery.isPending && !productsQuery.data)
     || (catalogProductIds.length > 0 && deviceModelsQuery.isPending && !deviceModelsQuery.data);
@@ -368,11 +360,11 @@ export function TabSales({embeddedCustomer,onEmbeddedComplete,onEmbeddedSaleCrea
       }}
     /></>}
     {currentView === "orders"
-      ? <SalesOrdersPage onInitialReady={markSalesSectionReady} onNewSale={() => navigate("/admin/sales" + salesModeSuffix)} />
+      ? <SalesOrdersPage onNewSale={() => navigate("/admin/sales" + salesModeSuffix)} />
       : currentView === "management"
-      ? <SalesManagementPage onInitialReady={markSalesSectionReady} />
+      ? <SalesManagementPage />
       : currentView === "proposals"
-      ? <SalesProposalsPage onInitialReady={markSalesSectionReady} />
+      ? <SalesProposalsPage />
       : <>
     {proposalIntent && <SalesProposalEditorDialog
       key={"new-proposal:" + organizationId + ":" + (user?.id || "")}

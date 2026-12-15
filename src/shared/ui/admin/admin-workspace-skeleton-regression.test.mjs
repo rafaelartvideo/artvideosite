@@ -110,9 +110,9 @@ test("Vendas mantém cabeçalho, subseções e filtros, carregando somente produ
   const sales = read("src/features/sales/presentation/TabSales.tsx");
   const shell = read("src/shared/ui/admin/AdminOverviewPageSkeleton.tsx");
   assert.doesNotMatch(sales, /useWorkspaceFirstVisit|firstPageLoading|<AdminOverviewPageSkeleton/);
-  assert.match(sales, /<SalesOrdersPage onInitialReady=\{markSalesSectionReady\}/);
-  assert.match(sales, /<SalesProposalsPage onInitialReady=\{markSalesSectionReady\}/);
-  assert.match(sales, /<SalesManagementPage onInitialReady=\{markSalesSectionReady\}/);
+  assert.match(sales, /<SalesOrdersPage/);
+  assert.match(sales, /<SalesProposalsPage/);
+  assert.match(sales, /<SalesManagementPage/);
   assert.match(shell, /variant === "sales"/);
   const querySkeleton = sales.indexOf("          : catalogResultsLoading");
   assert.ok(sales.indexOf('<AdminSearchPanel title="Buscar produtos"') < querySkeleton);
@@ -245,7 +245,7 @@ test("Listagens preservam a estrutura e limitam skeleton aos resultados", () => 
     "products/TabProducts","inventory/TabInventoryV2","quotes/TabQuotes",
     "customer-requests/TabCustomerRequests","pdv/PdvSalesHistory","work-items/TabWorkItems",
     "finance/FinanceEntriesSection","finance/FinanceMovementsSection","orders/UnionOrderMonitor",
-    "settings/SiteStoreOrdersPage"
+    "settings/SiteStoreOrdersPage","settings/SiteShippingZones","partner-companies/PartnerInventoryData"
   ]) {
     const [module, name] = file.split("/");
     const source = read("src/features/"+module+"/presentation/"+name+".tsx");

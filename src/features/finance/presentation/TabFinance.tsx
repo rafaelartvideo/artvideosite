@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
@@ -43,7 +43,7 @@ export function TabFinance({
   routeSubpage?: string | null;
   onRouteChange?: (resourceId: string | null, subpage?: string | null) => void;
 }) {
-  const { hasPermission, activeOrganizationId, user } = useAuth();
+  const { hasPermission, activeOrganizationId } = useAuth();
   // Contagens por empresa e permissão: títulos em aberto via RPC paginada; extrato por COUNT.
   const organizationId = activeOrganizationId || "";
   const receivableCount = useQuery({
@@ -172,18 +172,7 @@ export function TabFinance({
     : section === "movements" ? hasPermission("finance.transfers.create")
     : false;
 
-  // O Financeiro não libera nenhuma subseção com contagens incompletas.
-  // Cada seção sinaliza quando as consultas necessárias ao primeiro desenho terminam.
-  const scope = `${organizationId}:${section}`;
-  const [, setReadyScopes] = useState<Record<string, true>>({});
-  const markSectionReady = useCallback(() => {
-    setReadyScopes(previous => {
-      if (previous[scope]) return previous;
-      const next: Record<string, true> = { ...previous };
-      next[scope] = true;
-      return next;
-    });
-  }, [scope]);
+  // Cada seção renderiza seus próprios dados sem bloquear as demais.
   return <div className="min-w-0 space-y-5">
     <div className="min-w-0 space-y-5">
     <PageHeader className="!border-b-0 !pb-0" title={<span className="inline-flex flex-wrap items-center gap-2">Financeiro {canManageCancellationPassword&&<button type="button" aria-label="Senha de cancelamento" title="Senha de cancelamento" onClick={()=>setCancellationSettingsOpen(true)} className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border admin-action-neutral-outline bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Settings size={20} strokeWidth={2}/></button>}</span>} subtitle="Controle simples das entradas, saídas e contas da empresa."
@@ -213,14 +202,14 @@ export function TabFinance({
     {canViewReceiptHistory && <FinanceReceiptHistoryDialog open={receiptHistoryOpen} onClose={() => setReceiptHistoryOpen(false)} />}
 
     <div className="min-w-0">
-    {section === "overview" && <FinanceOverviewFoundation onInitialReady={markSectionReady} onSelectSection={selectSection} onSelectEntry={(type, id) => onRouteChange?.(type === "receivable" ? "receivables" : "payables", id)} />}
-    {section === "receivables" && <FinanceEntriesSection onInitialReady={markSectionReady} newEntrySignal={newEntrySignal} entryType="receivable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("receivables", id)} />}
-    {section === "payables" && <FinanceEntriesSection onInitialReady={markSectionReady} newEntrySignal={newEntrySignal} entryType="payable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("payables", id)} />}
-    {section === "cancelled" && canViewCancelledSettlements && <FinanceCancelledSettlementsSection key={organizationId} organizationId={organizationId} canViewReceivable={canViewReceivable} canViewPayable={canViewPayable} onInitialReady={markSectionReady} onOpenEntry={(type,id)=>onRouteChange?.(type==="receivable"?"receivables":"payables",id)} />}
-    {section === "movements" && <FinanceMovementsSection onInitialReady={markSectionReady} createSignal={newEntrySignal} />}
-    {section === "accounts" && <FinanceAccountsSection onInitialReady={markSectionReady} createSignal={newEntrySignal} />}
-    {section === "losses" && <FinanceLossesSection onInitialReady={markSectionReady} />}
-    {section === "reports" && <FinanceReportsSection onInitialReady={markSectionReady} />}
+    {section === "overview" && <FinanceOverviewFoundation onSelectSection={selectSection} onSelectEntry={(type, id) => onRouteChange?.(type === "receivable" ? "receivables" : "payables", id)} />}
+    {section === "receivables" && <FinanceEntriesSection newEntrySignal={newEntrySignal} entryType="receivable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("receivables", id)} />}
+    {section === "payables" && <FinanceEntriesSection newEntrySignal={newEntrySignal} entryType="payable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("payables", id)} />}
+    {section === "cancelled" && canViewCancelledSettlements && <FinanceCancelledSettlementsSection key={organizationId} organizationId={organizationId} canViewReceivable={canViewReceivable} canViewPayable={canViewPayable} onOpenEntry={(type,id)=>onRouteChange?.(type==="receivable"?"receivables":"payables",id)} />}
+    {section === "movements" && <FinanceMovementsSection createSignal={newEntrySignal} />}
+    {section === "accounts" && <FinanceAccountsSection createSignal={newEntrySignal} />}
+    {section === "losses" && <FinanceLossesSection />}
+    {section === "reports" && <FinanceReportsSection />}
     </div>
     {registryModal === "categories" && availableRegistrySections.includes("categories") &&
       <FinanceCategoriesSection modalOpen onModalClose={closeRegistryModal} />}

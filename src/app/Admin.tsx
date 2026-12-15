@@ -257,6 +257,13 @@ export function AdminDashboard({
     : canAccessTab(activeTab);
   const operationModule = activeTab === "operation" || parentAdminTab(activeTab) === "operation";
   const operationTitle = ({operation:"Operação",roles:"Funções e Permissões",equipment:"Equipamentos Técnicos",checklists:"Checklists",generalServices:"Serviços Gerais",serviceTypes:"Tipos de Atendimento",situations:"Situações da OS",orderStatuses:"Status da OS",documents:"Documentos",settings:"Dados da empresa",terms:"Termos/Garantia",audit:"Auditoria",integrations:"Integrações"} as Partial<Record<AdminTab,string>>)[activeTab] ?? "Operação";
+  const workspaceFallbackTitle = ({
+    customerRequests: "Pedidos Avulsos", customers: "Cadastros", inventory: "Estoque",
+    sales: "Vendas", pdv: "PDV", finance: "Financeiro", agenda: "Agenda",
+    workItems: "Compromissos e Tarefas", management: "Central de Gestão",
+    partnerCompanies: "Empresas parceiras", orders: "Ordens de Serviço",
+    technicianPanel: "Painel do Técnico",
+  } as Partial<Record<AdminTab,string>>)[activeTab];
   const siteModule = activeTab === "site" || parentAdminTab(activeTab) === "site";
   const mobileLabelModule = operationModule || siteModule || activeTab === "inventory" || activeTab === "sales" || activeTab === "pdv" || activeTab === "partnerCompanies" || activeTab === "serviceProviders" || activeTab === "finance" || activeTab === "audit" || (isPlatformOperatorOrganization && activeTab === "orders");
   const showCrmBackToolbar = crmMode
@@ -574,16 +581,16 @@ export function AdminDashboard({
       >
       <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
-          operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><div className="rounded-lg border border-border bg-card"><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div></div> : activeTab === "home" || activeTab === "technicianPanel" ? null : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
+          operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><div className="rounded-lg border border-border bg-card"><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
             ? <div className="space-y-4"><PageHeader title="Ordens de Serviço" subtitle="Consultando quantidade de OS..." /><div className="rounded-lg border border-border bg-card"><OrdersTableSkeleton contentOnly hasPermission={hasPermission} hasActiveFilters={false} pageSize={10} totalItems={0} /></div></div>
-            : <AdminWorkspaceSkeleton
+            : <div className="min-w-0 space-y-4">{workspaceFallbackTitle && !route.resourceId && <PageHeader title={workspaceFallbackTitle} />}<AdminWorkspaceSkeleton
                 variant={activeTab === "orders" || activeTab === "customers" || activeTab === "finance" || activeTab === "sales" || activeTab === "pdv"
                   ? (route.resourceId ? "details" : "table")
                   : activeTab === "inventory" ? "grid" : "details"}
                 searchFields={0}
                 columns={8}
                 rows={activeTab === "orders" && !route.resourceId ? 10 : 3}
-              />
+              /></div>
         }>
         <RetainedAdminWorkspace ownerKey={activeWorkspaceKey}>
         {!canAccessCurrentRoute ? (fallbackTab ? <LoadingState text="Abrindo módulo permitido..." /> : <NoEnabledModules />) : <Routes location={routeLocationSnapshot}>
