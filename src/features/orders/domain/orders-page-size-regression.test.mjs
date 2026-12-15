@@ -55,7 +55,7 @@ test("skeleton de OS é cinza e usa a quantidade de linhas da página selecionad
   assert.match(primitive, /bg-neutral-200/);
   assert.match(primitive, /dark:bg-neutral-700/);
   assert.doesNotMatch(primitive, /bg-accent/);
-  assert.match(workspace, /<OrdersWorkspaceSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
+  assert.match(workspace, /<OrdersTable[\s\S]*?pageSize=\{pageSize\}/);
   assert.match(skeletons, /<OrdersTableSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
   assert.match(skeletons, /const rows = Array\.from\(\{ length: count \}/);
   assert.match(skeletons, /Math\.min\(100, totalItems > 0 \? Math\.min\(pageSize, totalItems\) : pageSize\)/);

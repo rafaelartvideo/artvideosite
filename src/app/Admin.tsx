@@ -14,8 +14,8 @@ import { adminPath, parentAdminTab, resolveAdminRoute } from "@/features/admin-s
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
-import { OrdersWorkspaceSkeleton } from "@/features/orders/presentation/OrdersSkeletons";
-import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
+import { OrdersTableSkeleton } from "@/features/orders/presentation/OrdersSkeletons";
+import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import type { UnionPbxSection } from "@/features/telephony/presentation/UnionPbxSectionTabs";
 import { AdminDialogOwnerProvider, useAdminDialogManager } from "@/shared/ui/admin/AdminDialogManager";
 import { UnionWhatsAppActivityProvider } from "@/features/whatsapp-channels/presentation/UnionWhatsAppActivityProvider";
@@ -574,9 +574,8 @@ export function AdminDashboard({
       >
       <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
-          operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><div className="rounded-lg border border-border bg-card"><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div></div> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
-            ? <OrdersWorkspaceSkeleton displayMode="list" sharedView={false} hasPermission={hasPermission}
-                hasActiveFilters={false} pageSize={10} totalItems={0} />
+          operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><div className="rounded-lg border border-border bg-card"><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div></div> : activeTab === "home" ? null : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
+            ? <div className="space-y-4"><PageHeader title="Ordens de Serviço" subtitle="Consultando quantidade de OS..." /><div className="rounded-lg border border-border bg-card"><OrdersTableSkeleton contentOnly hasPermission={hasPermission} hasActiveFilters={false} pageSize={10} totalItems={0} /></div></div>
             : <AdminWorkspaceSkeleton
                 variant={activeTab === "orders" || activeTab === "customers" || activeTab === "finance" || activeTab === "sales" || activeTab === "pdv"
                   ? (route.resourceId ? "details" : "table")

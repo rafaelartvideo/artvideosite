@@ -25,9 +25,9 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes e editor; histórico u
   const details = read("src/features/orders/application/useOrderDetails.ts");
   const compiled = await transformWithEsbuild(skeletons, "OrdersSkeletons.tsx", { loader: "tsx" });
   assert.ok(compiled.code.length > 0);
-  assert.match(table, /if \(loading\) return <OrdersTableSkeleton/);
+  assert.match(table, /loading \? <OrdersTableSkeleton contentOnly/);
   assert.doesNotMatch(table, /<div className="min-h-40" aria-busy="true" \/>/);
-  assert.ok(table.indexOf("if (loading) return <OrdersTableSkeleton") < table.indexOf("<AdminProgressiveTable"));
+  assert.ok(table.indexOf("legend={<div") < table.indexOf("loading ? <OrdersTableSkeleton contentOnly"));
   assert.match(skeletons, /<AdminCard square/);
   assert.match(skeletons, /<table className="min-w-\[1120px\]">/);
   assert.match(list, /<OrdersKanbanSkeleton/);
@@ -46,40 +46,22 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes e editor; histórico u
   assert.match(read("src/features/orders/presentation/OrderQuotePhotosSection.tsx"), /<OrderPhotosSkeleton/);
 });
 
-test("primeira carga de OS troca Buscar OS e resultados juntos num único skeleton", async () => {
+test("primeira carga de OS preserva cabeçalho, busca e legenda; só a tabela carrega", async () => {
   const list = read("src/features/orders/presentation/OrdersListWorkspace.tsx");
+  const table = read("src/features/orders/presentation/OrdersTable.tsx");
   const skeleton = read("src/features/orders/presentation/OrdersSkeletons.tsx");
-  assert.match(list, /const resultsLoading = loading \|\| \(resolvedDisplayMode === "kanban" && workspace\.loading\);/);
-  assert.match(list, /const visitScope = user\?\.id && workspace\.organizationId \?/);
-  assert.doesNotMatch(list, /useWorkspaceFirstVisit/);
-  assert.match(list, /readyScope !== visitScope && resultsLoading/);
-  assert.match(list, /if \(visible && visitScope && !resultsLoading\) setReadyScope\(visitScope\)/);
-  assert.match(list, /<OrdersTable\s+loading=\{false\}/);
-  assert.doesNotMatch(list, /const screenLoading = loading/);
-  assert.match(list, /if \(screenLoading\) return <OrdersWorkspaceSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
-  assert.match(list, /<OrdersHeader total=\{generalTotalItems\} loading=\{false\}/);
-  assert.ok(list.indexOf("if (screenLoading) return") < list.indexOf("<OrdersHeader"));
-  assert.match(skeleton, /export function OrdersWorkspaceSkeleton/);
-  // O loader deve cobrir os elementos, não exibir header azul, inputs com borda ou colunas reais.
-  assert.doesNotMatch(skeleton, /admin-primary-bar|border border-border bg-input-background/);
-  assert.match(skeleton, /<thead><tr>\{columns\.map/);
-  assert.match(skeleton, /<tbody>\{rows\.map\(index => <tr/);
-  assert.match(skeleton, /<Skeleton className="h-11 w-full rounded-none"/);
-  assert.match(skeleton, /<Skeleton className="h-9 w-full rounded-lg"/);
-  assert.match(skeleton, /<OrdersTableSkeleton[^>]*standalone=\{false\}/);
-  assert.match(skeleton, /<OrdersKanbanSkeleton standalone=\{false\}/);
-  assert.match(skeleton, /columns\.map\(column => \{/);
-  assert.match(skeleton, /const rows = Array\.from\(\{ length: count \}/);
-  assert.match(skeleton, /rows\.map\(index => <div key=\{index\}/);
-
-  assert.doesNotMatch(skeleton, /previewRows|Math\.min\(count, 4\)|minHeight: count/);
-  assert.match(skeleton, /role="status" aria-label="Carregando busca e ordens de serviço"/);
-  assert.match(skeleton, /fieldCount = sharedView \? 2 : displayMode === "kanban" \? 11 : 12/);
-  assert.match(skeleton, /md:grid-cols-3/);
-  assert.match(skeleton, /md:hidden/);
-  for (const [source, name] of [[list, "OrdersListWorkspace"], [skeleton, "OrdersSkeletons"]]) {
-    const compiled = await transformWithEsbuild(source, name + ".tsx", { loader: "tsx" });
-    assert.ok(compiled.code.length > 0);
+  const admin = read("src/app/Admin.tsx");
+  assert.doesNotMatch(list, /OrdersWorkspaceSkeleton|screenLoading|readyScope/);
+  assert.match(list, /<OrdersTable\s+loading=\{loading\}/);
+  assert.ok(list.indexOf("<OrdersHeader") < list.indexOf("<OrdersTable"));
+  assert.ok(list.indexOf("<OrdersFilters") < list.indexOf("<OrdersTable"));
+  assert.match(table, /legend=\{<div/);
+  assert.ok(table.indexOf("Legenda:") < table.indexOf("loading ? <OrdersTableSkeleton contentOnly"));
+  assert.match(table, /<OrdersTableSkeleton contentOnly[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
+  assert.match(skeleton, /contentOnly \? tableContent/);
+  assert.doesNotMatch(admin, /<OrdersWorkspaceSkeleton/);
+  for (const [source, name] of [[list, "OrdersListWorkspace"], [table, "OrdersTable"], [skeleton, "OrdersSkeletons"], [admin, "Admin"]]) {
+    assert.ok((await transformWithEsbuild(source, name + ".tsx", { loader: "tsx" })).code.length > 0);
   }
 });
 

@@ -60,12 +60,13 @@ export function OrdersWorkspaceSkeleton({ displayMode, sharedView, hasPermission
 }
 
 /** Colunas e linhas ficam inteiramente em skeleton, sem exibir a tabela real. */
-export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize, totalItems, standalone = true }: {
+export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize, totalItems, standalone = true, contentOnly = false }: {
   hasPermission: (permission: string) => boolean;
   hasActiveFilters: boolean;
   pageSize: number;
   totalItems: number;
   standalone?: boolean;
+  contentOnly?: boolean;
 }) {
   const count = Math.max(1, Math.min(100, totalItems > 0 ? Math.min(pageSize, totalItems) : pageSize));
   const rows = Array.from({ length: count }, (_, index) => index);
@@ -81,15 +82,7 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
     hasPermission("orders.table.situation") && { key: "situation", width: "w-60 min-w-[235px]" },
     hasPermission("orders.table.actions") && { key: "actions", width: "w-28" },
   ].filter((column): column is { key: string; width: string } => Boolean(column));
-  return <div role={standalone ? "status" : undefined} aria-label={standalone ? "Carregando ordens de serviço" : undefined} aria-busy={standalone ? "true" : undefined} className="min-w-0">
-    {standalone && <span className="sr-only">Carregando ordens de serviço...</span>}
-    <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 md:py-2" aria-hidden="true">
-        <Skeleton className="h-3 w-12" />
-        {Array.from({ length: 4 }, (_, index) => <div key={index} className="flex items-center gap-1.5"><Skeleton className="h-3 w-3 rounded-full" /><Skeleton className="h-3 w-14" /></div>)}
-        {hasActiveFilters && <Skeleton className="h-3 w-28" />}
-        <Skeleton className="ml-auto h-3 w-24" />
-      </div>
+  const tableContent = <>
     {/* Cada card mobile recebe placeholders em todos os campos, sem espaços vazios. */}
     <div className="divide-y divide-border md:hidden" aria-hidden="true">
       {rows.map(index => <div key={index} className="space-y-3 p-4">
@@ -126,7 +119,20 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
         </tr>)}</tbody>
       </table>
     </div>
+  </>;
+  return <div role={standalone ? "status" : undefined} aria-label={standalone ? "Carregando ordens de serviço" : undefined} aria-busy={standalone ? "true" : undefined} className="min-w-0">
+    {standalone && <span className="sr-only">Carregando ordens de serviço...</span>}
+    {contentOnly ? tableContent : <>
+    <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 md:py-2" aria-hidden="true">
+        <Skeleton className="h-3 w-12" />
+        {Array.from({ length: 4 }, (_, index) => <div key={index} className="flex items-center gap-1.5"><Skeleton className="h-3 w-3 rounded-full" /><Skeleton className="h-3 w-14" /></div>)}
+        {hasActiveFilters && <Skeleton className="h-3 w-28" />}
+        <Skeleton className="ml-auto h-3 w-24" />
+      </div>
+    {tableContent}
     </AdminCard>
+    </>}
   </div>;
 
 }

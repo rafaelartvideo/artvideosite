@@ -72,28 +72,29 @@ test("consultas paginadas não desmontam resultados durante filtro ou atualizaç
   }
 });
 
-test("Home usa skeleton de tela inteira na primeira abertura", async () => {
+test("Home apresenta estrutura sem skeleton integral e consulta cada bloco isoladamente", async () => {
   const home = read("src/features/admin-home/presentation/AdminHomePage.tsx");
-  const skeleton = read("src/shared/ui/admin/AdminOverviewPageSkeleton.tsx");
-  assert.match(home, /if \(initialLoading\) return <AdminOverviewPageSkeleton variant="home"/);
+  assert.doesNotMatch(home, /AdminOverviewPageSkeleton|if \(initialLoading\) return/);
   assert.match(home, /announcementsQuery\.isPending && !announcementsQuery\.data/);
   assert.match(home, /activityQuery\.isPending && !activityQuery\.data/);
-  assert.match(home, /workItemsQuery\.isPending && !workItemsQuery\.data/);
-  assert.match(skeleton, /variant === "home"/);
-  assert.ok((await transformWithEsbuild(skeleton, "AdminOverviewPageSkeleton.tsx", { loader: "tsx" })).code.length>0);
+  assert.match(home, /!announcementsPending && !activityPending/);
+  assert.match(home, /Ações rápidas/);
+  assert.ok((await transformWithEsbuild(home, "AdminHomePage.tsx", { loader: "tsx" })).code.length>0);
 });
 
-test("Dashboard usa skeleton completo só na primeira visita e conteúdo isolado ao mudar aba", async () => {
+test("Dashboard preserva título e subseções desde a primeira visita", async () => {
   const page = read("src/features/dashboard/presentation/TabDashboard.tsx");
-  const helper = read("src/shared/ui/admin/useWorkspaceFirstVisit.ts");
-  assert.match(page, /useWorkspaceFirstVisit\(/);
-  assert.match(page, /if \(firstPageLoading\) \{/);
-  assert.match(page, /<AdminOverviewPageSkeleton variant="dashboard" tabs=\{modules\.length\} \/>/);
+  const platform = read("src/features/dashboard/presentation/UnionPlatformDashboard.tsx");
+  assert.doesNotMatch(page, /useWorkspaceFirstVisit|firstPageLoading/);
+  assert.ok(page.indexOf("<PageHeader") < page.indexOf("<DashboardModuleNav"));
   assert.ok(page.indexOf("<DashboardModuleNav") < page.indexOf('{dashboardInitialLoading ? <AdminOverviewPageSkeleton'));
   assert.match(page, /dashboardInitialLoading \? <AdminOverviewPageSkeleton variant="dashboard" contentOnly/);
-  assert.match(helper, /window\.sessionStorage\.setItem/);
-  assert.match(helper, /\$\{moduleId\}:\$\{scope\}/);
-  assert.ok((await transformWithEsbuild(helper, "useWorkspaceFirstVisit.ts", { loader: "ts" })).code.length>0);
+  assert.match(page, /orderChartsQuery\.isPending && !orderChartsQuery\.data/);
+  assert.match(platform, /variant="dashboard" contentOnly/);
+  assert.ok(platform.indexOf("<PageHeader") < platform.indexOf("query.isPending && !query.data ?"));
+  for(const [name,source] of [["TabDashboard",page],["UnionPlatformDashboard",platform]]) {
+    assert.ok((await transformWithEsbuild(source, name+".tsx", { loader: "tsx" })).code.length>0);
+  }
 });
 
 test("Financeiro mantém consultas montadas na primeira carga e bloqueia só o conteúdo nas outras abas", () => {
@@ -260,7 +261,6 @@ test("Concluir OS usa o botão primário padrão, ícone de confirmação e load
 
 test("Demais listagens exibem header e resultados no primeiro skeleton", () => {
   const expected=[
-    ["src/features/orders/presentation/OrdersListWorkspace.tsx","if (screenLoading) return <OrdersWorkspaceSkeleton"],
     ["src/features/registrations/presentation/TabRegistrations.tsx","<AdminWorkspaceSkeleton pageHeader"],
     ["src/features/customers/presentation/CustomersList.tsx","<AdminWorkspaceSkeleton pageHeader"],
     ["src/features/customers/presentation/PartnerCustomersList.tsx","<AdminWorkspaceSkeleton pageHeader"],

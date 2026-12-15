@@ -1,7 +1,6 @@
 import { LayoutDashboard, List, Plus, Settings } from "lucide-react";
 import { AdminButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { filteredTotalLabel } from "../domain/order-list-display.mjs";
-import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
 export function OrdersHeader({
   total,
@@ -37,7 +36,7 @@ export function OrdersHeader({
           className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border admin-action-neutral-outline bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         ><Settings size={20} strokeWidth={2}/></button>}
       </span>}
-      subtitle={loading ? <span role="status" aria-label="Carregando quantidade de OS"><Skeleton aria-hidden="true" className="h-3.5 w-36 motion-reduce:animate-none" /></span> : filteredTotalLabel(total, false)}
+      subtitle={loading ? <span role="status">Consultando quantidade de OS...</span> : filteredTotalLabel(total, false)}
       actions={hasActions ? (
         <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
           {showViewToggle && <div className="flex items-center rounded-lg border border-border bg-card p-1">

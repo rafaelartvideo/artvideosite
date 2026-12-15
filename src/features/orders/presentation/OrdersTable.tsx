@@ -60,7 +60,6 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const [returnTarget, setReturnTarget] = useState<any | null>(null);
 
   if (!hasPermission("orders.table.view")) return null;
-  if (loading) return <OrdersTableSkeleton hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} />;
   const canOpenDetails = hasPermission("orders.details.view");
   const canChangeSituation = hasPermission("orders.situation.change");
   const canEditOrder = hasPermission("orders.edit");
@@ -265,20 +264,20 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       mode={returnTarget ? returnMode(returnTarget) : "reopen"}
       onClose={() => setReturnTarget(null)} />
     <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5"
-      legend={!loading ? <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-border px-4 py-2 text-[11px] font-semibold text-muted-foreground" aria-label="Legenda dos indicadores da ordem de serviço">
+      legend={<div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-border px-4 py-2 text-[11px] font-semibold text-muted-foreground" aria-label="Legenda dos indicadores da ordem de serviço">
             <span className="font-bold text-foreground">Legenda:</span>
             {(["Aberta", "Fechada", "Cancelada", "Retorno"] as const).map(status => {
               const id=status==="Retorno"?"f0000000-0000-4000-8000-000000000001":legendStatuses.find(item=>getOrderStatusTone(item.name)===getOrderStatusTone(status))?.id;
               return <AdminLegendFilter key={status} label={status} color={getOrderStatusHex(status)} selected={Boolean(id&&selectedStatusIds.includes(id))} onToggle={id&&onStatusToggle?()=>onStatusToggle(id):undefined}/>;
             })}
             <AdminLegendFilter label="Aberta · Equipamento pendente" gradient={ORDER_PENDING_EQUIPMENT_GRADIENT} selected={selectedStatusIds.includes("f0000000-0000-4000-8000-000000000002")} onToggle={onStatusToggle?()=>onStatusToggle("f0000000-0000-4000-8000-000000000002"):undefined}/>
-            {hasActiveFilters && <span className="inline-flex items-center border-l border-border pl-4 font-normal text-[#0057e7]">Total do filtro: {totalItems} OS</span>}
-            <span className="ml-auto tabular-nums font-normal" aria-live="polite">{pagedOrders.length} de {totalItems} OS</span>
-          </div> : undefined}
+            {hasActiveFilters && !loading && <span className="inline-flex items-center border-l border-border pl-4 font-normal text-[#0057e7]">Total do filtro: {totalItems} OS</span>}
+            <span className="ml-auto tabular-nums font-normal" aria-live="polite">{loading ? "Consultando OS..." : `${pagedOrders.length} de ${totalItems} OS`}</span>
+          </div>}
       loadedCount={pagedOrders.length} totalCount={totalItems}
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
       loadMoreError={loadMoreError} onLoadMore={onLoadMore} onRetry={onRetryLoadMore}>
-      {filtered.length === 0 ? (
+      {loading ? <OrdersTableSkeleton contentOnly hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} /> : filtered.length === 0 ? (
         <EmptyState icon={ClipboardList} title="Nenhuma OS encontrada" message={hasActiveFilters ? "Tente ajustar os filtros." : "Crie a primeira OS com o botão Nova OS."} />
       ) : (
         <>

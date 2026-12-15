@@ -1,4 +1,3 @@
-import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSkeleton";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
@@ -321,16 +320,9 @@ export function AdminHomePage({
   const unreadCount = activityQuery.data?.unreadCount || 0;
   const userName = profile?.full_name || user?.email?.split("@")[0] || "usuário";
 
-  // Home mantém um único skeleton integral apenas enquanto seus dados iniciais não existem.
-  // Apenas a primeira carga sem dados bloqueia a página; invalidar cache não causa flash.
-  const initialLoading = authLoading
-    || (Boolean(activeOrganizationId) && (
-      (announcementsQuery.isPending && !announcementsQuery.data)
-      || (Boolean(user?.id) && activityQuery.isPending && !activityQuery.data)
-      || (canViewWorkItems && workItemsQuery.isPending && !workItemsQuery.data)
-    ));
-
-  if (initialLoading) return <AdminOverviewPageSkeleton variant="home" shortcuts={shortcuts.length} />;
+  // Consultas independentes: atalhos e saudação não esperam dados remotos.
+  const announcementsPending = authLoading || (Boolean(activeOrganizationId) && announcementsQuery.isPending && !announcementsQuery.data);
+  const activityPending = authLoading || (Boolean(activeOrganizationId && user?.id) && activityQuery.isPending && !activityQuery.data);
 
   return <div className="min-w-0 space-y-5 pb-3">
     <section className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -346,7 +338,7 @@ export function AdminHomePage({
         )}>
           <div className="flex min-h-[82px] flex-col items-center justify-center rounded-xl border border-border bg-muted/50 px-4 py-3 text-center">
             <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Avisos pendentes</p>
-            <strong className="mt-1 block text-2xl font-black tabular-nums text-foreground">{pendingAcknowledgments}</strong>
+            <strong className="mt-1 block text-2xl font-black tabular-nums text-foreground">{announcementsPending || announcementsQuery.isError ? "—" : pendingAcknowledgments}</strong>
           </div>
           {canViewWorkItems && <WorkHomeCounters
             title="Tarefas/Compromissos"
@@ -368,7 +360,9 @@ export function AdminHomePage({
         {isPlatformOperatorOrganization && canAccessTab("announcements") && <AdminButton size="sm" variant="secondary" onClick={() => onNavigate("announcements")}>Gerenciar avisos</AdminButton>}
       </div>
 
-      {announcementsQuery.isError ? (
+      {announcementsPending ? (
+        <AdminCard><AdminCardContent><p role="status" className="text-xs text-muted-foreground">Consultando avisos...</p></AdminCardContent></AdminCard>
+      ) : announcementsQuery.isError ? (
         <AdminCard><AdminCardContent><p className="text-sm text-red-600">{systemErrorMessage(announcementsQuery.error, "Não foi possível carregar os avisos.")}</p></AdminCardContent></AdminCard>
       ) : announcements.length === 0 ? (
         <AdminCard><AdminCardContent className="flex items-center gap-3">
@@ -429,7 +423,9 @@ export function AdminHomePage({
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-primary"><Bell size={16} /></span>
               <div className="min-w-0"><strong className="block text-xs text-foreground">{unreadCount} {unreadCount === 1 ? "notificação não lida" : "notificações não lidas"}</strong><span className="mt-0.5 block text-[10px] text-muted-foreground">Veja os eventos recentes no sino de notificações.</span></div>
             </div>}
-            {pendingAcknowledgments === 0 && unreadCount === 0 && <div className="rounded-xl border border-border bg-muted/40 px-4 py-6 text-center">
+            {pendingAcknowledgments === 0 && unreadCount === 0 && (announcementsPending || activityPending) && <p role="status" className="py-3 text-xs text-muted-foreground">Consultando pendências...</p>}
+            {pendingAcknowledgments === 0 && unreadCount === 0 && !announcementsPending && !activityPending && (announcementsQuery.isError || activityQuery.isError) && <p className="py-3 text-xs text-muted-foreground">Não foi possível consultar todas as pendências.</p>}
+            {pendingAcknowledgments === 0 && unreadCount === 0 && !announcementsPending && !activityPending && !announcementsQuery.isError && !activityQuery.isError && <div className="rounded-xl border border-border bg-muted/40 px-4 py-6 text-center">
               <p className="text-sm font-black text-foreground">Tudo em dia</p>
               <p className="mt-1 text-xs text-muted-foreground">Nenhuma pendência pessoal identificada agora.</p>
             </div>}
@@ -444,7 +440,7 @@ export function AdminHomePage({
             <div><h2 className="text-sm font-black text-foreground">Atividade recente</h2><p className="mt-0.5 text-xs text-muted-foreground">Últimas movimentações da empresa ativa.</p></div>
           </div>
           <div className="mt-4 divide-y divide-border">
-            {activity.length === 0 ? (
+            {activityPending ? <p role="status" className="py-6 text-center text-xs text-muted-foreground">Consultando atividades...</p> : activityQuery.isError && !activity.length ? <p className="py-6 text-center text-xs text-muted-foreground">Não foi possível carregar as atividades.</p> : activity.length === 0 ? (
               <p className="py-6 text-center text-xs text-muted-foreground">Nenhuma atividade recente.</p>
             ) : activity.map(item => <button
               key={item.id}

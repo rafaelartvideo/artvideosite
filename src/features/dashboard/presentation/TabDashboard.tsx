@@ -1,6 +1,5 @@
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSkeleton";
-import { useWorkspaceFirstVisit } from "@/shared/ui/admin/useWorkspaceFirstVisit";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
@@ -673,6 +672,10 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       const charts:ReactNode[]=[];
       const chart=(key:DashboardOrderChartKey,title:string,subtitle:string,values:DashboardChartPoint[],icon:ElementType=BarChart3)=>{
         if(!widgetVisible(key))return;
+        if(orderChartsQuery.isPending && !orderChartsQuery.data){
+          charts.push(<DashboardPanel key={key} title={title} subtitle="Consultando dados..." icon={icon} className="h-[580px] w-full min-w-0"><AdminWorkspaceSkeleton rows={5} columns={3}/></DashboardPanel>);
+          return;
+        }
         if(orderChartsQuery.isError){
           charts.push(<DashboardPanel key={key} title={title} subtitle="Consulta indisponível" icon={icon}
             className="h-[580px] w-full min-w-0">
@@ -763,7 +766,7 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       const purchasesPanel = access.inventoryCosts && canViewInventoryMovements
         ? <DashboardPanel
             title="Compras por fornecedor"
-            subtitle={`${inventoryPurchaseSummary.count} entrada${inventoryPurchaseSummary.count === 1 ? "" : "s"} · ${formatCurrency(inventoryPurchaseSummary.total)} · últimos ${periodDays} dias`}
+            subtitle={inventoryPurchasesQuery.isPending ? "Consultando compras..." : inventoryPurchasesQuery.isError ? "Consulta indisponível" : `${inventoryPurchaseSummary.count} entrada${inventoryPurchaseSummary.count === 1 ? "" : "s"} · ${formatCurrency(inventoryPurchaseSummary.total)} · últimos ${periodDays} dias`}
             icon={ShoppingCart}
           >
             {inventoryPurchasesQuery.isPending ? <AdminWorkspaceSkeleton rows={5} columns={6} /> : inventoryPurchasesQuery.isError ? <DashboardEmpty text="Não foi possível carregar as compras do período." /> : inventoryPurchaseSummary.bySupplier.length ? <CompactList>{inventoryPurchaseSummary.bySupplier.slice(0, 10).map((supplier, index) => <CompactRow key={`${supplier.name}-${index}`} title={supplier.name} subtitle={`${supplier.count} entrada${supplier.count === 1 ? "" : "s"}`} aside={<strong className="text-xs text-[#0d1b2e]">{formatCurrency(supplier.total)}</strong>} />)}</CompactList> : <DashboardEmpty text="Nenhuma compra registrada neste período." />}
@@ -834,23 +837,9 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
     || (Boolean(activeOrganizationId) && (
       activeModule === "attendances" ? false : activeModule === "orders"
         ? (orderSummaryNeeded && ordersSummaryQuery.isPending && !ordersSummaryQuery.data)
-          || (orderChartsVisible && (!orderSummaryNeeded || ordersSummaryQuery.isSuccess)
-            && orderChartsQuery.isPending && !orderChartsQuery.data)
         : (dashboardQuery.isPending && !dashboardQuery.data)
-          || (activeModule === "inventory" && access.inventory && access.inventoryCosts
-            && canViewInventoryMovements && inventoryPurchasesQuery.isPending && !inventoryPurchasesQuery.data)
     ));
-  const firstPageLoading = useWorkspaceFirstVisit(
-    "dashboard",
-    activeOrganizationId && user?.id ? `${user.id}:${activeOrganizationId}` : "",
-    !dashboardInitialLoading,
-  );
-
-  if (firstPageLoading) {
-    return <AdminOverviewPageSkeleton variant="dashboard" tabs={modules.length} />;
-  }
-
-  // Depois da primeira abertura, só os indicadores abaixo do submenu carregam.
+  // O cabeçalho e as subseções permanecem disponíveis desde a primeira visita.
 
   return (
     <div className="mx-auto w-full min-w-0 space-y-4 pb-2">
