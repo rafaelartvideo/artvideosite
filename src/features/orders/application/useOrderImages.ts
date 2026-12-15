@@ -60,13 +60,13 @@ export function useOrderImages() {
       })));
   }, [replaceOrderImages]);
 
-  const addOrderImages = useCallback((files: FileList | File[] | null, kind: Exclude<OrderImageKind, "solution"> = "equipment") => {
+  const addOrderImages = useCallback((files: FileList | File[] | null, kind: Exclude<OrderImageKind, "solution"> = "equipment", captureEventId?:number) => {
     setOrderImages(current => {
       const selected = Array.from(files || [])
         .filter(file => ACCEPTED_IMAGE_TYPES.has(file.type))
         .slice(0, Math.max(0, MAX_IMAGES - current.length));
       return [...current, ...selected.map(file => ({
-        key: `new-${kind}-${Date.now()}-${Math.random()}`,
+        key: captureEventId!==undefined?`capture-${captureEventId}`:`new-${kind}-${Date.now()}-${Math.random()}`,
         file,
         url: URL.createObjectURL(file),
         name: file.name,

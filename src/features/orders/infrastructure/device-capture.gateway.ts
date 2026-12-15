@@ -125,7 +125,7 @@ export async function pollDeviceCaptureSession(sessionId: string, lastEventId: n
         id: Number(event.id),
         type: "photo" as const,
         kind: event.kind === "label" ? "label" as const : "equipment" as const,
-        captureEventId:event.quote_capture_link===true?Number(event.id):undefined,
+        captureEventId:Number(event.id),
         quoteItemId:typeof event.quote_item_id==="string"?event.quote_item_id:undefined,
         signedUrl: String(event.signed_url || ""),
         fileName: String(event.file_name || "foto.jpg"),
@@ -137,6 +137,7 @@ export async function pollDeviceCaptureSession(sessionId: string, lastEventId: n
     status: String(data.status || "active") as "active" | "closed" | "expired",
     expiresAt: String(data.expires_at || ""),
     events,
+    captureRemovals:(data.capture_removals||[]) as number[],
     quoteRemovals:(data.quote_removals||[]) as Array<{event_id:number;photo_id:string;quote_item_id:string}>,
   };
 }
@@ -158,6 +159,12 @@ export async function syncProductCapturePhotos(sessionId: string, photoCount: nu
   });
 }
 
+export async function acknowledgeCapturePhoto(sessionId:string,eventId:number){
+  return invoke({action:"ack_capture_photo",session_id:sessionId,event_id:eventId});
+}
+export async function finishCapturePhotoRemoval(sessionId:string,eventId:number,error?:string){
+  return invoke({action:"finish_capture_photo_removal",session_id:sessionId,event_id:eventId,error});
+}
 export async function requestQuoteCapturePhotoRemoval(sessionId:string,token:string,eventId:number){
   return invoke({action:"request_quote_photo_removal",session_id:sessionId,token,event_id:eventId});
 }

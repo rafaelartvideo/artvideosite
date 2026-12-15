@@ -22,6 +22,8 @@ import {
   pollDeviceCaptureSession,
   pollDeviceChecklistEvents,
   finishQuoteCapturePhotoRemoval,
+  acknowledgeCapturePhoto,
+  finishCapturePhotoRemoval,
   type DeviceCapturePhotoKind,
   type QuoteCaptureTarget,
   type DeviceCaptureSession,
@@ -54,6 +56,8 @@ export function DeviceCaptureBridge({
   quoteTargets = [],
   quoteOrderId,
   onRemoveQuotePhoto,
+  onRemoveCapturedPhoto,
+  isCapturedPhotoPresent,
   onBeforeStart,
 }: {
   disabled?: boolean;
@@ -67,6 +71,8 @@ export function DeviceCaptureBridge({
   quoteTargets?:QuoteCaptureTarget[];
   quoteOrderId?:string;
   onRemoveQuotePhoto?:(photoId:string,itemId:string)=>Promise<void>;
+  onRemoveCapturedPhoto?:(file:File,kind:DeviceCapturePhotoKind,eventId:number)=>void|Promise<void>;
+  isCapturedPhotoPresent?:(file:File,kind:DeviceCapturePhotoKind,eventId:number)=>boolean;
   onBeforeStart?:()=>Promise<void>;
 }) {
   const { activeOrganizationId } = useAuth();
@@ -90,6 +96,13 @@ export function DeviceCaptureBridge({
   const onPhotoRef = useRef(onPhoto);
   const onRemoveQuotePhotoRef=useRef(onRemoveQuotePhoto);
   onRemoveQuotePhotoRef.current=onRemoveQuotePhoto;
+  const draftPhotosRef=useRef(new Map<number,{file:File;kind:DeviceCapturePhotoKind;acknowledged:boolean}>());
+  const removeCapturedRef=useRef(onRemoveCapturedPhoto);
+  const presentCapturedRef=useRef(isCapturedPhotoPresent);
+  const disabledRef=useRef(disabled);
+  removeCapturedRef.current=onRemoveCapturedPhoto;
+  presentCapturedRef.current=isCapturedPhotoPresent;
+  disabledRef.current=disabled;
   const photoSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   sessionRef.current = session;
@@ -98,6 +111,7 @@ export function DeviceCaptureBridge({
   onPhotoRef.current = onPhoto;
 
   const resetCounters = () => {
+    draftPhotosRef.current.clear();
     setReceivedPhotos(0);
     setReceivedChecklistChanges(0);
     setLastSerial("");
@@ -234,6 +248,19 @@ export function DeviceCaptureBridge({
             setOpen(false);
           }
 
+          // Reconcile only attachments acknowledged in earlier passes, after
+          // React has committed the receiving form. Never delete unrelated media.
+          if(context!=="quote"&&!disabledRef.current&&presentCapturedRef.current){
+            for(const [eventId,photo] of draftPhotosRef.current){
+              if(cancelled)break;
+              if(photo.acknowledged&&!presentCapturedRef.current(photo.file,photo.kind,eventId)){
+                await finishCapturePhotoRemoval(session.id,eventId);
+                draftPhotosRef.current.delete(eventId);
+                setReceivedPhotos(current=>Math.max(0,current-1));
+              }
+            }
+          }
+
           for (const event of captureResult.events) {
             if (cancelled || event.id <= lastEventIdRef.current) continue;
             if (event.type === "serial") {
@@ -247,9 +274,20 @@ export function DeviceCaptureBridge({
             }
 
             try {
-              const file = await signedUrlToFile(event.signedUrl, event.fileName, event.mimeType, event.id);
-              await onPhotoRef.current(file, event.kind, event.quoteItemId,event.captureEventId);
-              setReceivedPhotos(current => current + 1);
+              let draftPhoto=draftPhotosRef.current.get(event.id);
+              if(!draftPhoto){
+                const file = await signedUrlToFile(event.signedUrl, event.fileName, event.mimeType, event.id);
+                await onPhotoRef.current(file, event.kind, event.quoteItemId,event.captureEventId);
+                if(context!=="quote"&&removeCapturedRef.current){
+                  draftPhoto={file,kind:event.kind,acknowledged:false};
+                  draftPhotosRef.current.set(event.id,draftPhoto);
+                }
+                setReceivedPhotos(current => current + 1);
+              }
+              if(draftPhoto&&!draftPhoto.acknowledged){
+                await acknowledgeCapturePhoto(session.id,event.id);
+                draftPhoto.acknowledged=true;
+              }
               lastEventIdRef.current = event.id;
             } catch (photoError) {
               setError(photoError instanceof Error ? photoError.message : "Não foi possível receber uma foto do celular.");
@@ -258,6 +296,21 @@ export function DeviceCaptureBridge({
             }
           }
 
+          for(const eventId of captureResult.captureRemovals){
+            if(cancelled)break;
+            const photo=draftPhotosRef.current.get(eventId);
+            // A missing map entry cannot authorize a destination deletion.
+            if(!photo)continue;
+            try{
+              if(disabledRef.current||!removeCapturedRef.current)throw Error("O formulário está ocupado. Tente novamente.");
+              await removeCapturedRef.current(photo.file,photo.kind,eventId);
+              await finishCapturePhotoRemoval(session.id,eventId);
+              draftPhotosRef.current.delete(eventId);
+              setReceivedPhotos(current=>Math.max(0,current-1));
+            }catch(error){
+              await finishCapturePhotoRemoval(session.id,eventId,error instanceof Error?error.message:"Não foi possível remover a foto.").catch(()=>undefined);
+            }
+          }
           for(const removal of captureResult.quoteRemovals){
             if(cancelled)break;
             if(!onRemoveQuotePhotoRef.current){await finishQuoteCapturePhotoRemoval(session.id,removal.event_id,"O orçamento não permite remover esta foto agora.");continue;}
@@ -306,7 +359,7 @@ export function DeviceCaptureBridge({
       },
       onSessionChange: applySessionRow,
       onEventInsert: () => void refresh(),
-      onPhotoRemovalRequested: context === "quote" ? () => void refresh() : undefined,
+      onPhotoRemovalRequested: context === "quote" || onRemoveCapturedPhoto ? () => void refresh() : undefined,
       onReady: () => void refresh(),
     });
 
@@ -325,7 +378,7 @@ export function DeviceCaptureBridge({
     };
     document.addEventListener("visibilitychange", refreshWhenVisible);
     // Requests update existing rows; reconcile even if Realtime misses an event.
-    const removalFallback = context === "quote" ? window.setInterval(refreshWhenVisible, 5000) : null;
+    const removalFallback = context === "quote" || onRemoveCapturedPhoto ? window.setInterval(refreshWhenVisible, 5000) : null;
 
     return () => {
       cancelled = true;
