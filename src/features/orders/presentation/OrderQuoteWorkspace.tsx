@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { AlertCircle, ArrowRight, CheckCircle2, History, MoreVertical, RotateCcw, XCircle } from "lucide-react";
 import { BtnPrimary, BtnSecondary, Section, AdminButton, AdminDialog, AdminCard, AdminCardHeader } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
-import { FTextarea } from "@/shared/ui/admin/AdminFormControls";
+import { FTextarea, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { OrderQuoteSkeleton } from "./OrdersSkeletons";
@@ -67,29 +67,8 @@ function versionPricing(version: Record<string,any>) {
     : Number(version.discount_value||0);
   return { subtotal, discount, total: Math.max(0,subtotal-discount) };
 }
-/** Compatibilidade um a um: preserva vínculos técnicos sem duplicar valores. */
-function canReuseQuoteExecution(execution: OrderCommercialItem[], proposed: OrderQuoteProposal["items"]): boolean {
-  if (!execution.length || !Array.isArray(proposed) || execution.length !== proposed.length) return false;
-  const matched = new Set<string>();
-  for (const item of proposed) {
-    const matches = execution.filter(previous => {
-      if (matched.has(previous.id) || previous.quote_proposal_id) return false;
-      if (previous.item_type !== item.item_type ||
-          Number(previous.quantity) !== Number(item.quantity) ||
-          Number(previous.unit_price) !== Number(item.unit_price) ||
-          Number(previous.additional_cost) !== Number(item.additional_cost || 0)) return false;
-      if (previous.item_type === "service")
-        return Boolean(previous.general_service_id) && previous.general_service_id === item.general_service_id;
-      if (previous.item_type === "product")
-        return Boolean(previous.inventory_item_id) && previous.inventory_item_id === item.inventory_item_id;
-      return previous.title_snapshot.trim().toLocaleLowerCase("pt-BR") ===
-        String(item.title_snapshot || "").trim().toLocaleLowerCase("pt-BR");
-    });
-    if (matches.length !== 1) return false;
-    matched.add(matches[0].id);
-  }
-  return matched.size === execution.length;
-}
+import { canReuseQuoteExecution, compatibleExecutionItems, resolveQuoteExecutionMapping } from "../domain/quote-execution-matching.mjs";
+
 export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhotos,onPricingChange,onOverviewChange,footerHostId,actionsHostId,onStatusChange,canStartReturn=false,onReturnStarted,onDisposalStarted}:{
   order:any;canEdit:boolean;canManagePhotos:boolean;canRemovePhotos:boolean;onPricingChange:(pricing:any)=>void;
   onOverviewChange?: (overview:{total:number;pending:number;inProgress:number;completed:number})=>void;
@@ -124,11 +103,8 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
   const [actionsHost,setActionsHost]=useState<HTMLElement|null>(null);
   const [confirmationAction,setConfirmationAction]=useState<QuoteAction|null>(null);
   const [modalFeedback,setModalFeedback]=useState<ModalFeedback|null>(null);
-  const [executionItems,setExecutionItems]=useState<OrderCommercialItem[]>([]);
-  const [executionItemsLoading,setExecutionItemsLoading]=useState(false);
-  const [executionItemsError,setExecutionItemsError]=useState("");
+  const [manualExecutionMapping,setManualExecutionMapping]=useState<Record<number,string>>({});
   const submissionLocked=useRef(false);
-  const approvalLookupId=useRef(0);
   const [selectedVersion,setSelectedVersion]=useState<Record<string,any>|null>(null);
   // A autoria pertence à versão enviada, não ao usuário que abriu ou renegociou a OS.
   const selectedSenderId=typeof selectedVersion?.submitted_by==="string" ? selectedVersion.submitted_by : "";
@@ -155,14 +131,12 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
   useEffect(()=>{
     setActionsHost(actionsHostId ? document.getElementById(actionsHostId) : null);
   },[actionsHostId,orderId]);
-  useEffect(()=>()=>{approvalLookupId.current += 1;},[]);
 
   useEffect(()=>{
     setConfirmationAction(null);
     setSelectedVersion(null);
     setModalFeedback(null);
-    approvalLookupId.current += 1;
-    setExecutionItems([]);setExecutionItemsLoading(false);setExecutionItemsError("");
+    setManualExecutionMapping({});
     submissionLocked.current=false;
   },[org,orderId]);
 
@@ -194,7 +168,19 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
   const renegotiations = (proposal?.versions||[])
     .filter(version=>Number(version.version)<Number(proposal?.version||1))
     .sort((a,b)=>Number(b.version)-Number(a.version));
+  const executionQuery = useQuery({
+    queryKey: ["orders","commercial-items",org,orderId],
+    enabled: Boolean(org && orderId && canEdit && proposal?.status==="awaiting_approval" && !order.completed_at && !order.cancelled_at),
+    queryFn: async () => (await listOrderCommercialItems(orderId)).filter(item=>item.organization_id===org),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const executionItems: OrderCommercialItem[] = executionQuery.data ?? [];
+  const executionItemsLoading = !executionQuery.data && executionQuery.isFetching;
+  const executionItemsError = !executionQuery.data && executionQuery.error ? systemErrorMessage(executionQuery.error,"Não foi possível consultar os itens existentes.") : "";
   const canReuseExecution = canReuseQuoteExecution(executionItems, proposal?.items || []);
+  const manualMapping = resolveQuoteExecutionMapping(executionItems, proposal?.items || [], manualExecutionMapping);
+  const canConfirmReuse = canReuseExecution || Boolean(manualMapping);
   const revisingApprovedQuote = Boolean(proposal?.applied_at);
   const awaitingReturn=isAwaitingUnrepairedReturn(order)||isAwaitingDisposal(order);
   const editable=canEdit&&!awaitingReturn&&!order.completed_at&&!order.cancelled_at&&
@@ -232,28 +218,10 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     setModalFeedback(null);
     setConfirmationAction(action);
     if(action==="reject"){setReason("");setStartReturnOnReject(false);setStartDisposalOnReject(false);}
-    if(action==="approve") {
-      // Confere a execução em paralelo, mantendo o resumo da proposta visível.
-      // A confirmação fica bloqueada até a validação terminar.
-      const requestId=++approvalLookupId.current;
-      setExecutionItems([]);setExecutionItemsError("");setExecutionItemsLoading(true);
-      void listOrderCommercialItems(orderId)
-        .then(items=>{
-          if(approvalLookupId.current===requestId)
-            setExecutionItems(items.filter(item=>item.organization_id===org));
-        })
-        .catch(error=>{
-          if(approvalLookupId.current===requestId)
-            setExecutionItemsError(systemErrorMessage(error,"Não foi possível consultar os itens existentes."));
-        })
-        .finally(()=>{
-          if(approvalLookupId.current===requestId)setExecutionItemsLoading(false);
-        });
-    }
+    if(action==="approve") setManualExecutionMapping({});
   };
   const closeAction = () => {
     if(busy || submissionLocked.current)return;
-    approvalLookupId.current += 1;
     setConfirmationAction(null);
     setModalFeedback(null);
   };
@@ -277,8 +245,8 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
       setModalFeedback({type:"error",message:"Diagnóstico e solução proposta devem ter no máximo 400 caracteres cada."});
       return;
     }
-    if(action==="approve" && (executionItemsLoading || executionItemsError || (executionItems.length>0 && !revisingApprovedQuote && !canReuseExecution))){
-      setModalFeedback({type:"error",message:executionItemsError||"Os itens do orçamento devem corresponder exatamente aos serviços existentes antes da aprovação."});return;
+    if(action==="approve" && (executionItemsLoading || !executionQuery.data || executionItemsError || (executionItems.length>0 && !revisingApprovedQuote && !canConfirmReuse))){
+      setModalFeedback({type:"error",message:executionItemsError||"Confirme a correspondência dos itens antes da aprovação."});return;
     }
     if(action==="reopen" && reason.trim().length<5){
       setModalFeedback({type:"error",message:"Informe uma justificativa com pelo menos 5 caracteres para reabrir o orçamento."});
@@ -311,7 +279,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
       }else result=await changeOrderQuote(org,orderId,action,
         action==="reject"?{reason}:
         action==="approve"?{confirmation:"CONFIRMAR_APROVACAO",version:proposal?.version,
-          ...(executionItems.length?{reconcile_mode:revisingApprovedQuote?"replace":"reuse"}:{})}: {});
+          ...(executionItems.length?{reconcile_mode:revisingApprovedQuote?"replace":"reuse", ...(!revisingApprovedQuote && !canReuseExecution && manualMapping ? {execution_item_ids:manualMapping} : {})}:{})}: {});
       queryClient.setQueryData(quoteKey, result);
       setProposal(result);
       setDraft(snapshot(result));
@@ -557,7 +525,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
           : <>
             <BtnSecondary disabled={busy} onClick={closeAction}>Voltar</BtnSecondary>
             {!modalFeedback && <BtnPrimary
-              disabled={busy || !confirmationAction || (confirmationAction==="reject" && !reason.trim()) || (confirmationAction==="reopen" && reason.trim().length<5) || (confirmationAction==="approve" && (executionItemsLoading || Boolean(executionItemsError) || (executionItems.length>0 && !revisingApprovedQuote && !canReuseExecution)))}
+              disabled={busy || !confirmationAction || (confirmationAction==="reject" && !reason.trim()) || (confirmationAction==="reopen" && reason.trim().length<5) || (confirmationAction==="approve" && (executionItemsLoading || !executionQuery.data || Boolean(executionItemsError) || (executionItems.length>0 && !revisingApprovedQuote && !canConfirmReuse)))}
               loading={busy}
               loadingText="Processando..."
               onClick={()=>{if(confirmationAction)void act(confirmationAction);}}>
@@ -599,8 +567,9 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                       : confirmationAction==="reopen" ? "Deseja reabrir o orçamento aprovado e enviá-lo novamente para aprovação?"
                       : "Deseja reabrir a negociação e elaborar uma nova versão?"}
                   </p>
+                  {confirmationAction==="approve" && executionItemsLoading && <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><LoadingSpinner size="sm"/> Conferindo serviços da execução...</div>}
                   {confirmationAction==="approve" && !executionItemsLoading && (executionItemsError || executionItems.length>0) && <div className="space-y-3">
-                    {executionItemsError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">{executionItemsError}</p>}
+                    {executionItemsError && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">{executionItemsError} <button type="button" className="ml-1 font-semibold underline" onClick={()=>void executionQuery.refetch()}>Tentar novamente</button></div>}
                     {!executionItemsLoading && !executionItemsError && executionItems.length>0 && <>
                       <div className="rounded-lg border border-border p-3">
                         <strong className="text-xs text-foreground">Itens já existentes na execução</strong>
@@ -619,9 +588,20 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                           <strong className="block text-sm text-foreground">Reutilizar serviços existentes</strong>
                           <span className="mt-1 block text-xs leading-5 text-muted-foreground">Única opção disponível: associa o orçamento aos itens já cadastrados, preservando atividades técnicas, relatórios, fotos e valores. Nenhum item será duplicado ou excluído.</span>
                         </span>
-                      </div> : <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs leading-5 text-foreground">
-                        Os itens, quantidades ou valores do orçamento não correspondem exatamente à execução, ou algum serviço já pertence a outra proposta. Revise os itens antes de aprovar; não serão feitas substituições nem duplicações.
-                      </p>}
+                      </div> : <div className="space-y-3 rounded-lg border border-border p-3">
+                        <strong className="text-sm">Vincular serviços existentes</strong>
+                        <p className="text-xs leading-5 text-muted-foreground">Selecione qual item da execução corresponde a cada item do orçamento. Apenas itens compatíveis em tipo, quantidade e valores podem ser vinculados. Os registros técnicos serão preservados.</p>
+                        {executionItems.length !== proposal?.items.length && <p role="alert" className="text-xs text-destructive">A quantidade de itens da execução difere do orçamento. Revise a proposta.</p>}
+                        {(proposal?.items || []).map((item,index)=>{
+                          const candidates = compatibleExecutionItems(executionItems,item);
+                          const selected = manualExecutionMapping[index] || "";
+                          return <div key={index} className="space-y-1 border-t border-border pt-3">
+                            <p className="text-xs font-semibold">{item.title_snapshot} · {formatCurrency(Number(item.unit_price)*Number(item.quantity)+Number(item.additional_cost||0))}</p>
+                            <FSelect label="Serviço na execução" value={selected} disabled={busy || !candidates.length} options={[{value:"",label:"Selecione o item correspondente"},...candidates.map(previous=>({value:previous.id,label:previous.title_snapshot+" · "+formatCurrency(Number(previous.subtotal||0)),disabled:Object.entries(manualExecutionMapping).some(([key,id])=>Number(key)!==index&&id===previous.id)}))]} onChange={(event:any)=>setManualExecutionMapping(current=>({...current,[index]:event.target.value}))}/>
+                            {!candidates.length && <p className="text-xs text-destructive">Nenhum item compatível. Revise quantidade, valor, tipo ou vínculo da proposta.</p>}
+                          </div>;
+                        })}
+                      </div>}
                     </>}
                   </div>}
                   {confirmationAction==="reopen" && <FTextarea label="Justificativa para reabrir o orçamento" required rows={4} maxLength={2000} value={reason} disabled={busy}

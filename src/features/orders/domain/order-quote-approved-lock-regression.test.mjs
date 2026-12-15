@@ -56,7 +56,7 @@ test("reabertura exige motivo, gera nova versão e nova aprovação", async () =
   assert.match(quote, /reason\.trim\(\)\.length<5/);
   assert.match(quote, /reopenApprovedOrderQuote\(org,orderId,reason\)/);
   assert.match(quote, /reconcile_mode:revisingApprovedQuote\?"replace":"reuse"/);
-  assert.match(quote, /revisingApprovedQuote && !canReuseExecution/);
+  assert.match(quote, /revisingApprovedQuote && !canConfirmReuse/);
   assert.match(repository, /reopen_approved_service_order_quote_v1/);
   assert.match(repository, /approved_at,applied_at,updated_at/);
   assert.match(quote, /onStatusChange\?\.\(result\.status\)/);
