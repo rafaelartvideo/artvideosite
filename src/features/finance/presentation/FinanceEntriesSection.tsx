@@ -148,10 +148,10 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
     setEditorOpen(false);
     setEditing(null);
     setCounterpartySearch("");
+    setReportedCancel(null);setReportedPassword("");setReportedReason("");setReportedError("");
     setSettlementDialogOpen(false);
     setLastSettledEntryId(null);
     setCancelRequest(null);
-    setReportedCancel(null);setReportedPassword("");setReportedReason("");setReportedError("");
   }, [selectedEntryId]);
 
   useEffect(() => {
