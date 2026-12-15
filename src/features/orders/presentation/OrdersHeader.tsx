@@ -1,3 +1,4 @@
+import { DelayedLoadingText } from "@/shared/ui/admin/AdminFeedback";
 import { LayoutDashboard, List, Plus, Settings } from "lucide-react";
 import { AdminButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { filteredTotalLabel } from "../domain/order-list-display.mjs";
@@ -36,7 +37,7 @@ export function OrdersHeader({
           className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border admin-action-neutral-outline bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         ><Settings size={20} strokeWidth={2}/></button>}
       </span>}
-      subtitle={loading ? <span role="status">Consultando quantidade de OS...</span> : filteredTotalLabel(total, false)}
+      subtitle={loading ? <DelayedLoadingText text="Consultando quantidade de OS..." /> : filteredTotalLabel(total, false)}
       actions={hasActions ? (
         <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
           {showViewToggle && <div className="flex items-center rounded-lg border border-border bg-card p-1">

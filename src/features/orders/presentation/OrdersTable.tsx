@@ -8,7 +8,7 @@ import { getOrderStatusHex, getOrderStatusTone, ORDER_PENDING_EQUIPMENT_GRADIENT
 import { useState } from "react";
 import { Check, ClipboardList, Clock3, Edit2, Printer, RotateCcw, Truck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { DelayedLoadingText, EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { formatPhone } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminLegendFilter, AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
@@ -243,7 +243,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       description="Alterações registradas para a situação desta ordem de serviço."
       className="max-w-xl"
     >
-      {historyLoading ? <LoadingState text="Carregando alterações..." /> : historyError ? <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{historyError}</div> : historyEntries.length === 0 ? <div className="rounded-xl border border-border bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
+      {historyLoading ? <LoadingState text="Carregando alterações..." delayMs={0} /> : historyError ? <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{historyError}</div> : historyEntries.length === 0 ? <div className="rounded-xl border border-border bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
         Nenhuma alteração de situação foi registrada para esta OS.
       </div> : <div className="space-y-0">
         {historyEntries.map((entry, index) => <div key={entry.audit_log_id} className="relative flex gap-3 pb-5 last:pb-0">
@@ -283,7 +283,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
             })}
             <AdminLegendFilter label="Aberta · Equipamento pendente" gradient={ORDER_PENDING_EQUIPMENT_GRADIENT} selected={selectedStatusIds.includes("f0000000-0000-4000-8000-000000000002")} onToggle={onStatusToggle?()=>onStatusToggle("f0000000-0000-4000-8000-000000000002"):undefined}/>
             {hasActiveFilters && !loading && <span className="inline-flex items-center border-l border-border pl-4 font-normal text-[#0057e7]">Total do filtro: {totalItems} OS</span>}
-            <span className="ml-auto tabular-nums font-normal" aria-live="polite">{loading ? "Consultando OS..." : `${pagedOrders.length} de ${totalItems} OS`}</span>
+            <span className="ml-auto tabular-nums font-normal" aria-live="polite">{loading ? <DelayedLoadingText text="Consultando OS..." /> : `${pagedOrders.length} de ${totalItems} OS`}</span>
           </div>}
       loadedCount={pagedOrders.length} totalCount={totalItems}
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}

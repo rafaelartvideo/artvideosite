@@ -89,7 +89,7 @@ export function EmployeeAccessHoursDialog({ organizationId, entityId, employeeNa
       {canEdit && <BtnPrimary loading={busy} loadingText="Salvando..." disabled={copying || Boolean(invalid) || Boolean(entityId && !stagedHours && detail.isPending)}
         onClick={() => void save()}>Salvar horários</BtnPrimary>}
     </div>}>
-    {entityId && !stagedHours && detail.isPending ? <LoadingState text="Preparando agenda..." />
+    {entityId && !stagedHours && detail.isPending ? <LoadingState text="Preparando agenda..." delayMs={0} />
       : entityId && !stagedHours && detail.isError
         ? <p role="alert" className="py-6 text-sm font-semibold text-destructive">{systemErrorMessage(detail.error)}</p>
         : <>

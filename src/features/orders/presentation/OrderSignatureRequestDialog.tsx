@@ -452,7 +452,7 @@ export function OrderSignatureRequestDialog({
   const formContent = <>
     {preparing ? (
       <div className="flex min-h-[240px] items-center justify-center" role="status" aria-live="polite">
-        <LoadingState text={saving?"Preparando assinatura...":"Preparando envio para assinatura..."} />
+        <LoadingState text={saving?"Preparando assinatura...":"Preparando envio para assinatura..."} delayMs={0} />
       </div>
     ) : <div className="space-y-5">
         {channelStatusError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{channelStatusError}</p>}

@@ -341,3 +341,17 @@ test("skeletons de tabela não desenham linha de títulos das colunas", () => {
   assert.doesNotMatch(overview, /columnIndices\.map\(index => <Skeleton/);
   assert.match(overview, /indices\.map\(row =>/);
 });
+
+
+test("consultas de OS aguardam o atraso, mas preparação de cadastro e ações são imediatas", () => {
+  const feedback = read("src/shared/ui/admin/AdminFeedback.tsx");
+  const header = read("src/features/orders/presentation/OrdersHeader.tsx");
+  const table = read("src/features/orders/presentation/OrdersTable.tsx");
+  const registrations = read("src/features/registrations/presentation/TabRegistrations.tsx");
+  const signature = read("src/features/orders/presentation/OrderSignatureRequestDialog.tsx");
+  assert.match(feedback,/function DelayedLoadingText[\s\S]*?const visible = useDelayedLoading\(\)/);
+  assert.match(header,/loading \? <DelayedLoadingText text="Consultando quantidade de OS\.\.\."/);
+  assert.match(table,/loading \? <DelayedLoadingText text="Consultando OS\.\.\."/);
+  assert.match(registrations,/<LoadingState text="Preparando cadastro\.\.\." delayMs=\{0\}/);
+  assert.match(signature,/<LoadingState text=\{saving\?[^\n]+delayMs=\{0\}/);
+});

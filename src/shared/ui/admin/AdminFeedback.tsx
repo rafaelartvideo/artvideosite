@@ -186,6 +186,13 @@ export function LoadingOverlay({ show = true, text = "Carregando..." }: { show?:
   </div>;
 }
 
+/** Use for passive query indicators, mounted only while the query is pending. */
+export function DelayedLoadingText({ text }: { text: React.ReactNode }) {
+  const visible = useDelayedLoading();
+  return visible ? <span role="status">{text}</span> : null;
+}
+
+/** Explicit preparation and user actions may pass delayMs={0} for instant feedback. */
 export function LoadingState({ text = "Carregando...", delayMs }: { text?: React.ReactNode; delayMs?: number }) {
   const visible = useDelayedLoading(delayMs);
   if (!visible) return <div aria-busy="true" className="min-h-[180px]" />;
