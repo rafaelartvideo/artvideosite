@@ -419,7 +419,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      // The original source is immutable for audit. Present the confirmed
      // remote commercial snapshot, not an unconfirmed pending_save_payload.
      const address=payload?.commercial?.customer?.address;
-     const customer=payload?.commercial?.customer?{...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:{...row.commercial.customer.address,...address}}:row.commercial.customer;
+     const customer=payload?.commercial?.customer?{...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:row.model==="NFSE"&&address?{...address,city:address.city??row.commercial.customer.address.city,complement:address.complement??""}:{...row.commercial.customer.address,...address}}:row.commercial.customer;
      if(op&&row.model==="NFSE"){
        operation.canConsolidateServices=["draft","validation_rejected"].includes(op.state)&&payload?.commercial?.items?.length>1;
        operation.fiscalDescription=payload?.commercial?.items?.length===1?payload.commercial.items[0].description:null;
