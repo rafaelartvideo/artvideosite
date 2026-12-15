@@ -4,7 +4,7 @@ import {STATUS_TONE_CLASSES,type StatusTone} from "@/shared/domain/status-tone";
 import {FiscalAdditionalInformation} from "./FiscalAdditionalInformation";
 import {useEffect,useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {Plus,Trash2,Eye,FilePenLine,Search,Ban,FileDown,FileCode2} from "lucide-react";
+import {Plus,Trash2,Eye,FilePenLine,Search,Ban,FileText,CodeXml} from "lucide-react";
 import {AdminButton,AdminCard,AdminIconButton,Section} from "@/shared/ui/admin/AdminLayout";
 import {FInput,FCurrencyInput,FDecimalInput,AdminSelect,AdminFieldLabel} from "@/shared/ui/admin/AdminFormControls";
 import {useAuth} from "@/lib/auth";
@@ -276,7 +276,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  {cancelOpen&&op?.cancel_state==="queued"&&<AdminButton variant="quaternary" disabled={busy||!cancelConfirm} onClick={()=>void cancelService("process")}><Ban size={16}/> Transmitir cancelamento</AdminButton>}
  {op?.state==="create_uncertain"&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("recovery_list")}>Buscar rascunho</AdminButton>}
  {candidate&&recovery&&<AdminButton disabled={busy||!recoverConfirm} onClick={()=>void run("recovery_link")}>Conferir e vincular</AdminButton>}
- {op?.state==="authorized"&&hasPermission("fiscal.documents.download")&&<><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("pdf")}><FileDown size={16}/> Baixar PDF</AdminButton><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("authorized")}><FileCode2 size={16}/> Baixar XML</AdminButton></>}
+ {op?.state==="authorized"&&hasPermission("fiscal.documents.download")&&<><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("pdf")}><FileText size={16}/> Baixar PDF</AdminButton><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("authorized")}><CodeXml size={16}/> Baixar XML</AdminButton></>}
  </>}
  </div></div></div>}>
  <div className="space-y-4 text-sm">
