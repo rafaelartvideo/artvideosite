@@ -18,7 +18,7 @@ import {systemErrorMessage} from "@/shared/domain/error-message";
 import {evaluateRoute,optimizeRoute,MAX_ROUTE_STOPS} from "../domain/route-planner.mjs";
 import type {FieldTrackingUnit} from "../domain/field-tracking";
 import {listFleet} from "../infrastructure/logistics.repository";
-import {advanceJob,listJobs,jobReference,type LogisticsJob} from "../infrastructure/logistics-jobs.repository";
+import {advanceJob,listJobs,jobReference,hasLogisticsSchedule,type LogisticsJob,type ScheduledLogisticsJob} from "../infrastructure/logistics-jobs.repository";
 import {NewPreorderPickup} from "./LogisticsPreorder";
 import {NavigationLinks} from "./NavigationLinks";
 import {googleRouteLinks} from "../domain/navigation-links.mjs";
@@ -81,7 +81,7 @@ function RouteEditor({org,shift,waiting,managerShift,center,trackerPoint,liveTra
  const [error,setError]=useState(""),[success,setSuccess]=useState(""),[busy,setBusy]=useState(false),[comparison,setComparison]=useState("");
  const allJobs=useQuery({queryKey:["logistics-my-jobs",org,shift],queryFn:()=>myShiftJobs(org,shift),staleTime:30000,retry:false});
  const equipment=useLogisticsEquipment(org,allJobs.data??jobs.data??[]);
- const available=jobs.data??[];
+ const available=(jobs.data??[]).filter(hasLogisticsSchedule);
  const manuallyConfirmed=useRef(new Set<string>());
  const customerAddresses=useQuery({queryKey:["journey-customer-addresses",org,shift,available.map(j=>[j.id,j.order_id,j.pickup_customer_id,j.address])],queryFn:()=>listJourneyCustomerAddresses(org,available),enabled:jobs.isSuccess&&available.length>0,staleTime:60000,retry:false});
  const savedCustomerPoint=(id:string)=>customerAddresses.data?.[id]?.point??undefined;
@@ -109,7 +109,7 @@ function RouteEditor({org,shift,waiting,managerShift,center,trackerPoint,liveTra
  const testConnection=async()=>{setTesting(true);try{const result=await testHeiGIT(org);notifyAdmin(result.connected?"Conexão TomTom validada em rota pública.":"Resposta de rota inválida.",result.connected?"success":"error");}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setTesting(false);}};
  const roadOptimize=async()=>{if(!resolvedOrigin||roadStops.some(p=>!p)||stops.length<2||optimizing||!Number.isFinite(Date.parse(departure)))return;setOptimizing(true);const snapshot=stops.map(s=>s.id).join(",");try{const result=await optimizeHeiGIT(org,resolvedOrigin,stops.map((s,i)=>({...s,point:roadStops[i]!})),departure,back,destination.mode==="address"?destination:undefined);setStops(old=>old.map(s=>s.id).join(",")===snapshot?result.order.map(i=>old[i]):old);notifyAdmin("Sequência otimizada pelos horários e pelas ruas.","success");}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setOptimizing(false);}};
  const unassigned=(pending.data??[]).filter(j=>j.status==="requested"&&!j.shift_id);
- const choices=[...available,...unassigned].filter(j=>!stops.some(s=>s.id===j.id)&&[stopName(j),j.address,j.pickup_contact??""].join(" ").toLowerCase().includes(search.toLowerCase()));
+ const choices=[...available,...unassigned].filter(hasLogisticsSchedule).filter(j=>!stops.some(s=>s.id===j.id)&&[stopName(j),j.address,j.pickup_contact??""].join(" ").toLowerCase().includes(search.toLowerCase()));
  const reset=()=>{setSuccess("");setComparison("");setError("");};
  const simulationStops=stops.map(s=>{if(Number.isFinite(s.latitude)&&Number.isFinite(s.longitude))return s;const address=available.find(j=>j.id===s.id)?.address??"";const point=parsePoint(address)??savedCustomerPoint(s.id)??located.point(address)??approximatePoint(address);return point?{...s,...point}:s;});
  const simulationApproximate=!origin||stops.some(s=>!Number.isFinite(s.latitude)||!Number.isFinite(s.longitude));
@@ -123,7 +123,7 @@ function RouteEditor({org,shift,waiting,managerShift,center,trackerPoint,liveTra
  const canSave=!blocker&&!originConflict&&!optimizing&&jobs.isSuccess&&plans.isSuccess&&pending.isSuccess;
  const externalLinks=(()=>{if(!resolvedOrigin||!routeReady||stale)return [];try{return googleRouteLinks(resolvedOrigin,roadStops.filter((p):p is NonNullable<typeof p>=>Boolean(p)),back,destination.mode==="address"?destination:undefined);}catch{return [];}})();
  const pick=(p:RoutePoint)=>{if(target==="origin"){setOrigin(p);setOriginLookup("");}else if(target){manuallyConfirmed.current.add(target);setStops(rows=>rows.map(s=>s.id===target?{...s,...p}:s));}setTarget(null);cepPreview.clear();reset();};
- const add=async(j:LogisticsJob)=>{if(busy||stops.length>=MAX_ROUTE_STOPS||stops.some(s=>s.id===j.id))return;reset();setBusy(true);try{
+ const add=async(j:ScheduledLogisticsJob)=>{if(busy||stops.length>=MAX_ROUTE_STOPS||stops.some(s=>s.id===j.id))return;reset();setBusy(true);try{
  if(j.status==="requested"){await advanceJob(org,j,"assigned",{shift_id:shift});await Promise.all([jobs.refetch(),qc.invalidateQueries({queryKey:["logistics-jobs",org]})]);}
  const p=parsePoint(j.address);setStops(rows=>[...rows,{id:j.id,latitude:p?.latitude??NaN,longitude:p?.longitude??NaN,window_start:j.window_start,window_end:j.window_end,serviceMinutes:10}]);setAdding(false);setSearch("");cepPreview.clear();
  }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
@@ -133,7 +133,7 @@ function RouteEditor({org,shift,waiting,managerShift,center,trackerPoint,liveTra
  const load=(p:NonNullable<typeof plans.data>[number])=>{setDeparture(local(new Date(p.planned_departure)));setSpeed(String(p.assumed_speed_kmh));setDestination(planDestination(p));setOriginMode(p.origin_mode??"manual");setOrigin(p.origin_lat!=null&&p.origin_lon!=null?{latitude:p.origin_lat,longitude:p.origin_lon}:null);setLinkOrigin(validJourneyOriginAddress(p.origin_address??"")?p.origin_address??"":"");setOriginLookup("");setStops(p.stops.map(s=>({...s,latitude:s.latitude??NaN,longitude:s.longitude??NaN})));setTarget(null);reset();};
  const initialized=useRef(false);const [editorReady,setEditorReady]=useState(false);
  const seenJobs=useRef(new Set<string>());
- useEffect(()=>{if(plans.isPending||jobs.isPending||plans.isError||jobs.isError)return;const latest=plans.data?.[0];const newStop=(j:LogisticsJob)=>{const p=parsePoint(j.address);return {id:j.id,latitude:p?.latitude??NaN,longitude:p?.longitude??NaN,window_start:j.window_start,window_end:j.window_end,serviceMinutes:10};};
+ useEffect(()=>{if(plans.isPending||jobs.isPending||plans.isError||jobs.isError)return;const latest=plans.data?.[0];const newStop=(j:ScheduledLogisticsJob)=>{const p=parsePoint(j.address);return {id:j.id,latitude:p?.latitude??NaN,longitude:p?.longitude??NaN,window_start:j.window_start,window_end:j.window_end,serviceMinutes:10};};
  if(!initialized.current){initialized.current=true;if(latest)load(latest);const saved=(latest?.stops??[]).filter(s=>available.some(j=>j.id===s.id)).map(s=>({...s,latitude:s.latitude??NaN,longitude:s.longitude??NaN}));setStops([...saved,...available.filter(j=>!saved.some(s=>s.id===j.id)).map(newStop)]);seenJobs.current=new Set(available.map(j=>j.id));setEditorReady(true);return;}
  const added=available.filter(j=>!seenJobs.current.has(j.id));seenJobs.current=new Set(available.map(j=>j.id));if(added.length)setStops(rows=>[...rows,...added.filter(j=>!rows.some(s=>s.id===j.id)).map(newStop)]);
  },[plans.isPending,plans.isError,plans.data,jobs.isPending,jobs.isError,jobs.data]);

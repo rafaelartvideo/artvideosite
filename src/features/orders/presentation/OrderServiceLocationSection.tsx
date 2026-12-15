@@ -3,11 +3,9 @@ import { useAuth } from "@/lib/auth";
 import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
 import { classifyOrderRegion, completeServiceAddress, orderNeedsServiceAddress } from "../domain/order-automatic-flow.mjs";
 import { formatZipCode } from "@/lib/address";
-import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
+import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { Section } from "@/shared/ui/admin/AdminLayout";
-import { OrderAddressSelect } from "./OrderFormControls";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
-import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 
 type OrderType = "internal" | "external";
 
@@ -96,44 +94,27 @@ export function OrderServiceLocationSection({
                 {form.order_type === "external" && <FSelect label="Forma de atendimento" required disabled={editing} value={mode || (editing?"onsite":"")} onChange={(e:any)=>changeMode(e.target.value)} options={[{value:"",label:"Selecionar forma..."},{value:"onsite",label:"Atendimento em domicílio"},{value:"pickup",label:"Coleta do equipamento"},{value:"dropoff",label:"Cliente levará à assistência"}]}/>}
                 </div>
                 {!editing && mode==="pickup" && hasPermission("field_tracking.manage") && <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2"><p className="text-xs font-semibold text-muted-foreground">Coleta a partir de (opcional)</p><div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-2"><FInput type="date" label="Data" value={form.pickup_start_date || ""} onChange={(e:any)=>upF("pickup_start_date",e.target.value)}/><FInput type="time" label="Hora" value={form.pickup_start_time || ""} onChange={(e:any)=>upF("pickup_start_time",e.target.value)}/></div></div>
-                  <div className="space-y-2"><p className="text-xs font-semibold text-muted-foreground">Até</p><div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-2"><FInput type="date" label="Data" min={form.pickup_start_date || undefined} value={form.pickup_end_date || ""} onChange={(e:any)=>upF("pickup_end_date",e.target.value)}/><FInput type="time" label="Hora" value={form.pickup_end_time || ""} onChange={(e:any)=>upF("pickup_end_time",e.target.value)}/></div></div>
+                  <div><div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-2"><FInput type="date" label="Coleta a partir de (data)" value={form.pickup_start_date || ""} onChange={(e:any)=>upF("pickup_start_date",e.target.value)}/><FInput type="time" label="Hora" value={form.pickup_start_time || ""} onChange={(e:any)=>upF("pickup_start_time",e.target.value)}/></div></div>
+                  <div><div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-2"><FInput type="date" label="Até (data)" min={form.pickup_start_date || undefined} value={form.pickup_end_date || ""} onChange={(e:any)=>upF("pickup_end_date",e.target.value)}/><FInput type="time" label="Hora" value={form.pickup_end_time || ""} onChange={(e:any)=>upF("pickup_end_time",e.target.value)}/></div></div>
                 </div>}
                 {needsAddress && <>
-                  {mode==="pickup" && !editing && hasPermission("field_tracking.manage") && <p className="text-xs text-muted-foreground">Sem período, a OS ficará aguardando coleta para programação pela Logística.</p>}
+                  {mode==="pickup" && !editing && hasPermission("field_tracking.manage") && <p className="text-xs text-muted-foreground">Sem período, a coleta ficará pendente de agendamento na Logística.</p>}
                   {mode==="pickup" && region && <p className="text-xs font-semibold text-muted-foreground">Região de coleta: {region==="capital"?"Capital":"Interior"}</p>}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-foreground">Usar endereço cadastrado do cliente</span>
-                    <AdminActiveStateButton active={serviceUseCustomerAddress} disabled={!serviceUseCustomerAddress && !validCustomerAddress} entityLabel="uso do endereço cadastrado" onClick={()=>toggleAddress(!serviceUseCustomerAddress)}/>
-                  </div>
+                  <FToggle label="Usar endereço cadastrado do cliente" checked={serviceUseCustomerAddress} disabled={!serviceUseCustomerAddress && !validCustomerAddress} onChange={toggleAddress}/>
                   {serviceAddressMessage && <p role="status" className="text-xs text-muted-foreground">{serviceAddressMessage}</p>}
                   {serviceUseCustomerAddress && serviceAddressPreview ? <div className="rounded-lg border border-border bg-muted p-3 text-xs text-[#5a6a82]">
                     <p className="mb-1 font-bold text-[#0d1b2e]">Endereço que será usado</p>
                     <p>{[serviceAddressPreview.zip_code, [serviceAddressPreview.street, serviceAddressPreview.number].filter(Boolean).join(", "), serviceAddressPreview.complement, serviceAddressPreview.neighborhood, [serviceAddressPreview.city, serviceAddressPreview.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ")}</p>
-                  </div> : <div className="grid sm:grid-cols-2 gap-4">
-                    <div>
-                      <FInput label="CEP" required loading={serviceZipLoading} value={form.service_zip_code} onChange={(e: any) => { const value = formatZipCode(String(e?.target?.value ?? "")); setForm(current => ({ ...current, service_zip_code: value })); }} />
-                      
-                    </div>
-                    <div>
-                      <OrderAddressSelect label="Estado" value={form.service_state} loading={ibgeStatesLoading} onChange={value => { upF("service_state", value); upF("service_city", ""); void loadIbgeCities(value); }} placeholder="Selecionar estado..." options={ibgeStates.map(state => ({ value: state.sigla, label: `${state.sigla} — ${state.nome}` }))} />
-                      
-                    </div>
-                    <div>
-                      {form.service_state && !ibgeCitiesLoading && ibgeCities.length===0
-                        ? <FInput label="Cidade" required value={form.service_city} onChange={(e:any)=>upF("service_city",e.target.value)} />
-                        : <OrderAddressSelect label="Cidade" value={form.service_city} loading={ibgeCitiesLoading} disabled={!form.service_state} onChange={value => upF("service_city", value)} placeholder={!form.service_state ? "Selecione o estado primeiro" : "Selecionar cidade..."} options={[
-                          ...(form.service_city&&!ibgeCities.some(city=>city.nome===form.service_city)?[{value:form.service_city,label:form.service_city}]:[]),
-                          ...ibgeCities.map(city => ({ value: city.nome, label: city.nome })),
-                        ]} />}
-                      
-                    </div>
-                    <FInput label="Bairro" value={form.service_neighborhood} onChange={(e: any) => upF("service_neighborhood", e.target.value)} />
-                    <div className="sm:col-span-2 grid sm:grid-cols-[1fr_10rem] gap-4">
-                      <div><FInput label="Rua" required value={form.service_street} onChange={(e: any) => upF("service_street", e.target.value)} /></div>
-                      <div><FInput label="Número" required value={form.service_number} onChange={(e: any) => upF("service_number", e.target.value)} /></div>
-                    </div>
-                    <div className="sm:col-span-2"><FInput label="Complemento" value={form.service_complement} onChange={(e: any) => upF("service_complement", e.target.value)} /></div>
+                  </div> : <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
+                    <FInput label="CEP" required loading={serviceZipLoading} value={form.service_zip_code} onChange={(e:any)=>{const value=formatZipCode(String(e?.target?.value??""));setForm(current=>({...current,service_zip_code:value}));}}/>
+                    <FInput label="Número" required value={form.service_number} onChange={(e:any)=>upF("service_number",e.target.value)}/>
+                    <FSelect label="Estado" required value={form.service_state} loading={ibgeStatesLoading} onChange={(e:any)=>{const value=e.target.value;upF("service_state",value);upF("service_city","");void loadIbgeCities(value);}} options={[{value:"",label:"Selecionar estado..."},...ibgeStates.map(state=>({value:state.sigla,label:state.sigla+" — "+state.nome}))]}/>
+                    {form.service_state && !ibgeCitiesLoading && ibgeCities.length===0
+                      ? <FInput label="Cidade" required value={form.service_city} onChange={(e:any)=>upF("service_city",e.target.value)}/>
+                      : <FSelect label="Cidade" required value={form.service_city} loading={ibgeCitiesLoading} disabled={!form.service_state} onChange={(e:any)=>upF("service_city",e.target.value)} options={[{value:"",label:form.service_state?"Selecionar cidade...":"Selecione o estado primeiro"},...(form.service_city&&!ibgeCities.some(city=>city.nome===form.service_city)?[{value:form.service_city,label:form.service_city}]:[]),...ibgeCities.map(city=>({value:city.nome,label:city.nome}))]}/>}
+                    <FInput label="Bairro" value={form.service_neighborhood} onChange={(e:any)=>upF("service_neighborhood",e.target.value)}/>
+                    <FInput label="Rua" required value={form.service_street} onChange={(e:any)=>upF("service_street",e.target.value)}/>
+                    <div className="sm:col-span-3"><FInput label="Complemento" value={form.service_complement} onChange={(e:any)=>upF("service_complement",e.target.value)}/></div>
                   </div>}
                 </>}
               </div>

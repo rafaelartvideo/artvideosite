@@ -2,7 +2,9 @@ import { supabase } from "@/lib/supabase";
 export type JobKind = "pickup" | "delivery";
 export type JobStatus = "requested"|"assigned"|"loaded"|"arrived"|"collected"|"received"|"delivered"|"cancelled";
 export type LogisticsJobEvent={status?:JobStatus;action?:string;at?:string;actor?:string;recipient?:string|null;notes?:string|null;previous_start?:string;previous_end?:string;window_start?:string;window_end?:string};
-export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string;window_end:string;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null;events?:LogisticsJobEvent[];loaded_at?:string|null;last_actor?:string|null};
+export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string|null;window_end:string|null;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null;events?:LogisticsJobEvent[];loaded_at?:string|null;last_actor?:string|null};
+export type ScheduledLogisticsJob = LogisticsJob & {window_start:string;window_end:string};
+export function hasLogisticsSchedule(job:LogisticsJob):job is ScheduledLogisticsJob {return Boolean(job.window_start && job.window_end);}
 const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment_type_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes";
 const orderHistoryFields=fields+",loaded_at,last_actor,events";
 export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[]> {
@@ -50,6 +52,7 @@ export async function requestJob(org:string,orderId:string,input:{kind:JobKind;a
   if(error) throw error;
 }
 export async function advanceJob(org:string,job:LogisticsJob,status:JobStatus,extra:{shift_id?:string;recipient?:string;notes?:string}={}) {
+  if(status==="assigned"&&!hasLogisticsSchedule(job))throw Error("Agende a coleta antes de atribuir uma jornada.");
   const {data,error}=await supabase.from("logistics_jobs").update({status,notes:extra.notes??null,recipient:extra.recipient??null,...extra}).eq("organization_id",org).eq("id",job.id).eq("status",job.status).select("id");
   if(error) throw error;
   if(data?.length!==1) throw Error("Operação alterada por outro usuário. Atualize a lista.");
@@ -69,7 +72,10 @@ export async function resolveIncident(org:string,id:string,resolution:string){
  if(error)throw error;if(data?.length!==1)throw Error("Ocorrência já resolvida ou indisponível.");
 }
 export async function rescheduleJob(org:string,job:LogisticsJob,start:string,end:string,notes:string){
- const {data,error}=await supabase.from("logistics_jobs").update({window_start:start,window_end:end,notes}).eq("organization_id",org).eq("id",job.id).eq("status",job.status).eq("window_start",job.window_start).eq("window_end",job.window_end).select("id");
+ let query=supabase.from("logistics_jobs").update({window_start:start,window_end:end,notes}).eq("organization_id",org).eq("id",job.id).eq("status",job.status);
+ query=job.window_start===null?query.is("window_start",null):query.eq("window_start",job.window_start);
+ query=job.window_end===null?query.is("window_end",null):query.eq("window_end",job.window_end);
+ const {data,error}=await query.select("id");
  if(error)throw error;if(data?.length!==1)throw Error("Operação alterada por outro usuário. Atualize a lista.");
 }
 
