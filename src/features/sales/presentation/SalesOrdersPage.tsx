@@ -164,7 +164,7 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
       </AdminCard>)}
     </div>
 
-    {canView && !badPeriod && ordersQuery.isPending ? <AdminWorkspaceSkeleton searchFields={5} columns={8} rows={pageSize} /> : <>
+    
     <AdminSearchPanel title="Buscar pedidos" fields={[
         { value: "query", label: "Pedido, cliente, produto ou SKU", content: <AdminSearchTextField label="Pedido, cliente, produto ou SKU"
           value={search} onChange={value=>setFilter(setSearch,value)}
@@ -211,6 +211,7 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
     {!canView ? <EmptyState icon={ClipboardList} title="Sem permissão para visualizar pedidos"
       message="Solicite acesso ao módulo Vendas."/>
       : badPeriod ? null
+      : ordersQuery.isPending ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} />
       
       : ordersQuery.isError ? <div role="alert" className="space-y-3 rounded-xl border border-destructive/20 bg-card p-5">
         <p className="text-sm text-destructive">{systemErrorMessage(ordersQuery.error,"Falha ao carregar pedidos.")}</p>
@@ -289,7 +290,6 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
         </div>
         
       </AdminProgressiveTable>}
-    </>}
 
     {selectedId && <SalesOrderDetailDialog
       organizationId={organizationId}

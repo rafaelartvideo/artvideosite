@@ -335,7 +335,7 @@ export function TabWorkItems() {
   const completionRatio = overview.total ? Math.round(overview.completed / overview.total * 100) : 0;
 
   return <div className="min-w-0 space-y-5">
-{itemQuery.isPending ? <AdminWorkspaceSkeleton pageHeader searchFields={5} columns={6} rows={pageSize} variant={view === "board" ? "cards" : "table"} /> : <>
+
     <PageHeader title="Compromissos e Tarefas" subtitle="Organize o trabalho, acompanhe promessas e cumpra prazos."
       actions={canCreate ? <BtnPrimary onClick={() => newTask()}>Novo</BtnPrimary> : undefined} />
 
@@ -360,7 +360,7 @@ export function TabWorkItems() {
           <div className="absolute inset-0 rounded-full" style={{ background: "conic-gradient(var(--primary, #1032dc) " + completionRatio + "%, rgba(128,128,128,.13) 0)" }} />
           <div className="absolute inset-[9px] rounded-full bg-card" />
           <div className="relative text-center">
-            <p className="text-2xl font-black tabular-nums text-foreground">{completionRatio}%</p>
+            <p className="text-2xl font-black tabular-nums text-foreground">{itemQuery.isPending ? "—" : `${completionRatio}%`}</p>
             <p className="text-[9px] font-bold uppercase text-muted-foreground">Concluído</p>
           </div>
         </div>
@@ -378,7 +378,7 @@ export function TabWorkItems() {
         <div className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", metric.bg, metric.tint)}><Icon size={20} /></div>
         <div className="min-w-0">
           <p className="text-[11px] font-semibold text-muted-foreground">{metric.label}</p>
-          <p className="text-2xl font-black tabular-nums leading-tight text-foreground">{metric.count}</p>
+          <p className="text-2xl font-black tabular-nums leading-tight text-foreground">{itemQuery.isPending ? "—" : metric.count}</p>
         </div>
       </div>; })}
     </div>
@@ -447,7 +447,7 @@ export function TabWorkItems() {
       </div>
     </AdminSearchPanel>
 
-    {!itemQuery.isError && <>
+    {itemQuery.isPending ? <AdminWorkspaceSkeleton columns={6} rows={pageSize} variant={view === "board" ? "cards" : "table"} /> : !itemQuery.isError && <>
       {view === "overview" && <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
         <AdminCard>
           <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -558,7 +558,6 @@ export function TabWorkItems() {
       {view === "calendar" && <AdminCard><div className="p-4 sm:p-5">
         <MonthCalendar items={filtered} selectedDate={month} setSelectedDate={setMonth} onOpen={openTask} />
       </div></AdminCard>}
-    </>}
     </>}
 
     <WorkItemDialog key={currentSelected?.id || (dialogOpen ? "new" : "closed")} open={dialogOpen}

@@ -295,7 +295,7 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
       subtitle="Acompanhamento em tempo real das ordens de serviço vinculadas aos tipos monitorados das empresas parceiras."
     />
 
-    {listQuery.isPending || optionsQuery.isPending ? <AdminWorkspaceSkeleton searchFields={8} columns={8} rows={pageSize} /> : <>
+    
     <AdminSearchPanel title="Buscar OS" headerActions={<>
       {hasActiveFilters && <AdminSearchClearButton onClick={clearFilters} />}
       <AdminSearchSortMenu value={orderSort} onChange={value => { setOrderSort(value); setPage(1); }}
@@ -361,8 +361,9 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
           <span className="inline-flex items-center border-l border-border pl-4 font-normal text-primary">OS Externa: número informado pela empresa parceira.</span>
         </div>
       }>
-        {total===0&&<EmptyState icon={Search} title="Nenhuma OS monitorada" message="Não há ordens correspondentes aos filtros selecionados."/>}
-        {total>0&&<><div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
+        {listQuery.isPending && <AdminWorkspaceSkeleton columns={8} rows={pageSize} />}
+        {!listQuery.isPending && total===0&&<EmptyState icon={Search} title="Nenhuma OS monitorada" message="Não há ordens correspondentes aos filtros selecionados."/>}
+        {!listQuery.isPending && total>0&&<><div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
           <table className="min-w-[980px]">
             <thead><tr>
               <th className="text-left">OS</th>
@@ -407,6 +408,5 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
         </>}
       </AdminProgressiveTable>
     )}
-    </>}
   </div>;
 }

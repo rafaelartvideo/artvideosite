@@ -299,10 +299,6 @@ export function TabPdv({
     }
   };
 
-  if (bootstrapQuery.isPending) {
-    return <AdminWorkspaceSkeleton pageHeader variant="details" rows={3} columns={4} />;
-  }
-
   const cashOptions = (bootstrap?.cash_accounts || []).map(account => ({ value: account.id, label: account.name }));
   const readiness = bootstrap?.readiness || { active_products: 0, active_payment_methods: 0, ready_payment_methods: 0 };
 
@@ -323,7 +319,7 @@ export function TabPdv({
       </div>}
     />
 
-    {!bootstrap?.configured ? <Section
+    {bootstrapQuery.isPending ? <AdminWorkspaceSkeleton variant="details" rows={3} columns={4} /> : !bootstrap?.configured ? <Section
       title="Configuração inicial do PDV"
       description="O PDV usa o mesmo caixa do Financeiro para não existir saldo duplicado em dois módulos."
       contentClassName="space-y-5"

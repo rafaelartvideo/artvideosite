@@ -1399,7 +1399,7 @@ export function TabProducts({
   return <div className="space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-    {!routeResourceId && (loading && canViewTable ? <AdminWorkspaceSkeleton pageHeader searchFields={4} columns={10} rows={pageSize} /> : <>
+    {!routeResourceId && <>
       <PageHeader
         title="Estoque"
         subtitle={`${products.length} item${products.length !== 1 ? "s" : ""} cadastrado${products.length !== 1 ? "s" : ""}`}
@@ -1489,7 +1489,7 @@ export function TabProducts({
       </AdminSearchPanel>
 
       <AdminProgressiveTable loadedCount={pagedProducts.length} totalCount={filtered.length} countLabel="produtos" hasActiveFilters={hasInventoryFilters} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>
-        {filtered.length === 0 ? (
+        {loading ? <AdminWorkspaceSkeleton columns={10} rows={pageSize} /> : filtered.length === 0 ? (
           <EmptyState
             icon={Package}
             title={hasInventoryFilters ? "Nenhum resultado" : "Nenhum item cadastrado"}
@@ -1607,7 +1607,7 @@ export function TabProducts({
         )}
 
         </AdminProgressiveTable></>}
-    </>)}
+    </>}
 
     {routeResourceId && routeSubpage !== "move" && routeSubpage !== "history" && !drawerOpen && !closingEditorRouteRef.current && (
       catalogQuery.isError || (routeResourceId !== "new" && !catalogQuery.isPending && !products.some((item: any) => item.id === routeResourceId))

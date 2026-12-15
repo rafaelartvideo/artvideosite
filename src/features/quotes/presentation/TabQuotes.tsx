@@ -96,7 +96,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
     </DropdownMenuContent>
   </DropdownMenu>;
   return <div className="min-w-0 space-y-5">
-    {canView && quotesQuery.isPending ? <AdminWorkspaceSkeleton pageHeader={!embedded} searchFields={4} columns={7} rows={pageSize} /> : <>
+    
     {!embedded&&<PageHeader title="Orçamentos" subtitle={total+" solicitações recebidas pelo site"}/>}
     {canView&&<><AdminSearchPanel title="Buscar orçamentos" headerActions={<>
       {hasAdjustments&&<AdminSearchClearButton onClick={clear}/>}
@@ -130,7 +130,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
       </div>
     </AdminSearchPanel>
     <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...quotesQuery.progressive} countLabel="orçamentos" hasActiveFilters={hasActiveFilters}>
-      {quotesQuery.isError?
+      {quotesQuery.isPending ? <AdminWorkspaceSkeleton columns={7} rows={pageSize} /> : quotesQuery.isError?
         <p role="alert" className="p-5 text-sm text-destructive">Não foi possível carregar os orçamentos.</p>:
        !rows.length?<EmptyState icon={FileText} title="Nenhum orçamento encontrado" message="Ajuste os filtros ou aguarde novas solicitações."/>:
        <>
@@ -193,6 +193,5 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
        </>}
       
     </AdminProgressiveTable></>}
-    </>}
   </div>;
 }

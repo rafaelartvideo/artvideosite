@@ -581,7 +581,7 @@ export function TabInventory({ routeResourceId, routeSubpage, onRouteChange }: T
   return <div className="min-w-0 space-y-5 md:space-y-3 [&>header]:md:pb-3">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-    {!routeResourceId && (itemsQuery.isPending && canViewTable ? <AdminWorkspaceSkeleton pageHeader searchFields={4} columns={8} rows={pageSize} /> : <>
+    {!routeResourceId && <>
       <PageHeader title="Estoque" subtitle="Controle de itens, fornecedores, custos e movimentações do almoxarifado" actions={canCreate ? <AdminButton onClick={openNewPage} className="text-xs"><Plus size={14} /> Novo item</AdminButton> : null} />
 
       {canViewTable && <><AdminSearchPanel title="Buscar estoque" headerActions={<>
@@ -603,7 +603,7 @@ export function TabInventory({ routeResourceId, routeSubpage, onRouteChange }: T
         </div>
       </AdminSearchPanel>
 
-      <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...itemsQuery.progressive} countLabel="itens" hasActiveFilters={hasFilters}>{items.length === 0 ? <EmptyState icon={Package} title={totalItems === 0 && !hasFilters ? "Nenhum item em estoque" : "Nenhum item encontrado"} message={totalItems === 0 && !hasFilters ? "Cadastre um item para começar a controlar o inventário." : "Ajuste os filtros para encontrar a peça."} /> : <>
+      <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...itemsQuery.progressive} countLabel="itens" hasActiveFilters={hasFilters}>{itemsQuery.isPending ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} /> : items.length === 0 ? <EmptyState icon={Package} title={totalItems === 0 && !hasFilters ? "Nenhum item em estoque" : "Nenhum item encontrado"} message={totalItems === 0 && !hasFilters ? "Cadastre um item para começar a controlar o inventário." : "Ajuste os filtros para encontrar a peça."} /> : <>
         <div className="divide-y divide-[#0d1b2e]/8 md:hidden">{pagedItems.map((item: any) => {
           const quantity = Number(item.quantity ?? 0);
           const minQuantity = Number(item.min_quantity ?? 0);
@@ -624,7 +624,7 @@ export function TabInventory({ routeResourceId, routeSubpage, onRouteChange }: T
         })}</tbody></table></div>
         
       </>}</AdminProgressiveTable></>}
-    </>)}
+    </>}
 
     {routeResourceId && !routePageReady && <AdminCard className="p-8"><LoadingState /></AdminCard>}
 
