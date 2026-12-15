@@ -9,6 +9,9 @@ create unique index if not exists os_situations_org_automation_key_uidx
 alter table public.service_orders
  add column if not exists order_intake_mode text check(order_intake_mode in ('store','pickup','dropoff','onsite')),
  add column if not exists order_intake_received_at timestamptz;
+-- Coleta não agendada permanece solicitada; sem datas fictícias.
+alter table public.logistics_jobs alter column window_start drop not null, alter column window_end drop not null;
+alter table public.logistics_jobs add constraint logistics_jobs_window_required_for_assignment check ((window_start is not null and window_end is not null and window_end>window_start) or (window_start is null and window_end is null and kind='pickup' and order_id is not null and shift_id is null and status in ('requested','cancelled')));
 -- O campo novo é histórico de entrada, não muda o significado de order_type nos documentos e filtros.
 
 create or replace function private.order_flow_normalize(v text) returns text
@@ -300,9 +303,9 @@ begin
  d:=replace(d,'    order_type,','    order_type,'||chr(10)||'    order_intake_mode,');
  d:=replace(d,'    v_source.order_type,','    v_source.order_type,'||chr(10)||'    v_source.order_intake_mode,');
  old_part:='  return jsonb_build_object('||chr(10)||'    ''id'', v_order.id,';
- new_part:='  if p_payload ? ''pickup_window_start'' or p_payload ? ''pickup_window_end'' then
-    if v_order.order_intake_mode is distinct from ''pickup'' then raise exception ''Solicitação de coleta não autorizada.'' using errcode=''42501'';end if;
-    if nullif(p_payload->>''pickup_window_start'','''') is null or nullif(p_payload->>''pickup_window_end'','''') is null or (p_payload->>''pickup_window_end'')::timestamptz <= (p_payload->>''pickup_window_start'')::timestamptz or (p_payload->>''pickup_window_end'')::timestamptz<=now() then raise exception ''Confira o período de coleta.'' using errcode=''22023'';end if;
+ new_part:='  if v_order.order_intake_mode = ''pickup'' then
+    if not (private.can_access_field_tracking(p_organization_id,''field_tracking.view'') and private.can_access_field_tracking(p_organization_id,''field_tracking.manage'')) and not (private.can_access_field_tracking(p_organization_id,''field_tracking.jobs.view'') and private.can_access_field_tracking(p_organization_id,''field_tracking.jobs.request_pickup'') and private.has_effective_organization_permission(p_organization_id,''orders.view'')) then raise exception ''Solicitação de coleta não autorizada.'' using errcode=''42501'';end if;
+    if (nullif(p_payload->>''pickup_window_start'','''') is null) <> (nullif(p_payload->>''pickup_window_end'','''') is null) or (p_payload->>''pickup_window_end'')::timestamptz <= (p_payload->>''pickup_window_start'')::timestamptz or (p_payload->>''pickup_window_end'')::timestamptz<=now() then raise exception ''Confira o período de coleta.'' using errcode=''22023'';end if;
     insert into public.logistics_jobs(organization_id,order_id,kind,address,window_start,window_end)
     values(p_organization_id,p_order_id,''pickup'',concat_ws('', '',nullif(v_order.service_street,''''),nullif(v_order.service_number,''''),nullif(v_order.service_complement,''''),nullif(v_order.service_neighborhood,''''),nullif(v_order.service_city,''''),nullif(v_order.service_state,''''),nullif(v_order.service_zip_code,'''')),(p_payload->>''pickup_window_start'')::timestamptz,(p_payload->>''pickup_window_end'')::timestamptz);
   end if;

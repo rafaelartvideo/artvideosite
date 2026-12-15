@@ -14,7 +14,7 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import type { FieldTrackingUnit } from "../domain/field-tracking";
 import { registerDriverWithTracker, type DriverTrackerMode, finishShift, listFleet, listClosedShifts, createJourney, listDriverAvatars, listDriverRegistrationPhotos, listDriverWhatsapps, type Shift } from "../infrastructure/logistics.repository";
 
-import {listJobs,jobReference,advanceJob} from "../infrastructure/logistics-jobs.repository";
+import {listJobs,jobReference,advanceJob,hasLogisticsSchedule} from "../infrastructure/logistics-jobs.repository";
 import {LogisticsJobsWorkspace,LOGISTICS_DRAG_TYPE} from "./LogisticsJobsWorkspace";
 import {AdminLegendFilter,AdminProgressiveTable} from "@/shared/ui/admin/AdminProgressiveTable";
 import {RoutesWorkspace} from "./RoutesWorkspace";
@@ -143,7 +143,7 @@ export function FleetWorkspace({ organizationId, units, mode="fleet" }: {organiz
   const personalTracker=orgUnits.find(u=>u.unit_type==="technician"&&u.linked_user_id===selectedDriverProfile);
   const phoneAvailable=Boolean(selectedDriverProfile&&(!personalTracker||personalTracker.is_active&&personalTracker.tracking_provider==="native"&&!activeShifts.some(s=>s.tracker_id===personalTracker.id)));
   const freeTrackers=orgUnits.filter(u=>u.is_active&&!activeShifts.some(s=>s.tracker_id===u.id)&&(!u.linked_user_id||u.linked_user_id===selectedDriverProfile)&&!(u.unit_type==="technician"&&u.tracking_provider==="native"));
-  const availableJobs=(jobs.data??[]).filter(j=>j.status==="requested"&&!j.shift_id);
+  const availableJobs=(jobs.data??[]).filter(j=>j.status==="requested"&&!j.shift_id&&hasLogisticsSchedule(j));
   const matchingJobs=availableJobs.filter(j=>[jobReference(j),j.address,j.pickup_contact].join(" ").toLowerCase().includes(jobSearch.toLowerCase()));
   const validIdentity=freeDrivers.some(d=>d.id===driver)&&freeVehicles.some(v=>v.id===vehicle)&&(tracker==="phone"?phoneAvailable:freeTrackers.some(t=>t.id===tracker));
   const validRoute=Number.isFinite(Date.parse(planned))&&(originMode==="gps"||validManualJourneyOrigin(origin))&&destinationSelected&&jobIds.every(id=>availableJobs.some(j=>j.id===id));

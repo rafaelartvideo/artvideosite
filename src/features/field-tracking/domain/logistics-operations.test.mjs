@@ -8,7 +8,8 @@ test("rescheduling keeps custody and records previous and new windows",()=>{
  assert.match(migration,/Somente a gestão pode reagendar/);
  assert.match(migration,/'action','rescheduled'/);
  assert.match(migration,/'previous_start',old.window_start,'previous_end',old.window_end/);
- assert.match(repo,/\.eq\("window_start",job.window_start\)\.eq\("window_end",job.window_end\)/);
+ assert.match(repo,/job.window_start===null\?query\.is\("window_start",null\):query\.eq\("window_start",job.window_start\)/);
+ assert.match(repo,/job.window_end===null\?query\.is\("window_end",null\):query\.eq\("window_end",job.window_end\)/);
 });
 test("incidents respect job access and cannot be resolved twice",()=>{
  assert.match(migration,/alter table public.logistics_incidents enable row level security/);
@@ -49,4 +50,25 @@ test("operation details use a full modal with inline evidence navigation and foo
  assert.match(workspace,/footer=\{<div[^\n]*Atribuir jornada/);
  assert.doesNotMatch(navigation,/waze/i);
  assert.doesNotMatch(driver,/waze/i);
+});
+
+test("coleta sem agendamento aparece na logística e não pode ser atribuída antes de informar período",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20261215170000_order_automatic_situations.sql",import.meta.url),"utf8");
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const editor=readFileSync(new URL("../../orders/application/useOrderEditorWorkflow.ts",import.meta.url),"utf8");
+ const location=readFileSync(new URL("../../orders/presentation/OrderServiceLocationSection.tsx",import.meta.url),"utf8");
+ assert.match(sql,/window_start is null and window_end is null and kind='pickup' and order_id is not null and shift_id is null and status in \('requested','cancelled'\)/);
+ assert.match(sql,/if v_order.order_intake_mode = ''pickup'' then/);
+ assert.match(editor,/const createPickup = !editingOrder && !isDisposal && formState.form.order_intake_mode === "pickup";/);
+ assert.match(editor,/pickup_window_start:pickupRequested\?new Date/);
+ assert.match(workspace,/Pendente de agendamento/);
+ assert.match(workspace,/period\(job\)/);
+ assert.match(repo,/status==="assigned"&&!hasLogisticsSchedule\(job\)/);
+ assert.match(location,/<FToggle label="Usar endereço cadastrado do cliente"/);
+ assert.match(location,/sm:grid-cols-3/);
+ assert.match(location,/sm:col-span-3/);
+ const labels=["CEP","Número","Estado","Cidade","Bairro","Rua","Complemento"];
+ const address=location.slice(location.indexOf(' : <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">'));
+ assert.ok(labels.every((label,i)=>address.indexOf('label="'+label+'"')>=0&&(i===0||address.indexOf('label="'+label+'"')>address.indexOf('label="'+labels[i-1]+'"'))));
+ assert.doesNotMatch(location,/AdminActiveStateButton|OrderAddressSelect/);
 });

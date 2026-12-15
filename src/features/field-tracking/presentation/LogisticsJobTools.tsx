@@ -9,7 +9,7 @@ import {listIncidents,reportIncident,resolveIncident,rescheduleJob,canCancelLogi
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const labels:Record<IncidentCategory,string>={absent:"Cliente ausente",address:"Endereço incorreto",vehicle:"Problema no veículo",damage:"Avaria",delay:"Atraso",other:"Outros"};
 const terminal=(job:LogisticsJob)=>["received","delivered","cancelled"].includes(job.status);
-const local=(s:string)=>{const d=new Date(s);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
+const local=(s:string|null)=>{if(!s)return "";const d=new Date(s);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 export type LogisticsAction="incident"|"schedule"|"cancel"|"evidence";
 export function LogisticsJobTools({org,job,manager=false,cardHeader=false,embeddedAction,onBack,onBusyChange}:{org:string;job:LogisticsJob;manager?:boolean;cardHeader?:boolean;embeddedAction?:Exclude<LogisticsAction,"evidence">;onBack?:()=>void;onBusyChange?:(busy:boolean)=>void}){
  const [evidenceOpen,setEvidenceOpen]=useState(false);
@@ -24,7 +24,7 @@ export function LogisticsJobTools({org,job,manager=false,cardHeader=false,embedd
  useEffect(()=>{onBusyChange?.(busy);return()=>onBusyChange?.(false);},[busy,onBusyChange]);
  const qc=useQueryClient();
  const q=useQuery({queryKey:["logistics-incidents",org,job.id],queryFn:()=>listIncidents(org,job.id),enabled:open==="incident",retry:false,refetchOnWindowFocus:false});
- const validSchedule=Boolean(start&&end&&Date.parse(end)>Date.parse(start)&&Date.parse(end)>Date.now()&&(Date.parse(start)!==Date.parse(job.window_start)||Date.parse(end)!==Date.parse(job.window_end)));
+ const validSchedule=Boolean(start&&end&&Date.parse(end)>Date.parse(start)&&Date.parse(end)>Date.now()&&(Date.parse(start)!==Date.parse(job.window_start||"")||Date.parse(end)!==Date.parse(job.window_end||"")));
  const execute=async(action:()=>Promise<void>,close=false)=>{if(busy)return;setBusy(true);setError("");try{await action();setDescription("");setResolution("");setResolving(null);await Promise.all([qc.invalidateQueries({queryKey:["logistics-incidents",org,job.id]}),qc.invalidateQueries({queryKey:["logistics-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-my-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-route-jobs",org]})]);if(close)setOpen(null);}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  const canSchedule=manager&&["requested","assigned","arrived","loaded"].includes(job.status);
  const canCancel=manager&&canCancelLogisticsJob(job);
