@@ -53,6 +53,9 @@ const createEmptyOrderForm = () => ({
   internal_notes: "",
   customer_notes: "",
   order_type: "internal" as OrderType,
+  order_intake_mode: "store" as "" | "store" | "pickup" | "dropoff" | "onsite",
+  pickup_window_start: "",
+  pickup_window_end: "",
   service_state: "",
   service_city: "",
   service_street: "",
@@ -155,6 +158,8 @@ export function useOrderFormState() {
       internal_notes: order.internal_notes || "",
       customer_notes: order.customer_notes || "",
       order_type: order.order_type === "external" ? "external" : "internal",
+      order_intake_mode: order.order_intake_mode || "",
+      pickup_window_start: "", pickup_window_end: "",
       service_state:
         order.order_type === "external" ? order.service_state || "" : "",
       service_city:

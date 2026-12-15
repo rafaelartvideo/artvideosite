@@ -55,7 +55,7 @@ export function prepareOrderForm({
     return { error: "Selecione o tipo de atendimento da OS." };
   }
 
-  if (!String(form.situation_id || "").trim()) {
+  if (!String(form.situation_id || "").trim() && !(!editingOrder && form.automatic_initial_situation === true)) {
     return { error: "Selecione a situação da OS." };
   }
 
@@ -220,6 +220,7 @@ export function buildOrderPayload({
     customer_notes: form.customer_notes || null,
     custom_field_values: form.custom_field_values || {},
     order_type: form.order_type,
+    ...(!editingOrder ? { order_intake_mode: form.order_intake_mode || null } : {}),
     service_zip_code: external ? prepared.serviceAddress.zipCode : null,
     service_state: external ? prepared.serviceAddress.state : null,
     service_city: external ? prepared.serviceAddress.city : null,
