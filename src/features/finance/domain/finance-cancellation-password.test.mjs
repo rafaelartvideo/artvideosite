@@ -57,3 +57,15 @@ test("numeric cancellation passwords require previous secret or dedicated reset 
  assert.ok(input.includes("rightAction="));
  assert.ok(input.includes("EyeOff"));
 });
+
+
+test("reported receipts can be cancelled without fabricating a settlement",()=>{
+ const sql=read("supabase/migrations/20261215164940_finance_reported_receipt_cancellation.sql");
+ const ui=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+ assert.ok(sql.includes("reported_receipt_cancelled"));
+ assert.ok(sql.includes("security_invoker=true"));
+ assert.ok(sql.includes("extensions.crypt(p_password,v_hash)"));
+ assert.doesNotMatch(sql,/insert into public\.financial_settlements/i);
+ assert.ok(ui.includes("Cancelar recebimento informado"));
+ assert.ok(ui.includes("reportedPending>0"));
+});

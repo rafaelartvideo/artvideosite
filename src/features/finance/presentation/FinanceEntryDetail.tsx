@@ -36,6 +36,7 @@ function eventLabel(type: string) {
     settlement_registered: "Baixa registrada",
     settlement_posted: "Liquidação confirmada",
     settlement_reversed: "Baixa estornada",
+    reported_receipt_cancelled: "Recebimento informado cancelado",
     document_attached: "Documento anexado",
     document_archived: "Documento arquivado",
     recurring_generated: "Ocorrência recorrente gerada",

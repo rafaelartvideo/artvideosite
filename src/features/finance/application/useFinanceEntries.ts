@@ -2,6 +2,7 @@ import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePag
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 import type { FinancialApprovalAction, FinancialEntryDraft, FinancialEntryType, FinancialSettlementDraft } from "../domain/finance.types";
 import {
   decideFinancialEntry,
@@ -164,7 +165,9 @@ export function useFinanceEntries(
     },
   });
 
+  const cancelReportedMutation=useMutation({gcTime:0,mutationFn:async({entryId,reason,password}:{entryId:string;reason:string;password:string})=>{const {data,error}=await (supabase as any).rpc("cancel_financial_reported_receipts_v1",{p_organization_id:organizationId,p_entry_id:entryId,p_reason:reason,p_password:password});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Não foi possível cancelar o recebimento.");return data;},onSuccess:async(_result,variables)=>{void queryClient.invalidateQueries({queryKey:["finance","cancelled-settlements",organizationKey]});await invalidateEntry(variables.entryId);}});
   return {
+    cancelReportedMutation,
     organizationId,
     entriesQuery,
     counterpartiesQuery,

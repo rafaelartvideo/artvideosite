@@ -62,13 +62,13 @@ export function FinanceCancellationPasswordDialog({organizationId,onClose}:{orga
 const PAGE_SIZE=20;
 type EntryType="receivable"|"payable";
 type CancelledRow={
- id:string;financial_entry_id:string;entry_type:EntryType;occurred_at:string;reversed_at:string|null;reversed_by:string|null;reversal_reason:string|null;gross_amount:number;payment_method_name_snapshot:string|null;financial_account_name_snapshot:string|null;
+ id:string;cancellation_kind?:"settlement"|"reported_receipt";financial_entry_id:string;entry_type:EntryType;occurred_at:string;reversed_at:string|null;reversed_by:string|null;reversal_reason:string|null;gross_amount:number;payment_method_name_snapshot:string|null;financial_account_name_snapshot:string|null;
  entry:{id:string;description:string;origin_type:string;origin_reference:string|null;source_details:Record<string,unknown>|null;counterpart_name_snapshot:string|null};actor?:string|null;
 };
 async function loadCancelled(organizationId:string,page:number,types:EntryType[],search:string,field:string,kind:string,from:string,to:string){
  // The composite FK and both RLS policies scope the embedded title to the same organization.
- let request=(supabase as any).from("financial_settlements")
-  .select("id,financial_entry_id,entry_type,occurred_at,reversed_at,reversed_by,reversal_reason,gross_amount,payment_method_name_snapshot,financial_account_name_snapshot,entry:financial_entries!financial_settlements_organization_id_financial_entry_id_fkey!inner(id,description,origin_type,origin_reference,source_details,counterpart_name_snapshot)",{count:"exact"})
+ let request=(supabase as any).from("financial_cancellation_history")
+  .select("id,financial_entry_id,entry_type,occurred_at,reversed_at,reversed_by,reversal_reason,gross_amount,payment_method_name_snapshot,financial_account_name_snapshot,entry,cancellation_kind",{count:"exact"})
   .eq("organization_id",organizationId).eq("settlement_status","reversed").in("entry_type",types);
  if(kind!=="all")request=request.eq("entry_type",kind);
  if(from)request=request.gte("reversed_at",new Date(from+"T00:00:00").toISOString());
@@ -76,7 +76,7 @@ async function loadCancelled(organizationId:string,page:number,types:EntryType[]
  if(search){
   if(field==="reason")request=request.ilike("reversal_reason","%"+search+"%");
   else if(field==="payment")request=request.ilike("payment_method_name_snapshot","%"+search+"%");
-  else request=request.or("description.ilike.%"+search+"%,counterpart_name_snapshot.ilike.%"+search+"%,origin_reference.ilike.%"+search+"%,source_details->>os_number.ilike.%"+search+"%",{referencedTable:"entry"});
+  else request=request.or("description.ilike.%"+search+"%,counterpart_name_snapshot.ilike.%"+search+"%,origin_reference.ilike.%"+search+"%,os_number.ilike.%"+search+"%");
  }
  const {data,error,count}=await request.order("reversed_at",{ascending:false}).order("id",{ascending:false}).range((page-1)*PAGE_SIZE,page*PAGE_SIZE-1);
  if(error)throw error;
@@ -134,7 +134,7 @@ export function FinanceCancelledSettlementsSection({organizationId,canViewReceiv
    {query.isPending?<AdminWorkspaceSkeleton columns={7} rows={10}/>:query.isError?<div role="alert" className="p-5 text-sm text-destructive">{systemErrorMessage(query.error,"Não foi possível consultar as baixas canceladas.")}</div>:rows.length===0?<div className="p-5"><EmptyState icon={RotateCcw} title="Nenhuma baixa cancelada encontrada" description="Os cancelamentos de baixas aparecerão aqui."/></div>:<>
     <div className="divide-y divide-border md:hidden">{rows.map(row=><button type="button" key={row.id} onClick={()=>open(row)} className="block w-full space-y-2 p-4 text-left text-xs hover:bg-muted/40"><span className="flex justify-between gap-2"><strong>{row.entry.description}</strong><strong className="tabular-nums text-destructive">{formatCurrency(row.gross_amount)}</strong></span><span className="block">{row.entry.counterpart_name_snapshot||"—"}</span><span className="block">{row.reversal_reason||"—"}</span><span className="flex justify-between gap-2"><span>{date(row.reversed_at)} · {row.actor||"Não identificado"}</span><CancelledBadge/></span></button>)}</div>
     <FinanceTableSurface className="hidden md:block" embedded><table className="w-full min-w-[900px]"><thead><tr>{["Origem","Cliente / parceiro / fornecedor","Baixa original","Cancelamento","Motivo","Valor","Situação"].map((label,i)=><th key={label} className={i===5?"text-right":"text-left"}>{label}</th>)}</tr></thead><tbody>
-     {rows.map(row=><FinanceTableRow key={row.id} label={"Abrir extrato "+row.entry.description} onOpen={()=>open(row)}><td className="max-w-48 text-xs"><Origin row={row}/></td><td className="max-w-48 text-xs font-semibold">{row.entry.counterpart_name_snapshot||"—"}</td><td className="text-xs">{date(row.occurred_at)}<p className="text-muted-foreground">{row.payment_method_name_snapshot||"—"} · {row.financial_account_name_snapshot||"—"}</p></td><td className="text-xs">{date(row.reversed_at)}<p className="font-semibold">{row.actor||"Responsável não identificado"}</p></td><td className="max-w-56 text-xs"><p className="line-clamp-2" title={row.reversal_reason||undefined}>{row.reversal_reason||"—"}</p></td><td className="text-right text-xs font-bold tabular-nums text-destructive">{formatCurrency(row.gross_amount)}</td><td><CancelledBadge/></td></FinanceTableRow>)}
+     {rows.map(row=><FinanceTableRow key={row.id} label={"Abrir extrato "+row.entry.description} onOpen={()=>open(row)}><td className="max-w-48 text-xs"><Origin row={row}/></td><td className="max-w-48 text-xs font-semibold">{row.entry.counterpart_name_snapshot||"—"}</td><td className="text-xs">{row.cancellation_kind==="reported_receipt"?"Recebimento informado":date(row.occurred_at)}<p className="text-muted-foreground">{row.payment_method_name_snapshot||"—"} · {row.financial_account_name_snapshot||"—"}</p></td><td className="text-xs">{date(row.reversed_at)}<p className="font-semibold">{row.actor||"Responsável não identificado"}</p></td><td className="max-w-56 text-xs"><p className="line-clamp-2" title={row.reversal_reason||undefined}>{row.reversal_reason||"—"}</p></td><td className="text-right text-xs font-bold tabular-nums text-destructive">{formatCurrency(row.gross_amount)}</td><td><CancelledBadge/></td></FinanceTableRow>)}
     </tbody></table></FinanceTableSurface>
    </>}
   </AdminProgressiveTable>
