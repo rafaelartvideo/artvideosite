@@ -21,3 +21,23 @@ test("cancellation password is validated server-side and history is read from or
  const panel=read("src/features/finance/presentation/FinanceSettlementPanel.tsx");
  assert.ok(panel.includes("await onReverse(reverseId, reason, password)"));
 });
+
+test("cancellation shortcuts and live finance loss queries share the established permission and reversal flow",()=>{
+ const ui=read("src/features/finance/presentation/FinanceCancellationDialogs.tsx");
+ const losses=read("src/features/finance/presentation/FinanceLossesSection.tsx");
+ assert.ok(ui.includes("admin-search-composite"));
+ assert.ok(ui.includes('aria-label="Data inicial"'));
+ assert.ok(ui.includes('aria-label="Data final"'));
+ assert.doesNotMatch(ui,/> Atualizar<\/AdminButton>/);
+ assert.doesNotMatch(losses,/> Atualizar<\/AdminButton>/);
+ const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+ assert.equal((entries.match(/onSelect=\{\(\) => openCancellation\(entry\.id\)\}/g)||[]).length,2);
+ assert.ok(entries.includes('className="mr-auto"'));
+ assert.ok(entries.includes('hasPermission("finance.settlements.reverse")'));
+ const panel=read("src/features/finance/presentation/FinanceSettlementPanel.tsx");
+ assert.ok(panel.includes("cancellable.length === 1"));
+ assert.ok(panel.includes("Selecione a baixa que deseja cancelar."));
+ const sync=read("src/infrastructure/query/QueryRealtimeSync.tsx");
+ assert.ok(sync.includes('{ table: "financial_losses", keys: [["finance", "losses"]] }'));
+ assert.ok(sync.includes('{ table: "service_order_terminal_closures", keys: [["finance", "losses"]] }'));
+});

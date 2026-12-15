@@ -1,7 +1,7 @@
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { CircleHelp, RefreshCcw, TrendingDown } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
@@ -70,7 +70,6 @@ function formatDate(value: string) {
 
 export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () => void } = {}) {
   const { activeOrganizationId } = useAuth();
-  const queryClient = useQueryClient();
   const organizationId = activeOrganizationId || "";
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -225,7 +224,7 @@ export function FinanceLossesSection({ onInitialReady }: { onInitialReady?: () =
       {value:"status",label:"Situação",content:<FSelect label="Situação" value={status} onChange={(e:any)=>{setStatus(e.target.value);setMetricFilter("all");}} options={STATUS_OPTIONS}/>},
       {value:"from",label:"Data inicial",content:<FInput label="De" type="date" value={from} onChange={(e:any)=>{setFrom(e.target.value);if(to&&e.target.value>to)setTo(e.target.value);}}/>},
       {value:"to",label:"Data final",content:<FInput label="Até" type="date" value={to} onChange={(e:any)=>{setTo(e.target.value);if(from&&e.target.value<from)setFrom(e.target.value);}}/>}
-    ]} headerActions={<div className="flex items-center gap-2">{hasFilters&&<AdminSearchClearButton onClick={clearFilters}/>}<AdminButton variant="secondary" size="sm" loading={listQuery.isFetching} onClick={()=>queryClient.invalidateQueries({queryKey:key})}><RefreshCcw size={15}/> Atualizar</AdminButton></div>}/>
+    ]} headerActions={hasFilters?<AdminSearchClearButton onClick={clearFilters}/>:undefined}/>
     <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...listQuery.progressive} countLabel="registros" hasActiveFilters={hasFilters}>
       {busy ? <AdminWorkspaceSkeleton columns={6} rows={Math.min(pageSize,10)} />
       : error ? <div role="alert" className="p-5 text-sm text-destructive">

@@ -15,7 +15,7 @@ import { AdminSearchPanel, AdminSearchTextField, AdminSearchClearButton } from "
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
-import { RotateCcw, RefreshCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 
 export function FinanceCancellationPasswordDialog({organizationId,onClose}:{organizationId:string;onClose:()=>void}){
  const [password,setPassword]=useState("");
@@ -110,9 +110,15 @@ export function FinanceCancelledSettlementsSection({organizationId,canViewReceiv
    {value:"field",label:"Buscar por",content:<FSelect label="Buscar por" value={field} onChange={(e:any)=>{setField(e.target.value);setSearch("");setDebouncedSearch("");}} options={[{value:"entry",label:"Cliente, OS ou venda"},{value:"reason",label:"Motivo"},{value:"payment",label:"Forma de pagamento"}]}/>},
    {value:"search",label:"Buscar",content:<AdminSearchTextField label="Buscar" value={search} onChange={setSearch} placeholder={field==="reason"?"Motivo":field==="payment"?"Forma de pagamento":"Cliente, OS ou venda"}/>},
    {value:"kind",label:"Tipo",content:<FSelect label="Tipo" value={kind} onChange={(e:any)=>setKind(e.target.value)} options={[{value:"all",label:"Todas"},...(canViewReceivable?[{value:"receivable",label:"Recebimentos"}]:[]),...(canViewPayable?[{value:"payable",label:"Pagamentos"}]:[])]}/>},
-   {value:"from",label:"Data inicial",content:<FInput label="De" type="date" value={from} onChange={(e:any)=>{setFrom(e.target.value);if(to&&e.target.value>to)setTo(e.target.value);}}/>},
-   {value:"to",label:"Data final",content:<FInput label="Até" type="date" value={to} onChange={(e:any)=>{setTo(e.target.value);if(from&&e.target.value<from)setFrom(e.target.value);}}/>}
-  ]} headerActions={<div className="flex items-center gap-2">{hasFilters&&<AdminSearchClearButton onClick={clear}/>}<AdminButton variant="secondary" size="sm" loading={query.isFetching} onClick={()=>void query.refetch()}><RefreshCcw size={15}/> Atualizar</AdminButton></div>}/>
+   {value:"period",label:"Período",content:<div className="min-w-0">
+    <div className="mb-1 flex min-w-0 text-[11px] font-bold uppercase tracking-wider text-[#5a6a82]"><span className="min-w-0 flex-1 pr-2">Data inicial</span><span className="min-w-0 flex-1 pl-2">Data final</span></div>
+    <div className="admin-search-composite flex h-9 w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors focus-within:bg-card">
+      <input type="date" aria-label="Data inicial" value={from} onChange={e=>{setFrom(e.target.value);if(to&&e.target.value>to)setTo(e.target.value);}} className="h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-transparent lg:px-2 xl:text-xs"/>
+      <span className="h-6 w-px shrink-0 bg-border" aria-hidden="true"/>
+      <input type="date" aria-label="Data final" value={to} onChange={e=>{setTo(e.target.value);if(from&&e.target.value<from)setFrom(e.target.value);}} className="h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-transparent lg:px-2 xl:text-xs"/>
+    </div>
+   </div>}
+  ]} headerActions={hasFilters?<AdminSearchClearButton onClick={clear}/>:undefined}/>
   <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...query.progressive} countLabel="baixas canceladas" hasActiveFilters={hasFilters}>
    {query.isPending?<AdminWorkspaceSkeleton columns={7} rows={10}/>:query.isError?<div role="alert" className="p-5 text-sm text-destructive">{systemErrorMessage(query.error,"Não foi possível consultar as baixas canceladas.")}</div>:rows.length===0?<div className="p-5"><EmptyState icon={RotateCcw} title="Nenhuma baixa cancelada encontrada" description="Os cancelamentos de baixas aparecerão aqui."/></div>:<>
     <div className="divide-y divide-border md:hidden">{rows.map(row=><button type="button" key={row.id} onClick={()=>open(row)} className="block w-full space-y-2 p-4 text-left text-xs hover:bg-muted/40"><span className="flex justify-between gap-2"><strong>{row.entry.description}</strong><strong className="tabular-nums text-destructive">{formatCurrency(row.gross_amount)}</strong></span><span className="block">{row.entry.counterpart_name_snapshot||"—"}</span><span className="block">{row.reversal_reason||"—"}</span><span className="flex justify-between gap-2"><span>{date(row.reversed_at)} · {row.actor||"Não identificado"}</span><CancelledBadge/></span></button>)}</div>

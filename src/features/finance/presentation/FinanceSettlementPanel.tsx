@@ -21,15 +21,17 @@ function statusLabel(status: string) {
 }
 
 export function FinanceSettlementPanel({
-  detail, canReverse, reversePending, error, onReverse,
+  detail, canReverse, reversePending, error, onReverse, initialCancel = false,
 }: {
   detail: FinancialEntryDetail;
   canReverse: boolean;
+  initialCancel?: boolean;
   reversePending: boolean;
   error?: unknown;
   onReverse: (settlementId: string, reason: string, password: string) => Promise<void>;
 }) {
-  const [reverseId, setReverseId] = useState<string | null>(null);
+  const cancellable = detail.settlements.filter(item => item.settlement_status !== "reversed");
+  const [reverseId, setReverseId] = useState<string | null>(() => initialCancel && canReverse && cancellable.length === 1 ? cancellable[0].id : null);
   const originReference = detail.origin_type === "service_order"
     ? financeServiceOrderLabel(detail.source_details?.os_number || detail.origin_reference)
     : formatFinanceOriginLabel(detail.origin_reference || (detail.origin_type === "manual" ? "Lançamento manual" : "Financeiro"));
@@ -43,7 +45,7 @@ export function FinanceSettlementPanel({
 
   const reverse = async () => {
     const reason = reverseReason.trim();
-    if (!reverseId) return;
+    if (!reverseId || reversePending || !canReverse || !cancellable.some(item => item.id === reverseId)) return;
     if (!reason) { setReverseReasonError("Informe o motivo do cancelamento."); return; }
     if(!password){setCancelError("Informe a senha de cancelamento.");return;}
     try {
@@ -60,6 +62,7 @@ export function FinanceSettlementPanel({
   };
 
   return <>
+    {initialCancel && canReverse && cancellable.length > 1 && <p className="mb-3 text-xs text-muted-foreground">Selecione a baixa que deseja cancelar.</p>}
     <FinanceTableSurface>
         <table className="w-full min-w-[760px] text-sm">
           <thead className="border-b border-border bg-muted/50 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -69,7 +72,7 @@ export function FinanceSettlementPanel({
               <th scope="col" className="px-4 py-3 text-right">Principal</th>
               <th scope="col" className="px-4 py-3 text-right">Valor da baixa</th>
               <th scope="col" className="px-4 py-3 text-left">Situação</th>
-              <th scope="col" className="px-4 py-3 text-right">Ações</th>
+              <th scope="col" className="px-4 py-3 text-left">Ações</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -113,7 +116,7 @@ export function FinanceSettlementPanel({
                   <span className={"inline-flex rounded-full border px-2 py-1 text-[10px] font-bold uppercase " + STATUS_TONE_CLASSES[item.settlement_status === "posted" ? "success" : item.settlement_status === "scheduled" ? "waiting" : "danger"].badge}>{statusLabel(item.settlement_status)}</span>
                 </td>
                 <td className="px-4 py-3">
-                  <div className="flex flex-wrap justify-end gap-2">
+                  <div className="flex flex-wrap justify-start gap-2">
                     {item.settlement_status !== "reversed" && canReverse && <AdminButton size="sm" variant="danger" disabled={reversePending} onClick={() => { setReverseId(item.id); setReverseReason(""); setReverseReasonError(""); setPassword(""); setCancelError(""); }}><RotateCcw size={14} /> Cancelar baixa</AdminButton>}
                   </div>
                 </td>

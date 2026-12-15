@@ -55,7 +55,7 @@ function EntryDetailContent({
   detail, accounts, paymentMethods, canEdit, canSettle, canReverseSettlement,
   settlementPending,
   reverseSettlementPending, settlementError, onEdit,
-  onRegisterSettlement, onReverseSettlement, scrollContainerRef, initialSettlementOpen,
+  onRegisterSettlement, onReverseSettlement, scrollContainerRef, initialSettlementOpen, initialCancel,
   forecastPending, onAdjustInstallment,
 }: Parameters<typeof FinanceEntryDetail>[0]) {
   const [tab, setTab] = useState<EntryTab>(initialSettlementOpen ? "settlements" : "overview");
@@ -255,7 +255,7 @@ function EntryDetailContent({
     </div>}
 
     {tab === "settlements" && <FinanceSettlementPanel
-      detail={detail} canReverse={canReverseSettlement}
+      detail={detail} canReverse={canReverseSettlement} initialCancel={initialCancel}
       reversePending={reverseSettlementPending}
       error={settlementError} onReverse={onReverseSettlement}
     />}
@@ -287,6 +287,7 @@ export function FinanceEntryDetail({
   onAdjustInstallment,
   forecastPending = false,
   initialSettlementOpen = false,
+  initialCancel = false,
 }: {
   detail: FinancialEntryDetail;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
@@ -311,6 +312,7 @@ export function FinanceEntryDetail({
   onAdjustInstallment?: (installmentId: string, newAmount: number, reason: string) => Promise<void>;
   forecastPending?: boolean;
   initialSettlementOpen?: boolean;
+  initialCancel?: boolean;
 }) {
   return <EntryDetailContent
     detail={detail} accounts={accounts} paymentMethods={paymentMethods}
@@ -324,5 +326,6 @@ export function FinanceEntryDetail({
     onReverseSettlement={onReverseSettlement}
     onAdjustInstallment={onAdjustInstallment} forecastPending={forecastPending}
     initialSettlementOpen={initialSettlementOpen}
+    initialCancel={initialCancel}
   />;
 }

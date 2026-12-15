@@ -112,6 +112,12 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
   const [dateTo, setDateTo] = useState("");
   const [settlementDialogOpen, setSettlementDialogOpen] = useState(false);
   const [lastSettledEntryId, setLastSettledEntryId] = useState<string | null>(null);
+  const [cancelRequest, setCancelRequest] = useState<{ entryId: string; revision: number } | null>(null);
+  const openCancellation = (entryId: string) => {
+    setSettlementDialogOpen(false);
+    setCancelRequest(previous => ({ entryId, revision: (previous?.revision ?? 0) + 1 }));
+    onSelectEntry(entryId);
+  };
   const openSettlement = (entryId?: string) => {
     if (entryId) onSelectEntry(entryId);
     setSettlementDialogOpen(true);
@@ -138,6 +144,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
     setCounterpartySearch("");
     setSettlementDialogOpen(false);
     setLastSettledEntryId(null);
+    setCancelRequest(null);
   }, [selectedEntryId]);
 
   useEffect(() => {
@@ -265,6 +272,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
   const canApprove = false;
   const canSettle = hasPermission("finance.settlements.create");
   const canReverseSettlement = hasPermission("finance.settlements.reverse");
+  const canCancelEntrySettlement = (entry: FinancialEntry) => canReverseSettlement && (Number(entry.settled_amount ?? 0) > 0 || ["partial", "settled"].includes(entry.operational_status || ""));
   const entries = finance.entriesQuery.data?.items || [];
   const totalItems = finance.entriesQuery.data?.total || 0;
   const counterparties = finance.counterpartiesQuery.data || [];
@@ -280,6 +288,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
 
   const closeSelectedEntry = () => {
     if (finance.settlementMutation.isPending
+      || finance.reverseSettlementMutation.isPending
       || finance.adjustInstallmentMutation.isPending
       || finance.saveMutation.isPending) return;
     // O X fecha diretamente a rota: não alternamos antes para o Resumo.
@@ -475,7 +484,8 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               <DropdownMenu><DropdownMenuTrigger asChild>
                 <button type="button" aria-label={`Ações de ${entry.description}`} className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><MoreVertical size={18}/></button>
               </DropdownMenuTrigger><DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => { setSettlementDialogOpen(false); onSelectEntry(entry.id); }}>Abrir extrato</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => { setSettlementDialogOpen(false); setCancelRequest(null); onSelectEntry(entry.id); }}>Abrir extrato</DropdownMenuItem>
+                {canCancelEntrySettlement(entry) && <DropdownMenuItem className="text-red-600 focus:text-red-600" onSelect={() => openCancellation(entry.id)}><CircleX size={15}/> Cancelar baixa</DropdownMenuItem>}
                 {canViewFinancialDocuments && <DropdownMenuItem onSelect={() => void openFinancialProof(entry)}><FileCheck2 size={15} /> Comprovante</DropdownMenuItem>}
                 {canSettle && (Number(entry.remaining_amount ?? entry.original_amount)>0.005 || warrantyNeedsDetails(entry)) && !["cancelled","reversed"].includes(entry.approval_status) && <DropdownMenuItem onSelect={() => { openSettlement(entry.id); }}><CheckCircle2 size={15}/> Dar baixa</DropdownMenuItem>}
                  {canCancelRecurring(entry) && <DropdownMenuItem className="text-red-600 focus:text-red-600" onSelect={() => askCancelRecurring(entry)}><CircleX size={15} /> Cancelar recorrência</DropdownMenuItem>}
@@ -510,7 +520,8 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
                 <td><div className="flex justify-end"><DropdownMenu>
                      <DropdownMenuTrigger asChild><button type="button" aria-label={`Ações de ${entry.description}`} className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" onClick={event => event.stopPropagation()}><MoreVertical size={18} /></button></DropdownMenuTrigger>
                      <DropdownMenuContent align="end">
-                       <DropdownMenuItem onSelect={() => { setSettlementDialogOpen(false); onSelectEntry(entry.id); }}>Abrir extrato</DropdownMenuItem>
+                       <DropdownMenuItem onSelect={() => { setSettlementDialogOpen(false); setCancelRequest(null); onSelectEntry(entry.id); }}>Abrir extrato</DropdownMenuItem>
+                {canCancelEntrySettlement(entry) && <DropdownMenuItem className="text-red-600 focus:text-red-600" onSelect={() => openCancellation(entry.id)}><CircleX size={15}/> Cancelar baixa</DropdownMenuItem>}
                 {canViewFinancialDocuments && <DropdownMenuItem onSelect={() => void openFinancialProof(entry)}><FileCheck2 size={15} /> Comprovante</DropdownMenuItem>}
                        {canSettle && Number(entry.remaining_amount ?? entry.original_amount) > 0.005 && !["cancelled", "reversed"].includes(entry.approval_status) && <DropdownMenuItem onSelect={() => { openSettlement(entry.id); }}><CheckCircle2 size={15} /> Dar baixa</DropdownMenuItem>}
                         {canCancelRecurring(entry) && <DropdownMenuItem className="text-red-600 focus:text-red-600" onSelect={() => askCancelRecurring(entry)}><CircleX size={15} /> Cancelar recorrência</DropdownMenuItem>}
@@ -561,6 +572,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
       bodyClassName={settlementDialogOpen || editingSelectedEntry ? "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-6 sm:px-5 sm:py-5" : "overscroll-contain"}
       bodyRef={receivableScrollRef}
       footer={settlementDialogOpen || editingSelectedEntry ? null : <div className="flex flex-wrap items-center justify-end gap-2">
+        {canReverseSettlement && finance.detailQuery.data?.id === selectedEntryId && finance.detailQuery.data.settlements.some(item => item.settlement_status !== "reversed") && <div className="mr-auto"><AdminButton variant="danger" disabled={finance.reverseSettlementMutation.isPending} onClick={() => openCancellation(selectedEntryId!)}><CircleX size={16}/> Cancelar baixa</AdminButton></div>}
         <AdminButton variant="secondary" onClick={closeSelectedEntry}>Fechar</AdminButton>
         {finance.detailQuery.data?.id === selectedEntryId && canCancelRecurring(finance.detailQuery.data)
           && <AdminButton variant="danger" onClick={() => askCancelRecurring(finance.detailQuery.data!)}><CircleX size={16} /> Cancelar recorrência</AdminButton>}
@@ -623,9 +635,10 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           ? <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{finance.detailQuery.error instanceof Error ? finance.detailQuery.error.message : "Não foi possível carregar a conta."}</div>
           : finance.detailQuery.data
             ? <FinanceEntryDetail
-              key={selectedEntryId + (lastSettledEntryId === selectedEntryId ? "-baixas" : "-resumo")}
+              key={selectedEntryId + (cancelRequest?.entryId === selectedEntryId ? `-cancelar-${cancelRequest.revision}` : lastSettledEntryId === selectedEntryId ? "-baixas" : "-resumo")}
               scrollContainerRef={receivableScrollRef}
-              initialSettlementOpen={lastSettledEntryId === selectedEntryId}
+              initialSettlementOpen={lastSettledEntryId === selectedEntryId || cancelRequest?.entryId === selectedEntryId}
+              initialCancel={cancelRequest?.entryId === selectedEntryId}
               detail={finance.detailQuery.data}
               accounts={accounts}
               paymentMethods={paymentMethods}
