@@ -4,7 +4,7 @@ import {STATUS_TONE_CLASSES,type StatusTone} from "@/shared/domain/status-tone";
 import {FiscalAdditionalInformation} from "./FiscalAdditionalInformation";
 import {useEffect,useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {Plus,Trash2,Eye,FilePenLine,Search} from "lucide-react";
+import {Plus,Trash2,Eye,FilePenLine,Search,Ban,FileDown,FileCode2} from "lucide-react";
 import {AdminButton,AdminCard,AdminIconButton,Section} from "@/shared/ui/admin/AdminLayout";
 import {FInput,FCurrencyInput,FDecimalInput,AdminSelect,AdminFieldLabel} from "@/shared/ui/admin/AdminFormControls";
 import {useAuth} from "@/lib/auth";
@@ -271,12 +271,12 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  {op?.state==="queued"&&<AdminButton disabled={busy||!issueConfirm} onClick={()=>void run("process")}>Processar envio</AdminButton>}
  {model==="NFSE"&&op?.diagnostic?.retryUnsent===true&&["issue_uncertain","awaiting_confirmation"].includes(op.state)&&hasPermission("fiscal.recovery.manage")&&hasPermission("fiscal.issue.service")&&!editCustomer&&!deleteOpen&&<AdminButton variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("O provedor confirmou que a tentativa anterior não foi transmitida. Autoriza retomar a emissão do MESMO documento em produção, sem gerar outra nota?"))void run("retry_unsent");}}>Retomar emissão</AdminButton>}
  {model==="NFSE"&&op&&["issue_uncertain","awaiting_confirmation"].includes(op.state)&&hasPermission("fiscal.recovery.manage")&&hasPermission("fiscal.issue.service")&&!deleteOpen&&!editCustomer&&<AdminButton variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Consultar o RPS original na prefeitura? Esta ação não cria nem reenvia uma nota."))void run("reconcile");}}>Reconciliar RPS</AdminButton>}
- {draft?.model==="NFSE"&&op?.state==="authorized"&&hasPermission("fiscal.homologation.events")&&hasPermission("fiscal.events.cancel")&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void cancelService("status")}>{op.cancel_state?"Consultar cancelamento":"Cancelar nota de serviço"}</AdminButton>}
- {cancelOpen&&op?.state==="authorized"&&op.cancelOptions?.length&&!op.cancel_state?<AdminButton disabled={busy||!cancelConfirm||!cancelCode||new TextEncoder().encode(cancelText.trim()).length<15||new TextEncoder().encode(cancelText.trim()).length>255} onClick={()=>void cancelService("send")}>Solicitar cancelamento</AdminButton>:null}
- {cancelOpen&&op?.cancel_state==="queued"&&<AdminButton disabled={busy||!cancelConfirm} onClick={()=>void cancelService("process")}>Transmitir cancelamento</AdminButton>}
+ {draft?.model==="NFSE"&&op?.state==="authorized"&&hasPermission("fiscal.homologation.events")&&hasPermission("fiscal.events.cancel")&&<AdminButton variant={op.cancel_state?"tertiary":"quaternary"} disabled={busy} onClick={()=>void cancelService("status")}>{op.cancel_state?<Search size={16}/>:<Ban size={16}/>} {op.cancel_state?"Consultar cancelamento":"Cancelar nota"}</AdminButton>}
+ {cancelOpen&&op?.state==="authorized"&&op.cancelOptions?.length&&!op.cancel_state?<AdminButton variant="quaternary" disabled={busy||!cancelConfirm||!cancelCode||new TextEncoder().encode(cancelText.trim()).length<15||new TextEncoder().encode(cancelText.trim()).length>255} onClick={()=>void cancelService("send")}><Ban size={16}/> Solicitar cancelamento</AdminButton>:null}
+ {cancelOpen&&op?.cancel_state==="queued"&&<AdminButton variant="quaternary" disabled={busy||!cancelConfirm} onClick={()=>void cancelService("process")}><Ban size={16}/> Transmitir cancelamento</AdminButton>}
  {op?.state==="create_uncertain"&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void run("recovery_list")}>Buscar rascunho</AdminButton>}
  {candidate&&recovery&&<AdminButton disabled={busy||!recoverConfirm} onClick={()=>void run("recovery_link")}>Conferir e vincular</AdminButton>}
- {op?.state==="authorized"&&hasPermission("fiscal.documents.download")&&<><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("pdf")}>Baixar PDF</AdminButton><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("authorized")}>Baixar XML</AdminButton></>}
+ {op?.state==="authorized"&&hasPermission("fiscal.documents.download")&&<><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("pdf")}><FileDown size={16}/> Baixar PDF</AdminButton><AdminButton variant="secondary" disabled={busy} onClick={()=>void download("authorized")}><FileCode2 size={16}/> Baixar XML</AdminButton></>}
  </>}
  </div></div></div>}>
  <div className="space-y-4 text-sm">
