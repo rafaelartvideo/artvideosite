@@ -3,7 +3,7 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { formatCurrency } from "@/shared/domain/formatters";
-import { FInput, FTextarea } from "@/shared/ui/admin/AdminFormControls";
+import { FTextarea } from "@/shared/ui/admin/AdminFormControls";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { FinanceTableSurface } from "./FinanceTableSurface";
@@ -11,6 +11,7 @@ import { financeServiceOrderLabel, formatFinanceOriginLabel } from "../domain/fi
 import { getSettlementInstallmentAllocations } from "../domain/finance-reported-receipts";
 import type { FinancialEntryDetail } from "../domain/finance.types";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
+import { FinancePasswordInput } from "./FinancePasswordInput";
 
 function formatDateTime(value?: string | null) {
   return value ? new Date(value).toLocaleString("pt-BR") : "—";
@@ -126,6 +127,6 @@ export function FinanceSettlementPanel({
     </FinanceTableSurface>
 
 
-    {reverseId && <AdminDialog open onClose={() => { if (!reversePending) { setReverseId(null); setReverseReason(""); setReverseReasonError(""); setPassword(""); setCancelError(""); } }} title="Cancelar baixa" description="A baixa original ficará no histórico e o saldo da conta será recalculado." className="max-w-lg" footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AdminButton variant="secondary" onClick={() => { if (!reversePending) { setReverseId(null); setReverseReason(""); setReverseReasonError(""); setPassword(""); setCancelError(""); } }}>Voltar</AdminButton><AdminButton variant="danger" onClick={reverse} loading={reversePending} loadingText="Cancelando...">Confirmar cancelamento</AdminButton></div>}><div className="space-y-3"><FTextarea label="Motivo do cancelamento" required error={reverseReasonError} value={reverseReason} disabled={reversePending} onChange={(event: any) => { setReverseReasonError(""); setReverseReason(event.target.value); }} /><FInput label="Senha de cancelamento" type="password" autoComplete="off" required value={password} disabled={reversePending} onChange={(event: any)=>{setPassword(event.target.value);setCancelError("");}} error={cancelError}/></div></AdminDialog>}
+    {reverseId && <AdminDialog open onClose={() => { if (!reversePending) { setReverseId(null); setReverseReason(""); setReverseReasonError(""); setPassword(""); setCancelError(""); } }} title="Cancelar baixa" description="A baixa original ficará no histórico e o saldo da conta será recalculado." className="max-w-lg" footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AdminButton variant="secondary" onClick={() => { if (!reversePending) { setReverseId(null); setReverseReason(""); setReverseReasonError(""); setPassword(""); setCancelError(""); } }}>Voltar</AdminButton><AdminButton variant="danger" onClick={reverse} loading={reversePending} loadingText="Cancelando...">Confirmar cancelamento</AdminButton></div>}><div className="space-y-3"><FTextarea label="Motivo do cancelamento" required error={reverseReasonError} value={reverseReason} disabled={reversePending} onChange={(event: any) => { setReverseReasonError(""); setReverseReason(event.target.value); }} /><FinancePasswordInput label="Senha de cancelamento" autoComplete="off" value={password} disabled={reversePending} onChange={value=>{setPassword(value);setCancelError("");}} error={cancelError}/></div></AdminDialog>}
   </>;
 }

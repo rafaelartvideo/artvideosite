@@ -41,3 +41,19 @@ test("cancellation shortcuts and live finance loss queries share the established
  assert.ok(sync.includes('{ table: "financial_losses", keys: [["finance", "losses"]] }'));
  assert.ok(sync.includes('{ table: "service_order_terminal_closures", keys: [["finance", "losses"]] }'));
 });
+
+
+test("numeric cancellation passwords require previous secret or dedicated reset permission",()=>{
+ const sql=read("supabase/migrations/20261215163918_finance_cancellation_password_reset_permissions.sql");
+ const ui=read("src/features/finance/presentation/FinanceCancellationDialogs.tsx");
+ const input=read("src/features/finance/presentation/FinancePasswordInput.tsx");
+ assert.ok(sql.includes("^[0-9]{6,72}$"));
+ assert.ok(sql.includes("finance.cancellation_password.reset"));
+ assert.ok(sql.includes("extensions.crypt(p_previous_password,v_hash)"));
+ assert.ok(sql.includes("p_password,null,false"));
+ assert.ok(sql.includes("v_attempt.failures>=5"));
+ assert.ok(ui.includes("Redefinir sem a senha anterior"));
+ assert.ok(ui.includes("p_reset_without_previous:bypass"));
+ assert.ok(input.includes("rightAction="));
+ assert.ok(input.includes("EyeOff"));
+});

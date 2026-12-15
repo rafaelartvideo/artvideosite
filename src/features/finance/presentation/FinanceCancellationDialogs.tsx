@@ -16,35 +16,46 @@ import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePag
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { RotateCcw } from "lucide-react";
+import { FinancePasswordInput } from "./FinancePasswordInput";
 
 export function FinanceCancellationPasswordDialog({organizationId,onClose}:{organizationId:string;onClose:()=>void}){
  const [password,setPassword]=useState("");
  const [confirm,setConfirm]=useState("");
+ const [previous,setPrevious]=useState("");
+ const [resetWithoutPrevious,setResetWithoutPrevious]=useState(false);
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState("");
  const status=useQuery({queryKey:["finance","cancellation-password-status",organizationId],queryFn:async()=>{
   const {data,error}=await (supabase as any).rpc("financial_cancellation_password_status_v1",{p_organization_id:organizationId});
-  if(error)throw error;return Boolean(data?.configured);
+  if(error)throw error;return {configured:Boolean(data?.configured),canReset:Boolean(data?.can_reset_without_previous)};
  }});
+ const configured=status.data?.configured===true;
+ const bypass=configured&&status.data?.canReset===true&&resetWithoutPrevious;
  const save=async()=>{
-  if(saving)return;
-  if(password.length<6||new TextEncoder().encode(password).length>72){setError("Use uma senha de 6 a 72 bytes.");return;}
+  if(saving||!status.isSuccess)return;
+  if(!/^[0-9]{6,72}$/.test(password)){setError("Use uma senha de 6 a 72 dígitos.");return;}
   if(password!==confirm){setError("As senhas não coincidem.");return;}
+  if(configured&&!bypass&&!previous){setError("Informe a senha anterior.");return;}
   setSaving(true);setError("");
   try{
-   const {error}=await (supabase as any).rpc("set_financial_cancellation_password_v1",{p_organization_id:organizationId,p_password:password});
+   const {data,error}=await (supabase as any).rpc("set_financial_cancellation_password_v2",{p_organization_id:organizationId,p_password:password,p_previous_password:configured&&!bypass?previous:null,p_reset_without_previous:bypass});
    if(error)throw error;
-   await status.refetch();setPassword("");setConfirm("");
-   notifyAdmin("Senha de cancelamento salva.","success");onClose();
+   if(!data?.success)throw new Error(data?.error||"Não foi possível salvar a senha.");
+   await status.refetch();setPassword("");setConfirm("");setPrevious("");
+   notifyAdmin(configured?"Senha de cancelamento redefinida.":"Senha de cancelamento salva.","success");onClose();
   }catch(e){setError(systemErrorMessage(e));}
   finally{setSaving(false);}
  };
- return <AdminDialog open onClose={()=>{if(!saving)onClose();}} title="Senha de cancelamento" className="max-w-lg"
+ return <AdminDialog open onClose={()=>{if(!saving)onClose();}} title={configured?"Redefinir senha de cancelamento":"Senha de cancelamento"} className="max-w-lg" minimizable={!saving}
   preparing={status.isPending} preparingError={status.error?systemErrorMessage(status.error):null} onRetryPreparing={()=>void status.refetch()}
-  footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={saving} onClick={onClose}>Fechar</AdminButton><AdminButton disabled={status.isPending||status.isError} loading={saving} onClick={()=>void save()}>Salvar senha</AdminButton></div>}>
-  <div className="space-y-3"><p className="text-sm text-muted-foreground">{status.data?"Senha configurada. Defina uma nova para substituir a atual.":"Defina a senha para autorizar o cancelamento das baixas desta empresa."}</p>
-  <FInput label="Nova senha" type="password" autoComplete="new-password" required disabled={saving} value={password} onChange={(e:any)=>setPassword(e.target.value)}/>
-  <FInput label="Confirmar senha" type="password" autoComplete="new-password" required disabled={saving} value={confirm} onChange={(e:any)=>setConfirm(e.target.value)} error={error}/></div>
+  footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={saving} onClick={onClose}>Fechar</AdminButton><AdminButton disabled={status.isPending||status.isError} loading={saving} onClick={()=>void save()}>{configured?"Redefinir senha":"Salvar senha"}</AdminButton></div>}>
+  <div className="space-y-3"><p className="text-sm text-muted-foreground">Use uma senha de 6 a 72 dígitos para autorizar o cancelamento das baixas desta empresa.</p>
+  {configured&&status.data?.canReset&&<div className="flex justify-end"><button type="button" disabled={saving} className="text-xs font-semibold text-primary hover:underline disabled:opacity-50" onClick={()=>{setResetWithoutPrevious(v=>!v);setPrevious("");setError("");}}>{bypass?"Usar senha anterior":"Redefinir sem a senha anterior"}</button></div>}
+  {configured&&!bypass&&<FinancePasswordInput label="Senha anterior" autoComplete="current-password" value={previous} disabled={saving} onChange={v=>{setPrevious(v);setError("");}}/>}
+  {bypass&&<p className="text-xs text-muted-foreground">Redefinição autorizada pela sua permissão de gestor.</p>}
+  <FinancePasswordInput label="Nova senha" numeric autoComplete="new-password" disabled={saving} value={password} onChange={v=>{setPassword(v);setError("");}}/>
+  <FinancePasswordInput label="Confirmar senha" numeric autoComplete="new-password" disabled={saving} value={confirm} onChange={v=>{setConfirm(v);setError("");}}/>
+  {error&&<p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}</div>
  </AdminDialog>;
 }
 
