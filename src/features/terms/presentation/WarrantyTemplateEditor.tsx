@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AdminPage, OperationActionFooter, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminDialog, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import type { WarrantyCertificateTemplate } from "@/features/orders/application/warranty-certificate-template";
 
@@ -39,11 +39,12 @@ export function WarrantyTemplateEditor({
 }) {
   const [draft, setDraft] = useState<WarrantyCertificateTemplate>(() => ({ ...value }));
   const update = (patch: Partial<WarrantyCertificateTemplate>) => setDraft(current => ({ ...current, ...patch }));
-  return <AdminPage
-    open onClose={() => { if (!saving) onClose(); }}
-    breadcrumb="Operação > Termos/Garantia" title="Personalizar certificado de garantia"
-    subtitle="Modelo utilizado na impressão das ordens de serviço."
-    maxW="max-w-4xl"
+  return <AdminDialog className="max-w-5xl" footer={<div className="flex justify-end gap-2">
+      <BtnSecondary onClick={onClose} disabled={saving}>Voltar</BtnSecondary>
+      {canManage && <BtnPrimary onClick={()=>onSave(draft)} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
+    </div>}
+    open onClose={() => { if (!saving) onClose(); }} title="Personalizar certificado de garantia"
+    description="Modelo utilizado na impressão das ordens de serviço."
   >
     <div className="space-y-5 p-4 sm:p-5">
       {GROUPS.map(group => <Section key={group.title} title={group.title}>
@@ -69,9 +70,6 @@ export function WarrantyTemplateEditor({
         </div>}
       </Section>)}
     </div>
-    <OperationActionFooter className="justify-end">
-      <BtnSecondary onClick={onClose} disabled={saving}>Voltar</BtnSecondary>
-      {canManage && <BtnPrimary onClick={()=>onSave(draft)} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
-    </OperationActionFooter>
-  </AdminPage>;
+    
+  </AdminDialog>;
 }

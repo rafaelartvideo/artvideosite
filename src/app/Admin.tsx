@@ -260,6 +260,7 @@ export function AdminDashboard({
   const siteModule = activeTab === "site" || parentAdminTab(activeTab) === "site";
   const mobileLabelModule = operationModule || siteModule || activeTab === "inventory" || activeTab === "sales" || activeTab === "pdv" || activeTab === "partnerCompanies" || activeTab === "serviceProviders" || activeTab === "finance" || activeTab === "audit" || (isPlatformOperatorOrganization && activeTab === "orders");
   const showCrmBackToolbar = crmMode
+    && !operationModule
     && activeTab !== "crm"
     && !route.resourceId
     && !route.subpage

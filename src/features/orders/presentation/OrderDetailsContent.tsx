@@ -48,6 +48,11 @@ export function OrderEquipmentDetailsSection({
   receivingLoading?: boolean;
 }) {
   const technicalValues = Array.isArray(detail.technical_values) ? detail.technical_values : [];
+  // The serial is a conditional technical field mirrored in the legacy OS column.
+  const isSerialField = (value: any) => value.field_key_snapshot === "numero_serie"
+    || (!value.field_key_snapshot && String(value.label_snapshot || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase() === "numero de serie");
+  const serialField = technicalValues.find((value: any) => isSerialField(value) && String(value.value_text ?? value.value_number ?? "").trim());
+  const serialValue = detail.serial_number || (serialField ? String(serialField.value_text ?? serialField.value_number) : undefined);
   const labelImages = orderImages.filter(image => image.kind === "label");
   const equipmentImages = orderImages.filter(image => image.kind !== "label" && image.kind !== "solution");
   return hasPermission("orders.section.equipment") ? (
@@ -69,8 +74,8 @@ export function OrderEquipmentDetailsSection({
             <InfoRow label="Equipamento" value={(detail.equipment_type as any)?.name || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"equipment_type_id") ? PROVISIONAL_TEXT : undefined)} />
             <InfoRow label="Marca" value={(detail.equipment_brand as any)?.name || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"equipment_brand_id") ? PROVISIONAL_TEXT : undefined)} />
             <InfoRow label="Modelo" value={(detail.equipment_model as any)?.name || detail.model || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"equipment_model_id") ? PROVISIONAL_TEXT : undefined)} />
-            <InfoRow label="Número de série" value={detail.serial_number || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"serial_number") ? PROVISIONAL_TEXT : undefined)} />
-            {technicalValues.map((value: any) => <InfoRow key={value.id || value.technical_field_id} label={value.label_snapshot} value={value.value_text ?? (value.value_number == null ? undefined : String(value.value_number))} />)}
+            <InfoRow label="Número de série" value={serialValue || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"serial_number") ? PROVISIONAL_TEXT : undefined)} />
+            {technicalValues.filter((value: any) => !isSerialField(value)).map((value: any) => <InfoRow key={value.id || value.technical_field_id} label={value.label_snapshot} value={value.value_text ?? (value.value_number == null ? undefined : String(value.value_number))} />)}
             {isMobileDeviceType((detail.equipment_type as any)?.name) && hasPermission("orders.unlock.view") && <OrderDeviceUnlockReadOnly orderId={detail.id} />}
             </div>
           {hasPermission("orders.section.images") && (

@@ -11,7 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { REFERENCE_DATA_CACHE_TIME } from "@/infrastructure/query/query-client";
 import { createGeneralService, listGeneralServices, loadGeneralServiceEquipments, saveGeneralServiceEquipments, setGeneralServiceActive, updateGeneralService } from "../infrastructure/general-services.repository";
-import { AdminCard, AdminIconButton, AdminPage, BtnPrimary, BtnSecondary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminCard, AdminIconButton, AdminDialog, BtnPrimary, BtnSecondary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { EmptyState, InlineLoading, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { FDecimalInput, FInput, FToggle, FCurrencyInput, FTextarea, FSelect } from "@/shared/ui/admin/AdminFormControls";
@@ -129,11 +129,11 @@ function GeneralServicesPanelContent({ onBack, routeResourceId, routeSubpage, on
   const openNew = () => { if (!canCreate) return; loadPublication(null); setEditItem(null); setFieldErrors({}); setName(""); setDescription(""); setPrice(""); setMaxDiscountPercentage(""); setMaxDiscountAmount(""); setPriceAtCompletion(false); setNoPrice(false); setActive(true); setPendingCreatedId(null); setFormOpen(true); loadEquipmentLinks(null); };
   const openEdit = (item: GeneralService) => { if (!(canViewDetails && canEdit)) return; loadPublication(item.id); setEditItem(item); setFieldErrors({}); setName(item.name || ""); setDescription(item.description || ""); setPrice(item.price == null || Number(item.price) === 0 ? "" : String(item.price)); setMaxDiscountPercentage(item.max_discount_percentage == null ? "" : String(item.max_discount_percentage)); setMaxDiscountAmount(item.max_discount_amount == null ? "" : String(item.max_discount_amount)); setPriceAtCompletion(Boolean(item.price_at_completion)); setNoPrice(!item.price_at_completion && (item.price == null || Number(item.price) === 0)); setActive(item.is_active !== false); setPendingCreatedId(null); setFormOpen(true); loadEquipmentLinks(item.id); };
   const closeForm = () => { if (saving) return; publicationRequestId.current += 1; equipmentRequestId.current += 1; setFormOpen(false); onRouteChange?.(null, null); };
-  const openNewPage = () => canCreate && (onRouteChange ? onRouteChange("new", null) : openNew());
-  const openEditPage = (item: GeneralService) => canViewDetails && canEdit && (onRouteChange ? onRouteChange(item.id, "edit") : openEdit(item));
+  const openNewPage = () => canCreate && openNew();
+  const openEditPage = (item: GeneralService) => canViewDetails && canEdit && openEdit(item);
 
   useEffect(() => {
-    if (!routeResourceId) { if (formOpen) setFormOpen(false); return; }
+    if (!routeResourceId) return;
     if (routeResourceId === "new") { if (canCreate && (!formOpen || editItem)) openNew(); return; }
     if (routeSubpage !== "edit" || !(canViewDetails && canEdit) || editItem?.id === routeResourceId) return;
     const item = items.find(entry => entry.id === routeResourceId);
@@ -213,16 +213,16 @@ function GeneralServicesPanelContent({ onBack, routeResourceId, routeSubpage, on
   const toggle = async (item: GeneralService) => { if (!canToggleActive) return; try { await setGeneralServiceActive(item.id, !item.is_active); void refresh(); } catch (error) { setToast({ msg: `Erro ao atualizar serviço: ${systemErrorMessage(error)}`, type: "error" }); } };
 
   if (!canView) return null;
-  return <div className="min-w-0 space-y-5">{toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}{!routeResourceId && <><OperationPageHeader title="Serviços Gerais" subtitle="Serviços técnicos internos utilizados na operação" onBack={onBack} actions={canCreate && <BtnPrimary onClick={openNewPage}>Novo</BtnPrimary>} />
+  return <div className="min-w-0 space-y-5">{toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}{<><OperationPageHeader title="Serviços Gerais" subtitle="Serviços técnicos internos utilizados na operação" onBack={onBack} actions={canCreate && <BtnPrimary onClick={openNewPage}>Novo</BtnPrimary>} />
     <div className="flex min-w-0 justify-end">
       {canViewTable && <AdminInlineSearch value={search} onChange={value => { setSearch(value); setPage(1); }}
         placeholder="Buscar serviços..." ariaLabel="Buscar serviços gerais pelo nome ou descrição" />}
     </div>
     {canViewTable && <AdminProgressiveTable loadedCount={pagedItems.length} totalCount={sortedItems.length} countLabel="serviços" hasActiveFilters={Boolean(search.trim())} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>{loading ? <OperationPreparing text="Preparando serviços gerais..." /> : items.length === 0 ? <EmptyState icon={Wrench} title="Nenhum serviço geral cadastrado" message="Cadastre um serviço técnico interno." /> : sortedItems.length === 0 ? <EmptyState icon={Wrench} title="Nenhum serviço encontrado" message="Tente outro nome ou descrição." /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[700px]"><thead><tr>{showService && <th className="text-left">Serviço</th>}{showPrice && <th className="text-left">Valor</th>}{showMaxDiscount && <th className="text-left">Desconto máximo</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedItems.map(item => <tr key={item.id}>{showService && <td className="font-bold text-[#0d1b2e]">{item.name}</td>}{showPrice && <td className="text-[#0d1b2e]">{item.price_at_completion ? <span className="font-semibold text-[#0057e7]">Na conclusão da OS</span> : (item.price == null || Number(item.price) === 0) ? <span className="font-semibold text-muted-foreground">Sem preço</span> : formatCurrency(item.price, "Não informado")}</td>}{showMaxDiscount && <td className="text-[#5a6a82]"><div>{item.max_discount_percentage == null ? "Não informado" : `${formatNumber(item.max_discount_percentage, { maximumFractionDigits: 2 })}%`}</div><div className="mt-0.5 text-xs">{item.max_discount_amount == null ? "Não informado" : formatCurrency(item.max_discount_amount)}</div></td>}{showStatus && <td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td>}{showActions && <td><div className="flex justify-end gap-1">{canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar serviço geral" title="Editar" onClick={() => openEditPage(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleActive && <AdminActiveStateButton active={item.is_active} entityLabel="serviço geral" onClick={() => void toggle(item)} />}</div></td>}</tr>)}</tbody></table></div></>}</AdminProgressiveTable>}</>}
     {routeResourceId && !formOpen && <OperationPreparing text="Preparando serviços gerais..." />}
-    <AdminPage open={formOpen} onClose={closeForm} breadcrumb="Operação > Serviços Gerais"
+    <AdminDialog className="max-w-3xl" footer={<div className="flex justify-end gap-2"><BtnSecondary onClick={closeForm} disabled={saving}>Cancelar</BtnSecondary>{(editItem ? canEdit : canCreate) && <BtnPrimary onClick={save} disabled={equipmentLoading} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}</div>} open={formOpen} onClose={closeForm}
       title={editItem ? editItem.name : "Novo serviço"}
-      subtitle={canPublish ? "Um só cadastro para a OS e o site da Artvideo." : "Serviço técnico para ordens de serviço."}>
+      description={canPublish ? "Um só cadastro para a OS e o site da Artvideo." : "Serviço técnico para ordens de serviço."}>
       <div className="space-y-4 p-4 sm:p-5">
         <Section title="Dados principais">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -311,6 +311,6 @@ function GeneralServicesPanelContent({ onBack, routeResourceId, routeSubpage, on
           </div>
       </Section>
     </div>}
-    <div className="sticky bottom-0 flex justify-end gap-3 border-t border-[#0d1b2e]/8 bg-white px-4 py-4 sm:px-5"><BtnSecondary onClick={closeForm} disabled={saving}>Cancelar</BtnSecondary>{(editItem ? canEdit : canCreate) && <BtnPrimary onClick={save} disabled={equipmentLoading} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}</div></AdminPage>
+    </AdminDialog>
   </div>;
 }
