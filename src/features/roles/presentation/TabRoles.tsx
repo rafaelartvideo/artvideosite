@@ -21,11 +21,8 @@ import {
 } from "@/features/employees/domain/permission-taxonomy";
 import {
   AdminCard,
-  AdminDialog,
-  AdminPage,
-  BtnPrimary,
+  AdminDialog, BtnPrimary,
   BtnSecondary,
-  OperationActionFooter,
   OperationPageHeader,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
@@ -99,8 +96,10 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
   const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
-  const editorOpen = routeResourceId === "new" || Boolean(routeResourceId);
-  const roleBeingEdited = roles.find(item => item.id === routeResourceId) ?? null;
+  const [localEditorId, setLocalEditorId] = useState<string | null>(null);
+  const editorId = localEditorId || routeResourceId;
+  const editorOpen = Boolean(editorId) && (editorId === "new" ? canCreate : canViewDetails);
+  const roleBeingEdited = roles.find(item => item.id === editorId) ?? null;
   const catalogReady = !loading && permissions.length > 0;
   const activeCompany = organizations.find(organization => organization.organization_id === activeOrganizationId);
   const hasPlatformOperatorAccess = activeCompany?.is_platform_operator !== true
@@ -161,7 +160,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
       setNameError("");
       return () => { cancelled = true; };
     }
-    if (routeResourceId === "new") {
+    if (editorId === "new") {
       setPermissionListReady(true);
       setEditing(null);
       setForm(emptyForm());
@@ -184,7 +183,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
       setPermissionListReady(true);
     });
     return () => { cancelled = true; };
-  }, [editorOpen, routeResourceId, roleBeingEdited?.id, canViewDetails]);
+  }, [editorOpen, editorId, roleBeingEdited?.id, canViewDetails]);
 
   const permissionByKey = useMemo(
     () => new Map(permissions.map(permission => [permission.key, permission])),
@@ -245,9 +244,9 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
     });
   };
 
-  const closeEditor = () => onRouteChange?.(null, null);
-  const openNew = () => canCreate && onRouteChange?.("new", "edit");
-  const openRole = (role: RoleRecord) => canViewDetails && onRouteChange?.(role.id, "edit");
+  const closeEditor = () => { setLocalEditorId(null); if (routeResourceId) onRouteChange?.(null, null); };
+  const openNew = () => canCreate && setLocalEditorId("new");
+  const openRole = (role: RoleRecord) => canViewDetails && setLocalEditorId(role.id);
 
   const save = async () => {
     if (!activeOrganizationId || saving || !permissionListReady || !catalogReady) return;
@@ -318,18 +317,20 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
 
   if (!canView) return null;
 
-  if (editorOpen) {
-    if (routeResourceId !== "new" && !editing) {
-      return <AdminPage open onClose={closeEditor} breadcrumb="Operação > Funções e Permissões" title="Funções e Permissões"><OperationPreparing text="Preparando funções e permissões..." /></AdminPage>;
+  const renderEditor = () => {
+    if (!editorOpen) return null;
+    if (editorId !== "new" && !editing) {
+      return <AdminDialog open onClose={() => { if (!saving) closeEditor(); }} title="Funções e Permissões" preparing preparingText="Preparando funções e permissões..."><div /></AdminDialog>;
     }
-    const creating = routeResourceId === "new";
-    return <AdminPage
+    const creating = editorId === "new";
+    return <AdminDialog className="max-w-5xl" footer={<div className="flex justify-end gap-2">
+        <BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>
+        {(creating ? canCreate : canEdit || canManagePermissions) && <BtnPrimary onClick={save} disabled={!permissionListReady || !catalogReady} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
+      </div>}
       open
-      onClose={closeEditor}
-      breadcrumb="Operação > Funções e Permissões"
+      onClose={() => { if (!saving) closeEditor(); }}
       title={creating ? "Nova função" : form.name || "Editar função"}
-      subtitle="Defina o perfil-base e as permissões herdadas pelos usuários vinculados."
-      maxW="max-w-6xl"
+      description="Defina o perfil-base e as permissões herdadas pelos usuários vinculados."
     >
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
       <div className="space-y-5 p-4 sm:p-5">
@@ -355,12 +356,9 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
           /> : <OperationPreparing text="Preparando permissões da função..." />}
         </Section>
       </div>
-      <OperationActionFooter className="justify-end">
-        <BtnSecondary onClick={closeEditor}>Cancelar</BtnSecondary>
-        {(creating ? canCreate : canEdit || canManagePermissions) && <BtnPrimary onClick={save} disabled={!permissionListReady || !catalogReady} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
-      </OperationActionFooter>
-    </AdminPage>;
-  }
+      
+    </AdminDialog>;
+  };
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
@@ -402,6 +400,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
         
       </>}
     </AdminProgressiveTable>}
+    {renderEditor()}
     <AdminDialog
       open={Boolean(selectedMembersRole)}
       onClose={() => setSelectedMembersRoleId(null)}

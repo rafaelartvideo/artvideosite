@@ -16,7 +16,7 @@ import { listWarrantyOptions } from "@/features/orders/application/order-warrant
 import { EquipmentServiceCreate, EquipmentServiceSelector } from "./EquipmentServiceSelector";
 import { brandKey, buildEquipmentBrandChoices, EquipmentBrandCreate, EquipmentBrandSelector, EquipmentBrandsDirectory, EquipmentModelCreate, EquipmentModelsSelector } from "./EquipmentBrands";
 import { EquipmentChecklistSection } from "./EquipmentChecklistSection";
-import { AdminButton, AdminCard, AdminDialog, AdminIconButton, AdminPage, OperationActionFooter, BtnPrimary, BtnSecondary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminDialog, AdminIconButton, BtnPrimary, BtnSecondary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
@@ -204,9 +204,9 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const updateTechnicalFieldRequired = (ti: number, fieldId: string, required: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => i === ti ? { ...type, technicalFields: type.technicalFields.map(field => field.technical_field_id === fieldId ? { ...field, required } : field) } : type)); };
   const openNewField = () => { if (!canManageFields) return; setEditingField(null); setFieldForm({ label: "", is_active: true }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
   const openEditField = (field: TechnicalField) => { if (!canManageFields) return; setEditingField(field); setFieldForm({ label: field.label, is_active: field.is_active }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
-  const closeEditor = () => { setServiceDraftIndex(null); setFormOpen(false); setFieldFormOpen(false); onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
-  const openNewPage = () => canCreate && (onRouteChange ? onRouteChange("new", null) : openNew());
-  const openEditPage = (type: EquipmentTypeRow) => canViewDetails && canEdit && (onRouteChange ? onRouteChange(type.id, "edit") : openEdit(type));
+  const closeEditor = () => { setServiceDraftIndex(null); setFormOpen(false); setFieldFormOpen(false); if (routeResourceId && routeResourceId !== "fields" && routeResourceId !== "brands") onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
+  const openNewPage = () => canCreate && openNew();
+  const openEditPage = (type: EquipmentTypeRow) => canViewDetails && canEdit && openEdit(type);
   const openFieldsPage = () => { if (!canViewFields) return; if (onRouteChange) onRouteChange("fields", null); else setActiveArea("fields"); };
   const openBrandsPage = () => { if (!canViewTable) return; if (onRouteChange) onRouteChange("brands", null); else setActiveArea("brands"); };
   const openRegisteredPage = () => { if (onRouteChange) onRouteChange(null, null); else setActiveArea("registered"); };
@@ -360,9 +360,9 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const openEditFieldPage = (field: TechnicalField) => { if (canManageFields) openEditField(field); };
 
   useEffect(() => {
-    if (!routeResourceId) { setActiveArea("registered"); if (formOpen) setFormOpen(false); if (fieldFormOpen) setFieldFormOpen(false); return; }
-    if (routeResourceId === "fields") { setActiveArea("fields"); if (formOpen) setFormOpen(false); return; }
-    if (routeResourceId === "brands") { setActiveArea("brands"); if (formOpen) setFormOpen(false); return; }
+    if (!routeResourceId) { setActiveArea("registered"); return; }
+    if (routeResourceId === "fields") { setActiveArea("fields"); return; }
+    if (routeResourceId === "brands") { setActiveArea("brands"); return; }
     if (routeResourceId === "new") { if (canCreate && !formOpen) openNew(); return; }
     if (routeResourceId === "new-field") { if (canManageFields && !fieldFormOpen) openNewField(); return; }
     if (routeSubpage === "edit") {
@@ -509,7 +509,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       refresh();
       setActiveArea("registered");
       setFormOpen(false);
-      onRouteChange?.(null, null);
+      if (routeResourceId) onRouteChange?.(null, null);
     } catch (error) { setToast({ msg: `Erro ao salvar estrutura: ${systemErrorMessage(error)}`, type: "error" }); }
     finally { setSaving(false); }
   };
@@ -518,7 +518,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const editorRouteActive = Boolean(routeResourceId && routeResourceId !== "fields" && routeResourceId !== "brands" && routeResourceId !== "new-field" && routeSubpage !== "field");
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-    {!editorRouteActive && <><OperationPageHeader title="Equipamentos Técnicos" subtitle="Cadastre equipamentos, vincule marcas e organize os modelos" onBack={onBack} actions={activeArea === "registered" ? canCreate && <BtnPrimary onClick={openNewPage}>Novo</BtnPrimary> : activeArea === "fields" && canManageFields ? <BtnPrimary onClick={openNewFieldPage}>Novo</BtnPrimary> : activeArea === "brands" && canCreate ? <BtnPrimary onClick={openNewBrand}>Novo</BtnPrimary> : null} />
+    {<><OperationPageHeader title="Equipamentos Técnicos" subtitle="Cadastre equipamentos, vincule marcas e organize os modelos" onBack={onBack} actions={activeArea === "registered" ? canCreate && <BtnPrimary onClick={openNewPage}>Novo</BtnPrimary> : activeArea === "fields" && canManageFields ? <BtnPrimary onClick={openNewFieldPage}>Novo</BtnPrimary> : activeArea === "brands" && canCreate ? <BtnPrimary onClick={openNewBrand}>Novo</BtnPrimary> : null} />
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border">
       <div className="flex w-full min-w-0 items-center sm:w-auto sm:max-w-full sm:flex-none">
         <nav aria-label="Subseções de equipamentos técnicos" className="grid w-full min-w-0 grid-cols-3 items-end gap-1 sm:flex sm:w-auto sm:items-center sm:gap-5">
@@ -556,8 +556,11 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
         busyBrand={busyBrand} />) : null}
     </>}
     {editorRouteActive && !formOpen && !fieldFormOpen && <OperationPreparing text="Preparando equipamentos..." />}
-    <AdminPage open={formOpen} onClose={closeEditor} breadcrumb="Equipamentos Técnicos"
-      title="Cadastro de equipamentos" subtitle="Configure os dados e os vínculos do equipamento">
+    <AdminDialog className="max-w-5xl" footer={<div className="flex justify-end gap-2">
+        <BtnSecondary onClick={closeEditor}>Voltar</BtnSecondary>
+        <BtnPrimary onClick={save} loading={saving} loadingText="Salvando..." disabled={saving}>Salvar</BtnPrimary>
+      </div>} open={formOpen} onClose={closeEditor}
+      title="Cadastro de equipamentos" description="Configure os dados e os vínculos do equipamento">
       <div className="space-y-5 p-4 sm:p-5">
         <div role="tablist" aria-label="Seções do cadastro de equipamento" className="grid min-w-0 grid-cols-[0.75fr_1fr_1.5fr] items-end gap-1 border-b border-border sm:flex sm:flex-wrap">
           {([
@@ -719,11 +722,8 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           </>}
         </div>)}
       </div>
-      <OperationActionFooter className="justify-between">
-        <BtnSecondary onClick={closeEditor}>Voltar</BtnSecondary>
-        <BtnPrimary onClick={save} loading={saving} loadingText="Salvando..." disabled={saving}>Salvar</BtnPrimary>
-      </OperationActionFooter>
-    </AdminPage>
+      
+    </AdminDialog>
     <AdminDialog
       open={serviceDraftIndex !== null && formOpen && canCreateGeneralService}
       onClose={closeNewService}

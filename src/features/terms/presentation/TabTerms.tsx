@@ -9,9 +9,7 @@ import {
   AdminCard,
   AdminCardHeader,
   AdminIconButton,
-  AdminPage,
-  OperationActionFooter,
-  BtnPrimary,
+  AdminDialog, BtnPrimary,
   BtnSecondary,
   OperationPageHeader,
   Section,
@@ -278,13 +276,14 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
 
     
 
-    {editor?.kind === "term" && <AdminPage
+    {editor?.kind === "term" && <AdminDialog className="max-w-3xl" footer={<div className="flex justify-end gap-2">
+        <BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>
+        {canEditTerms && <BtnPrimary onClick={() => void saveTerm()} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
+      </div>}
       open
       onClose={closeEditor}
-      breadcrumb="Operação > Termos/Garantia"
       title={TERM_META[editor.type].name}
-      subtitle={TERM_META[editor.type].description}
-      maxW="max-w-3xl"
+      description={TERM_META[editor.type].description}
     >
       <div className="space-y-5 p-4 sm:p-5">
         <Section title="Configuração do termo">
@@ -323,11 +322,8 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
         </Section>
       </div>
 
-      <OperationActionFooter className="justify-end">
-        <BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>
-        {canEditTerms && <BtnPrimary onClick={() => void saveTerm()} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
-      </OperationActionFooter>
-    </AdminPage>}
+      
+    </AdminDialog>}
 
     {certificateOpen && <WarrantyTemplateEditor
       value={certificateConfig}

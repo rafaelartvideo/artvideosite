@@ -12,10 +12,8 @@ import {
   AdminButton,
   AdminCard,
   AdminIconButton,
-  AdminPage,
-  BtnPrimary,
+  AdminDialog, BtnPrimary,
   BtnSecondary,
-  OperationActionFooter,
   OperationPageHeader,
 } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
@@ -77,7 +75,9 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
-  const editorOpen = routeResourceId === "new" || Boolean(routeResourceId && routeSubpage === "edit");
+  const [localEditorId, setLocalEditorId] = useState<string | null>(null);
+  const editorId = localEditorId || (routeResourceId === "new" || routeSubpage === "edit" ? routeResourceId : null);
+  const editorOpen = Boolean(editorId) && canManage;
 
   const linkedCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -95,16 +95,16 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   useEffect(() => {
     if (!editorOpen) { setDraft(null); setFieldErrors({}); return; }
     if (!data) return;
-    if (routeResourceId === "new") { setDraft(current => current || newDraft()); return; }
-    const editor = profileEditorFromAdminData(data, String(routeResourceId));
+    if (editorId === "new") { setDraft(current => current || newDraft()); return; }
+    const editor = profileEditorFromAdminData(data, String(editorId));
     if (!editor) return;
     setDraft({ id: editor.id, name: editor.name, description: editor.description || "", is_active: editor.is_active, stages: editor.stages.map(stage => ({ ...stage, situation_id: stage.situation_id || null, items: stage.items.map(item => ({ ...item })) })) });
-  }, [editorOpen, routeResourceId, data]);
+  }, [editorOpen, editorId, data]);
   useEffect(() => {
     if (query.error) setToast({ msg: `Erro ao carregar checklists: ${systemErrorMessage(query.error)}`, type: "error" });
   }, [query.error]);
 
-  const closeEditor = () => onRouteChange?.(null, null);
+  const closeEditor = () => { setLocalEditorId(null); if (routeResourceId) onRouteChange?.(null, null); };
   const updateStage = (stageIndex: number, patch: Partial<ChecklistProfileDraftStage>) => setDraft(current => current ? { ...current, stages: current.stages.map((stage, index) => index === stageIndex ? { ...stage, ...patch } : stage) } : current);
   const updateItem = (stageIndex: number, itemIndex: number, patch: Partial<ChecklistProfileDraftItem>) => setDraft(current => current ? { ...current, stages: current.stages.map((stage, index) => index === stageIndex ? { ...stage, items: stage.items.map((item, childIndex) => childIndex === itemIndex ? { ...item, ...patch } : item) } : stage) } : current);
   const addStage = () => setDraft(current => current ? { ...current, stages: [...current.stages, newStage("Nova etapa", "custom", `etapa_${current.stages.length + 1}`, current.stages.length * 10)] } : current);
@@ -169,8 +169,8 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-    {!editorOpen && <>
-      <OperationPageHeader title="Checklists" subtitle={query.isPending ? "Configure os checklists da operação." : `${profiles.length} checklist${profiles.length === 1 ? "" : "s"} cadastrado${profiles.length === 1 ? "" : "s"}`} onBack={onBack} actions={canManage && <BtnPrimary onClick={() => onRouteChange?.("new", null)}>Novo</BtnPrimary>} />
+    {<>
+      <OperationPageHeader title="Checklists" subtitle={query.isPending ? "Configure os checklists da operação." : `${profiles.length} checklist${profiles.length === 1 ? "" : "s"} cadastrado${profiles.length === 1 ? "" : "s"}`} onBack={onBack} actions={canManage && <BtnPrimary onClick={() => setLocalEditorId("new")}>Novo</BtnPrimary>} />
       <AdminCard>
         {query.isPending ? <OperationPreparing text="Preparando checklists..." /> : !profiles.length ? <div className="p-8"><EmptyState icon={ClipboardCheck} title="Nenhum checklist cadastrado" message="Crie o primeiro checklist para organizar Entrada, Diagnóstico e Saída/QC dos equipamentos." /></div> : <>
           <div className="overflow-x-auto"><TopTableScrollbar />
@@ -187,7 +187,7 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
                   <td className="text-xs text-[#5a6a82]">{stages.length}</td>
                   <td className="text-xs text-[#5a6a82]">{itemCount}</td>
                   <td><StatusBadge status={profile.is_active ? "Ativo" : "Inativo"} /></td>
-                  {canManage && <td><div className="flex items-center justify-end gap-1"><AdminIconButton ariaLabel="Editar checklist" title="Editar checklist" onClick={() => onRouteChange?.(profile.id, "edit")}><Edit2 size={14} /></AdminIconButton><AdminActiveStateButton active={profile.is_active} entityLabel="checklist" onClick={() => void toggleProfile(profile.id)} /></div></td>}
+                  {canManage && <td><div className="flex items-center justify-end gap-1"><AdminIconButton ariaLabel="Editar checklist" title="Editar checklist" onClick={() => setLocalEditorId(profile.id)}><Edit2 size={14} /></AdminIconButton><AdminActiveStateButton active={profile.is_active} entityLabel="checklist" onClick={() => void toggleProfile(profile.id)} /></div></td>}
                 </tr>;
               })}</tbody>
             </table>
@@ -198,7 +198,7 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       
     </>}
 
-    {editorOpen && draft && <AdminPage open onClose={closeEditor} breadcrumb="Operação > Checklists" title={draft.id ? "Editar checklist" : "Novo checklist"} subtitle="Configure etapas, situação vinculada, bloqueios e itens técnicos" maxW="max-w-7xl">
+    {editorOpen && draft && <AdminDialog className="max-w-6xl" footer={<div className="flex justify-end gap-2"><BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary><BtnPrimary disabled={saving} onClick={() => void persist()}>{saving ? "Salvando..." : "Salvar"}</BtnPrimary></div>} open onClose={() => { if (!saving) closeEditor(); }} title={draft.id ? "Editar checklist" : "Novo checklist"} description="Configure etapas, situação vinculada, bloqueios e itens técnicos">
       <div className="space-y-5 p-5">
         <section className="overflow-hidden rounded-2xl border border-[#0d1b2e]/10 bg-white">
           <div className="flex flex-col gap-3 border-b border-[#0d1b2e]/8 bg-[#f8fafc] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -235,8 +235,8 @@ export function ChecklistAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           </AdminCard>)}</div>
         </section>
       </div>
-      <OperationActionFooter className="justify-end gap-2"><BtnSecondary onClick={closeEditor}>Cancelar</BtnSecondary><BtnPrimary disabled={saving} onClick={() => void persist()}>{saving ? "Salvando..." : "Salvar"}</BtnPrimary></OperationActionFooter>
-    </AdminPage>}
+      
+    </AdminDialog>}
   </div>;
 }
 
