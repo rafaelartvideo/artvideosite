@@ -1,3 +1,4 @@
+import { useDelayedLoading } from "./useDelayedLoading";
 import { getStatusTone, STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import React, { useEffect, useState } from "react";
@@ -185,7 +186,9 @@ export function LoadingOverlay({ show = true, text = "Carregando..." }: { show?:
   </div>;
 }
 
-export function LoadingState({ text = "Carregando..." }: { text?: React.ReactNode }) {
+export function LoadingState({ text = "Carregando...", delayMs }: { text?: React.ReactNode; delayMs?: number }) {
+  const visible = useDelayedLoading(delayMs);
+  if (!visible) return <div aria-busy="true" className="min-h-[180px]" />;
   return <div
     data-admin-loading-state="true"
     className="flex min-h-[180px] w-full flex-col items-center justify-center gap-3 px-4 py-10 text-center"
@@ -207,7 +210,7 @@ export function OperationPreparing({ text = "Preparando operação..." }: { text
     const timer = window.setTimeout(() => setVisible(true), OPERATION_LOADING_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [text]);
-  return <div aria-busy="true" className="flex min-h-[180px] w-full items-center justify-center">{visible && <LoadingState text={text} />}</div>;
+  return <div aria-busy="true" className="flex min-h-[180px] w-full items-center justify-center">{visible && <LoadingState text={text} delayMs={0} />}</div>;
 }
 
 export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLabel = "Adicionar" }: {

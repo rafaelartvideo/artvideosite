@@ -208,6 +208,11 @@ function AnnouncementCard({
   </div>;
 }
 
+function DelayedHomeLoading({ text }: { text: string }) {
+  const visible = useDelayedLoading();
+  return visible ? <>{text}</> : null;
+}
+
 export function AdminHomePage({
   onNavigate,
   canAccessTab,
@@ -322,7 +327,6 @@ export function AdminHomePage({
   const userName = profile?.full_name || user?.email?.split("@")[0] || "usuário";
 
   // Consultas independentes: atalhos e saudação não esperam dados remotos.
-  const showQueryLoading = useDelayedLoading();
   const announcementsPending = authLoading || (Boolean(activeOrganizationId) && announcementsQuery.isPending && !announcementsQuery.data);
   const activityPending = authLoading || (Boolean(activeOrganizationId && user?.id) && activityQuery.isPending && !activityQuery.data);
 
@@ -363,7 +367,7 @@ export function AdminHomePage({
       </div>
 
       {announcementsPending ? (
-        <AdminCard><AdminCardContent><p role="status" className="text-xs text-muted-foreground">{showQueryLoading ? "Consultando avisos..." : ""}</p></AdminCardContent></AdminCard>
+        <AdminCard><AdminCardContent><p role="status" className="text-xs text-muted-foreground"><DelayedHomeLoading text="Consultando avisos..." /></p></AdminCardContent></AdminCard>
       ) : announcementsQuery.isError ? (
         <AdminCard><AdminCardContent><p className="text-sm text-red-600">{systemErrorMessage(announcementsQuery.error, "Não foi possível carregar os avisos.")}</p></AdminCardContent></AdminCard>
       ) : announcements.length === 0 ? (
@@ -425,7 +429,7 @@ export function AdminHomePage({
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-primary"><Bell size={16} /></span>
               <div className="min-w-0"><strong className="block text-xs text-foreground">{unreadCount} {unreadCount === 1 ? "notificação não lida" : "notificações não lidas"}</strong><span className="mt-0.5 block text-[10px] text-muted-foreground">Veja os eventos recentes no sino de notificações.</span></div>
             </div>}
-            {pendingAcknowledgments === 0 && unreadCount === 0 && (announcementsPending || activityPending) && <p role="status" className="py-3 text-xs text-muted-foreground">{showQueryLoading ? "Consultando pendências..." : ""}</p>}
+            {pendingAcknowledgments === 0 && unreadCount === 0 && (announcementsPending || activityPending) && <p role="status" className="py-3 text-xs text-muted-foreground"><DelayedHomeLoading text="Consultando pendências..." /></p>}
             {pendingAcknowledgments === 0 && unreadCount === 0 && !announcementsPending && !activityPending && (announcementsQuery.isError || activityQuery.isError) && <p className="py-3 text-xs text-muted-foreground">Não foi possível consultar todas as pendências.</p>}
             {pendingAcknowledgments === 0 && unreadCount === 0 && !announcementsPending && !activityPending && !announcementsQuery.isError && !activityQuery.isError && <div className="rounded-xl border border-border bg-muted/40 px-4 py-6 text-center">
               <p className="text-sm font-black text-foreground">Tudo em dia</p>
@@ -442,7 +446,7 @@ export function AdminHomePage({
             <div><h2 className="text-sm font-black text-foreground">Atividade recente</h2><p className="mt-0.5 text-xs text-muted-foreground">Últimas movimentações da empresa ativa.</p></div>
           </div>
           <div className="mt-4 divide-y divide-border">
-            {activityPending ? <p role="status" className="py-6 text-center text-xs text-muted-foreground">{showQueryLoading ? "Consultando atividades..." : ""}</p> : activityQuery.isError && !activity.length ? <p className="py-6 text-center text-xs text-muted-foreground">Não foi possível carregar as atividades.</p> : activity.length === 0 ? (
+            {activityPending ? <p role="status" className="py-6 text-center text-xs text-muted-foreground"><DelayedHomeLoading text="Consultando atividades..." /></p> : activityQuery.isError && !activity.length ? <p className="py-6 text-center text-xs text-muted-foreground">Não foi possível carregar as atividades.</p> : activity.length === 0 ? (
               <p className="py-6 text-center text-xs text-muted-foreground">Nenhuma atividade recente.</p>
             ) : activity.map(item => <button
               key={item.id}
