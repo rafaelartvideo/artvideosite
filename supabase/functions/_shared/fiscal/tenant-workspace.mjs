@@ -423,6 +423,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      if(op&&row.model==="NFSE"){
        operation.canConsolidateServices=["draft","validation_rejected"].includes(op.state)&&payload?.commercial?.items?.length>1;
        operation.fiscalDescription=payload?.commercial?.items?.length===1?payload.commercial.items[0].description:null;
+       operation.fiscalAdditionalInformation=payload?.commercial?.additional_information??"";
      }
      return {id:row.id,model:row.model,commercial:withAdditionalInformation({...row.commercial,customer},payload?.commercial?payload.commercial.additional_information:row.commercial.additional_information,row.model),profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,localRevision:row.local_revision,discardedAt:row.discarded_at,operation:op?operation:null};
    };
