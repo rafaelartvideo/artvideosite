@@ -344,7 +344,18 @@ async function consultNfseValidation(provider,previous,company,{reconcile=false}
    if(reconcile&&previous.standalone_id){
      const patch=reconcileStandaloneNfseTexts(raw,previous,company);
      const details=describeNfseIssueDetail(raw,previous,company);
-     console.info(JSON.stringify({event:"nfse_standalone_validation_check",operationId:previous.id,...details,reconciled:!!patch}));
+     const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+     const expected=previous.payload?.commercial;
+     const actual=d?.commercial;
+     const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+     const eq=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+     // Log field names and comparison flags only, never commercial values or PII.
+     const keys=["customer","competence","service_location","service_selection","payment","payments","item_profiles"];
+     const itemFields=["quantity","unit_price","discount","catalog_code"];
+     let textsValid=false;
+     try{buildNfseDescriptionRepair({...previous,state:"draft"},{description:actual?.items?.[0]?.description,additional_information:actual?.additional_information??""});textsValid=true;}catch{}
+     const comparison={localItemCount:expected?.items?.length??null,remoteItemCount:actual?.items?.length??null,remoteEventCount:Array.isArray(d?.events)?d.events.length:null,unnumberedFieldsPresent:["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(d??{},k)),textsValid,fieldMatches:Object.fromEntries(keys.map(k=>[k,eq(expected?.[k],actual?.[k])])),itemMatches:Object.fromEntries(itemFields.map(k=>[k,eq(expected?.items?.[0]?.[k],actual?.items?.[0]?.[k])])),extraCommercialFields:Object.keys(actual??{}).filter(k=>!Object.hasOwn(expected??{},k)&&k!=="additional_information").filter(k=>/^[a-z_]{1,40}$/.test(k)),missingCommercialFields:Object.keys(expected??{}).filter(k=>!Object.hasOwn(actual??{},k)&&k!=="additional_information").filter(k=>/^[a-z_]{1,40}$/.test(k)),customerMatches:Object.fromEntries(["name","tax_id","address"].map(k=>[k,eq(expected?.customer?.[k],actual?.customer?.[k])])),addressMatches:Object.fromEntries(["street","number","district","municipality","uf","postal_code","complement","city"].map(k=>[k,eq(expected?.customer?.address?.[k],actual?.customer?.address?.[k])]))};
+     console.info(JSON.stringify({event:"nfse_standalone_validation_check",operationId:previous.id,...details,reconciled:!!patch,comparison}));
      if(patch)return {patch,diagnostic:{...inspected.diagnostic,retryAllowed:patch.state==="draft",reconciled:true}};
      // A mismatched validated snapshot must not become issuable locally.
      if(inspected.patch.state==="validated")return {...inspected,patch:{state:"validation_unknown",error_code:"FISCAL_DRAFT_EDIT_CONFLICT"},diagnostic:{...inspected.diagnostic,retryAllowed:false}};
