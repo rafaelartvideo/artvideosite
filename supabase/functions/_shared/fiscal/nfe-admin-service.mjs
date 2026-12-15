@@ -331,6 +331,21 @@ export function reconcileStandaloneNfseTexts(raw,row,company){
  try{
    if(d.revision>row.remote_revision)payload=buildNfseDescriptionRepair({...row,state:"draft"},{description:d.commercial.items[0].description,additional_information:d.commercial.additional_information??""});
  }catch{return null;}
+ // The standalone operator may have corrected the address in the portal.
+ // Accept only street/complement/city edits on a newer revision, never a
+ // different tax ID, municipality, postal code, number, district or tax data.
+ // The confirmed remote address is presented in the CRM review before issue.
+ if(d.revision>row.remote_revision){
+   const before=payload.commercial.customer?.address,after=d.commercial.customer?.address;
+   if(before&&after&&typeof after==="object"&&!Array.isArray(after)){
+     const textOk=(v,max)=>typeof v==="string"&&v.length<=max&&!/[<>]|[\p{Cc}\p{Cf}]/u.test(v);
+     if(!textOk(after.street,120)||!after.street.trim())return null;
+     for(const key of ["complement","city"])if(Object.hasOwn(after,key)&&!textOk(after[key],120))return null;
+     const address={...before};
+     for(const key of ["street","complement","city"]){if(Object.hasOwn(after,key))address[key]=after[key];else delete address[key];}
+     payload={...payload,commercial:{...payload.commercial,customer:{...payload.commercial.customer,address}}};
+   }
+ }
  const proof=inspectEditableDraft({...d,state:"draft"},row,company,payload);
  if(!proof||proof.revision!==d.revision)return null;
  if(d.state==="validated"&&!projectNfseIssueDetail(raw,{...row,payload},company)?.canIssue)return null;
