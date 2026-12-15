@@ -275,7 +275,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       mode={returnTarget ? returnMode(returnTarget) : "reopen"}
       onClose={() => setReturnTarget(null)} />
     <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5"
-      legend={<div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-border px-4 py-2 text-[11px] font-semibold text-muted-foreground" aria-label="Legenda dos indicadores da ordem de serviço">
+      legend={<div className={`flex flex-wrap items-center gap-x-1 gap-y-1 px-4 py-2 text-[11px] font-semibold text-muted-foreground ${loading ? "" : "border-b border-border"}`} aria-label="Legenda dos indicadores da ordem de serviço">
             <span className="font-bold text-foreground">Legenda:</span>
             {(["Aberta", "Fechada", "Cancelada", "Retorno"] as const).map(status => {
               const id=status==="Retorno"?"f0000000-0000-4000-8000-000000000001":legendStatuses.find(item=>getOrderStatusTone(item.name)===getOrderStatusTone(status))?.id;
@@ -288,7 +288,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       loadedCount={pagedOrders.length} totalCount={totalItems}
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
       loadMoreError={!loading && loadMoreError} onLoadMore={onLoadMore} onRetry={onRetryLoadMore}>
-      {loading ? <div aria-busy="true" className="hidden overflow-x-auto md:block"><table className="min-w-[1120px]">{tableHeader}</table></div> : filtered.length === 0 ? (
+      {loading ? null : filtered.length === 0 ? (
         <EmptyState icon={ClipboardList} title="Nenhuma OS encontrada" message={hasActiveFilters ? "Tente ajustar os filtros." : "Crie a primeira OS com o botão Nova OS."} />
       ) : (
         <>

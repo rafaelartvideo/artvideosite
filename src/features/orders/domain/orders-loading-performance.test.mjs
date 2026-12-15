@@ -25,9 +25,9 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes e editor; histórico u
   const details = read("src/features/orders/application/useOrderDetails.ts");
   const compiled = await transformWithEsbuild(skeletons, "OrdersSkeletons.tsx", { loader: "tsx" });
   assert.ok(compiled.code.length > 0);
-  assert.match(table, /loading \? <div aria-busy="true" className="hidden overflow-x-auto md:block"/);
+  assert.match(table, /loading \? null : filtered\.length === 0/);
   assert.doesNotMatch(table, /<div className="min-h-40" aria-busy="true" \/>/);
-  assert.ok(table.indexOf("legend={<div") < table.indexOf('loading ? <div aria-busy="true"'));
+  assert.ok(table.indexOf("legend={<div") < table.indexOf("loading ? null : filtered.length"));
   assert.match(skeletons, /<AdminCard square/);
   assert.match(skeletons, /<table className="min-w-\[1120px\]">/);
   assert.match(list, /<OrdersKanbanSkeleton/);
@@ -56,10 +56,10 @@ test("primeira carga de OS preserva cabeçalho, busca e legenda; só a tabela ca
   assert.ok(list.indexOf("<OrdersHeader") < list.indexOf("<OrdersTable"));
   assert.ok(list.indexOf("<OrdersFilters") < list.indexOf("<OrdersTable"));
   assert.match(table, /legend=\{<div/);
-  assert.ok(table.indexOf("Legenda:") < table.indexOf('loading ? <div aria-busy="true"'));
+  assert.ok(table.indexOf("Legenda:") < table.indexOf("loading ? null : filtered.length"));
   assert.match(table, /<AdminProgressiveTable square/);
-  assert.match(table, /loading \? <div[^>]*><table[^>]*>\{tableHeader\}<\/table><\/div>/);
-  assert.equal((table.match(/\{tableHeader\}/g)||[]).length,2);
+  assert.match(table, /loading \? null : filtered\.length === 0/);
+  assert.equal((table.match(/\{tableHeader\}/g)||[]).length,1);
   assert.doesNotMatch(table, /OrdersTableSkeleton/);
   assert.match(skeleton, /contentOnly \? tableContent/);
   assert.doesNotMatch(skeleton, /<thead|<th\b/);

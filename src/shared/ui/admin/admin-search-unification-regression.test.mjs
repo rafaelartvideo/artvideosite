@@ -320,7 +320,7 @@ test("table legend selection is accessible, remains visible while loading and fo
  assert.match(legend,/border-primary bg-primary-soft text-/);
  assert.match(table,/legend=\{<div/);
  assert.doesNotMatch(table,/legend=\{!loading/);
- assert.ok(table.indexOf("legend={<div") < table.indexOf('loading ? <div aria-busy="true"'));
+ assert.ok(table.indexOf("legend={<div") < table.indexOf("loading ? null : filtered.length"));
  assert.match(table,/selectedStatusIds\.includes\(id\)/);
  assert.match(workspace,/setSelectedStatusIds\(current=>current\.includes\(value\)\?current\.filter/);
  assert.match(workspace,/selectedStatusIds=\{selectedStatusIds\}/);
