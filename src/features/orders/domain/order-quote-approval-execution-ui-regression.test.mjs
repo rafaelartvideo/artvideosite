@@ -10,13 +10,13 @@ test("modal de aprovação abre imediatamente e mantém a validação dos itens 
   assert.ok((await transformWithEsbuild(ui, "OrderQuoteWorkspace.tsx", { loader: "tsx" })).code);
   assert.match(ui, /approve: "Confirmar"/);
   assert.doesNotMatch(ui, /approve: "Confirmar aprovação"/);
-  assert.match(ui, /const requestId=\+\+approvalLookupId\.current/);
-  assert.match(ui, /if\(approvalLookupId\.current===requestId\)setExecutionItemsLoading\(false\)/);
+  assert.match(ui, /enabled: Boolean\(org && orderId && canEdit && proposal\?\.status==="awaiting_approval"/);
+  assert.match(ui, /staleTime: 30_000/);
   assert.doesNotMatch(ui, /description=\{confirmationAction==="approve" && executionItemsLoading \? undefined/);
   assert.doesNotMatch(ui, /footer=\{confirmationAction==="approve" && executionItemsLoading \? undefined/);
   assert.doesNotMatch(ui, /\(busy \|\| \(confirmationAction==="approve" && executionItemsLoading\)\)/);
-  assert.match(ui, /if\(action==="approve" && \(executionItemsLoading \|\| executionItemsError/);
-  assert.match(ui, /confirmationAction==="approve" && \(executionItemsLoading \|\| Boolean\(executionItemsError\)/);
+  assert.match(ui, /if\(action==="approve" && \(executionItemsLoading \|\| !executionQuery\.data \|\| executionItemsError/);
+  assert.match(ui, /confirmationAction==="approve" && \(executionItemsLoading \|\| !executionQuery\.data \|\| Boolean\(executionItemsError\)/);
   assert.match(ui, /\(confirmationAction==="submit" \|\| confirmationAction==="approve"\) && <div/);
   assert.doesNotMatch(ui, /Consultando itens da execução/);
 });
