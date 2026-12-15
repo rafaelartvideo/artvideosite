@@ -3,6 +3,7 @@ import { financeServiceOrderLabel } from "../domain/finance-origin-label.mjs";
 import type {
   FinancialMovement,
   FinancialSettlementDraft,
+  FinancialSettlementStatus,
   FinancialTransfer,
   FinancialTransferDraft,
 } from "../domain/finance.types";
@@ -82,6 +83,7 @@ export async function listFinancialMovementsPage(
   const orderIdBySettlement = new Map<string, string>();
   const entryIdBySettlement = new Map<string, string>();
   const settlementActorById = new Map<string, string>();
+  const settlementStatusById = new Map<string, FinancialSettlementStatus>();
   const completedActorByOrder = new Map<string, string>();
   const completedAtByOrder = new Map<string, string>();
   const warrantyBySettlement = new Set<string>();
@@ -91,12 +93,13 @@ export async function listFinancialMovementsPage(
   if (settlementIds.length) {
     const { data: settlements, error: settlementsError } = await supabase
       .from("financial_settlements")
-      .select("id,financial_entry_id,created_by")
+      .select("id,financial_entry_id,created_by,settlement_status")
       .eq("organization_id", org)
       .in("id", settlementIds);
     if (!settlementsError && settlements?.length) {
       for (const settlement of settlements) {
         if (settlement.created_by) settlementActorById.set(settlement.id, settlement.created_by);
+        settlementStatusById.set(settlement.id, settlement.settlement_status as FinancialSettlementStatus);
       }
       const entryIds = Array.from(new Set(settlements.map(item => item.financial_entry_id).filter(Boolean)));
       if (entryIds.length) {
@@ -174,6 +177,7 @@ export async function listFinancialMovementsPage(
       ...item,
       origin_order_id: orderIdBySettlement.get(item.source_id) || null,
       origin_entry_id: entryIdBySettlement.get(item.source_id) || null,
+      settlement_status: settlementStatusById.get(item.source_id) || null,
       completed_at: completedAtByOrder.get(orderIdBySettlement.get(item.source_id) || "") || null,
       is_warranty: warrantyBySettlement.has(item.source_id),
       completed_by_name: actorNames.get(completedActorByOrder.get(orderIdBySettlement.get(item.source_id) || "") || "") || null,
@@ -361,12 +365,12 @@ export async function getFinancialSettlementMovementDetails(organizationId: stri
   type Installment = { installment_number: number; total_installments: number };
   type Allocation = { principal_amount: number; installment: Installment | null };
   type SettlementDetails = {
-    payment_method_name_snapshot: string; principal_amount: number; gross_amount: number; fee_amount: number; net_amount: number;
+    settlement_status: FinancialSettlementStatus; payment_method_name_snapshot: string; principal_amount: number; gross_amount: number; fee_amount: number; net_amount: number;
     installment: Installment | null; allocations: Allocation[];
   };
   // Evita relações PostgREST ambíguas/truncadas; os vínculos são consultados com o mesmo escopo.
   const {data,error}=await supabase.from("financial_settlements")
-    .select("id,financial_installment_id,payment_method_name_snapshot,principal_amount,gross_amount,fee_amount,net_amount")
+    .select("id,financial_installment_id,payment_method_name_snapshot,principal_amount,gross_amount,fee_amount,net_amount,settlement_status")
     .eq("organization_id",org).eq("id",settlementId).maybeSingle();
   if(error)throw error;
   if(!data)return null;

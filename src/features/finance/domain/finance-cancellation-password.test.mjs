@@ -69,3 +69,16 @@ test("reported receipts can be cancelled without fabricating a settlement",()=>{
  assert.ok(ui.includes("Cancelar recebimento informado"));
  assert.ok(ui.includes("reportedPending>0"));
 });
+
+
+test("statement allows cancellation of original active settlements from the detail footer and row menu",()=>{
+ const ui=read("src/features/finance/presentation/FinanceMovementsSection.tsx");
+ const hook=read("src/features/finance/application/useFinanceMovements.ts");
+ assert.ok(ui.includes('hasPermission("finance.settlements.reverse")'));
+ assert.ok(ui.includes('item.source_type==="settlement"'));
+ assert.ok(ui.includes('item.settlement_status!=="reversed"'));
+ assert.ok(ui.includes("movementActions(item)"));
+ assert.ok(ui.includes('className="mr-auto"'));
+ assert.ok(ui.includes("FinancePasswordInput"));
+ assert.ok(hook.includes("reverseFinancialSettlement(organizationId,id,reason,password)"));
+});

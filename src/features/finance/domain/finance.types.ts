@@ -203,6 +203,7 @@ export interface FinancialMovement {
   is_warranty?: boolean;
   /** Funcionário que registrou a baixa financeira. */
   settlement_by_name?: string | null;
+  settlement_status?: FinancialSettlementStatus | null;
   reversal_of_movement_id: string | null;
   cash_session_id?: string | null;
   description_snapshot: string;

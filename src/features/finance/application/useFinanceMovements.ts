@@ -9,6 +9,7 @@ import {
   listFinancialMovementsPage,
   listFinancialTransfers,
   reverseFinancialTransfer,
+  reverseFinancialSettlement,
   transferFinancialFunds,
 } from "../infrastructure/finance-movements.repository";
 
@@ -103,6 +104,16 @@ export function useFinanceMovements(options: UseFinanceMovementsOptions = {}) {
     onSuccess: invalidateMoney,
   });
 
+  const cancelSettlementMutation = useMutation({
+    gcTime:0,
+    mutationFn:({id,reason,password}:{id:string;reason:string;password:string})=>reverseFinancialSettlement(organizationId,id,reason,password),
+    onSuccess:async()=>{
+      invalidateMoney();
+      await queryClient.invalidateQueries({queryKey:["finance"]});
+      void queryClient.invalidateQueries({queryKey:["sales",organizationKey]});
+    },
+  });
+
   const openingBalanceMutation = useMutation({
     mutationFn: ({ accountId, amount, note }: { accountId: string; amount: number; note?: string | null }) =>
       configureFinancialOpeningBalance(organizationId, accountId, amount, note),
@@ -116,6 +127,7 @@ export function useFinanceMovements(options: UseFinanceMovementsOptions = {}) {
     transfersQuery,
     transferMutation,
     reverseTransferMutation,
+    cancelSettlementMutation,
     openingBalanceMutation,
   };
 }
