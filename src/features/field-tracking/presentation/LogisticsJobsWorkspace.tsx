@@ -36,7 +36,7 @@ const statusStyle:Record<JobStatus,string>={
  cancelled:"bg-red-500/10 text-red-700 dark:text-red-300"
 };
 const date=(value:string|null|undefined)=>value?new Date(value).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Maceio"}):"Pendente de agendamento";
-const period=(job:LogisticsJob)=>hasLogisticsSchedule(job)?`${period(job)} – ${date(job.window_end)}`:"Pendente de agendamento";
+const period=(job:LogisticsJob)=>hasLogisticsSchedule(job)?`${date(job.window_start)} – ${date(job.window_end)}`:"Pendente de agendamento";
 const next=(job:LogisticsJob):JobStatus|null=>{
   if(job.status==="requested")return hasLogisticsSchedule(job)?"assigned":null;
   if(job.kind==="pickup")return ({assigned:"arrived",arrived:"collected",collected:"received"} as Partial<Record<JobStatus,JobStatus>>)[job.status]??null;

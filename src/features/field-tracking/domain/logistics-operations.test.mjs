@@ -72,3 +72,15 @@ test("coleta sem agendamento aparece na logística e não pode ser atribuída an
  assert.ok(labels.every((label,i)=>address.indexOf('label="'+label+'"')>=0&&(i===0||address.indexOf('label="'+label+'"')>address.indexOf('label="'+labels[i-1]+'"'))));
  assert.doesNotMatch(location,/AdminActiveStateButton|OrderAddressSelect/);
 });
+
+
+test("operation and order history render scheduled periods without recursive formatting",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const declaration=workspace.match(/^const period=\(job:LogisticsJob\)=>([^\n]+);$/m);
+ assert.ok(declaration,"schedule formatter exists");
+ const format=new Function("hasLogisticsSchedule","date","job","return "+declaration[1]);
+ const hasSchedule=job=>Boolean(job.window_start&&job.window_end);
+ const date=value=>value;
+ assert.equal(format(hasSchedule,date,{window_start:"2026-12-15T12:00:00Z",window_end:"2026-12-15T13:00:00Z"}),"2026-12-15T12:00:00Z – 2026-12-15T13:00:00Z");
+ assert.equal(format(hasSchedule,date,{window_start:null,window_end:null}),"Pendente de agendamento");
+});
