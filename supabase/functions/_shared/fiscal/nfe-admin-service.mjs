@@ -321,14 +321,39 @@ export function canRetryRejectedNfse(raw,previous,company){
  const draft=inspectEditableDraft(raw,previous,company);
  return !!draft&&draft.revision===previous.remote_revision;
 }
-async function consultNfseValidation(provider,previous,company){
+// Reconcile only the same, unnumbered standalone document. Accept remote text
+// edits only if the complete non-text commercial snapshot remains identical.
+export function reconcileStandaloneNfseTexts(raw,row,company){
+ if(!row?.standalone_id||!["draft","validation_rejected","validation_unknown","validated"].includes(row.state)||row.issue_requested_at||row.official_number||row.access_key||row.protocol||row.rps_number||row.cancel_state||row.pending_save_payload)return null;
+ const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+ if(!d||!["draft","validated"].includes(d.state)||!Number.isSafeInteger(d.revision)||d.revision<row.remote_revision||d.commercial?.items?.length!==1)return null;
+ let payload=row.payload;
+ try{
+   if(d.revision>row.remote_revision)payload=buildNfseDescriptionRepair({...row,state:"draft"},{description:d.commercial.items[0].description,additional_information:d.commercial.additional_information??""});
+ }catch{return null;}
+ const proof=inspectEditableDraft({...d,state:"draft"},row,company,payload);
+ if(!proof||proof.revision!==d.revision)return null;
+ if(d.state==="validated"&&!projectNfseIssueDetail(raw,{...row,payload},company)?.canIssue)return null;
+ return {state:d.state,remote_revision:d.revision,payload,error_code:null};
+}
+async function consultNfseValidation(provider,previous,company,{reconcile=false}={}){
  try{
    const raw=await provider.emission({operation:"detail",company,environment:1,payload:{id:previous.remote_id}});
    const inspected=inspectNfseValidation(raw,previous,company);
    if(previous.state==="validation_rejected")inspected.diagnostic.retryAllowed=canRetryRejectedNfse(raw,previous,company);
+   if(reconcile&&previous.standalone_id){
+     const patch=reconcileStandaloneNfseTexts(raw,previous,company);
+     const details=describeNfseIssueDetail(raw,previous,company);
+     console.info(JSON.stringify({event:"nfse_standalone_validation_check",operationId:previous.id,...details,reconciled:!!patch}));
+     if(patch)return {patch,diagnostic:{...inspected.diagnostic,retryAllowed:patch.state==="draft",reconciled:true}};
+     // A mismatched validated snapshot must not become issuable locally.
+     if(inspected.patch.state==="validated")return {...inspected,patch:{state:"validation_unknown",error_code:"FISCAL_DRAFT_EDIT_CONFLICT"},diagnostic:{...inspected.diagnostic,retryAllowed:false}};
+   }
    return inspected;
  }catch(e){
-   return {patch:{state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"},diagnostic:{providerStatus:e?.name==="FiscalProviderError"?e.status??0:0,providerCode:e?.name==="FiscalProviderError"?e.providerCode??null:null}};
+   const diagnostic={providerStatus:e?.name==="FiscalProviderError"?e.status??0:0,providerCode:e?.name==="FiscalProviderError"?e.providerCode??null:null};
+   if(reconcile)console.info(JSON.stringify({event:"nfse_standalone_validation_check",operationId:previous.id,...diagnostic}));
+   return {patch:{state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"},diagnostic};
  }
 }
 // Production NFS-e: never infer municipal authorization from HTTP success.
@@ -693,14 +718,14 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     }
     if(body.action==="nfse_draft_check"){
       if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||!fullUuid.test(previous.remote_id||"")||!["validation_unknown","validation_rejected","validated","draft"].includes(previous.state))reject("OPERATION_CONFLICT");
-      const checked=await consultNfseValidation(provider,previous,id);
+      const checked=await consultNfseValidation(provider,previous,id,{reconcile:true});
       // A read-only query can confirm a validated or rejected result. A
       // stale/nonrecognized response never downgrades a proven state.
       const patch=checked.patch.state==="validation_unknown"?{}:checked.patch;
       if(Object.keys(patch).length){
         const done=result(await scoped(table().update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",previous.id).eq("state",previous.state).eq("remote_id",previous.remote_id).eq("updated_at",previous.updated_at).select(fields).maybeSingle());
         if(!done)reject("OPERATION_CONFLICT");
-        return {...done,diagnostic:checked.diagnostic};
+        return {...done,diagnostic:checked.diagnostic,...(checked.patch.payload?{fiscalDescription:checked.patch.payload.commercial.items[0].description,fiscalAdditionalInformation:checked.patch.payload.commercial.additional_information??""}:{})};
       }
       const current=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());
       if(!current)reject("OPERATION_NOT_AVAILABLE");
