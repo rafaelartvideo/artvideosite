@@ -1,3 +1,4 @@
+import { useDelayedLoading } from "./useDelayedLoading";
 import { AdminCard } from "./AdminLayout";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
@@ -40,6 +41,8 @@ export function AdminWorkspaceSkeleton({
   extraDetails = false,
   className = "",
 }: AdminWorkspaceSkeletonProps) {
+  const visible = useDelayedLoading();
+  if (!visible) return <div aria-busy="true" className="min-h-40" />;
   const fieldCount = Math.max(0, Math.min(18, Math.floor(searchFields)));
   const rowCount = Math.max(1, Math.min(100, Math.floor(rows)));
   const columnCount = Math.max(1, Math.min(14, Math.floor(columns)));

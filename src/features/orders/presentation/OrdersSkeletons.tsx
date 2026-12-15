@@ -1,3 +1,4 @@
+import { useDelayedLoading } from "@/shared/ui/admin/useDelayedLoading";
 import { AdminCard, AdminPage } from "@/shared/ui/admin/AdminLayout";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
@@ -68,6 +69,8 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
   standalone?: boolean;
   contentOnly?: boolean;
 }) {
+  const visible = useDelayedLoading();
+  if (!visible) return <div aria-busy="true" className="min-h-40" />;
   const count = Math.max(1, Math.min(100, totalItems > 0 ? Math.min(pageSize, totalItems) : pageSize));
   const rows = Array.from({ length: count }, (_, index) => index);
   const columns = [
@@ -139,6 +142,8 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
 
 /** Simula colunas e cartões do Kanban, sem criar situações ou OS artificiais. */
 export function OrdersKanbanSkeleton({ standalone = true }: { standalone?: boolean } = {}) {
+  const visible = useDelayedLoading();
+  if (!visible) return <div aria-busy="true" className="min-h-40" />;
   return <div role={standalone ? "status" : undefined} aria-label={standalone ? "Carregando quadro de ordens" : undefined} className="space-y-4" aria-busy={standalone ? "true" : undefined}>
     {standalone && <span className="sr-only">Carregando quadro de ordens...</span>}
     <div className="space-y-2" aria-hidden="true">
