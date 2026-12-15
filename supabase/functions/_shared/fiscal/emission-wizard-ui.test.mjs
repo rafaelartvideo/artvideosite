@@ -196,3 +196,16 @@ test("avulsa keeps total in footer, actions aligned and fiscal text without repe
  assert.match(review,/<Section title="Discriminação fiscal" actions=\{descriptionActions\}>/);
  for(const name of ["StandaloneFiscalWizard.tsx","FiscalReviewDetails.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
 });
+
+test("fiscal authorizations have no nested card and the issue status sits in the section title",async()=>{
+ const standalone=read("StandaloneFiscalWizard.tsx"),review=read("FiscalReviewDetails.tsx");
+ assert.match(standalone,/>Emitir nota<\/AdminButton>/);
+ assert.match(standalone,/Situação <FiscalOperationStatus state=\{op.state\}/);
+ assert.match(standalone,/STATUS_TONE_CLASSES\[fiscalStatusTones\[state\]/);
+ assert.doesNotMatch(standalone,/<p className="font-semibold">\{labels\[op.state\]/);
+ const toggle=review.slice(review.indexOf("export function FiscalConfirmToggle"));
+ assert.match(toggle,/return <FToggle checked=\{checked\}/);
+ assert.doesNotMatch(toggle,/rounded-lg border/);
+ assert.match(standalone,/disabled=\{busy\|\|!issueConfirm\} onClick=\{\(\)=>void run\("issue"\)\}/);
+ for(const name of ["StandaloneFiscalWizard.tsx","FiscalReviewDetails.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
+});
