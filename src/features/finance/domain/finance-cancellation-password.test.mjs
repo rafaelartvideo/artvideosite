@@ -13,6 +13,11 @@ test("cancellation password is validated server-side and history is read from or
  assert.ok(ui.includes('.eq("settlement_status","reversed")'));
  assert.ok(ui.includes('.eq("organization_id",organizationId)'));
  assert.ok(ui.includes("Senha de cancelamento"));
+ assert.ok(ui.includes("AdminProgressiveTable"));
+ assert.ok(ui.includes("Buscar baixas canceladas"));
+ const tab=read("src/features/finance/presentation/TabFinance.tsx");
+ assert.match(tab,/sections.push\("payables"\);[\s\S]*?sections.push\("cancelled"\);[\s\S]*?sections.push\("movements"\)/);
+ assert.ok(!tab.includes("FinanceCancelledSettlementsDialog"));
  const panel=read("src/features/finance/presentation/FinanceSettlementPanel.tsx");
  assert.ok(panel.includes("await onReverse(reverseId, reason, password)"));
 });
