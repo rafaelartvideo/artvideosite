@@ -423,13 +423,13 @@ test("finance X does not expand the modal to Resumo before closing in A pagar or
   assert.match(closeHandler[1], /onSelectEntry\(null\)/);
   for (const update of [
     "setEditorOpen(false)", "setEditing(null)", "setSettlementDialogOpen(false)",
-    "setLastSettledEntryId(null)",
+    "setLastSettledEntryId(null)", "setCancelRequest(null)",
   ]) {
     assert.ok(!closeHandler[1].includes(update), update + " must not run before dismiss");
   }
   assert.match(entries, /const previousSelectedEntryIdRef = useRef\(selectedEntryId\)/);
   assert.match(entries, /if \(!previousEntryId \|\| selectedEntryId\) return;/);
-  assert.match(entries, /setSettlementDialogOpen\(false\);\s*setLastSettledEntryId\(null\);\s*\}, \[selectedEntryId\]\)/);
+  assert.match(entries, /setSettlementDialogOpen\(false\);\s*setLastSettledEntryId\(null\);\s*setCancelRequest\(null\);\s*\}, \[selectedEntryId\]\)/);
   assert.match(entries, /onClose=\{closeSelectedEntry\}/);
   assert.match(entries, /onClick=\{closeSelectedEntry\}>Fechar<\/AdminButton>/);
   assert.match(entries, /onClose=\{closeEditor\}/);
