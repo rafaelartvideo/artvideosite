@@ -1,7 +1,5 @@
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
-import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSkeleton";
-import { useWorkspaceFirstVisit } from "@/shared/ui/admin/useWorkspaceFirstVisit";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
@@ -90,7 +88,7 @@ function SalesProductPhoto({
 
 /** Vitrine e venda comercial próprias: PDV não participa da conclusão. */
 export function TabSales({embeddedCustomer,onEmbeddedComplete,onEmbeddedSaleCreated}:{embeddedCustomer?:{organizationId:string;customerId:string};onEmbeddedComplete?:()=>void;onEmbeddedSaleCreated?:(saleId:string)=>void}={}) {
-  const { activeOrganizationId, user, hasPermission, loading: authLoading } = useAuth();
+  const { activeOrganizationId, user, hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
@@ -236,7 +234,7 @@ export function TabSales({embeddedCustomer,onEmbeddedComplete,onEmbeddedSaleCrea
   const totalPages=Math.max(1,Math.ceil(totalFiltered/40));
   // A vitrine e as três subseções são preparadas sem desmontar o cabeçalho.
   // A primeira entrada completa fica registrada apenas para este usuário/empresa.
-  const [readyViews,setReadyViews]=useState<Record<string,true>>({});
+  const [,setReadyViews]=useState<Record<string,true>>({});
   const markSalesSectionReady=useCallback((view:"orders"|"proposals"|"management")=>{
     if(!organizationId)return;
     const key=`${organizationId}:${view}`;
@@ -245,19 +243,6 @@ export function TabSales({embeddedCustomer,onEmbeddedComplete,onEmbeddedSaleCrea
   // Model compatibility and catalog rows settle together to avoid jumping cards.
   const catalogResultsLoading = (productsQuery.isPending && !productsQuery.data)
     || (catalogProductIds.length > 0 && deviceModelsQuery.isPending && !deviceModelsQuery.data);
-  const storefrontReady=!canView || (
-    !categoriesQuery.isPending && (debouncedSearch.trim().length===1 || !catalogResultsLoading)
-  );
-  const sectionReady=currentView==="storefront"
-    ? storefrontReady
-    : Boolean(readyViews[`${organizationId}:${currentView}`]);
-  const firstPageLoading=useWorkspaceFirstVisit(
-    "sales",
-    organizationId&&user?.id?`${user.id}:${organizationId}`:"",
-    !authLoading && sectionReady,
-  );
-
-
   const prepareProduct=async(product:PdvProduct)=>{
     if(preparingProduct)return;
     const seq=++preparingSeqRef.current;
@@ -366,10 +351,7 @@ export function TabSales({embeddedCustomer,onEmbeddedComplete,onEmbeddedSaleCrea
 
   return <div className="min-w-0 space-y-4 pb-20 md:pb-6">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-    {firstPageLoading && <AdminOverviewPageSkeleton variant="sales" salesSection={currentView}
-      tabs={hasPermission("sales.reports.view")?4:3} rows={currentView==="storefront"?12:15} />}
-    {/* Mount active section during first load so its query can signal readiness. */}
-    <div className={firstPageLoading ? "hidden" : "min-w-0 space-y-5"} aria-hidden={firstPageLoading}>
+    <div className="min-w-0 space-y-5">
     {!embeddedCustomer&&<><PageHeader className="!border-b-0 !pb-0" title="Vendas" subtitle="Vitrine, propostas comerciais, pedidos e recebimentos integrados ao Financeiro, sem depender do PDV." />
     <AdminSubsectionTabs
       value={currentView}

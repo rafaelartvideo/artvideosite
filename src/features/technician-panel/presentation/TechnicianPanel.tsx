@@ -1,6 +1,3 @@
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
-import { Skeleton } from "@/shared/ui/primitives/skeleton";
-import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -109,7 +106,6 @@ export function TechnicianPanel() {
     queryClient.getQueryData<TechnicianTask[]>(technicianTasksKey) || []);
   const [myEmployeeId, setMyEmployeeId] = useState<string | null>(null);
   const [employeeLookupScope, setEmployeeLookupScope] = useState("");
-  const [initialTableSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
   const panelScope = activeOrganizationId && user?.id ? `${activeOrganizationId}:${user.id}` : "";
   const [agendaModalOpen, setAgendaModalOpen] = useState(false);
   const [summaryFilter, setSummaryFilter] = useState<TechnicianSummaryFilter | null>(null);
@@ -690,54 +686,14 @@ export function TechnicianPanel() {
     </div>;
   };
 
-  // Carregamento inicial único: tarefas, contagem de agenda e conversas precisam
-  // estar prontas antes de mostrar qualquer cartão numérico. Refetch preserva a tela.
-  const overviewLoading = !routeOrderId && (
-    loading
-    || (Boolean(panelScope) && canViewAgenda && (
-      employeeLookupScope !== panelScope
-      || (Boolean(myEmployeeId) && agendaCountQuery.isPending && !agendaCountQuery.data)
-    ))
-    || (Boolean(panelScope) && canViewWhatsApp && myConversationsScope !== panelScope)
-  );
-
   return <div className="mx-auto max-w-6xl space-y-4">
-    {!routeOrderId && (overviewLoading
-      ? <div className="space-y-2 py-1" aria-hidden="true">
-          <Skeleton className="h-7 w-48 max-w-full" />
-          <Skeleton className="h-3.5 w-72 max-w-full" />
-        </div>
-      : <PageHeader title="Painel do Técnico"
+    {!routeOrderId && <PageHeader title="Painel do Técnico"
           subtitle="Ordens de serviço e atividades atribuídas a você."
           actions={!online ? <span className="inline-flex items-center gap-2 text-xs font-semibold text-amber-700">
             <WifiOff size={16} /> Sem internet
-          </span> : undefined} />)}
+          </span> : undefined} />}
 
     {!routeOrderId ? <>
-      {overviewLoading ? <div className="space-y-4">
-        {(canViewAgenda || canViewWhatsApp) && <div className={`grid gap-2 sm:gap-4 ${canViewAgenda && canViewWhatsApp ? "grid-cols-2" : "grid-cols-1"}`}>
-          {Array.from({ length: Number(canViewAgenda) + Number(canViewWhatsApp) }, (_, index) =>
-            <div key={index} className="flex h-[76px] flex-col items-center justify-center gap-3 rounded-xl bg-card p-3">
-              <Skeleton className="h-3.5 w-28 max-w-full" />
-              <Skeleton className="h-6 w-10 rounded-full" />
-            </div>)}
-        </div>}
-        <div className="space-y-3">
-          <Skeleton className="h-3.5 w-40" />
-          <div className="grid grid-cols-2 gap-2 sm:gap-4">
-            {Array.from({ length: 2 }, (_, index) => <div key={index} className="flex h-[104px] flex-col items-center justify-center gap-3 rounded-xl bg-card">
-              <Skeleton className="h-3.5 w-24" /><Skeleton className="h-7 w-12" />
-            </div>)}
-          </div>
-          <Skeleton className="h-3.5 w-36" />
-          <div className="grid grid-cols-3 gap-2 sm:gap-4">
-            {Array.from({ length: 3 }, (_, index) => <div key={index} className="flex h-[104px] flex-col items-center justify-center gap-3 rounded-xl bg-card">
-              <Skeleton className="h-3.5 w-4/5 max-w-24" /><Skeleton className="h-7 w-12" />
-            </div>)}
-          </div>
-        </div>
-        <AdminWorkspaceSkeleton searchFields={6} columns={5} rows={initialTableSize} />
-      </div> : <>
       {(canViewAgenda || canViewWhatsApp) && <div className={`grid w-full min-w-0 gap-2 sm:gap-4 ${canViewAgenda && canViewWhatsApp ? "grid-cols-2" : "grid-cols-1"}`}>
         {canViewAgenda && <AdminButton variant="secondary" size="sm"
           className="!flex !h-[76px] !w-full !flex-col !gap-2 !px-2"
@@ -765,7 +721,7 @@ export function TechnicianPanel() {
           </span>
           <span className="min-w-7 rounded-full bg-primary/10 px-2.5 py-0.5 text-sm font-black tabular-nums text-primary"
             title="Atendimentos em andamento">
-            {myConversationsLoading && myConversations.length === 0 ? "…" : myConversations.length}
+            {(myConversationsLoading || myConversationsScope !== panelScope) && myConversations.length === 0 ? "—" : myConversations.length}
           </span>
         </AdminButton>}
       </div>}
@@ -784,7 +740,7 @@ export function TechnicianPanel() {
                   aria-label={`Visualizar ${card.name.toLowerCase()}: ${card.count}`}
                   className="flex h-[104px] w-full flex-col items-center justify-center rounded-xl p-2 text-center transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-[104px] sm:p-4">
                   <p className="whitespace-nowrap text-[11px] font-semibold leading-tight sm:text-xs">{card.name}</p>
-                  <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{card.count}</p>
+                  <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{loading ? "—" : card.count}</p>
                 </button>
               </AdminCardContent>
             </AdminCard>)}
@@ -806,15 +762,14 @@ export function TechnicianPanel() {
                   aria-label={`Visualizar ${card.name.toLowerCase()}: ${card.count}`}
                   className="flex h-[104px] w-full flex-col items-center justify-center rounded-xl p-2 text-center transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-[104px] sm:p-4">
                   <p className="whitespace-nowrap text-[11px] font-semibold leading-tight sm:text-xs">{card.name}</p>
-                  <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{card.count}</p>
+                  <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{loading ? "—" : card.count}</p>
                 </button>
               </AdminCardContent>
             </AdminCard>)}
           </div>
         </div>
       </div>
-      <TechnicianOrdersTable orders={assignedOrders} loading={false} onOpen={openService} />
-      </>}
+      <TechnicianOrdersTable orders={assignedOrders} loading={loading} onOpen={openService} />
     </> : orderLoadError && !orderDetails && !orderDetailsLoading && !loading
       ? <div className="mx-auto max-w-4xl space-y-4 px-4 py-8 text-center">
           <p className="text-sm text-destructive">{orderLoadError}</p>
@@ -1055,9 +1010,7 @@ export function TechnicianPanel() {
       className="!h-auto !w-[calc(100vw-1.5rem)] !max-w-[1380px] sm:!w-[calc(100vw-3rem)]"
       bodyClassName="!min-h-0 overscroll-contain !p-3 sm:!p-4"
     >
-      {agendaModalOpen && <Suspense fallback={<div className="flex min-h-[50dvh] items-center justify-center">
-        <AdminWorkspaceSkeleton variant="grid" rows={7} />
-      </div>}>
+      {agendaModalOpen && <Suspense fallback={null}>
         <AgendaModalCalendar
           embedded
           onOpenTechnicianOrder={id => {
@@ -1110,7 +1063,7 @@ export function TechnicianPanel() {
           </AdminButton>
         </div>
         {myConversationsLoading && myConversations.length === 0
-          ? <AdminWorkspaceSkeleton variant="cards" rows={4} />
+          ? null
           : myConversations.length === 0
           ? <AdminSectionEmpty compact>Nenhum atendimento em andamento atribuído a você ou compartilhado.</AdminSectionEmpty>
           : <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">

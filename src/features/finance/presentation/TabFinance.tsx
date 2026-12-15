@@ -20,9 +20,6 @@ import { FinanceReceiptDialog } from "./FinanceReceiptDialog";
 import { FinanceReceiptHistoryDialog } from "./FinanceReceiptHistoryDialog";
 import { FinanceCancellationPasswordDialog, FinanceCancelledSettlementsSection } from "./FinanceCancellationDialogs";
 import { FinanceSectionTabs } from "./FinanceSectionTabs";
-import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSkeleton";
-import { useWorkspaceFirstVisit } from "@/shared/ui/admin/useWorkspaceFirstVisit";
-import { ADMIN_PAGE_SIZE_STORAGE_KEY, initialPageSize } from "@/shared/domain/pagination-preferences";
 
 /** Usa o mesmo filtro operacional da lista, incluindo parcelas parcialmente liquidadas. */
 async function countPendingFinancialEntries(organizationId: string, entryType: "receivable" | "payable"): Promise<number> {
@@ -46,7 +43,7 @@ export function TabFinance({
   routeSubpage?: string | null;
   onRouteChange?: (resourceId: string | null, subpage?: string | null) => void;
 }) {
-  const { hasPermission, activeOrganizationId, user, loading: authLoading } = useAuth();
+  const { hasPermission, activeOrganizationId, user } = useAuth();
   // Contagens por empresa e permissão: títulos em aberto via RPC paginada; extrato por COUNT.
   const organizationId = activeOrganizationId || "";
   const receivableCount = useQuery({
@@ -178,7 +175,7 @@ export function TabFinance({
   // O Financeiro não libera nenhuma subseção com contagens incompletas.
   // Cada seção sinaliza quando as consultas necessárias ao primeiro desenho terminam.
   const scope = `${organizationId}:${section}`;
-  const [readyScopes, setReadyScopes] = useState<Record<string, true>>({});
+  const [, setReadyScopes] = useState<Record<string, true>>({});
   const markSectionReady = useCallback(() => {
     setReadyScopes(previous => {
       if (previous[scope]) return previous;
@@ -187,30 +184,8 @@ export function TabFinance({
       return next;
     });
   }, [scope]);
-  const countsLoading = (hasPermission("finance.receivables.view") && receivableCount.isPending)
-    || (hasPermission("finance.payables.view") && payableCount.isPending)
-    || (hasPermission("finance.reports.view") && lossesCount.isPending)
-    || (hasPermission("finance.accounts.view") && movementsCount.isPending);
-  const initialLoading = authLoading
-    || (Boolean(activeOrganizationId) && (countsLoading || (primarySections.length > 0 && !readyScopes[scope])));
-  const skeletonRows = section === "movements"
-    ? initialPageSize([20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 20)
-    : initialPageSize([10, 20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 10);
-  const financeSurface = section === "receivables" || section === "payables" || section === "movements" || section === "cancelled"
-    ? "table" : section === "accounts" ? "accounts" : section === "reports" ? "reports" : "overview";
-  const financeColumns = section === "cancelled" ? 7 : section === "movements" ? 7 : section === "accounts" ? 6 : 9;
-  const firstPageLoading = useWorkspaceFirstVisit(
-    "finance",
-    activeOrganizationId && user?.id ? `${user.id}:${activeOrganizationId}` : "",
-    !initialLoading,
-  );
-
   return <div className="min-w-0 space-y-5">
-    {firstPageLoading && <AdminOverviewPageSkeleton variant="finance" financeSurface={financeSurface}
-      financeColumns={financeColumns} tabs={primarySections.length + (allowedSections.includes("registries") ? 1 : 0)}
-      rows={skeletonRows} />}
-    {/* The active section stays mounted to resolve its initial queries while the first-page skeleton is visible. */}
-    <div className={firstPageLoading ? "hidden" : "min-w-0 space-y-5"} aria-hidden={firstPageLoading}>
+    <div className="min-w-0 space-y-5">
     <PageHeader className="!border-b-0 !pb-0" title={<span className="inline-flex flex-wrap items-center gap-2">Financeiro {canManageCancellationPassword&&<button type="button" aria-label="Senha de cancelamento" title="Senha de cancelamento" onClick={()=>setCancellationSettingsOpen(true)} className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border admin-action-neutral-outline bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Settings size={20} strokeWidth={2}/></button>}</span>} subtitle="Controle simples das entradas, saídas e contas da empresa."
       actions={canIssueReceipt || canViewReceiptHistory || canCreateInSection ? <div className="flex flex-wrap items-center justify-end gap-2">
         {(canIssueReceipt || canViewReceiptHistory) && <div className="inline-flex max-w-full items-center overflow-hidden rounded-lg border admin-action-blue-outline">
@@ -233,12 +208,11 @@ export function TabFinance({
     <FinanceSectionTabs section={section} allowedSections={allowedSections} onSelect={selectSection}
       counts={tabCounts} countErrors={countErrors} availableRegistrySections={availableRegistrySections}
       activeRegistry={registryModal} onOpenRegistry={openRegistryModal} />
-    {!firstPageLoading && initialLoading && <AdminOverviewPageSkeleton variant="finance" contentOnly financeSurface={financeSurface} financeColumns={financeColumns} tabs={primarySections.length + (allowedSections.includes("registries") ? 1 : 0)} rows={skeletonRows} />}
     {canManageCancellationPassword&&cancellationSettingsOpen&&<FinanceCancellationPasswordDialog key={organizationId} organizationId={organizationId} onClose={()=>setCancellationSettingsOpen(false)}/>}
     {canIssueReceipt && <FinanceReceiptDialog open={receiptOpen} onClose={() => setReceiptOpen(false)} />}
     {canViewReceiptHistory && <FinanceReceiptHistoryDialog open={receiptHistoryOpen} onClose={() => setReceiptHistoryOpen(false)} />}
 
-    <div className={initialLoading ? "hidden" : "min-w-0"} aria-hidden={initialLoading}>
+    <div className="min-w-0">
     {section === "overview" && <FinanceOverviewFoundation onInitialReady={markSectionReady} onSelectSection={selectSection} onSelectEntry={(type, id) => onRouteChange?.(type === "receivable" ? "receivables" : "payables", id)} />}
     {section === "receivables" && <FinanceEntriesSection onInitialReady={markSectionReady} newEntrySignal={newEntrySignal} entryType="receivable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("receivables", id)} />}
     {section === "payables" && <FinanceEntriesSection onInitialReady={markSectionReady} newEntrySignal={newEntrySignal} entryType="payable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("payables", id)} />}

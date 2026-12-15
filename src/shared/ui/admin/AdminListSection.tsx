@@ -52,8 +52,6 @@ export function AdminListSection({
   const hasSearch = typeof onSearchChange === "function" && typeof searchValue === "string";
   const countLabel = count === 1 ? countSingular : countPlural;
 
-  if (loading) return <AdminWorkspaceSkeleton searchFields={hasSearch ? 1 : 0} rows={5} columns={3} variant="table" />;
-
   return <section className={cn("overflow-hidden rounded-none border border-border bg-card text-card-foreground shadow-[var(--admin-panel-shadow)]", className)}>
     {(!headerless || hasSearch) && <div className={cn(headerless ? "px-4 py-3" : "bg-[var(--admin-panel-heading)] border-b border-border px-4 py-4")}>
       {!headerless && <div className="flex items-center justify-between gap-3">
@@ -82,7 +80,7 @@ export function AdminListSection({
 
     {error
         ? <div className="m-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</div>
-        : empty
+        : loading ? <AdminWorkspaceSkeleton rows={5} columns={3} variant="table" /> : empty
           ? <AdminSectionEmpty className="min-h-40 gap-2"><Search size={20} className="text-muted-foreground/70" /><p className="text-xs font-bold">{emptyText}</p></AdminSectionEmpty>
           : <div className="min-h-40 divide-y divide-border px-4">{children}</div>}
 

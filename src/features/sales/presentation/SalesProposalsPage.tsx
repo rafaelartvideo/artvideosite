@@ -116,7 +116,7 @@ export function SalesProposalsPage({ onInitialReady }: { onInitialReady?: (secti
         </AdminButton>}
       </div>
     </div>
-    {canView && proposalsQuery.isPending ? <AdminWorkspaceSkeleton searchFields={2} columns={6} rows={pageSize} /> : <>
+    
 <AdminSearchPanel title="Buscar propostas" fields={[
         { value: "query", label: "Número, cliente, produto ou SKU", content: <AdminSearchTextField label="Número, cliente, produto ou SKU"
           value={search} onChange={value=>{setSearch(value);setPage(1);}}
@@ -140,7 +140,7 @@ export function SalesProposalsPage({ onInitialReady }: { onInitialReady?: (secti
     {!canView?
       <EmptyState icon={ClipboardList} title="Acesso indisponível" message="Solicite permissão para consultar Vendas."/>
       
-      :proposalsQuery.isError?<div className="space-y-2 rounded-lg border border-destructive/25 p-4">
+      : proposalsQuery.isPending ? <AdminWorkspaceSkeleton columns={6} rows={pageSize} /> : proposalsQuery.isError?<div className="space-y-2 rounded-lg border border-destructive/25 p-4">
         <p className="text-sm text-destructive">{systemErrorMessage(proposalsQuery.error,"Não foi possível carregar as propostas.")}</p>
         <AdminButton size="sm" variant="secondary" onClick={()=>void proposalsQuery.refetch()}>Tentar novamente</AdminButton>
       </div>
@@ -232,7 +232,6 @@ export function SalesProposalsPage({ onInitialReady }: { onInitialReady?: (secti
         </div>
         
       </AdminProgressiveTable>}
-    </>}
 
     {selectedId&&<SalesProposalDetailDialog organizationId={org} id={selectedId}
       onClose={()=>setSelectedId(null)}
