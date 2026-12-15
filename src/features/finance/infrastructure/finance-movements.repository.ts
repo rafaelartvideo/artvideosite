@@ -300,16 +300,18 @@ export async function confirmFinancialSettlement(organizationId: string, settlem
   return data;
 }
 
-export async function reverseFinancialSettlement(organizationId: string, settlementId: string, reason: string) {
+export async function reverseFinancialSettlement(organizationId: string, settlementId: string, reason: string, password: string) {
   const org = requiredOrganizationId(organizationId);
   const normalizedReason = String(reason || "").trim();
   if (!normalizedReason) throw new Error("Informe o motivo do estorno.");
-  const { data, error } = await supabase.rpc("reverse_financial_settlement", {
+  const { data, error } = await (supabase as any).rpc("cancel_financial_settlement_v1", {
     p_organization_id: org,
     p_settlement_id: settlementId,
     p_reason: normalizedReason,
+    p_password: password,
   });
   if (error) throw error;
+  if (!data?.success) throw new Error(data?.error || "Não foi possível cancelar a baixa.");
   return data;
 }
 

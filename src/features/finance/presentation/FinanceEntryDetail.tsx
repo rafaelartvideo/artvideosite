@@ -307,7 +307,7 @@ export function FinanceEntryDetail({
   onApprove: () => Promise<void>;
   onReject: (note: string) => Promise<void>;
   onRegisterSettlement: (draft: FinancialSettlementDraft) => Promise<void>;
-  onReverseSettlement: (settlementId: string, reason: string) => Promise<void>;
+  onReverseSettlement: (settlementId: string, reason: string, password: string) => Promise<void>;
   onAdjustInstallment?: (installmentId: string, newAmount: number, reason: string) => Promise<void>;
   forecastPending?: boolean;
   initialSettlementOpen?: boolean;
