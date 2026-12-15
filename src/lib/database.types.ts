@@ -414,6 +414,7 @@ export interface ServiceOrder {
   external_os_number: string | null;
   order_type: "internal" | "external";
   order_intake_mode?: "store" | "pickup" | "dropoff" | "onsite" | null;
+  order_intake_received_at?: string | null;
   service_state: string | null;
   service_city: string | null;
   service_street: string | null;

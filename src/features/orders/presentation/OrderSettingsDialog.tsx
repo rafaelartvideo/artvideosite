@@ -50,9 +50,10 @@ export function OrderSettingsDialog({
   const flowDirty = Boolean(companySettings.data && (automatic !== (companySettings.data.automatic_order_situations === true) || JSON.stringify(capitalCities) !== JSON.stringify(companySettings.data.capital_municipalities || [])));
   const anyChanges = rulesDirty || proofDirty || deliveryDirty || flowDirty;
   const busy = saving || saveSettings.isPending;
+  const regionMissing = automatic && capitalCities.length===0 && (!companySettings.data?.company_city || !companySettings.data?.company_state);
 
   const saveAll = async () => {
-    if (!open || !canEdit || !anyChanges || busy || rulesLoading || companySettings.isPending || companySettings.error || !companySettings.data) return;
+    if (!open || !canEdit || !anyChanges || regionMissing || busy || rulesLoading || companySettings.isPending || companySettings.error || !companySettings.data) return;
     setSaving(true);
     setFeedback(null);
     try {
@@ -98,7 +99,7 @@ export function OrderSettingsDialog({
       {canEdit && <div className="mr-auto flex items-center gap-1"><BtnSecondary disabled={!canRestore || busy || rulesLoading} onClick={() => { rulesRef.current?.restoreDefaults(); setFeedback(null); }}><RotateCcw size={15}/> Restaurar padrão</BtnSecondary><CrmHelp label="Restaurar padrão">Restaura somente as regras do escopo selecionado (geral, atendimento, equipamento ou combinação). Não altera as exigências de conclusão. Clique em Salvar para aplicar.</CrmHelp></div>}
       <BtnSecondary onClick={close} disabled={busy}>Fechar</BtnSecondary>
       {canEdit && <BtnPrimary
-        disabled={!anyChanges || busy || rulesLoading || companySettings.isPending || Boolean(companySettings.error)}
+        disabled={!anyChanges || regionMissing || busy || rulesLoading || companySettings.isPending || Boolean(companySettings.error)}
         loading={busy}
         onClick={() => void saveAll()}
       >Salvar</BtnPrimary>}

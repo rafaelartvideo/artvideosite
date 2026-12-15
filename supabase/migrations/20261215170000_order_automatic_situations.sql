@@ -43,11 +43,11 @@ begin
   return old;
  end if;
  if tg_op='INSERT' then
-  if new.automation_key is not null and not (pg_trigger_depth()>1 and current_setting('app.order_flow_seed',true)=new.organization_id::text) then raise exception 'Identidade de situação reservada ao sistema.' using errcode='42501';end if;
+  if new.automation_key is not null and not coalesce(pg_trigger_depth()>1 and current_setting('app.order_flow_seed',true)=new.organization_id::text,false) then raise exception 'Identidade de situação reservada ao sistema.' using errcode='42501';end if;
   return new;
  end if;
  if old.automation_key is not null and (new.automation_key is distinct from old.automation_key or new.slug is distinct from old.slug or not new.is_active) then raise exception 'A identidade e ativação de uma situação do sistema são fixas.' using errcode='23514';end if;
- if new.automation_key is distinct from old.automation_key and not (pg_trigger_depth()>1 and current_setting('app.order_flow_seed',true)=new.organization_id::text) then raise exception 'Identidade de situação reservada ao sistema.' using errcode='42501';end if;
+ if new.automation_key is distinct from old.automation_key and not coalesce(pg_trigger_depth()>1 and current_setting('app.order_flow_seed',true)=new.organization_id::text,false) then raise exception 'Identidade de situação reservada ao sistema.' using errcode='42501';end if;
  return new;
 end
 $f$;
@@ -127,6 +127,8 @@ begin
   else k:='assessment';end if;
  elsif p_old.completed_at is null and p_old.cancelled_at is null then
   if p_new.is_solved is true and p_old.is_solved is distinct from true then k:='solved';
+  elsif p_new.is_solved is distinct from true and p_old.is_solved is true then
+   k:=case when exists(select 1 from public.service_order_quote_proposals q where q.organization_id=p_new.organization_id and q.service_order_id=p_new.id and q.status='approved') then 'quote_approved' else 'assessment' end;
   elsif p_old.equipment_received_at is null and p_new.equipment_received_at is not null then k:='assessment';end if;
  end if;
  return private.order_flow_situation(p_new.organization_id,k);
@@ -158,11 +160,12 @@ begin
  if new.order_intake_mode is not null and new.order_type is distinct from old.order_type then raise exception 'A posse muda pelo recebimento ou logística, não pela edição do tipo de entrada.' using errcode='23514';end if;
  if private.is_order_flow_nested_event(old,new) then return new;end if;
  if new.order_intake_received_at is distinct from old.order_intake_received_at then raise exception 'Recebimento físico é registrado pelo fluxo.' using errcode='42501';end if;
+ if new.order_intake_mode='pickup' and old.equipment_received_at is null and new.equipment_received_at is not null and old.order_intake_received_at is null and exists(select 1 from public.logistics_jobs j where j.organization_id=new.organization_id and j.order_id=new.id and j.kind='pickup' and j.status not in ('received','cancelled')) then raise exception 'Confirme primeiro a chegada da coleta à assistência ou cancele a coleta não realizada.' using errcode='23514';end if;
  target:=private.order_flow_lifecycle_target(old,new);
  if target is not null then new.situation_id:=target;
  elsif private.order_flow_managed(new) and new.situation_id is distinct from old.situation_id
  and new.completed_at is null and new.cancelled_at is null
- and not (current_setting('app.special_order_exit',true)='true' or current_setting('app.unrepaired_return_transition',true)='true')
+ and not coalesce(current_setting('app.special_order_exit',true)='true',false) and not coalesce(current_setting('app.unrepaired_return_transition',true)='true',false)
  and exists(select 1 from public.os_situations s where s.organization_id=new.organization_id and s.id=new.situation_id and s.automation_key is not null) then
   raise exception 'Esta situação é automática. Selecione uma situação manual ou execute a ação correspondente.' using errcode='23514';
  end if;
@@ -263,7 +266,7 @@ begin
    if o.equipment_provisional_fields=array['receipt']::text[] and private.has_effective_organization_permission(o.organization_id,'orders.edit') then
     begin
      update public.service_orders set equipment_received_at=now() where id=o.id and organization_id=o.organization_id and equipment_received_at is null;
-    exception when sqlstate '22023' then
+    exception when sqlstate '22023' or sqlstate '42501' then
      -- Dados reais incompletos: manter bloqueios de recebimento existentes.
      null;
     end;
@@ -298,7 +301,7 @@ begin
  d:=replace(d,'    v_source.order_type,','    v_source.order_type,'||chr(10)||'    v_source.order_intake_mode,');
  old_part:='  return jsonb_build_object('||chr(10)||'    ''id'', v_order.id,';
  new_part:='  if p_payload ? ''pickup_window_start'' or p_payload ? ''pickup_window_end'' then
-    if v_order.order_intake_mode is distinct from ''pickup'' or not private.can_access_field_tracking(p_organization_id,''field_tracking.manage'') then raise exception ''Solicitação de coleta não autorizada.'' using errcode=''42501'';end if;
+    if v_order.order_intake_mode is distinct from ''pickup'' then raise exception ''Solicitação de coleta não autorizada.'' using errcode=''42501'';end if;
     if nullif(p_payload->>''pickup_window_start'','''') is null or nullif(p_payload->>''pickup_window_end'','''') is null or (p_payload->>''pickup_window_end'')::timestamptz <= (p_payload->>''pickup_window_start'')::timestamptz or (p_payload->>''pickup_window_end'')::timestamptz<=now() then raise exception ''Confira o período de coleta.'' using errcode=''22023'';end if;
     insert into public.logistics_jobs(organization_id,order_id,kind,address,window_start,window_end)
     values(p_organization_id,p_order_id,''pickup'',concat_ws('', '',nullif(v_order.service_street,''''),nullif(v_order.service_number,''''),nullif(v_order.service_complement,''''),nullif(v_order.service_neighborhood,''''),nullif(v_order.service_city,''''),nullif(v_order.service_state,''''),nullif(v_order.service_zip_code,'''')),(p_payload->>''pickup_window_start'')::timestamptz,(p_payload->>''pickup_window_end'')::timestamptz);
@@ -306,6 +309,20 @@ begin
 '||old_part;
  if position(old_part in d)=0 then raise exception 'Contrato de retorno da criação atômica mudou';end if;
  execute replace(d,old_part,new_part);
+end
+$patch$;
+-- Expor a chave no bootstrap já utilizado e a confirmação física no resumo da OS.
+do $patch$
+declare d text; a text;
+begin
+ d:=pg_get_functiondef('public.load_orders_reference_data_v1(uuid)'::regprocedure);
+ a:='''situations'','||chr(10)||'    coalesce(('||chr(10)||'      select jsonb_agg('||chr(10)||'        jsonb_build_object('||chr(10)||'          ''id'', item.id,';
+ if position(a in d)=0 then raise exception 'Contrato das situações no bootstrap mudou';end if;
+ execute replace(d,a,a||chr(10)||'          ''automation_key'', item.automation_key,');
+ d:=pg_get_functiondef('public.get_service_order_workspace_v1(uuid,uuid)'::regprocedure);
+ a:='    ''situation_id'', so.situation_id,';
+ if position(a in d)=0 then raise exception 'Contrato do resumo da OS mudou';end if;
+ execute replace(d,a,a||chr(10)||'    ''order_intake_mode'', so.order_intake_mode,'||chr(10)||'    ''order_intake_received_at'', so.order_intake_received_at,'||chr(10)||'    ''equipment_received_at'', so.equipment_received_at,');
 end
 $patch$;
 -- Não conceder RPCs novas a usuários ou serviços externos.

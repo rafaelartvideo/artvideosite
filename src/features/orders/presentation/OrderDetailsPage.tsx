@@ -1,5 +1,6 @@
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import type { ReactNode } from "react";
+import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
 import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 
 import { fiscalSourcePdfFilename } from "@/features/fiscal/domain/fiscal-source-filename.mjs";
@@ -148,6 +149,7 @@ export function OrderDetailsPage(props: Props) {
   const [solutionRecordsOpen, setSolutionRecordsOpen] = useState(false);
   const { detail, detailUsedItems, detailSolutionImages, closeDetail } = details;
   const pendingEquipment = Boolean(detail && hasPendingEquipment(detail));
+  const automaticFlowSettings = useCompanySettingsQuery(detail?.organization_id || activeOrganizationId);
   const [terminalOutcome,setTerminalOutcome] = useState<OrderTerminalOutcome|null>(null);
   const [terminalInitialReason,setTerminalInitialReason] = useState("");
   const [terminalInitialAttempt,setTerminalInitialAttempt] = useState<UnrepairedReturnAttempt|null>(null);
@@ -1088,7 +1090,7 @@ export function OrderDetailsPage(props: Props) {
       </AdminStickyToolbar> : <OrderDetailsActions
         detail={detail}
         statuses={statuses}
-        situations={getSituationsForType(detail.service_type_id, detail.situation_id, detail.situation)}
+        situations={getSituationsForType(detail.service_type_id, detail.situation_id, detail.situation).filter(s=>!detail.order_intake_mode || !automaticFlowSettings.data?.automatic_order_situations || !s.automation_key || s.id===detail.situation_id)}
         hasPermission={hasPermission}
         onClose={closePage}
         onStatusChange={statusId => updateOrderStatus(detail, statusId)}
