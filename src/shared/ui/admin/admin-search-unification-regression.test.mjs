@@ -154,7 +154,9 @@ test("Nova OS pesquisa tipo, marca e modelo no mesmo combobox do cadastro rapido
   assert.match(equipment,/upF\("equipment_type_id", id\);\s*upF\("equipment_brand_id", ""\);\s*upF\("equipment_model_id", ""\);/);
   assert.match(equipment,/upF\("equipment_brand_id", id\);\s*upF\("equipment_model_id", ""\);/);
   assert.match(equipment,/disabled=\{!form.equipment_type_id\}/);
-  assert.match(equipment,/disabled=\{!form.equipment_brand_id\}/);
+  assert.match(equipment,/disabled=\{!form.equipment_brand_id && !form.equipment_brand_search\?\.trim\(\)\}/);
+  assert.match(equipment,/options=\{form.equipment_brand_search\?\.trim\(\) \? \[\] : modelOptions\}/);
+  assert.match(shared,/onSearchTextChange\?\.\(nextValue\)/);
   assert.match(quick,/export \{ CatalogCombobox \} from/);
   assert.match(shared,/export function CatalogCombobox/);
   assert.match(shared,/if \(selectionOnly\) setSearchDraft\(nextValue\)/);
