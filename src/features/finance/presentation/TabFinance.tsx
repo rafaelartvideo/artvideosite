@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { queryKeys } from "@/infrastructure/query/query-keys";
-import { AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
-import { History, Plus, ReceiptText, Settings2, RotateCcw } from "lucide-react";
+import { PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { History, Plus, ReceiptText, Settings } from "lucide-react";
 import { financeRoute } from "../domain/finance-foundation.mjs";
 import type { FinanceRegistrySection, FinanceSection } from "../domain/finance.types";
 import { FinanceAccountsSection } from "./FinanceAccountsSection";
@@ -18,7 +18,7 @@ import { FinanceReportsSection } from "./FinanceReportsSection";
 import { FinanceLossesSection } from "./FinanceLossesSection";
 import { FinanceReceiptDialog } from "./FinanceReceiptDialog";
 import { FinanceReceiptHistoryDialog } from "./FinanceReceiptHistoryDialog";
-import { FinanceCancellationPasswordDialog, FinanceCancelledSettlementsDialog } from "./FinanceCancellationDialogs";
+import { FinanceCancellationPasswordDialog, FinanceCancelledSettlementsSection } from "./FinanceCancellationDialogs";
 import { FinanceSectionTabs } from "./FinanceSectionTabs";
 import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSkeleton";
 import { useWorkspaceFirstVisit } from "@/shared/ui/admin/useWorkspaceFirstVisit";
@@ -101,9 +101,10 @@ export function TabFinance({
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptHistoryOpen, setReceiptHistoryOpen] = useState(false);
   const [cancellationSettingsOpen,setCancellationSettingsOpen]=useState(false);
-  const [cancelledSettlementsOpen,setCancelledSettlementsOpen]=useState(false);
   const canManageCancellationPassword=hasPermission("finance.settings.manage");
-  const canViewCancelledSettlements=hasPermission("finance.receivables.view")||hasPermission("finance.payables.view");
+  const canViewReceivable=hasPermission("finance.receivables.view");
+  const canViewPayable=hasPermission("finance.payables.view");
+  const canViewCancelledSettlements=canViewReceivable||canViewPayable;
   const [newEntrySignal, setNewEntrySignal] = useState(0);
   const [registryModal, setRegistryModal] = useState<FinanceRegistrySection | null>(null);
   const canIssueReceipt = hasPermission("finance.receivables.create") || hasPermission("finance.payables.create");
@@ -122,6 +123,7 @@ export function TabFinance({
     if (hasPermission("finance.dashboard.view")) sections.push("overview");
     if (hasPermission("finance.receivables.view")) sections.push("receivables");
     if (hasPermission("finance.payables.view")) sections.push("payables");
+    if (hasPermission("finance.receivables.view") || hasPermission("finance.payables.view")) sections.push("cancelled");
     if (canViewAccounts) sections.push("movements");
     if (canViewAccounts) sections.push("accounts");
     if (hasPermission("finance.reports.view")) sections.push("losses");
@@ -194,9 +196,9 @@ export function TabFinance({
   const skeletonRows = section === "movements"
     ? initialPageSize([20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 20)
     : initialPageSize([10, 20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 10);
-  const financeSurface = section === "receivables" || section === "payables" || section === "movements"
+  const financeSurface = section === "receivables" || section === "payables" || section === "movements" || section === "cancelled"
     ? "table" : section === "accounts" ? "accounts" : section === "reports" ? "reports" : "overview";
-  const financeColumns = section === "movements" ? 7 : section === "accounts" ? 6 : 9;
+  const financeColumns = section === "cancelled" ? 7 : section === "movements" ? 7 : section === "accounts" ? 6 : 9;
   const firstPageLoading = useWorkspaceFirstVisit(
     "finance",
     activeOrganizationId && user?.id ? `${user.id}:${activeOrganizationId}` : "",
@@ -209,9 +211,8 @@ export function TabFinance({
       rows={skeletonRows} />}
     {/* The active section stays mounted to resolve its initial queries while the first-page skeleton is visible. */}
     <div className={firstPageLoading ? "hidden" : "min-w-0 space-y-5"} aria-hidden={firstPageLoading}>
-    <PageHeader className="!border-b-0 !pb-0" title={<span className="inline-flex items-center gap-2">Financeiro {canManageCancellationPassword&&<AdminIconButton title="Senha de cancelamento" onClick={()=>setCancellationSettingsOpen(true)}><Settings2 size={16}/></AdminIconButton>}</span>} subtitle="Controle simples das entradas, saídas e contas da empresa."
-      actions={canIssueReceipt || canViewReceiptHistory || canCreateInSection || canViewCancelledSettlements ? <div className="flex flex-wrap items-center justify-end gap-2">
-        {canViewCancelledSettlements&&<button type="button" className="inline-flex min-h-10 items-center gap-2 rounded-lg border admin-action-blue-outline px-3 py-2 text-sm font-bold" onClick={()=>setCancelledSettlementsOpen(true)}><RotateCcw size={16}/> Baixas canceladas</button>}
+    <PageHeader className="!border-b-0 !pb-0" title={<span className="inline-flex flex-wrap items-center gap-2">Financeiro {canManageCancellationPassword&&<button type="button" aria-label="Senha de cancelamento" title="Senha de cancelamento" onClick={()=>setCancellationSettingsOpen(true)} className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border admin-action-neutral-outline bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Settings size={20} strokeWidth={2}/></button>}</span>} subtitle="Controle simples das entradas, saídas e contas da empresa."
+      actions={canIssueReceipt || canViewReceiptHistory || canCreateInSection ? <div className="flex flex-wrap items-center justify-end gap-2">
         {(canIssueReceipt || canViewReceiptHistory) && <div className="inline-flex max-w-full items-center overflow-hidden rounded-lg border admin-action-blue-outline">
           {canIssueReceipt && <button type="button" onClick={() => setReceiptOpen(true)}
             className="inline-flex min-h-10 items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -234,7 +235,6 @@ export function TabFinance({
       activeRegistry={registryModal} onOpenRegistry={openRegistryModal} />
     {!firstPageLoading && initialLoading && <AdminOverviewPageSkeleton variant="finance" contentOnly financeSurface={financeSurface} financeColumns={financeColumns} tabs={primarySections.length + (allowedSections.includes("registries") ? 1 : 0)} rows={skeletonRows} />}
     {canManageCancellationPassword&&cancellationSettingsOpen&&<FinanceCancellationPasswordDialog key={organizationId} organizationId={organizationId} onClose={()=>setCancellationSettingsOpen(false)}/>}
-    {canViewCancelledSettlements&&cancelledSettlementsOpen&&<FinanceCancelledSettlementsDialog key={organizationId} organizationId={organizationId} onClose={()=>setCancelledSettlementsOpen(false)} onOpenEntry={(type,id)=>{setCancelledSettlementsOpen(false);onRouteChange?.(type==="receivable"?"receivables":"payables",id);}}/>}
     {canIssueReceipt && <FinanceReceiptDialog open={receiptOpen} onClose={() => setReceiptOpen(false)} />}
     {canViewReceiptHistory && <FinanceReceiptHistoryDialog open={receiptHistoryOpen} onClose={() => setReceiptHistoryOpen(false)} />}
 
@@ -242,6 +242,7 @@ export function TabFinance({
     {section === "overview" && <FinanceOverviewFoundation onInitialReady={markSectionReady} onSelectSection={selectSection} onSelectEntry={(type, id) => onRouteChange?.(type === "receivable" ? "receivables" : "payables", id)} />}
     {section === "receivables" && <FinanceEntriesSection onInitialReady={markSectionReady} newEntrySignal={newEntrySignal} entryType="receivable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("receivables", id)} />}
     {section === "payables" && <FinanceEntriesSection onInitialReady={markSectionReady} newEntrySignal={newEntrySignal} entryType="payable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("payables", id)} />}
+    {section === "cancelled" && canViewCancelledSettlements && <FinanceCancelledSettlementsSection key={organizationId} organizationId={organizationId} canViewReceivable={canViewReceivable} canViewPayable={canViewPayable} onInitialReady={markSectionReady} onOpenEntry={(type,id)=>onRouteChange?.(type==="receivable"?"receivables":"payables",id)} />}
     {section === "movements" && <FinanceMovementsSection onInitialReady={markSectionReady} createSignal={newEntrySignal} />}
     {section === "accounts" && <FinanceAccountsSection onInitialReady={markSectionReady} createSignal={newEntrySignal} />}
     {section === "losses" && <FinanceLossesSection onInitialReady={markSectionReady} />}
