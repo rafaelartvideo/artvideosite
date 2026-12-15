@@ -155,9 +155,12 @@ export function useFinanceEntries(
   });
 
   const reverseSettlementMutation = useMutation({
-    mutationFn: ({ settlementId, reason }: { settlementId: string; reason: string }) => reverseFinancialSettlement(organizationId, settlementId, reason),
-    onSuccess: () => {
-      if (selectedEntryId) invalidateEntry(selectedEntryId);
+    gcTime: 0,
+    mutationFn: ({ settlementId, reason, password }: { settlementId: string; reason: string; password: string }) => reverseFinancialSettlement(organizationId, settlementId, reason, password),
+    onSuccess: async () => {
+      void queryClient.invalidateQueries({queryKey:["finance","cancelled-settlements",organizationKey]});
+      if (selectedEntryId) await invalidateEntry(selectedEntryId);
+      void queryClient.invalidateQueries({queryKey:["sales",organizationKey]});
     },
   });
 

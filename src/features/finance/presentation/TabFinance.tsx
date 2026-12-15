@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { queryKeys } from "@/infrastructure/query/query-keys";
-import { PageHeader } from "@/shared/ui/admin/AdminLayout";
-import { History, Plus, ReceiptText } from "lucide-react";
+import { AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { History, Plus, ReceiptText, Settings2, RotateCcw } from "lucide-react";
 import { financeRoute } from "../domain/finance-foundation.mjs";
 import type { FinanceRegistrySection, FinanceSection } from "../domain/finance.types";
 import { FinanceAccountsSection } from "./FinanceAccountsSection";
@@ -18,6 +18,7 @@ import { FinanceReportsSection } from "./FinanceReportsSection";
 import { FinanceLossesSection } from "./FinanceLossesSection";
 import { FinanceReceiptDialog } from "./FinanceReceiptDialog";
 import { FinanceReceiptHistoryDialog } from "./FinanceReceiptHistoryDialog";
+import { FinanceCancellationPasswordDialog, FinanceCancelledSettlementsDialog } from "./FinanceCancellationDialogs";
 import { FinanceSectionTabs } from "./FinanceSectionTabs";
 import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSkeleton";
 import { useWorkspaceFirstVisit } from "@/shared/ui/admin/useWorkspaceFirstVisit";
@@ -99,6 +100,10 @@ export function TabFinance({
   };
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptHistoryOpen, setReceiptHistoryOpen] = useState(false);
+  const [cancellationSettingsOpen,setCancellationSettingsOpen]=useState(false);
+  const [cancelledSettlementsOpen,setCancelledSettlementsOpen]=useState(false);
+  const canManageCancellationPassword=hasPermission("finance.settings.manage");
+  const canViewCancelledSettlements=hasPermission("finance.receivables.view")||hasPermission("finance.payables.view");
   const [newEntrySignal, setNewEntrySignal] = useState(0);
   const [registryModal, setRegistryModal] = useState<FinanceRegistrySection | null>(null);
   const canIssueReceipt = hasPermission("finance.receivables.create") || hasPermission("finance.payables.create");
@@ -204,8 +209,9 @@ export function TabFinance({
       rows={skeletonRows} />}
     {/* The active section stays mounted to resolve its initial queries while the first-page skeleton is visible. */}
     <div className={firstPageLoading ? "hidden" : "min-w-0 space-y-5"} aria-hidden={firstPageLoading}>
-    <PageHeader className="!border-b-0 !pb-0" title="Financeiro" subtitle="Controle simples das entradas, saídas e contas da empresa."
-      actions={canIssueReceipt || canViewReceiptHistory || canCreateInSection ? <div className="flex flex-wrap items-center justify-end gap-2">
+    <PageHeader className="!border-b-0 !pb-0" title={<span className="inline-flex items-center gap-2">Financeiro {canManageCancellationPassword&&<AdminIconButton title="Senha de cancelamento" onClick={()=>setCancellationSettingsOpen(true)}><Settings2 size={16}/></AdminIconButton>}</span>} subtitle="Controle simples das entradas, saídas e contas da empresa."
+      actions={canIssueReceipt || canViewReceiptHistory || canCreateInSection || canViewCancelledSettlements ? <div className="flex flex-wrap items-center justify-end gap-2">
+        {canViewCancelledSettlements&&<button type="button" className="inline-flex min-h-10 items-center gap-2 rounded-lg border admin-action-blue-outline px-3 py-2 text-sm font-bold" onClick={()=>setCancelledSettlementsOpen(true)}><RotateCcw size={16}/> Baixas canceladas</button>}
         {(canIssueReceipt || canViewReceiptHistory) && <div className="inline-flex max-w-full items-center overflow-hidden rounded-lg border admin-action-blue-outline">
           {canIssueReceipt && <button type="button" onClick={() => setReceiptOpen(true)}
             className="inline-flex min-h-10 items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -227,6 +233,8 @@ export function TabFinance({
       counts={tabCounts} countErrors={countErrors} availableRegistrySections={availableRegistrySections}
       activeRegistry={registryModal} onOpenRegistry={openRegistryModal} />
     {!firstPageLoading && initialLoading && <AdminOverviewPageSkeleton variant="finance" contentOnly financeSurface={financeSurface} financeColumns={financeColumns} tabs={primarySections.length + (allowedSections.includes("registries") ? 1 : 0)} rows={skeletonRows} />}
+    {canManageCancellationPassword&&cancellationSettingsOpen&&<FinanceCancellationPasswordDialog key={organizationId} organizationId={organizationId} onClose={()=>setCancellationSettingsOpen(false)}/>}
+    {canViewCancelledSettlements&&cancelledSettlementsOpen&&<FinanceCancelledSettlementsDialog key={organizationId} organizationId={organizationId} onClose={()=>setCancelledSettlementsOpen(false)} onOpenEntry={(type,id)=>{setCancelledSettlementsOpen(false);onRouteChange?.(type==="receivable"?"receivables":"payables",id);}}/>}
     {canIssueReceipt && <FinanceReceiptDialog open={receiptOpen} onClose={() => setReceiptOpen(false)} />}
     {canViewReceiptHistory && <FinanceReceiptHistoryDialog open={receiptHistoryOpen} onClose={() => setReceiptHistoryOpen(false)} />}
 

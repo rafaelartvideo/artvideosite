@@ -293,7 +293,8 @@ test("Financeiro e Vendas: submenus sem fundo, alinhados à esquerda e espaçado
   assert.match(sharedTabs, /selected \? ADMIN_SUBSECTION_TAB_ACTIVE_CLASS : ADMIN_SUBSECTION_TAB_INACTIVE_CLASS/);
   assert.match(financeTabs, /isOptionsActive \? ADMIN_SUBSECTION_TAB_ACTIVE_CLASS : ADMIN_SUBSECTION_TAB_INACTIVE_CLASS/);
   assert.doesNotMatch(sharedTabs, /rounded-xl border border-border bg-card/);
-  assert.match(finance, /<PageHeader className="!border-b-0 !pb-0" title="Financeiro"/);
+  assert.match(finance, /<PageHeader className="!border-b-0 !pb-0" title=\{<span className="inline-flex items-center gap-2">Financeiro/);
+  assert.match(finance, /canManageCancellationPassword&&<AdminIconButton title="Senha de cancelamento"/);
   assert.match(finance, /className=\{initialLoading \? "hidden" : "min-w-0"\}/);
   assert.match(sales, /<PageHeader className="!border-b-0 !pb-0" title="Vendas"/);
   assert.match(sharedTabs, /role="tablist" aria-label=\{ariaLabel\}/);

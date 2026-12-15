@@ -649,7 +649,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               onApprove={async () => { await finance.decisionMutation.mutateAsync({ id: finance.detailQuery.data!.id, action: "approve" }); }}
               onReject={async note => { await finance.decisionMutation.mutateAsync({ id: finance.detailQuery.data!.id, action: "reject", note }); }}
               onRegisterSettlement={async (draft: FinancialSettlementDraft) => { await finance.settlementMutation.mutateAsync(draft); }}
-              onReverseSettlement={async (settlementId, reason) => { await finance.reverseSettlementMutation.mutateAsync({ settlementId, reason }); }}
+              onReverseSettlement={async (settlementId, reason, password) => { try { await finance.reverseSettlementMutation.mutateAsync({ settlementId, reason, password }); } finally { finance.reverseSettlementMutation.reset(); } }}
               forecastPending={finance.adjustInstallmentMutation.isPending}
               onAdjustInstallment={adjustSelectedInstallment}
             />
