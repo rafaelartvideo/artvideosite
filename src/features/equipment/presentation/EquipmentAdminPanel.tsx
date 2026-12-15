@@ -4,11 +4,11 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { findIntroducedDuplicateNameIndices } from "../domain/equipment-name-conflicts.mjs";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit2, Plus, Settings2, Tags, Trash2, Wrench } from "lucide-react";
+import { Edit2, Plus, Settings2, Tags, Trash2, Wrench, ClipboardList } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { REFERENCE_DATA_CACHE_TIME } from "@/infrastructure/query/query-client";
-import type { EquipmentDraft, EquipmentDraftModel, EquipmentTypeRow, TechnicalField } from "../domain/equipment";
+import type { EquipmentCatalog, EquipmentDraft, EquipmentDraftModel, EquipmentTypeRow, TechnicalField } from "../domain/equipment";
 import { createEquipmentBrandForTypes, loadEquipmentBrandDirectory, loadEquipmentCatalog, loadEquipmentServiceSettings, saveEquipmentBrandGroup, saveEquipmentHierarchy, saveTechnicalField, setEquipmentBrandGroupActive, setEquipmentTypeActive } from "../infrastructure/equipment.repository";
 import type { EquipmentServiceSettings } from "../infrastructure/equipment.repository";
 import { createGeneralService } from "@/features/general-services/infrastructure/general-services.repository";
@@ -17,10 +17,11 @@ import { EquipmentServiceCreate, EquipmentServiceSelector } from "./EquipmentSer
 import { brandKey, buildEquipmentBrandChoices, EquipmentBrandCreate, EquipmentBrandSelector, EquipmentBrandsDirectory, EquipmentModelCreate, EquipmentModelsSelector } from "./EquipmentBrands";
 import { EquipmentChecklistSection } from "./EquipmentChecklistSection";
 import { AdminButton, AdminCard, AdminDialog, AdminIconButton, BtnPrimary, BtnSecondary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
-import { FCurrencyInput, FDecimalInput, FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { FCurrencyInput, FDecimalInput, FInput, FSelect, FToggle, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminInlineSearch, matchesAdminSearch } from "@/shared/ui/admin/AdminInlineSearch";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
@@ -108,6 +109,9 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const [savingService, setSavingService] = useState(false);
   const [editingField, setEditingField] = useState<TechnicalField | null>(null);
   const [fieldForm, setFieldForm] = useState({ label: "", is_active: true });
+  const [quickFieldNames, setQuickFieldNames] = useState<Record<number, string>>({});
+  const [quickFieldErrors, setQuickFieldErrors] = useState<Record<number, string>>({});
+  const [quickFieldBusy, setQuickFieldBusy] = useState<number | null>(null);
   const loading = catalogQuery.isPending;
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
@@ -201,10 +205,34 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     }) };
   }));
   const updateTechnicalField = (ti: number, fieldId: string, checked: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => { if (i !== ti) return type; const existing = type.technicalFields.find(field => field.technical_field_id === fieldId); return { ...type, technicalFields: checked ? existing ? type.technicalFields : [...type.technicalFields, { technical_field_id: fieldId, required: false, sort_order: type.technicalFields.length * 10 }] : type.technicalFields.filter(field => field.technical_field_id !== fieldId) }; })); };
+  const addQuickField = async (ti: number) => {
+    if (!canManageFields || !(drafts[ti]?.id ? canEdit : canCreate) || quickFieldBusy !== null || saving) return;
+    const label = (quickFieldNames[ti] || "").trim().replace(/\s+/g, " ");
+    const field_key = slugify(label).replace(/-/g, "_");
+    if (!label || !field_key) { setQuickFieldErrors(current => ({ ...current, [ti]: "Informe o nome do campo." })); return; }
+    const existing = technicalFields.find(field => field.field_key === field_key || normalizeCatalogName(field.label) === normalizeCatalogName(label));
+    if (existing) {
+      if (!existing.is_active && !drafts[ti]?.technicalFields.some(link => link.technical_field_id === existing.id)) { setQuickFieldErrors(current => ({ ...current, [ti]: "Este campo está inativo. Ative-o em Campos extras." })); return; }
+      updateTechnicalField(ti, existing.id, true);
+      setQuickFieldNames(current => ({ ...current, [ti]: "" }));
+      setQuickFieldErrors(current => ({ ...current, [ti]: "" }));
+      return;
+    }
+    setQuickFieldBusy(ti);
+    setQuickFieldErrors(current => ({ ...current, [ti]: "" }));
+    try {
+      const created = await saveTechnicalField({ label, field_key, is_active: true, sort_order: technicalFields.length * 10 });
+      queryClient.setQueryData<EquipmentCatalog>(queryKeys.equipment.catalog(), previous => previous ? { ...previous, technicalFields: [...previous.technicalFields.filter(field => field.id !== created.id), created as TechnicalField] } : previous);
+      updateTechnicalField(ti, created.id, true);
+      setQuickFieldNames(current => ({ ...current, [ti]: "" }));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.equipment.all });
+    } catch (error) { setQuickFieldErrors(current => ({ ...current, [ti]: systemErrorMessage(error, "Não foi possível cadastrar o campo.") })); }
+    finally { setQuickFieldBusy(null); }
+  };
   const updateTechnicalFieldRequired = (ti: number, fieldId: string, required: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => i === ti ? { ...type, technicalFields: type.technicalFields.map(field => field.technical_field_id === fieldId ? { ...field, required } : field) } : type)); };
   const openNewField = () => { if (!canManageFields) return; setEditingField(null); setFieldForm({ label: "", is_active: true }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
   const openEditField = (field: TechnicalField) => { if (!canManageFields) return; setEditingField(field); setFieldForm({ label: field.label, is_active: field.is_active }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
-  const closeEditor = () => { setServiceDraftIndex(null); setFormOpen(false); setFieldFormOpen(false); if (routeResourceId && routeResourceId !== "fields" && routeResourceId !== "brands") onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
+  const closeEditor = () => { if (saving || quickFieldBusy !== null) return; setServiceDraftIndex(null); setQuickFieldNames({}); setQuickFieldErrors({}); setFormOpen(false); setFieldFormOpen(false); if (routeResourceId && routeResourceId !== "fields" && routeResourceId !== "brands") onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
   const openNewPage = () => canCreate && openNew();
   const openEditPage = (type: EquipmentTypeRow) => canViewDetails && canEdit && openEdit(type);
   const openFieldsPage = () => { if (!canViewFields) return; if (onRouteChange) onRouteChange("fields", null); else setActiveArea("fields"); };
@@ -556,24 +584,19 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
         busyBrand={busyBrand} />) : null}
     </>}
     {editorRouteActive && !formOpen && !fieldFormOpen && <OperationPreparing text="Preparando equipamentos..." />}
-    <AdminDialog className="max-w-5xl" footer={<div className="flex justify-end gap-2">
-        <BtnSecondary onClick={closeEditor}>Voltar</BtnSecondary>
-        <BtnPrimary onClick={save} loading={saving} loadingText="Salvando..." disabled={saving}>Salvar</BtnPrimary>
+    <AdminDialog className="!h-[min(52rem,calc(100dvh-1.5rem))] !w-[min(64rem,calc(100vw-1.5rem))] max-w-5xl" bodyClassName="!flex !flex-col !overflow-hidden !p-0" footer={<div className="flex justify-end gap-2">
+        <BtnSecondary onClick={closeEditor} disabled={saving || quickFieldBusy !== null}>Fechar</BtnSecondary>
+        <BtnPrimary onClick={save} loading={saving} loadingText="Salvando..." disabled={saving || quickFieldBusy !== null}>Salvar</BtnPrimary>
       </div>} open={formOpen} onClose={closeEditor}
       title="Cadastro de equipamentos" description="Configure os dados e os vínculos do equipamento">
-      <div className="space-y-5 p-4 sm:p-5">
-        <div role="tablist" aria-label="Seções do cadastro de equipamento" className="grid min-w-0 grid-cols-[0.75fr_1fr_1.5fr] items-end gap-1 border-b border-border sm:flex sm:flex-wrap">
-          {([
-            ["general", "Geral"],
-            ["checklist", "Checklist"],
-            ["brands", "Marcas e modelos"],
-          ] as const).map(([key, label]) => <button key={key} type="button" role="tab"
-            aria-selected={editorSection === key} onClick={() => setEditorSection(key)}
-            className={"min-w-0 whitespace-nowrap border-b-2 px-0.5 py-2.5 text-[11px] font-bold transition-colors min-[390px]:text-xs sm:px-4 " + (editorSection === key
-              ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
-            {label}
-          </button>)}
-        </div>
+      <div className="shrink-0 px-4 sm:px-5">
+        <AdminSubsectionTabs value={editorSection} onChange={setEditorSection} ariaLabel="Seções do cadastro de equipamento" items={[
+          { id: "general", label: "Geral", Icon: Settings2 },
+          { id: "checklist", label: "Checklist", Icon: ClipboardList },
+          { id: "brands", label: "Marcas e modelos", Icon: Tags },
+        ]} />
+      </div>
+      <div key={editorSection} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
         {drafts.map((type, ti) => <div key={`${type.id || "new"}-${ti}`} className="space-y-5">
           {editorSection === "general" && <>
           <Section title="Equipamento">
@@ -593,37 +616,35 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
             </div>
           </Section>
 
-          <Section title="Opções de garantia" actions={(type.id ? canEdit : canCreate) ? <AdminButton size="sm" variant="secondary" disabled={saving || (type.warrantyOptions?.length ?? 0) >= 10}
+          <Section title="Opções de garantia" actions={(type.id ? canEdit : canCreate) ? <AdminButton size="sm" variant="tertiary" disabled={saving || (type.warrantyOptions?.length ?? 0) >= 10}
             onClick={() => updateDraft(ti, { warrantyOptions: [...(type.warrantyOptions ?? []), { label: "", warranty_days: 90, is_default: !(type.warrantyOptions?.length), price: null }], warrantyEdited: true })}>
             <Plus size={14} /> Adicionar prazo
           </AdminButton> : undefined}>
             <p className="mb-3 text-xs text-muted-foreground">Cadastre os prazos deste equipamento. A garantia padrão permanece sem preço; somente a cobertura adicional pode ser cobrada.</p>
-            <div className="space-y-3">
-              {(type.warrantyOptions ?? []).map((option, wi) => <div key={wi} className="grid grid-cols-[minmax(0,1fr)_100px_auto] items-end gap-2 rounded-xl border border-border p-3 sm:grid-cols-[minmax(0,1fr)_120px_115px_42px]">
-                <FInput label="Nome da garantia" required value={option.label} placeholder="Ex.: Serviço executado"
-                  disabled={saving} onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, label: e.target.value } : current), warrantyEdited: true })}/>
-                <FInput label="Dias" required type="number" min="1" max="3650" step="1" value={option.warranty_days} disabled={saving}
-                  onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, warranty_days: e.target.value as any } : current), warrantyEdited: true })}/>
-                <label className="col-span-2 flex h-10 cursor-pointer items-center gap-2 text-xs font-semibold text-foreground sm:col-span-1">
+            <div className="divide-y divide-border">
+              {(type.warrantyOptions ?? []).map((option, wi) => <div key={wi} className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0 lg:flex-nowrap">
+                <div className="min-w-[140px] flex-1"><FInput label="Nome da garantia" required value={option.label} placeholder="Ex.: Serviço executado"
+                  disabled={saving} onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, label: e.target.value } : current), warrantyEdited: true })}/></div>
+                <div className="w-20 shrink-0"><FInput label="Dias" required type="number" min="1" max="3650" step="1" value={option.warranty_days} disabled={saving}
+                  onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, warranty_days: e.target.value as any } : current), warrantyEdited: true })}/></div>
+                <label className="flex h-10 shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
                   <input type="radio" name={"warranty-default-"+ti} checked={option.is_default} disabled={saving}
                     onChange={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => ({ ...current, is_default: index === wi, price: index === wi ? null : current.price })), warrantyEdited: true })}/>
                   Padrão
                 </label>
+                <div className="flex h-10 shrink-0 items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <span>Sem preço</span>
+                  <AdminActiveStateButton active={option.price == null} entityLabel="sem preço" disabled={saving || option.is_default || Number(option.warranty_days) <= 90}
+                    onClick={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current,index)=>index===wi ? {...current,price:current.price == null?"":null}:current), warrantyEdited:true })}/>
+                </div>
+                {option.price != null && <div className="w-32 shrink-0"><FCurrencyInput label="Valor" required value={option.price} disabled={saving}
+                  onChange={e=>updateDraft(ti,{warrantyOptions:type.warrantyOptions!.map((current,index)=>index===wi?{...current,price:e.target.value}:current),warrantyEdited:true})}/></div>}
                 <button type="button" title="Excluir prazo" disabled={saving} onClick={() => {
                     const remaining = type.warrantyOptions!.filter((_,index)=>index!==wi);
                     if (option.is_default && remaining.length) { const free = remaining.findIndex(item => item.price == null); const first = free < 0 ? 0 : free; remaining[first] = { ...remaining[first], is_default: true, price: null }; }
                     updateDraft(ti, { warrantyOptions: remaining, warrantyEdited: true });
                   }}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/10"><Trash2 size={15}/></button>
-                <div className="col-span-full flex flex-wrap items-center gap-3">
-                  <label className="flex h-10 items-center gap-2 text-sm font-semibold text-foreground">
-                    <Checkbox checked={option.price == null} disabled={saving || option.is_default || Number(option.warranty_days) <= 90}
-                      onCheckedChange={checked => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current,index)=>index===wi ? {...current,price:checked===true?null:""}:current), warrantyEdited:true })}/>
-                    Sem preço
-                  </label>
-                  {option.price != null && <div className="w-40"><FCurrencyInput label="Valor da garantia" required value={option.price} disabled={saving}
-                    onChange={e=>updateDraft(ti,{warrantyOptions:type.warrantyOptions!.map((current,index)=>index===wi?{...current,price:e.target.value}:current),warrantyEdited:true})}/></div>}
-                </div>
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/10"><Trash2 size={15}/></button>
               </div>)}
               {!type.warrantyOptions?.length && <p className="text-xs text-muted-foreground">Nenhum prazo configurado. Ao concluir uma OS, será sugerido o prazo de 90 dias.</p>}
               {hierarchyErrors["warranty-"+ti] && <p className="text-xs font-semibold text-red-600">{hierarchyErrors["warranty-"+ti]}</p>}
@@ -647,7 +668,14 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
             />
           </Section>
 
-          {canViewFields && <Section title="Campos extras">
+          {canViewFields && <Section title="Campos extras" className="[&_.admin-card-header]:flex-wrap [&_.admin-card-header]:gap-3 [&_.admin-card-header>div:last-child]:!max-w-full"
+            actions={canManageFields && (type.id ? canEdit : canCreate) ? <div className="flex min-w-0 items-center gap-2">
+              <input className={`${INPUT} h-9 w-full sm:w-48`} aria-label="Nome do campo extra" placeholder="Nome do campo extra" value={quickFieldNames[ti] || ""} disabled={saving || quickFieldBusy !== null}
+                onChange={event => { setQuickFieldNames(current => ({ ...current, [ti]: event.target.value })); setQuickFieldErrors(current => ({ ...current, [ti]: "" })); }}
+                onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void addQuickField(ti); } }}/>
+              <AdminButton size="sm" variant="tertiary" className="shrink-0" disabled={saving || quickFieldBusy !== null || !(quickFieldNames[ti] || "").trim()} loading={quickFieldBusy === ti} onClick={() => void addQuickField(ti)}><Plus size={14}/> Adicionar</AdminButton>
+            </div> : undefined}>
+            {quickFieldErrors[ti] && <p role="alert" className="mb-2 text-xs text-destructive">{quickFieldErrors[ti]}</p>}
             <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
               {technicalFields
                 .filter(field => field.is_active || type.technicalFields.some(link => link.technical_field_id === field.id))
