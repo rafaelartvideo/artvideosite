@@ -1,3 +1,4 @@
+import { completeServiceAddress } from "../domain/order-automatic-flow.mjs";
 import {
   useEffect,
   useRef,
@@ -66,6 +67,8 @@ export function useOrderServiceAddress({
   const customerAddresses = ((selectedCustomer?.addresses || []) as Address[]).filter(Boolean);
   const selectedServiceAddress =
     customerAddresses.find(address => address.id && address.id === form.service_customer_address_id) ||
+    customerAddresses.find(address => address.is_default && completeServiceAddress(address)) ||
+    customerAddresses.find(completeServiceAddress) ||
     customerAddresses.find(address => address.is_default) ||
     customerAddresses[0] ||
     null;

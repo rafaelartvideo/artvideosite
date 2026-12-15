@@ -47,6 +47,7 @@ export function CatalogCombobox({
   selectionOnly = false,
   allowClear = true,
   clearSelectionOnEmpty = false,
+  onSearchTextChange,
   showLabel = true,
   error,
 }: {
@@ -68,6 +69,8 @@ export function CatalogCombobox({
   allowClear?: boolean;
   /** Opt-in: erasing the whole text also clears the stored selection. */
   clearSelectionOnEmpty?: boolean;
+  /** Optional draft capture for a subsequent quick-create dialog. */
+  onSearchTextChange?: (value: string) => void;
   showLabel?: boolean;
   error?: string;
 }) {
@@ -94,6 +97,7 @@ export function CatalogCombobox({
   const selectOption = (option: CatalogOption) => {
     onSelect(option);
     onChange(option.name);
+    onSearchTextChange?.("");
     closeOptions();
   };
 
@@ -126,6 +130,7 @@ export function CatalogCombobox({
             onChange={(event) => {
               const nextValue = event.target.value;
               if (selectionOnly) setSearchDraft(nextValue);
+              if (selectionOnly) onSearchTextChange?.(nextValue);
               else {
                 onChange(nextValue);
                 if (selectedId && normalizeCatalogValue(selectedOption?.name) !== normalizeCatalogValue(nextValue)) onSelect(null);
@@ -171,7 +176,7 @@ export function CatalogCombobox({
           onTouchMoveCapture={(event) => event.stopPropagation()}
         >
           {selectionOnly && allowClear && selectedId && <button type="button" onMouseDown={event => event.preventDefault()}
-            onClick={() => { onSelect(null); onChange(""); closeOptions(); }}
+            onClick={() => { onSelect(null); onChange(""); onSearchTextChange?.(""); closeOptions(); }}
             className="mb-1 block w-full rounded-lg px-2.5 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-muted">Limpar seleção</button>}
           {filteredOptions.length > 0 ? filteredOptions.map(option => {
             const selected = selectedId === option.id;

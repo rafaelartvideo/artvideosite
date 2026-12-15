@@ -293,14 +293,14 @@ export function OrderDetailsContent({
         <Section title={detail.order_intake_mode ? "Posse do equipamento" : "Local do atendimento"}>
           <div className="grid gap-3 sm:grid-cols-2">
             <InfoRow label={detail.order_intake_mode ? "Posse" : "Tipo da OS"} value={detail.equipment_received_at || detail.order_intake_received_at || (detail.order_intake_mode==="store" && !hasPendingEquipment(detail)) ? "Na assistência" : detail.order_intake_mode==="pickup" ? "Coleta / recebimento pendente" : detail.order_intake_mode==="dropoff" ? "Aguardando recebimento" : detail.order_type === "external" ? "Externa" : "Interna"} />
-            {detail.order_type === "external" && <InfoRow label="Origem do endereço" value={detail.service_address_source === "customer" ? "Endereço cadastrado do cliente" : "Endereço informado para esta OS"} />}
-            {detail.order_type === "external" && <InfoRow label="CEP" value={detail.service_zip_code} />}
-            {detail.order_type === "external" && <InfoRow label="Estado" value={stateLabel(detail.service_state)} />}
-            {detail.order_type === "external" && <InfoRow label="Cidade" value={detail.service_city} />}
-            {detail.order_type === "external" && <InfoRow label="Bairro" value={detail.service_neighborhood} />}
-            {detail.order_type === "external" && <InfoRow label="Rua" value={detail.service_street} />}
-            {detail.order_type === "external" && <InfoRow label="Número" value={detail.service_number} />}
-            {detail.order_type === "external" && <InfoRow label="Complemento" value={detail.service_complement} />}
+            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Origem do endereço" value={detail.service_address_source === "customer" ? "Endereço cadastrado do cliente" : "Endereço informado para esta OS"} />}
+            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="CEP" value={detail.service_zip_code} />}
+            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Estado" value={stateLabel(detail.service_state)} />}
+            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Cidade" value={detail.service_city} />}
+            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Bairro" value={detail.service_neighborhood} />}
+            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Rua" value={detail.service_street} />}
+            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Número" value={detail.service_number} />}
+            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Complemento" value={detail.service_complement} />}
           </div>
         </Section>
       )}

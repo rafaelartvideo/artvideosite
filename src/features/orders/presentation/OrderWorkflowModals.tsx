@@ -105,9 +105,10 @@ export function OrderWorkflowModals({
         equipmentBrands={workspace.equipmentBrands}
         equipmentModels={workspace.equipmentModels}
         initialTypeId={form.equipment_type_id}
-        initialBrandId={form.equipment_brand_id}
-        initialBrandName={initialIntake&&!form.equipment_brand_id?initialIntake.payload.brand_name||initialIntake.payload.brand_text:undefined}
-        initialModelName={initialIntake&&!form.equipment_model_id?initialIntake.payload.model:undefined}
+        initialBrandId={form.equipment_brand_search.trim()?undefined:form.equipment_brand_id}
+        initialBrandName={form.equipment_brand_search.trim() || (initialIntake&&!form.equipment_brand_id?initialIntake.payload.brand_name||initialIntake.payload.brand_text:undefined)}
+        initialModelId={form.equipment_brand_search.trim()||form.equipment_model_search.trim()?undefined:form.equipment_model_id}
+        initialModelName={form.equipment_model_search.trim() || (initialIntake&&!form.equipment_model_id?initialIntake.payload.model:undefined)}
         onSaved={({ type, brand, model }) => {
           setEquipmentTypes(current => appendUniqueById(current, type));
           setEquipmentBrands(current => appendUniqueById(current, brand));
@@ -119,6 +120,7 @@ export function OrderWorkflowModals({
               equipment_type_id: type.id,
               equipment_brand_id: brand?.id || "",
               equipment_model_id: model?.id || "",
+              equipment_brand_search: "", equipment_model_search: "",
               technicalValues: typeChanged ? {} : current.technicalValues,
             };
           });

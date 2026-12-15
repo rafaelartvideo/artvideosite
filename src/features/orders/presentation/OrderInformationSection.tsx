@@ -1,3 +1,4 @@
+import { CrmHelp } from "@/features/customers/presentation/CrmUi";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
@@ -154,7 +155,7 @@ export function OrderInformationSection({
                 {(rules.fields.external_os_number?.mode!=="hidden"||Boolean(editingOS&&form.external_os_number))&&<FInput label="OS Externa" type="text" value={form.external_os_number} onChange={(e: any) => upF("external_os_number", e.target.value)} placeholder="Digite o número da OS externa" required={!editingOS&&rules.fields.external_os_number?.mode==="required"&&rules.fields.external_os_number?.stage==="create"}/>}
                 <div className="col-span-full space-y-4">
                   <div>
-                    <label className="block text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider mb-1.5">Necessita agendamento</label>
+                    <div className="mb-1.5 flex items-center gap-1"><span className="text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider">Necessita agendamento?</span><CrmHelp label="Necessita agendamento?">Reserve a data e o horário do atendimento e escolha os técnicos disponíveis. A programação de coleta é independente.</CrmHelp></div>
                     <AdminSegmentedControl
                       value={needsScheduling ? "yes" : "no"}
                       onChange={value => {
