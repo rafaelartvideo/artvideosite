@@ -11,7 +11,6 @@ import { useAuth } from "@/lib/auth";
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { formatPhone } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { OrdersTableSkeleton } from "./OrdersSkeletons";
 import { AdminLegendFilter, AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminButton, AdminDialog, AdminRowActionsTrigger } from "@/shared/ui/admin/AdminLayout";
 import {
@@ -66,6 +65,18 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const canCompleteOrder = hasPermission("orders.complete");
   const canPrint = hasPermission("documents.print");
   const canViewSituation = hasPermission("orders.table.situation");
+  const tableHeader = <thead><tr>
+                {hasActiveFilters && <th className="w-14 text-left">#</th>}
+                {hasPermission("orders.table.os") && <th className="w-36 text-left">OS</th>}
+                {hasPermission("orders.table.external_os") && <th className="w-32 text-left">OS Externa</th>}
+                {hasPermission("orders.table.customer") && <th className="text-left">Cliente</th>}
+                {hasPermission("orders.table.service_type") && <th className="w-28 text-left">Tipo de atendimento</th>}
+                {hasPermission("orders.table.equipment") && <th className="w-40 text-left">Equipamento</th>}
+                <th className="w-32 text-left">Data de abertura</th>
+                {hasPermission("orders.table.scheduled_at") && <th className="w-32 text-left">Agendamento</th>}
+                {canViewSituation && <th className="w-60 min-w-[235px] text-left">Situação</th>}
+                {hasPermission("orders.table.actions") && <th className="w-28 text-right">Ações</th>}
+              </tr></thead>;
   const filtered = filteredOrders;
   const fmtDate = formatDate;
   const openDetails = (order: any) => { if (canOpenDetails) onOpen(order); };
@@ -263,7 +274,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
     <OrderReturnStartDialog order={returnTarget} open={Boolean(returnTarget)}
       mode={returnTarget ? returnMode(returnTarget) : "reopen"}
       onClose={() => setReturnTarget(null)} />
-    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5"
+    <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5"
       legend={<div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-border px-4 py-2 text-[11px] font-semibold text-muted-foreground" aria-label="Legenda dos indicadores da ordem de serviço">
             <span className="font-bold text-foreground">Legenda:</span>
             {(["Aberta", "Fechada", "Cancelada", "Retorno"] as const).map(status => {
@@ -276,8 +287,8 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
           </div>}
       loadedCount={pagedOrders.length} totalCount={totalItems}
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
-      loadMoreError={loadMoreError} onLoadMore={onLoadMore} onRetry={onRetryLoadMore}>
-      {loading ? <OrdersTableSkeleton contentOnly hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} /> : filtered.length === 0 ? (
+      loadMoreError={!loading && loadMoreError} onLoadMore={onLoadMore} onRetry={onRetryLoadMore}>
+      {loading ? <div aria-busy="true" className="hidden overflow-x-auto md:block"><table className="min-w-[1120px]">{tableHeader}</table></div> : filtered.length === 0 ? (
         <EmptyState icon={ClipboardList} title="Nenhuma OS encontrada" message={hasActiveFilters ? "Tente ajustar os filtros." : "Crie a primeira OS com o botão Nova OS."} />
       ) : (
         <>
@@ -323,18 +334,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
 
           <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
             <table className="min-w-[1120px]">
-              <thead><tr>
-                {hasActiveFilters && <th className="w-14 text-left">#</th>}
-                {hasPermission("orders.table.os") && <th className="w-36 text-left">OS</th>}
-                {hasPermission("orders.table.external_os") && <th className="w-32 text-left">OS Externa</th>}
-                {hasPermission("orders.table.customer") && <th className="text-left">Cliente</th>}
-                {hasPermission("orders.table.service_type") && <th className="w-28 text-left">Tipo de atendimento</th>}
-                {hasPermission("orders.table.equipment") && <th className="w-40 text-left">Equipamento</th>}
-                <th className="w-32 text-left">Data de abertura</th>
-                {hasPermission("orders.table.scheduled_at") && <th className="w-32 text-left">Agendamento</th>}
-                {canViewSituation && <th className="w-60 min-w-[235px] text-left">Situação</th>}
-                {hasPermission("orders.table.actions") && <th className="w-28 text-right">Ações</th>}
-              </tr></thead>
+              {tableHeader}
               <tbody>{pagedOrders.map((o, index) => <tr key={o.id} onClick={() => openDetails(o)} className="cursor-default">
                 {hasActiveFilters && <td className="font-mono text-xs font-black text-muted-foreground">{rowNumber(index)}</td>}
                 {hasPermission("orders.table.os") && <td><div className="flex items-center gap-2"><span title={isOpenPendingEquipment(o) ? "Aberta · Equipamento pendente" : undefined} aria-label={isOpenPendingEquipment(o) ? "Aberta, equipamento pendente" : o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)), backgroundImage: isOpenPendingEquipment(o) ? ORDER_PENDING_EQUIPMENT_GRADIENT : undefined }} /><div className="flex min-w-0 flex-wrap items-center gap-1.5"><span className="font-mono text-base font-black text-foreground">{o.os_number || "—"}</span>{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}</div></div></td>}
