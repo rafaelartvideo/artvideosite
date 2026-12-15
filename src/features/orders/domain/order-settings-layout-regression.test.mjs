@@ -49,7 +49,7 @@ test("salvamento único grava somente alterações de regras e evidências de co
   assert.ok((await transformWithEsbuild(dialog, "OrderSettingsDialog.tsx", { loader: "tsx" })).code);
   assert.match(dialog, /const anyChanges = rulesDirty \|\| proofDirty \|\| deliveryDirty/);
   assert.match(dialog, /if \(rulesDirty\) await rulesRef\.current\?\.saveChanges\(\)/);
-  assert.match(dialog, /if \(proofDirty \|\| deliveryDirty\)/);
+  assert.match(dialog, /if \(proofDirty \|\| deliveryDirty \|\| flowDirty\)/);
   assert.match(dialog, /require_delivery_evidence_on_completion: requireDeliveryEvidence/);
   assert.match(dialog, /scope: "orders"/);
   assert.match(dialog, /disabled=\{!anyChanges/);

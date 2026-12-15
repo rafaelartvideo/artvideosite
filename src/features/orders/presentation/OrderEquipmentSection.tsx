@@ -154,7 +154,8 @@ export function OrderEquipmentSection({
   const otherImages = images.filter(image => image.kind !== "label");
   const provisionalAllowed = !editingOS && !intakeMode && !disposalMode;
   const pending = readProvisionalFields(form.equipment_provisional_fields);
-  const provisionalActive = provisionalAllowed && pending.includes("receipt");
+  const awaitingIntake = !editingOS && !disposalMode && ["pickup","dropoff"].includes(form.order_intake_mode);
+  const provisionalActive = provisionalAllowed && (pending.includes("receipt") || awaitingIntake);
   // Recalculate while active, including fields erased after activation and photos removed.
   const currentPending = provisionalActive ? collectProvisionalFields(form, rules, images, technicalFields, showSerial) : pending;
   const pendingKey = pending.join("|");
@@ -212,7 +213,7 @@ export function OrderEquipmentSection({
               onSelect={option => {
                 const id = option?.id || "";
                 if (id === (form.equipment_type_id || "")) return;
-                if (provisionalAllowed && pending.length) upF("equipment_provisional_fields", []);
+                if (provisionalAllowed && pending.length) upF("equipment_provisional_fields", awaitingIntake ? ["receipt"] : []);
                 upF("equipment_type_id", id);
                 upF("equipment_brand_id", "");
                 upF("equipment_model_id", "");
@@ -221,7 +222,7 @@ export function OrderEquipmentSection({
               }}
             />
           </div>
-          {provisionalAllowed && form.equipment_type_id && <AdminButton variant="tertiary" onClick={markAll} aria-label={provisionalActive ? "Desativar modo sem aparelho" : "Ativar modo sem aparelho"} title={provisionalActive ? "Desativar modo sem aparelho" : "Ativar modo sem aparelho"} aria-pressed={isPending("receipt")} className="h-[42px] w-[42px] shrink-0 !p-0 aria-pressed:bg-primary/10 sm:w-auto sm:!px-3"><ClipboardPen size={18}/><span className="hidden sm:inline">{provisionalActive ? "Desativar" : "Ativar"} sem aparelho</span></AdminButton>}
+          {provisionalAllowed && form.equipment_type_id && <AdminButton variant="tertiary" onClick={markAll} disabled={awaitingIntake} aria-label={provisionalActive ? "Desativar modo sem aparelho" : "Ativar modo sem aparelho"} title={provisionalActive ? "Desativar modo sem aparelho" : "Ativar modo sem aparelho"} aria-pressed={isPending("receipt")} className="h-[42px] w-[42px] shrink-0 !p-0 aria-pressed:bg-primary/10 sm:w-auto sm:!px-3"><ClipboardPen size={18}/><span className="hidden sm:inline">{provisionalActive ? "Desativar" : "Ativar"} sem aparelho</span></AdminButton>}
 
           {(!editingOS || receiving) && hasPermission("equipment.create") && (
             <BtnPrimary

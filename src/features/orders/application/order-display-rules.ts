@@ -51,10 +51,10 @@ export function slaForOrder(
     item.service_type_id === serviceTypeId && item.situation_id === situationId,
   );
   const situation = situations.find(item => item.id === situationId) || relatedSituation;
-  if (!link || !situation) return null;
-  const hours = Number(link.use_default_hours ? situation.hours : link.sla_hours);
+  if (!situation || (!link && !situation.automation_key)) return null;
+  const hours = Number(!link || link.use_default_hours ? situation.hours : link.sla_hours);
   return Number.isFinite(hours) && hours > 0
-    ? { hours, isDefault: link.use_default_hours !== false }
+    ? { hours, isDefault: !link || link.use_default_hours !== false }
     : null;
 }
 

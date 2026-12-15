@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { AdminDialog, AdminSegmentedControl, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
+import { OrderAutomaticFlowSettings } from "./OrderAutomaticFlowSettings";
 import { RotateCcw } from "lucide-react";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useCompanySettingsQuery, useSaveCompanySettingsMutation } from "@/features/settings/presentation/useCompanySettingsQuery";
@@ -23,6 +24,8 @@ export function OrderSettingsDialog({
   const saveSettings = useSaveCompanySettingsMutation();
   const rulesRef = useRef<OrderRulesSettingsHandle>(null);
   const loadedOrganizationRef = useRef<string | null>(null);
+  const [automatic, setAutomatic] = useState(false);
+  const [capitalCities, setCapitalCities] = useState<string[]>([]);
   const [requireProof, setRequireProof] = useState(false);
   const [requireDeliveryEvidence, setRequireDeliveryEvidence] = useState(false);
   const [canRestore, setCanRestore] = useState(false);
@@ -34,6 +37,8 @@ export function OrderSettingsDialog({
   useEffect(() => {
     if (!open || !companySettings.data || loadedOrganizationRef.current === organizationId) return;
     loadedOrganizationRef.current = organizationId;
+    setAutomatic(companySettings.data.automatic_order_situations === true);
+    setCapitalCities(companySettings.data.capital_municipalities || []);
     setRequireProof(companySettings.data.require_payment_proof_on_completion === true);
     setRequireDeliveryEvidence(companySettings.data.require_delivery_evidence_on_completion === true);
   }, [open, companySettings.data, organizationId]);
@@ -42,24 +47,28 @@ export function OrderSettingsDialog({
     requireProof !== (companySettings.data.require_payment_proof_on_completion === true));
   const deliveryDirty = Boolean(companySettings.data &&
     requireDeliveryEvidence !== (companySettings.data.require_delivery_evidence_on_completion === true));
-  const anyChanges = rulesDirty || proofDirty || deliveryDirty;
+  const flowDirty = Boolean(companySettings.data && (automatic !== (companySettings.data.automatic_order_situations === true) || JSON.stringify(capitalCities) !== JSON.stringify(companySettings.data.capital_municipalities || [])));
+  const anyChanges = rulesDirty || proofDirty || deliveryDirty || flowDirty;
   const busy = saving || saveSettings.isPending;
+  const regionMissing = automatic && capitalCities.length===0 && (!companySettings.data?.company_city || !companySettings.data?.company_state);
 
   const saveAll = async () => {
-    if (!open || !canEdit || !anyChanges || busy || rulesLoading || companySettings.isPending || companySettings.error || !companySettings.data) return;
+    if (!open || !canEdit || !anyChanges || regionMissing || busy || rulesLoading || companySettings.isPending || companySettings.error || !companySettings.data) return;
     setSaving(true);
     setFeedback(null);
     try {
       // Somente os escopos de regras modificados serão gravados.
       if (rulesDirty) await rulesRef.current?.saveChanges();
       // Não altera os dados cadastrais, nem regrava a exigência de comprovante sem mudanças.
-      if (proofDirty || deliveryDirty) {
+      if (proofDirty || deliveryDirty || flowDirty) {
         await saveSettings.mutateAsync({
           organizationId,
           updatedBy: user?.id || null,
           scope: "orders",
           settings: {
             ...companySettings.data,
+            automatic_order_situations: automatic,
+            capital_municipalities: capitalCities,
             require_payment_proof_on_completion: requireProof,
             require_delivery_evidence_on_completion: requireDeliveryEvidence,
           },
@@ -90,12 +99,13 @@ export function OrderSettingsDialog({
       {canEdit && <div className="mr-auto flex items-center gap-1"><BtnSecondary disabled={!canRestore || busy || rulesLoading} onClick={() => { rulesRef.current?.restoreDefaults(); setFeedback(null); }}><RotateCcw size={15}/> Restaurar padrão</BtnSecondary><CrmHelp label="Restaurar padrão">Restaura somente as regras do escopo selecionado (geral, atendimento, equipamento ou combinação). Não altera as exigências de conclusão. Clique em Salvar para aplicar.</CrmHelp></div>}
       <BtnSecondary onClick={close} disabled={busy}>Fechar</BtnSecondary>
       {canEdit && <BtnPrimary
-        disabled={!anyChanges || busy || rulesLoading || companySettings.isPending || Boolean(companySettings.error)}
+        disabled={!anyChanges || regionMissing || busy || rulesLoading || companySettings.isPending || Boolean(companySettings.error)}
         loading={busy}
         onClick={() => void saveAll()}
       >Salvar</BtnPrimary>}
     </div>}
   >
+    <OrderAutomaticFlowSettings automatic={automatic} cities={capitalCities} companyCity={companySettings.data?.company_city || ""} companyState={companySettings.data?.company_state || ""} disabled={!canEdit || busy} onAutomaticChange={value=>{setAutomatic(value);setFeedback(null);}} onCitiesChange={value=>{setCapitalCities(value);setFeedback(null);}} />
     <Section title="Conclusão da OS">
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
         <div className="min-w-0 space-y-1">

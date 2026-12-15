@@ -21,6 +21,8 @@ export type CompanySettings = {
   company_state: string;
   company_logo_media_id: string;
   company_menu_logo_media_id: string;
+  automatic_order_situations?: boolean;
+  capital_municipalities?: string[];
   require_payment_proof_on_completion: boolean;
   require_delivery_evidence_on_completion: boolean;
 };
@@ -42,6 +44,8 @@ export const EMPTY_COMPANY_SETTINGS: CompanySettings = {
   company_state: "",
   company_logo_media_id: "",
   company_menu_logo_media_id: "",
+  automatic_order_situations: false,
+  capital_municipalities: [],
   require_payment_proof_on_completion: false,
   require_delivery_evidence_on_completion: false,
 };
@@ -72,6 +76,8 @@ function fromRow(row: any, organizationSettings?: any): CompanySettings {
     company_state: text(row.state),
     company_logo_media_id: text(row.logo_media_id),
     company_menu_logo_media_id: text(row.menu_logo_media_id),
+    automatic_order_situations: row.automatic_order_situations === true,
+    capital_municipalities: Array.isArray(row.capital_municipalities) ? row.capital_municipalities.filter((value: unknown) => typeof value === "string") : [],
     require_payment_proof_on_completion: row.require_payment_proof_on_completion === true,
     require_delivery_evidence_on_completion: row.require_delivery_evidence_on_completion === true,
   };
@@ -113,7 +119,7 @@ export async function saveCompanySettings(
     email: settings.company_email.trim() || null,
   };
   const payload = scope === "orders"
-    ? { ...commonPayload, ...completionPayload }
+    ? { ...commonPayload, ...completionPayload, automatic_order_situations: settings.automatic_order_situations === true, capital_municipalities: settings.capital_municipalities || [] }
     : scope === "branding"
     ? { ...commonPayload, ...brandingPayload }
     : scope === "partner"

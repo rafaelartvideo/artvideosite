@@ -6,6 +6,8 @@ import { FInput, FSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls"
 import { AdminSegmentedControl, Section } from "@/shared/ui/admin/AdminLayout";
 import { EmployeeMultiSelect } from "./OrderFormControls";
 import { OrderServiceScheduleDraftDialog, type ServiceScheduleDraft } from "./OrderServiceScheduleDraftDialog";
+import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
+import { initialAutomaticSituation } from "../domain/order-automatic-flow.mjs";
 import { useAuth } from "@/lib/auth";
 import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
 
@@ -83,6 +85,9 @@ export function OrderInformationSection({
 }) {
   const editingOS = editingOrder;
   const { activeOrganizationId } = useAuth();
+  const flowSettings = useCompanySettingsQuery(activeOrganizationId);
+  const autoInitial = !editingOS && !isDisposal && flowSettings.data?.automatic_order_situations === true;
+  const autoKey = initialAutomaticSituation(form,flowSettings.data);
   const disposalPartners = useQuery({
     queryKey: ["registrations", "disposal-partners", activeOrganizationId || "none"],
     enabled: isDisposal && Boolean(activeOrganizationId),
@@ -135,7 +140,7 @@ export function OrderInformationSection({
 <Section title="Informações da OS">
               <div className="grid sm:grid-cols-2 gap-4">
                 <FSelect label="Tipo de atendimento" required={!editingOS} value={form.service_type_id} onChange={(e: any) => { const serviceTypeId = e.target.value; upF("service_type_id", serviceTypeId); const selectedType=serviceTypes.find(type=>type.id===serviceTypeId); upF("disposal_partner_id",selectedType?.is_disposal===true ? selectedType.default_partner_id || "" : ""); const links = serviceTypeSituations.filter(link => link.service_type_id === serviceTypeId); if (form.situation_id && links.length > 0 && !links.some(link => link.situation_id === form.situation_id)) upF("situation_id", ""); }} options={[{ value: "", label: "Selecionar tipo..." }, ...serviceTypes.map(type => ({ value: type.id, label: type.title }))]} />
-                <div><FSelect label="Situação" required value={form.situation_id} onChange={(e: any) => upF("situation_id", e.target.value)} options={[{ value: "", label: "Selecionar situação..." }, ...getSituationsForType(form.service_type_id, editingOS?.situation_id, editingOS?.situation).map(s => ({ value: s.id, label: s.name }))]} />{editingOS && (() => { const sla = getSlaForOrder(form.service_type_id, form.situation_id); return !isDisposal && sla ? <p className="mt-1 text-xs font-semibold text-[#5a6a82]">SLA desta situação: {sla.hours} horas ({sla.isDefault ? "padrão" : "personalizado"})</p> : null; })()}</div>
+                <div>{autoInitial ? <div className="space-y-2"><p className="text-xs font-semibold uppercase text-muted-foreground">Situação inicial</p><p className="text-sm font-semibold text-foreground">{autoKey.label}</p></div> : <FSelect label="Situação" required value={form.situation_id} onChange={(e: any) => upF("situation_id", e.target.value)} options={[{ value: "", label: "Selecionar situação..." }, ...getSituationsForType(form.service_type_id, editingOS?.situation_id, editingOS?.situation).filter(s=>!editingOS?.order_intake_mode || !flowSettings.data?.automatic_order_situations || !s.automation_key || s.id===editingOS.situation_id).map(s => ({ value: s.id, label: s.name }))]} />}{editingOS && (() => { const sla = getSlaForOrder(form.service_type_id, form.situation_id); return !isDisposal && sla ? <p className="mt-1 text-xs font-semibold text-[#5a6a82]">SLA desta situação: {sla.hours} horas ({sla.isDefault ? "padrão" : "personalizado"})</p> : null; })()}</div>
                 {isDisposal && <div className="sm:col-span-2">
                   <FSelect label="Instituição destinada ao descarte" loading={disposalPartners.isFetching} value={form.disposal_partner_id || ""}
                     onChange={(event: any) => upF("disposal_partner_id", event.target.value)}

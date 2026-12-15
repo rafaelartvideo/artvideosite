@@ -1,4 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
+import { useAuth } from "@/lib/auth";
+import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
+import { classifyOrderRegion } from "../domain/order-automatic-flow.mjs";
 import { formatZipCode } from "@/lib/address";
 import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { Section } from "@/shared/ui/admin/AdminLayout";
@@ -9,6 +12,7 @@ type OrderType = "internal" | "external";
 
 export function OrderServiceLocationSection({
   form,
+  editing = false,
   setForm,
   serviceUseCustomerAddress,
   setServiceUseCustomerAddress,
@@ -28,6 +32,7 @@ export function OrderServiceLocationSection({
   loadIbgeCities,
 }: {
   form: any;
+  editing?: boolean;
   setForm: Dispatch<SetStateAction<any>>;
   serviceUseCustomerAddress: boolean;
   setServiceUseCustomerAddress: Dispatch<SetStateAction<boolean>>;
@@ -47,18 +52,32 @@ export function OrderServiceLocationSection({
   loadIbgeCities: (state: string, preferredCity?: string) => Promise<any[]>;
 }) {
   const upF = onFieldChange;
+  const { activeOrganizationId, hasPermission } = useAuth();
+  const company = useCompanySettingsQuery(activeOrganizationId);
+  const region = classifyOrderRegion(form.service_city,form.service_state,company.data?.capital_municipalities || [],company.data?.company_city,company.data?.company_state);
+  const mode = form.order_intake_mode;
+  const fixedIntake = editing && Boolean(mode);
+  const changeMode = (value:string) => {
+    const needsReceipt = value==="pickup" || value==="dropoff";
+    setForm(current=>({...current, order_intake_mode:value, pickup_window_start:"",pickup_window_end:"",equipment_provisional_fields: needsReceipt ? [...new Set([...(current.equipment_provisional_fields||[]),"receipt"])] : (current.equipment_provisional_fields||[]).filter((field:string)=>field!=="receipt")}));
+  };
   return (
-<Section title="Local do atendimento">
+<Section title="Posse do equipamento">
               <div className="space-y-4">
-                <FSelect label="Tipo da OS" required value={form.order_type} onChange={(e: any) => {
+                <FSelect label="Posse" required disabled={fixedIntake} value={form.order_type} onChange={(e: any) => {
                   const orderType = e.target.value as OrderType;
                   upF("order_type", orderType);
+                  changeMode(orderType==="internal"?"store":"onsite");
                   setServiceAddressMessage("");
                   if (orderType === "internal") { setServiceUseCustomerAddress(false); setServiceCustomerAddressOverride(false); clearServiceAddress(); }
                   else if (selectedServiceAddress) { setServiceUseCustomerAddress(true); setServiceCustomerAddressOverride(true); copyCustomerAddressToForm(selectedServiceAddress); }
                   else { setServiceUseCustomerAddress(false); setServiceAddressMessage("Este cliente não possui endereço cadastrado. Preencha o local do atendimento."); clearServiceAddress(); }
-                }} options={[{ value: "internal", label: "Interna" }, { value: "external", label: "Externa" }]} />
+                }} options={[{ value: "internal", label: "Interna — na assistência" }, { value: "external", label: "Externa — com o cliente" }]} />
                 {form.order_type === "external" && <>
+                  <FSelect label="Forma de atendimento" disabled={fixedIntake} value={mode || "onsite"} onChange={(e:any)=>changeMode(e.target.value)} options={[{value:"onsite",label:"Atendimento em domicílio"},{value:"pickup",label:"Coleta do equipamento"},{value:"dropoff",label:"Cliente levará à assistência"}]}/>
+                  {!editing && mode==="pickup" && hasPermission("field_tracking.manage") && <div className="grid gap-3 sm:grid-cols-2"><FInput type="datetime-local" label="Coleta a partir de (opcional)" value={form.pickup_window_start || ""} onChange={(e:any)=>upF("pickup_window_start",e.target.value)}/><FInput type="datetime-local" label="Até" value={form.pickup_window_end || ""} onChange={(e:any)=>upF("pickup_window_end",e.target.value)}/></div>}
+                  {mode==="pickup" && !editing && hasPermission("field_tracking.manage") && <p className="text-xs text-muted-foreground">Sem período, a OS ficará aguardando coleta para programação pela Logística.</p>}
+                  {mode==="pickup" && region && <p className="text-xs font-semibold text-muted-foreground">Região de coleta: {region==="capital"?"Capital":"Interior"}</p>}
                   <label className="flex items-center gap-2 text-sm font-semibold text-[#0d1b2e]">
                     <Checkbox checked={serviceUseCustomerAddress} onCheckedChange={checked => {
                       if (checked === true && selectedServiceAddress) { setServiceUseCustomerAddress(true); setServiceCustomerAddressOverride(true); setServiceAddressMessage(""); copyCustomerAddressToForm(selectedServiceAddress); }
