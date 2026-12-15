@@ -217,6 +217,8 @@ export function OrderEquipmentSection({
                 upF("equipment_type_id", id);
                 upF("equipment_brand_id", "");
                 upF("equipment_model_id", "");
+                upF("equipment_brand_search", "");
+                upF("equipment_model_search", "");
                 upF("technicalValues", {});
                 onUnlockUpdate({ unlock_type: "none", unlock_value: "", unlock_dirty: false, unlock_has_existing: false });
               }}
@@ -246,16 +248,19 @@ export function OrderEquipmentSection({
             required={intakeMode||!editingOS&&rules.fields.equipment_brand_id?.mode==="required"&&rules.fields.equipment_brand_id?.stage==="create"}
             selectionOnly
             allowCreate={false}
-            value={brandOptions.find(brand => brand.id === form.equipment_brand_id)?.name || ""}
+            value={form.equipment_brand_search || brandOptions.find(brand => brand.id === form.equipment_brand_id)?.name || ""}
             selectedId={form.equipment_brand_id || ""}
             options={brandOptions}
             disabled={!form.equipment_type_id}
             placeholder={isPending("equipment_brand_id") && !form.equipment_brand_id ? PROVISIONAL_TEXT : form.equipment_type_id ? "Digite ou selecione a marca..." : "Selecione o tipo primeiro"}
             emptyText="Nenhuma marca encontrada para este equipamento."
             onChange={() => {}}
+            onSearchTextChange={value=>{upF("equipment_brand_search",value);if(value.trim())upF("equipment_model_search","");}}
             onSelect={option => {
               const id = option?.id || "";
+              upF("equipment_brand_search", "");
               if (id === (form.equipment_brand_id || "")) return;
+              upF("equipment_model_search", "");
               upF("equipment_brand_id", id);
               upF("equipment_model_id", "");
             }}
@@ -270,14 +275,15 @@ export function OrderEquipmentSection({
             required={intakeMode||!editingOS&&rules.fields.equipment_model_id?.mode==="required"&&rules.fields.equipment_model_id?.stage==="create"}
             selectionOnly
             allowCreate={false}
-            value={modelOptions.find(model => model.id === form.equipment_model_id)?.name || ""}
+            value={form.equipment_model_search || modelOptions.find(model => model.id === form.equipment_model_id)?.name || ""}
             selectedId={form.equipment_model_id || ""}
-            options={modelOptions}
-            disabled={!form.equipment_brand_id}
+            options={form.equipment_brand_search?.trim() ? [] : modelOptions}
+            disabled={!form.equipment_brand_id && !form.equipment_brand_search?.trim()}
             placeholder={isPending("equipment_model_id") && !form.equipment_model_id ? PROVISIONAL_TEXT : form.equipment_brand_id ? "Digite ou selecione o modelo..." : "Selecione a marca primeiro"}
             emptyText="Nenhum modelo encontrado para esta marca."
             onChange={() => {}}
-            onSelect={option => upF("equipment_model_id", option?.id || "")}
+            onSearchTextChange={value=>upF("equipment_model_search",value)}
+            onSelect={option => {upF("equipment_model_search","");upF("equipment_model_id", option?.id || "");}}
           /></div>
         </div>
 
