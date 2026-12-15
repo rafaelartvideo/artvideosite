@@ -69,9 +69,6 @@ function FinanceTableSkeleton({ rows, columns }: { rows: number; columns: number
         </div>)}
     </div>
     <div className="hidden overflow-x-auto md:block">
-      <div className="grid min-w-[940px] gap-3 px-4 py-3" style={{ gridTemplateColumns }}>
-        {columnIndices.map(index => <Skeleton key={index} className="h-3 w-4/5" />)}
-      </div>
       <div className="min-w-[940px] divide-y divide-border/35">
         {indices.map(row => <div key={row} className="grid min-h-[57px] items-center gap-3 px-4 py-2" style={{ gridTemplateColumns }}>
           {columnIndices.map(column =>

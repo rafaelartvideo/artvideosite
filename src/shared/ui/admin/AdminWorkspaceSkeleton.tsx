@@ -95,7 +95,6 @@ export function AdminWorkspaceSkeleton({
       </div>
       <div className="hidden overflow-x-auto md:block">
         <table className="min-w-[960px] table-fixed">
-          <thead><tr>{columnIndices.map(index => <th key={index}><Skeleton className={`h-3 rounded-sm ${index % 3 === 0 ? "w-3/5" : "w-4/5"}`} /></th>)}</tr></thead>
           <tbody>{rowIndices.map(index => <tr key={index} className="h-[57px]">
             {columnIndices.map(column => <td key={column}>{column === 1
               ? <div className="space-y-2"><Skeleton className="h-3.5 w-4/5" /><Skeleton className="h-2.5 w-3/5" /></div>

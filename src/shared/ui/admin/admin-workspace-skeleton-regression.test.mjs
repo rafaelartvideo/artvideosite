@@ -13,7 +13,7 @@ test("skeleton unificado é neutro e substitui integralmente filtros e tabela", 
   assert.match(source, /<Skeleton className="h-11 w-full rounded-none"/);
   assert.doesNotMatch(source, /<input|admin-primary-bar/);
   assert.match(source, /<AdminCard square/);
-  assert.match(source, /<thead><tr>\{columnIndices\.map/);
+  assert.doesNotMatch(source, /<thead|<th\b/);
   assert.match(source, /<tbody>\{rowIndices\.map/);
   assert.match(read("src/shared/ui/primitives/skeleton.tsx"), /bg-neutral-200/);
   assert.ok((await transformWithEsbuild(source,"AdminWorkspaceSkeleton.tsx",{loader:"tsx"})).code.length>0);
@@ -327,4 +327,17 @@ test("subseções de módulos compartilham indicador ativo e navegação sem bar
     assert.ok((await transformWithEsbuild(source, path, { loader: "tsx" })).code.length > 0, path);
   }
   assert.match(read("src/features/equipment/presentation/EquipmentAdminPanel.tsx"), /<AdminSubsectionTabs/);
+});
+
+
+test("skeletons de tabela não desenham linha de títulos das colunas", () => {
+  const shared = read("src/shared/ui/admin/AdminWorkspaceSkeleton.tsx");
+  const orders = read("src/features/orders/presentation/OrdersSkeletons.tsx");
+  const overview = read("src/shared/ui/admin/AdminOverviewPageSkeleton.tsx");
+  assert.doesNotMatch(shared, /<thead|<th\b/);
+  assert.doesNotMatch(orders, /<thead|<th\b/);
+  assert.match(orders, /<colgroup>/);
+  assert.match(orders, /<tbody>\{rows\.map/);
+  assert.doesNotMatch(overview, /columnIndices\.map\(index => <Skeleton/);
+  assert.match(overview, /indices\.map\(row =>/);
 });

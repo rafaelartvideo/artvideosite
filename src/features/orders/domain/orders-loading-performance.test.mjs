@@ -59,6 +59,7 @@ test("primeira carga de OS preserva cabeçalho, busca e legenda; só a tabela ca
   assert.ok(table.indexOf("Legenda:") < table.indexOf("loading ? <OrdersTableSkeleton contentOnly"));
   assert.match(table, /<OrdersTableSkeleton contentOnly[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
   assert.match(skeleton, /contentOnly \? tableContent/);
+  assert.doesNotMatch(skeleton, /<thead|<th\b/);
   assert.doesNotMatch(admin, /<OrdersWorkspaceSkeleton/);
   for (const [source, name] of [[list, "OrdersListWorkspace"], [table, "OrdersTable"], [skeleton, "OrdersSkeletons"], [admin, "Admin"]]) {
     assert.ok((await transformWithEsbuild(source, name + ".tsx", { loader: "tsx" })).code.length > 0);

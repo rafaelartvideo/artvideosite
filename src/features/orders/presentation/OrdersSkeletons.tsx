@@ -60,7 +60,7 @@ export function OrdersWorkspaceSkeleton({ displayMode, sharedView, hasPermission
   </section>;
 }
 
-/** Colunas e linhas ficam inteiramente em skeleton, sem exibir a tabela real. */
+/** Somente as linhas recebem skeleton; a legenda real permanece no componente da lista. */
 export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize, totalItems, standalone = true, contentOnly = false }: {
   hasPermission: (permission: string) => boolean;
   hasActiveFilters: boolean;
@@ -110,7 +110,7 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
     </div>
     <div className="hidden overflow-x-auto md:block" aria-hidden="true">
       <table className="min-w-[1120px]">
-        <thead><tr>{columns.map((column, index) => <th key={column.key} className={column.width}><Skeleton className={`h-3 rounded-sm ${column.key === "actions" ? "ml-auto w-12" : index % 3 === 0 ? "w-1/2" : "w-4/5"}`} /></th>)}</tr></thead>
+        <colgroup>{columns.map(column => <col key={column.key} className={column.width} />)}</colgroup>
         <tbody>{rows.map(index => <tr key={index} className="h-[57px]">
           {columns.map(column => {
             if (column.key === "order") return <td key={column.key}><div className="flex items-center gap-2"><Skeleton className="h-8 w-1.5 shrink-0 rounded-full" /><Skeleton className="h-5 w-16" /></div></td>;
