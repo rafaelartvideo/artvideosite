@@ -259,7 +259,8 @@ export function DeviceCaptureBridge({
           }
 
           for(const removal of captureResult.quoteRemovals){
-            if(cancelled||!onRemoveQuotePhotoRef.current)break;
+            if(cancelled)break;
+            if(!onRemoveQuotePhotoRef.current){await finishQuoteCapturePhotoRemoval(session.id,removal.event_id,"O orçamento não permite remover esta foto agora.");continue;}
             try{await onRemoveQuotePhotoRef.current(removal.photo_id,removal.quote_item_id);}
             catch(error){await finishQuoteCapturePhotoRemoval(session.id,removal.event_id,error instanceof Error?error.message:"Não foi possível remover a foto.").catch(()=>undefined);}
           }
@@ -305,6 +306,7 @@ export function DeviceCaptureBridge({
       },
       onSessionChange: applySessionRow,
       onEventInsert: () => void refresh(),
+      onPhotoRemovalRequested: context === "quote" ? () => void refresh() : undefined,
       onReady: () => void refresh(),
     });
 
@@ -322,12 +324,15 @@ export function DeviceCaptureBridge({
       if (document.visibilityState === "visible") void refresh();
     };
     document.addEventListener("visibilitychange", refreshWhenVisible);
+    // Requests update existing rows; reconcile even if Realtime misses an event.
+    const removalFallback = context === "quote" ? window.setInterval(refreshWhenVisible, 5000) : null;
 
     return () => {
       cancelled = true;
       refreshQueuedRef.current = false;
       if (expiryTimer !== null) window.clearTimeout(expiryTimer);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
+      if (removalFallback !== null) window.clearInterval(removalFallback);
       unsubscribe();
     };
   }, [session?.id, session?.token, expired, equipmentTypeId, context, standalonePhotos]);

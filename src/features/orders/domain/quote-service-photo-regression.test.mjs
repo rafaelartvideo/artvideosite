@@ -58,3 +58,18 @@ test("mobile quote gallery waits for actual receipt and requests scoped authoriz
  assert.match(mobile,/requestQuoteCapturePhotoRemoval\(pairing\.sessionId,pairing\.token,photo\.id\)/);
  for(const [name,source] of [["edge",edge],["bridge",bridge],["gateway",gateway],["mobile",mobile],["workspace",workspace],["repository",repository]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code,name);
 });
+
+
+test("quote removal reacts to row updates and reconciles missed notifications",()=>{
+ const realtime=read("src/features/device-capture/infrastructure/mobile-session-realtime.ts");
+ const bridge=read("src/features/orders/presentation/DeviceCaptureBridge.tsx");
+ const edge=read("supabase/functions/device-capture/index.ts");
+ const mobile=read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
+ assert.ok(realtime.includes('event: "UPDATE", schema: "public", table: "device_capture_events"'));
+ assert.ok(realtime.includes("payload.new?.quote_remove_requested === true"));
+ assert.ok(bridge.includes("onPhotoRemovalRequested: context"));
+ assert.ok(bridge.includes("window.clearInterval(removalFallback)"));
+ assert.ok(edge.includes("quote_remove_requested_at"));
+ assert.ok(mobile.includes("removeCapturePhoto(viewQuotePhoto)"));
+ assert.ok(mobile.includes("Fotos enviadas nesta sessão"));
+});
