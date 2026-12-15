@@ -107,7 +107,7 @@ test("endereço reaparece nas OS normais e retorno continua com motivo informado
   assert.doesNotMatch(summary, /Descrição do problema/);
   assert.match(details, /<Section title=\{detail\.order_intake_mode \? "Posse do equipamento" : "Local do atendimento"\}>/);
   const location = read("src/features/orders/presentation/OrderServiceLocationSection.tsx");
-  assert.match(location, /<Section title="Posse do equipamento">/);
+  assert.match(location, /<Section title=\{<span[^>]*>Posse do equipamento<CrmHelp label="Posse do equipamento">/);
   assert.match(details, /detail\.order_type === "external" && detail\.order_intake_mode !== "dropoff" && <InfoRow label="CEP"/);
 });
 
