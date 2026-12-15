@@ -256,7 +256,7 @@ export function StandaloneFiscalWizard({organizationId,initial,initialAction="vi
  <div className="flex flex-wrap items-start justify-between gap-2"><div className="flex flex-wrap items-center gap-2">
  <AdminButton variant="secondary" disabled={busy} onClick={onClose}>{draft?"Fechar":"Cancelar"}</AdminButton>
  {op&&!["create_uncertain","deleting","delete_uncertain","deleted"].includes(op.state)&&!deleteOpen&&!editCustomer&&editDescription===null&&!editingLocal&&<AdminButton variant="tertiary" disabled={busy} onClick={()=>void run("check")}><Search size={16}/> Consultar</AdminButton>}
- </div><div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+ </div><div className="flex min-w-0 flex-[1_1_360px] flex-wrap items-center justify-end gap-2">
  {editDescription!==null?<><AdminButton variant="secondary" disabled={busy} onClick={()=>{setEditDescription(null);setEditPreview(null);setEditConfirm(false);}}>Voltar</AdminButton>{editPreview?<AdminButton disabled={busy||!editConfirm} onClick={()=>void repairDescription(true)}>Salvar descrição</AdminButton>:<AdminButton disabled={busy||!editDescription.trim()||editDescription.length>500} onClick={()=>void repairDescription(false)}>Conferir alteração</AdminButton>}</>:<>
  {!draft&&<AdminButton disabled={busy||!fieldsReady} onClick={()=>void run("create")}>Conferir dados</AdminButton>}
  {draft&&!op&&!draft.discardedAt&&!editingLocal&&!deleteOpen&&!preview&&<AdminButton disabled={busy} onClick={()=>void run("preview")}>Conferir dados</AdminButton>}
