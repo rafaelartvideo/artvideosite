@@ -82,9 +82,9 @@ export function OrderServiceLocationSection({
                 <FSelect label="Posse" required disabled={fixedIntake} value={form.order_type} onChange={(e: any) => {
                   const orderType = e.target.value as OrderType;
                   upF("order_type", orderType);
-                  changeMode(orderType==="internal"?"store":"");
+                  changeMode(orderType==="internal"?"store":editing?"onsite":"");
                 }} options={[{ value: "internal", label: "Interna — na assistência" }, { value: "external", label: "Externa — com o cliente" }]} />
-                {form.order_type === "external" && <FSelect label="Forma de atendimento" required disabled={fixedIntake} value={mode || (editing?"onsite":"")} onChange={(e:any)=>changeMode(e.target.value)} options={[{value:"",label:"Selecionar forma..."},{value:"onsite",label:"Atendimento em domicílio"},{value:"pickup",label:"Coleta do equipamento"},{value:"dropoff",label:"Cliente levará à assistência"}]}/>}
+                {form.order_type === "external" && <FSelect label="Forma de atendimento" required disabled={editing} value={mode || (editing?"onsite":"")} onChange={(e:any)=>changeMode(e.target.value)} options={[{value:"",label:"Selecionar forma..."},{value:"onsite",label:"Atendimento em domicílio"},{value:"pickup",label:"Coleta do equipamento"},{value:"dropoff",label:"Cliente levará à assistência"}]}/>}
                 </div>
                 {!editing && mode==="pickup" && hasPermission("field_tracking.manage") && <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-2"><p className="text-xs font-semibold text-muted-foreground">Coleta a partir de (opcional)</p><div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-2"><FInput type="date" label="Data" value={form.pickup_start_date || ""} onChange={(e:any)=>upF("pickup_start_date",e.target.value)}/><FInput type="time" label="Hora" value={form.pickup_start_time || ""} onChange={(e:any)=>upF("pickup_start_time",e.target.value)}/></div></div>
