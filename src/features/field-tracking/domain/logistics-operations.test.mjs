@@ -36,3 +36,17 @@ test("order logistics uses colored status and single dialog navigation for histo
  assert.match(repo,/eq\("organization_id",org\)\.in\("profile_id"/);
  assert.match(repo,/const orderHistoryFields=fields\+"[^"]*events"/);
 });
+
+
+test("operation details use a full modal with inline evidence navigation and footer actions",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const navigation=readFileSync(new URL("../presentation/NavigationLinks.tsx",import.meta.url),"utf8");
+ const driver=readFileSync(new URL("../presentation/DriverPortal.tsx",import.meta.url),"utf8");
+ assert.doesNotMatch(workspace,/renderCards\(|border-l-\[3px\]/);
+ assert.match(workspace,/headerActions=\{detailView==="details"/);
+ assert.match(workspace,/setDetailView\("evidence"\)/);
+ assert.match(workspace,/job=\{detail\} embedded onBusyChange/);
+ assert.match(workspace,/footer=\{<div[^\n]*Atribuir jornada/);
+ assert.doesNotMatch(navigation,/waze/i);
+ assert.doesNotMatch(driver,/waze/i);
+});
