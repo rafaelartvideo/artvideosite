@@ -307,7 +307,7 @@ test("compact search is horizontal only on desktop and uses neutral field outlin
  assert.ok((await transformWithEsbuild(switcher,"AdminMobileSearchSwitch.tsx",{loader:"tsx"})).code);
 });
 
-test("table legend selection is accessible, remains visible for empty results, and uses complete filtered data",async()=>{
+test("table legend selection is accessible, remains visible while loading and for empty results, and uses complete filtered data",async()=>{
  const legend=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
  const table=read("src/features/orders/presentation/OrdersTable.tsx");
  const workspace=read("src/features/orders/presentation/OrdersListWorkspace.tsx");
@@ -318,7 +318,9 @@ test("table legend selection is accessible, remains visible for empty results, a
  const sql=read("supabase/migrations/20261214211000_monitor_multi_status_legend.sql");
  assert.match(legend,/aria-pressed=\{selected\}/);
  assert.match(legend,/border-primary bg-primary-soft text-/);
- assert.match(table,/legend=\{!loading \?/);
+ assert.match(table,/legend=\{<div/);
+ assert.doesNotMatch(table,/legend=\{!loading/);
+ assert.ok(table.indexOf("legend={<div") < table.indexOf("loading ? <OrdersTableSkeleton contentOnly"));
  assert.match(table,/selectedStatusIds\.includes\(id\)/);
  assert.match(workspace,/setSelectedStatusIds\(current=>current\.includes\(value\)\?current\.filter/);
  assert.match(workspace,/selectedStatusIds=\{selectedStatusIds\}/);
