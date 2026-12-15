@@ -73,3 +73,16 @@ test("quote removal reacts to row updates and reconciles missed notifications",(
  assert.ok(mobile.includes("removeCapturePhoto(viewQuotePhoto)"));
  assert.ok(mobile.includes("Fotos enviadas nesta sessão"));
 });
+
+
+test("ordinary capture deletion waits for the authenticated receiving form and targets only its attachment",()=>{
+ const edge=read("supabase/functions/device-capture/index.ts");
+ const bridge=read("src/features/orders/presentation/DeviceCaptureBridge.tsx");
+ const mobile=read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
+ assert.ok(edge.includes('action==="ack_capture_photo"||action==="finish_capture_photo_removal"'));
+ assert.ok(edge.includes('.delete().eq("session_id",session.id).eq("id",eventId).eq("event_type","photo")'));
+ assert.ok(bridge.includes("await removeCapturedRef.current(photo.file,photo.kind,eventId)"));
+ assert.ok(bridge.includes("await acknowledgeCapturePhoto(session.id,event.id)"));
+ assert.ok(mobile.includes('aria-label="Remover foto enviada"'));
+ for(const path of ["src/features/orders/presentation/OrderEquipmentSection.tsx","src/features/products/presentation/TabProducts.tsx","src/features/registrations/presentation/RegistrationPhotoField.tsx","src/features/field-tracking/presentation/VehicleWorkspace.tsx"]){assert.ok(read(path).includes("onRemoveCapturedPhoto="),path);assert.ok(read(path).includes("isCapturedPhotoPresent="),path);}
+});

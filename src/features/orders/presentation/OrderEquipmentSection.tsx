@@ -62,7 +62,7 @@ export function OrderEquipmentSection({
   technicalHistory: ServiceOrderTechnicalValue[];
   onTechnicalValueChange: (fieldId: string, value: string) => void;
   images: OrderImage[];
-  onAddImages: (files: FileList | File[] | null, kind?: Exclude<OrderImageKind, "solution">) => void;
+  onAddImages: (files: FileList | File[] | null, kind?: Exclude<OrderImageKind, "solution">, captureEventId?:number) => void;
   onRemoveImage: (key: string) => void;
   onViewImage?: (image: OrderImage) => void;
   canAddImages: boolean;
@@ -180,7 +180,17 @@ export function OrderEquipmentSection({
             standalonePhotos={receiving}
             equipmentTypeId={receiving ? undefined : form.equipment_type_id}
             onSerial={value => { if (showSerial && (!editingOS || canFillSerial)) upF("serial_number", value); }}
-            onPhoto={(file, kind) => onAddImages([file], kind)}
+            onPhoto={(file, kind, _itemId, eventId) => {
+              if(!canAddImages||images.length>=5||!["image/jpeg","image/png","image/webp"].includes(file.type))throw Error("Não é possível adicionar mais fotos nesta OS.");
+              onAddImages([file], kind, eventId);
+            }}
+            onRemoveCapturedPhoto={(_file,_kind,eventId)=>{
+              const image=images.find(item=>item.key===`capture-${eventId}`);
+              if(!image)return;
+              if(!(typeof canRemoveImages==="function"?canRemoveImages(image):canRemoveImages))throw Error("Sem permissão para remover esta foto.");
+              onRemoveImage(image.key);
+            }}
+            isCapturedPhotoPresent={(_file,_kind,eventId)=>images.some(item=>item.key===`capture-${eventId}`)}
           />
         </div>
       ) : undefined}

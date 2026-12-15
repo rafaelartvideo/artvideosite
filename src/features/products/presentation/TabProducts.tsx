@@ -479,6 +479,7 @@ export function TabProducts({
   const [saving, setSaving] = useState(false);
   const [linkedSuppliers, setLinkedSuppliers] = useState<InventorySupplier[]>([]);
   const [galleryMedia, setGalleryMedia] = useState<ImportedProductImage[]>([]);
+  const capturedProductMedia=useRef(new WeakMap<File,string>());
   const [galleryUploading, setGalleryUploading] = useState(false);
   const [galleryLoadState, setGalleryLoadState] = useState<"ready" | "loading" | "error">("ready");
   const galleryRequestRef = useRef(0);
@@ -532,6 +533,7 @@ export function TabProducts({
     try {
       const mediaId = await uploadMediaFile("product-images", file, activeOrganizationId);
       const image = await resolveProductMediaImage(activeOrganizationId, mediaId);
+      capturedProductMedia.current.set(file,mediaId);
       setGalleryMedia(current => {
         const next = kind === "label"
           ? current.filter(entry => entry.media_id !== form.cover_media_id)
@@ -2508,6 +2510,14 @@ export function TabProducts({
             disabled={saving || galleryUploading}
             onSerial={handleProductMobileCode}
             onPhoto={(file, kind) => handleProductMobilePhoto(file, kind)}
+            onRemoveCapturedPhoto={file=>{
+              if(!canEditGallery)throw Error("O produto está ocupado ou não permite remover fotos.");
+              const id=capturedProductMedia.current.get(file);
+              if(!id)throw Error("Foto não vinculada a esta captura.");
+              setGalleryMedia(current=>current.filter(entry=>entry.media_id!==id));
+              if(form.cover_media_id===id){const next=storePhotos.find(entry=>entry.media_id!==id);setForm(current=>({...current,cover_media_id:next?.media_id||""}));}
+            }}
+            isCapturedPhotoPresent={file=>storePhotos.some(entry=>entry.media_id===capturedProductMedia.current.get(file))}
           />
         </div>}
       </AdminStickyToolbar>

@@ -198,10 +198,11 @@ export function MobileDeviceCapturePage() {
   const [quoteItemId,setQuoteItemId]=useState("");
   const [quotePhotos,setQuotePhotos]=useState<QuoteCapturePhoto[]>([]);
   const [capturePhotos,setCapturePhotos]=useState<QuoteCapturePhoto[]>([]);
+  const [captureCanRemove,setCaptureCanRemove]=useState(false);
   const [quoteCanRemove,setQuoteCanRemove]=useState(false);
   const [removingQuotePhoto,setRemovingQuotePhoto]=useState<number|null>(null);
   const [viewQuotePhoto,setViewQuotePhoto]=useState<QuoteCapturePhoto|null>(null);
-  const applyQuotePhotoState=(state:any)=>{setQuotePhotos(Array.isArray(state.quote_photos)?state.quote_photos:[]);setCapturePhotos(Array.isArray(state.capture_photos)?state.capture_photos:[]);setQuoteCanRemove(state.quote_can_remove===true);setPhotoCount(Number(state.photo_count||0));};
+  const applyQuotePhotoState=(state:any)=>{setQuotePhotos(Array.isArray(state.quote_photos)?state.quote_photos:[]);setCapturePhotos(Array.isArray(state.capture_photos)?state.capture_photos:[]);setQuoteCanRemove(state.quote_can_remove===true);setCaptureCanRemove(state.capture_can_remove===true);setPhotoCount(Number(state.photo_count||0));};
   const quoteCameraRef=useRef<HTMLInputElement>(null);
   const quoteGalleryRef=useRef<HTMLInputElement>(null);
   const [serial, setSerial] = useState("");
@@ -241,11 +242,13 @@ export function MobileDeviceCapturePage() {
   const equipmentInputRef = useRef<HTMLInputElement>(null);
 
   const removeCapturePhoto=async(photo:QuoteCapturePhoto)=>{
-    if(!pairing||removingQuotePhoto!==null||!quoteCanRemove||photo.state!=="received")return;
+    if(!pairing||removingQuotePhoto!==null||!(captureContext==="quote"?quoteCanRemove:captureCanRemove)||photo.state!=="received")return;
     setRemovingQuotePhoto(photo.id);setNotice(null);
     try{
       await requestQuoteCapturePhotoRemoval(pairing.sessionId,pairing.token,photo.id);
-      setQuotePhotos(current=>current.map(item=>item.id===photo.id?{...item,state:"removing",remove_error:undefined}:item));
+      const setPhotos=captureContext==="quote"?setQuotePhotos:setCapturePhotos;
+      setPhotos(current=>current.map(item=>item.id===photo.id?{...item,state:"removing",remove_error:undefined}:item));
+      try{applyQuotePhotoState(await connectDeviceCaptureSession(pairing.sessionId,pairing.token));}catch{/* next poll reconciles */}
       setViewQuotePhoto(null);
     }catch(error){setNotice({text:error instanceof Error?error.message:"Não foi possível remover a foto.",type:"error"});}
     finally{setRemovingQuotePhoto(null);}
@@ -567,7 +570,7 @@ export function MobileDeviceCapturePage() {
       if(captureContext==="quote"&&!quoteItemId)throw Error("Selecione o serviço antes de enviar.");
       const result = await uploadDeviceCapturePhoto(pairing.sessionId, pairing.token, kind, file,captureContext==="quote"?quoteItemId:undefined);
       setPhotoCount(result.photoCount);
-      if(captureContext==="quote"){try{applyQuotePhotoState(await connectDeviceCaptureSession(pairing.sessionId,pairing.token));}catch{/* Próxima atualização da sessão recupera a galeria. */}}
+      try{applyQuotePhotoState(await connectDeviceCaptureSession(pairing.sessionId,pairing.token));}catch{/* Próxima atualização da sessão recupera a galeria. */}
       if (captureContext === "product") setHasCover(result.hasCover);
       setNotice({
         text: captureContext === "quote" ? "Foto enviada. Aguardando confirmação do computador." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do equipamento enviada para o computador.",
@@ -865,13 +868,17 @@ export function MobileDeviceCapturePage() {
           <h2 className="text-sm font-black text-[#0d1b2e]">Fotos enviadas nesta sessão</h2>
           <div className="flex flex-wrap items-start gap-2">{capturePhotos.map(photo=><div key={photo.id} className="w-24 shrink-0 overflow-hidden rounded-lg border border-[#0d1b2e]/15 bg-white">
             <button type="button" className="block h-20 w-full" aria-label="Visualizar foto enviada" onClick={()=>setViewQuotePhoto(photo)}><img src={photo.url} alt={photo.file_name} className="h-full w-full object-contain"/></button>
-            <div className="flex min-h-7 items-center gap-1 px-1.5 text-[9px] font-semibold text-emerald-700"><CheckCircle2 size={11}/> Enviada</div>
+            <div className="flex min-h-7 items-center justify-between gap-1 px-1.5 text-[9px] font-semibold text-[#5a6a82]">
+              {photo.state==="received"?<span className="inline-flex items-center gap-0.5 text-emerald-700"><CheckCircle2 size={11}/> Enviada</span>:<span className="inline-flex items-center gap-0.5"><Loader2 size={11} className="animate-spin"/>{photo.state==="removing"?"Removendo":"Enviando"}</span>}
+              {captureCanRemove&&photo.state==="received"&&<button type="button" aria-label="Remover foto enviada" disabled={removingQuotePhoto!==null} onClick={()=>void removeCapturePhoto(photo)} className="rounded p-1 text-red-600 disabled:opacity-50">{removingQuotePhoto===photo.id?<Loader2 size={13} className="animate-spin"/>:<Trash2 size={13}/>}</button>}
+            </div>
+            {photo.remove_error&&<p role="alert" className="px-1 pb-1 text-[9px] text-red-700">{photo.remove_error}</p>}
           </div>)}</div>
         </section>}
         {viewQuotePhoto&&<div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 p-4" onClick={()=>setViewQuotePhoto(null)}>
           <img src={viewQuotePhoto.url} alt={viewQuotePhoto.file_name} className="max-h-[80dvh] max-w-full object-contain" onClick={event=>event.stopPropagation()}/>
           <div className="flex items-center gap-2" onClick={event=>event.stopPropagation()}>
-            {captureContext==="quote"&&quoteCanRemove&&quotePhotos.some(photo=>photo.id===viewQuotePhoto.id&&photo.state==="received")&&<button type="button" disabled={removingQuotePhoto!==null} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" onClick={()=>void removeCapturePhoto(viewQuotePhoto)}>{removingQuotePhoto===viewQuotePhoto.id?<Loader2 size={16} className="animate-spin"/>:<Trash2 size={16}/>} Remover</button>}
+            {(captureContext==="quote"?quoteCanRemove:captureCanRemove)&&(captureContext==="quote"?quotePhotos:capturePhotos).some(photo=>photo.id===viewQuotePhoto.id&&photo.state==="received")&&<button type="button" disabled={removingQuotePhoto!==null} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" onClick={()=>void removeCapturePhoto(viewQuotePhoto)}>{removingQuotePhoto===viewQuotePhoto.id?<Loader2 size={16} className="animate-spin"/>:<Trash2 size={16}/>} Remover</button>}
             <button type="button" className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#0d1b2e]" onClick={()=>setViewQuotePhoto(null)}>Fechar</button>
           </div>
         </div>}

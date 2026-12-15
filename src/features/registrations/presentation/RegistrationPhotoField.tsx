@@ -24,7 +24,7 @@ export function RegistrationPhotoField({org,entityId,file,onChange,disabled}:{or
     <div className="flex flex-wrap items-center gap-2">
      <AdminButton type="button" variant="secondary" disabled={disabled} onClick={()=>gallery.current?.click()}><ImagePlus size={16}/> {url?"Trocar":"Selecionar"}</AdminButton>
      <AdminButton type="button" variant="secondary" className="admin-local-camera-action" disabled={disabled} onClick={()=>camera.current?.click()}><Camera size={16}/> Câmera</AdminButton>
-     <DeviceCaptureBridge context="registration" standalonePhotos disabled={disabled} onSerial={()=>undefined} onPhoto={photo=>select(photo)}/>
+     <DeviceCaptureBridge context="registration" standalonePhotos disabled={disabled} onSerial={()=>undefined} onPhoto={photo=>{if(disabled||!photo.type.startsWith("image/")||photo.size>20*1024*1024)throw Error("Não foi possível receber esta foto.");select(photo);}} onRemoveCapturedPhoto={photo=>{if(disabled)throw Error("Cadastro ocupado.");if(file===photo)onChange(null);}} isCapturedPhotoPresent={photo=>file===photo}/>
      {file&&<AdminButton type="button" variant="ghost" disabled={disabled} onClick={()=>onChange(null)}><X size={16}/> Descartar alteração</AdminButton>}
     </div>
     <p className="text-xs text-muted-foreground">Foto opcional, vinculada ao cadastro desta empresa.</p>
