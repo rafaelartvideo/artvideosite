@@ -176,3 +176,19 @@ test("nota de serviço sugere opções fiscais únicas e adiciona itens pelo úl
  assert.match(review,/<Section title="Informações complementares">/);
  for(const name of ["StandaloneFiscalWizard.tsx","FiscalTenantWorkspace.tsx","FiscalAdditionalInformation.tsx","FiscalReviewDetails.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
 });
+
+test("avulsa keeps total in footer, actions aligned and fiscal text without repeated additional information",async()=>{
+ const standalone=read("StandaloneFiscalWizard.tsx"),review=read("FiscalReviewDetails.tsx");
+ const footer=standalone.slice(standalone.indexOf("footer={<div"),standalone.indexOf('<div className="space-y-4 text-sm">',standalone.indexOf("footer={<div")));
+ assert.match(footer,/Valor total/);
+ assert.match(footer,/<Search size=\{16\}\/> Consultar/);
+ assert.match(footer,/variant="tertiary"[^>]*[\s\S]*?<FilePenLine size=\{16\}\/> Editar/);
+ assert.match(footer,/variant="quaternary"[^>]*[\s\S]*?<Trash2 size=\{16\}\/> Excluir/);
+ assert.doesNotMatch(footer,/>Editar rascunho<|>Excluir rascunho<|>Consultar situação</);
+ assert.doesNotMatch(standalone,/<Section title="Valor total">|<Section title="Discriminação fiscal">/);
+ assert.match(standalone,/fiscalDescription=\{draft.model==="NFSE"\?op\?\.fiscalDescription:undefined\}/);
+ assert.match(review,/sm:grid-cols-3/);
+ assert.equal((review.match(/<Section title="Informações complementares">/g)||[]).length,1);
+ assert.match(review,/<Section title="Discriminação fiscal">/);
+ for(const name of ["StandaloneFiscalWizard.tsx","FiscalReviewDetails.tsx"])assert.ok((await transformWithEsbuild(read(name),name,{loader:"tsx"})).code.length>0,name);
+});
