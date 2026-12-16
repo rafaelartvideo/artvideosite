@@ -188,7 +188,7 @@ export function OrderOnsiteScheduleSection({form,editingOrder,employees,employee
     setScheduleDialogOpen(false);
   };
   if (form.order_type !== "external" || (form.order_intake_mode || (editingOrder ? "onsite" : "")) !== "onsite") return null;
-  return <div className="grid min-w-0 items-center gap-3 border-t border-border pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+  return <div className="grid min-w-0 items-center gap-3 border-t border-border pt-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                   <div>
                     <div className="mb-1.5 flex items-center gap-1"><span className="text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider">Necessita agendamento?</span><CrmHelp label="Necessita agendamento?">Reserve a data e o horário do atendimento e escolha os técnicos disponíveis. A programação de coleta é independente.</CrmHelp></div>
                     <AdminSegmentedControl
@@ -205,7 +205,7 @@ export function OrderOnsiteScheduleSection({form,editingOrder,employees,employee
                         }
                       }}
                       options={[{ value: "yes", label: "Sim" }, { value: "no", label: "Não" }]}
-                      className="w-fit grid-cols-2"
+                      className="grid-cols-2"
                     />
                   </div>
                   {needsScheduling && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-3">

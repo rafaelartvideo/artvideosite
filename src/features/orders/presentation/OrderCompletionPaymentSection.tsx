@@ -22,9 +22,10 @@ const moreCounts = [7, 8, 9, 10, 12];
 
 type EvidenceKind = "payment" | "delivery";
 
-function OrderCompletionEvidencePicker({ completion, saving, kind, documents, documentsLoading, documentsError }: {
+function OrderCompletionEvidencePicker({ completion, saving, kind, documents, documentsLoading, documentsError, itemOnly = false, deliveryFile, deliverySaved }: {
   completion: CompletionController; saving: boolean; kind: EvidenceKind;
   documents: OrderSituationDocument[]; documentsLoading: boolean; documentsError: boolean;
+  itemOnly?: boolean; deliveryFile?: File; deliverySaved?: OrderSituationDocument;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -35,13 +36,13 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
   const payment = kind === "payment";
   const title = payment ? "Comprovante de pagamento" : "Evidência de entrega";
   const required = payment ? completion.paymentProofRequired : completion.deliveryEvidenceRequired;
-  const file = payment ? completion.paymentProofFile : completion.deliveryEvidenceFile;
+  const file = payment ? completion.paymentProofFile : deliveryFile || null;
   const attached = payment
     ? completion.paymentProofAttached || completion.paymentProofAlreadyOnOrder
     : completion.deliveryEvidenceAttached || completion.deliveryEvidenceAlreadyOnOrder;
-  const choose = payment ? completion.choosePaymentProof : completion.chooseDeliveryEvidence;
+  const choose = (next: File | null) => { if(payment) completion.choosePaymentProof(next); else if(next) completion.chooseDeliveryEvidence(next, deliveryFile); else if(deliveryFile) completion.removeDeliveryEvidence(deliveryFile); };
   const typeId = payment ? completion.paymentProofAttachmentTypeId : completion.deliveryEvidenceAttachmentTypeId;
-  const saved = typeId ? documents.filter(item => !item.situation_id && item.attachment_type_id === typeId).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))[0] : undefined;
+  const saved = !payment ? deliverySaved : typeId ? documents.filter(item => !item.situation_id && item.attachment_type_id === typeId).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))[0] : undefined;
   const savedMedia = saved ? situationDocumentMedia(saved) : null;
   const savedPreview = useMediaUrl(!file ? saved?.media_id : null);
   const displayUrl = file ? previewUrl : savedPreview.url;
@@ -68,8 +69,8 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
     if (selected) choose(selected);
   };
 
-  return <div ref={pickerRef} className="min-w-0 space-y-3 rounded-xl border border-dashed border-border bg-muted/20 p-3 sm:p-4">
-    <div>
+  return <div ref={pickerRef} className={itemOnly ? "min-w-0" : "min-w-0 space-y-3 rounded-xl border border-dashed border-border bg-muted/20 p-3 sm:p-4"}>
+    {!itemOnly && <div>
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm font-bold text-foreground">{title}</p>
         <span className={`text-[10px] font-semibold ${required ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>
@@ -84,14 +85,14 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
             : "Você pode registrar uma foto ou PDF da entrega do equipamento."}
         {" "}O arquivo ficará em Documentos → Anexos da OS.
       </p>
-    </div>
-    {attached && !saved && !file ? <p role="status" className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+    </div>}
+    {!itemOnly && attached && !saved && !file ? <p role="status" className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
       {documentsLoading ? <LoaderCircle size={16} className="animate-spin" /> : <CheckCircle2 size={16} />} {documentsLoading ? "Carregando arquivo..." : documentsError ? "Anexo salvo. Não foi possível carregar a prévia." : `${title} anexado à OS.`}
     </p> : null}
     {!attached && !completion.canAttachPaymentProof ? <p className="text-xs text-muted-foreground">
       Seu perfil não possui permissão para anexar documentos.
     </p> : <>
-      {completion.canAttachPaymentProof && <>
+      {!itemOnly && completion.canAttachPaymentProof && <>
       <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf"
         className="hidden" aria-label={`Selecionar arquivo de ${title.toLowerCase()}`}
         onChange={event => { select(event.currentTarget.files); event.currentTarget.value = ""; }} />
@@ -140,6 +141,23 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
   </div>;
 }
 
+function DeliveryEvidencePicker({completion,saving,documents,documentsLoading,documentsError}:{completion:CompletionController;saving:boolean;documents:OrderSituationDocument[];documentsLoading:boolean;documentsError:boolean}){
+  const input=useRef<HTMLInputElement>(null);
+  const camera=useRef<HTMLInputElement>(null);
+  const saved=documents.filter(item=>!item.situation_id&&item.attachment_type_id===completion.deliveryEvidenceAttachmentTypeId);
+  const files=completion.deliveryEvidenceFiles;
+  const add=(list:FileList|null)=>{for(const file of Array.from(list||[]))completion.chooseDeliveryEvidence(file);};
+  const props={completion,saving,documents,documentsLoading,documentsError};
+  return <div className="min-w-0 space-y-3 rounded-xl border border-dashed border-border bg-muted/20 p-3 sm:p-4">
+    <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-bold text-foreground">Evidência de entrega</p><span className={completion.deliveryEvidenceRequired?"text-[10px] font-semibold text-destructive":"text-[10px] text-muted-foreground"}>{completion.deliveryEvidenceRequired?"(obrigatório)":"(opcional)"}</span><span className="ml-auto text-xs tabular-nums text-muted-foreground">{files.length+saved.length} arquivo(s)</span></div>
+    {completion.canAttachPaymentProof?<><input ref={input} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/><input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/>
+    <div className="flex flex-wrap gap-2"><AdminButton variant="tertiary" className="md:hidden" disabled={saving} onClick={()=>camera.current?.click()}><Camera size={16}/> Tirar foto</AdminButton><AdminButton variant="tertiary" disabled={saving} onClick={()=>input.current?.click()}><Plus size={16}/> Adicionar</AdminButton></div></>:<p className="text-xs text-muted-foreground">Seu perfil não possui permissão para anexar documentos.</p>}
+    {files.map((file,index)=><OrderCompletionEvidencePicker key={file.name+file.lastModified+file.size+":"+index} {...props} kind="delivery" itemOnly deliveryFile={file}/>)}
+    {saved.map(item=><OrderCompletionEvidencePicker key={item.id} {...props} kind="delivery" itemOnly deliverySaved={item}/>)}
+    {!saved.length&&(completion.deliveryEvidenceAttached||completion.deliveryEvidenceAlreadyOnOrder)&&<p role="status" className="text-xs text-muted-foreground">{documentsLoading?"Carregando evidências...":"Evidência anexada à OS."}</p>}
+  </div>;
+}
+
 export function OrderCompletionEvidenceSection({ completion, saving }: {
   completion: CompletionController; saving: boolean;
 }) {
@@ -163,12 +181,12 @@ export function OrderCompletionEvidenceSection({ completion, saving }: {
       <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> Carregando comprovante e evidência de entrega...
     </p>}
     {completion.paymentProofRequirementError && <p role="alert" className="text-xs font-semibold text-destructive">Não foi possível verificar as evidências: {completion.paymentProofRequirementError}</p>}
-    {saving && (completion.paymentProofFile || completion.deliveryEvidenceFile) && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+    {saving && (completion.paymentProofFile || completion.deliveryEvidenceFiles.length) && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
       <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> Salvando as evidências da OS...
     </p>}
     <div className="grid min-w-0 gap-3 md:grid-cols-2">
       {completion.paymentProofEnabled && !completion.coverageFree && <OrderCompletionEvidencePicker completion={completion} saving={saving} {...savedProps} kind="payment" />}
-      {completion.deliveryEvidenceEnabled && <OrderCompletionEvidencePicker completion={completion} saving={saving} {...savedProps} kind="delivery" />}
+      {completion.deliveryEvidenceEnabled && <DeliveryEvidencePicker completion={completion} saving={saving} {...savedProps} />}
     </div>
   </div>;
 }

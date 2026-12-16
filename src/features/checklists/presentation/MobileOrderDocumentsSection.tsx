@@ -69,7 +69,7 @@ export function MobileOrderDocumentsSection({
     }
     setViewerTypeId(typeId);
   };
-  const viewer = documents.completion_previews?.find(item => item.attachment_type_id === viewerTypeId);
+  const viewer = documents.completion_previews?.find(item => item.media_id === viewerTypeId);
   const evidenceTypes = documents.attachment_types.filter(type => {
     const normalized = type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
     if(documents.terminal_evidence)return normalized===documents.terminal_evidence;
@@ -111,24 +111,25 @@ export function MobileOrderDocumentsSection({
         <p className="mt-1 text-xs leading-5 text-[#64748b]">{documents.terminal_evidence?"Tire uma foto ou envie um arquivo. A evidência será anexada automaticamente à OS.":"Envie o comprovante de pagamento e a evidência de entrega habilitados para esta OS. Os arquivos serão classificados automaticamente."}</p>
       </div>
       {evidenceTypes.length ? evidenceTypes.map(type => {
-        const preview = documents.completion_previews?.find(item => item.attachment_type_id === type.id);
+        const previews = (documents.completion_previews||[]).filter(item => item.attachment_type_id === type.id);
+        const multipleDelivery = !documents.terminal_evidence && type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR")==="evidencia de entrega";
         return (
         <section key={type.id} className="space-y-3 rounded-2xl border border-[#d9e1ec] bg-white p-4 shadow-sm">
           <h3 className="text-sm font-black text-[#0d1b2e]">{type.name}</h3>
           <p className="text-xs text-[#64748b]">O anexo ficará disponível em Documentos → Anexos da OS.</p>
           <div className="grid grid-cols-2 gap-2">
-            <UploadAction title={preview ? "Adicionar outro" : "Adicionar"} accept=".jpg,.jpeg,.png,.webp,.pdf"
+            <UploadAction title={previews.length ? "Adicionar outro" : "Adicionar"} accept=".jpg,.jpeg,.png,.webp,.pdf"
               disabled={busy} loading={uploadingTarget === "attachment:" + type.id}
-              onFiles={files => void upload("attachment", type.id, files.slice(0, 1))} />
+              onFiles={files => void upload("attachment", type.id, multipleDelivery ? files : files.slice(0, 1))} />
             <UploadAction title="Tirar foto" camera accept="image/*"
               disabled={busy} loading={uploadingTarget === "attachment:" + type.id}
               onFiles={files => void upload("attachment", type.id, files.slice(0, 1))} />
           </div>
-          {preview && <button type="button" disabled={!preview.url || openingPreview} onClick={() => void openPreview(type.id)}
+          {previews.map(preview=><button key={preview.media_id} type="button" disabled={!preview.url || openingPreview} onClick={() => void openPreview(preview.media_id)}
             className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-[#d9e1ec] bg-white p-2.5 text-left disabled:cursor-default">
             {preview.url && preview.mime_type.startsWith("image/") ? <img src={preview.url} alt={`Prévia: ${type.name}`} className="h-14 w-14 shrink-0 rounded-md object-cover" /> : <FileText size={24} className="shrink-0 text-[#0057e7]" />}
             <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-[#0d1b2e]">{preview.file_name}</span><span className="mt-0.5 block text-[11px] text-[#64748b]">{preview.url ? "Anexado à OS" : "Anexo salvo · prévia indisponível"}</span></span>
-          </button>}
+          </button>)}
         </section>
       ); }) : <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs font-semibold text-amber-700">
         Nenhuma evidência habilitada para este tipo de atendimento.

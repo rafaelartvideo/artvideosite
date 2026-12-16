@@ -39,7 +39,7 @@ test("conclusão valida e envia dois anexos distintos, exibidos lado a lado", as
   assert.match(modal, /<Section title="Evidências de conclusão" actions=\{/);
   assert.doesNotMatch(payment, /JPG, PNG, WebP ou PDF\. Fotos comprimidas com qualidade adequada para leitura; PDF sem alterações\./);
   assert.doesNotMatch(payment, /<p className="text-sm font-bold text-foreground">Evidências de conclusão<\/p>/);
-  assert.match(hook, /deliveryEvidenceRequired && !deliveryEvidenceFile && !deliveryEvidenceAttached && !deliveryEvidenceAlreadyOnOrder/);
+  assert.match(hook, /deliveryEvidenceRequired && deliveryEvidenceFiles.length === 0 && !deliveryEvidenceAttached && !deliveryEvidenceAlreadyOnOrder/);
   assert.match(hook, /Anexe a evidência de entrega antes de concluir a OS/);
   assert.match(hook, /attachmentTypeId: deliveryEvidenceAttachmentTypeId/);
   assert.match(hook, /setDeliveryEvidenceAttached\(true\)/);
@@ -79,4 +79,20 @@ test("migração protege exigência e classificação com banco de dados por emp
   assert.match(migration, /new\.service_type_id/);
   assert.match(migration, /classification\.organization_id=new\.organization_id/);
   assert.match(migration, /Anexe a evidência de entrega antes de concluir a OS/);
+});
+
+
+test("evidência de entrega aceita vários arquivos e reenvia apenas os pendentes",()=>{
+ const hook=read("src/features/orders/application/useOrderCompletion.ts");
+ const picker=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+ const mobile=read("src/features/checklists/presentation/MobileOrderDocumentsSection.tsx");
+ const edge=read("supabase/functions/order-mobile-checklist/index.ts");
+ assert.match(hook,/for \(const file of deliveryEvidenceFiles\)/);
+ assert.match(hook,/setDeliveryEvidenceFiles\(current => current.filter\(item => item !== file\)\)/);
+ assert.match(picker,/type="file" multiple accept=/);
+ assert.match(picker,/files.map\(\(file,index\)/);
+ assert.match(picker,/saved.map\(item/);
+ assert.match(mobile,/multipleDelivery \? files : files.slice\(0, 1\)/);
+ assert.match(mobile,/previews.map\(preview/);
+ assert.match(edge,/seen.has\(typeId\) && !deliveryTypeIds.has\(typeId\)/);
 });

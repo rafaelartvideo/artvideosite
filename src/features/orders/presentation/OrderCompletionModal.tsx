@@ -319,7 +319,7 @@ export function OrderCompletionModal({
     || (completion.commercialPricing && Boolean(completion.commercialItemsError))
     || completion.paymentProofRequirementLoading
     || Boolean(completion.paymentProofRequirementError)
-    || (Boolean(completion.deliveryEvidenceFile) && !completion.paymentProofRequirementLoading && !completion.deliveryEvidenceAlreadyOnOrder
+    || (completion.deliveryEvidenceFiles.length > 0 && !completion.paymentProofRequirementLoading && !completion.deliveryEvidenceAlreadyOnOrder
       && Boolean(completion.paymentProofRequirementError))
     || (Boolean(completion.paymentProofFile) && (completion.paymentProofTypeLoading || Boolean(completion.paymentProofTypeError)));
 

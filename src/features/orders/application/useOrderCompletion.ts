@@ -152,7 +152,7 @@ export function useOrderCompletion({
   const [paymentProofRequired, setPaymentProofRequired] = useState(false);
   const [deliveryEvidenceEnabled, setDeliveryEvidenceEnabled] = useState(false);
   const [deliveryEvidenceRequired, setDeliveryEvidenceRequired] = useState(false);
-  const [deliveryEvidenceFile, setDeliveryEvidenceFile] = useState<File | null>(null);
+  const [deliveryEvidenceFiles, setDeliveryEvidenceFiles] = useState<File[]>([]);
   const [deliveryEvidenceAttachmentTypeId, setDeliveryEvidenceAttachmentTypeId] = useState("");
   const [deliveryEvidenceAlreadyOnOrder, setDeliveryEvidenceAlreadyOnOrder] = useState(false);
   const [deliveryEvidenceAttached, setDeliveryEvidenceAttached] = useState(false);
@@ -437,8 +437,7 @@ export function useOrderCompletion({
     }
   };
 
-  const chooseDeliveryEvidence = (file: File | null) => {
-    if (!file) { setDeliveryEvidenceFile(null); return; }
+  const chooseDeliveryEvidence = (file: File, replace?: File) => {
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
     const supportedPdf = file.type === "application/pdf" || (file.type === "" && /\.pdf$/i.test(file.name));
     if (!supportedImage && !supportedPdf) {
@@ -453,9 +452,10 @@ export function useOrderCompletion({
       showToast({ msg: "Seu perfil não possui permissão para anexar documentos à OS.", type: "error" });
       return;
     }
-    setDeliveryEvidenceAttached(false);
-    setDeliveryEvidenceFile(file);
+    setDeliveryEvidenceFiles(current => replace ? current.map(item => item === replace ? file : item) : [...current, file]);
   };
+
+  const removeDeliveryEvidence = (file: File) => setDeliveryEvidenceFiles(current => current.filter(item => item !== file));
 
   const resetPaymentState = (targetTotal: number) => {
     setCompletionAttempted(false);
@@ -529,7 +529,7 @@ export function useOrderCompletion({
     setDeliveryEvidenceRequired(false);
     setDeliveryEvidenceAlreadyOnOrder(false);
     setDeliveryEvidenceAttached(false);
-    setDeliveryEvidenceFile(null);
+    setDeliveryEvidenceFiles([]);
     setDeliveryEvidenceAttachmentTypeId("");
     setPaymentProofRequirementLoading(true);
     setPaymentProofRequirementError("");
@@ -716,17 +716,17 @@ export function useOrderCompletion({
       showToast({ msg: paymentProofTypeError || "Preparando o tipo de anexo do comprovante.", type: "error" });
       return;
     }
-    if (deliveryEvidenceEnabled && deliveryEvidenceRequired && !deliveryEvidenceFile && !deliveryEvidenceAttached && !deliveryEvidenceAlreadyOnOrder) {
+    if (deliveryEvidenceEnabled && deliveryEvidenceRequired && deliveryEvidenceFiles.length === 0 && !deliveryEvidenceAttached && !deliveryEvidenceAlreadyOnOrder) {
       showToast({ msg: "Anexe a evidência de entrega antes de concluir a OS.", type: "error" });
       return;
     }
-    if (deliveryEvidenceFile && !deliveryEvidenceAttachmentTypeId) {
+    if (deliveryEvidenceFiles.length && !deliveryEvidenceAttachmentTypeId) {
       showToast({ msg: "Preparando o tipo de anexo Evidência de entrega.", type: "error" });
       return;
     }
     setSaving(true);
     let attachingPaymentProof = Boolean(paymentProofFile && !paymentProofAttached);
-    let attachingDeliveryEvidence = Boolean(deliveryEvidenceFile && !deliveryEvidenceAttached);
+    let attachingDeliveryEvidence = deliveryEvidenceFiles.length > 0;
     try {
       await assertOrderRulesForStage(String(detail.organization_id),String(detail.id),"finish");
       if (attachingPaymentProof && paymentProofFile) {
@@ -749,18 +749,24 @@ export function useOrderCompletion({
         void queryClient.invalidateQueries({ queryKey: [...documentsKey, "situation-documents-count"] });
       }
 
-      if (attachingDeliveryEvidence && deliveryEvidenceFile) {
+      if (attachingDeliveryEvidence) {
         if (!hasPermission("orders.section.images")) throw new Error("Você não tem permissão para anexar documentos.");
-        await attachOrderSituationDocument({
-          organizationId: String(detail.organization_id),
-          serviceOrderId: String(detail.id),
-          attachmentTypeId: deliveryEvidenceAttachmentTypeId,
-          file: deliveryEvidenceFile,
-          optimizePhoto: true,
-        });
-        setDeliveryEvidenceFile(null);
-        setDeliveryEvidenceAttached(true);
-        setDeliveryEvidenceAlreadyOnOrder(true);
+        for (const file of deliveryEvidenceFiles) {
+          await attachOrderSituationDocument({
+            organizationId: String(detail.organization_id),
+            serviceOrderId: String(detail.id),
+            attachmentTypeId: deliveryEvidenceAttachmentTypeId,
+            file,
+            optimizePhoto: true,
+          });
+          // Keep successful uploads out of the retry queue.
+          setDeliveryEvidenceFiles(current => current.filter(item => item !== file));
+          setDeliveryEvidenceAttached(true);
+          setDeliveryEvidenceAlreadyOnOrder(true);
+          const key = ["orders", String(detail.organization_id), String(detail.id)];
+          void queryClient.invalidateQueries({ queryKey: [...key, "situation-documents"] });
+          void queryClient.invalidateQueries({ queryKey: [...key, "situation-documents-count"] });
+        }
         attachingDeliveryEvidence = false;
         const documentsKey = ["orders", String(detail.organization_id), String(detail.id)];
         void queryClient.invalidateQueries({ queryKey: [...documentsKey, "situation-documents"] });
@@ -837,7 +843,7 @@ export function useOrderCompletion({
     financeEnabled, installments, applyInstallmentCount, addInstallment, removeInstallment, updateInstallment,
     paymentProofFile, choosePaymentProof, paymentProofTypeLoading, paymentProofTypeError, paymentProofAttached,
     paymentProofEnabled, paymentProofRequired, paymentProofRequirementLoading, paymentProofRequirementError, paymentProofAlreadyOnOrder,
-    deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryEvidenceFile, chooseDeliveryEvidence,
+    deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryEvidenceFiles, chooseDeliveryEvidence, removeDeliveryEvidence,
     deliveryEvidenceAlreadyOnOrder, deliveryEvidenceAttached,
     paymentProofAttachmentTypeId, deliveryEvidenceAttachmentTypeId,
     paymentProofOrganizationId: detail?.organization_id ? String(detail.organization_id) : null,
