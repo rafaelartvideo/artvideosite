@@ -3,7 +3,7 @@ import { Bot, Camera, ImagePlus, Send, Plus, Sparkles, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { UniMascot } from "./UniMascot";
 type Message={role:"user"|"assistant";text:string;model?:string};
-export function UniChatPanel({organizationId,orderId}:{organizationId:string;orderId?:string}){
+export function UniChatPanel({organizationId,orderId,technicianContext=false}:{organizationId:string;orderId?:string;technicianContext?:boolean}){
  const [messages,setMessages]=useState<Message[]>([]);
  const [draft,setDraft]=useState("");
  const [photo,setPhoto]=useState<string|null>(null);
@@ -31,7 +31,7 @@ export function UniChatPanel({organizationId,orderId}:{organizationId:string;ord
   const previous=messages.slice(-6);
   setBusy(true);setError("");setDraft("");setMessages(old=>[...old,{role:"user",text}]);
   try{
-   const {data,error:invokeError}=await supabase.functions.invoke("union-ai-text",{body:{action:"uni_chat",organization_id:organizationId,order_id:orderId,message:text,history:previous.map(({role,text})=>({role,text})),image:photo,advanced}});
+   const {data,error:invokeError}=await supabase.functions.invoke("union-ai-text",{body:{action:"uni_chat",organization_id:organizationId,order_id:orderId,technician_context:technicianContext,message:text,history:previous.map(({role,text})=>({role,text})),image:photo,advanced}});
    if(id!==generation.current)return;
    if(invokeError){let msg="Não foi possível consultar o Uni.";try{msg=(await (invokeError as any).context?.json())?.error||msg;}catch{/* no body */}throw Error(msg);}
    if(!data?.success||!data.text)throw Error(data?.error||"Resposta indisponível.");
