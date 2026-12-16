@@ -86,7 +86,7 @@ test("extrato prepara dados antes de expandir, usa totais filtrados e três colu
 test("extrato mostra desconto e acréscimos reais e não repete bruto, líquido e movimento",async()=>{
  const repository=read("src/features/finance/infrastructure/finance-movements.repository.ts");
  const view=read("src/features/finance/presentation/FinanceMovementsSection.tsx");
- assert.match(repository,/select\("id,financial_installment_id,payment_method_name_snapshot,principal_amount,interest_amount,penalty_amount,other_additions,discount_amount,gross_amount,fee_amount,net_amount,settlement_status"\)/);
+ assert.match(repository,/select\("id,financial_installment_id,payment_method_name_snapshot,principal_amount,interest_amount,penalty_amount,other_additions,discount_amount,gross_amount,fee_amount,net_amount,settlement_status,created_at"\)/);
  assert.match(view,/label:"Desconto",value:settlement.discount_amount,negative:true/);
  assert.match(view,/label:"Juros",value:settlement.interest_amount/);
  assert.match(view,/label:"Multa",value:settlement.penalty_amount/);
@@ -98,4 +98,25 @@ test("extrato mostra desconto e acréscimos reais e não repete bruto, líquido 
  assert.match(view,/allocations.length>1\|\|moneyCents\(allocation.principal_amount\)/);
  assert.doesNotMatch(view,/>Valor bruto<\/dt>/);
  assert.ok((await transformWithEsbuild(view,"FinanceMovementsSection.tsx",{loader:"tsx"})).code);
+});
+
+
+test("datas da movimentação, registro da baixa e conclusão são distintas, sem criar meio-dia artificial",async()=>{
+ const view=read("src/features/finance/presentation/FinanceMovementsSection.tsx");
+ const repository=read("src/features/finance/infrastructure/finance-movements.repository.ts");
+ const completion=read("src/features/orders/application/useOrderCompletion.ts");
+ const picker=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+ const correction=read("src/features/finance/presentation/FinancePaymentCorrection.tsx");
+ assert.match(view,/Data do recebimento/);
+ assert.match(view,/Data do registro da baixa/);
+ assert.match(view,/formatDateTime\(settlementDetails.data.created_at\)/);
+ assert.match(view,/Data da conclusão/);
+ assert.match(view,/formatDateTime\(selectedMovement.completed_at\)/);
+ assert.match(repository,/net_amount,settlement_status,created_at"\)/);
+ assert.doesNotMatch(completion,/T12:00:00/);
+ assert.doesNotMatch(correction,/T12:00:00/);
+ assert.match(picker,/label="Data e hora do recebimento"\s+type="datetime-local"/);
+ assert.match(completion,/item.received_at.slice\(0,10\)/);
+ assert.match(correction,/new Date\(r.received_at\).toISOString\(\)/);
+ for(const [name,source] of Object.entries({view,completion,picker,correction,repository}))assert.ok((await transformWithEsbuild(source,name,{loader:name==="completion"||name==="repository"?"ts":"tsx"})).code);
 });
