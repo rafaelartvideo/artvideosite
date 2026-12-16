@@ -81,7 +81,7 @@ export function UnionAiToolPage({onBack}:{onBack:()=>void}){
          <div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">{agent.name} · Assistente técnico</h3><p className="text-xs text-muted-foreground">Diagnóstico de equipamentos e apoio ao técnico nas ordens de serviço.</p></div>
          <span className="rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">Em desenvolvimento</span>
        </div>
-       <p className="mt-3 text-xs text-muted-foreground">{agent.entitlement==="enabled"?"Licença liberada para esta empresa. Aguardando disponibilidade do agente.":agent.entitlement==="disabled"?"Licença independente da Union IA, liberada pela plataforma.":"Não foi possível verificar a licença."}</p>
+       <p className="mt-3 text-xs text-muted-foreground">{agent.entitlement==="enabled"?"Licença liberada para esta empresa. Consulte o Uni em Ferramentas quando disponível.":agent.entitlement==="disabled"?"Licença independente da Union IA, liberada pela plataforma.":"Não foi possível verificar a licença."}</p>
      </section>)}
      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
        {[
