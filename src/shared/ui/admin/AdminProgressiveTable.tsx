@@ -1,4 +1,5 @@
 import { isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { ADMIN_LOADING_DELAY_MS } from "./useDelayedLoading";
 import { AdminWorkspaceSkeleton } from "./AdminWorkspaceSkeleton";
 import { LoadingSpinner, LoadingState, OperationPreparing } from "./AdminFeedback";
 import { ChevronUp } from "lucide-react";
@@ -35,7 +36,7 @@ function findScrollRoot(node: HTMLElement) {
  * A camada de dados do módulo controla cursor/páginas, cache e permissões.
  */
 export function AdminProgressiveTable({
-  children, className, legend, pending=false, pendingText, pendingDelayMs, countLabel, hasActiveFilters, square, fadeBottom=false, fill = false, loadedCount, totalCount, hasMore, loadingMore,
+  children, className, legend, pending=false, pendingText, pendingDelayMs=ADMIN_LOADING_DELAY_MS, countLabel, hasActiveFilters, square, fadeBottom=false, fill = false, loadedCount, totalCount, hasMore, loadingMore,
   loadMoreError, onLoadMore, onRetry,
 }: Props) {
   const initialLoading = pending || isValidElement<{variant?:string}>(children) && ((children.type === AdminWorkspaceSkeleton && (!children.props.variant || children.props.variant === "table")) || children.type === OperationPreparing);
