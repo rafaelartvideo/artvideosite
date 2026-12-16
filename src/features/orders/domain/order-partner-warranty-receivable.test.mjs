@@ -45,7 +45,8 @@ test("Garantia conclui OS sem dados financeiros e cria título pendente para dar
   assert.match(modal,/Abrir em Contas a Receber/);
   assert.match(listing,/FinanceWarrantyReceivableSetup/);
   assert.match(listing,/warrantyNeedsDetails\(entry\)/);
-  assert.match(source,/source\.receivable_status==="pending_details"/);
+  assert.doesNotMatch(source,/label="Valor a receber do parceiro"/);
+  assert.match(read("src/features/finance/presentation/FinanceEntryDetail.tsx"),/warrantyPending \? "A definir"/);
   assert.match(setup,/Fabricante \/ parceiro responsável/);
   assert.match(setup,/Valor a receber/);
   assert.match(setup,/Vencimento/);

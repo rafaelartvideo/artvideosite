@@ -494,3 +494,29 @@ test("receivables and payables use compact table typography and single-tone stat
   assert.match(entries, /<td><p className="text-xs font-semibold text-foreground">\{entry.origin_type/);
   assert.match(entries, /\[&_td\]:md:py-2\.5/);
 });
+
+
+test("extrato omite informações vazias e permite corrigir o pagamento sem criar novo título",async()=>{
+ const detail=read("src/features/finance/presentation/FinanceEntryDetail.tsx");
+ const source=read("src/features/finance/presentation/FinanceEntrySourceBlock.tsx");
+ const correction=read("src/features/finance/presentation/FinancePaymentCorrection.tsx");
+ const dialog=read("src/features/finance/presentation/FinanceSettlementDialog.tsx");
+ const hook=read("src/features/finance/application/useFinanceEntries.ts");
+ const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+ const sql=read("supabase/migrations/20261216134132_finance_correct_payment_plan.sql");
+ assert.match(detail,/detail.installments.length > 0 && <AdminCard>/);
+ assert.match(detail,/detail.competence_date !== detail.issue_date/);
+ assert.match(detail,/categories && <Info label="Categoria"/);
+ assert.match(detail,/FinanceServiceOrderLink orderId=\{detail.origin_reference\} label=\{detail.description\}/);
+ assert.doesNotMatch(source,/label="Valor a receber do parceiro"/);
+ assert.doesNotMatch(entries,/Cancela o lançamento de/);
+ assert.match(dialog,/Corrigir pagamento/);
+ assert.match(hook,/correct_financial_payment_plan_v1/);
+ assert.match(correction,/sum===editableTotal/);
+ assert.match(correction,/expectedUpdatedAt!==detail.updated_at/);
+ assert.match(sql,/v_total\+v_locked_total<>v_entry.original_amount/);
+ assert.match(sql,/installment_number>v_locked/);
+ assert.match(sql,/payment_plan_corrected/);
+ assert.doesNotMatch(sql,/insert into public.financial_(entries|settlements|movements)/i);
+ assert.ok((await transformWithEsbuild(correction,"FinancePaymentCorrection.tsx",{loader:"tsx"})).code);
+});
