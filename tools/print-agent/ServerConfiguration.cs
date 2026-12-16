@@ -135,7 +135,13 @@ sealed class ServerConfigurationForm:Form
             if(crmEnabled.Checked&&code.Length>0){
                 if(code.Length!=64||!code.All(c=>Uri.IsHexDigit(c)))throw new InvalidOperationException("Código de pareamento inválido.");
                 using var response=await PairHttp.PostAsJsonAsync("https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-print-pairing",new{code});
-                if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Não foi possível parear. Confira o código ou gere outro no CRM.");
+                if(!response.IsSuccessStatusCode)throw new InvalidOperationException((int)response.StatusCode switch {
+                    400=>"Código de pareamento inválido.",
+                    403=>"Código expirado, inválido ou já utilizado. Gere outro no CRM.",
+                    409=>"O CRM aceitou o código, mas não concluiu o vínculo. Tente novamente ou gere outro código.",
+                    429=>"Muitas tentativas. Tente novamente em instantes.",
+                    _=>"Serviço de pareamento indisponível (HTTP "+(int)response.StatusCode+")."
+                });
                 var linked=await response.Content.ReadFromJsonAsync<SourceConfig>()??throw new InvalidOperationException("Resposta de pareamento inválida.");
                 if(linked.Kind!="crm"||linked.Url.TrimEnd('/')!="https://wmjmtcjpunmzvonlkjcu.supabase.co")throw new InvalidOperationException("Projeto de pareamento inválido.");
                 crm=linked;pairingCode.Clear();description.Text="Pareamento recebido. Salve as configurações.";
@@ -149,7 +155,7 @@ sealed class ServerConfigurationForm:Form
             if(sources.Count==0)throw new InvalidOperationException("Importe ao menos uma configuração.");
             if(MessageBox.Show(this,"Após salvar, feche e abra o agente quando não houver impressões em andamento. A Fila não precisa estar configurada.","Salvar configuração",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
             ServerConfigStore.Save(new RemoteConfig(sources.ToArray()));saving=false;DialogResult=DialogResult.OK;Close();
-        }catch(Exception e){MessageBox.Show(this,e is InvalidOperationException or ArgumentException?e.Message:"Não foi possível salvar a configuração protegida.","Union Print Agent",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+        }catch(Exception e){MessageBox.Show(this,e is InvalidOperationException or ArgumentException?e.Message:e is HttpRequestException or TaskCanceledException?"Falha de comunicação com o CRM. Confira a internet e tente novamente.":"Não foi possível salvar a configuração protegida.","Union Print Agent",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
         finally{saving=false;save.Enabled=true;}
     }
 }

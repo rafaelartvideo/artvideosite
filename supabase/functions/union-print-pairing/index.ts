@@ -19,17 +19,32 @@ Deno.serve(async(req)=>{
  if(reservation.error)return reply({error:"Pareamento indisponível"},503);
  if(!reservation.data)return reply({error:"Código inválido, expirado ou utilizado"},403);
  const sid=String(reservation.data.server_id),rid=String(reservation.data.reservation);
- let userId:string|undefined;
+ let userId:string|undefined;let stage="create_user";let completed=false;
  try{
   const email="print-"+crypto.randomUUID()+"@devices.unionworld.com.br",password=random(),token=random();
-  const created=await admin.auth.admin.createUser({email,password,email_confirm:true,app_metadata:{union_device_type:"print_server",union_print_server_id:sid}});
+  const created=await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{registration_origin:"union_print_device"},app_metadata:{union_device_type:"print_server",union_print_server_id:sid}});
   if(created.error||!created.data.user)throw Error("create");
   userId=created.data.user.id;
+  stage="verify_metadata";
+  // Ensure admin-only metadata is present after insertion, independent of Auth trigger ordering.
+  const updated=await admin.auth.admin.updateUserById(userId,{app_metadata:{union_device_type:"print_server",union_print_server_id:sid}});
+  if(updated.error||updated.data.user?.app_metadata?.union_print_server_id!==sid||updated.data.user?.app_metadata?.union_device_type!=="print_server")throw Error("metadata");
+  stage="finish_pairing";
   const finished=await admin.rpc("finish_union_print_pairing",{p_server_id:sid,p_reservation:rid,p_user_id:userId,p_token_hash:await hash(token)});
-  if(finished.error||finished.data!==true)throw Error("finish");
+  if(finished.error||finished.data!==true){
+   const profile=await admin.from("profiles").select("id").eq("id",userId).maybeSingle();
+   console.error("print_pairing_finish_rejected",{rpc_code:finished.error?.code??null,profile_exists:!!profile.data,profile_query_failed:!!profile.error});
+   throw Error("finish");
+  }
+  completed=true;
   return reply({kind:"crm",url,publicKey,email,password,token,serverId:sid,enabled:true});
  }catch{
-  if(userId)await admin.auth.admin.deleteUser(userId).catch(()=>{});
-  return reply({error:"Não foi possível parear. Gere um novo código no CRM."},409);
+  console.error("print_pairing_failed",{stage});
+  if(!completed){
+   let cleaned=!userId;
+   if(userId){try{const removed=await admin.auth.admin.deleteUser(userId);cleaned=!removed.error;}catch{/* Do not release while an unknown identity remains. */}}
+   if(cleaned)await admin.rpc("release_union_print_pairing",{p_server_id:sid,p_reservation:rid});
+  }
+  return reply({error:"Não foi possível concluir o vínculo do servidor. Tente novamente ou gere outro código."},409);
  }
 });
