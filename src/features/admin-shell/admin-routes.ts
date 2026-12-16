@@ -26,6 +26,7 @@ export const ADMIN_TAB_PATHS: Record<AdminTab, string> = {
   fiscal: "/admin/fiscal",
   nfse: "/admin/nfse",
   documents: "/admin/operation/documents",
+  printCenter: "/admin/print-center",
   partnerCompanies: "/admin/partner-companies",
   serviceProviders: "/admin/service-providers",
   audit: "/admin/operation/audit",

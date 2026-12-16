@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {transformWithEsbuild} from "vite";
+const root="src/features/print-center/";
+const source=readFileSync(root+"domain/label-design.ts","utf8");
+const compiled=await transformWithEsbuild(source,"label-design.ts",{loader:"ts"});
+const m=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+test("Elgin conserva 104 mm e posição inicial preserva etiquetas restantes",()=>{
+ assert.equal(m.paperWidth(m.DEFAULT_PAPER),104);
+ assert.equal(m.validPaper(m.DEFAULT_PAPER),true);
+ assert.deepEqual(m.planRows(5,3,2),[[null,0,1],[2,3,4]]);
+ assert.throws(()=>m.planRows(501,3,1));
+ assert.equal(m.validPaper({...m.DEFAULT_PAPER,width:33}),false);
+});
+test("Code 39 tem margens, início/fim e rejeita caracteres não suportados",()=>{
+ const b=m.barcode39("ABC-123");assert.ok(b);assert.equal(b.bars.length,45);assert.equal(b.bars[0].x,10);
+ assert.ok(b.width>b.bars.at(-1).x+10);assert.equal(m.barcode39("A*B"),null);
+});
+test("CSV aceita aspas, delimitadores e mantém dados como texto",()=>{
+ assert.deepEqual(m.parseBatch('produto;preco\n"TV; 55";0012\n"Placa ""A""";15'),[{produto:"TV; 55",preco:"0012"},{produto:'Placa "A"',preco:"15"}]);
+ assert.throws(()=>m.parseBatch("a;a\n1;2"));
+ assert.throws(()=>m.parseBatch("a;b\n1"));
+ assert.equal(m.resolveVariables("{{produto}} - {{preco}}",{produto:"TV",preco:"10"}),"TV - 10");
+});
+test("valida limites e imagens, sem conteúdo HTML ativo",()=>{
+ const design=m.initialDesign();assert.equal(m.validDesign(design),true);
+ assert.equal(m.validDesign({...design,elements:[{...design.elements[0],w:100}]}),false);
+ assert.equal(m.imageSource("data:image/svg+xml;base64,AAAA"),false);
+ assert.equal(m.imageSource("https://example.com/image.png"),false);
+});
+test("rotas, ACL, editor e impressão usam os componentes do CRM",async()=>{
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const canvas=readFileSync(root+"presentation/LabelCanvas.tsx","utf8");
+ for(const [file,code] of [["PrintCenterPage.tsx",page],["LabelCanvas.tsx",canvas]])assert.ok((await transformWithEsbuild(code,file,{loader:"tsx"})).code);
+ assert.match(page,/AdminSubsectionTabs/);assert.match(page,/AdminProgressiveTable/);
+ assert.match(page,/hasPermission\("documents.print"\)/);
+ assert.match(page,/eq\("organization_id",org\)/);
+ assert.match(canvas,/QRCodeSVG/);assert.match(canvas,/renderToStaticMarkup/);
+ const sql=readFileSync("supabase/migrations/20261216191000_print_center.sql","utf8");
+ for(const table of ["union_label_templates","union_print_jobs","union_printer_profiles"])assert.ok(sql.includes("alter table public."+table+" enable row level security"));
+ assert.match(sql,/user_id=\(select auth.uid\(\)\)/);assert.match(sql,/private.can_manage_own_operation_config/);
+});
+
+test("servidor compartilhado usa fila durável, ACL de empresa e wake sem conteúdo",async()=>{
+ const sql=readFileSync("supabase/migrations/20261216195100_union_print_servers.sql","utf8");
+ const agent=readFileSync("tools/print-agent/RemotePrintWorker.cs","utf8");
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
+ assert.ok((await transformWithEsbuild(panel,"PrintServersPanel.tsx",{loader:"tsx"})).code);
+ assert.match(sql,/alter table private\.union_print_dispatch enable row level security/);
+ assert.match(sql,/x\.organization_id=p_organization_id/);
+ assert.match(sql,/s\.realtime_user_id=auth.uid\(\)/);
+ assert.match(sql,/realtime\.send\('\{\}'::jsonb,'wake'/);
+ assert.match(sql,/for update skip locked/);
+ assert.match(sql,/status='uncertain',pages='\[\]'/);
+ assert.match(agent,/TimeSpan\.FromMinutes\(5\)/);
+ assert.match(agent,/TimeSpan\.FromSeconds\(25\)/);
+ assert.match(agent,/AllowedPrinters/);
+ assert.match(agent,/Channel\.CreateBounded/);
+ assert.match(agent,/claim_union_fila_print_job/);
+ assert.match(page,/queue_union_print_dispatch/);
+ assert.match(page,/get_union_print_dispatch_status/);
+});
