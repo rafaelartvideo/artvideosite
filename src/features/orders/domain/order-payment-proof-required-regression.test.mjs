@@ -23,8 +23,8 @@ test("configuração do comprovante fica no modal de OS e é persistida isoladam
   assert.match(header, /Configurações das Ordens de Serviço/);
   assert.match(workspace, /OrderSettingsDialog/);
   assert.match(dialog, /Exigir comprovante de pagamento para concluir a OS/);
-  assert.match(dialog, /value=\{requireProof \? "on" : "off"\}/);
-  assert.match(dialog, /setRequireProof\(value==="on"\)/);
+  assert.match(dialog, /checked=\{requireProof\}/);
+  assert.match(dialog, /setRequireProof\(value===true\)/);
   assert.match(dialog, /scope: "orders"/);
   assert.match(dialog, /OrderRulesSettings/);
   assert.match(repository, /require_payment_proof_on_completion: row\.require_payment_proof_on_completion === true/);
