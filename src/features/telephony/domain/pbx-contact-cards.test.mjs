@@ -127,7 +127,7 @@ test("PBX keeps recent table columns separate and does not refetch agenda on eve
   assert.match(operator,/grid min-w-0 grid-cols-1 gap-2 md:grid-cols-2 xl:hidden/);
   assert.match(operator,/contactsVisited/);
   assert.match(operator,/mode==="contatos" \? "contents" : "hidden"/);
-  assert.match(directory,/Preparando agenda/);
+  assert.match(directory,/pending=\{loading\} pendingText="Consultando contatos\.\.\." pendingDelayMs=\{0\}/);
   assert.doesNotMatch(directory,/Sincronizando agenda/);
   assert.match(timeline,/queryKey: \["pbx", "contact-history"/);
   assert.match(timeline,/LoaderCircle size=\{15\}/);
