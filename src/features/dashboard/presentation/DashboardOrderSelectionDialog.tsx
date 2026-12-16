@@ -5,6 +5,7 @@ import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { LoadingSpinner, notifyAdmin, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import type { ProgressiveTableState } from "@/shared/application/useProgressivePageQuery";
+import { DashboardOrderClosureControl } from "./DashboardOrderChartPanel";
 import { adminPath } from "@/features/admin-shell/admin-routes";
 import type { DashboardOrderGroupItem } from "../domain/dashboard";
 
@@ -103,11 +104,7 @@ export function DashboardOrderSelectionDialog(props: Props) {
     setDetached(next); next.popup.focus();
   };
   const reintegrate = () => { setDetached(null); window.focus(); };
-  const closureControl = <div role="group" aria-label="Filtrar OS por abertura ou fechamento" className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-muted/30 p-0.5">
-    {([["all","Todas"],["open","Abertas"],["closed","Fechadas"]] as const).map(([value,label])=>
-      <button key={value} type="button" aria-pressed={closureFilter===value} onClick={()=>onClosureFilterChange(value)}
-        className={"rounded-md px-2 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline focus-visible:outline-primary " + (closureFilter===value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>{label}</button>)}
-  </div>;
+  const closureControl = <DashboardOrderClosureControl value={closureFilter} onChange={onClosureFilterChange}/>;
   const body = <div className="flex min-h-0 flex-1 flex-col" aria-busy={loading}>
     <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-4">
       {loading ? <div className="flex h-full min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground" role="status"><LoadingSpinner size="sm"/> Carregando ordens...</div>
