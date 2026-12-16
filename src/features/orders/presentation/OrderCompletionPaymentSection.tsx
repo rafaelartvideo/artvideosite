@@ -357,8 +357,8 @@ export function OrderCompletionPaymentSection({
 
                     {installment.received ? (
                       <FInput
-                        label="Data de recebimento"
-                        type="date"
+                        label="Data e hora do recebimento"
+                        type="datetime-local"
                         value={installment.received_at}
                         disabled={saving}
                         onChange={(event: any) => completion.updateInstallment(installment.id, { received_at: event.target.value })}
