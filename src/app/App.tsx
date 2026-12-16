@@ -297,7 +297,7 @@ function CombinedApplication() {
       <Route path="/captura" element={<Suspense fallback={<CaptureFallback />}><MobileDeviceCapturePage /></Suspense>} />
       <Route path="/captura/:sessionId" element={<Suspense fallback={<CaptureFallback />}><MobileDeviceCapturePage /></Suspense>} />
       <Route path="/editar-os-mobile" element={<Suspense fallback={<StandaloneFallback text="Abrindo edição da OS..." />}><MobileOrderEditPage /></Suspense>} />
-      <Route path="/checklist-mobile" element={<Suspense fallback={<StandaloneFallback text="Abrindo checklist da OS..." />}><MobileOrderChecklistPage /></Suspense>} />
+      <Route path="/checklist-mobile" element={<Suspense fallback={<MobileOrderAccessFallback />}><MobileOrderChecklistPage /></Suspense>} />
       <Route path="/assinatura/:token" element={<Suspense fallback={<StandaloneFallback text="Carregando assinatura..." />}><PublicDocumentSignaturePage /></Suspense>} />
       <Route path="/verificar-documento/:verificationCode" element={<Suspense fallback={<StandaloneFallback text="Verificando documento..." />}><PublicDocumentVerificationPage /></Suspense>} />
       <Route path="/vendas/aprovar/:token" element={<Suspense fallback={<StandaloneFallback text="Carregando proposta comercial..." />}><PublicSalesProposalApprovalPage /></Suspense>} />
