@@ -36,12 +36,12 @@ begin
  join public.organizations o on o.id=om.organization_id and o.status='active'
  where om.organization_id=p_org and om.module_key='uni' and om.is_enabled;
  if not found then raise exception 'Uni não contratado ou indisponível'; end if;
- if not exists(select 1 from public.organization_members m where m.organization_id=p_org and m.user_id=p_user and m.status='active'
- and (m.is_owner is true or exists(select 1 from public.role_permissions rp join public.permissions p on p.id=rp.permission_id where rp.role_id=m.role_id and p.key='uni.use')))
+ -- Effective permission (including overrides) is checked by the authenticated Edge caller before this service-role-only RPC.
+ if not exists(select 1 from public.organization_members m where m.organization_id=p_org and m.user_id=p_user and m.status='active')
  then raise exception 'Sem permissão para utilizar o Uni'; end if;
  if p_advanced is true and coalesce(cfg->'allow_advanced','false'::jsonb) <> 'true'::jsonb then raise exception 'Modo avançado não contratado'; end if;
  chosen:=case when p_advanced is true then 'gpt-6.2-sol' else 'gpt-6.1-terra' end;
- amount:=case when p_advanced is true then 0.15 else 0.075 end;
+ amount:=case when p_advanced is true then 0.20 else 0.10 end;
  budget:=least(500,greatest(0,coalesce(nullif(cfg->>'monthly_budget_usd','')::numeric,0)));
  daily:=least(500,greatest(1,coalesce(nullif(cfg->>'daily_request_limit','')::integer,40)));
  minute_limit:=least(30,greatest(1,coalesce(nullif(cfg->>'per_minute_limit','')::integer,5)));
