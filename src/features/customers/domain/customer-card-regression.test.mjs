@@ -603,3 +603,53 @@ test("commercial forms and tables use shared modal and progressive fade contract
   assert.match(ui,/footer=\{/);
  }
 });
+
+test("marketing subsections and campaign table reuse the actual CRM navigation, search and loading contracts",()=>{
+ const marketing=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
+ const navigation=read("src/features/customers/presentation/CrmNavigation.tsx");
+ const activities=read("src/features/customers/presentation/CrmActivitiesWorkspace.tsx");
+ for(const ui of [marketing,navigation,activities]) assert.match(ui,/<AdminSubsectionTabs/);
+ assert.doesNotMatch(marketing,/<AdminSegmentedControl/);
+ assert.match(marketing,/<AdminSearchPanel/);
+ assert.match(marketing,/<AdminLegendFilter/);
+ assert.match(marketing,/pending=\{q.isPending\} pendingText="Consultando campanhas/);
+ assert.match(marketing,/req\.contains\("channels",\[channelFilter\]\)/);
+ assert.match(marketing,/req\.eq\("execution_status",statusFilter\)/);
+ assert.match(marketing,/<CrmCampaignCreativeManager/);
+ assert.match(marketing,/campaignScope=\{calendarCampaign\|\|undefined\}/);
+});
+test("calendar renders a month grid and supports leap years, year rollover and multiple entries per date",async()=>{
+ const {calendarMonthDate,calendarMonthDays,groupCalendarItems}=await import("./crm-calendar.mjs");
+ const leap=calendarMonthDays("2024-02");
+ assert.equal(leap.length,35);
+ assert.equal(leap[0],"2024-01-28");
+ assert.ok(leap.includes("2024-02-29"));
+ assert.equal(leap.at(-1),"2024-03-02");
+ assert.equal(calendarMonthDate("2026-12",1).toISOString().slice(0,10),"2027-01-01");
+ assert.equal(calendarMonthDate("2026-01",-1).toISOString().slice(0,10),"2025-12-01");
+ const list=[{id:"a",planned_on:"2026-12-02"},{id:"b",planned_on:"2026-12-02"},{id:"c",planned_on:"2026-12-03"}];
+ assert.deepEqual(groupCalendarItems(list).get("2026-12-02").map(x=>x.id),["a","b"]);
+ const ui=read("src/features/customers/presentation/CrmCampaignContentCalendar.tsx");
+ assert.match(ui,/grid grid-cols-7/);
+ assert.match(ui,/calendarMonthDays\(month\)/);
+ assert.match(ui,/setSelectedDay\(day\)/);
+ assert.match(ui,/req\.eq\("campaign_id",campaignScope.id\)/);
+ assert.match(ui,/start\(null,selectedDay\)/);
+});
+test("creative gallery and campaign manager reuse private thumbnails and tenant-scoped links",()=>{
+ const library=read("src/features/customers/presentation/CrmCreativeLibrary.tsx");
+ const cards=read("src/features/customers/presentation/CrmCreativeCards.tsx");
+ const manager=read("src/features/customers/presentation/CrmCampaignCreativeManager.tsx");
+ assert.match(library,/<CreativeThumbnail/);
+ assert.match(library,/grid grid-cols-2 gap-3/);
+ assert.doesNotMatch(library,/<table/);
+ assert.match(cards,/createSignedUrls\(paths,900\)/);
+ assert.match(cards,/IntersectionObserver/);
+ assert.match(cards,/loading="lazy"/);
+ assert.match(cards,/preload="metadata"/);
+ assert.match(manager,/\.eq\("organization_id",organizationId\)/);
+ assert.match(manager,/\.eq\("links.campaign_id",campaignId\)/);
+ assert.match(manager,/\.insert\(\{organization_id:organizationId,campaign_id:campaignId,creative_id:a.id\}\)/);
+ assert.match(manager,/<CreativeThumbnail/);
+ assert.match(manager,/createSignedUrl\(a.storage_path,900\)/);
+});
