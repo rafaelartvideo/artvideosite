@@ -1,0 +1,36 @@
+name: Uni Agent SQL Check
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/uni/sql/**'
+      - 'supabase/tests/uni-agent-fixture.sql'
+      - 'supabase/functions/union-ai-text/**'
+      - '.github/workflows/uni-agent-sql-check.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-uni-db:
+    name: Validate Uni SQL on disposable PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: uni_fixture_only
+          POSTGRES_DB: uni_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d uni_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate SQL and isolation
+        env:
+          PGPASSWORD: uni_fixture_only
+        run: psql -h 127.0.0.1 -U postgres -d uni_fixture -v ON_ERROR_STOP=1 -f supabase/tests/uni-agent-fixture.sql
