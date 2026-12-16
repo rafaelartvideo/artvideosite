@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Camera, FileText, ImagePlus, Loader2 } from "lucide-react";
+import { Camera, FileText, ImagePlus, Trash2 } from "lucide-react";
+import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
 import { createPortal } from "react-dom";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
-import { uploadMobileOrderDocument, type MobileOrderChecklistData } from "../infrastructure/order-mobile-checklist.gateway";
+import { removeMobileOrderEvidence, uploadMobileOrderDocument, type MobileOrderChecklistData } from "../infrastructure/order-mobile-checklist.gateway";
 
 type Documents = NonNullable<MobileOrderChecklistData["documents"]>;
 type Pairing = { id: string; token: string };
@@ -21,7 +22,7 @@ function UploadAction({
 }) {
   return (
     <label aria-disabled={disabled} className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 text-xs font-black transition-colors ${disabled ? "cursor-not-allowed border-[#e0e5ec] bg-[#f4f6f9] text-[#9aa7b6]" : "border-[#0057e7]/25 bg-white text-[#0057e7] hover:bg-[#eef5ff]"}`}>
-      {loading ? <Loader2 size={16} className="animate-spin" /> : camera ? <Camera size={16} /> : <ImagePlus size={16} />}
+      {loading ? <LoadingSpinner size="sm"/> : camera ? <Camera size={16} /> : <ImagePlus size={16} />}
       {loading ? "Enviando" : title}
       <input
         className="sr-only"
@@ -52,7 +53,8 @@ export function MobileOrderDocumentsSection({
 }) {
   const [attachmentTypeId, setAttachmentTypeId] = useState("");
   const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
-  const busy = uploadingTarget !== null;
+  const [removingId,setRemovingId]=useState<string|null>(null);
+  const busy = uploadingTarget !== null || removingId !== null;
   const [viewerTypeId, setViewerTypeId] = useState<string | null>(null);
   const [openingPreview, setOpeningPreview] = useState(false);
   const [previewReceivedAt, setPreviewReceivedAt] = useState(Date.now());
@@ -77,6 +79,13 @@ export function MobileOrderDocumentsSection({
       || (normalized === "evidencia de entrega" && documents.completion_evidence?.delivery_enabled === true);
   });
   const effectiveTypeId = attachmentTypeId;
+  const removeEvidence=async(linkId:string)=>{
+    if(busy||!documents.can_remove_evidence)return;
+    setRemovingId(linkId);
+    try{await removeMobileOrderEvidence(pairing.id,pairing.token,linkId);setViewerTypeId(null);await onRefresh();onNotice({type:"success",text:"Evidência removida da OS."});}
+    catch(error){onNotice({type:"error",text:error instanceof Error?error.message:"Não foi possível remover a evidência."});}
+    finally{setRemovingId(null);}
+  };
 
   const upload = async (kind: "attachment" | "situation", targetId: string, files: File[]) => {
     if (busy || !targetId || !files.length) return;
@@ -106,10 +115,6 @@ export function MobileOrderDocumentsSection({
 
   if (section === "attachments" && paymentProofOnly) return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-[#d9e1ec] bg-white p-4">
-        <h2 className="text-base font-black text-[#0d1b2e]">{documents.terminal_evidence==="evidencia de devolucao"?"Evidência de devolução":documents.terminal_evidence==="evidencia de descarte"?"Evidência de descarte":"Evidências de conclusão"}</h2>
-        <p className="mt-1 text-xs leading-5 text-[#64748b]">{documents.terminal_evidence?"Tire uma foto ou envie um arquivo. A evidência será anexada automaticamente à OS.":"Envie o comprovante de pagamento e a evidência de entrega habilitados para esta OS. Os arquivos serão classificados automaticamente."}</p>
-      </div>
       {evidenceTypes.length ? evidenceTypes.map(type => {
         const previews = (documents.completion_previews||[]).filter(item => item.attachment_type_id === type.id);
         const multipleDelivery = !documents.terminal_evidence && type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR")==="evidencia de entrega";
@@ -119,17 +124,17 @@ export function MobileOrderDocumentsSection({
           <p className="text-xs text-[#64748b]">O anexo ficará disponível em Documentos → Anexos da OS.</p>
           <div className="grid grid-cols-2 gap-2">
             <UploadAction title={previews.length ? "Adicionar outro" : "Adicionar"} accept=".jpg,.jpeg,.png,.webp,.pdf"
-              disabled={busy} loading={uploadingTarget === "attachment:" + type.id}
+              disabled={busy} loading={false}
               onFiles={files => void upload("attachment", type.id, multipleDelivery ? files : files.slice(0, 1))} />
             <UploadAction title="Tirar foto" camera accept="image/*"
-              disabled={busy} loading={uploadingTarget === "attachment:" + type.id}
+              disabled={busy} loading={false}
               onFiles={files => void upload("attachment", type.id, files.slice(0, 1))} />
           </div>
-          {previews.map(preview=><button key={preview.media_id} type="button" disabled={!preview.url || openingPreview} onClick={() => void openPreview(preview.media_id)}
-            className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-[#d9e1ec] bg-white p-2.5 text-left disabled:cursor-default">
+          {uploadingTarget==="attachment:"+type.id&&<div role="status" className="flex items-center justify-center gap-2 text-xs font-semibold text-[#0057e7]"><LoadingSpinner size="sm"/> Enviando evidência...</div>}
+          {previews.map(preview=><div key={preview.link_id||preview.media_id} className="flex min-w-0 items-center gap-2 rounded-lg border border-[#d9e1ec] bg-white p-2"><button type="button" disabled={busy||!preview.url||openingPreview} onClick={() => void openPreview(preview.media_id)} className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default">
             {preview.url && preview.mime_type.startsWith("image/") ? <img src={preview.url} alt={`Prévia: ${type.name}`} className="h-14 w-14 shrink-0 rounded-md object-cover" /> : <FileText size={24} className="shrink-0 text-[#0057e7]" />}
             <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-[#0d1b2e]">{preview.file_name}</span><span className="mt-0.5 block text-[11px] text-[#64748b]">{preview.url ? "Anexado à OS" : "Anexo salvo · prévia indisponível"}</span></span>
-          </button>)}
+          </button>{documents.can_remove_evidence&&preview.link_id&&<button type="button" aria-label="Remover evidência" title="Remover evidência" disabled={busy} onClick={()=>void removeEvidence(preview.link_id)} className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 disabled:opacity-50">{removingId===preview.link_id?<LoadingSpinner size="sm"/>:<Trash2 size={16}/>}</button>}</div>)}
         </section>
       ); }) : <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs font-semibold text-amber-700">
         Nenhuma evidência habilitada para este tipo de atendimento.
