@@ -1,4 +1,6 @@
 begin;
+alter table public.union_print_jobs add column dispatch_id uuid;
+create unique index union_print_jobs_dispatch_id_idx on public.union_print_jobs(dispatch_id) where dispatch_id is not null;
 create table public.union_print_servers (
  id uuid primary key default gen_random_uuid(),
  organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -66,7 +68,7 @@ begin
  select * into s from public.union_print_servers x where x.id=p_server_id and x.organization_id=p_organization_id and x.enabled for share;
  if not found or not (s.printers ? p_printer) then raise exception 'Printer unavailable';end if;
  if s.last_seen_at is null or s.last_seen_at<clock_timestamp()-interval '7 minutes' then raise exception 'Print server offline';end if;
- if p_request_id is null or jsonb_typeof(p_pages) is distinct from 'array' or jsonb_array_length(p_pages) not between 1 and 30 or octet_length(p_pages::text)>2097152 or exists(select 1 from jsonb_array_elements(p_pages) x where jsonb_typeof(x)<>'string' or (x#>>'{}') !~ '^[A-Za-z0-9+/=]+$') then raise exception 'Invalid print payload';end if;
+ if p_request_id is null or not exists(select 1 from public.union_print_jobs h where h.dispatch_id=p_request_id and h.organization_id=p_organization_id and h.user_id=auth.uid()) or jsonb_typeof(p_pages) is distinct from 'array' or jsonb_array_length(p_pages) not between 1 and 30 or octet_length(p_pages::text)>2097152 or exists(select 1 from jsonb_array_elements(p_pages) x where jsonb_typeof(x)<>'string' or (x#>>'{}') !~ '^[A-Za-z0-9+/=]+$') then raise exception 'Invalid print payload';end if;
  -- serialize submissions for quota and prevent unbounded backlog
  perform pg_advisory_xact_lock(hashtextextended(p_server_id::text,0));
  select d.id into v_id from private.union_print_dispatch d where d.id=p_request_id and d.organization_id=p_organization_id and d.user_id=auth.uid() and d.server_id=p_server_id;
