@@ -3220,7 +3220,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         <AdminButton variant="secondary" className="max-md:!px-3 max-md:!py-2" onClick={onBack}>Voltar</AdminButton>
       </div>
     </header>}
-    {bootLoading ? <div className="flex min-h-[300px] flex-1 items-center justify-center"><LoadingState text="Carregando atendimentos..."/></div> :
+    {bootLoading ? <div className="flex min-h-[300px] flex-1 items-center justify-center"><LoadingState text="Carregando atendimentos..." delayMs={0}/></div> :
      channelReady === false ? <div className={embedded
       ? "flex min-h-0 flex-1 items-center justify-center bg-card px-6 py-8 text-center"
       : "flex min-h-[440px] items-center justify-center bg-card px-6 py-12 text-center"}>
@@ -3348,15 +3348,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           <div className="relative min-h-0 flex-1">
           <div ref={conversationListRef} onScroll={onConversationListScroll} className="h-full min-h-0 overflow-y-auto overscroll-contain">
             {conversationPageLoading && visible.length===0 ?
-              <div role="status" aria-label="Carregando lista de conversas" className="space-y-1 px-3 py-2">
-                {[0,1,2].map(index=><div key={index} aria-hidden="true" className="flex items-center gap-3 rounded-md px-2 py-3">
-                  <span className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-muted"/>
-                  <span className="flex-1 space-y-2">
-                    <span className="block h-2.5 w-1/2 animate-pulse rounded bg-muted"/>
-                    <span className="block h-2 w-4/5 animate-pulse rounded bg-muted"/>
-                  </span>
-                </div>)}
-              </div>
+              <div className="flex h-full min-h-32 items-center justify-center px-3"><LoadingState text="Consultando conversas..." delayMs={0}/></div>
             : visible.length === 0 ? <div className="flex flex-col items-center gap-2 p-6 text-center text-xs text-muted-foreground">
               <WhatsAppIcon size={30}/><p>{canManage && supportsOperatorFilter(filter) && operatorFilter!=="all"
                 ? filter==="finished" ? "Nenhuma conversa finalizada por este operador."
@@ -3616,7 +3608,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                 }}>Tentar novamente</AdminButton>
               </div>}
               {(messagesLoading || (messagesResolvedId!==selectedId && !conversationOpeningError)) && timeline.length===0
-                ? <LoadingState text="Carregando mensagens..."/>
+                ? <LoadingState text="Carregando mensagens..." delayMs={0}/>
                 : timeline.length===0 ?
                   conversationOpeningError
                     ? <p className="p-5 text-center text-xs text-muted-foreground">Histórico temporariamente indisponível.</p>
@@ -3736,7 +3728,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
               </div>
               {runningAction==="assume" && <div
                 className="absolute inset-0 z-30 flex items-center justify-center bg-card/75 backdrop-blur-[1px]">
-                <LoadingState text="Assumindo atendimento..."/>
+                <LoadingState text="Assumindo atendimento..." delayMs={0}/>
               </div>}
               {showJumpToLatest && <button type="button" onClick={() => scrollToLatest("smooth")}
                 className="absolute bottom-4 right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-lg transition hover:bg-muted"
@@ -3893,7 +3885,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           onClick={()=>void transfer()}>Encaminhar</AdminButton>
       </div>}>
       {routingLoading ? <div className="flex min-h-44 items-center justify-center">
-        <LoadingState text="Carregando destinos de encaminhamento..."/>
+        <LoadingState text="Carregando destinos de encaminhamento..." delayMs={0}/>
       </div> : <div className="space-y-4">
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={()=>setRoutingMode("operator")}
@@ -3937,7 +3929,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       title="Participantes da conversa" description="O operador responsável continua com o controle do atendimento."
       className="max-w-lg" footer={<AdminButton variant="secondary" disabled={participantsBusy}
         onClick={()=>setParticipantsOpen(false)}>Fechar</AdminButton>}>
-      {participantsBusy && participants.length===0 ? <LoadingState text="Carregando participantes..."/> :
+      {participantsBusy && participants.length===0 ? <LoadingState text="Carregando participantes..." delayMs={0}/> :
       <div className="space-y-3">
         {canOperateSelected && selected?.status==="in_att" && <div className="flex flex-wrap items-end gap-2">
           <label className="min-w-0 flex-1 text-xs font-semibold">Adicionar operador
@@ -4035,7 +4027,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       footer={<div className="flex justify-end">
         <AdminButton variant="secondary" onClick={()=>setProtocolsOpen(false)}>Fechar</AdminButton>
       </div>}>
-      {protocolsLoading ? <LoadingState text="Consultando protocolos..."/> :
+      {protocolsLoading ? <LoadingState text="Consultando protocolos..." delayMs={0}/> :
         protocols.length ? <div className="overflow-hidden rounded-lg border border-border">
           <div className="divide-y divide-border">{protocols.slice(protocolsVisiblePage*PROTOCOL_PAGE_SIZE,(protocolsVisiblePage+1)*PROTOCOL_PAGE_SIZE).map(protocol=>{
             const label=protocolTitle(protocol);
