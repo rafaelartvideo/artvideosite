@@ -1,11 +1,20 @@
 import type { ElementType } from "react";
 import { AlignLeft, BarChart3, LineChart as LineChartIcon, PieChart } from "lucide-react";
+import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { cn } from "@/shared/domain/formatters";
 import {
   DashboardBarChart, DashboardDonutChart, DashboardEmpty, DashboardLineChart, DashboardPanel,
   DashboardSlaDistributionChart,
   type DashboardChartPoint, type DashboardSlaChartPoint, type DashboardSlaState,
 } from "./DashboardUi";
+
+export type DashboardOrderClosureFilter = "all" | "open" | "closed";
+export const DASHBOARD_ORDER_CLOSURE_FILTERS = ["open", "all", "closed"] as const;
+export const ORDER_CLOSURE_LABELS: Record<DashboardOrderClosureFilter,string> = {all:"Todas",open:"Abertas",closed:"Fechadas"};
+export function DashboardOrderClosureControl({value,onChange}:{value:DashboardOrderClosureFilter;onChange:(value:DashboardOrderClosureFilter)=>void}) {
+  return <div role="group" aria-label="Filtrar OS por abertura ou fechamento" className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-muted/30 p-0.5">{(["all","open","closed"] as const).map(option=><button key={option} type="button" aria-pressed={value===option} onClick={()=>onChange(option)} className={cn("rounded-md border border-transparent px-2 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline focus-visible:outline-primary",value===option?"bg-primary-soft text-primary border-primary":"text-muted-foreground hover:bg-muted hover:text-foreground")}>{ORDER_CLOSURE_LABELS[option]}</button>)}</div>;
+}
 
 export type DashboardOrderChartMode = "pie" | "vertical" | "horizontal" | "line";
 export type DashboardOrderChartKey =
@@ -47,9 +56,12 @@ const CHART_HEIGHT = 438;
 
 export function DashboardOrderChartPanel({
   chartKey, title, subtitle, icon, data, mode, onModeChange, selectedKey, onSelect,
-  slaData, selectedState, onSlaSelect,
+  slaData, selectedState, onSlaSelect, closureFilter, onClosureFilterChange, loading=false, error=false, onRetry,
 }: {
   chartKey: DashboardOrderChartKey;
+  closureFilter: DashboardOrderClosureFilter;
+  onClosureFilterChange: (filter:DashboardOrderClosureFilter)=>void;
+  loading?:boolean; error?:boolean; onRetry?:()=>void;
   title: string;
   subtitle: string;
   icon?: ElementType;
@@ -95,10 +107,10 @@ export function DashboardOrderChartPanel({
 
   return <DashboardPanel title={title}
     subtitle={limited ? `${subtitle} · Top ${visibleData.length} de ${data.length}` : subtitle}
-    icon={icon} headerAside={controls} className="h-[580px] w-full min-w-0">
+    icon={icon} headerAside={<div className="flex flex-wrap items-center justify-end gap-2"><DashboardOrderClosureControl value={closureFilter} onChange={onClosureFilterChange}/>{controls}</div>} className="h-[580px] w-full min-w-0">
     <div className="flex h-full min-h-0 min-w-0 flex-col gap-2">
       <div className="min-h-0 min-w-0 flex-1">
-        {!visibleData.length
+        {loading ? <div className="flex h-full items-center justify-center"><LoadingState text="Consultando dados..." delayMs={0}/></div> : error ? <div className="flex h-full flex-col items-center justify-center gap-3"><DashboardEmpty text="Não foi possível consultar este gráfico."/><AdminButton size="sm" onClick={onRetry}>Tentar novamente</AdminButton></div> : !visibleData.length
           ? <DashboardEmpty text="Sem dados para o período." />
           : visibleSlaData && mode !== "line"
           ? <DashboardSlaDistributionChart data={visibleSlaData} mode={mode}
