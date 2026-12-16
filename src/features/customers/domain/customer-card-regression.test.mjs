@@ -691,3 +691,16 @@ test("management overview shows scoped bounded priorities and separates monthly 
  assert.match(ui,/refetchInterval:false/);
  assert.match(ui,/LoadingState/);
 });
+
+test("overview priority shortcuts open the corresponding scoped lists",()=>{
+ const ui=read("src/features/customers/presentation/CrmManagementOverview.tsx");
+ const leads=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+ const deals=read("src/features/customers/presentation/CrmDealsWorkspace.tsx");
+ const activities=read("src/features/customers/presentation/CrmActivitiesWorkspace.tsx");
+ assert.match(ui,/onPriority\(g.section,g.focus\)/);
+ assert.match(leads,/useState\(initialFocus==="priority"\)/);
+ assert.match(activities,/useState\(initialFocus==="overdue"\?"overdue":"pending"\)/);
+ assert.match(deals,/useState\(initialFocus==="closing"\)/);
+ assert.match(deals,/if\(dueOnly\)req=req.in\("stage",\["qualified","proposal","negotiation"\]\).lte\("expected_close",today\);else/);
+ assert.match(deals,/!dueOnly&&<AdminSelect ariaLabel="Alterar etapa"/);
+});
