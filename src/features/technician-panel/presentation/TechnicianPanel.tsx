@@ -676,7 +676,7 @@ export function TechnicianPanel() {
 
   const renderEquipmentPhotos = (kind: "equipment" | "label") => {
     const files = (orderDetails?.equipment_photos || []).filter(image => image.kind === kind);
-    if (!files.length) return <AdminSectionEmpty compact>{kind === "label" ? "Nenhuma foto da etiqueta cadastrada." : "Nenhuma foto do equipamento cadastrada."}</AdminSectionEmpty>;
+    if (!files.length) return <AdminSectionEmpty compact>{kind === "label" ? "Nenhuma foto da etiqueta cadastrada." : "Nenhuma foto do sintoma cadastrada."}</AdminSectionEmpty>;
     return <div className="flex flex-wrap gap-3">
       {files.map(image => {
         const view = { key: image.id, name: image.name || "Imagem do equipamento", kind, url: equipmentPhotoUrls[image.path] };
@@ -855,7 +855,7 @@ export function TechnicianPanel() {
                 {renderEquipmentPhotos("label")}
               </div>
               <div>
-                <p className="mb-2 text-xs font-bold uppercase text-muted-foreground">Fotos do equipamento</p>
+                <p className="mb-2 text-xs font-bold uppercase text-muted-foreground">Foto do sintoma</p>
                 {renderEquipmentPhotos("equipment")}
               </div>
             </div>
