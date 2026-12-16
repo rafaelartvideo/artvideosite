@@ -118,3 +118,30 @@ test("captura móvel de encerramento tem escopo exclusivo, valida tentativa pend
  assert.ok((await transformWithEsbuild(dialog,"OrderTerminalExitDialog.tsx",{loader:"tsx"})).code);
  assert.ok((await transformWithEsbuild(edge,"index.ts",{loader:"ts"})).code);
 });
+
+
+test("remoção de evidência e títulos do celular respeitam escopo e atualizam a conclusão",async()=>{
+ const edge=read("supabase/functions/order-mobile-checklist/index.ts");
+ const gateway=read("src/features/checklists/infrastructure/order-mobile-checklist.gateway.ts");
+ const desktop=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+ const hook=read("src/features/orders/application/useOrderCompletion.ts");
+ const mobile=read("src/features/checklists/presentation/MobileOrderDocumentsSection.tsx");
+ const page=read("src/features/checklists/presentation/MobileOrderChecklistPage.tsx");
+ const app=read("src/app/App.tsx");
+ assert.match(edge,/documents.completion_previews.some\(item => item.link_id === linkId\)/);
+ assert.match(edge,/orders.documents.remove/);
+ assert.match(edge,/rpc\("remove_mobile_order_evidence_v1"/);
+ assert.match(edge,/can_manage_checklist: !evidenceOnly && canChecklist/);
+ assert.match(gateway,/action: "remove_evidence"/);
+ assert.match(mobile,/removeMobileOrderEvidence\(pairing.id,pairing.token,linkId\)/);
+ assert.match(mobile,/documents.can_remove_evidence&&preview.link_id/);
+ assert.match(desktop,/completion.removeSavedEvidence\(saved.id\)/);
+ assert.match(hook,/if\(!config.payment_attached\)setPaymentProofAttached\(false\)/);
+ assert.match(hook,/if\(!config.delivery_attached\)setDeliveryEvidenceAttached\(false\)/);
+ assert.match(page,/accessTitle=accessMode==="payment-proof"\?"Evidências de conclusão"/);
+ assert.doesNotMatch(page,/Abrindo checklist/);
+ assert.doesNotMatch(app,/Abrindo checklist da OS/);
+ assert.match(app,/<MobileOrderAccessFallback/);
+ assert.match(mobile,/Enviando evidência/);
+ for(const [name,source] of Object.entries({desktop,mobile,page,app,hook,edge}))assert.ok((await transformWithEsbuild(source,name,{loader:name==="hook"||name==="edge"?"ts":"tsx"})).code);
+});
