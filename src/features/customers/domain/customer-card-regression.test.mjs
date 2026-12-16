@@ -704,3 +704,20 @@ test("overview priority shortcuts open the corresponding scoped lists",()=>{
  assert.match(deals,/if\(dueOnly\)req=req.in\("stage",\["qualified","proposal","negotiation"\]\).lte\("expected_close",today\);else/);
  assert.match(deals,/!dueOnly&&<AdminSelect ariaLabel="Alterar etapa"/);
 });
+
+test("post-sale navigation and filters preserve the operational access boundary",()=>{
+ const workspace=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
+ const activities=read("src/features/customers/presentation/CrmActivitiesWorkspace.tsx");
+ const followup=read("src/features/customers/presentation/CrmFollowupWorkspace.tsx");
+ assert.match(workspace,/<CrmActivitiesWorkspace[^>]*onOpenOrder=\{onOpenOrder\}/);
+ assert.match(activities,/<CrmFollowupWorkspace[^>]*onOpenOrder=\{onOpenOrder\}/);
+ assert.match(followup,/canOpenOrder=enabled&&hasPermission\("orders.details.view"\)&&!!onOpenOrder/);
+ assert.match(followup,/r.source_kind==="os"&&canOpenOrder/);
+ assert.match(followup,/onOpenOrder\?\.\(r.source_id\)/);
+ assert.match(followup,/\.eq\("organization_id",organizationId\)/);
+ assert.match(followup,/if\(source!=="all"\)req=req.eq\("source_kind",source\)/);
+ assert.match(followup,/if\(search\)req=req.ilike\("customer_name"/);
+ assert.match(followup,/\[\.\.\.key,since,filter,source,search,1\]/);
+ assert.match(followup,/window.clearTimeout\(t\)/);
+ assert.match(followup,/fadeBottom countLabel="acompanhamentos"/);
+});
