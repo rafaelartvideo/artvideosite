@@ -1,5 +1,6 @@
 import {createContext,useContext,type ReactNode} from "react";
-import {AdminSegmentedControl} from "@/shared/ui/admin/AdminLayout";
+import {AdminSubsectionTabs} from "@/shared/ui/admin/AdminSubsectionTabs";
+import {Users,Filter,UserRoundPlus,BriefcaseBusiness,Target} from "lucide-react";
 export const crmGroups=[
  {id:"overview",label:"Visão geral",sections:["overview"]},
  {id:"portfolio",label:"Clientes",sections:["portfolio","segments"]},
@@ -17,5 +18,6 @@ export function CrmSectionTabs(){
  if(!ctx)return null;
  const options=ctx.section==="portfolio"||ctx.section==="segments"?tabs.portfolio:["leads","deals","goals"].includes(ctx.section)?tabs.leads:null;
  if(!options)return null;
- return <AdminSegmentedControl<string> value={ctx.section} options={options.map(x=>({...x}))} onChange={ctx.onSelect} className={options.length===2?"grid-cols-2":"grid-cols-3"}/>;
+ const icons:Record<string,typeof Users>={portfolio:Users,segments:Filter,leads:UserRoundPlus,deals:BriefcaseBusiness,goals:Target};
+ return <AdminSubsectionTabs<string> value={ctx.section} items={options.map(x=>({id:x.value,label:x.label,Icon:icons[x.value]}))} onChange={ctx.onSelect} ariaLabel="Subseções do CRM"/>;
 }
