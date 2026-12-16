@@ -163,3 +163,20 @@ test("conta não recebida ou paga pode ser cancelada sem criar baixa fictícia",
  assert.match(entries,/allowReversal=\{!unpaidCancellation\}/);
  assert.match(view,/row.cancellation_kind==="unpaid_entry"\?"Sem baixa"/);
 });
+
+
+test("confirmação azul fecha cancelamento sem retornar ao extrato",()=>{
+ const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+ const movements=read("src/features/finance/presentation/FinanceMovementsSection.tsx");
+ for(const action of ["submitReported","submitCancellation"]){
+  const handler=entries.slice(entries.indexOf("const "+action+"=async"),entries.indexOf("\n",entries.indexOf("const "+action+"=async")));
+  assert.match(handler,/onSelectEntry\(null\)/);
+  assert.doesNotMatch(handler,/setReportedCancel\(null\)|setCancelRequest\(null\)/);
+  assert.match(entries,new RegExp('<AdminButton variant="primary"[^>]*onClick=\\{\\(\\)=>void '+action+'\\(\\)\\}>Confirmar</AdminButton>'));
+ }
+ assert.match(entries,/title=\{reversingOpen \? "Cancelar baixa" : reportedOpen/);
+ const handler=movements.slice(movements.indexOf("const submitCancel=async"),movements.indexOf("\n",movements.indexOf("const submitCancel=async")));
+ assert.match(handler,/setSelectedMovement\(null\)/);
+ assert.doesNotMatch(handler,/setCancelOpen\(false\)/);
+ assert.match(movements,/<AdminButton variant="primary"[^>]*onClick=\{\(\)=>void submitCancel\(\)\}>Confirmar<\/AdminButton>/);
+});

@@ -745,7 +745,8 @@ test("Ações Editar e Nova adotam contraste compartilhado em todo CRM escuro",(
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   assert.match(admin,/data-admin-button-variant=\{variant\}/);
   assert.match(admin,/data-admin-icon-button-variant=\{effectiveVariant\}/);
-  assert.match(css, /--border: rgba\(180, 196, 222, 0\.28\)/);
+  assert.match(css, /html\[data-admin-theme="dark"\]\s*\{[^}]*--border:\s*#455268;/);
+  assert.ok((css.match(/--border:\s*#455268;/g)||[]).length>=2,"tema escuro e portais mantêm a mesma borda");
   assert.match(css,/\.admin-crm\.dark button:is\(\[aria-label\^="Editar"\]/);
   assert.match(css,/color: #bac6ff/);
   assert.match(css,/data-admin-button-variant="secondary"/);
