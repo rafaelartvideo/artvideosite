@@ -23,9 +23,9 @@ jobs:
       - name: Publicar agente Windows x64
         shell: pwsh
         run: |
-          dotnet publish tools/print-agent/UnionPrintAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -o output/print-agent
+          dotnet publish tools/print-agent/UnionPrintAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -o output/print-agent
           if (!(Test-Path "output/print-agent/UnionWorld-PrintAgent.exe")) { throw "Executável não encontrado." }
       - uses: actions/upload-artifact@v4
         with:
           name: UnionWorld-PrintAgent-windows-x64
-          path: output/print-agent/UnionWorld-PrintAgent.exe
+          path: output/print-agent/
