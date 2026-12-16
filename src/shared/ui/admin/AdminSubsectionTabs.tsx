@@ -6,7 +6,7 @@ import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
  * Mantém a divisória inferior sem exibir barra de rolagem horizontal.
  */
 export const ADMIN_SUBSECTION_TAB_CLASS =
-  "inline-flex h-12 min-h-12 shrink-0 items-center justify-center gap-2 border-b-[3px] bg-transparent px-1 text-sm whitespace-nowrap font-semibold transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
+  "admin-subsection-tab inline-flex h-12 min-h-12 shrink-0 items-center justify-center gap-2 border-b-[3px] bg-transparent px-1 text-sm whitespace-nowrap font-semibold transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
 
 export const ADMIN_SUBSECTION_TAB_ACTIVE_CLASS = "border-primary text-primary";
 export const ADMIN_SUBSECTION_TAB_INACTIVE_CLASS = "border-transparent text-muted-foreground";
