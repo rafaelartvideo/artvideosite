@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CheckCircle2, Clock3, Hash, Loader2, RefreshCw, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { useScopedMobileSessionOwner, type ScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
 import { AdminUseMobileButton } from "@/shared/ui/admin/AdminUseMobileButton";
 import {
   subscribeMobileSessionRealtime,
@@ -26,30 +27,35 @@ export function OrderMobileEditBridge({
   orderId,
   osNumber,
   disabled = false,
+  sessionOwner,
 }: {
   orderId: string;
   osNumber?: string | null;
   disabled?: boolean;
+  sessionOwner?: ScopedMobileSessionOwner<MobileOrderEditSession>;
 }) {
   const { activeOrganizationId } = useAuth();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [session, setSession] = useState<MobileOrderEditSession | null>(null);
+  const localOwner=useScopedMobileSessionOwner<MobileOrderEditSession>(`${activeOrganizationId||""}:${orderId}`,closeMobileOrderEditSession);
+  const owner=sessionOwner||localOwner;
+  const session=useSyncExternalStore(owner.subscribe,owner.getSession,owner.getSession);
+  const setSession=owner.setSession;
+  const sessionRef=owner.sessionRef;
   const [creating, setCreating] = useState(false);
   const [ending, setEnding] = useState(false);
   const [connected, setConnected] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState("");
   const [savedChanges, setSavedChanges] = useState(0);
-  const sessionRef = useRef<MobileOrderEditSession | null>(null);
   const lastOrderUpdateRef = useRef("");
   const errorRef = useRef("");
 
-  sessionRef.current = session;
   errorRef.current = error;
 
   const startSession = useCallback(async () => {
-    if (!activeOrganizationId || disabled || creating || !orderId) return;
+    if (!activeOrganizationId || disabled || creating || !orderId || owner.creating || owner.disposed) return;
+    owner.creating=true;
     setCreating(true);
     setError("");
     setExpired(false);
@@ -59,15 +65,17 @@ export function OrderMobileEditBridge({
     try {
       if (sessionRef.current) await closeMobileOrderEditSession(sessionRef.current.id).catch(() => undefined);
       const next = await createMobileOrderEditSession(activeOrganizationId, orderId);
-      sessionRef.current = next;
+      if(owner.disposed){await closeMobileOrderEditSession(next.id).catch(()=>undefined);return;}
+      setExpired(false);
       setSession(next);
     } catch (nextError) {
       setSession(null);
       setError(nextError instanceof Error ? nextError.message : "Não foi possível iniciar a edição pelo celular.");
     } finally {
+      owner.creating=false;
       setCreating(false);
     }
-  }, [activeOrganizationId, creating, disabled, orderId]);
+  }, [activeOrganizationId, creating, disabled, orderId, owner]);
 
   const openBridge = () => {
     setOpen(true);
@@ -175,7 +183,7 @@ export function OrderMobileEditBridge({
       if (expiryTimer !== null) window.clearTimeout(expiryTimer);
       unsubscribe();
     };
-  }, [session?.id, expired, queryClient]);
+  }, [session?.id, expired, queryClient, owner]);
 
   const editUrl = session
     ? `${window.location.origin}/editar-os-mobile?session=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}`
