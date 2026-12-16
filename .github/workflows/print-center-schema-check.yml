@@ -15,23 +15,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:17.6
-        env:
-          POSTGRES_PASSWORD: disposable-ci-only
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Validate print schema, tenant boundaries and dispatch
-        env:
-          PG_CONTAINER: ${{ job.services.postgres.id }}
+      - name: Validate print schema in disposable native PostgreSQL
         run: |
           set -euo pipefail
-          cat scripts/print-center/ci-fixture.sql supabase/migrations/20261216191000_print_center.sql supabase/migrations/20261216195100_union_print_servers.sql scripts/print-center/ci-verify.sql supabase/migrations/20261216204000_union_print_pairing.sql scripts/print-center/ci-pairing.sql | docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1
+          pg_bin="$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -1 | xargs dirname)"
+          test -x "$pg_bin/initdb"
+          work="$(mktemp -d)"
+          "$pg_bin/initdb" -D "$work/data" -A trust -U postgres --no-locale
+          "$pg_bin/pg_ctl" -D "$work/data" -o "-k $work -p 55432 -c listen_addresses=''" -l "$work/postgres.log" -w start
+          trap '"$pg_bin/pg_ctl" -D "$work/data" -m fast -w stop; rm -rf "$work"' EXIT
+          cat scripts/print-center/ci-fixture.sql supabase/migrations/20261216191000_print_center.sql supabase/migrations/20261216195100_union_print_servers.sql scripts/print-center/ci-verify.sql supabase/migrations/20261216204000_union_print_pairing.sql scripts/print-center/ci-pairing.sql | "$pg_bin/psql" -h "$work" -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1
