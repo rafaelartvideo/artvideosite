@@ -6,7 +6,7 @@ import { formatCurrency } from "@/shared/domain/formatters";
 import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { ArrowLeft, CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
-import { getOrderReportedReceipts, getInstallmentPaymentPreference, getCancelledReceiptInstallments, hasCancelledReceiptDefault } from "../domain/finance-reported-receipts";
+import { getOrderReportedReceipts, getDisplayReportedReceipts, getInstallmentReceiptDisplay, getInstallmentPaymentPreference, getCancelledReceiptInstallments, hasCancelledReceiptDefault } from "../domain/finance-reported-receipts";
 import {
   paymentMethodFee,
   settlementCashAmount,
@@ -92,7 +92,16 @@ export function FinanceSettlementDialog({
   const forecastSavingRef = useRef(false);
   const forecastBusy = forecastSaving || forecastPending;
   const selectedInstallment = openInstallments.find(item => item.id === installmentId) || null;
-  const selectedReportedReceipt = reportedReceipts.find(item => item.installment_number === selectedInstallment?.installment_number) || null;
+  const displayReportedReceipts = getDisplayReportedReceipts(detail);
+  const receiptBadge = (item: typeof openInstallments[number]) => {
+    const receipt = getInstallmentReceiptDisplay(item, displayReportedReceipts);
+    if (receipt.awaiting <= 0) return undefined;
+    const remainingCents = Math.round((Number(item.original_amount) - Number(item.settled_amount)) * 100);
+    return {
+      text: Math.round(receipt.awaiting * 100) >= remainingCents ? "Recebida na OS" : "Recebimento parcial na OS",
+      description: "Recebimento informado na OS, pendente de confirmação financeira. Confira antes de confirmar a baixa.",
+    };
+  };
   const selectedMethod = activeMethods.find(item => item.id === methodId) || null;
   const remaining = settlementScope === "all"
     ? allRemaining
@@ -253,9 +262,6 @@ export function FinanceSettlementDialog({
   return <section aria-label="Baixa financeira" className="min-w-0 space-y-5">
     <div className="space-y-5">
       {canCorrectPayment && onCorrectPayment && ["approved","pending"].includes(detail.approval_status) && allRemaining>0 && <div className="flex justify-end"><AdminButton variant="tertiary" disabled={saving||forecastBusy||correctionPending} onClick={()=>setCorrecting(true)}><Pencil size={16}/> Corrigir pagamento</AdminButton></div>}
-      {selectedReportedReceipt && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300">
-        A parcela {selectedInstallment?.installment_number} foi marcada como recebida na OS{selectedReportedReceipt.occurred_at ? ` em ${new Date(selectedReportedReceipt.occurred_at).toLocaleDateString("pt-BR")}` : ""}. Ainda não houve baixa financeira. Confira os dados e confirme somente após verificar o recebimento.
-      </p>}
       <div className="grid gap-4 sm:grid-cols-2">
       {detail.entry_type === "receivable" && <FSelect
         label="Modo de recebimento" value={settlementScope}
@@ -275,7 +281,7 @@ export function FinanceSettlementDialog({
           <div className="min-w-0 flex-1">
             <FSelect label="Parcela" required error={fieldErrors.installment} disabled={forecastBusy} value={installmentId}
               onChange={(event: any) => selectInstallment(event.target.value)}
-              options={openInstallments.map(item => ({ value: item.id, label: `${item.installment_number}/${item.total_installments} · ${paymentMethods.find(m=>m.id===getInstallmentPaymentPreference(detail.source_details,item.installment_number).payment_method_id)?.name || "A definir"} · saldo ${formatCurrency(Number(item.original_amount) - Number(item.settled_amount))}` }))} />
+              options={openInstallments.map(item => ({ value: item.id, badge: receiptBadge(item), label: `${item.installment_number}/${item.total_installments} · ${paymentMethods.find(m=>m.id===getInstallmentPaymentPreference(detail.source_details,item.installment_number).payment_method_id)?.name || "A definir"} · saldo ${formatCurrency(Number(item.original_amount) - Number(item.settled_amount))}` }))} />
           </div>
           {canAdjustSelected && !forecastEdit && <AdminIconButton
             ariaLabel="Editar valor da parcela" title="Editar valor da parcela"
@@ -313,7 +319,7 @@ export function FinanceSettlementDialog({
         <p className="text-sm font-bold">Parcelas e formas de pagamento</p>
         <p className="text-xs text-muted-foreground">Cada parcela mantém sua forma prevista. Divida um pagamento se necessário; juros e descontos são rateados proporcionalmente. Cada parte tem sua própria taxa.</p>
         {openInstallments.map(item=><div key={item.id} className="space-y-2 border-t border-border pt-3">
-          <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold">Parcela {item.installment_number}/{item.total_installments} · {formatCurrency(Number(item.original_amount)-Number(item.settled_amount))}</span>
+          <div className="flex items-center justify-between gap-2"><span className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold"><span>Parcela {item.installment_number}/{item.total_installments} · {formatCurrency(Number(item.original_amount)-Number(item.settled_amount))}</span>{receiptBadge(item) && <span title={receiptBadge(item)?.description} className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-500/30 dark:text-blue-300">{receiptBadge(item)?.text}</span>}</span>
             <AdminButton variant="tertiary" size="sm" disabled={saving || parts.length>=200} onClick={()=>setParts(current=>[...current,{key:crypto.randomUUID(),installment_id:item.id,principal:"0",...defaultsFor(item)}])}><Plus size={14}/> Dividir</AdminButton></div>
           {parts.map((part,index)=>part.installment_id===item.id && <div key={part.key} className="space-y-2 rounded-lg border border-border p-2">
             <div className="grid gap-2 sm:grid-cols-2">
