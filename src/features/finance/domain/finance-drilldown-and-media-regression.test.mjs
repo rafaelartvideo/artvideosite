@@ -20,7 +20,7 @@ test("baixa aguarda detalhe atualizado antes de retornar e extrato exibe conclus
  const view=read("src/features/finance/presentation/FinanceMovementsSection.tsx");
  const repo=read("src/features/finance/infrastructure/finance-movements.repository.ts");
  assert.match(hook,/await invalidateEntry\(draft.entry_id\)/);
- assert.match(entries,/await finance.settlementMutation.mutateAsync\(draft\);\s*setLastSettledEntryId/);
+ assert.match(entries,/await finance.settlementMutation.mutateAsync\(draft\);[\s\S]*?if \(fullySettled\) \{[\s\S]*?onSelectEntry\(null\);\s*return;\s*\}\s*setLastSettledEntryId/);
  assert.match(repo,/select\("id,completed_by,completed_at"\)/);
  assert.match(view,/selectedMovement.completed_at/);
  assert.match(view,/selectedMovement.is_warranty/);
