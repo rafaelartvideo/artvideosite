@@ -5,7 +5,7 @@ import { formatCurrency } from "@/shared/domain/formatters";
 import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { ArrowLeft, CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
-import { getOrderReportedReceipts, getInstallmentPaymentPreference } from "../domain/finance-reported-receipts";
+import { getOrderReportedReceipts, getInstallmentPaymentPreference, getCancelledReceiptInstallments, hasCancelledReceiptDefault } from "../domain/finance-reported-receipts";
 import {
   paymentMethodFee,
   settlementCashAmount,
@@ -93,9 +93,10 @@ export function FinanceSettlementDialog({
   const principalValue = Number(principal || 0);
   const moneyCents = (value: unknown) => Math.round(Number(value || 0) * 100);
   const defaultsFor = (item: typeof openInstallments[number]) => {
+    if (hasCancelledReceiptDefault(detail.source_details, item.installment_number)) return { methodId: "", accountId: "", occurredAt: localDateTimeInput() };
     const preference = getInstallmentPaymentPreference(detail.source_details, item.installment_number);
     const planned = Array.isArray(detail.source_details?.payment_plan) ? detail.source_details.payment_plan as Array<{payment_method_id:string;amount:number}> : [];
-    const plannedMethod = planned.length === 1 ? planned[0].payment_method_id : "";
+    const plannedMethod = planned.length === 1 && getCancelledReceiptInstallments(detail.source_details).size === 0 ? planned[0].payment_method_id : "";
     const method = activeMethods.find(m => m.id === (preference.payment_method_id || plannedMethod));
     // Never carry the previous installment's method/account into an unrelated one.
     const account = activeAccounts.find(a => a.id === preference.financial_account_id)
@@ -142,7 +143,7 @@ export function FinanceSettlementDialog({
     if (!installment) { setPrincipal(""); setMethodId(""); setAccountId(""); return; }
     const report = reportedReceipts.find(item => item.installment_number === installment.installment_number);
     const remaining = (moneyCents(installment.original_amount)-moneyCents(installment.settled_amount))/100;
-    setPrincipal(String(report ? Math.min(remaining, report.principal_amount) : remaining));
+    setPrincipal(hasCancelledReceiptDefault(detail.source_details, installment.installment_number) ? "" : String(report ? Math.min(remaining, report.principal_amount) : remaining));
     const pref = defaultsFor(installment);
     setMethodId(pref.methodId); setAccountId(pref.accountId); setOccurredAt(pref.occurredAt);
   };

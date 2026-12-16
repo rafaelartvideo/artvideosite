@@ -31,7 +31,7 @@ import { useFinanceRecurring } from "../application/useFinanceRecurring";
 import { formatFinancialDocument } from "./financeDisplay";
 import { formatFinanceOriginLabel } from "../domain/finance-origin-label.mjs";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
-import { getEntryReceiptDisplay, getDisplayReportedReceipts, getInstallmentReceiptDisplay, getOrderPaymentMethodNames } from "../domain/finance-reported-receipts";
+import { getEntryReceiptDisplay, getDisplayReportedReceipts, getInstallmentReceiptDisplay, getOrderPaymentMethodNames, getCancelledReceiptInstallments } from "../domain/finance-reported-receipts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 
@@ -307,6 +307,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
   const displayPaymentMethods = (entry: FinancialEntry) => {
     const names = getOrderPaymentMethodNames(entry.source_details, paymentMethods);
     if (entry.origin_type === "service_order" && names.length) return names.join(", ");
+    if (entry.origin_type === "service_order" && getCancelledReceiptInstallments(entry.source_details).size > 0 && Number(entry.settled_amount || 0) <= 0) return names.join(", ") || "A definir";
     return entry.payment_method_summary || names.join(", ") || "A definir";
   };
 

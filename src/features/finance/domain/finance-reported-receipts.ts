@@ -27,8 +27,20 @@ export function getOrderReportedReceipts(sourceDetails?: Record<string, unknown>
 }
 
 
+/** An explicit cancellation invalidates the old defaults, not the outstanding debt. */
+export function getCancelledReceiptInstallments(sourceDetails?: Record<string, unknown>): Set<number> {
+  const raw = sourceDetails?.cancelled_receipt_installments;
+  return new Set(Array.isArray(raw) ? raw.map(Number).filter(n => Number.isInteger(n) && n > 0) : []);
+}
+
+export function hasCancelledReceiptDefault(sourceDetails: Record<string, unknown> | undefined, installmentNumber: number): boolean {
+  return getCancelledReceiptInstallments(sourceDetails).has(installmentNumber)
+    && !getOrderReportedReceipts(sourceDetails).some(receipt => receipt.installment_number === installmentNumber);
+}
+
 /** Preserve the actual per-installment plan; never guess a method from unrelated installments. */
 export function getInstallmentPaymentPreference(sourceDetails: Record<string, unknown> | undefined, installmentNumber: number) {
+  if (hasCancelledReceiptDefault(sourceDetails, installmentNumber)) return { payment_method_id: "", financial_account_id: "", payment_method_name_snapshot: "", occurred_at: null };
   const reported = getOrderReportedReceipts(sourceDetails).find(item => item.installment_number === installmentNumber);
   const raw = sourceDetails?.payment_preferences;
   const planned = Array.isArray(raw) ? raw.find(item => item && typeof item === "object" && Number(item.installment_number) === installmentNumber) : undefined;
@@ -58,11 +70,13 @@ export function getOrderPaymentMethodNames(sourceDetails: Record<string, unknown
     const name = (typeof id === "string" ? methods.find(method => method.id === id)?.name : undefined) || (typeof snapshot === "string" ? snapshot.trim() : "");
     if (name) names.add(name);
   };
+  const cancelled = getCancelledReceiptInstallments(sourceDetails);
   for (const key of ["payment_preferences", "payment_plan", "reported_receipts"]) {
+    if (key === "payment_plan" && cancelled.size > 0) continue;
     const rows = sourceDetails?.[key];
     if (!Array.isArray(rows)) continue;
     for (const row of rows) {
-      if (row && typeof row === "object") add(row.payment_method_id, row.payment_method_name_snapshot);
+      if (row && typeof row === "object" && !hasCancelledReceiptDefault(sourceDetails, Number(row.installment_number))) add(row.payment_method_id, row.payment_method_name_snapshot);
     }
   }
   return [...names];

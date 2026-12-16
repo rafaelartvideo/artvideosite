@@ -85,3 +85,23 @@ test("statement allows cancellation of original active settlements from the deta
  assert.ok(ui.includes("FinancePasswordInput"));
  assert.ok(hook.includes("reverseFinancialSettlement(organizationId,id,reason,password)"));
 });
+
+
+test("cancelled reported receipt clears defaults without removing outstanding principal",async()=>{
+ const sql=read("supabase/migrations/20261216121820_finance_clear_cancelled_receipt_defaults.sql");
+ const domain=read("src/features/finance/domain/finance-reported-receipts.ts");
+ const dialog=read("src/features/finance/presentation/FinanceSettlementDialog.tsx");
+ assert.match(sql,/cancelled_receipt_installments/);
+ assert.match(sql,/reported_receipt_cancelled/);
+ assert.doesNotMatch(sql,/update public\.financial_installments|insert into public\.financial_movements|insert into public\.financial_settlements/i);
+ const {transformWithEsbuild}=await import("vite");
+ const compiled=await transformWithEsbuild(domain,"finance-reported-receipts.ts",{loader:"ts",format:"esm"});
+ const m=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const source={reported_receipts:[],cancelled_receipt_installments:[1],payment_preferences:[{installment_number:1,payment_method_id:"pix",financial_account_id:"cash"},{installment_number:2,payment_method_id:"card"}],payment_plan:[{payment_method_id:"pix"}]};
+ assert.deepEqual(m.getInstallmentPaymentPreference(source,1),{payment_method_id:"",financial_account_id:"",payment_method_name_snapshot:"",occurred_at:null});
+ assert.equal(m.getInstallmentPaymentPreference(source,2).payment_method_id,"card");
+ assert.deepEqual(m.getOrderPaymentMethodNames(source,[{id:"pix",name:"Pix"},{id:"card",name:"Cartão"}]),["Cartão"]);
+ assert.equal(m.getInstallmentReceiptDisplay({installment_number:1,original_amount:530,settled_amount:0},new Map()).open,530);
+ assert.match(dialog,/hasCancelledReceiptDefault\(detail.source_details, installment.installment_number\) \? ""/);
+ assert.match(dialog,/hasCancelledReceiptDefault\(detail.source_details, item.installment_number\)\) return \{ methodId: "", accountId: ""/);
+});
