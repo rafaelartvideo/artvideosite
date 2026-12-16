@@ -36,7 +36,7 @@ const fieldDescriptions: Record<string, string> = {
 };
 const photoDescriptions: Record<string, string> = {
   label: "Registro da etiqueta do equipamento.",
-  equipment: "Fotos que documentam o equipamento atendido.",
+  equipment: "Foto que documenta o sintoma ou a parte afetada.",
 };
 
 type DraftEntry = {
