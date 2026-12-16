@@ -81,3 +81,21 @@ test("extrato prepara dados antes de expandir, usa totais filtrados e três colu
  assert.match(accounts,/\[&_th\]:uppercase/);
  for(const [name,source] of Object.entries({view,accounts}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
 });
+
+
+test("extrato mostra desconto e acréscimos reais e não repete bruto, líquido e movimento",async()=>{
+ const repository=read("src/features/finance/infrastructure/finance-movements.repository.ts");
+ const view=read("src/features/finance/presentation/FinanceMovementsSection.tsx");
+ assert.match(repository,/select\("id,financial_installment_id,payment_method_name_snapshot,principal_amount,interest_amount,penalty_amount,other_additions,discount_amount,gross_amount,fee_amount,net_amount,settlement_status"\)/);
+ assert.match(view,/label:"Desconto",value:settlement.discount_amount,negative:true/);
+ assert.match(view,/label:"Juros",value:settlement.interest_amount/);
+ assert.match(view,/label:"Multa",value:settlement.penalty_amount/);
+ assert.match(view,/label:"Outros acréscimos",value:settlement.other_additions/);
+ assert.match(view,/showMovementAmount&&/);
+ assert.match(view,/Valor original da baixa/);
+ assert.match(view,/moneyCents\(settlementDetails.data.fee_amount\)!==0/);
+ assert.match(view,/moneyCents\(settlementDetails.data.net_amount\)!==moneyCents\(settlementDetails.data.gross_amount\)/);
+ assert.match(view,/allocations.length>1\|\|moneyCents\(allocation.principal_amount\)/);
+ assert.doesNotMatch(view,/>Valor bruto<\/dt>/);
+ assert.ok((await transformWithEsbuild(view,"FinanceMovementsSection.tsx",{loader:"tsx"})).code);
+});
