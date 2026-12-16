@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { useLocation } from "react-router";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
@@ -32,7 +33,7 @@ import { MobileOrderDocumentsSection } from "./MobileOrderDocumentsSection";
 
 const STORAGE_KEY = "unionworld:mobile-order-checklist";
 
-type Pairing = { id: string; token: string };
+type Pairing = { id: string; token: string; mode?: string };
 type Notice = { type: "success" | "error"; text: string };
 
 function pairingCodeDigits(value: string) {
@@ -50,7 +51,7 @@ function loadStoredPairing(): Pairing | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.id || !parsed?.token) return null;
-    return { id: String(parsed.id), token: String(parsed.token) };
+    return { id: String(parsed.id), token: String(parsed.token), mode: typeof parsed.mode==="string"?parsed.mode:undefined };
   } catch {
     return null;
   }
@@ -289,7 +290,7 @@ export function MobileOrderChecklistPage() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const queryPairing = params.get("session") && params.get("token")
-    ? { id: String(params.get("session")), token: String(params.get("token")) }
+    ? { id: String(params.get("session")), token: String(params.get("token")), mode: params.get("mode")||undefined }
     : null;
 
   const [pairing, setPairing] = useState<Pairing | null>(() => queryPairing || loadStoredPairing());
@@ -299,6 +300,8 @@ export function MobileOrderChecklistPage() {
   const [pairingCode, setPairingCode] = useState("");
   const [state, setState] = useState<"checking" | "connect" | "ready" | "expired">("checking");
   const [data, setData] = useState<MobileOrderChecklistData | null>(null);
+  const accessMode=data?.mobile_flow||pairing?.mode||params.get("mode");
+  const accessTitle=accessMode==="payment-proof"?"Evidências de conclusão":accessMode==="terminal-return"?"Evidência de devolução":accessMode==="terminal-disposal"?"Evidência de descarte":accessMode==="documents"?"Documentos":null;
   const [notice, setNotice] = useState<Notice | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
   const [stageBusy, setStageBusy] = useState(false);
@@ -321,7 +324,7 @@ export function MobileOrderChecklistPage() {
       else if (!next.documents) setActiveMobileTab("checklist");
       else if (!next.can_manage_checklist) setActiveMobileTab(current => current === "checklist" ? "attachments" : current);
       setState("ready");
-      storePairing(target);
+      storePairing({...target,mode:next.mobile_flow||target.mode});
       if (window.location.search) {
         window.history.replaceState(window.history.state, "", "/checklist-mobile");
       }
@@ -397,7 +400,7 @@ export function MobileOrderChecklistPage() {
     setNotice(null);
     try {
       const result = await pairMobileOrderChecklistCode(pairingCode);
-      const next = { id: result.id, token: result.token };
+      const next = { id: result.id, token: result.token, mode: result.mode };
       if (result.mode === "payment-proof" || result.mode==="terminal-return" || result.mode==="terminal-disposal") setActiveMobileTab("attachments");
       setPairing(next);
       activePairingRef.current = next;
@@ -463,10 +466,7 @@ export function MobileOrderChecklistPage() {
   if (state === "checking") {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[#f4f7fb] px-4">
-        <div className="text-center">
-          <Loader2 className="mx-auto h-9 w-9 animate-spin text-[#0057e7]" />
-          <p className="mt-3 text-sm font-bold text-[#5a6a82]">Abrindo checklist...</p>
-        </div>
+        <LoadingState text={accessTitle?`Preparando ${accessTitle.toLocaleLowerCase("pt-BR")}...`:"Preparando acesso à OS..."} delayMs={0}/>
       </div>
     );
   }
@@ -544,7 +544,7 @@ export function MobileOrderChecklistPage() {
       <header className="sticky top-0 z-30 bg-[#0d1b2e] px-4 pb-4 pt-[calc(0.75rem+env(safe-area-inset-top))] text-white shadow-lg">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-white/55">{activeMobileTab === "checklist" ? "Checklist" : "Documentos"}</p>
+            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-white/55">{accessTitle || (activeMobileTab === "checklist" ? "Checklist" : "Documentos")}</p>
             <h1 className="truncate text-lg font-black">OS {data?.order.os_number || ""}</h1>
           </div>
           <button
