@@ -73,7 +73,7 @@ insert into public.permissions(key,label,description,module_name,sort_order)
 values ('uni.usage.view','Consultar consumo do Uni','Visualizar consumo da empresa e por funcionário','Uni',3353)
 on conflict(key) do nothing;
 create or replace function public.uni_agent_usage_summary(p_org uuid)
-returns jsonb language sql stable security invoker set search_path='' as $
+returns jsonb language sql stable security invoker set search_path='' as $$
  with monthly as (
   select * from public.uni_agent_usage where organization_id=p_org
    and created_at>=date_trunc('month',now(),'UTC')
@@ -87,7 +87,7 @@ returns jsonb language sql stable security invoker set search_path='' as $
   'requests',count(*) filter(where status='success'),
   'web_calls',coalesce(sum(web_calls),0),
   'by_user',(select coalesce(jsonb_agg(to_jsonb(per_user)),'[]'::jsonb) from per_user)) from monthly
-$;
+$$;
 revoke all on function public.uni_agent_usage_summary(uuid) from public,anon,authenticated;
 grant execute on function public.uni_agent_usage_summary(uuid) to service_role;
 commit;
