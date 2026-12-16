@@ -13,6 +13,9 @@ import { useProgressivePageQuery } from "@/shared/application/useProgressivePage
 import { PrinterSetupPanel } from "@/features/documents/presentation/PrinterSetupPanel";
 import { openPrintWindow } from "@/features/documents/domain/order-print-document";
 import { readOrderLabelLayout } from "@/features/orders/domain/order-label-print";
+import { listServiceOrdersPage } from "@/features/orders/infrastructure/orders-list.repository";
+import { listExactCustomersPage } from "@/features/customers/infrastructure/customers-filtered-page.repository";
+import { searchInventoryProductRelations } from "@/features/products/infrastructure/products.repository";
 import { LabelCanvas, renderLabelPrint, agentStatus, printWithAgent } from "./LabelCanvas";
 import { createElement, initialDesign, fitElement, validDesign, validPaper, paperWidth, parseBatch, DEFAULT_PAPER, PAPER_A4, MAX_ELEMENTS, MAX_QUANTITY, type LabelDesign, type LabelPaper, type LabelElement, type ElementKind } from "../domain/label-design";
 
@@ -62,6 +65,34 @@ export function PrintCenterPage({quick=false}:{quick?:boolean}){
  const connectAgent=async()=>{setAgentBusy(true);try{const state=await agentStatus(agentKey.trim());if(!state.ready)throw Error("Autorize a impressão e selecione uma impressora no agente.");setAgentPrinter(state.printer||"");setDirect(true);try{sessionStorage.setItem(agentStorageKey,agentKey.trim());}catch{}notifyAdmin("Agente conectado nesta sessão.","success");}catch(e){setDirect(false);setAgentPrinter("");notifyAdmin(systemErrorMessage(e,"Não foi possível conectar ao agente."),"error");}finally{setAgentBusy(false);}};
  const [batch,setBatch]=useState<Record<string,string>[]>([]);
  const [custom,setCustom]=useState<Record<string,string>>({});
+ type SourceRow={id:string;title:string;values:Record<string,string>};
+ const canCustomers=hasModule("customers")&&hasPermission("customers.view"),canOrders=hasModule("orders")&&hasPermission("orders.view"),canProducts=(hasModule("inventory")&&hasPermission("inventory.view"))||(hasModule("products")&&hasPermission("products.view"));
+ const [sourceKind,setSourceKind]=useState<"customer"|"order"|"product">(canProducts?"product":canCustomers?"customer":"order");
+ const [sourceTerm,setSourceTerm]=useState("");
+ const [sourceRows,setSourceRows]=useState<SourceRow[]>([]);
+ const [sourceBusy,setSourceBusy]=useState(false);
+ const lookup=async()=>{
+  if(sourceBusy||sourceTerm.trim().length<2||!allowed)return;
+  setSourceBusy(true);setSourceRows([]);
+  try {
+   const term=sourceTerm.trim();
+   if(sourceKind==="customer"&&canCustomers){
+    const result=await listExactCustomersPage({organizationId:org,page:1,pageSize:20,nameSearch:term});
+    setSourceRows(result.items.map(c=>({id:c.id,title:c.full_name||c.trade_name||c.legal_name||"Cliente",values:{cliente:c.full_name||c.trade_name||c.legal_name||""}})));
+   }else if(sourceKind==="order"&&canOrders){
+    const result=await listServiceOrdersPage({organizationId:org,page:1,pageSize:20,osNumberSearch:term,matchOrderNumberOrExternal:true});
+    setSourceRows(result.items.map(o=>({id:o.id,title:"OS "+o.os_number+" · "+(o.customer?.full_name||o.customer?.trade_name||""),values:{os:String(o.os_number||""),os_externa:String(o.external_os_number||""),cliente:o.customer?.full_name||o.customer?.trade_name||"",equipamento:o.equipment_type?.name||"",marca:o.equipment_brand?.name||"",modelo:o.equipment_model?.name||""}})));
+   }else if(sourceKind==="product"&&canProducts){
+    const matches=await searchInventoryProductRelations(org,term);
+    const ids=matches.filter(m=>m.is_direct).slice(0,20).map(m=>m.product_id);
+    if(ids.length){
+     const {data,error}=await db.from("products").select("id,name,sku,barcode,price").eq("organization_id",org).in("id",ids);
+     if(error)throw error;
+     setSourceRows((data||[]).map((p:any)=>({id:p.id,title:p.name+" · "+(p.sku||""),values:{produto:p.name||"",sku:p.sku||"",codigo:p.barcode||"",preco:p.price==null?"":Number(p.price).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}})));
+    }
+   }
+  }catch(e){fail(e);}finally{setSourceBusy(false);}
+ };
  const element=design.elements.find(e=>e.id===selected);
  const baseValues=useMemo(()=>({empresa:(activeOrganization as any)?.name||"",data:new Date().toLocaleDateString("pt-BR"),...custom}),[activeOrganization,custom]);
  const previewValues={...baseValues,...(batch[0]||{})};
@@ -144,6 +175,7 @@ export function PrintCenterPage({quick=false}:{quick?:boolean}){
  {element.kind==="text"&&<div className="flex flex-wrap items-center gap-3"><AdminSelect value={element.align} onValueChange={v=>update(element.id,{align:v as LabelElement["align"]})} options={[{value:"left",label:"Esquerda"},{value:"center",label:"Centralizado"},{value:"right",label:"Direita"}]}/><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={element.bold} onChange={e=>update(element.id,{bold:e.target.checked})}/> Negrito</label></div>}
  </div>}
  <div className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-bold">Variáveis e lote</h3><p className="text-xs text-muted-foreground">Use {"{{empresa}}"}, {"{{data}}"} ou nomes de colunas do CSV, como {"{{produto}}"}.</p>
+ {(canCustomers||canOrders||canProducts)&&<details className="rounded-lg border border-border p-3"><summary className="cursor-pointer text-xs font-semibold">Preencher a partir de um cadastro do CRM</summary><div className="mt-3 space-y-2"><AdminSelect value={sourceKind} onValueChange={v=>{setSourceKind(v as typeof sourceKind);setSourceRows([]);}} options={[...(canProducts?[{value:"product",label:"Produtos"}]:[]),...(canCustomers?[{value:"customer",label:"Clientes"}]:[]),...(canOrders?[{value:"order",label:"Ordens de serviço"}]:[])]}/><FInput label="Buscar por nome ou número da OS" value={sourceTerm} onChange={e=>setSourceTerm(e.target.value)}/><AdminButton variant="secondary" size="sm" disabled={sourceBusy||sourceTerm.trim().length<2} onClick={()=>void lookup()}>Buscar</AdminButton>{sourceRows.map(row=><button key={row.id} type="button" className="block w-full rounded-md border border-border p-2 text-left text-xs hover:bg-muted" onClick={()=>{setCustom(values=>({...values,...row.values}));setSourceRows([]);notifyAdmin("Variáveis preenchidas: "+Object.keys(row.values).map(k=>"{{"+k+"}}").join(", "),"success");}}>{row.title}</button>)}</div></details>}
  {vars.map(k=><FInput key={k} label={k} value={custom[k]||""} onChange={e=>setCustom(v=>({...v,[k]:e.target.value}))}/>)}
  <input type="file" accept=".csv,text/csv" aria-label="Importar lote CSV" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{setBatch(parseBatch(await f.text()));}catch(error){fail(error);}e.target.value="";}}/>
  {batch.length>0&&<div className="flex items-center justify-between text-xs"><span>{batch.length} registros importados</span><AdminButton variant="secondary" size="sm" onClick={()=>setBatch([])}>Limpar lote</AdminButton></div>}</div>
