@@ -52,3 +52,37 @@ export async function findUniKnowledge(db:any,organizationId:string,query:string
  if(error)throw Error("Base técnica temporariamente indisponível.");
  return Array.isArray(data)?data.slice(0,4):[];
 }
+
+export async function handleUniManagement(db:any,scope:UniScope,body:any,permissions:Set<unknown>,settings:any,respond:(body:unknown,status?:number)=>Response){
+ const reply=(error:string,status=400)=>respond({error},status);
+ const canManage=permissions.has("uni.knowledge.manage");
+ if(body.action==="uni_status")return respond({success:true,allow_advanced:settings?.allow_advanced===true,allow_web_search:settings?.allow_web_search===true,can_manage_knowledge:canManage});
+ if(body.action==="uni_usage"){
+  if(!permissions.has("uni.usage.view")&&!permissions.has("settings.update"))return reply("Sem acesso ao consumo da empresa.",403);
+  const {data,error}=await db.rpc("uni_agent_usage_summary",{p_org:scope.organizationId});
+  return error?reply("Consumo indisponível.",503):respond({success:true,usage:data,monthly_budget_usd:Number(settings?.monthly_budget_usd||0)});
+ }
+ if(!canManage)return reply("Sem permissão para gerenciar conhecimento.",403);
+ if(body.action==="uni_knowledge_list"){
+  const {data,error}=await db.from("uni_knowledge").select("id,category,brand,model,component,title,body,source_url,source_kind,status,created_at")
+  .eq("organization_id",scope.organizationId).order("created_at",{ascending:false}).limit(100);
+  return error?reply("Não foi possível carregar a base técnica.",503):respond({success:true,entries:data||[]});
+ }
+ if(body.action==="uni_knowledge_create"){
+  const text=(k:string,n:number)=>typeof body[k]==="string"?body[k].trim().slice(0,n):"";
+  const title=text("title",180),content=text("content",6000),kind=text("source_kind",30),source=text("source_url",1000);
+  if(!title||!content||!["manual","bulletin","validated_repair","procedure"].includes(kind))return reply("Preencha título, conhecimento e tipo.");
+  if(body.confirm_no_personal_data!==true)return reply("Confirme que o conteúdo não contém dados pessoais nem dados de clientes.");
+  if(source){try{if(new URL(source).protocol!=="https:")return reply("Informe uma fonte HTTPS.");}catch{return reply("Fonte inválida.");}}
+  const {error}=await db.from("uni_knowledge").insert({organization_id:scope.organizationId,created_by:scope.userId,category:text("category",100),brand:text("brand",100),model:text("model",120),component:text("component",120),title,body:content,source_kind:kind,source_url:source||null,status:"draft"});
+  return error?reply("Não foi possível cadastrar o conhecimento.",503):respond({success:true});
+ }
+ if(body.action==="uni_knowledge_review"){
+  if(typeof body.entry_id!=="string"||!uniUUID.test(body.entry_id)||!["approved","archived"].includes(body.status))return reply("Revisão inválida.");
+  if(body.status==="approved"&&body.confirm_validated!==true)return reply("Confirme a revisão técnica e a autorização de uso.");
+  const {data,error}=await db.from("uni_knowledge").update({status:body.status,approved_by:body.status==="approved"?scope.userId:null,approved_at:body.status==="approved"?new Date().toISOString():null})
+   .eq("id",body.entry_id).eq("organization_id",scope.organizationId).in("status",body.status==="approved"?["draft"]:["draft","approved"]).select("id").maybeSingle();
+  return error||!data?reply("Registro indisponível ou já revisado.",409):respond({success:true});
+ }
+ return reply("Ação inválida.");
+}
