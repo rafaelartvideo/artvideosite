@@ -9,5 +9,5 @@ export function printerOptions(servers:SharedPrinterServer[]){return servers.fil
 export function defaultSharedPrinter(servers:SharedPrinterServer[],saved:string):string{
  if(saved!=="none")return saved;
  const options=printerOptions(servers);
- return options.length===1&&options[0].online?options[0].value:"none";
+ return options.length===1?options[0].value:"none";
 }

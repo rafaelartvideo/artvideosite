@@ -75,3 +75,25 @@ test("etiqueta de estoque usa SKU próprio, preserva maiúsculas/minúsculas e s
  const ui=readFileSync(root+"presentation/InventoryLabelDialog.tsx","utf8");assert.match(ui,/listProductVariations/);assert.match(ui,/initialLabel=\{seed\}/);
  const stock=readFileSync("src/features/products/presentation/TabProducts.tsx","utf8");assert.match(stock,/ariaLabel="Imprimir etiqueta"/);assert.match(stock,/labelProduct.organizationId===activeOrganizationId/);
 });
+
+test("preferência da impressora é isolada por empresa e não redireciona impressora offline",async()=>{
+ const code=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(code,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const storage=new Map();const previous=globalThis.localStorage;
+ globalThis.localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+ try{
+  const server={id:"one",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+  const chosen=JSON.stringify(["one","L42"]);
+  assert.equal(p.defaultSharedPrinter([server],"none"),chosen);
+  assert.equal(p.defaultSharedPrinter([{...server,last_seen_at:null}],"none"),chosen);
+  assert.equal(p.defaultSharedPrinter([{...server,printers:["L42","A4"]}],"none"),"none");
+  p.savePreferredPrinter("empresa1","user",chosen);
+  assert.equal(p.readPreferredPrinter("empresa1","user"),chosen);
+  assert.equal(p.readPreferredPrinter("empresa2","user"),"none");
+  assert.equal(p.defaultSharedPrinter([],chosen),chosen);
+ }finally{if(previous===undefined)delete globalThis.localStorage;else globalThis.localStorage=previous;}
+ const ui=readFileSync(root+"presentation/InventoryLabelDialog.tsx","utf8");
+ assert.ok((await transformWithEsbuild(ui,"InventoryLabelDialog.tsx",{loader:"tsx"})).code);
+ assert.match(ui,/footer=\{/);assert.match(ui,/dispatchSharedLabel/);
+});

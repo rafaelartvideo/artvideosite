@@ -2,7 +2,7 @@ import {readOrderLabelLayout} from "@/features/orders/domain/order-label-print";
 import {createElement,DEFAULT_PAPER,type LabelDesign} from "../domain/label-design";
 import {defaultSharedPrinter,readPreferredPrinter} from "../domain/printer-preference";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
-export async function printOrderLabelDirect(org:string,uid:string,order:{os_number?:string|number|null;external_os_number?:string|null}):Promise<boolean>{
+export async function printOrderLabelDirect(org:string,uid:string,order:{os_number?:string|number|null;external_os_number?:string|number|null}):Promise<boolean>{
  const servers=await fetchSharedPrinters(org);
  const destination=defaultSharedPrinter(servers,readPreferredPrinter(org,uid));
  if(destination==="none")return false;

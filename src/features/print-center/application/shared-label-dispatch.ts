@@ -20,3 +20,8 @@ export async function dispatchSharedLabel({org,destination,servers,design,quanti
  if(queueError)throw queueError;
  return dispatchId;
 }
+
+export async function recordBrowserLabel({org,design,quantity,start,name,values}:{org:string;design:LabelDesign;quantity:number;start:number;name:string;values:Record<string,string>}){
+ const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:name.slice(0,100),printer_name:"Navegador",quantity,start_position:start,design,variables:values,batch:[],dispatch_id:null});
+ if(error)throw error;
+}
