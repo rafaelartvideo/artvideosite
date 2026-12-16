@@ -75,11 +75,11 @@ sealed class ServerConfigurationForm:Form
     readonly CheckBox filaEnabled=new(){Text="Ativar integração da Fila (opcional)",AutoSize=true};
     readonly NumericUpDown start=new(){Minimum=0,Maximum=23,Value=7,Dock=DockStyle.Fill};
     readonly NumericUpDown end=new(){Minimum=0,Maximum=23,Value=20,Dock=DockStyle.Fill};
-    readonly Label description=new(){Dock=DockStyle.Fill,AutoSize=true,Text="Gere um código de pareamento na Central de impressão do CRM."};
+    readonly Label description=new(){Dock=DockStyle.Fill,AutoSize=true,Text="No CRM, clique em Vincular computador e copie o código."};
     SourceConfig? crm,fila;
     public ServerConfigurationForm()
     {
-        Text="Union Print Agent · Configurar servidor";Width=640;Height=545;StartPosition=FormStartPosition.CenterParent;
+        Text="Union Print Agent · Vincular computador";Width=640;Height=545;StartPosition=FormStartPosition.CenterParent;
         var grid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=9,Padding=new Padding(16),AutoScroll=true};
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,155));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         for(int i=0;i<9;i++)grid.RowStyles.Add(new RowStyle(i==5?SizeType.Percent:SizeType.AutoSize,i==5?100:0));
@@ -134,7 +134,7 @@ sealed class ServerConfigurationForm:Form
             if(crmEnabled.Checked&&selected.Length==0)throw new InvalidOperationException("Selecione ao menos uma impressora compartilhada.");
             if(crmEnabled.Checked&&code.Length>0){
                 if(code.Length!=64||!code.All(c=>Uri.IsHexDigit(c)))throw new InvalidOperationException("Código de pareamento inválido.");
-                using var response=await PairHttp.PostAsJsonAsync("https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-print-pairing",new{code});
+                using var response=await PairHttp.PostAsJsonAsync("https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-print-pairing",new{code,computerName=Environment.MachineName});
                 if(!response.IsSuccessStatusCode)throw new InvalidOperationException((int)response.StatusCode switch {
                     400=>"Código de pareamento inválido.",
                     403=>"Código expirado, inválido ou já utilizado. Gere outro no CRM.",

@@ -4,12 +4,13 @@ const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toSt
 const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,"0")).join("");
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return reply({error:"Método inválido"},405);
- let code:string;
+ let code:string;let computerName="";
  try{
   const reader=req.body?.getReader();if(!reader)return reply({error:"Código inválido"},400);
   const chunks:Uint8Array[]=[];let length=0;
   for(;;){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>1024){await reader.cancel();return reply({error:"Código inválido"},400);}chunks.push(value);}
   const body=JSON.parse(await new Blob(chunks).text());code=String(body.code||"").trim().toLowerCase();
+  if(typeof body.computerName==="string")computerName=body.computerName.trim().replace(/[^a-zA-Z0-9_.-]/g,"").slice(0,60);
   if(!/^[a-f0-9]{64}$/.test(code))return reply({error:"Código inválido"},400);
  }catch{return reply({error:"Código inválido"},400);}
  const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),publicKey=Deno.env.get("SUPABASE_ANON_KEY");
@@ -37,6 +38,8 @@ Deno.serve(async(req)=>{
    throw Error("finish");
   }
   completed=true;
+  // Name newly enrolled computers only; never overwrite an existing custom name.
+  if(computerName){try{await admin.from("union_print_servers").update({name:computerName}).eq("id",sid).like("name","Nova estação · %").eq("realtime_user_id",userId);}catch{/* A display name is optional. */}}
   return reply({kind:"crm",url,publicKey,email,password,token,serverId:sid,enabled:true});
  }catch{
   console.error("print_pairing_failed",{stage});

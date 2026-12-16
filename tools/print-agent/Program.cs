@@ -14,6 +14,7 @@ using Microsoft.Extensions.Hosting;
 namespace UnionWorld.PrintAgent;
 
 record PrintRequest(double WidthMm, double HeightMm, string[] Pages);
+record LocalStation(string ServerId,string? Printer);
 
 static class Program
 {
@@ -47,6 +48,7 @@ sealed class AgentForm : Form
     int generation;
     readonly Label remoteStatus=new(){Dock=DockStyle.Top,Height=48,Text="Servidor da empresa: não configurado."};
     string? chosenPrinter;
+    LocalStation? localStation;
     volatile bool printingEnabled;
     WebApplication? app;
 
@@ -189,6 +191,7 @@ sealed class AgentForm : Form
     void StartRemoteWorkers()
     {
         try {
+            Volatile.Write(ref localStation,null);
             var cfg=ServerConfigStore.Read();
             if(cfg==null){remoteStatus.Text="Servidor da empresa: não configurado.";return;}
             int currentGeneration=generation;
@@ -206,6 +209,12 @@ sealed class AgentForm : Form
                 try{
                     var worker=new RemotePrintWorker(source,message=>Report(source.Kind,message),gate);
                     Report(source.Kind,source.Kind+": iniciando conexão privada.");
+                    if(source.Kind=="crm"&&Guid.TryParse(source.ServerId,out var stationId)){
+                        var installed=PrinterSettings.InstalledPrinters.Cast<string>().Where(p=>(source.AllowedPrinters??Array.Empty<string>()).Contains(p,StringComparer.Ordinal)).ToArray();
+                        var defaultName=new PrinterSettings().PrinterName;
+                        var preferred=installed.Contains(defaultName,StringComparer.Ordinal)?defaultName:installed.Length==1?installed[0]:null;
+                        Volatile.Write(ref localStation,new LocalStation(stationId.ToString(),preferred));
+                    }
                     remoteTasks.Add(Task.Run(()=>worker.Run(workerToken)));
                 }catch{Report(source.Kind,source.Kind+": configuração inválida; as outras fontes continuam.");}
             }
@@ -243,9 +252,12 @@ sealed class AgentForm : Form
                 context.Response.Headers["Access-Control-Allow-Private-Network"] = "true";
                 context.Response.StatusCode = 204; return;
             }
+            // Read-only routing hint for the exact CRM origin on loopback. Never expose credentials.
+            if (HttpMethods.IsGet(context.Request.Method) && context.Request.Path == "/station") { await next(); return; }
             if (!Authorized(context)) { context.Response.StatusCode = 401; return; }
             await next();
         });
+        app.MapGet("/station", () => Results.Json(Volatile.Read(ref localStation)));
         app.MapGet("/status", () => Results.Json(new { ready = printingEnabled && !string.IsNullOrWhiteSpace(Volatile.Read(ref chosenPrinter)), printer = Volatile.Read(ref chosenPrinter) }));
         app.MapPost("/print", async (PrintRequest request) => {
             var printer = Volatile.Read(ref chosenPrinter);
