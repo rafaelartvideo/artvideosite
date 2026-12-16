@@ -19,7 +19,10 @@ test("cancellation password is validated server-side and history is read from or
  assert.match(tab,/sections.push\("payables"\);[\s\S]*?sections.push\("cancelled"\);[\s\S]*?sections.push\("movements"\)/);
  assert.ok(!tab.includes("FinanceCancelledSettlementsDialog"));
  const panel=read("src/features/finance/presentation/FinanceSettlementPanel.tsx");
- assert.ok(panel.includes("await onReverse(reverseId, reason, password)"));
+ assert.ok(panel.includes("onRequestReverse(item.id)"));
+ const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+ assert.ok(entries.includes("settlementId:selectedReverse.id,reason:reverseReason.trim(),password:reversePassword"));
+ assert.doesNotMatch(panel, /<AdminDialog/);
 });
 
 test("cancellation shortcuts and live finance loss queries share the established permission and reversal flow",()=>{
@@ -35,8 +38,8 @@ test("cancellation shortcuts and live finance loss queries share the established
  assert.ok(entries.includes('className="mr-auto"'));
  assert.ok(entries.includes('hasPermission("finance.settlements.reverse")'));
  const panel=read("src/features/finance/presentation/FinanceSettlementPanel.tsx");
- assert.ok(panel.includes("cancellable.length === 1"));
- assert.ok(panel.includes("Selecione a baixa que deseja cancelar."));
+ assert.ok(entries.includes("cancellable.length === 1"));
+ assert.ok(entries.includes("Selecione a baixa..."));
  const sync=read("src/infrastructure/query/QueryRealtimeSync.tsx");
  assert.ok(sync.includes('{ table: "financial_losses", keys: [["finance", "losses"]] }'));
  assert.ok(sync.includes('{ table: "service_order_terminal_closures", keys: [["finance", "losses"]] }'));
