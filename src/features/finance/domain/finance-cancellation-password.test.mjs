@@ -144,3 +144,22 @@ test("canceladas tem contagem própria e abre extrato de auditoria sem mudar de 
  assert.match(detail,/Valor cancelado/);
  assert.match(docs,/!readOnly && hasPermission\("finance.documents.manage"\)/);
 });
+
+
+test("conta não recebida ou paga pode ser cancelada sem criar baixa fictícia",()=>{
+ const sql=read("supabase/migrations/20261216130453_finance_cancel_unpaid_entry.sql");
+ const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+ const hook=read("src/features/finance/application/useFinanceEntries.ts");
+ const view=read("src/features/finance/presentation/FinanceCancellationDialogs.tsx");
+ assert.match(sql,/private\.can_access_finance\(p_organization_id,'finance.settlements.reverse'\)/);
+ assert.match(sql,/extensions\.crypt\(p_password,v_hash\)/);
+ assert.match(sql,/for update/);
+ assert.match(sql,/approval_status='cancelled'/);
+ assert.match(sql,/unpaid_entry_cancelled/);
+ assert.match(sql,/security_invoker=true/);
+ assert.doesNotMatch(sql,/insert into public\.financial_(settlements|movements)/i);
+ assert.match(hook,/unpaid\?"cancel_unpaid_financial_entry_v1":"cancel_financial_reported_receipts_v1"/);
+ assert.equal((entries.match(/openReportedCancellation\(entry.id,true\)/g)||[]).length,2);
+ assert.match(entries,/allowReversal=\{!unpaidCancellation\}/);
+ assert.match(view,/row.cancellation_kind==="unpaid_entry"\?"Sem baixa"/);
+});

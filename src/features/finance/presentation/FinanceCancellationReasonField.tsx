@@ -11,7 +11,7 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 export const isFinanceReversalReason=(reason:string)=>["estorno","estorno ou devolução do pagamento"].includes(reason.trim().toLocaleLowerCase("pt-BR"));
 const defaults = ["Baixa lançada em duplicidade", "Valor incorreto", "Forma de pagamento incorreta", "Conta financeira incorreta", "Pagamento não recebido", "Baixa vinculada à conta incorreta", "Erro de lançamento", "Estorno ou devolução do pagamento"];
 
-export function FinanceCancellationReasonField({value,onChange,disabled=false,error}:{value:string;onChange:(value:string)=>void;disabled?:boolean;error?:string}){
+export function FinanceCancellationReasonField({value,onChange,disabled=false,error,allowReversal=true}:{value:string;onChange:(value:string)=>void;disabled?:boolean;error?:string;allowReversal?:boolean}){
  const {activeOrganizationId}=useAuth();
  const client=useQueryClient();
  const key=["finance","cancellation-reasons",activeOrganizationId];
@@ -23,10 +23,11 @@ export function FinanceCancellationReasonField({value,onChange,disabled=false,er
   if(error)throw error;
   return (data||[]).map((row:{reason:string})=>row.reason) as string[];
  }});
- const options=[...new Set([...defaults,...(reasons.data||[]),...(value?[value]:[])])];
+ const options=[...new Set([...defaults,...(reasons.data||[]),...(value?[value]:[])])].filter(reason=>allowReversal||!isFinanceReversalReason(reason));
  const create=async()=>{
   const name=draft.trim();
   if(!activeOrganizationId||saving||name.length<3||name.length>200)return;
+  if(!allowReversal&&isFinanceReversalReason(name)){notifyAdmin("Não existe pagamento para estornar.","warning");return;}
   const duplicate=options.find(item=>item.toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR"));
   if(duplicate){onChange(duplicate);setCreating(false);return;}
   setSaving(true);

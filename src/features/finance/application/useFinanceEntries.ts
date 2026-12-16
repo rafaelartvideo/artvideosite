@@ -165,7 +165,7 @@ export function useFinanceEntries(
     },
   });
 
-  const cancelReportedMutation=useMutation({gcTime:0,mutationFn:async({entryId,reason,password}:{entryId:string;reason:string;password:string})=>{const {data,error}=await (supabase as any).rpc("cancel_financial_reported_receipts_v1",{p_organization_id:organizationId,p_entry_id:entryId,p_reason:reason,p_password:password});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Não foi possível cancelar o recebimento.");return data;},onSuccess:async(_result,variables)=>{void queryClient.invalidateQueries({queryKey:["finance","cancelled-settlements",organizationKey]});await invalidateEntry(variables.entryId);}});
+  const cancelReportedMutation=useMutation({gcTime:0,mutationFn:async({entryId,reason,password,unpaid=false}:{entryId:string;reason:string;password:string;unpaid?:boolean})=>{const {data,error}=await (supabase as any).rpc(unpaid?"cancel_unpaid_financial_entry_v1":"cancel_financial_reported_receipts_v1",{p_organization_id:organizationId,p_entry_id:entryId,p_reason:reason,p_password:password});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Não foi possível cancelar o lançamento.");return data;},onSuccess:async(_result,variables)=>{void queryClient.invalidateQueries({queryKey:["finance","cancelled-settlements",organizationKey]});await invalidateEntry(variables.entryId);}});
   return {
     cancelReportedMutation,
     organizationId,
