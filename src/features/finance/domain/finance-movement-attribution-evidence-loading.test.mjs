@@ -49,9 +49,11 @@ test("extrato e contas a receber mostram carregamento de anexo e prévia de imag
   assert.match(gallery, /onLoad=\{\(\)=>setLoaded\(true\)\}/);
   assert.match(gallery, /onError=\{\(\)=>setFailed\(true\)\}/);
   assert.match(gallery, /animate-spin/);
-  assert.match(section, /Carregando comprovante e evidência de entrega/);
+  assert.match(section, /Consultando evidências/);
+  assert.match(section, /documents.isPending && documents.isFetching/);
   assert.match(section, /Carregando prévia de/);
-  assert.match(section, /Salvando as evidências da OS/);
+  assert.doesNotMatch(section, /Salvando as evidências da OS|Carregando comprovante e evidência de entrega/);
+  assert.match(read("src/features/orders/presentation/OrderCompletionModal.tsx"), /loading=\{saving\}/);
 });
 
 test("extrato prepara dados antes de expandir, usa totais filtrados e três colunas",async()=>{
