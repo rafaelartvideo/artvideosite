@@ -1,3 +1,4 @@
+import { handleUniChat } from "./uni-chat.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 
 const headers={
@@ -52,6 +53,7 @@ Deno.serve(async request=>{
     const {data:member,error:memberError}=await db.from("organization_members")
       .select("role_id,is_owner,status").eq("organization_id",organizationId).eq("user_id",user.id).eq("status","active").maybeSingle();
     if(memberError||!member)return respond({error:"Usuário sem acesso à empresa"},403);
+    if(body?.action==="uni_chat")return await handleUniChat({body,organizationId,userId:user.id,db,userClient,respond});
     const {data:module}=await db.from("organization_modules").select("is_enabled,settings")
       .eq("organization_id",organizationId).eq("module_key","ai").maybeSingle();
     const {data:system}=await db.from("system_modules").select("is_active").eq("key","ai").maybeSingle();
