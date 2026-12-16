@@ -141,7 +141,10 @@ export function FinanceSettlementDialog({
   const gross = settlementScope === "all" ? settlementParts.reduce((sum,part)=>sum+moneyCents(part.gross),0)/100 : settlementCashAmount({
     principal: principalValue, interest: Number(interest || 0), penalty: Number(penalty || 0), additions: Number(additions || 0), discount: Number(discount || 0),
   });
-  const fee = settlementScope === "all" ? settlementParts.reduce((sum,part)=>sum+moneyCents(part.fee),0)/100 : detail.entry_type === "receivable" && selectedMethod
+  const firstPart = settlementParts[0];
+  const unifiedPayment = settlementParts.length > 1 && settlementParts.every(part=>part.payment_method_id===firstPart.payment_method_id&&part.financial_account_id===firstPart.financial_account_id&&part.occurred_at===firstPart.occurred_at);
+  const unifiedMethod = unifiedPayment ? activeMethods.find(method=>method.id===firstPart.payment_method_id) : undefined;
+  const fee = settlementScope === "all" ? unifiedMethod ? paymentMethodFee(gross,unifiedMethod.percentage_fee,unifiedMethod.fixed_fee) : settlementParts.reduce((sum,part)=>sum+moneyCents(part.fee),0)/100 : detail.entry_type === "receivable" && selectedMethod
     ? paymentMethodFee(gross, selectedMethod.percentage_fee, selectedMethod.fixed_fee) : 0;
   const net = settlementNetAmount(gross, fee);
   const selectInstallment = (id: string) => {
@@ -220,7 +223,7 @@ export function FinanceSettlementDialog({
     else if (fee > gross) nextErrors.principal = "A taxa financeira não pode superar o valor da baixa.";
     if (settlementScope === "all") {
       if (!parts.length || parts.length > 200 || openInstallments.some(item => parts.filter(p=>p.installment_id===item.id).reduce((sum,p)=>sum+moneyCents(p.principal),0)!==moneyCents(item.original_amount)-moneyCents(item.settled_amount))) nextErrors.principal = "Distribua exatamente o saldo de cada parcela entre as formas de pagamento.";
-      else if (settlementParts.some(part => part.principal_amount <= 0 || part.gross <= 0 || part.fee > part.gross || !part.occurred_at)) nextErrors.principal = "Confira os valores, taxas e datas de cada pagamento.";
+      else if (settlementParts.some(part => part.principal_amount <= 0 || part.gross <= 0 || (!unifiedPayment && part.fee > part.gross) || !part.occurred_at)) nextErrors.principal = "Confira os valores, taxas e datas de cada pagamento.";
       if (settlementParts.some(part=>!activeMethods.some(m=>m.id===part.payment_method_id))) nextErrors.method = "Selecione a forma de pagamento de todas as parcelas.";
       if (settlementParts.some(part=>!activeAccounts.some(a=>a.id===part.financial_account_id))) nextErrors.account = "Selecione a conta financeira de todos os pagamentos.";
     } else {
@@ -312,7 +315,7 @@ export function FinanceSettlementDialog({
         <FInput label="Data e hora" required type="datetime-local" value={occurredAt} onChange={(event: any) => setOccurredAt(event.target.value)} />
       </div> : <section className="space-y-3 rounded-xl border border-border p-3">
         <p className="text-sm font-bold">Parcelas e formas de pagamento</p>
-        <p className="text-xs text-muted-foreground">Cada parcela mantém sua forma prevista. Divida um pagamento se necessário; juros e descontos são rateados proporcionalmente. Cada parte tem sua própria taxa.</p>
+        <p className="text-xs text-muted-foreground">Cada parcela mantém sua forma prevista. Divida um pagamento se necessário; juros e descontos são rateados proporcionalmente. Pagamentos com a mesma forma, conta e data/hora serão consolidados em uma única baixa.</p>
         {openInstallments.map(item=><div key={item.id} className="space-y-2 border-t border-border pt-3">
           <div className="flex items-center justify-between gap-2"><span className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold"><span>Parcela {item.installment_number}/{item.total_installments} · {formatCurrency(Number(item.original_amount)-Number(item.settled_amount))}</span>{receiptBadge(item) && <span title={receiptBadge(item)?.description} className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-500/30 dark:text-blue-300">{receiptBadge(item)?.text}</span>}</span>
             <AdminButton variant="tertiary" size="sm" disabled={saving || parts.length>=200} onClick={()=>setParts(current=>[...current,{key:crypto.randomUUID(),installment_id:item.id,principal:"0",...defaultsFor(item)}])}><Plus size={14}/> Dividir</AdminButton></div>
@@ -323,7 +326,7 @@ export function FinanceSettlementDialog({
               <FSelect label="Conta financeira" value={part.accountId} required options={[{value:"",label:"Selecionar..."},...activeAccounts.map(a=>({value:a.id,label:a.name}))]} onChange={(event:any)=>patchPart(part.key,{accountId:event.target.value})}/>
               <FInput label="Data e hora" type="datetime-local" value={part.occurredAt} onChange={(event:any)=>patchPart(part.key,{occurredAt:event.target.value})}/>
             </div>
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>Taxa: {formatCurrency(settlementParts[index].fee)} · Líquido: {formatCurrency(settlementNetAmount(settlementParts[index].gross,settlementParts[index].fee))}</span>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{unifiedPayment?"Incluída na baixa única":<>Taxa: {formatCurrency(settlementParts[index].fee)} · Líquido: {formatCurrency(settlementNetAmount(settlementParts[index].gross,settlementParts[index].fee))}</>}</span>
               {parts.filter(p=>p.installment_id===item.id).length>1 && <AdminIconButton ariaLabel="Remover divisão" onClick={()=>setParts(current=>current.filter(p=>p.key!==part.key))}><Trash2 size={14}/></AdminIconButton>}</div>
           </div>)}
         </div>)}
