@@ -10,6 +10,7 @@ type Props = {
   legend?: ReactNode;
   pending?: boolean;
   pendingText?: string | false;
+  pendingDelayMs?: number;
   countLabel?: string;
   hasActiveFilters?: boolean;
   square?: boolean;
@@ -34,7 +35,7 @@ function findScrollRoot(node: HTMLElement) {
  * A camada de dados do módulo controla cursor/páginas, cache e permissões.
  */
 export function AdminProgressiveTable({
-  children, className, legend, pending=false, pendingText, countLabel, hasActiveFilters, square, fadeBottom=false, fill = false, loadedCount, totalCount, hasMore, loadingMore,
+  children, className, legend, pending=false, pendingText, pendingDelayMs, countLabel, hasActiveFilters, square, fadeBottom=false, fill = false, loadedCount, totalCount, hasMore, loadingMore,
   loadMoreError, onLoadMore, onRetry,
 }: Props) {
   const initialLoading = pending || isValidElement<{variant?:string}>(children) && ((children.type === AdminWorkspaceSkeleton && (!children.props.variant || children.props.variant === "table")) || children.type === OperationPreparing);
@@ -94,7 +95,7 @@ export function AdminProgressiveTable({
       {countLabel && <div className="flex min-h-[38px] items-center gap-x-4 border-t border-transparent px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros"><span className="ml-auto min-w-[24ch] text-right tabular-nums"><span aria-hidden="true">&nbsp;</span></span></div>}
     </AdminCard>}
     {!legend && !pending && children}
-    {(legend || pending) && pendingText!==false && <LoadingState text={pendingText||"Consultando registros..."} delayMs={700} />}
+    {(legend || pending) && pendingText!==false && <div className={fill?"flex min-h-0 flex-1 items-center justify-center":"min-w-0"}><LoadingState text={pendingText||"Consultando registros..."} delayMs={pendingDelayMs} /></div>}
   </>;
   return <div ref={surface} className={fill?"relative flex min-w-0 flex-1 flex-col":"relative min-w-0"}>
     <AdminCard className={fill?`flex flex-1 flex-col ${className||""}`:className} square={square}>
