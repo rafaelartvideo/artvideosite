@@ -709,7 +709,7 @@ test("post-sale navigation and filters preserve the operational access boundary"
  const workspace=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
  const activities=read("src/features/customers/presentation/CrmActivitiesWorkspace.tsx");
  const followup=read("src/features/customers/presentation/CrmFollowupWorkspace.tsx");
- assert.match(workspace,/<CrmActivitiesWorkspace[^>]*onOpenOrder=\{onOpenOrder\}/);
+ assert.match(workspace,/<CrmActivitiesWorkspace(?:(?!\/>)[\s\S])*?onOpenOrder=\{onOpenOrder\}/);
  assert.match(activities,/<CrmFollowupWorkspace[^>]*onOpenOrder=\{onOpenOrder\}/);
  assert.match(followup,/canOpenOrder=enabled&&hasPermission\("orders.details.view"\)&&!!onOpenOrder/);
  assert.match(followup,/r.source_kind==="os"&&canOpenOrder/);
@@ -720,4 +720,14 @@ test("post-sale navigation and filters preserve the operational access boundary"
  assert.match(followup,/\[\.\.\.key,since,filter,source,search,1\]/);
  assert.match(followup,/window.clearTimeout\(t\)/);
  assert.match(followup,/fadeBottom countLabel="acompanhamentos"/);
+});
+
+test("post-sale quick filters and upcoming contacts remain read-only and scoped",()=>{
+ const ui=read("src/features/customers/presentation/CrmFollowupWorkspace.tsx");
+ assert.match(ui,/import \{AdminSearchTextField\} from "@\/shared\/ui\/admin\/AdminSearchPanel"/);
+ assert.match(ui,/filter==="upcoming"\)req=req.in\("status",\["pending","no_response"\]\).gt\("due_on",today\(\)\)/);
+ assert.match(ui,/quickFilter=\(value:string\)=>\{setSource\("all"\);setName\(""\);setSearch\(""\);setFilter\(value\);\}/);
+ assert.match(ui,/onClick=\{\(\)=>quickFilter\(x.filter!\)\}/);
+ assert.match(ui,/refresh=\(\)=>\{void q.refetch\(\);void summary.refetch\(\);\}/);
+ assert.match(ui,/indicadores são gerais, independentemente dos filtros da tabela/);
 });
