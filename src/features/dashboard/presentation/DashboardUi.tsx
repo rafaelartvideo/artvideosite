@@ -87,6 +87,7 @@ export function DashboardPanel({
   headerAside,
   children,
   className,
+  headerClassName,
 }: {
   title: string;
   subtitle?: string;
@@ -95,10 +96,11 @@ export function DashboardPanel({
   headerAside?: ReactNode;
   children: ReactNode;
   className?: string;
+  headerClassName?: string;
 }) {
   return (
     <AdminCard className={cn("flex h-[580px] min-h-0 w-full min-w-0 flex-col overflow-hidden", className)}>
-      <AdminCardHeader className="min-h-[52px] py-2.5">
+      <AdminCardHeader className={cn("min-h-[52px] py-2.5",headerClassName)}>
         <div className="flex min-w-0 items-center gap-2.5">
           {Icon && <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0057e7]/8 text-[#0057e7]"><Icon size={15} /></div>}
           <div className="min-w-0">
@@ -107,7 +109,7 @@ export function DashboardPanel({
           </div>
         </div>
         {(headerAside || onOpen) && (
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex max-w-full shrink-0 items-center gap-2">
             {headerAside}
             {onOpen && (
               <button type="button" onClick={onOpen} className="inline-flex shrink-0 cursor-default items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-black uppercase tracking-wide text-[#0057e7] hover:bg-[#0057e7]/5">
