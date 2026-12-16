@@ -1,0 +1,70 @@
+-- Disposable database only. No production data or secrets.
+\set ON_ERROR_STOP on
+create role anon nologin;
+create role authenticated nologin;
+create role service_role nologin bypassrls;
+create table public.organizations(id uuid primary key,status text,settings jsonb default '{}');
+create table public.system_modules(key text primary key,name text,description text,category text,sort_order integer,is_active boolean);
+create table public.organization_modules(organization_id uuid references public.organizations(id),module_key text references public.system_modules(key),is_enabled boolean,settings jsonb default '{}',primary key(organization_id,module_key));
+create table public.organization_members(organization_id uuid,user_id uuid,status text);
+create table public.permissions(id uuid primary key default gen_random_uuid(),key text unique,label text,description text,module_name text,sort_order integer);
+create table public.service_orders(id uuid primary key,organization_id uuid not null references public.organizations(id));
+grant usage on schema public to service_role,authenticated,anon;
+grant select on public.organizations,public.organization_modules,public.system_modules,public.organization_members to service_role;
+\ir ../../docs/uni/sql/01-agent-foundation.candidate.sql
+\ir ../../docs/uni/sql/02-conversations-knowledge.candidate.sql
+insert into public.organizations(id,status) values ('00000000-0000-4000-8000-000000000001','active'),('00000000-0000-4000-8000-000000000002','active');
+insert into public.organization_members values ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011','active'),('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000022','active');
+insert into public.organization_modules values ('00000000-0000-4000-8000-000000000001','uni',true,'{"monthly_budget_usd":500}'),('00000000-0000-4000-8000-000000000002','uni',true,'{}');
+insert into public.uni_agent_entitlements(organization_id,monthly_budget_usd,allow_advanced,allow_web_search,updated_by) values
+ ('00000000-0000-4000-8000-000000000001',1,true,true,'00000000-0000-4000-8000-000000000011'),
+ ('00000000-0000-4000-8000-000000000002',0,false,false,'00000000-0000-4000-8000-000000000022');
+do $$begin
+ if (select is_active from public.system_modules where key='uni') then raise exception 'Uni activated automatically'; end if;
+end$$;
+set role service_role;
+do $$begin
+ begin
+ perform public.uni_agent_reserve('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011',false,false);
+ raise exception 'unexpected success';
+ exception when others then if sqlerrm not like '%não contratado%' then raise; end if; end;
+end$$;
+reset role;
+update public.system_modules set is_active=true where key='uni';
+set role service_role;
+do $$
+declare rid uuid; chosen text; amount numeric; report jsonb;
+begin
+ select reservation_id,model_id into rid,chosen from public.uni_agent_reserve('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011',true,true);
+ if chosen<>'gpt-6.2-sol' then raise exception 'wrong model'; end if;
+ amount:=public.uni_agent_finalize(rid,2500,600,1);
+ if amount<>0.021 then raise exception 'wrong price %',amount; end if;
+ report:=public.uni_agent_usage_summary('00000000-0000-4000-8000-000000000001');
+ if (report->>'spent_usd')::numeric<>0.021 or (report->>'requests')::integer<>1 then raise exception 'wrong report %',report; end if;
+ begin perform public.uni_agent_reserve('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000022',false,false); raise exception 'unexpected success'; exception when others then if sqlerrm not like '%Limite mensal%' then raise; end if; end;
+ begin perform public.uni_agent_reserve('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000022',false,false); raise exception 'unexpected success'; exception when others then if sqlerrm not like '%Sem permissão%' then raise; end if; end;
+ begin perform public.uni_agent_reserve('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000022',true,false); raise exception 'unexpected success'; exception when others then if sqlerrm not like '%avançado não contratado%' then raise; end if; end;
+end$$;
+reset role;
+insert into public.uni_knowledge(organization_id,title,body,source_kind,status,approved_by,approved_at,created_by) values
+ (null,'Manual Alpha','backlight fonte','manual','approved','00000000-0000-4000-8000-000000000011',now(),'00000000-0000-4000-8000-000000000011'),
+ ('00000000-0000-4000-8000-000000000001','Caso A','backlight','validated_repair','approved','00000000-0000-4000-8000-000000000011',now(),'00000000-0000-4000-8000-000000000011'),
+ ('00000000-0000-4000-8000-000000000002','Caso B','backlight','validated_repair','approved','00000000-0000-4000-8000-000000000022',now(),'00000000-0000-4000-8000-000000000022'),
+ ('00000000-0000-4000-8000-000000000001','Rascunho','backlight','validated_repair','draft',null,null,'00000000-0000-4000-8000-000000000011');
+set role service_role;
+do $$declare result text[];begin
+ select array_agg(title order by title) into result from public.uni_knowledge_search('00000000-0000-4000-8000-000000000001','backlight',true);
+ if result<>array['Caso A','Manual Alpha'] then raise exception 'knowledge scope failure %',result; end if;
+ select array_agg(title) into result from public.uni_knowledge_search('00000000-0000-4000-8000-000000000001','backlight',false);
+ if result<>array['Manual Alpha'] then raise exception 'private knowledge without grant'; end if;
+end$$;
+reset role;
+set role authenticated;
+do $$begin
+ begin perform public.uni_agent_reserve('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011',false,false);raise exception 'unexpected success';exception when insufficient_privilege then null;end;
+ begin select count(*) from public.uni_threads;raise exception 'unexpected success';exception when insufficient_privilege then null;end;
+ begin select count(*) from public.uni_knowledge;raise exception 'unexpected success';exception when insufficient_privilege then null;end;
+ begin update public.uni_agent_entitlements set monthly_budget_usd=500;raise exception 'unexpected success';exception when insufficient_privilege then null;end;
+end$$;
+reset role;
+select 'Uni SQL fixture passed' as result;
