@@ -1907,3 +1907,20 @@ test("Atendimentos mostra loading imediato e preserva as conversas durante atual
  assert.match(modal,/<LoadingState text=\{state.message \|\| "Consultando números\.\.\."\} delayMs=\{0\}/);
  assert.match(modal,/<LoadingState text="Carregando atendimento\.\.\." delayMs=\{0\}/);
 });
+
+
+test("modal externo fecha após finalizar ou devolver à fila, sem exibir seleção vazia",async()=>{
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
+ const action=inbox.slice(inbox.indexOf("  const operate = async"),inbox.indexOf("  // Visualizar ou digitar"));
+ assert.match(action,/const closeEmbeddedOnSuccess=embedded && \(action==="finish" \|\| action==="return_queue"\)/);
+ assert.match(action,/if\(action==="finish" && !closeEmbeddedOnSuccess\)\{[\s\S]*?setSelectedId\(null\)/);
+ assert.ok(action.indexOf("await operateUnionWhatsAppInbox")<action.indexOf("if(closeEmbeddedOnSuccess)"));
+ assert.match(action,/confirmed=true;[\s\S]*?if \(!sameScope\(\)\) return;[\s\S]*?if\(closeEmbeddedOnSuccess\)\{[\s\S]*?if\(attendanceViewMountedRef.current && selectedIdRef.current===conversationId\)onBack\(\);\s*return;/);
+ assert.ok(action.indexOf("if(closeEmbeddedOnSuccess)")<action.indexOf('if (action !== "assume"'));
+ assert.doesNotMatch(action.slice(action.indexOf("} catch (reason)")),/onBack\(\)/);
+ assert.match(inbox,/attendanceViewMountedRef.current=false/);
+ assert.equal((modal.match(/onBack=\{onClose\}/g)||[]).length,2);
+ assert.match(action,/await refresh\(true\)/);
+ assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
+});
