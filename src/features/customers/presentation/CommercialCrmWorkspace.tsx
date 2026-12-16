@@ -20,7 +20,7 @@ export function CommercialCrmWorkspace({section,onSection,onOpenCustomer,onOpenO
  if(!enabled)return null;
  if(current==="campaigns")return <CrmCampaignsWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")}/>;
  if(current==="goals")return <CrmNavigationProvider section={current} onSelect={s=>onSection(s as CommercialSection)}><CrmGoalsWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")}/></CrmNavigationProvider>;
- if(current==="activities")return <CrmNavigationProvider section={current} onSelect={s=>onSection(s as CommercialSection)} focus={focus?.section===current?focus.kind:undefined}><CrmActivitiesWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")} onOpenCustomer={onOpenCustomer}/></CrmNavigationProvider>;
+ if(current==="activities")return <CrmNavigationProvider section={current} onSelect={s=>onSection(s as CommercialSection)} focus={focus?.section===current?focus.kind:undefined}><CrmActivitiesWorkspace organizationId={activeOrganizationId!} onClose={()=>onSection("overview")} onOpenCustomer={onOpenCustomer} onOpenOrder={onOpenOrder}/></CrmNavigationProvider>;
  if(current!=="overview")return <CrmNavigationProvider section={current} focus={focus?.section===current?focus.kind:undefined} onSelect={s=>{setEditor(null);onSection(s as CommercialSection);}}><TabRegistrations crmSection={current} onCloseCrm={()=>onSection("overview")} routeResourceId={editor?.id||null} routeSubpage={editor?.subpage||null} onRouteChange={(id,subpage)=>{
    if(id==="new")setEditor({id,subpage:subpage||null});
    else if(id){setEditor(null);onOpenCustomer(id);}
