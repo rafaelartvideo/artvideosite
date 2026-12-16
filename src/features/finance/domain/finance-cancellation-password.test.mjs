@@ -107,15 +107,19 @@ test("cancelled reported receipt clears defaults without removing outstanding pr
 });
 
 
-test("erro cancela o título sem dívida; somente motivo explícito de estorno reabre saldo",()=>{
- const sql=read("supabase/migrations/20261216122428_finance_distinguish_void_from_reversal.sql");
+test("cancelamento e estorno encerram o título sem dívida",()=>{
+ const sql=read("supabase/migrations/20261216122802_finance_cancel_title_for_reversal.sql");
  const reason=read("src/features/finance/presentation/FinanceCancellationReasonField.tsx");
- assert.match(sql,/lower\(btrim\(p_reason\)\) not in \('estorno','estorno ou devolução do pagamento'\)/);
- assert.match(sql,/if v_void then[\s\S]*?approval_status='cancelled'/);
- assert.match(sql,/financial_cancellation_kind','void'/);
+ const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+ assert.match(sql,/case when lower\(btrim\(p_reason\)\) in \('estorno','estorno ou devolução do pagamento'\) then 'reversal' else 'void' end/);
+ assert.equal((sql.match(/approval_status='cancelled'/g)||[]).length,2);
+ assert.equal((sql.match(/'entry_cancelled',true/g)||[]).length,2);
+ assert.match(sql,/financial_cancellation_kind',v_kind/);
  assert.match(sql,/s.id<>p_settlement_id and s.settlement_status<>'reversed'/);
- assert.match(sql,/coalesce\(entry.source_details->>'financial_cancellation_kind',''\) <> 'void'/);
+ assert.match(sql,/coalesce\(entry.source_details->>'financial_cancellation_kind',''\) not in \('void','reversal'\)/);
  assert.match(sql,/extensions\.crypt\(p_password,v_hash\)/);
- assert.match(reason,/sem gerar dívida/);
- assert.match(reason,/saldo volta a ficar em aberto/);
+ assert.doesNotMatch(sql,/v_void/);
+ assert.match(reason,/encerra a cobrança, sem gerar dívida/);
+ assert.doesNotMatch(reason,/saldo volta a ficar em aberto/);
+ assert.doesNotMatch(entries,/if\(!isFinanceReversalReason/);
 });

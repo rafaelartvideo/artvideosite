@@ -44,7 +44,7 @@ export function FinanceCancellationReasonField({value,onChange,disabled=false,er
    <FSelect label="Motivo do cancelamento" required value={value} error={error} disabled={disabled||creating||saving} loading={reasons.isPending} options={[{value:"",label:"Selecione o motivo..."},...options.map(reason=>({value:reason,label:reason}))]} onChange={(event:any)=>onChange(event.target.value)}/>
    <AdminButton variant="tertiary" disabled={disabled||saving||creating||!activeOrganizationId} onClick={()=>{setCreating(true);setDraft("");onChange("");}}><Plus size={15}/> Criar</AdminButton>
   </div>
-  {value && <p role="status" className="text-xs text-muted-foreground">{isFinanceReversalReason(value) ? "Estorno: o pagamento é revertido e o saldo volta a ficar em aberto." : "Cancelamento por erro: o lançamento inteiro será cancelado, sem gerar dívida. O histórico será preservado."}</p>}
+  {value && <p role="status" className="text-xs text-muted-foreground">{isFinanceReversalReason(value) ? "Estorno: registra a reversão do pagamento no financeiro e encerra a cobrança, sem gerar dívida. O histórico será preservado." : "Cancelamento por erro: o lançamento inteiro será cancelado, sem gerar dívida. O histórico será preservado."}</p>}
   {reasons.isError&&<p className="text-xs text-destructive">Não foi possível consultar os motivos cadastrados. <button type="button" className="underline" onClick={()=>void reasons.refetch()}>Tentar novamente</button></p>}
   {creating&&<div className="space-y-2 border-t border-border pt-3">
    <FInput label="Novo motivo" required value={draft} disabled={disabled||saving} maxLength={200} onChange={(event:any)=>setDraft(event.target.value)}/>
