@@ -1,3 +1,4 @@
+import {useCrmFocus} from "./CrmNavigation";
 import {LoadingState} from "@/shared/ui/admin/AdminFeedback";
 import {AdminSubsectionTabs} from "@/shared/ui/admin/AdminSubsectionTabs";
 import {ListTodo,HeartHandshake} from "lucide-react";
@@ -20,7 +21,7 @@ export function CrmActivitiesWorkspace({organizationId,onClose,onOpenCustomer}:{
  const {activeOrganizationId,user,hasPermission}=useAuth();const qc=useQueryClient();
  const enabled=!!user?.id&&activeOrganizationId===organizationId&&hasPermission("customers.view");
  const canWrite=enabled&&(hasPermission("customers.edit")||hasPermission("customers.update"));
- const [tab,setTab]=useState<"activities"|"followup">("activities");const [filter,setFilter]=useState("pending");const [busy,setBusy]=useState("");
+ const [tab,setTab]=useState<"activities"|"followup">("activities");const initialFocus=useCrmFocus();const [filter,setFilter]=useState(initialFocus==="overdue"?"overdue":"pending");const [busy,setBusy]=useState("");
  const q=useProgressiveItemsQuery({queryKey:["crm-activities-workspace",organizationId,user?.id,filter,1],pageSize:30,enabled:enabled&&tab==="activities",retry:false,queryFn:async(page)=>{
   let req=supabase.from("crm_customer_activities").select("id,entity_id,title,kind,due_at,status,customer:entities!crm_customer_activities_entity_id_fkey(name)",{count:"exact"}).eq("organization_id",organizationId).eq("status",filter==="overdue"?"pending":filter);
   if(filter==="overdue")req=req.lt("due_at",new Date().toISOString());
