@@ -1,0 +1,31 @@
+name: Build Union Print Agent
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/print-agent/**'
+      - '.github/workflows/build-print-agent.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/print-agent/**'
+      - '.github/workflows/build-print-agent.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publicar agente Windows x64
+        shell: pwsh
+        run: |
+          dotnet publish tools/print-agent/UnionPrintAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -o output/print-agent
+          if (!(Test-Path "output/print-agent/UnionWorld-PrintAgent.exe")) { throw "Executável não encontrado." }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UnionWorld-PrintAgent-windows-x64
+          path: output/print-agent/UnionWorld-PrintAgent.exe
