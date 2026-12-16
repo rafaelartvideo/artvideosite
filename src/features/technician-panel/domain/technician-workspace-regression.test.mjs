@@ -524,7 +524,10 @@ test("toolbar mantém ações em uma linha no mobile e Realtime evita consultas 
 test("loader compartilhado exibe texto e spinner circular nos modais", () => {
   const feedback = read("src/shared/ui/admin/AdminFeedback.tsx");
   const layout = read("src/shared/ui/admin/AdminLayout.tsx");
-  assert.match(feedback, /export function LoadingSpinner/);
+  const spinner = read("src/shared/ui/admin/AdminLoadingSpinner.tsx");
+  assert.match(spinner, /export function LoadingSpinner/);
+  assert.match(spinner, /border-r-transparent/);
+  assert.match(feedback, /export \{ LoadingSpinner \} from "\.\/AdminLoadingSpinner"/);
   assert.match(feedback, /<LoadingSpinner size="md" \/>/);
   assert.doesNotMatch(feedback.slice(feedback.indexOf("export function LoadingState"),feedback.indexOf("export function EmptyState")),/LoadingDots/);
   assert.match(layout, /AdminStickyToolbarContext\.Provider/);
