@@ -702,7 +702,7 @@ test("overview priority shortcuts open the corresponding scoped lists",()=>{
  assert.match(activities,/useState\(initialFocus==="overdue"\?"overdue":"pending"\)/);
  assert.match(deals,/useState\(initialFocus==="closing"\)/);
  assert.match(deals,/if\(dueOnly\)req=req.in\("stage",\["qualified","proposal","negotiation"\]\).lte\("expected_close",today\);else/);
- assert.match(deals,/!dueOnly&&<AdminSelect ariaLabel="Alterar etapa"/);
+ assert.match(deals,/!dueOnly&&!lostOnly&&<AdminSelect ariaLabel="Alterar etapa"/);
 });
 
 test("post-sale navigation and filters preserve the operational access boundary",()=>{
@@ -731,4 +731,26 @@ test("post-sale quick filters and upcoming contacts remain read-only and scoped"
  assert.match(ui,/refresh=\(\)=>\{void qc.invalidateQueries\(\{queryKey:key\}\);void qc.invalidateQueries\(\{queryKey:summaryKey\}\);\}/);
  assert.match(ui,/id:row.source_kind\+":"\+row.source_id/);
  assert.match(ui,/indicadores são gerais, independentemente dos filtros da tabela/);
+});
+
+test("commercial recovery lists lost deals across pipelines without changing stages",()=>{
+ const ui=read("src/features/customers/presentation/CrmDealsWorkspace.tsx");
+ assert.match(ui,/else if\(lostOnly\)req=req.eq\("stage","lost"\)/);
+ assert.match(ui,/dueOnly\?today:"all",lostOnly,1/);
+ assert.match(ui,/loss_reason.ilike/);
+ assert.match(ui,/!dueOnly&&!lostOnly&&<AdminSelect ariaLabel="Alterar etapa"/);
+ assert.match(ui,/setLostOnly\(v=>!v\);setDueOnly\(false\)/);
+});
+test("reactivation separates commercial lifecycle from registration status",()=>{
+ const ui=read("src/features/customers/presentation/CrmPortfolioWorkspace.tsx");
+ assert.match(ui,/if\(!finance\)return;setLoyalty\("reactivation"\);setRegistrationStatus\("active"\)/);
+ assert.match(ui,/req.eq\("is_active",registrationStatus==="active"\)/);
+ assert.match(ui,/effectiveLoyalty,registrationStatus,1/);
+});
+test("journey displays current quote status only through authorized order links",()=>{
+ const ui=read("src/features/customers/presentation/CustomerJourney.tsx");
+ assert.match(ui,/from\("service_order_quote_proposals"\).*\.eq\("organization_id",org\)\.in\("service_order_id",orderIds\).*\.limit\(LIMIT\)/);
+ assert.match(ui,/Situação atual · versão/);
+ assert.match(ui,/q.status==="rejected"\?q.rejection_reason:null/);
+ assert.match(ui,/r.source_kind==="os"\?r.source_id:undefined/);
 });

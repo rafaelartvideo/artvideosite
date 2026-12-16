@@ -18,7 +18,7 @@ function money(value: unknown) {
 }
 async function loadJourney(org: string, entityId: string, customerId: string | null) {
   const sources: Source[] = [
-    {label:"Pós-venda",load:()=>supabase.from("crm_followup_feedback").select("source_id,source_kind,status,recommendation_score,satisfaction_score,updated_at").eq("organization_id",org).eq("entity_id",entityId).order("updated_at",{ascending:false}).limit(LIMIT),map:r=>event("atividade",r.source_id,r.source_kind+":feedback",r.updated_at,"Pós-venda: "+(({pending:"Pendente",no_response:"Sem resposta",resolved:"Concluído",issue:"Problema relatado",skipped:"Dispensado"} as Record<string,string>)[r.status]||r.status),[r.recommendation_score==null?null:"Recomendação "+r.recommendation_score+"/10",r.satisfaction_score==null?null:"Satisfação "+r.satisfaction_score+"/5"].filter(Boolean).join(" · "))},
+    {label:"Pós-venda",load:()=>supabase.from("crm_followup_feedback").select("source_id,source_kind,status,recommendation_score,satisfaction_score,updated_at").eq("organization_id",org).eq("entity_id",entityId).order("updated_at",{ascending:false}).limit(LIMIT),map:r=>event("atividade",r.source_id,r.source_kind+":feedback",r.updated_at,"Pós-venda: "+(({pending:"Pendente",no_response:"Sem resposta",resolved:"Concluído",issue:"Problema relatado",skipped:"Dispensado"} as Record<string,string>)[r.status]||r.status),[r.recommendation_score==null?null:"Recomendação "+r.recommendation_score+"/10",r.satisfaction_score==null?null:"Satisfação "+r.satisfaction_score+"/5"].filter(Boolean).join(" · "),r.source_kind==="os"?r.source_id:undefined)},
     {label:"Negócios comerciais",load:()=>supabase.from("crm_deal_stage_events").select("id,stage,previous_stage,stage_label,created_at,deal:crm_deals(title)").eq("organization_id",org).eq("entity_id",entityId).order("created_at",{ascending:false}).limit(LIMIT),map:r=>event("negocio",r.id,"stage",r.created_at,r.previous_stage?"Negócio: etapa alterada":"Negócio criado",[r.deal?.title,r.stage_label||({qualified:"Qualificação",proposal:"Proposta",negotiation:"Negociação",won:"Ganho",lost:"Perdido"} as Record<string,string>)[r.stage]||r.stage].filter(Boolean).join(" · "))},
     {label:"Leads comerciais",load:()=>supabase.from("crm_manual_leads").select("id,interest,created_at,converted_at").eq("organization_id",org).eq("customer_entity_id",entityId).order("converted_at",{ascending:false}).limit(LIMIT),map:r=>[
       ...event("lead",r.id,"created",r.created_at,"Lead registrado",r.interest),
@@ -66,6 +66,16 @@ async function loadJourney(org: string, entityId: string, customerId: string | n
   // Use explicit OS links only; matching a phone number alone may reveal another person's history.
   const orderIds=[...new Set(events.flatMap(e=>e.kind==="os"&&e.orderId?[e.orderId]:[]))];
   if(orderIds.length){
+    try{
+      const {data,error}=await supabase.from("service_order_quote_proposals").select("id,service_order_id,status,version,created_at,updated_at,rejection_reason").eq("organization_id",org).in("service_order_id",orderIds).order("updated_at",{ascending:false}).limit(LIMIT);
+      if(error)throw error;
+      limited ||= (data||[]).length===LIMIT;
+      const quoteLabels:Record<string,string>={draft:"Rascunho",awaiting_approval:"Aguardando aprovação",approved:"Aprovado",rejected:"Rejeitado",renegotiation:"Em renegociação"};
+      for(const q of data||[]){
+        events.push(...event("orcamento",q.id,"os_quote_created",q.created_at,"Orçamento de OS criado",undefined,q.service_order_id));
+        events.push(...event("orcamento",q.id,"os_quote_current",q.updated_at,"Orçamento de OS: "+(quoteLabels[q.status]||q.status),["Situação atual · versão "+q.version,q.status==="rejected"?q.rejection_reason:null].filter(Boolean).join(" · "),q.service_order_id));
+      }
+    }catch{unavailable.push("Orçamentos de OS");}
     try{
       const {data,error}=await supabase.from("union_whatsapp_order_contacts").select("id,service_order_id,conversation_id,created_at").eq("organization_id",org).in("service_order_id",orderIds).order("created_at",{ascending:false}).limit(LIMIT);
       if(error) throw error;
