@@ -14,6 +14,7 @@ $target = Join-Path $env:LOCALAPPDATA 'UnionWorld\PrintAgent\app'
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 # Copy only the known published executable. No network requests or execution-policy changes.
 $exe = Join-Path $target 'UnionWorld-PrintAgent.exe'
+$existingInstall = Test-Path -LiteralPath $exe -PathType Leaf
 Copy-Item -LiteralPath $source -Destination $exe -Force
 $startup = [Environment]::GetFolderPath('Startup')
 $startMenu = [Environment]::GetFolderPath('Programs')
@@ -27,8 +28,11 @@ function Write-Shortcut([string]$path) {
 }
 Write-Shortcut (Join-Path $startMenu 'Union Print Agent.lnk')
 $startupLink = Join-Path $startup 'Union Print Agent.lnk'
-if (!$NoStartup) { Write-Shortcut $startupLink }
-elseif (Test-Path -LiteralPath $startupLink) { Remove-Item -LiteralPath $startupLink }
+if ($NoStartup) {
+    if (Test-Path -LiteralPath $startupLink) { Remove-Item -LiteralPath $startupLink }
+}
+elseif (!$existingInstall -or (Test-Path -LiteralPath $startupLink)) { Write-Shortcut $startupLink }
+# Existing installations with startup disabled retain that preference.
 Write-Host "Instalado em: $exe"
 Write-Host 'Configuracoes protegidas e drivers existentes foram preservados.'
 Write-Host 'Abra o agente pelo menu Iniciar e configure o servidor da empresa.'

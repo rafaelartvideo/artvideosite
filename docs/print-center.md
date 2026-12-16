@@ -86,3 +86,5 @@ Na Central de impressão > Impressoras, cadastre um servidor ou clique em Parear
 ## Atualização do agente
 
 A Central de impressão > Impressoras contém o download estável do pacote Windows. A primeira migração das versões anteriores exige fechar o agente, extrair o ZIP e executar o instalador novamente. Versões 1.1 em diante possuem Verificar atualizações no aplicativo: consulta sob demanda ao release oficial, validação de versão, tamanho e SHA-256, confirmação, troca do executável apenas com o gate de impressão livre, backup .previous e reinício. Configuração DPAPI e drivers não são alterados. O binário ainda não tem assinatura Authenticode; SHA-256 verifica integridade do release, não substitui assinatura do editor.
+
+O agente apresenta a opção **Iniciar automaticamente com o Windows**, marcada por padrão nas novas instalações. O controle cria/remove o atalho de inicialização do usuário atual sem exigir administrador. Atualizações preservam a escolha; a conexão inicia ao entrar na sessão do Windows, não antes do login.

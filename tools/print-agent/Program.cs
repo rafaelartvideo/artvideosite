@@ -47,7 +47,7 @@ sealed class AgentForm : Form
     public AgentForm()
     {
         Text = "Union World · Agente de impressão";
-        Width = 570; Height = 500; StartPosition = FormStartPosition.CenterScreen;
+        Width = 570; Height = 535; StartPosition = FormStartPosition.CenterScreen;
         var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18) };
         var copy = new Button { Dock = DockStyle.Top, Text = "Copiar chave de pareamento", Height = 36 };
         copy.Click += (_, _) => Clipboard.SetText(token);
@@ -77,7 +77,16 @@ sealed class AgentForm : Form
             }catch(Exception e){MessageBox.Show(this,"Não foi possível atualizar: "+e.Message,"Union Print Agent",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
             finally{if(!handedOff){if(locked)gate.Release();update.Enabled=true;update.Text="Verificar atualizações · "+UpdateManager.CurrentVersion.ToString(3);}}
         };
+        var startup=new CheckBox{Dock=DockStyle.Top,Height=30,Text="Iniciar automaticamente com o Windows",Checked=StartupPreference.Enabled,Enabled=StartupPreference.IsInstalled};
+        bool syncingStartup=false;
+        startup.CheckedChanged+=(_,_)=>{
+            if(syncingStartup)return;
+            try{StartupPreference.SetEnabled(startup.Checked);}
+            catch(Exception ex){MessageBox.Show(this,"Não foi possível alterar a inicialização: "+ex.Message,"Union Print Agent",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            finally{syncingStartup=true;startup.Checked=StartupPreference.Enabled;syncingStartup=false;}
+        };
         panel.Controls.Add(update);
+        panel.Controls.Add(startup);
         panel.Controls.Add(remoteStatus);
         panel.Controls.Add(configure);
         panel.Controls.Add(status);
