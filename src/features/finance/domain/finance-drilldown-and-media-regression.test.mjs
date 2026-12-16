@@ -65,8 +65,12 @@ test("rodapés administrativos alinham ações à direita, inclusive Fechar isol
  const footer=layout.slice(layout.indexOf('data-admin-dialog-footer="true"'),layout.indexOf('data-admin-dialog-footer="true"')+500);
  assert.match(footer,/flex shrink-0 flex-wrap items-center justify-end gap-2/);
  assert.match(footer,/footerClassName/);
+ const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+ const statementFooter=entries.slice(entries.indexOf(": settlementDialogOpen || editingSelectedEntry ? null : <div"),entries.indexOf("\n    >",entries.indexOf(": settlementDialogOpen || editingSelectedEntry ? null : <div")));
+ assert.match(statementFooter, /className="mr-auto"[\s\S]*?Cancelar baixa/);
+ assert.match(statementFooter, /onClick=\{closeSelectedEntry\}>Fechar/);
  const files=[
-   ["src/features/finance/presentation/FinanceEntriesSection.tsx",/footer=\{settlementDialogOpen \|\| editingSelectedEntry \? null : <div className="flex flex-wrap items-center justify-end gap-2"/],
+   ["src/features/finance/presentation/FinanceEntriesSection.tsx",/footer=\{reversingOpen \? <div className="flex justify-end gap-2"[\s\S]*?: reportedOpen \? <div className="flex justify-end gap-2"[\s\S]*?: settlementDialogOpen \|\| editingSelectedEntry \? null : <div className="flex flex-wrap items-center justify-end gap-2"/],
    ["src/features/finance/presentation/FinanceCategoriesSection.tsx",/const listingFooter = <div className="flex flex-wrap items-center justify-end/],
    ["src/features/finance/presentation/FinancePaymentMethodsSection.tsx",/const editorFooter = <div className="flex flex-wrap items-center justify-end/],
    ["src/features/orders/presentation/OrderCompletionModal.tsx",/footer=\{<div className="flex w-full min-w-0 flex-wrap justify-end gap-2"/],

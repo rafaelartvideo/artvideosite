@@ -62,7 +62,9 @@ test("extrato prepara dados antes de expandir, usa totais filtrados e três colu
  assert.match(view,/get_financial_movement_totals_v1/);
  assert.match(view,/label:"Entradas"/);
  assert.match(view,/label:"Saídas"/);
- assert.match(view,/preparing=\{preparingStatement\}/);
+ assert.match(view,/preparing=\{cancelOpen\?settlementDetails\.isPending:preparingStatement\}/);
+ assert.match(view,/preparingStatement=Boolean\(selectedMovement&&/);
+ assert.match(view,/preparingError=\{!cancelOpen&&statementError/);
  assert.match(view,/preparingText="Preparando extrato\.\.\."/);
  assert.match(view,/lg:grid-cols-3/);
  assert.match(view,/grid items-start gap-3 sm:grid-cols-2/);
