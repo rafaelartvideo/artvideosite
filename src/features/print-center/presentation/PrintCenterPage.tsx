@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useMemo, useState, type ChangeEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Barcode, Box, FileText, History, Image, LayoutTemplate, Minus, Plus, Printer, QrCode, Save, Tag, Type, X } from "lucide-react";
+import { Archive, Barcode, Box, History, Image, LayoutTemplate, Minus, Plus, Printer, QrCode, Save, Tag, Type, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, AdminCard, AdminDialog, AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
@@ -26,7 +26,7 @@ const kinds=[{kind:"text",label:"Texto",Icon:Type},{kind:"qr",label:"QR Code",Ic
 const num=(e:ChangeEvent<HTMLInputElement>)=>Number(e.target.value);
 const fromCalibration=():LabelPaper=>{const p=readOrderLabelLayout();return {...DEFAULT_PAPER,width:p.width,height:p.height,gap:p.gap,margin:p.margin,offset:p.verticalOffset};};
 const makeDefault=()=>initialDesign(fromCalibration());
-function builtIn(name:string,text:string):LabelDesign {const d=makeDefault();d.elements[0].value=text;return d;}
+function builtIn(_name:string,text:string):LabelDesign {const d=makeDefault();d.elements[0].value=text;return d;}
 const starterModels=[{name:"Identificação de peça",text:"PLACA PRINCIPAL\nTESTADA - OK"},{name:"Preço",text:"{{produto}}\nR$ {{preco}}"},{name:"Garantia",text:"GARANTIA\n{{data}}\n{{empresa}}"},{name:"Local de estoque",text:"ESTOQUE\n{{local}}"}];
 
 function useRows<T extends {id:string}>(table:string,org:string,user:string,enabled:boolean,history=false) {
@@ -41,7 +41,7 @@ function useRows<T extends {id:string}>(table:string,org:string,user:string,enab
  },{rows:d=>d.rows,total:d=>d.total,rowKey:e=>e.id,merge:(first,rows)=>({...first,rows})});
 }
 
-export function PrintCenterPage({quick=false,onClose}:{quick?:boolean;onClose?:()=>void}){
+export function PrintCenterPage({quick=false}:{quick?:boolean}){
  const {activeOrganizationId,activeOrganization,user,hasPermission,hasModule}=useAuth();
  const org=activeOrganizationId||"",uid=user?.id||"";
  const allowed=!!org&&!!uid&&hasModule("documents")&&hasPermission("documents.print");
@@ -56,7 +56,6 @@ export function PrintCenterPage({quick=false,onClose}:{quick?:boolean;onClose?:(
  const [profile,setProfile]=useState("elgin"),[profileName,setProfileName]=useState(""),[busy,setBusy]=useState(false);
  const [batch,setBatch]=useState<Record<string,string>[]>([]);
  const [custom,setCustom]=useState<Record<string,string>>({});
- const [search,setSearch]=useState("");
  const element=design.elements.find(e=>e.id===selected);
  const baseValues=useMemo(()=>({empresa:(activeOrganization as any)?.name||"",data:new Date().toLocaleDateString("pt-BR"),...custom}),[activeOrganization,custom]);
  const previewValues={...baseValues,...(batch[0]||{})};
@@ -69,13 +68,12 @@ export function PrintCenterPage({quick=false,onClose}:{quick?:boolean;onClose?:(
   if(error)throw error;return (data||[]) as Profile[];
  },staleTime:30000});
  const printerName=profile==="elgin"?"Elgin L-42":profile==="a4"?"A4":profile==="custom"?"Personalizada":profileOptions.data?.find(x=>x.id===profile)?.name||"Personalizada";
- useEffect(()=>{setSearch("");},[tab]);
  const refresh=()=>qc.invalidateQueries({queryKey:["print-center",org,uid]});
  const fail=(error:unknown)=>notifyAdmin(systemErrorMessage(error,"Não foi possível concluir a operação."),"error");
  const update=(id:string,patch:Partial<LabelElement>)=>setDesign(d=>({...d,elements:d.elements.map(e=>e.id===id?fitElement({...e,...patch},d.paper):e)}));
- const changePaper=(paper:LabelPaper)=>{setDesign(d=>({...d,paper,elements:d.elements.map(e=>fitElement(e,paper))}));setStart(1);};
+ const changePaper=(paper:LabelPaper)=>{setDesign(d=>({...d,paper,elements:validPaper(paper)?d.elements.map(e=>fitElement(e,paper)):d.elements}));setStart(1);};
  const chooseProfile=(id:string)=>{setProfile(id);if(id==="elgin")changePaper(fromCalibration());else if(id==="a4"){changePaper({...PAPER_A4});setQuantity(1);}else if(id!=="custom"){const p=profileOptions.data?.find(x=>x.id===id);if(p&&validPaper(p.paper))changePaper(p.paper);}};
- const load=(d:LabelDesign,label:string,id:string|null=null)=>{if(!validPaper(d.paper)||!Array.isArray(d.elements)){notifyAdmin("Modelo inválido.","error");return;}setDesign(d);setSelected(d.elements[0]?.id||"");setName(label);setModelId(id);setProfile("custom");setBatch([]);setCustom({});setStart(1);setTab("editor");};
+ const load=(d:LabelDesign,label:string,id:string|null=null)=>{if(!d||!validPaper(d.paper)||!Array.isArray(d.elements)||!d.elements.length||d.elements.length>MAX_ELEMENTS||d.elements.some(e=>!e||typeof e.id!=="string"||typeof e.value!=="string"||!Number.isFinite(e.w)||!Number.isFinite(e.h))){notifyAdmin("Modelo inválido.","error");return;}setDesign(d);setSelected(d.elements[0]?.id||"");setName(label);setModelId(id);setProfile("custom");setBatch([]);setCustom({});setStart(1);setTab("editor");};
  const newDesign=()=>load(makeDefault(),"Etiqueta avulsa");
  const add=(kind:ElementKind)=>{if(design.elements.length>=MAX_ELEMENTS)return;const e=createElement(kind,design.paper);setDesign(d=>({...d,elements:[...d.elements,e]}));setSelected(e.id);};
  const remove=()=>{setDesign(d=>({...d,elements:d.elements.filter(e=>e.id!==selected)}));setSelected("");};
@@ -88,7 +86,7 @@ export function PrintCenterPage({quick=false,onClose}:{quick?:boolean;onClose?:(
  const saveProfile=async()=>{if(!canCreate||!profileName.trim()||!validPaper(design.paper)||busy)return;setBusy(true);try{const {error}=await db.from("union_printer_profiles").insert({organization_id:org,name:profileName.trim().slice(0,100),paper:design.paper});if(error)throw error;setProfileName("");await refresh();notifyAdmin("Perfil salvo.","success");}catch(e){fail(e);}finally{setBusy(false);}};
  const archive=async(table:string,id:string)=>{if(!canEdit||busy)return;setBusy(true);try{const {error}=await db.from(table).update({archived:true}).eq("organization_id",org).eq("id",id).select("id").single();if(error)throw error;await refresh();notifyAdmin("Registro arquivado.","success");}catch(e){fail(e);}finally{setBusy(false);}};
  const count=batch.length||quantity;
- const valid=validPaper(design.paper)&&Number.isInteger(count)&&count>=1&&count<=MAX_QUANTITY&&start>=1&&start<=design.paper.columns&&validDesign(design,previewValues)&&vars.every(k=>Object.prototype.hasOwnProperty.call(previewValues,k));
+ const valid=validPaper(design.paper)&&Number.isInteger(count)&&count>=1&&count<=MAX_QUANTITY&&Number.isInteger(start)&&start>=1&&start<=design.paper.columns&&(batch.length?batch:[{}]).every(row=>{const values={...baseValues,...row};return validDesign(design,values)&&vars.every(k=>Object.prototype.hasOwnProperty.call(values,k));});
  const print=async(job?:Job)=>{
   if(!allowed||busy||(!job&&!valid))return;
   const popup=openPrintWindow();if(!popup){notifyAdmin("Permita pop-ups para imprimir.","error");return;}setBusy(true);
@@ -96,9 +94,8 @@ export function PrintCenterPage({quick=false,onClose}:{quick?:boolean;onClose?:(
    let source=job;
    if(job){const {data,error}=await db.from("union_print_jobs").select("*").eq("organization_id",org).eq("id",job.id).single();if(error)throw error;source=data as Job;}
    const d=source?.design||design, q=source?.quantity||count, s=source?.start_position||start, b=source?.batch||batch, v=source?.variables||baseValues;
-   renderLabelPrint(popup,d,q,s,b,v);
    const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:source?.name||name.trim().slice(0,100)||"Etiqueta avulsa",printer_name:source?.printer_name||printerName,quantity:q,start_position:s,design:d,variables:v,batch:b});
-   if(error){popup.close();throw error;}void refresh();notifyAdmin("Prévia preparada. Confirme a impressão na janela.","success");
+   if(error){popup.close();throw error;}renderLabelPrint(popup,d,q,s,b,v);void refresh();notifyAdmin("Prévia preparada. Confirme a impressão na janela.","success");
   }catch(e){popup.close();fail(e);}finally{setBusy(false);}
  };
  if(!allowed)return <p className="py-8 text-center text-sm text-muted-foreground">Sem permissão para acessar a Central de impressão.</p>;
