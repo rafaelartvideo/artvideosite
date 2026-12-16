@@ -31,7 +31,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  if(photo!=null&&(typeof photo!=="string"||photo.length>2_000_000||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)))return respond({error:"Imagem inválida. Envie JPG, PNG ou WEBP de até 1,5 MB."},400);
  // Admission before reading a specific order; RPC independently checks active tenant and permission.
  const [{data:license,error:licenseError},{data:system,error:systemError}]=await Promise.all([
-  db.from("organization_modules").select("is_enabled,settings").eq("organization_id",organizationId).eq("module_key","uni").maybeSingle(),
+  db.from("organization_modules").select("is_enabled").eq("organization_id",organizationId).eq("module_key","uni").maybeSingle(),
   db.from("system_modules").select("is_active").eq("key","uni").maybeSingle()
  ]);
  if(licenseError||systemError||!license?.is_enabled||!system?.is_active)return respond({error:"Uni indisponível para esta empresa."},403);
@@ -39,6 +39,8 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  if(permissionError||!Array.isArray(effective))return respond({error:"Não foi possível verificar as permissões."},403);
  const permissions=new Set(effective.map((p:any)=>p.permission_key));
  if(!permissions.has("uni.use"))return respond({error:"Sem permissão para utilizar o Uni."},403);
+ const {data:entitlement,error:entitlementError}=await db.from("uni_agent_entitlements").select("monthly_budget_usd,allow_advanced,allow_web_search").eq("organization_id",organizationId).maybeSingle();
+ if(entitlementError||!entitlement)return respond({error:"Licenciamento do Uni ainda indisponível."},403);
  let context="";
  let equipmentQuery="";
  if(orderId&&body.technician_context===true){
@@ -71,10 +73,10 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  if(["uni_threads","uni_history","uni_delete"].includes(body.action))return await handleUniHistory(db,scope,body,respond);
  if(["uni_status","uni_usage","uni_knowledge_list","uni_knowledge_create","uni_knowledge_review"].includes(body.action)){
   if(orderId)return respond({error:"Ação administrativa não vinculada à OS."},400);
-  return await handleUniManagement(db,scope,body,permissions,license.settings,respond);
+  return await handleUniManagement(db,scope,body,permissions,entitlement,respond);
  }
  if(!isChat)return respond({error:"Ação inválida."},400);
- if(research&&license.settings?.allow_web_search!==true)return respond({error:"Pesquisa externa não contratada."},403);
+ if(research&&entitlement?.allow_web_search!==true)return respond({error:"Pesquisa externa não contratada."},403);
  let thread:any=null;
  if(persistent&&body.thread_id){
   thread=await loadUniThread(db,scope,body.thread_id);
