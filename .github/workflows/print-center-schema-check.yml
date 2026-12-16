@@ -5,6 +5,7 @@ on:
     paths:
       - 'supabase/migrations/*print_center.sql'
       - 'supabase/migrations/*union_print_servers.sql'
+      - 'supabase/migrations/*union_print_pairing.sql'
       - 'scripts/print-center/**'
       - '.github/workflows/print-center-schema-check.yml'
 permissions:
@@ -33,4 +34,4 @@ jobs:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          cat scripts/print-center/ci-fixture.sql supabase/migrations/20261216191000_print_center.sql supabase/migrations/20261216195100_union_print_servers.sql scripts/print-center/ci-verify.sql | docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1
+          cat scripts/print-center/ci-fixture.sql supabase/migrations/20261216191000_print_center.sql supabase/migrations/20261216195100_union_print_servers.sql scripts/print-center/ci-verify.sql supabase/migrations/20261216204000_union_print_pairing.sql scripts/print-center/ci-pairing.sql | docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1
