@@ -68,7 +68,7 @@ export function FinanceSettlementDialog({
   const [installmentId, setInstallmentId] = useState("");
   const [parts, setParts] = useState<Array<{key:string; installment_id:string; principal:string; methodId:string; accountId:string; occurredAt:string}>>([]);
   const submitGate = useRef(false);
-  const [settlementScope, setSettlementScope] = useState<"installment" | "all">("installment");
+  const [settlementScope, setSettlementScope] = useState<"installment" | "all">(detail.entry_type === "receivable" ? "all" : "installment");
   const allRemaining = openInstallments.reduce((sum, item) => sum + Number(item.original_amount) - Number(item.settled_amount), 0);
   const [principal, setPrincipal] = useState("");
   const [interest, setInterest] = useState("0");
@@ -159,7 +159,11 @@ export function FinanceSettlementDialog({
   useEffect(() => {
     if (!open) return;
     const first = openInstallments.find(item => reportedReceipts.some(receipt => receipt.installment_number === item.installment_number)) || openInstallments[0];
-    setSettlementScope("installment"); setParts([]); selectInstallment(first?.id || "");
+    selectInstallment(first?.id || "");
+    const scope = detail.entry_type === "receivable" ? "all" : "installment";
+    setSettlementScope(scope);
+    setParts(scope === "all" ? makeParts() : []);
+    if (scope === "all") setPrincipal(String(Math.round(allRemaining * 100) / 100));
   }, [open, detail.installments.map(item=>item.id).join(",")]);
 
   const changeMethod = (id:string) => {
@@ -243,7 +247,7 @@ export function FinanceSettlementDialog({
     submitGate.current = true;
     try {
       await onSave(draft);
-      onClose();
+      // O modal pai decide se fecha a rota ou retorna ao extrato após a baixa.
     } catch (error) {
       notifyAdmin(systemErrorMessage(error, "Não foi possível registrar a baixa."), "error");
     } finally { submitGate.current = false; }
@@ -256,7 +260,7 @@ export function FinanceSettlementDialog({
       <div className="grid gap-4 sm:grid-cols-2">
       {detail.entry_type === "receivable" && <FSelect
         label="Modo de recebimento" value={settlementScope}
-        options={[{ value: "installment", label: "Receber uma parcela" }, { value: "all", label: "Quitar todo o saldo em aberto" }]}
+        options={[{ value: "all", label: "Quitar todo o saldo em aberto" }, { value: "installment", label: "Receber uma parcela" }]}
         onChange={(event: any) => {
           const scope = event.target.value === "all" ? "all" : "installment";
           setSettlementScope(scope); setForecastEdit(null); setForecastError(""); setFieldErrors({});
