@@ -16,6 +16,7 @@ create table if not exists public.uni_agent_usage(
  cost_usd numeric(12,8) not null default 0 check(cost_usd>=0),
  input_tokens integer not null default 0,
  output_tokens integer not null default 0,
+ web_calls integer not null default 0 check(web_calls>=0),
  created_at timestamptz not null default now(),
  completed_at timestamptz
 );
@@ -24,7 +25,7 @@ create index if not exists uni_agent_usage_user_date on public.uni_agent_usage(o
 alter table public.uni_agent_usage enable row level security;
 revoke all on public.uni_agent_usage from public,anon,authenticated;
 grant select,insert,update on public.uni_agent_usage to service_role;
-create or replace function public.uni_agent_reserve(p_org uuid,p_user uuid,p_advanced boolean)
+create or replace function public.uni_agent_reserve(p_org uuid,p_user uuid,p_advanced boolean,p_search boolean default false)
 returns table(reservation_id uuid,model_id text)
 language plpgsql security invoker set search_path='' as $$
 declare cfg jsonb; budget numeric; spent numeric; daily integer; minute_limit integer; amount numeric; chosen text;
@@ -41,7 +42,8 @@ begin
  then raise exception 'Sem permissão para utilizar o Uni'; end if;
  if p_advanced is true and coalesce(cfg->'allow_advanced','false'::jsonb) <> 'true'::jsonb then raise exception 'Modo avançado não contratado'; end if;
  chosen:=case when p_advanced is true then 'gpt-6.2-sol' else 'gpt-6.1-terra' end;
- amount:=case when p_advanced is true then 0.20 else 0.10 end;
+ if p_search is true and coalesce(cfg->'allow_web_search','false'::jsonb)<>'true'::jsonb then raise exception 'Pesquisa externa não contratada'; end if;
+ amount:=case when p_advanced is true then 0.20 else 0.10 end + case when p_search is true then 0.40 else 0 end;
  budget:=least(500,greatest(0,coalesce(nullif(cfg->>'monthly_budget_usd','')::numeric,0)));
  daily:=least(500,greatest(1,coalesce(nullif(cfg->>'daily_request_limit','')::integer,40)));
  minute_limit:=least(30,greatest(1,coalesce(nullif(cfg->>'per_minute_limit','')::integer,5)));
@@ -53,18 +55,18 @@ begin
  return query insert into public.uni_agent_usage(organization_id,user_id,model,reserved_usd)
  values(p_org,p_user,chosen,amount) returning id,model;
 end $$;
-create or replace function public.uni_agent_finalize(p_id uuid,p_input integer,p_output integer)
+create or replace function public.uni_agent_finalize(p_id uuid,p_input integer,p_output integer,p_web_calls integer default 0)
 returns numeric language plpgsql security invoker set search_path='' as $$
 declare cost numeric;
 begin
  if current_user<>'service_role' then raise exception 'Acesso restrito'; end if;
- if p_input is null or p_output is null or p_input<0 or p_output<0 then raise exception 'Consumo inválido'; end if;
- update public.uni_agent_usage set status='success',input_tokens=p_input,output_tokens=p_output,
- cost_usd=round((p_input::numeric*case when model='gpt-6.2-sol' then 2 else 1 end+p_output::numeric*case when model='gpt-6.2-sol' then 10 else 5 end)/1000000,8),completed_at=now()
+ if p_input is null or p_output is null or p_input<0 or p_output<0 or p_web_calls is null or p_web_calls<0 then raise exception 'Consumo inválido'; end if;
+ update public.uni_agent_usage set status='success',input_tokens=p_input,output_tokens=p_output,web_calls=p_web_calls,
+ cost_usd=round((p_input::numeric*case when model='gpt-6.2-sol' then 2 else 1 end+p_output::numeric*case when model='gpt-6.2-sol' then 10 else 5 end)/1000000+p_web_calls*0.01,8),completed_at=now()
  where id=p_id and status='reserved' returning cost_usd into cost;
  if not found then raise exception 'Reserva inválida'; end if;
  return cost;
 end $$;
-revoke all on function public.uni_agent_reserve(uuid,uuid,boolean),public.uni_agent_finalize(uuid,integer,integer) from public,anon,authenticated;
-grant execute on function public.uni_agent_reserve(uuid,uuid,boolean),public.uni_agent_finalize(uuid,integer,integer) to service_role;
+revoke all on function public.uni_agent_reserve(uuid,uuid,boolean,boolean),public.uni_agent_finalize(uuid,integer,integer,integer) from public,anon,authenticated;
+grant execute on function public.uni_agent_reserve(uuid,uuid,boolean,boolean),public.uni_agent_finalize(uuid,integer,integer,integer) to service_role;
 commit;
