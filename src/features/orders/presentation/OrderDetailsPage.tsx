@@ -1,3 +1,4 @@
+import {useLabelDestinationDialog} from "@/features/print-center/presentation/useLabelDestinationDialog";
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import type { ReactNode } from "react";
 import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
@@ -139,6 +140,7 @@ export function OrderDetailsPage(props: Props) {
   } = props;
   const queryClient = useQueryClient();
   const { activeOrganizationId, hasModule, user } = useAuth();
+  const labelDestination=useLabelDestinationDialog();
   const [labelPrinting,setLabelPrinting]=useState(false);
   const [printingFiscalId,setPrintingFiscalId]=useState<string|null>(null);
   const [downloadingFiscalId,setDownloadingFiscalId]=useState<string|null>(null);
@@ -733,7 +735,9 @@ export function OrderDetailsPage(props: Props) {
     try{
       if(activeOrganizationId&&user?.id&&hasModule("documents")&&detail.organization_id===activeOrganizationId){
         const {printOrderLabelDirect}=await import("@/features/print-center/application/print-order-label-direct");
-        if(await printOrderLabelDirect(activeOrganizationId,user.id,detail)){
+        const result=await printOrderLabelDirect(activeOrganizationId,user.id,detail,labelDestination.choose);
+        if(result==="cancelled")return;
+        if(result){
           notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");return;
         }
       }
@@ -792,6 +796,7 @@ export function OrderDetailsPage(props: Props) {
 
 
   return <>
+    {labelDestination.dialog}
     {!transitionPending && <>
     {detail && !pendingEquipment && !monitorView && terminalOutcome && <OrderTerminalExitDialog
       key={detail.id+"-"+terminalOutcome}

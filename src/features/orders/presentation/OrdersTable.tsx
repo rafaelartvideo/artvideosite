@@ -1,3 +1,4 @@
+import {useLabelDestinationDialog} from "@/features/print-center/presentation/useLabelDestinationDialog";
 import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { OrderLogisticsSection, canUseOrderLogistics } from "@/features/field-tracking/presentation/LogisticsJobsWorkspace";
@@ -48,6 +49,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   pageSize: number; hasMore: boolean; loadingMore: boolean; loadMoreError: boolean; onLoadMore: () => void; onRetryLoadMore: () => void;
 }) {
   const { profile, activeOrganizationId, hasModule, user } = useAuth();
+  const labelDestination=useLabelDestinationDialog();
   const [logisticsOrder, setLogisticsOrder] = useState<any | null>(null);
   const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
   const [expandedSituationOrderId, setExpandedSituationOrderId] = useState<string | null>(null);
@@ -113,7 +115,9 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
     try{
       if(activeOrganizationId&&user?.id&&hasModule("documents")&&(!order.organization_id||order.organization_id===activeOrganizationId)){
         const {printOrderLabelDirect}=await import("@/features/print-center/application/print-order-label-direct");
-        if(await printOrderLabelDirect(activeOrganizationId,user.id,order)){
+        const result=await printOrderLabelDirect(activeOrganizationId,user.id,order,labelDestination.choose);
+        if(result==="cancelled")return;
+        if(result){
           setActionToast({msg:"Etiqueta enviada ao servidor de impressão.",type:"success"});return;
         }
       }
@@ -246,6 +250,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   };
 
   return <>
+    {labelDestination.dialog}
     {logisticsOrder && <OrderLogisticsSection order={logisticsOrder} menuOpen onMenuClose={()=>setLogisticsOrder(null)}/>}
     {actionToast && <Toast message={actionToast.msg} type={actionToast.type} onClose={() => setActionToast(null)} />}
 

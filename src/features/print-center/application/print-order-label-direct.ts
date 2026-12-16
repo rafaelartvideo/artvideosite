@@ -1,10 +1,11 @@
 import {readOrderLabelLayout} from "@/features/orders/domain/order-label-print";
 import {createElement,DEFAULT_PAPER,type LabelDesign} from "../domain/label-design";
-import {resolveLabelDestination,readPreferredPrinter,isUnavailableQueueRejection} from "../domain/printer-preference";
+import {resolveStationDestination,readPreferredPrinter,isUnavailableQueueRejection,detectLocalPrintStation,isMobilePrintClient,type SharedPrinterServer} from "../domain/printer-preference";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
-export async function printOrderLabelDirect(org:string,uid:string,order:{os_number?:string|number|null;external_os_number?:string|number|null}):Promise<boolean>{
- const servers=await fetchSharedPrinters(org);
- const destination=resolveLabelDestination(servers,readPreferredPrinter(org,uid));
+export async function printOrderLabelDirect(org:string,uid:string,order:{os_number?:string|number|null;external_os_number?:string|number|null},choose?:(servers:SharedPrinterServer[])=>Promise<string|null>):Promise<boolean|"cancelled">{
+ const [servers,local]=await Promise.all([fetchSharedPrinters(org),detectLocalPrintStation()]);
+ let destination=resolveStationDestination(servers,readPreferredPrinter(org,uid),local,isMobilePrintClient());
+ if(destination==="choose"){const selected=choose?await choose(servers):null;if(!selected)return "cancelled";destination=selected;}
  if(destination==="browser")return false;
  const layout=readOrderLabelLayout(),paper={...DEFAULT_PAPER,width:layout.width,height:layout.height,gap:layout.gap,margin:layout.margin,offset:layout.verticalOffset};
  const number=String(order.os_number||"").trim();
