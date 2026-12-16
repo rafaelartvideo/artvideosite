@@ -1,3 +1,4 @@
+import { UniKnowledgePanel } from "./UniKnowledgePanel";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
 import { ArrowLeft, RefreshCw, Sparkles, Save, Coins, Bot } from "lucide-react";
@@ -25,7 +26,8 @@ async function invoke(body:Record<string,unknown>):Promise<any>{
 const money=(n:number)=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"USD",minimumFractionDigits:4,maximumFractionDigits:4}).format(n||0);
 
 export function UnionAiToolPage({onBack}:{onBack:()=>void}){
- const {activeOrganizationId,hasModule,hasPermission}=useAuth();
+ const {activeOrganizationId,hasModule,hasPermission,organizations}=useAuth();
+ const platformGlobal=organizations.some(o=>o.organization_id===activeOrganizationId&&o.is_platform_operator&&o.is_direct_member)&&hasPermission("platform.management.manage")&&hasPermission("organizations.modules.manage");
  const [report,setReport]=useState<Report|null>(null);
  const [limits,setLimits]=useState({monthly_budget_usd:2,daily_request_limit:40,per_minute_limit:5});
  const [loading,setLoading]=useState(true);
@@ -73,6 +75,7 @@ export function UnionAiToolPage({onBack}:{onBack:()=>void}){
    {error&&<div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>}
    {feedback&&<div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">{feedback}</div>}
    {!report&&loading?<div className="rounded-lg border border-border p-8 text-center text-sm text-muted-foreground">Carregando consumo da IA...</div>:null}
+   {platformGlobal&&activeOrganizationId&&<UniKnowledgePanel key={activeOrganizationId} organizationId={activeOrganizationId} global/>}
    {report&&<>
      {report.organization_id===activeOrganizationId&&report.agents?.map(agent=><section key={agent.key} className="rounded-xl border border-border bg-card p-4">
        <h2 className="mb-3 text-sm font-bold">Agentes Union</h2>
