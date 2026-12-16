@@ -1,5 +1,5 @@
 import { useDelayedLoading } from "./useDelayedLoading";
-import { AdminCard } from "./AdminLayout";
+import { InlineLoading } from "./AdminFeedback";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
 export type AdminWorkspaceSkeletonVariant = "table" | "cards" | "grid" | "details";
@@ -25,10 +25,9 @@ type AdminWorkspaceSkeletonProps = {
 };
 
 /**
- * Estado inicial padronizado do CRM. Não mistura headers, labels, inputs ou
- * colunas reais com placeholders. O título pode ser incluído pelo pageHeader.
- * Utilize apenas quando a lista ainda não dispõe de dados: não bloquear
- * filtros nem substituir conteúdo em atualizações em segundo plano.
+ * Tabelas usam apenas feedback textual atrasado, sem superfície ou linhas fictícias.
+ * Cards e detalhes mantêm seus indicadores de conteúdo, sem bloco vazio antes do atraso.
+ * Não bloquear filtros nem substituir conteúdo em atualizações em segundo plano.
  */
 export function AdminWorkspaceSkeleton({
   searchFields = 0,
@@ -42,7 +41,8 @@ export function AdminWorkspaceSkeleton({
   className = "",
 }: AdminWorkspaceSkeletonProps) {
   const visible = useDelayedLoading();
-  if (!visible) return <div aria-busy="true" className="min-h-40" />;
+  if (!visible) return null;
+  if (variant === "table") return <div data-admin-passive-table-loading="true" className="flex min-w-0 items-center justify-center py-3"><InlineLoading text="Consultando registros..." /></div>;
   const fieldCount = Math.max(0, Math.min(18, Math.floor(searchFields)));
   const rowCount = Math.max(1, Math.min(100, Math.floor(rows)));
   const columnCount = Math.max(1, Math.min(14, Math.floor(columns)));
@@ -76,40 +76,6 @@ export function AdminWorkspaceSkeleton({
         </div>
       </div>
     </div>}
-
-    {variant === "table" && <div className="min-w-0" aria-hidden="true"><AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
-      <div className="divide-y divide-border md:hidden">
-        {rowIndices.map(index => <div key={index} className="space-y-3 p-4">
-          <div className="flex items-center justify-between gap-4">
-            <Skeleton className="h-5 w-1/2" />
-            <Skeleton className="h-8 w-9 rounded-lg" />
-          </div>
-          <Skeleton className="h-3.5 w-4/5" />
-          <div className="grid grid-cols-2 gap-3">
-            <Skeleton className="h-3 w-3/4" />
-            <Skeleton className="h-3 w-4/5" />
-            <Skeleton className="h-3 w-2/3" />
-            <Skeleton className="h-5 w-24 rounded-full" />
-          </div>
-        </div>)}
-      </div>
-      <div className="hidden overflow-x-auto md:block">
-        <table className="min-w-[960px] table-fixed">
-          <tbody>{rowIndices.map(index => <tr key={index} className="h-[57px]">
-            {columnIndices.map(column => <td key={column}>{column === 1
-              ? <div className="space-y-2"><Skeleton className="h-3.5 w-4/5" /><Skeleton className="h-2.5 w-3/5" /></div>
-              : column === columnCount - 1
-                ? <div className="flex justify-end"><Skeleton className="h-9 w-9 rounded-lg" /></div>
-                : <Skeleton className={`h-3.5 ${(index + column) % 3 ? "w-4/5" : "w-2/3"}`} />
-            }</td>)}
-          </tr>)}</tbody>
-        </table>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-muted/15 px-4 py-3">
-        <Skeleton className="h-8 w-28" />
-        <div className="flex gap-2"><Skeleton className="h-8 w-20" /><Skeleton className="h-8 w-24" /></div>
-      </div>
-    </AdminCard></div>}
 
     {(variant === "cards" || variant === "grid") && <div aria-hidden="true"
       className={`grid min-w-0 gap-3 ${variant === "grid" ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"}`}>

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { AdminWorkspaceSkeleton } from "./AdminWorkspaceSkeleton";
+import { DelayedLoadingText, OperationPreparing } from "./AdminFeedback";
 import { ChevronUp, Loader2 } from "lucide-react";
 import { AdminButton, AdminCard } from "./AdminLayout";
 
@@ -33,6 +35,7 @@ export function AdminProgressiveTable({
   children, className, legend, countLabel, hasActiveFilters, square, fadeBottom=false, fill = false, loadedCount, totalCount, hasMore, loadingMore,
   loadMoreError, onLoadMore, onRetry,
 }: Props) {
+  const initialLoading = isValidElement<{variant?:string}>(children) && ((children.type === AdminWorkspaceSkeleton && (!children.props.variant || children.props.variant === "table")) || children.type === OperationPreparing);
   const surface = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
@@ -58,7 +61,7 @@ export function AdminProgressiveTable({
       window.removeEventListener("resize", update);
       observer?.disconnect();
     };
-  }, []);
+  }, [initialLoading]);
   const backToTop = () => {
     const node = surface.current;
     if (!node) return;
@@ -81,14 +84,21 @@ export function AdminProgressiveTable({
     }, { root, rootMargin: "0px 0px 200px 0px" });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, loadMoreError, loadedCount, onLoadMore]);
+  }, [hasMore, loadingMore, loadMoreError, loadedCount, onLoadMore, initialLoading]);
 
+  // Keep only the real legend and its count row while the initial result is missing.
+  if (initialLoading) return <>
+    {legend && <AdminCard square className={className}>{legend}
+      {countLabel && <div className="flex min-h-[38px] items-center gap-x-4 border-t border-transparent px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros"><span className="ml-auto min-w-[24ch] text-right tabular-nums"><DelayedLoadingText text="Consultando registros..." /></span></div>}
+    </AdminCard>}
+    {!legend && children}
+  </>;
   return <div ref={surface} className={fill?"relative flex min-w-0 flex-1 flex-col":"relative min-w-0"}>
     <AdminCard className={fill?`flex flex-1 flex-col ${className||""}`:className} square={square}>
     {legend}
-    {(Boolean(legend) || fadeBottom) && countLabel && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros">
+    {(Boolean(legend) || fadeBottom) && countLabel && <div className="flex min-h-[38px] flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros">
       {hasActiveFilters && <span className="font-semibold text-[var(--admin-link-text,var(--primary))]">Total do filtro: {totalCount.toLocaleString("pt-BR")} {countLabel}</span>}
-      <span className="ml-auto tabular-nums" aria-live="polite">{loadedCount.toLocaleString("pt-BR")} de {totalCount.toLocaleString("pt-BR")} {countLabel}</span>
+      <span className="ml-auto min-w-[24ch] text-right tabular-nums" aria-live="polite">{loadedCount.toLocaleString("pt-BR")} de {totalCount.toLocaleString("pt-BR")} {countLabel}</span>
     </div>}
     {children}
     {fadeBottom && hasMore && !loadMoreError && loadedCount>0 && <div aria-hidden="true" className="pointer-events-none relative z-10 -mt-6 h-6 bg-gradient-to-t from-card to-transparent"/>}

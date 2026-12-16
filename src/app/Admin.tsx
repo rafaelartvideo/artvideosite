@@ -13,7 +13,7 @@ import { isAdminModuleEnabled, operationItems, permissionForTab, siteItems } fro
 import { adminPath, parentAdminTab, resolveAdminRoute } from "@/features/admin-shell/admin-routes";
 import { DelayedLoadingText, LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+
 import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import type { UnionPbxSection } from "@/features/telephony/presentation/UnionPbxSectionTabs";
 import { AdminDialogOwnerProvider, useAdminDialogManager } from "@/shared/ui/admin/AdminDialogManager";
@@ -580,16 +580,9 @@ export function AdminDashboard({
       >
       <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
-          operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><div className="rounded-lg border border-border bg-card"><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
+          operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
             ? <div className="space-y-4"><PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" aria-live="polite"><DelayedLoadingText text="Consultando quantidade de OS..." /></span>} /></div>
-            : <div className="min-w-0 space-y-4">{workspaceFallbackTitle && !route.resourceId && <PageHeader title={workspaceFallbackTitle} />}<AdminWorkspaceSkeleton
-                variant={activeTab === "orders" || activeTab === "customers" || activeTab === "finance" || activeTab === "sales" || activeTab === "pdv"
-                  ? (route.resourceId ? "details" : "table")
-                  : activeTab === "inventory" ? "grid" : "details"}
-                searchFields={0}
-                columns={8}
-                rows={activeTab === "orders" && !route.resourceId ? 10 : 3}
-              /></div>
+            : <div className="min-w-0 space-y-4">{workspaceFallbackTitle && !route.resourceId && <PageHeader title={workspaceFallbackTitle} />}{route.resourceId ? <LoadingState text="Preparando cadastro..." delayMs={0} /> : <div className="text-xs text-muted-foreground"><DelayedLoadingText text="Preparando módulo..." /></div>}</div>
         }>
         <RetainedAdminWorkspace ownerKey={activeWorkspaceKey}>
         {!canAccessCurrentRoute ? (fallbackTab ? <LoadingState text="Abrindo módulo permitido..." delayMs={0} /> : <NoEnabledModules />) : <Routes location={routeLocationSnapshot}>

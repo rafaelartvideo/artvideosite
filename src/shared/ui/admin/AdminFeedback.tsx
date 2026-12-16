@@ -186,6 +186,11 @@ export function LoadingOverlay({ show = true, text = "Carregando..." }: { show?:
   </div>;
 }
 
+/** Keep one real subtitle line in place even before the delayed count appears. */
+export function StableQuerySubtitle({loading,text,children}:{loading:boolean;text?:React.ReactNode;children:React.ReactNode}) {
+  return <span className="block min-h-[1.625em] tabular-nums" aria-live="polite">{loading ? <DelayedLoadingText text={text || "Consultando quantidade..."} /> : children}</span>;
+}
+
 /** Use for passive query indicators, mounted only while the query is pending. */
 export function DelayedLoadingText({ text }: { text: React.ReactNode }) {
   const visible = useDelayedLoading();
@@ -194,8 +199,9 @@ export function DelayedLoadingText({ text }: { text: React.ReactNode }) {
 
 /** Explicit preparation and user actions may pass delayMs={0} for instant feedback. */
 export function LoadingState({ text = "Carregando...", delayMs }: { text?: React.ReactNode; delayMs?: number }) {
-  const visible = useDelayedLoading(delayMs);
-  if (!visible) return <div aria-busy="true" className="min-h-[180px]" />;
+  const immediate = typeof text === "string" && /^(preparando|abrindo|salvando|enviando|gerando|excluindo|processando)\b/i.test(text.trim());
+  const visible = useDelayedLoading(delayMs ?? (immediate ? 0 : undefined));
+  if (!visible) return null;
   return <div
     data-admin-loading-state="true"
     className="flex min-h-[180px] w-full flex-col items-center justify-center gap-3 px-4 py-10 text-center"
@@ -217,7 +223,7 @@ export function OperationPreparing({ text = "Preparando operação..." }: { text
     const timer = window.setTimeout(() => setVisible(true), OPERATION_LOADING_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [text]);
-  return <div aria-busy="true" className="flex min-h-[180px] w-full items-center justify-center">{visible && <LoadingState text={text} delayMs={0} />}</div>;
+  return visible ? <div className="flex min-w-0 items-center justify-center py-3"><InlineLoading text={text}/></div> : null;
 }
 
 export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLabel = "Adicionar" }: {

@@ -22,7 +22,7 @@ import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu, AdminSea
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { AdminButton, AdminCard, AdminIconButton, AdminPage, BtnPrimary, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
-import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { cn, formatCnpj, formatCpf, formatPhone, isValidEmail } from "@/shared/domain/formatters";
 import {
@@ -938,7 +938,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
 
     <PageHeader
       title={platformUsersOnly ? "Usuários" : "Cadastro"}
-      subtitle={platformUsersOnly ? "Gerencie funcionários e acessos da Union World." : `${String(registrationsTotal)} cadastros realizados`}
+      subtitle={platformUsersOnly ? "Gerencie funcionários e acessos da Union World." : <StableQuerySubtitle loading={pageHasGlobalTotal ? loading : registrationsCountQuery.isPending && !registrationsCountQuery.data} text="Consultando quantidade de cadastros...">{`${String(registrationsTotal)} cadastros realizados`}</StableQuerySubtitle>}
       actions={<div className="flex flex-wrap items-center gap-2">{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : "Novo"}</BtnPrimary>}</div>}
     />
 <AdminSearchPanel title={platformUsersOnly ? "Buscar usuário" : "Buscar cadastro"} headerActions={<>

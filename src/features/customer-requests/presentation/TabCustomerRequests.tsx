@@ -14,7 +14,7 @@ import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu } from "@
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, initialPageSize } from "@/shared/domain/pagination-preferences";
-import { EmptyState, InlineLoading, LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, EmptyState, InlineLoading, LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { getCustomer } from "@/features/customers/infrastructure/customers.repository";
 import { QuickCustomerModal } from "@/features/orders/presentation/QuickCustomerModal";
 import {
@@ -249,7 +249,7 @@ export function TabCustomerRequests() {
   return <div className="min-w-0 space-y-5">
 
     <PageHeader title="Pedidos Avulsos"
-      subtitle={`${String(overallTotal)} pedidos realizados`}
+      subtitle={<StableQuerySubtitle loading={overallCountQuery.isPending && !overallCountQuery.data} text="Consultando quantidade de pedidos...">{`${String(overallTotal)} pedidos realizados`}</StableQuerySubtitle>}
       actions={canCreate ? <BtnPrimary onClick={() => { resetForm(); setOpen(true); }}>Novo</BtnPrimary> : undefined} />
 
     <AdminSearchPanel title="Buscar pedidos" headerActions={<>

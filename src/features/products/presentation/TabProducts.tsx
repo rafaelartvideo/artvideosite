@@ -53,7 +53,7 @@ import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { cn, formatCurrency, formatNumber } from "@/shared/domain/formatters";
-import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import {
   AdminSelect,
   FCurrencyInput,
@@ -1402,7 +1402,7 @@ export function TabProducts({
     {!routeResourceId && <>
       <PageHeader
         title="Estoque"
-        subtitle={`${products.length} item${products.length !== 1 ? "s" : ""} cadastrado${products.length !== 1 ? "s" : ""}`}
+        subtitle={<StableQuerySubtitle loading={loading} text="Consultando quantidade de produtos...">{`${products.length} item${products.length !== 1 ? "s" : ""} cadastrado${products.length !== 1 ? "s" : ""}`}</StableQuerySubtitle>}
         actions={<div className="flex flex-wrap items-center gap-2">
           {(canManageCategories || canManageBrands || canEdit) && <AdminButton variant="secondary"
             onClick={() => setInventoryCatalogSettingsOpen(true)} className="text-xs">

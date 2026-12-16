@@ -8,7 +8,7 @@ import { cn, formatCnpj, formatCpf, formatDateOnly, formatPhone, normalizeDigits
 import { AdminButton, AdminCard, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu, AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
-import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
@@ -107,7 +107,7 @@ export function PartnerCustomersList({
 
     <PageHeader
       title="Clientes"
-      subtitle={`${totalItems} cliente${totalItems !== 1 ? "s" : ""} cadastrado${totalItems !== 1 ? "s" : ""}`}
+      subtitle={<StableQuerySubtitle loading={loading} text="Consultando quantidade de clientes...">{`${totalItems} cliente${totalItems !== 1 ? "s" : ""} cadastrado${totalItems !== 1 ? "s" : ""}`}</StableQuerySubtitle>}
     />
 
     <AdminSearchPanel title="Buscar clientes" headerActions={<>

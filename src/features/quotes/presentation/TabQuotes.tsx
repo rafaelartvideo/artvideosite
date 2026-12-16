@@ -14,7 +14,7 @@ import { AdminCard,AdminRowActionsTrigger,PageHeader } from "@/shared/ui/admin/A
 import { AdminSearchPanel,AdminSearchClearButton,AdminSearchSortMenu,AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { formatCnpj,formatCpf,formatPhone,formatDateTime } from "@/shared/domain/formatters";
-import { EmptyState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, EmptyState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { AdminFieldLabel,AdminSelect,INPUT } from "@/shared/ui/admin/AdminFormControls";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -97,7 +97,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
   </DropdownMenu>;
   return <div className="min-w-0 space-y-5">
     
-    {!embedded&&<PageHeader title="Orçamentos" subtitle={total+" solicitações recebidas pelo site"}/>}
+    {!embedded&&<PageHeader title="Orçamentos" subtitle={<StableQuerySubtitle loading={quotesQuery.isPending} text="Consultando quantidade de orçamentos...">{total+" solicitações recebidas pelo site"}</StableQuerySubtitle>}/>}
     {canView&&<><AdminSearchPanel title="Buscar orçamentos" headerActions={<>
       {hasAdjustments&&<AdminSearchClearButton onClick={clear}/>}
       <AdminSearchSortMenu value={sort} onChange={v=>setSort(v as QuoteSort)}

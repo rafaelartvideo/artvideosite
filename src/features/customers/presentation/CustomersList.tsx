@@ -9,7 +9,7 @@ import { AdminButton, AdminCard, AdminIconButton, PageHeader } from "@/shared/ui
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu, AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { AdminFilterMultiSelect, type AdminFilterOption } from "@/shared/ui/admin/AdminFilterMultiSelect";
-import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 import type { CustomerSort } from "../application/useCustomersList";
@@ -90,7 +90,7 @@ export function CustomersList(props: Props) {
 
     <PageHeader
       title="Clientes"
-      subtitle={`${totalItems} cliente${totalItems !== 1 ? "s" : ""} cadastrado${totalItems !== 1 ? "s" : ""}`}
+      subtitle={<StableQuerySubtitle loading={loading} text="Consultando quantidade de clientes...">{`${totalItems} cliente${totalItems !== 1 ? "s" : ""} cadastrado${totalItems !== 1 ? "s" : ""}`}</StableQuerySubtitle>}
       actions={canCreate ? <AdminButton onClick={onCreate}><Plus size={13} /> Cadastrar</AdminButton> : undefined}
     />
 

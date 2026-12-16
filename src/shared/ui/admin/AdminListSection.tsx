@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Search } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { DelayedLoadingText } from "@/shared/ui/admin/AdminFeedback";
 import { AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 
 type AdminListSectionProps = {
@@ -42,6 +42,7 @@ export function AdminListSection({
   searchAutoFocus = false,
   searchAction,
   loading = false,
+  loadingText = "Consultando registros...",
   error,
   empty = false,
   emptyText = "Nenhum item encontrado",
@@ -59,7 +60,7 @@ export function AdminListSection({
           <p className="text-sm font-black text-foreground">{title}</p>
           {description && <p className="mt-0.5 text-[11px] text-muted-foreground">{description}</p>}
         </div>
-        {typeof count === "number" && <span className="shrink-0 text-[10px] font-bold text-muted-foreground" aria-live="polite">{loading ? "…" : `${count} ${countLabel}`}</span>}
+        {typeof count === "number" && <span className="shrink-0 min-w-[12ch] text-right tabular-nums text-[10px] font-bold text-muted-foreground" aria-live="polite">{loading ? <DelayedLoadingText text="Consultando..." /> : `${count} ${countLabel}`}</span>}
       </div>}
 
       {hasSearch && <div className={cn("flex min-w-0 items-center gap-2", !headerless && "mt-3")}>
@@ -80,7 +81,7 @@ export function AdminListSection({
 
     {error
         ? <div className="m-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</div>
-        : loading ? <AdminWorkspaceSkeleton rows={5} columns={3} variant="table" /> : empty
+        : loading ? <div className="text-xs text-muted-foreground text-center"><DelayedLoadingText text={loadingText} /></div> : empty
           ? <AdminSectionEmpty className="min-h-40 gap-2"><Search size={20} className="text-muted-foreground/70" /><p className="text-xs font-bold">{emptyText}</p></AdminSectionEmpty>
           : <div className="min-h-40 divide-y divide-border px-4">{children}</div>}
 

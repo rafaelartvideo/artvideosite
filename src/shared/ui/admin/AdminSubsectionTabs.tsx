@@ -16,6 +16,7 @@ export type AdminSubsectionItem<T extends string> = {
   label: string;
   Icon?: ElementType;
   count?: number;
+  reserveCount?: boolean;
   countUnavailable?: boolean;
   countTone?: "pending" | "progress" | "danger";
   disabled?: boolean;
@@ -35,7 +36,9 @@ export function AdminSubsectionTabs<T extends string>({
   return <nav aria-label={ariaLabel} className="w-full min-w-0 border-b border-border">
     <div role="tablist" aria-label={ariaLabel}
       className={cn("flex min-w-0 items-center justify-start gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", centered && "sm:justify-center")}>
-      {items.map(({ id, label, Icon, count, countUnavailable, countTone, disabled }) => {
+      {items.map(item => {
+        const { id, label, Icon, count, countUnavailable, countTone, disabled } = item;
+        const reserveCount = item.reserveCount ?? Object.prototype.hasOwnProperty.call(item,"count");
         const selected = id === value;
         return <button key={id} type="button" role="tab" aria-selected={selected}
           aria-current={selected ? "page" : undefined} disabled={disabled}
@@ -43,8 +46,10 @@ export function AdminSubsectionTabs<T extends string>({
           className={cn(ADMIN_SUBSECTION_TAB_CLASS, "disabled:cursor-not-allowed disabled:opacity-50", selected ? ADMIN_SUBSECTION_TAB_ACTIVE_CLASS : ADMIN_SUBSECTION_TAB_INACTIVE_CLASS)}>
           {Icon && <Icon size={14} className="shrink-0" aria-hidden="true" />}
           <span>{label}</span>
-          {typeof count === "number" && <span className={cn("inline-flex min-w-5 items-center justify-center rounded-full font-semibold tabular-nums", countSize==="md"?"min-w-6 px-2 py-1 text-xs":"px-1.5 py-0.5 text-[10px]", countTone ? `border ${STATUS_TONE_CLASSES[countTone].badge}` : selected ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{count.toLocaleString("pt-BR")}</span>}
-          {count === undefined && countUnavailable && <span aria-label="Contagem indisponível" title="Não foi possível carregar esta contagem" className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">—</span>}
+          {(reserveCount || typeof count === "number" || countUnavailable) && <span
+            aria-hidden={count===undefined&&!countUnavailable?true:undefined}
+            aria-label={countUnavailable?"Contagem indisponível":undefined}
+            className={cn("inline-flex shrink-0 min-w-[5ch] items-center justify-center rounded-full font-semibold tabular-nums", countSize==="md"?"px-2 py-1 text-xs":"px-1.5 py-0.5 text-[10px]", countTone ? `border ${STATUS_TONE_CLASSES[countTone].badge}` : selected ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",count===undefined&&!countUnavailable&&"invisible")}>{typeof count==="number"?count.toLocaleString("pt-BR"):"—"}</span>}
         </button>;
       })}
       {trailing}

@@ -60,6 +60,7 @@ export function FinanceSectionTabs({
   return <AdminSubsectionTabs
     value={section} items={primary.map(id => ({
       id, label: LABELS[id], Icon: ICONS[id],
+      reserveCount: ["receivables","payables","cancelled","movements","losses"].includes(id),
       count: id==="accounts"?undefined:counts?.[id], countUnavailable: id!=="accounts"&&countErrors.includes(id),
       countTone: id === "receivables" || id === "payables" ? "pending" as const : id==="movements"?"progress" as const:id==="losses"||id==="cancelled"?"danger" as const:undefined,
     }))}

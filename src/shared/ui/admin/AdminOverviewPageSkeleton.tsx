@@ -93,7 +93,7 @@ function FinanceTableSkeleton({ rows, columns }: { rows: number; columns: number
 /** Carregamento inicial único, sem títulos, abas, saudação ou contagens reais vazando para a página. */
 export function AdminOverviewPageSkeleton({ variant, tabs = 6, shortcuts = 8, rows = 5, financeSurface = "overview", financeColumns = 9, salesSection = "storefront", contentOnly = false }: Props) {
   const visible = useDelayedLoading();
-  if (!visible) return <div aria-busy="true" className="min-h-40" />;
+  if (!visible) return null;
   const tabCount = Math.max(0, Math.min(tabs, 12));
   const rowCount = Math.max(1, Math.min(rows, 100));
   const columnCount = Math.max(1, Math.min(financeColumns, 14));
