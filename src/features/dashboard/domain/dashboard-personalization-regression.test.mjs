@@ -201,14 +201,21 @@ test("todos os gráficos e indicadores de OS atualizam uma única janela flutuan
   assert.match(tab,/point.key\|\|point.name/);
   assert.match(tab,/const DASHBOARD_ORDER_PAGE_SIZE = 25/);
   assert.match(tab,/enabled: orderSelectionActive/);
-  assert.match(tab,/queryFn: \(\{signal\}\)/);
+  assert.match(tab,/queryFn: \(\{signal, pageParam\}\)/);
+  assert.match(tab,/useInfiniteQuery\(/);
+  assert.match(tab,/getNextPageParam:/);
+  assert.match(tab,/fetchNextPage\(\{cancelRefetch:false\}\)/);
+  assert.match(tab,/isFetchNextPageError/);
+  assert.match(tab,/row\.row_key \|\| row\.id/);
   assert.doesNotMatch(tab,/keepPreviousData/);
   assert.equal((tab.match(/<DashboardOrderSelectionDialog/g)||[]).length,1);
   assert.doesNotMatch(widgets,/id: "selection"/);
   assert.match(dialog,/draggable floating/);
   assert.match(dialog,/if \(detached\) return createPortal/);
   assert.match(dialog,/href=\{new URL\(adminPath\("orders",order.id\),window.location.origin\).href\}/);
-  assert.match(dialog,/totalItems=\{total\}/);
+  assert.match(dialog,/<AdminProgressiveTable key=\{scopeKey\} \{\.\.\.progressive\} fadeBottom/);
+  assert.doesNotMatch(dialog,/PaginationBar|onPageChange/);
+  assert.match(dialog,/scrollRef\.current\.scrollTop = 0/);
   assert.match(dialog,/order.row_key \|\| order.id/);
   assert.match(repo,/request.abortSignal\(signal\)/);
   assert.match(rpc,/security invoker/);
@@ -217,4 +224,21 @@ test("todos os gráficos e indicadores de OS atualizam uma única janela flutuan
   assert.match(rpc,/private.is_current_user_service_order_staff/);
   assert.match(rpc,/q.status='approved' then q.approved_at else q.updated_at/);
   assert.match(rpc,/order by event_at desc,row_key desc limit v_size offset v_offset/);
+});
+
+
+test("detalhes dos indicadores do Dashboard usam lista progressiva e janela destacada usa seu próprio scroll", async()=>{
+  const tab=read("src/features/dashboard/presentation/TabDashboard.tsx");
+  const platform=read("src/features/dashboard/presentation/UnionPlatformDashboard.tsx");
+  const metric=read("src/shared/ui/admin/AdminMetricDetailDialog.tsx");
+  const table=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  await compile("src/shared/ui/admin/AdminMetricDetailDialog.tsx");
+  await compile("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  await compile("src/features/dashboard/presentation/UnionPlatformDashboard.tsx");
+  assert.match(tab,/rows=\{metricSelection.rows\} continuous/);
+  assert.match(platform,/rows=\{detailRows\} continuous/);
+  assert.match(metric,/localContinuous \? 0 :/);
+  assert.match(metric,/!progressive && !localContinuous && !loading/);
+  assert.match(table,/node.ownerDocument.defaultView/);
+  assert.match(table,/new view.IntersectionObserver/);
 });

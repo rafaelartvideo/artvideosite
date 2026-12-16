@@ -3,18 +3,19 @@ import { createPortal } from "react-dom";
 import { ExternalLink, PanelTop, X } from "lucide-react";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { LoadingSpinner, notifyAdmin, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import type { ProgressiveTableState } from "@/shared/application/useProgressivePageQuery";
 import { adminPath } from "@/features/admin-shell/admin-routes";
 import type { DashboardOrderGroupItem } from "../domain/dashboard";
 
 type DetachedWindow = { popup: Window; host: HTMLDivElement };
 type Props = {
   title: string; description: string; rows: DashboardOrderGroupItem[];
-  total: number; page: number; pageSize: number; loading: boolean;
+  scopeKey: string; progressive: ProgressiveTableState; loading: boolean;
   error: string | null; canOpen: boolean; onClose: () => void;
   closureFilter: "all" | "open" | "closed";
   onClosureFilterChange: (filter: "all" | "open" | "closed") => void;
-  onRetry: () => void; onPageChange: (page: number) => void;
+  onRetry: () => void;
 };
 
 function syncTheme(target: Document) {
@@ -68,9 +69,11 @@ function dateLabel(value: string | null | undefined) {
 }
 
 export function DashboardOrderSelectionDialog(props: Props) {
-  const {title,description,rows,total,page,pageSize,loading,error,canOpen,onClose,onRetry,onPageChange} = props;
+  const {title,description,rows,scopeKey,progressive,loading,error,canOpen,onClose,onRetry} = props;
   const {closureFilter,onClosureFilterChange} = props;
   const [detached,setDetached] = useState<DetachedWindow | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [scopeKey]);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
@@ -106,11 +109,12 @@ export function DashboardOrderSelectionDialog(props: Props) {
         className={"rounded-md px-2 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline focus-visible:outline-primary " + (closureFilter===value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>{label}</button>)}
   </div>;
   const body = <div className="flex min-h-0 flex-1 flex-col" aria-busy={loading}>
-    <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-4">
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-4">
       {loading ? <div className="flex h-full min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground" role="status"><LoadingSpinner size="sm"/> Carregando ordens...</div>
         : error ? <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground"><p>{error}</p><AdminButton size="sm" onClick={onRetry}>Tentar novamente</AdminButton></div>
         : rows.length === 0 ? <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground">Nenhuma ordem encontrada.</div>
-        : <div className="divide-y divide-border">
+        : <AdminProgressiveTable key={scopeKey} {...progressive} fadeBottom className="!border-0 !shadow-none">
+          <div className="divide-y divide-border">
           {rows.map(order => {
             const content = <>
               <div className="min-w-0 flex-1 text-left">
@@ -128,11 +132,8 @@ export function DashboardOrderSelectionDialog(props: Props) {
             return canOpen ? <a key={key} href={new URL(adminPath("orders",order.id),window.location.origin).href} target="_blank" rel="noopener noreferrer" className={rowClass + " cursor-pointer rounded-md hover:bg-muted/70 focus-visible:outline focus-visible:outline-primary"}>{content}</a>
               : <div key={key} className={rowClass}>{content}</div>;
           })}
-        </div>}
-    </div>
-    <div className="shrink-0 border-t border-border">
-      <PaginationBar page={page} pageSize={pageSize} totalItems={total} defaultPageSize={pageSize}
-        showPageSizeSelector={false} onPageChange={onPageChange} onPageSizeChange={()=>undefined}/>
+          </div>
+        </AdminProgressiveTable>}
     </div>
   </div>;
   if (detached) return createPortal(
