@@ -8,7 +8,7 @@ import { getOrderStatusHex, getOrderStatusTone, ORDER_PENDING_EQUIPMENT_GRADIENT
 import { useState } from "react";
 import { Check, ClipboardList, Clock3, Edit2, Printer, RotateCcw, Truck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { DelayedLoadingText, EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { formatPhone } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminLegendFilter, AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
@@ -274,7 +274,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
     <OrderReturnStartDialog order={returnTarget} open={Boolean(returnTarget)}
       mode={returnTarget ? returnMode(returnTarget) : "reopen"}
       onClose={() => setReturnTarget(null)} />
-    <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5"
+    <AdminProgressiveTable square pending={loading} pendingText="Consultando OS..." className="[&_th]:md:py-2 [&_td]:md:py-2.5"
       legend={<div className={`flex flex-wrap items-center gap-x-1 gap-y-1 px-4 py-2 text-[11px] font-semibold text-muted-foreground ${loading ? "border-b border-transparent" : "border-b border-border"}`} aria-label="Legenda dos indicadores da ordem de serviço">
             <span className="font-bold text-foreground">Legenda:</span>
             {(["Aberta", "Fechada", "Cancelada", "Retorno"] as const).map(status => {
@@ -283,7 +283,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
             })}
             <AdminLegendFilter label="Aberta · Equipamento pendente" gradient={ORDER_PENDING_EQUIPMENT_GRADIENT} selected={selectedStatusIds.includes("f0000000-0000-4000-8000-000000000002")} onToggle={onStatusToggle?()=>onStatusToggle("f0000000-0000-4000-8000-000000000002"):undefined}/>
             {hasActiveFilters && <span className={`inline-flex min-h-4 min-w-[24ch] items-center whitespace-nowrap border-l border-border pl-4 font-normal tabular-nums text-[#0057e7] ${loading ? "invisible" : ""}`} aria-hidden={loading || undefined}>Total do filtro: {totalItems} OS</span>}
-            <span className="ml-auto min-h-4 min-w-[20ch] whitespace-nowrap text-right tabular-nums font-normal" aria-live="polite">{loading ? <DelayedLoadingText text="Consultando OS..." /> : `${pagedOrders.length} de ${totalItems} OS`}</span>
+            <span className="ml-auto min-h-4 min-w-[20ch] whitespace-nowrap text-right tabular-nums font-normal" aria-live="polite">{loading ? null : `${pagedOrders.length} de ${totalItems} OS`}</span>
           </div>}
       loadedCount={pagedOrders.length} totalCount={totalItems}
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}

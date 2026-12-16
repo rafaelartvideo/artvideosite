@@ -1,3 +1,4 @@
+import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
 "use client";
 
 import * as React from "react";
@@ -6,7 +7,6 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
-  LoaderCircle,
 } from "lucide-react";
 
 import { cn } from "./utils";
@@ -53,7 +53,7 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        {loading ? <LoaderCircle className="size-4 animate-spin text-primary" aria-label="Consultando"/> : <ChevronDownIcon className="size-4 opacity-50" />}
+        {loading ? <span className="inline-flex text-primary" role="status" aria-label="Consultando"><LoadingSpinner size="sm" /></span> : <ChevronDownIcon className="size-4 opacity-50" />}
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );

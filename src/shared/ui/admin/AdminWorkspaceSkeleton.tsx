@@ -1,5 +1,5 @@
 import { useDelayedLoading } from "./useDelayedLoading";
-import { InlineLoading } from "./AdminFeedback";
+import { LoadingState } from "./AdminFeedback";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
 export type AdminWorkspaceSkeletonVariant = "table" | "cards" | "grid" | "details";
@@ -42,7 +42,7 @@ export function AdminWorkspaceSkeleton({
 }: AdminWorkspaceSkeletonProps) {
   const visible = useDelayedLoading();
   if (!visible) return null;
-  if (variant === "table") return <div data-admin-passive-table-loading="true" className="flex min-w-0 items-center justify-center py-3"><InlineLoading text="Consultando registros..." /></div>;
+  if (variant === "table") return <div data-admin-passive-table-loading="true" className="min-w-0"><LoadingState text="Consultando registros..." delayMs={0} /></div>;
   const fieldCount = Math.max(0, Math.min(18, Math.floor(searchFields)));
   const rowCount = Math.max(1, Math.min(100, Math.floor(rows)));
   const columnCount = Math.max(1, Math.min(14, Math.floor(columns)));

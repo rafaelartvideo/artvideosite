@@ -243,7 +243,7 @@ html[data-admin-theme="dark"] {
 	--foreground: #e8edf5;
 	--secondary: #172136;
 	--secondary-foreground: #e8edf5;
-	--input: rgba(180, 196, 222, 0.26);
+	--input: #3d495c;
 	--input-background: #131d2f;
 	--switch-background: #526178;
 	--popover: #111827;
@@ -252,7 +252,7 @@ html[data-admin-theme="dark"] {
 	--card-foreground: #e8edf5;
 	--muted: #172136;
 	--muted-foreground: #9aa8bb;
-	--border: #455268;
+	--border: #303c4f;
 	--primary: #0131cd;
 	--primary-hover: #1642e2;
 	--primary-active: #3158eb;
@@ -286,8 +286,8 @@ html[data-admin-theme="dark"] {
 	--secondary-foreground: #e8edf5;
 	--muted: #172136;
 	--muted-foreground: #9aa8bb;
-	--border: #455268;
-	--input: rgba(180, 196, 222, 0.24);
+	--border: #303c4f;
+	--input: #3d495c;
 	--input-background: #131d2f;
 	--switch-background: #526178;
 	--primary: #0131cd;
@@ -1593,10 +1593,10 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
   --admin-button-warning-border-hover: #d4ae6b;
 }
 .admin-crm.dark, .dark .admin-crm, html[data-admin-theme="dark"], html[data-admin-theme="dark"] .admin-crm {
-  --admin-button-border: #64748b;
-  --admin-button-border-hover: #94a3b8;
-  --admin-button-blue-border: #8297ef;
-  --admin-button-blue-border-hover: #aab9ff;
+  --admin-button-border: #3d495c;
+  --admin-button-border-hover: #596981;
+  --admin-button-blue-border: #52659c;
+  --admin-button-blue-border-hover: #8195db;
   --admin-button-green-border: #3c7865;
   --admin-button-green-border-hover: #5ca48c;
   --admin-button-red-border: #90525e;
@@ -1720,8 +1720,8 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
   --admin-field-border-hover: color-mix(in srgb, var(--foreground) 18%, transparent);
 }
 .admin-crm.dark, .dark .admin-crm, html[data-admin-theme="dark"], html[data-admin-theme="dark"] .admin-crm {
-  --admin-field-border: #64748b;
-  --admin-field-border-hover: #94a3b8;
+  --admin-field-border: #3d495c;
+  --admin-field-border-hover: #596981;
 }
 :is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="popover-content"]) :is(input.admin-input, textarea.admin-input, button.admin-input, button[role="combobox"], [data-slot="select-trigger"], button[aria-haspopup="listbox"], select, .admin-search-composite, .admin-search-mode-trigger):not([aria-invalid="true"],[class~="border-red-500"],[class~="border-destructive"]) {
   border-color: var(--admin-field-border) !important;
@@ -1781,7 +1781,7 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
   --admin-field-focus: #64748b;
 }
 .admin-crm.dark, .dark .admin-crm, html[data-admin-theme="dark"], html[data-admin-theme="dark"] .admin-crm {
-  --admin-selected-border: #91a5ff;
+  --admin-selected-border: #6d83d5;
   --admin-selected-surface: #25345b;
   --admin-selected-text: #bdc9ff;
   --admin-focus: #aab9ff;
@@ -1849,3 +1849,8 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
 html[data-admin-theme="dark"] [data-admin-dialog-content="true"] [class~="text-primary"]:not([class~="bg-primary"],[class~="admin-primary-gradient"]) {
   color: var(--admin-selected-text) !important;
 }
+
+/* One circular animation for shared CRM loading indicators; keep action/field sizes independent. */
+@keyframes admin-spinner-turn { to { transform: rotate(360deg); } }
+[data-admin-spinner="true"] { animation: admin-spinner-turn .85s linear infinite; }
+@media (prefers-reduced-motion: reduce) { [data-admin-spinner="true"] { animation: none; } }

@@ -1,7 +1,7 @@
 import { isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { AdminWorkspaceSkeleton } from "./AdminWorkspaceSkeleton";
-import { DelayedLoadingText, OperationPreparing } from "./AdminFeedback";
-import { ChevronUp, Loader2 } from "lucide-react";
+import { LoadingSpinner, LoadingState, OperationPreparing } from "./AdminFeedback";
+import { ChevronUp } from "lucide-react";
 import { AdminButton, AdminCard } from "./AdminLayout";
 
 type Props = {
@@ -91,10 +91,10 @@ export function AdminProgressiveTable({
   // Keep only the real legend and its count row while the initial result is missing.
   if (initialLoading) return <>
     {legend && <AdminCard square className={className}>{legend}
-      {countLabel && <div className="flex min-h-[38px] items-center gap-x-4 border-t border-transparent px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros"><span className="ml-auto min-w-[24ch] text-right tabular-nums"><DelayedLoadingText text="Consultando registros..." /></span></div>}
+      {countLabel && <div className="flex min-h-[38px] items-center gap-x-4 border-t border-transparent px-4 py-2.5 text-[11px] text-muted-foreground" aria-label="Resumo dos registros"><span className="ml-auto min-w-[24ch] text-right tabular-nums"><span aria-hidden="true">&nbsp;</span></span></div>}
     </AdminCard>}
     {!legend && !pending && children}
-    {!legend && pending && pendingText!==false && <div className="text-center text-xs text-muted-foreground"><DelayedLoadingText text={pendingText||"Consultando registros..."} /></div>}
+    {(legend || pending) && pendingText!==false && <LoadingState text={pendingText||"Consultando registros..."} delayMs={700} />}
   </>;
   return <div ref={surface} className={fill?"relative flex min-w-0 flex-1 flex-col":"relative min-w-0"}>
     <AdminCard className={fill?`flex flex-1 flex-col ${className||""}`:className} square={square}>
@@ -108,7 +108,7 @@ export function AdminProgressiveTable({
     {(hasMore || loadMoreError || (loadingMore && loadedCount > 0)) && <div
       ref={sentinel} className="flex min-h-12 items-center justify-center border-t border-border px-4 py-2"
       aria-busy={loadingMore}>
-      {loadingMore ? <span role="status" aria-label="Carregando mais registros"><Loader2 size={20} className="animate-spin text-primary motion-reduce:animate-none" /></span>
+      {loadingMore ? <span role="status" aria-label="Carregando mais registros"><span className="text-primary"><LoadingSpinner size="sm" /></span></span>
         : loadMoreError ? <AdminButton variant="tertiary" size="sm" onClick={onRetry}>Tentar carregar novamente</AdminButton>
         : <AdminButton variant="tertiary" size="sm" onClick={onLoadMore}>Carregar mais ({loadedCount} de {totalCount})</AdminButton>}
     </div>}

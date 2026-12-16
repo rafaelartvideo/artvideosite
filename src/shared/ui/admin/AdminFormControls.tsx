@@ -1,5 +1,6 @@
+import { LoadingSpinner } from "./AdminLoadingSpinner";
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Copy, LoaderCircle } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import type { CustomerType } from "@/features/customers/domain/customer-form";
 import {
   cn,
@@ -82,7 +83,7 @@ export function FInput({ label, required, hint, error, disabled = false, loading
         onChange={(event) => onChange?.({ target: { value: event.target.value.toUpperCase() } })}
         className="h-10 w-14 shrink-0 cursor-pointer rounded-lg border border-border bg-card p-1 disabled:cursor-default disabled:opacity-60"
       />
-    </div> : <div className="relative min-w-0"><input aria-invalid={Boolean(error) || undefined} aria-busy={loading || undefined} className={cn(commonClassName, loading ? cn("pr-12", type === "date" && "[&::-webkit-calendar-picker-indicator]:opacity-0") : rightText ? "pr-[55%]" : rightAction && (rightActionWide ? "pr-[194px] max-[430px]:pr-[145px]" : "pr-12"))} disabled={disabled} {...restProps} type={type} value={value} onChange={onChange} />{loading ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute inset-y-0 right-3 flex items-center justify-center text-primary"><LoaderCircle size={16} className="shrink-0 animate-spin"/></span> : rightText ? <span className="pointer-events-none absolute inset-y-0 right-3 flex max-w-[50%] items-center text-xs text-muted-foreground"><span className="truncate" title={rightText}>{rightText}</span></span> : rightAction && <div className="absolute inset-y-0 right-1 flex items-center">{rightAction}</div>}</div>}
+    </div> : <div className="relative min-w-0"><input aria-invalid={Boolean(error) || undefined} aria-busy={loading || undefined} className={cn(commonClassName, loading ? cn("pr-12", type === "date" && "[&::-webkit-calendar-picker-indicator]:opacity-0") : rightText ? "pr-[55%]" : rightAction && (rightActionWide ? "pr-[194px] max-[430px]:pr-[145px]" : "pr-12"))} disabled={disabled} {...restProps} type={type} value={value} onChange={onChange} />{loading ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute inset-y-0 right-3 flex items-center justify-center text-primary"><LoadingSpinner size="sm" /></span> : rightText ? <span className="pointer-events-none absolute inset-y-0 right-3 flex max-w-[50%] items-center text-xs text-muted-foreground"><span className="truncate" title={rightText}>{rightText}</span></span> : rightAction && <div className="absolute inset-y-0 right-1 flex items-center">{rightAction}</div>}</div>}
     {error ? <p className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600 dark:text-red-400">{error}</p> : (hint || isColorInput) && <p className="mt-1 break-words text-[10px] leading-relaxed text-muted-foreground">{hint || "Digite o HEX ou clique no seletor de cor."}</p>}
   </div>;
 }

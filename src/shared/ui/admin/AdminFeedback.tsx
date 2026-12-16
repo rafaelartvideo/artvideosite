@@ -1,3 +1,5 @@
+import { LoadingSpinner } from "./AdminLoadingSpinner";
+export { LoadingSpinner } from "./AdminLoadingSpinner";
 import { useDelayedLoading } from "./useDelayedLoading";
 import { getStatusTone, STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -148,21 +150,11 @@ export function LoadingDots({ className = "", size = "md" }: {
   </span>;
 }
 
-/** Spinner circular para botões, inputs, seletores e carregamentos compactos. */
-export function LoadingSpinner({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
-  return <span aria-hidden="true" className={cn(
-    "inline-block shrink-0 animate-spin rounded-full border-solid border-current border-r-transparent text-current motion-reduce:animate-none",
-    size === "sm" && "h-4 w-4 border-2",
-    size === "md" && "h-6 w-6 border-[3px]",
-    size === "lg" && "h-9 w-9 border-[3px]",
-  )} />;
-}
-
 /** Carregamento inline padronizado: spinner circular para todas as telas e modais do CRM. */
 export function InlineLoading({ text = "Carregando...", className = "", size = "sm" }: {
   text?: React.ReactNode;
   className?: string;
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
 }) {
   return <span role="status" aria-live="polite" aria-busy="true"
     className={cn("inline-flex min-w-0 items-center justify-center gap-2.5 text-xs font-medium text-muted-foreground", className)}>
@@ -194,7 +186,7 @@ export function StableQuerySubtitle({loading,text,children}:{loading:boolean;tex
 /** Use for passive query indicators, mounted only while the query is pending. */
 export function DelayedLoadingText({ text }: { text: React.ReactNode }) {
   const visible = useDelayedLoading();
-  return visible ? <span role="status">{text}</span> : null;
+  return visible ? <InlineLoading size="xs" text={text} className="align-middle leading-none" /> : null;
 }
 
 /** Explicit preparation and user actions may pass delayMs={0} for instant feedback. */
@@ -223,7 +215,7 @@ export function OperationPreparing({ text = "Preparando operação..." }: { text
     const timer = window.setTimeout(() => setVisible(true), OPERATION_LOADING_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [text]);
-  return visible ? <div className="flex min-w-0 items-center justify-center py-3"><InlineLoading text={text}/></div> : null;
+  return visible ? <LoadingState text={text} delayMs={0} /> : null;
 }
 
 export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLabel = "Adicionar" }: {
@@ -349,7 +341,7 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
         border: 2px solid currentColor;
         border-right-color: transparent;
         border-radius: 9999px;
-        animation: admin-button-loading-spin .65s linear infinite;
+        animation: admin-button-loading-spin .85s linear infinite;
       }
       .admin-crm button[data-admin-loading="true"] > svg:not(.animate-spin):first-child {
         display: none !important;

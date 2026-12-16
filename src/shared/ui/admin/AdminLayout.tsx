@@ -1,5 +1,6 @@
+import { LoadingSpinner } from "./AdminLoadingSpinner";
 import React, { useEffect } from "react";
-import { AlertCircle, ArrowLeft, ChevronLeft, GripHorizontal, LoaderCircle, MoreVertical, Pause, Play, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ChevronLeft, GripHorizontal, MoreVertical, Pause, Play, X } from "lucide-react";
 import { AdminBackContext, AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import { cn } from "@/shared/domain/formatters";
 import { activateAdminFloatingDialog, clampAdminDialogPosition, preventAdminDialogOutsideInteraction, resolveAdminBrowserBottomInset } from "@/shared/ui/admin/admin-dialog-behavior.mjs";
@@ -29,8 +30,7 @@ type AdminButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "typ
 
 /** Nos botões, mantém o indicador circular compacto — os três pontos são reservados para conteúdo. */
 function ButtonLoadingSpinner() {
-  return <span aria-hidden="true"
-    className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" />;
+  return <LoadingSpinner size="sm" />;
 }
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
@@ -693,7 +693,7 @@ export function AdminDialog({
               </>
             : <>
                 <p className="text-sm font-semibold text-muted-foreground">{preparingText}</p>
-                <LoaderCircle size={24} className="animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+                <span className="text-primary"><LoadingSpinner size="md" /></span>
               </>}
         </div>}
         {/* Não remonta os filhos: consultas e formulários permanecem na mesma árvore. */}

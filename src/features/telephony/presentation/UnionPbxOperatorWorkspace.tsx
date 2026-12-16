@@ -1,4 +1,4 @@
-import { DelayedLoadingText } from "@/shared/ui/admin/AdminFeedback";
+import { LoadingSpinner } from "@/shared/ui/admin/AdminFeedback";
 import { preferredPbxContactIdentity } from "../domain/pbx-contact-identity";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useWhatsAppActivity } from "@/features/whatsapp-channels/presentation/UnionWhatsAppActivityProvider";
@@ -6,7 +6,7 @@ import { useWhatsAppConversationModal } from "@/features/whatsapp-channels/prese
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowLeft, ChevronLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ContactRound, Headphones, LoaderCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ChevronLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ContactRound, Headphones, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminProgressiveViewport } from "@/shared/ui/admin/AdminProgressiveViewport";
 import { RecordingsList } from "@/features/customers/presentation/CustomerRecordings";
@@ -422,9 +422,9 @@ export function UnionPbxOperatorWorkspace({
                   className="admin-input h-10 w-full rounded-lg border border-border bg-input-background pl-9 pr-3 text-sm outline-none focus:border-primary"/>
               </label>
             </div>
-            <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col"><div className="mb-2 min-h-4 shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{loading?<DelayedLoadingText text="Consultando chamadas..." />:`${visibleRows.length} de ${filteredTotal} ${recentFilter==="nao_retornadas"?"números":"chamadas"}`}</div>
+            <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col"><div className="mb-2 min-h-4 shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{loading?null:`${visibleRows.length} de ${filteredTotal} ${recentFilter==="nao_retornadas"?"números":"chamadas"}`}</div>
               <AdminProgressiveViewport fill resetKey={activeOrganizationId+":"+recentFilter+":"+numberSearch} pending={loading}>
-              <AdminProgressiveTable square fill pending={loading} pendingText={false} loadedCount={visibleRows.length} totalCount={filteredTotal} hasMore={!!recentHistoryQuery.hasNextPage} loadingMore={recentHistoryQuery.isFetchingNextPage} loadMoreError={recentHistoryQuery.isFetchNextPageError} onLoadMore={()=>{if(recentHistoryQuery.hasNextPage&&!recentHistoryQuery.isFetchingNextPage)void recentHistoryQuery.fetchNextPage();}} onRetry={()=>void recentHistoryQuery.fetchNextPage()}>
+              <AdminProgressiveTable square fill pending={loading} pendingText="Consultando chamadas..." loadedCount={visibleRows.length} totalCount={filteredTotal} hasMore={!!recentHistoryQuery.hasNextPage} loadingMore={recentHistoryQuery.isFetchingNextPage} loadMoreError={recentHistoryQuery.isFetchNextPageError} onLoadMore={()=>{if(recentHistoryQuery.hasNextPage&&!recentHistoryQuery.isFetchingNextPage)void recentHistoryQuery.fetchNextPage();}} onRetry={()=>void recentHistoryQuery.fetchNextPage()}>
               <table className="hidden w-full table-fixed xl:table border-separate border-spacing-0 text-left text-xs">
                 <thead><tr className="text-muted-foreground">
                   <th className="w-[32%] border-b border-border px-1.5 py-2 font-medium">Contato / número</th>
@@ -588,7 +588,7 @@ export function UnionPbxOperatorWorkspace({
         <div className="flex justify-end gap-2 border-t border-border pt-3">
           <AdminButton variant="secondary" type="button" disabled={contactSaving} onClick={()=>setContactDialogOpen(false)}>Cancelar</AdminButton>
           <AdminButton variant="primary" type="submit" disabled={contactSaving||contactName.trim().length<2||!pbxContactPhoneKey(contactPhone)}>
-            {contactSaving?<LoaderCircle size={15} className="animate-spin"/>:<ContactRound size={15}/>} Salvar contato
+            {contactSaving?<LoadingSpinner size="sm" />:<ContactRound size={15}/>} Salvar contato
           </AdminButton>
         </div>
       </form>
