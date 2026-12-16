@@ -728,6 +728,7 @@ test("post-sale quick filters and upcoming contacts remain read-only and scoped"
  assert.match(ui,/filter==="upcoming"\)req=req.in\("status",\["pending","no_response"\]\).gt\("due_on",today\(\)\)/);
  assert.match(ui,/quickFilter=\(value:string\)=>\{setSource\("all"\);setName\(""\);setSearch\(""\);setFilter\(value\);\}/);
  assert.match(ui,/onClick=\{\(\)=>quickFilter\(x.filter!\)\}/);
- assert.match(ui,/refresh=\(\)=>\{void q.refetch\(\);void summary.refetch\(\);\}/);
+ assert.match(ui,/refresh=\(\)=>\{void qc.invalidateQueries\(\{queryKey:key\}\);void qc.invalidateQueries\(\{queryKey:summaryKey\}\);\}/);
+ assert.match(ui,/id:row.source_kind\+":"\+row.source_id/);
  assert.match(ui,/indicadores são gerais, independentemente dos filtros da tabela/);
 });
