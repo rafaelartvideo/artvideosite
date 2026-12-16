@@ -1,0 +1,29 @@
+import { useEffect, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
+import { invokeUni } from "../infrastructure/uni-client";
+const usd=(n:unknown)=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"USD",maximumFractionDigits:4}).format(Number(n||0));
+type UserUsage={user_id:string;requests:number;cost_usd:number;web_calls:number};
+type Report={monthly_budget_usd:number;usage:{spent_usd:number;reserved_usd:number;requests:number;web_calls:number;by_user:UserUsage[]}};
+export function UniUsagePanel({organizationId}:{organizationId:string}){
+ const [report,setReport]=useState<Report|null>(null);
+ const [error,setError]=useState("");
+ const [busy,setBusy]=useState(false);
+ const generation=useRef(0);
+ const refresh=async()=>{
+  const id=++generation.current;setBusy(true);setError("");
+  try{const result=await invokeUni({action:"uni_usage",organization_id:organizationId});if(id===generation.current)setReport(result);}
+  catch(e){if(id===generation.current)setError(e instanceof Error?e.message:"Consumo indisponível.");}
+  finally{if(id===generation.current)setBusy(false);}
+ };
+ useEffect(()=>{setReport(null);void refresh();return()=>{generation.current++;};},[organizationId]);
+ return <Section title="Consumo do agente Uni" actions={<BtnSecondary disabled={busy} onClick={()=>void refresh()}><RefreshCw size={14}/> Atualizar</BtnSecondary>}>
+  {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+  {!report&&busy?<p className="text-sm text-muted-foreground">Preparando consumo…</p>:null}
+  {report&&<div className="space-y-4">
+   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Gasto",usd(report.usage.spent_usd)],["Reservas pendentes",usd(report.usage.reserved_usd)],["Limite contratado",usd(report.monthly_budget_usd)],["Consultas / pesquisas",String(report.usage.requests)+" / "+String(report.usage.web_calls)]].map(([label,value])=><div key={label} className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-bold tabular-nums">{value}</p></div>)}</div>
+   <p className="text-xs text-muted-foreground">A Union define o limite comercial. As reservas pendentes são consideradas no bloqueio de consumo até conciliação. Os valores são em dólar.</p>
+   <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="border-b border-border"><th className="p-2">Identificador do usuário</th><th className="p-2 text-right">Consultas</th><th className="p-2 text-right">Pesquisas</th><th className="p-2 text-right">Custo</th></tr></thead><tbody>{report.usage.by_user.map(u=><tr key={u.user_id} className="border-b border-border"><td className="p-2 font-mono">{u.user_id}</td><td className="p-2 text-right">{u.requests}</td><td className="p-2 text-right">{u.web_calls}</td><td className="p-2 text-right">{usd(u.cost_usd)}</td></tr>)}</tbody></table></div>
+  </div>}
+ </Section>;
+}
