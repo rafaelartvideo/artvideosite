@@ -107,7 +107,7 @@ export function DashboardOrderChartPanel({
 
   return <DashboardPanel title={title}
     subtitle={limited ? `${subtitle} · Top ${visibleData.length} de ${data.length}` : subtitle}
-    icon={icon} headerAside={<div className="flex flex-wrap items-center justify-end gap-2"><DashboardOrderClosureControl value={closureFilter} onChange={onClosureFilterChange}/>{controls}</div>} className="h-[580px] w-full min-w-0">
+    icon={icon} headerClassName="flex-wrap" headerAside={<div className="flex flex-wrap items-center justify-end gap-2"><DashboardOrderClosureControl value={closureFilter} onChange={onClosureFilterChange}/>{controls}</div>} className="h-[580px] w-full min-w-0">
     <div className="flex h-full min-h-0 min-w-0 flex-col gap-2">
       <div className="min-h-0 min-w-0 flex-1">
         {loading ? <div className="flex h-full items-center justify-center"><LoadingState text="Consultando dados..." delayMs={0}/></div> : error ? <div className="flex h-full flex-col items-center justify-center gap-3"><DashboardEmpty text="Não foi possível consultar este gráfico."/><AdminButton size="sm" onClick={onRetry}>Tentar novamente</AdminButton></div> : !visibleData.length
