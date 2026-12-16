@@ -7,7 +7,7 @@ import { AdminSectionEmpty, Section } from "@/shared/ui/admin/AdminLayout";
 
 type Photo={id:string;name:string;kind:string;url:string;path:string};
 const labels:Record<string,string>={
-  equipment:"Equipamento",label:"Etiqueta",site:"Local do serviço",
+  equipment:"Foto do sintoma",label:"Etiqueta",site:"Local do serviço",
 };
 
 /** Reutilizado na solicitação do site e na OS convertida. Nunca usa URL pública. */
