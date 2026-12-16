@@ -127,7 +127,7 @@ export function UnionPlatformDashboard({ onNavigate }: Props) {
   return <div className="min-w-0 space-y-4 pb-2">
     {selectedMetric && selectionValues && <AdminMetricDetailDialog
       open title={selectionTitles[selectedMetric]} value={selectionValues[selectedMetric]}
-      description={detailDescription} rows={detailRows}
+      description={detailDescription} rows={detailRows} continuous
       loading={requiresBilling && financeQuery.isPending}
       error={requiresBilling && financeQuery.isError ? systemErrorMessage(financeQuery.error) : null}
       emptyText={requiresBilling ? "Nenhum registro localizado nessa seleção." : "Nenhum registro recente localizado."}
