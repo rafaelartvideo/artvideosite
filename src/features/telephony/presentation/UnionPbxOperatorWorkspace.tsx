@@ -169,7 +169,7 @@ export function UnionPbxOperatorWorkspace({
       const filters={...initialHistoryFilters(),number:numberSearch};
       const bounds=historyFilterValues(activeOrganizationId,filters);
       if(recentFilter==="sem_cadastro"||recentFilter==="nao_retornadas"){
-        const {data,error}=await pbxRequest(requestSignal=>(supabase as any).rpc("pbx_operator_filtered_calls_v1",{p_org:activeOrganizationId,p_from:bounds.from,p_to:bounds.to,p_filter:recentFilter==="sem_cadastro"?"unregistered":"unreturned",p_number:bounds.number,p_page:pageParam}).abortSignal(requestSignal),"Chamadas filtradas",{signal});
+        const {data,error}=await pbxRequest<{data:{rows:CallHistoryRow[];total:number}|null;error:unknown}>(requestSignal=>(supabase as any).rpc("pbx_operator_filtered_calls_v1",{p_org:activeOrganizationId,p_from:bounds.from,p_to:bounds.to,p_filter:recentFilter==="sem_cadastro"?"unregistered":"unreturned",p_number:bounds.number,p_page:pageParam}).abortSignal(requestSignal),"Chamadas filtradas",{signal});
         if(error||!data||!Array.isArray(data.rows)||!Number.isSafeInteger(data.total))throw error||new Error("Não foi possível consultar as chamadas filtradas.");
         return {rows:data.rows as CallHistoryRow[],total:data.total as number};
       }
@@ -276,7 +276,7 @@ export function UnionPbxOperatorWorkspace({
 
   useEffect(() => {
     if (!isActive || !completedCall.sequence) return;
-    setRecentFilter(current=>current==="sem_cadastro"||current==="nao_retornadas"?current:"todas");
+    if(recentFilter!=="sem_cadastro"&&recentFilter!=="nao_retornadas"){setRecentFilter("todas");setSearch("");setDebouncedSearch("");}
     setRevision(value => value + 1);
     // O CDR pode chegar após o evento SIP de encerramento; uma segunda leitura limitada resolve o atraso.
     const timer = setTimeout(() => setRevision(value => value + 1), 1800);
