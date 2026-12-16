@@ -1,4 +1,3 @@
-import { FinancePaymentCorrection } from "./FinancePaymentCorrection";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -18,7 +17,6 @@ import type {
   FinancialEntryDetail,
   FinancialPaymentMethod,
   FinancialSettlementDraft,
-  FinancialPaymentCorrectionDraft,
 } from "../domain/finance.types";
 
 function localDateTimeFromIso(value: string | null | undefined) {
@@ -43,7 +41,6 @@ export function FinanceSettlementDialog({
   forecastPending = false,
   canAdjustInstallment = false,
   onAdjustInstallment,
-  canCorrectPayment = false, correctionPending = false, onCorrectPayment,
   onClose,
   onSave,
 }: {
@@ -55,9 +52,6 @@ export function FinanceSettlementDialog({
   forecastPending?: boolean;
   canAdjustInstallment?: boolean;
   onAdjustInstallment?: (installmentId: string, newAmount: number, reason: string) => Promise<void>;
-  canCorrectPayment?: boolean;
-  correctionPending?: boolean;
-  onCorrectPayment?: (draft:FinancialPaymentCorrectionDraft)=>Promise<void>;
   onClose: () => void;
   onSave: (draft: FinancialSettlementDraft) => Promise<void>;
 }) {
@@ -71,7 +65,6 @@ export function FinanceSettlementDialog({
   const warrantyAccountId = isWarranty && detail.counterpart_entity_id
     ? activeAccounts.find(item => item.warranty_partner_id === detail.counterpart_entity_id)?.id || "" : "";
   const reportedReceipts = useMemo(() => getOrderReportedReceipts(detail.source_details), [detail.source_details]);
-  const [correcting,setCorrecting]=useState(false);
   const [installmentId, setInstallmentId] = useState("");
   const [parts, setParts] = useState<Array<{key:string; installment_id:string; principal:string; methodId:string; accountId:string; occurredAt:string}>>([]);
   const submitGate = useRef(false);
@@ -257,11 +250,9 @@ export function FinanceSettlementDialog({
   };
 
   if (!open) return null;
-  if (correcting && onCorrectPayment) return <FinancePaymentCorrection detail={detail} accounts={accounts} paymentMethods={paymentMethods} saving={correctionPending} onClose={()=>setCorrecting(false)} onSave={async draft=>{await onCorrectPayment(draft);setCorrecting(false);notifyAdmin("Pagamento corrigido. Confira os dados antes de dar baixa.","success");}}/>;
   // Fluxo embutido no Extrato: o título já está no cabeçalho do modal principal.
   return <section aria-label="Baixa financeira" className="min-w-0 space-y-5">
     <div className="space-y-5">
-      {canCorrectPayment && onCorrectPayment && ["approved","pending"].includes(detail.approval_status) && allRemaining>0 && <div className="flex justify-end"><AdminButton variant="tertiary" disabled={saving||forecastBusy||correctionPending} onClick={()=>setCorrecting(true)}><Pencil size={16}/> Corrigir pagamento</AdminButton></div>}
       <div className="grid gap-4 sm:grid-cols-2">
       {detail.entry_type === "receivable" && <FSelect
         label="Modo de recebimento" value={settlementScope}
