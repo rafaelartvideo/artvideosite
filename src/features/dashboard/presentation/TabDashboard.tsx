@@ -708,17 +708,17 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
           points,CalendarDays);
       }
       if(widgetVisible("service_type")) { const analytics=chartsFor("service_type").data; chart("service_type","Tipo de atendimento",
-        `OS criadas nos últimos ${periodDays} dias`,analytics?.service_types||[],Wrench)); }
+        `OS criadas nos últimos ${periodDays} dias`,analytics?.service_types||[],Wrench); }
       if(widgetVisible("equipment_type")) { const analytics=chartsFor("equipment_type").data; chart("equipment_type","Tipo de equipamentos",
-        `OS abertas nos últimos ${periodDays} dias`,analytics?.equipment_types||[],Package)); }
+        `OS criadas nos últimos ${periodDays} dias`,analytics?.equipment_types||[],Package); }
       if(widgetVisible("equipment_model")) { const analytics=chartsFor("equipment_model").data; chart("equipment_model","Modelo do equipamento",
-        `OS abertas nos últimos ${periodDays} dias`,analytics?.equipment_models||[],Package)); }
+        `OS criadas nos últimos ${periodDays} dias`,analytics?.equipment_models||[],Package); }
       if(widgetVisible("quote_approved")) { const analytics=chartsFor("quote_approved").data; chart("quote_approved","Orçamento aprovado",
         `Aprovações no período · ${summedChart(analytics?.quote_approved||[])}`,
-        chartTrend(analytics?.quote_approved||[],periodDays),CheckCircle2)); }
+        chartTrend(analytics?.quote_approved||[],periodDays),CheckCircle2); }
       if(widgetVisible("quote_rejected")) { const analytics=chartsFor("quote_rejected").data; chart("quote_rejected","Orçamento reprovado",
         `Reprovações atuais no período · ${summedChart(analytics?.quote_rejected||[])}`,
-        chartTrend(analytics?.quote_rejected||[],periodDays),AlertTriangle)); }
+        chartTrend(analytics?.quote_rejected||[],periodDays),AlertTriangle); }
 
       return <div className="mx-auto w-full min-w-0 space-y-4">
         {widgetVisible("metrics")&&<MetricGrid metrics={metrics} onSelect={showMetric}/>}
