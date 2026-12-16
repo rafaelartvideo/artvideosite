@@ -96,7 +96,15 @@ Deno.serve(async request=>{
           .eq("role_id",member.role_id).eq("permissions.key","settings.update").limit(1);
         canConfigure=Boolean(access?.length);
       }
-      return respond({success:true,usage:await baseUsage(),settings:module.settings||{},can_configure:canConfigure,recent:recent||[]});
+      // A licença do agente é distinta da Union IA de redação; não concede acesso à OS.
+      const [uniModule,uniSystem]=await Promise.all([
+        db.from("organization_modules").select("is_enabled").eq("organization_id",organizationId).eq("module_key","uni").maybeSingle(),
+        db.from("system_modules").select("is_active").eq("key","uni").maybeSingle(),
+      ]);
+      const uniEntitlement=uniModule.error||uniSystem.error ? "unknown"
+        : uniModule.data?.is_enabled===true&&uniSystem.data?.is_active===true ? "enabled" : "disabled";
+      return respond({success:true,organization_id:organizationId,usage:await baseUsage(),settings:module.settings||{},can_configure:canConfigure,recent:recent||[],
+        agents:[{key:"uni",name:"Uni",entitlement:uniEntitlement,release:"development"}]});
     }
     if(action==="configure"){
       let canConfigure=Boolean(member.is_owner);
