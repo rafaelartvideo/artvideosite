@@ -85,7 +85,7 @@ export function OrderServiceLocationSection({
   <p>Quando a automação estiver ativa, a situação será definida pelo sistema conforme essas informações.</p>
 </div></CrmHelp></span>}>
               <div className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className={form.order_type === "external" ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
                 <FSelect label="Posse" required disabled={fixedIntake} value={form.order_type} onChange={(e: any) => {
                   const orderType = e.target.value as OrderType;
                   upF("order_type", orderType);
