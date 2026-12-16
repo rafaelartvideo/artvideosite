@@ -91,10 +91,11 @@ sealed class ServerConfigurationForm:Form
         var flags=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,FlowDirection=FlowDirection.TopDown};flags.Controls.Add(crmEnabled);flags.Controls.Add(filaEnabled);grid.Controls.Add(flags,1,6);
         grid.Controls.Add(new Label{Text="Mesmo horário = 24h. A Fila pode permanecer desativada.",AutoSize=true,Dock=DockStyle.Fill},1,7);
         var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,FlowDirection=FlowDirection.RightToLeft};
-        var save=new Button{Text="Salvar e reiniciar",AutoSize=true};save.Click+=(_,_)=>Save();
+        var save=new Button{Text="Salvar configuração",AutoSize=true};save.Click+=(_,_)=>Save();
         var cancel=new Button{Text="Cancelar",AutoSize=true,DialogResult=DialogResult.Cancel};buttons.Controls.Add(save);buttons.Controls.Add(cancel);grid.Controls.Add(buttons,1,8);
         Controls.Add(grid);CancelButton=cancel;
         foreach(string printer in PrinterSettings.InstalledPrinters)allowed.Items.Add(printer);
+        filaEnabled.Enabled=false;
         try{var previous=ServerConfigStore.Read();if(previous!=null)LoadSources(previous);}catch{description.Text="Configuração anterior indisponível. Importe uma nova.";}
     }
     void LoadSources(RemoteConfig value)
@@ -124,12 +125,12 @@ sealed class ServerConfigurationForm:Form
             var sources=new List<SourceConfig>();
             if(crm!=null){
                 crm=crm with {Email=email.Text.Trim(),Password=password.Text,AllowedPrinters=allowed.CheckedItems.Cast<string>().ToArray(),OperatingStartHour=(int)start.Value,OperatingEndHour=(int)end.Value,Enabled=crmEnabled.Checked};
-                if(crm.Enabled)_=new RemotePrintWorker(crm,_=>{},new SemaphoreSlim(1,1));
+                if(crm.Enabled){using var validationGate=new SemaphoreSlim(1,1);_=new RemotePrintWorker(crm,_=>{},validationGate);}
                 sources.Add(crm);
             }else if(crmEnabled.Checked)throw new InvalidOperationException("Importe a configuração do CRM.");
-            if(fila!=null){fila=fila with {Enabled=filaEnabled.Checked};if(fila.Enabled)_=new RemotePrintWorker(fila,_=>{},new SemaphoreSlim(1,1));sources.Add(fila);}
+            if(fila!=null){fila=fila with {Enabled=filaEnabled.Checked};if(fila.Enabled){using var validationGate=new SemaphoreSlim(1,1);_=new RemotePrintWorker(fila,_=>{},validationGate);}sources.Add(fila);}
             if(sources.Count==0)throw new InvalidOperationException("Importe ao menos uma configuração.");
-            if(MessageBox.Show(this,"O agente será reiniciado. Confirme que não existem impressões em andamento. A Fila não precisa estar configurada.","Salvar configuração",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
+            if(MessageBox.Show(this,"Após salvar, feche e abra o agente quando não houver impressões em andamento. A Fila não precisa estar configurada.","Salvar configuração",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
             ServerConfigStore.Save(new RemoteConfig(sources.ToArray()));DialogResult=DialogResult.OK;Close();
         }catch(Exception e){MessageBox.Show(this,e is InvalidOperationException or ArgumentException?e.Message:"Não foi possível salvar a configuração protegida.","Union Print Agent",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
