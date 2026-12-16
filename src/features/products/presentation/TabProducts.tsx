@@ -4,7 +4,7 @@ import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_O
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftRight,
@@ -15,6 +15,7 @@ import {
   LoaderCircle,
   List,
   Package,
+  Printer,
   Plus,
   ShoppingBag,
   Search,
@@ -357,6 +358,8 @@ function InventorySearchSelect({onChange,...props}: Omit<Parameters<typeof Catal
   return <CatalogSearchSelect {...props} onValueChange={value=>onChange({target:{value}})}/>;
 }
 
+const InventoryLabelDialog=lazy(()=>import("@/features/print-center/presentation/InventoryLabelDialog").then(m=>({default:m.InventoryLabelDialog})));
+
 export function TabProducts({
   routeResourceId,
   routeSubpage,
@@ -366,7 +369,7 @@ export function TabProducts({
   routeSubpage?: string | null;
   onRouteChange?: (resourceId: string | null, subpage?: string | null) => void;
 }) {
-  const { user, activeOrganization, activeOrganizationId, hasPermission } = useAuth();
+  const { user, activeOrganization, activeOrganizationId, hasPermission, hasModule } = useAuth();
   const isArtvideoTenant = activeOrganization?.is_artvideo_tenant === true;
 
   const canViewTable = hasPermission("products.table.view") || hasPermission("inventory.table.view");
@@ -391,6 +394,7 @@ export function TabProducts({
   const showFeatured = isArtvideoTenant && hasPermission("products.table.featured");
   const showStatus = hasPermission("products.table.status") || hasPermission("inventory.table.status");
   const showActions = hasPermission("products.table.actions") || hasPermission("inventory.table.actions");
+  const canPrintLabel=Boolean(activeOrganizationId&&hasModule("documents")&&hasPermission("documents.print"));
 
   const canLoadCategories = canViewCategories;
   const canLoadBrands = canViewBrands;
@@ -427,6 +431,7 @@ export function TabProducts({
   const loading = catalogQuery.isPending;
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [labelProduct,setLabelProduct]=useState<{organizationId:string;product:any}|null>(null);
   const [detailsProductId, setDetailsProductId] = useState<string | null>(null);
   const [detailsView, setDetailsView] = useState<InventoryDetailsView>("details");
   const [detailsBackAvailable, setDetailsBackAvailable] = useState(false);
@@ -1593,6 +1598,7 @@ export function TabProducts({
                     {showStatus && <td><StatusBadge status={product.is_active ? "Ativo" : "Inativo"} /></td>}
                     {showActions && <td>
                       <div className="flex items-center justify-end gap-1">
+                        {canPrintLabel && <AdminIconButton ariaLabel="Imprimir etiqueta" title="Imprimir etiqueta" onClick={()=>setLabelProduct({organizationId:activeOrganizationId!,product})}><Printer size={15}/></AdminIconButton>}
                         {canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar item" title="Editar cadastro" onClick={() => openEditPage(product)}><Edit2 size={15} /></AdminIconButton>}
                         {canViewMovements && item?.inventory_item_id && <AdminIconButton ariaLabel="Histórico do estoque" title="Histórico" onClick={() => historyFromDetails(product)}><List size={15} /></AdminIconButton>}
                         {canCreateMovements && item?.inventory_item_id && <AdminIconButton ariaLabel="Movimentar estoque" title="Movimentar" onClick={() => moveFromDetails(product)}><ArrowLeftRight size={15} /></AdminIconButton>}
@@ -2532,6 +2538,8 @@ export function TabProducts({
       onChanged={() => { void refresh(); }}
       onClose={() => setInventoryCatalogSettingsOpen(false)}
     />}
+
+    {labelProduct&&canPrintLabel&&labelProduct.organizationId===activeOrganizationId&&<Suspense fallback={<AdminDialog open title="Imprimir etiqueta" onClose={()=>setLabelProduct(null)}><LoadingState text="Preparando impressão..."/></AdminDialog>}><InventoryLabelDialog key={labelProduct.organizationId+":"+labelProduct.product.id} organizationId={labelProduct.organizationId} product={labelProduct.product} products={products} onClose={()=>setLabelProduct(null)}/></Suspense>}
 
     {activeDetailsProduct && activeOrganizationId && <InventoryProductDetailsDialog
       product={activeDetailsProduct}

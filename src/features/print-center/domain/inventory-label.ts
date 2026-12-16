@@ -1,0 +1,28 @@
+import {barcode39,createElement, type LabelDesign, type LabelPaper, type LabelElement} from "./label-design";
+
+export type InventoryLabelSeed={name:string;values:Record<string,string>};
+type ProductLabelRecord={name?:string|null;sku?:string|null;manufacturer_code?:string|null;barcode?:string|null;brands?:{name?:string|null}|null;inventory?:{sku?:string|null}|null};
+export function inventoryLabelSeed(product:ProductLabelRecord,variation=""):InventoryLabelSeed{
+ const sku=String(product.sku||product.inventory?.sku||"").trim();
+ const name=String(product.name||"Produto").trim();
+ return {name:("Etiqueta · "+name).slice(0,100),values:{produto:name,sku,codigo_produto:String(product.manufacturer_code||"").trim(),gtin:String(product.barcode||"").trim(),marca:String(product.brands?.name||"").trim(),variante:variation.trim()}};
+}
+export function inventoryLabelDesign(paper:LabelPaper,values:Record<string,string>):LabelDesign{
+ const scaleX=paper.width/32,scaleY=paper.height/23;
+ const elements:LabelElement[]=[];
+ const add=(kind:LabelElement["kind"],value:string,x:number,y:number,w:number,h:number,font=6,bold=false,align:LabelElement["align"]="center")=>elements.push({...createElement(kind,paper),value,x:x*scaleX,y:y*scaleY,w:w*scaleX,h:h*scaleY,font:Math.max(4,Math.min(72,font*Math.min(scaleX,scaleY))),bold,align});
+ add("text","{{produto}}",1,0.7,30,5.4,7,true);
+ if(values.variante)add("text","{{variante}}",1,6.1,30,4.1,5.5);
+ else if(values.marca)add("text","{{marca}}",1,6.1,30,4.1,5.5);
+ const reference=values.codigo_produto?"{{codigo_produto}}":values.gtin?"GTIN: {{gtin}}":"";
+ if(reference)add("text",reference,1,10.2,30,3,5.5,true);
+ const code=barcode39(values.sku||"");
+ // Code 39 uppercases input. Preserve the exact SKU via QR when case or physical module width would be unsafe.
+ if(code&&code.text===values.sku&&(30*scaleX)/code.width>=.25){
+  add("barcode","{{sku}}",1,13.5,30,8.8);
+ }else{
+  add("qr","{{sku}}",1,12.5,10,10);
+  add("text","SKU: {{sku}}",12,13.5,19,8.5,6,true,"left");
+ }
+ return {paper:{...paper},elements};
+}

@@ -17,6 +17,7 @@ import { listServiceOrdersPage } from "@/features/orders/infrastructure/orders-l
 import { listExactCustomersPage } from "@/features/customers/infrastructure/customers-filtered-page.repository";
 import { searchInventoryProductRelations } from "@/features/products/infrastructure/products.repository";
 import { LabelCanvas, renderLabelPrint, agentStatus, printWithAgent, rasterizeLabelPages } from "./LabelCanvas";
+import { inventoryLabelDesign, type InventoryLabelSeed } from "../domain/inventory-label";
 import { PrintServersPanel, ServerPrinterPicker, usePrintServers, serverOnline } from "./PrintServersPanel";
 import { createElement, initialDesign, fitElement, validDesign, validTemplate, validPaper, paperWidth, parseBatch, DEFAULT_PAPER, PAPER_A4, MAX_ELEMENTS, MAX_QUANTITY, type LabelDesign, type LabelPaper, type LabelElement, type ElementKind } from "../domain/label-design";
 
@@ -45,18 +46,18 @@ function useRows<T extends {id:string}>(table:string,org:string,user:string,enab
  },{rows:d=>d.rows,total:d=>d.total,rowKey:e=>e.id,merge:(first,rows)=>({...first,rows})});
 }
 
-export function PrintCenterPage({quick=false,onBack}:{quick?:boolean;onBack?:()=>void}){
+export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolean;onBack?:()=>void;initialLabel?:InventoryLabelSeed}){
  const {activeOrganizationId,activeOrganization,user,hasPermission,hasModule}=useAuth();
  const org=activeOrganizationId||"",uid=user?.id||"";
  const allowed=!!org&&!!uid&&hasModule("documents")&&hasPermission("documents.print");
  const canCreate=hasPermission("documents.create"),canEdit=hasPermission("documents.edit");
  const qc=useQueryClient();
  const [tab,setTab]=useState<Tab>("editor");
- const [design,setDesign]=useState(makeDefault);
+ const [design,setDesign]=useState(()=>initialLabel?inventoryLabelDesign(makeDefault().paper,initialLabel.values):makeDefault());
  const [selected,setSelected]=useState(()=>design.elements[0].id);
- const [name,setName]=useState("Etiqueta avulsa");
+ const [name,setName]=useState(initialLabel?.name||"Etiqueta avulsa");
  const [modelId,setModelId]=useState<string|null>(null);
- const [quantity,setQuantity]=useState(3),[start,setStart]=useState(1);
+ const [quantity,setQuantity]=useState(initialLabel?1:3),[start,setStart]=useState(1);
  const [profile,setProfile]=useState("elgin"),[profileName,setProfileName]=useState(""),[busy,setBusy]=useState(false);
  const agentStorageKey="union-print-agent-session:"+org+":"+uid;
  const [agentKey,setAgentKey]=useState(()=>{try{return sessionStorage.getItem(agentStorageKey)||"";}catch{return "";}});
@@ -73,7 +74,7 @@ export function PrintCenterPage({quick=false,onBack}:{quick?:boolean;onBack?:()=
  const [agentBusy,setAgentBusy]=useState(false);
  const connectAgent=async()=>{setAgentBusy(true);try{const state=await agentStatus(agentKey.trim());if(!state.ready)throw Error("Autorize a impressão e selecione uma impressora no agente.");setAgentPrinter(state.printer||"");setCentral(false);setDirect(true);try{sessionStorage.setItem(agentStorageKey,agentKey.trim());}catch{}notifyAdmin("Agente conectado nesta sessão.","success");}catch(e){setDirect(false);setAgentPrinter("");notifyAdmin(systemErrorMessage(e,"Não foi possível conectar ao agente."),"error");}finally{setAgentBusy(false);}};
  const [batch,setBatch]=useState<Record<string,string>[]>([]);
- const [custom,setCustom]=useState<Record<string,string>>({});
+ const [custom,setCustom]=useState<Record<string,string>>(()=>initialLabel?{...initialLabel.values}:{});
  type SourceRow={id:string;title:string;values:Record<string,string>};
  const canCustomers=hasModule("customers")&&hasPermission("customers.view"),canOrders=hasModule("orders")&&hasPermission("orders.view"),canProducts=(hasModule("inventory")&&hasPermission("inventory.view"))||(hasModule("products")&&hasPermission("products.view"));
  const [sourceKind,setSourceKind]=useState<"customer"|"order"|"product">(canProducts?"product":canCustomers?"customer":"order");

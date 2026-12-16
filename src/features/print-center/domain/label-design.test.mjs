@@ -62,3 +62,16 @@ test("servidor compartilhado usa fila durável, ACL de empresa e wake sem conte�
  assert.match(page,/queue_union_print_dispatch/);
  assert.match(page,/get_union_print_dispatch_status/);
 });
+
+test("etiqueta de estoque usa SKU próprio, preserva maiúsculas/minúsculas e suporta variantes",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:[root+"domain/inventory-label.ts"],bundle:true,format:"esm",platform:"node",write:false});
+ const labels=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ const seed=labels.inventoryLabelSeed({name:"Placa",sku:"00012-02",manufacturer_code:"BN94",barcode:"7890001234567"},"Revisão V2");
+ assert.equal(seed.values.sku,"00012-02");assert.equal(seed.values.variante,"Revisão V2");assert.equal(seed.values.codigo_produto,"BN94");assert.equal(seed.values.gtin,"7890001234567");
+ const d=labels.inventoryLabelDesign(m.DEFAULT_PAPER,seed.values);assert.ok(m.validDesign(d,seed.values));assert.ok(d.elements.some(e=>e.kind==="qr"&&e.value==="{{sku}}"));
+ const short=labels.inventoryLabelDesign(m.DEFAULT_PAPER,{sku:"1234",produto:"Placa"});assert.ok(short.elements.some(e=>e.kind==="barcode"));
+ const mixed=labels.inventoryLabelDesign(m.DEFAULT_PAPER,{sku:"Ab12",produto:"Placa"});assert.ok(mixed.elements.some(e=>e.kind==="qr"));
+ const ui=readFileSync(root+"presentation/InventoryLabelDialog.tsx","utf8");assert.match(ui,/listProductVariations/);assert.match(ui,/initialLabel=\{seed\}/);
+ const stock=readFileSync("src/features/products/presentation/TabProducts.tsx","utf8");assert.match(stock,/ariaLabel="Imprimir etiqueta"/);assert.match(stock,/labelProduct.organizationId===activeOrganizationId/);
+});
