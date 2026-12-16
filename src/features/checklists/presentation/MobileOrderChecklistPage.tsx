@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { useLocation } from "react-router";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
@@ -404,6 +405,7 @@ export function MobileOrderChecklistPage() {
       if (result.mode === "payment-proof" || result.mode==="terminal-return" || result.mode==="terminal-disposal") setActiveMobileTab("attachments");
       setPairing(next);
       activePairingRef.current = next;
+      setState("checking");
       await load(next);
     } catch (error) {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Código inválido ou expirado." });
@@ -476,9 +478,9 @@ export function MobileOrderChecklistPage() {
       <div className="min-h-dvh bg-[#f4f7fb]">
         <header className="bg-[#0d1b2e] px-4 pb-5 pt-[calc(1rem+env(safe-area-inset-top))] text-white shadow-lg">
           <div className="mx-auto flex max-w-lg items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0057e7]"><ClipboardCheck size={22} /></span>
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0057e7]">{accessTitle&&accessTitle!=="Documentos"?<Camera size={22}/>:<Smartphone size={22}/>}</span>
             <div>
-              <h1 className="text-base font-black">Checklist da OS</h1>
+              <h1 className="text-base font-black">{accessTitle || "Conexão com a OS"}</h1>
               <p className="mt-0.5 text-xs text-white/65">Conexão temporária Union World</p>
             </div>
           </div>
@@ -515,7 +517,7 @@ export function MobileOrderChecklistPage() {
                 disabled={pairingCodeDigits(pairingCode).length !== 8 || pairBusy}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0057e7] px-4 text-sm font-black text-white disabled:opacity-50"
               >
-                {pairBusy ? <Loader2 size={17} className="animate-spin" /> : <Smartphone size={17} />}
+                {pairBusy ? <LoadingSpinner size="sm"/> : <Smartphone size={17} />}
                 Conectar
               </button>
             </div>
