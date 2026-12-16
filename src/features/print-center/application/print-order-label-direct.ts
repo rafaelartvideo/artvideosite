@@ -2,7 +2,7 @@ import {readOrderLabelLayout} from "@/features/orders/domain/order-label-print";
 import {createElement,DEFAULT_PAPER,type LabelDesign} from "../domain/label-design";
 import {resolveStationDestination,readPreferredPrinter,isUnavailableQueueRejection,detectLocalPrintStation,isMobilePrintClient,type SharedPrinterServer} from "../domain/printer-preference";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
-export async function printOrderLabelDirect(org:string,uid:string,order:{os_number?:string|number|null;external_os_number?:string|number|null},choose?:(servers:SharedPrinterServer[])=>Promise<string|null>):Promise<boolean|"cancelled">{
+export async function printOrderLabelDirect(org:string,uid:string,order:{os_number?:string|number|null;external_os_number?:string|number|null},choose?:(servers:SharedPrinterServer[])=>Promise<string|null>,numberMode:"both"|"external-only"="both"):Promise<boolean|"cancelled">{
  const [servers,local]=await Promise.all([fetchSharedPrinters(org),detectLocalPrintStation()]);
  let destination=resolveStationDestination(servers,readPreferredPrinter(org,uid),local,isMobilePrintClient());
  if(destination==="choose"){const selected=choose?await choose(servers):null;if(!selected)return "cancelled";destination=selected;}
@@ -11,7 +11,7 @@ export async function printOrderLabelDirect(org:string,uid:string,order:{os_numb
  const number=String(order.os_number||"").trim();
  if(!number)throw Error("Esta OS não possui número para impressão.");
  const external=String(order.external_os_number||"").trim();
- const externalOnly=external?window.confirm("Imprimir somente a OS externa?\nOK: somente externa. Cancelar: interna e externa."):false;
+ const externalOnly=Boolean(external&&numberMode==="external-only");
  const elements:LabelDesign["elements"]=[];
  const add=(value:string,y:number,h:number,font:number)=>elements.push({...createElement("text",paper),value,x:1,y,w:paper.width-2,h,font:Math.max(4,Math.min(font,(paper.width-2)*72/(25.4*.58*Math.max(1,value.length)))),bold:true});
  if(externalOnly)add(external,1,paper.height-2,17);

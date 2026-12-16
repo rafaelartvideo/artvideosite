@@ -109,13 +109,13 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const rowNumber = (index: number) => filteredRowNumber({ page: 1, pageSize, index });
   const availableSituations = (order: any) => getSituations(order.service_type_id, order.situation_id, order.situation);
 
-  const printLabelDirect = async (order: any) => {
+  const printLabelDirect = async (order: any,numberMode:"both"|"external-only"="both") => {
     if(!canPrint||printingOrderId)return;
     setPrintingOrderId(order.id);
     try{
       if(activeOrganizationId&&user?.id&&hasModule("documents")&&(!order.organization_id||order.organization_id===activeOrganizationId)){
         const {printOrderLabelDirect}=await import("@/features/print-center/application/print-order-label-direct");
-        const result=await printOrderLabelDirect(activeOrganizationId,user.id,order,labelDestination.choose);
+        const result=await printOrderLabelDirect(activeOrganizationId,user.id,order,labelDestination.choose,numberMode);
         if(result==="cancelled")return;
         if(result){
           setActionToast({msg:"Etiqueta enviada ao servidor de impressão.",type:"success"});return;
@@ -123,7 +123,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       }
       const popup=openPrintWindow();
       if(!popup)throw Error("Selecione uma impressora padrão na Central de impressão ou permita pop-ups.");
-      try{renderServiceOrderLabel(popup,order);}catch(e){popup.close();throw e;}
+      try{renderServiceOrderLabel(popup,order,undefined,numberMode);}catch(e){popup.close();throw e;}
     }catch(error){setActionToast({msg:systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),type:"error"});}
     finally{setPrintingOrderId(null);}
   };
@@ -191,6 +191,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
         {!hasAnyAction && <DropdownMenuItem disabled>Nenhuma ação disponível</DropdownMenuItem>}
 
         {canPrint && hasPendingEquipment(order) && <DropdownMenuItem disabled={!!printingOrderId} onSelect={()=>void printLabelDirect(order)} className="font-semibold"><Printer size={15} /> Etiqueta</DropdownMenuItem>}
+        {canPrint && hasPendingEquipment(order) && String(order.external_os_number||"").trim() && <DropdownMenuItem disabled={!!printingOrderId} onSelect={()=>void printLabelDirect(order,"external-only")}><Printer size={15}/> Etiqueta somente OS externa</DropdownMenuItem>}
         {canPrint && !hasPendingEquipment(order) && <DropdownMenuItem
           disabled={printingOrderId === order.id}
           onSelect={() => void printA4(order)}

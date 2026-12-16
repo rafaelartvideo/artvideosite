@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 const source=readFileSync("src/features/orders/domain/order-label-print.ts","utf8");
-async function render(order) {
+async function render(order,numberMode) {
   const built=await transformWithEsbuild(source,"order-label-print.ts",{loader:"ts",format:"esm"});
   const module=await import("data:text/javascript;base64,"+Buffer.from(built.code).toString("base64"));
   const original=globalThis.window;
@@ -12,7 +12,7 @@ async function render(order) {
   try {
     module.renderServiceOrderLabel({document:{
       open(){},write(html){writes.push(html);},close(){}
-    }},order);
+    }},order,undefined,numberMode);
   }finally{
     if(original===undefined)delete globalThis.window;
     else globalThis.window=original;
@@ -48,4 +48,18 @@ test("Caracteres do número externo são escapados no HTML",async()=>{
   const html=await render({os_number:"1",external_os_number:"<& EX-39"});
   assert.match(html,/&lt;&amp; EX-39/);
   assert.doesNotMatch(html,/class="external"[^>]*><&/);
+});
+
+test("modo explícito do CRM imprime sem segunda escolha",async()=>{
+ const order={os_number:"00126",external_os_number:"EX-0087"};
+ const both=await render(order,"both"),external=await render(order,"external-only");
+ assert.doesNotMatch(both,/name="number-mode"/);
+ assert.match(both,/class="sheet" id="sheet"/);
+ assert.match(external,/class="sheet external-only" id="sheet"/);
+ for(const html of [both,external])assert.match(html,/window\.addEventListener\("load", function \(\) \{ window\.focus\(\); window\.print\(\); \}\)/);
+ const direct=readFileSync("src/features/print-center/application/print-order-label-direct.ts","utf8");
+ assert.doesNotMatch(direct,/window\.confirm/);
+ const page=readFileSync("src/features/orders/presentation/OrderDetailsPage.tsx","utf8");
+ assert.match(page,/fiscalOrderAccess = Boolean\(detail\?\.completed_at/);
+ assert.match(page,/enabled:Boolean\(visible&&printMenuOpen&&canPrintFiscalFiles&&detail\?\.id\)/);
 });

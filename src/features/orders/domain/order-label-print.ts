@@ -60,6 +60,7 @@ export function renderServiceOrderLabel(
   popup: Window,
   order: ServiceOrderLabelOrder,
   _qrCanvas?: HTMLCanvasElement,
+  numberMode?: "both" | "external-only",
 ) {
   const layout = readOrderLabelLayout();
   const totalWidth = 3 * layout.width + 2 * layout.gap + 2 * layout.margin;
@@ -79,7 +80,7 @@ export function renderServiceOrderLabel(
     </div>`;
 
   // A seleção é por impressão; o modo padrão conserva os dois números.
-  const numberModeFieldset = externalNumber ? `<fieldset class="number-mode" aria-label="Números da etiqueta">
+  const numberModeFieldset = externalNumber && !numberMode ? `<fieldset class="number-mode" aria-label="Números da etiqueta">
       <legend>Números que serão impressos</legend>
       <div class="number-mode-options">
         <label><input type="radio" name="number-mode" value="both" checked>
@@ -88,7 +89,7 @@ export function renderServiceOrderLabel(
           <span>Somente OS externa</span></label>
       </div>
     </fieldset>` : "";
-  const modeSelectionScript = externalNumber
+  const modeSelectionScript = externalNumber && !numberMode
     ? `var sheet = document.getElementById("sheet");
       var modes = document.querySelectorAll('input[name="number-mode"]');
       function updateNumberMode() {
@@ -99,7 +100,7 @@ export function renderServiceOrderLabel(
       updateNumberMode();`
     : "";
   // Com OS externa, aguardar a escolha explícita; sem externa, manter o print automático.
-  const autoPrintScript = externalNumber ? "" :
+  const autoPrintScript = externalNumber && !numberMode ? "" :
     'window.addEventListener("load", function () { window.focus(); window.print(); });';
 
   const labels = Array.from({ length: 3 }, (_, index) =>
@@ -225,7 +226,7 @@ export function renderServiceOrderLabel(
     </div>
   </div>
   <p class="preview-title">Prévia da fileira (as bordas pontilhadas não são impressas)</p>
-  <div class="preview-area"><main class="sheet" id="sheet">${labels}</main></div>
+  <div class="preview-area"><main class="sheet${externalNumber && numberMode === "external-only" ? " external-only" : ""}" id="sheet">${labels}</main></div>
   <script>
     (function () {
       var printButton = document.getElementById("print");
