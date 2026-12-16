@@ -521,3 +521,18 @@ test("extrato omite informações vazias e permite corrigir o pagamento sem cria
  const {transformWithEsbuild}=await import("vite");
  assert.ok((await transformWithEsbuild(correction,"FinancePaymentCorrection.tsx",{loader:"tsx"})).code);
 });
+
+
+test("recebimento informado aparece na própria parcela sem confundir com baixa financeira", () => {
+  const dialog = source("FinanceSettlementDialog.tsx");
+  const fields = readFileSync(new URL("../../../shared/ui/admin/AdminFormControls.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(dialog, /A parcela .*foi marcada como recebida na OS|selectedReportedReceipt/);
+  assert.match(dialog, /getDisplayReportedReceipts\(detail\)/);
+  assert.match(dialog, /getInstallmentReceiptDisplay\(item, displayReportedReceipts\)/);
+  assert.match(dialog, /if \(receipt.awaiting <= 0\) return undefined/);
+  assert.match(dialog, /"Recebida na OS" : "Recebimento parcial na OS"/);
+  assert.match(dialog, /badge: receiptBadge\(item\)/);
+  assert.match(dialog, /pendente de confirmação financeira/);
+  assert.match(fields, /textValue=\{option.label\}/);
+  assert.match(fields, /\{option.badge.text\}/);
+});
