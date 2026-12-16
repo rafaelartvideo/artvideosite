@@ -73,8 +73,16 @@ async function toImage(markup:string):Promise<HTMLImageElement>{
 }
 export async function printWithAgent(key:string,design:LabelDesign,quantity:number,start:number,batch:Record<string,string>[],base:Record<string,string>={}){
  const status=await agentStatus(key);if(!status.ready)throw Error("Autorize a impressão direta no agente.");
+ const {width,height,pages}=await rasterizeLabelPages(design,quantity,start,batch,base,100,20*1024*1024);
+ // Não repetir automaticamente após falha: o spooler pode já ter recebido o trabalho.
+ const response=await fetch(AGENT_URL+"/print",{method:"POST",headers:{"Content-Type":"application/json","X-Union-Print-Key":key},body:JSON.stringify({widthMm:width,heightMm:height,pages}),signal:AbortSignal.timeout(120000)});
+ const result=await response.json();if(!response.ok||!result.submitted)throw Error(result.error||"Não foi possível confirmar o envio ao spooler.");
+ return result as {submitted:boolean;printer:string;pages:number};
+}
+
+export async function rasterizeLabelPages(design:LabelDesign,quantity:number,start:number,batch:Record<string,string>[],base:Record<string,string>,maxRows=30,maxBytes=1900000){
  const p=design.paper,rows=planRows(quantity,p.columns,start),width=paperWidth(p),height=p.maxWidth===210&&p.width===190&&p.height===277?297:p.height;
- if(!validDesign(design,{...base,...(batch[0]||{})})||rows.length>100)throw Error("Impressão direta: até 100 fileiras por solicitação.");
+ if(!validDesign(design,{...base,...(batch[0]||{})})||rows.length>maxRows)throw Error("Impressão direta: limite de "+maxRows+" fileiras por solicitação.");
  const ratio=203/25.4,pages:string[]=[];
  const canvas=document.createElement("canvas");canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
  const ctx=canvas.getContext("2d");if(!ctx)throw Error("Não foi possível preparar as imagens.");
@@ -89,10 +97,7 @@ export async function printWithAgent(key:string,design:LabelDesign,quantity:numb
    const image=await toImage(sized);
    ctx.drawImage(image,(p.margin+col*(p.width+p.gap))*ratio,((height-p.height)/2+p.offset)*ratio,p.width*ratio,p.height*ratio);
   }
-  const png=canvas.toDataURL("image/png").split(",")[1];size+=png.length;if(size>20*1024*1024)throw Error("Lote direto muito grande. Divida em solicitações menores.");pages.push(png);
+  const png=canvas.toDataURL("image/png").split(",")[1];size+=png.length;if(size>maxBytes)throw Error("Lote direto muito grande. Divida em solicitações menores.");pages.push(png);
  }
- // Não repetir automaticamente após falha: o spooler pode já ter recebido o trabalho.
- const response=await fetch(AGENT_URL+"/print",{method:"POST",headers:{"Content-Type":"application/json","X-Union-Print-Key":key},body:JSON.stringify({widthMm:width,heightMm:height,pages}),signal:AbortSignal.timeout(120000)});
- const result=await response.json();if(!response.ok||!result.submitted)throw Error(result.error||"Não foi possível confirmar o envio ao spooler.");
- return result as {submitted:boolean;printer:string;pages:number};
+ return {width,height,pages};
 }
