@@ -29,9 +29,9 @@ function mesh(){
  }
  return new Float32Array(p);
 }
-export function UniMascot({busy}:{busy:boolean}){
+export function UniMascot({busy,speaking=false,listening=false}:{busy:boolean;speaking?:boolean;listening?:boolean}){
  const canvas=useRef<HTMLCanvasElement>(null);
- const state=useRef(busy);state.current=busy;
+ const state=useRef({busy,speaking,listening});state.current={busy,speaking,listening};
  const [fallback,setFallback]=useState(false);
  useEffect(()=>{
   const el=canvas.current;if(!el)return;
@@ -60,8 +60,8 @@ export function UniMascot({busy}:{busy:boolean}){
     const t=reduced.matches?0:time/1000;const ratio=Math.min(2,window.devicePixelRatio||1);
     const w=Math.max(1,Math.round(el.clientWidth*ratio)),h=Math.max(1,Math.round(el.clientHeight*ratio));if(el.width!==w||el.height!==h){el.width=w;el.height=h;}
     gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    gl.uniform1f(uniforms.aspect,w/h);gl.uniform1f(uniforms.angle,Math.sin(t*(state.current?2.4:.75))*(state.current?.38:.18));gl.uniform1f(uniforms.bob,Math.sin(t*1.8)*.035);
-    for(const part of PARTS){gl.uniform3fv(uniforms.center,part.center);gl.uniform3fv(uniforms.scale,part.scale);gl.uniform3fv(uniforms.color,part.color);gl.drawArrays(gl.TRIANGLES,0,vertices.length/3);}
+    gl.uniform1f(uniforms.aspect,w/h);gl.uniform1f(uniforms.angle,Math.sin(t*(state.current.busy?2.4:state.current.listening?1.2:.75))*(state.current.busy?.38:.18));gl.uniform1f(uniforms.bob,Math.sin(t*1.8)*.035);
+    for(const [i,part] of PARTS.entries()){gl.uniform3fv(uniforms.center,part.center);const scale:Vec=i===4&&state.current.speaking?[part.scale[0],part.scale[1]+Math.abs(Math.sin(t*17))*.07,part.scale[2]]:part.scale;gl.uniform3fv(uniforms.scale,scale);gl.uniform3fv(uniforms.color,part.color);gl.drawArrays(gl.TRIANGLES,0,vertices.length/3);}
    }
    if(!reduced.matches&&visible&&!document.hidden)frame=requestAnimationFrame(draw);
   };
@@ -72,7 +72,7 @@ export function UniMascot({busy}:{busy:boolean}){
   const lost=(event:Event)=>{event.preventDefault();stopped=true;cancelAnimationFrame(frame);setFallback(true);};el.addEventListener("webglcontextlost",lost);
   return ()=>{stopped=true;cancelAnimationFrame(frame);observer?.disconnect();resize?.disconnect();document.removeEventListener("visibilitychange",start);reduced.removeEventListener("change",start);el.removeEventListener("webglcontextlost",lost);dispose();};
  },[]);
- return <div className="relative flex h-40 w-44 items-center justify-center" role="img" aria-label={busy?"Uni analisando":"Mascote Uni"}>
+ return <div className="relative flex h-40 w-44 items-center justify-center" role="img" aria-label={listening?"Uni ouvindo":speaking?"Uni falando":busy?"Uni analisando":"Mascote Uni"}>
   <canvas ref={canvas} aria-hidden="true" className={fallback?"hidden":"h-full w-full"}/>
   {fallback&&<Bot aria-hidden="true" size={84} className="text-primary"/>}
  </div>;
