@@ -47,3 +47,13 @@ test("endereço e agendamento ficam no card de posse com ações na mesma linha"
  assert.match(info,/<CalendarClock size=\{16\}\/>\{validSchedule \? "Reagendar"/);
  assert.match(info,/flex min-w-0 flex-1 flex-wrap items-center gap-x-3/);
 });
+
+
+test("acessórios e agendamento usam controles compactos e deixam o espaço restante para o conteúdo",()=>{
+ const info=read("src/features/orders/presentation/OrderInformationSection.tsx");
+ assert.match(info,/Possui acessórios\?<\/label>[\s\S]*?<AdminSegmentedControl[\s\S]*?className="w-fit grid-cols-2"/);
+ assert.match(info,/Necessita agendamento\?<\/span>[\s\S]*?<AdminSegmentedControl[\s\S]*?className="w-fit grid-cols-2"/);
+ assert.equal((info.match(/sm:grid-cols-\[max-content_minmax\(0,1fr\)\]/g)||[]).length,2);
+ assert.match(info,/\{hasAccessories && \([\s\S]*?<FInput[\s\S]*?label="Acessórios"/);
+ assert.match(info,/\{needsScheduling && <div/);
+});
