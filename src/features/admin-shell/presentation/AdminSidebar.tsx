@@ -87,6 +87,7 @@ export function AdminSidebar({
   );
   const canAccessTools = (
     hasPermission("tools.view")
+    || (hasModule("uni") && hasPermission("uni.use"))
     || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
     || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
   ) && (
@@ -99,6 +100,7 @@ export function AdminSidebar({
       || ((isPlatformOperatorOrganization || hasModule("pbx")) && (hasPermission("pbx.view") || hasPermission("pbx.recordings.view") || hasPermission("pbx.recordings.manage")))
       || ((isPlatformOperatorOrganization || hasModule("marketplace")) && hasPermission("marketplace.view"))
       || ((isPlatformOperatorOrganization || hasModule("ai")) && hasPermission("ai.view"))
+      || (hasModule("uni") && hasPermission("uni.use"))
     );
   const canAccessPlatformSettings = isPlatformOperatorOrganization && canAccessTab("settings");
   const visibleMainItems = mainItems.filter(item => canAccessTab(item.id as AdminTab));
