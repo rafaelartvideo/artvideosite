@@ -31,3 +31,30 @@ O servidor fica restrito a 127.0.0.1:17631, valida a origem https://unionworld.c
 - Testar USB/rede por driver, Elgin L-42 com três colunas, aproveitamento de posição, A4, QR/Code 39 físico.
 - Testar agente no Windows/Brave, CSP e autorização de rede local, spooler, cancelamento e desconexão.
 - Publicação do executável assinado e migração para produção somente após validação.
+
+## Servidor de impressão da empresa (unificado)
+
+O mesmo executável processa senhas RAW/ESC-POS da Elgin i9, etiquetas da L-42 e páginas A4. Não é necessário instalar agente nos demais computadores ou celulares. O servidor é um PC Windows da empresa, ligado durante o expediente, com acesso aos drivers locais/de rede. A VPS de telefonia não é necessária.
+
+### Preparação e instalação
+
+1. Validar e aplicar as migrations em ambiente de teste nos DOIS projetos Supabase (CRM e Fila). Não usar chaves service-role no agente.
+2. Criar uma conta Auth dedicada, sem permissões administrativas/organizacionais, em cada projeto. Confirmar email. Usar senha exclusiva. O agente faz o pareamento autenticado com a chave de dispositivo e a conta Auth.
+3. No CRM, em Central de impressão → Impressoras → Servidores, cadastrar a Recepção e baixar server.json. Informar email/senha da conta dedicada e os nomes exatos dos drivers a compartilhar em allowedPrinters. Não compartilhar drivers virtuais ou impressoras não autorizadas.
+4. Para a Fila, acrescentar a entrada kind=fila de tools/print-agent/server.example.json, reaproveitando supabaseUrl, supabaseKey, agentSlug, agentToken, printerName e feedLines do config.json legado. Completar com as credenciais dedicadas da Fila.
+5. Salvar server.json em %LOCALAPPDATA%\UnionWorld\PrintAgent\server.json, restringindo o arquivo ao usuário Windows que executará o programa; a senha e a chave ficam nesse arquivo local. Nunca enviar esse arquivo por WhatsApp, email ou GitHub.
+6. Encerrar e desativar o início automático do agente PowerShell da Fila. Após pareamento do universal, o RPC legado não consome os trabalhos desse dispositivo. Para rollback, interromper o universal, girar a chave na Fila (limpa o vínculo), atualizar config.json legado e iniciar apenas o legado.
+7. Abrir o executável no PC central. Conferir status dos dois projetos, enviar uma senha de teste e uma etiqueta de teste. Em outras estações selecionar método "Servidor de impressão da empresa" e a impressora compartilhada. Não é preciso instalar nada além do servidor central.
+8. Configurar inicialização no login somente após homologação (atalho do EXE em shell:startup ou tarefa no Agendador de Tarefas com usuário dedicado).
+
+### Carga e consistência
+
+- Uma conexão WebSocket privada por projeto, sem conteúdo de trabalhos no Broadcast; heartbeat a cada 25 s é mensagem de protocolo, não RPC ao banco.
+- Claim ao conectar, receber wake ou reconciliar a cada 5 minutos. O agente aguarda o expediente configurado e não consulta enquanto fora dele. Backoff exponencial nas falhas, sem tentativas intensivas.
+- Em 13h de ociosidade: ~156 reconciliações por projeto, contra ~4680 consultas de 10 s do legado. Há também autenticação/pareamento nas reconexões, e claims/acks por trabalho; esta é estimativa de arquitetura, não benchmark.
+- Jobs pendentes ficam no banco. O CRM limita 30 fileiras e 2 MB por pedido central, 30 trabalhos pendentes/em processamento por servidor. Imagem é removida ao concluir, expirar ou entrar em estado incerto. Não repete automaticamente um envio possivelmente aceito pelo spooler. Status no histórico é consultado sob demanda.
+- O servidor da empresa oferece seleção de impressora por nome/servidor, sem abrir porta na rede local ou internet. A conexão é de saída HTTPS/WSS.
+- Se Realtime falhar, a reconciliação só acontece com uma conexão privada estabelecida: a fila é preservada e será drenada ao reconectar. Não há fallback silencioso que dispare uma segunda impressão.
+- Testar RLS do tópico privado, credencial revogada, offline/reconexão, dois servidores, impressões simultâneas e perda de ACK. Não considerar confirmação do spooler como confirmação de papel impresso.
+
+A publicação do executável, cadastro Auth e instalação no computador físico não estão automatizados nesta versão.
