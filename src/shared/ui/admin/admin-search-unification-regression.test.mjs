@@ -280,7 +280,7 @@ test("dropdowns and multiselects share the neutral input outline instead of lega
  assert.match(multi,/className=\{cn\(\s*INPUT,/);
  assert.match(form,/<SelectTrigger className=\{cn\(INPUT,/);
  const fields=css.slice(css.indexOf("/* Field controls are not outline action buttons"));
- assert.match(fields,/--admin-field-border: #64748b/);
+ assert.match(fields,/--admin-field-border: #3d495c/);
  for(const marker of ["button.admin-input",'button[role="combobox"]','[data-slot="select-trigger"]','button[aria-haspopup="listbox"]','[aria-invalid="true"]'])assert.ok(fields.includes(marker),marker);
  assert.match(fields,/border-color: var\(--admin-field-border\) !important/);
  assert.match(fields,/border-color: var\(--admin-field-border-hover\) !important/);

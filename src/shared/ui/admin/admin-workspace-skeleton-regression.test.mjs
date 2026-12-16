@@ -202,7 +202,7 @@ test("Operação usa preparação centralizada e cabeçalhos sem barra fixa", as
  const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
  assert.match(feedback,/OPERATION_LOADING_DELAY_MS = 700/);
  assert.match(feedback,/window\.clearTimeout\(timer\)/);
- assert.match(feedback,/return visible \? <div[^>]*><InlineLoading text=\{text\}/);
+ assert.match(feedback,/return visible \? <LoadingState text=\{text\} delayMs=\{0\}/);
  for(const file of paths){const source=read("src/features/"+file+".tsx");assert.doesNotMatch(source,/if \((?:loading|query\.isPending)\) return <OperationPreparing/);}
  const audit=read("src/features/audit/presentation/TabAuditLog.tsx");
  assert.ok(audit.indexOf("<AdminSearchPanel")<audit.indexOf("logsQuery.isPending ? <OperationPreparing"));
@@ -347,7 +347,7 @@ test("consultas de OS aguardam o atraso, mas preparação de cadastro e ações 
   const signature = read("src/features/orders/presentation/OrderSignatureRequestDialog.tsx");
   assert.match(feedback,/function DelayedLoadingText[\s\S]*?const visible = useDelayedLoading\(\)/);
   assert.match(header,/loading \? <DelayedLoadingText text="Consultando quantidade de OS\.\.\."/);
-  assert.match(table,/loading \? <DelayedLoadingText text="Consultando OS\.\.\."/);
+  assert.match(table,/pending=\{loading\} pendingText="Consultando OS\.\.\."/);
   assert.match(registrations,/<LoadingState text="Preparando cadastro\.\.\." delayMs=\{0\}/);
   assert.match(signature,/<LoadingState text=\{saving\?[^\n]+delayMs=\{0\}/);
 });
@@ -372,9 +372,29 @@ test("PABX e logística preservam estrutura e ocultam tabela até os dados chega
  const pbx=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
  const jobs=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx");
  const fleet=read("src/features/field-tracking/presentation/FleetWorkspace.tsx");
- assert.match(pbx,/pending=\{loading\} pendingText=\{false\}/);
- assert.match(pbx,/<DelayedLoadingText text="Consultando chamadas\.\.\."/);
+ assert.match(pbx,/pending=\{loading\} pendingText="Consultando chamadas\.\.\."/);
+ assert.match(pbx,/pendingText="Consultando chamadas\.\.\."/);
  assert.match(jobs,/pending=\{operationsPending\}/);
  assert.doesNotMatch(jobs,/if\(jobs.isPending\|\|fleet.isPending\)return/);
  assert.match(fleet,/pending=\{fleetPending\}/);
+});
+
+
+test("CRM usa o mesmo spinner em resultados, modais e controles, sem criar card vazio",()=>{
+ const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const fields=read("src/shared/ui/admin/AdminFormControls.tsx");
+ const select=read("src/shared/ui/primitives/select.tsx");
+ const table=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+ const spinner=read("src/shared/ui/admin/AdminLoadingSpinner.tsx");
+ const css=read("src/styles/index.css");
+ for(const src of [feedback,layout,fields,select])assert.match(src,/AdminLoadingSpinner/);
+ assert.match(spinner,/data-admin-spinner="true"/);
+ assert.match(spinner,/border-r-transparent/);
+ assert.match(table,/<LoadingState text=\{pendingText\|\|"Consultando registros\.\.\."\} delayMs=\{700\}/);
+ assert.match(feedback,/flex min-h-\[180px\] w-full flex-col items-center justify-center/);
+ assert.match(css,/--border: #303c4f/);
+ assert.match(css,/--admin-field-border: #3d495c/);
+ assert.match(css,/--admin-button-border: #3d495c/);
+ assert.match(css,/prefers-reduced-motion: reduce\) \{ \[data-admin-spinner/);
 });
