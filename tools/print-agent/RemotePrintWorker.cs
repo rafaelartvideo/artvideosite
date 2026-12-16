@@ -9,7 +9,7 @@ using System.Threading.Channels;
 
 namespace UnionWorld.PrintAgent;
 
-sealed record SourceConfig(string Kind,string Url,string PublicKey,string Email,string Password,string Token,string? ServerId,string? AgentSlug,string? TicketPrinter);
+sealed record SourceConfig(string Kind,string Url,string PublicKey,string Email,string Password,string Token,string? ServerId,string? AgentSlug,string? TicketPrinter,int? OperatingStartHour=null,int? OperatingEndHour=null,int? FeedLines=null);
 sealed record RemoteConfig(SourceConfig[] Sources);
 sealed class RemotePrintWorker
 {
@@ -29,6 +29,7 @@ sealed class RemotePrintWorker
         if(string.IsNullOrWhiteSpace(cfg.Token)||string.IsNullOrWhiteSpace(cfg.Email)||string.IsNullOrWhiteSpace(cfg.Password)||string.IsNullOrWhiteSpace(cfg.PublicKey))throw new ArgumentException("Configuração incompleta");
         if(cfg.Kind=="crm"&&!Guid.TryParse(cfg.ServerId,out _))throw new ArgumentException("ID do servidor inválido");
         if(cfg.Kind=="fila"&&(string.IsNullOrWhiteSpace(cfg.AgentSlug)||string.IsNullOrWhiteSpace(cfg.TicketPrinter)))throw new ArgumentException("Configure a impressora da fila");
+        if(cfg.OperatingStartHour is <0 or >23 || cfg.OperatingEndHour is <0 or >23 || cfg.FeedLines is <11 or >18)throw new ArgumentException("Horário ou avanço inválido");
         printers=PrinterSettings.InstalledPrinters.Cast<string>().Where(x=>x.Length<=160).Take(30).ToArray();
     }
     string BaseUrl=>cfg.Url.TrimEnd('/');
@@ -52,12 +53,17 @@ sealed class RemotePrintWorker
           :await Rpc("bind_union_fila_print_server",new{p_agent_slug=cfg.AgentSlug,p_agent_token=cfg.Token},ct);
         device=result.GetString()??throw new InvalidOperationException("Pareamento inválido");
     }
+    int StartHour=>cfg.OperatingStartHour??(cfg.Kind=="fila"?7:0);
+    int EndHour=>cfg.OperatingEndHour??(cfg.Kind=="fila"?20:0);
+    bool InHours(DateTime now)=>StartHour==EndHour||(StartHour<EndHour?now.Hour>=StartHour&&now.Hour<EndHour:now.Hour>=StartHour||now.Hour<EndHour);
+    TimeSpan UntilHour(DateTime now,int hour){var next=now.Date.AddHours(hour);if(next<=now)next=next.AddDays(1);return next-now;}
     public async Task Run(CancellationToken stop)
     {
         int failures=0;
         while(!stop.IsCancellationRequested)
         {
             try {
+                if(!InHours(DateTime.Now)){log(cfg.Kind+": fora do expediente; conexão pausada.");await Task.Delay(UntilHour(DateTime.Now,StartHour),stop);continue;}
                 await Login(stop);
                 await Listen(stop,()=>failures=0);
             } catch(OperationCanceledException) when(stop.IsCancellationRequested){break;}
@@ -70,7 +76,9 @@ sealed class RemotePrintWorker
     async Task Listen(CancellationToken stop,Action connected)
     {
         using var life=CancellationTokenSource.CreateLinkedTokenSource(stop);
-        life.CancelAfter(TimeSpan.FromMinutes(45)); // refresh auth via bounded reconnect, not per job
+        var sessionLimit=TimeSpan.FromMinutes(45);
+        if(StartHour!=EndHour){var end=UntilHour(DateTime.Now,EndHour);if(end<sessionLimit)sessionLimit=end;}
+        life.CancelAfter(sessionLimit); // refresh auth via bounded reconnect, not per job
         var ct=life.Token;
         using var ws=new ClientWebSocket();
         var endpoint=new UriBuilder(BaseUrl){Scheme="wss",Port=-1,Path="/realtime/v1/websocket",Query="apikey="+Uri.EscapeDataString(cfg.PublicKey)+"&vsn=1.0.0"}.Uri;
@@ -111,7 +119,7 @@ sealed class RemotePrintWorker
         async Task Consume(){
             await foreach(var _ in wake.Reader.ReadAllAsync(ct)){
                 // Coalesce duplicate signals. One claim loop per source; no automatic spool retry.
-                await Drain(ct);
+                if(await Drain(ct))wake.Writer.TryWrite(true);
                 await Task.Delay(500,ct);
             }
         }
@@ -119,7 +127,7 @@ sealed class RemotePrintWorker
         try{await await Task.WhenAny(tasks);}finally{life.Cancel();try{await Task.WhenAll(tasks);}catch{}}
     }
     long lastHeartbeatAck;
-    async Task Drain(CancellationToken ct)
+    async Task<bool> Drain(CancellationToken ct)
     {
         for(int i=0;i<50;i++){
             // Claim only when the shared spooler gate is available; never leave jobs waiting behind another source.
@@ -128,7 +136,7 @@ sealed class RemotePrintWorker
                 var jobs=cfg.Kind=="crm"
                     ?await Rpc("claim_union_print_dispatch",new{p_server_id=cfg.ServerId,p_token=cfg.Token},ct)
                     :await Rpc("claim_union_fila_print_job",new{p_agent_slug=cfg.AgentSlug,p_agent_token=cfg.Token},ct);
-                if(jobs.ValueKind!=JsonValueKind.Array||jobs.GetArrayLength()==0)return;
+                if(jobs.ValueKind!=JsonValueKind.Array||jobs.GetArrayLength()==0)return false;
                 var job=jobs[0];var id=job.GetProperty("job_id").GetString();
                 bool success=false;
                 try{
@@ -140,7 +148,7 @@ sealed class RemotePrintWorker
                         AgentForm.Print(printer,job.GetProperty("width_mm").GetDouble(),job.GetProperty("height_mm").GetDouble(),images);
                     }else{
                         if(!PrinterSettings.InstalledPrinters.Cast<string>().Contains(cfg.TicketPrinter))throw new InvalidOperationException("Impressora da fila não instalada");
-                        RawTicketPrinter.Send(cfg.TicketPrinter!,RawTicketPrinter.Build(job));
+                        RawTicketPrinter.Send(cfg.TicketPrinter!,RawTicketPrinter.Build(job,cfg.FeedLines??13));
                     }
                     success=true;
                 }catch(Exception){log(cfg.Kind+": falha de impressão; conferência manual necessária.");}
@@ -150,6 +158,7 @@ sealed class RemotePrintWorker
                 if(success)log(cfg.Kind+": trabalho enviado ao spooler.");
             }finally{printerGate.Release();}
         }
+        return true;
     }
 }
 
@@ -163,7 +172,7 @@ static class RawTicketPrinter
     [DllImport("winspool.drv",SetLastError=true)] static extern bool StartPagePrinter(IntPtr handle);
     [DllImport("winspool.drv",SetLastError=true)] static extern bool EndPagePrinter(IntPtr handle);
     [DllImport("winspool.drv",SetLastError=true)] static extern bool WritePrinter(IntPtr handle,byte[] bytes,int count,out int written);
-    public static byte[] Build(JsonElement job){
+    public static byte[] Build(JsonElement job,int feedLines){
         var bytes=new List<byte>();void Cmd(params byte[] value)=>bytes.AddRange(value);
         string Value(string name)=>job.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString()??"":"";
         void Line(string value=""){
@@ -177,7 +186,7 @@ static class RawTicketPrinter
         if(DateTimeOffset.TryParse(Value("issued_at"),out var date))Line("Emitida em "+date.ToLocalTime().ToString("dd/MM/yyyy HH:mm"));
         Cmd(29,33,0);
         if(!string.IsNullOrWhiteSpace(Value("os_access_code"))){Line();Cmd(27,69,1);Line("CODIGO PARA ABRIR OS");Cmd(29,33,34);Line(Value("os_access_code"));Cmd(29,33,0,27,69,0);}
-        for(int i=0;i<13;i++)Line();return bytes.ToArray();
+        for(int i=0;i<feedLines;i++)Line();return bytes.ToArray();
     }
     public static void Send(string name,byte[] bytes){
         if(!OpenPrinter(name,out var handle,IntPtr.Zero))throw new IOException("OpenPrinter");
