@@ -263,8 +263,8 @@ export function ServiceQuoteWizard({detail,initialCep='',initialVariant='',backT
      </Field>
      <fieldset className="rounded-xl border border-slate-200 p-4">
       <legend className="px-1 text-sm font-semibold">Fotos (opcionais)</legend>
-      <p className="mb-3 text-xs text-slate-500">Fotos do equipamento, da etiqueta e do local do serviço ajudam na avaliação.</p>
-      {([['equipment','Equipamento'],['label','Etiqueta (se tiver)'],...(onsite?[['site','Local do serviço'] as const]:[])] as Array<readonly [keyof SiteQuotePhotos,string]>).map(([kind,label])=>
+      <p className="mb-3 text-xs text-slate-500">Fotos do sintoma, da etiqueta e do local do serviço ajudam na avaliação.</p>
+      {([['equipment','Foto do sintoma'],['label','Etiqueta (se tiver)'],...(onsite?[['site','Local do serviço'] as const]:[])] as Array<readonly [keyof SiteQuotePhotos,string]>).map(([kind,label])=>
        <div key={kind} className="mb-2 flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2">
         <Camera size={17} className="shrink-0 text-[var(--art-primary)]"/>
         <label className="min-w-0 flex-1 cursor-pointer text-xs font-semibold">
