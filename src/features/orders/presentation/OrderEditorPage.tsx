@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from "react";
+import { useScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
+import { closeMobileOrderEditSession, type MobileOrderEditSession } from "../infrastructure/order-mobile-edit.gateway";
 import { createDeviceCaptureOwner, disposeDeviceCaptureOwner } from "./DeviceCaptureBridge";
 import { ExternalLink, PanelTop, X } from "lucide-react";
 import { AdminDialog, AdminPage, AdminIconButton, AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
@@ -33,6 +35,7 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
     captureOwner.disposed = false;
     return () => disposeDeviceCaptureOwner(captureOwner);
   }, [captureOwner]);
+  const editSessionOwner = useScopedMobileSessionOwner<MobileOrderEditSession>(`${activeOrganizationId||""}:${formState.formOpen}:${formState.editingOS?.id||""}`,closeMobileOrderEditSession);
   if (!visible) return null;
   const { equipmentTypes,equipmentBrands,equipmentModels,serviceTypes,serviceTypeSituations,employees,situations } = workspace;
   const { editingOS,selectedTechnicianIds,setSelectedTechnicianIds,selectedSellerIds,setSelectedSellerIds,setQuickEquipment,setQuickCustomer,form,setForm,needsScheduling,setNeedsScheduling,hasAccessories,setHasAccessories,updateField,closeOrderForm } = formState;
@@ -66,7 +69,7 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
       {!isDisposal && <OrderCustomValues fields={rules.custom_fields} values={form.custom_field_values||{}} editing={Boolean(editingOS)} orderId={editingOS?.id} organizationId={activeOrganizationId} canUpload={Boolean(editingOS && hasPermission("orders.edit") && hasPermission("orders.section.images"))} onChange={value=>updateField("custom_field_values",value)}/>}
     </div>
   </>;
-  const editorActions = <OrderFormActions saving={saving} canSave={editingOS?hasPermission("orders.edit"):hasPermission("orders.create")} editing={Boolean(editingOS)} onCancel={closePage} onSave={onSave} inDialog={embeddedDialog} rightActions={editingOS && hasPermission("orders.edit") ? <OrderMobileEditBridge orderId={editingOS.id} osNumber={editingOS.os_number} disabled={saving}/> : undefined}/>;
+  const editorActions = <OrderFormActions saving={saving} canSave={editingOS?hasPermission("orders.edit"):hasPermission("orders.create")} editing={Boolean(editingOS)} onCancel={closePage} onSave={onSave} inDialog={embeddedDialog} rightActions={editingOS && hasPermission("orders.edit") ? <OrderMobileEditBridge sessionOwner={editSessionOwner} orderId={editingOS.id} osNumber={editingOS.os_number} disabled={saving}/> : undefined}/>;
   // Reutiliza exatamente as mesmas sections/campos/regras do editor de OS.
   // A janela secundária não desenha backdrop porque o WhatsApp já o possui.
   if (embeddedDialog && detached) return <section data-order-editor-detached="true" className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
