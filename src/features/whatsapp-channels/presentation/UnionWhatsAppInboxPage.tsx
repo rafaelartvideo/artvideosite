@@ -2052,6 +2052,23 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       notificationDraftLoaded.current=true;setDraft(current=>current||initialMessage);
     }
   },[embedded,initialMessage,initialConversationId,selected,conversationOpening,canReply,canStartFinished]);
+  // Resolve the actual provider identity for a new recipient. The directory
+  // avatar endpoint only knows saved contacts/threads; a brand-new number
+  // needs the same verification used by the inbox's New conversation flow.
+  const embeddedDraftPhone=embeddedDraft?.phone||"";
+  const embeddedAvatarScope=embedded && embeddedDraftPhone && activeOrganizationId && activeChannelPhone && readyAccount===accountIdentity
+    ? JSON.stringify([activeOrganizationId,activeChannelPhone,embeddedDraftPhone]) : "";
+  const [embeddedAvatar,setEmbeddedAvatar]=useState<{scope:string;url:string|null}|null>(null);
+  useEffect(()=>{
+    if(!embeddedAvatarScope || !activeOrganizationId)return;
+    let cancelled=false;
+    const org=activeOrganizationId;
+    void operateUnionWhatsAppInbox(org,crypto.randomUUID(),"check_number",{phone:embeddedDraftPhone})
+      .then(result=>{if(!cancelled)setEmbeddedAvatar({scope:embeddedAvatarScope,url:result.avatar_url||null});})
+      .catch(()=>{if(!cancelled)setEmbeddedAvatar({scope:embeddedAvatarScope,url:null});});
+    return()=>{cancelled=true;};
+  },[embeddedAvatarScope,activeOrganizationId,embeddedDraftPhone]);
+  const resolvedEmbeddedAvatar=embeddedAvatarScope && embeddedAvatar?.scope===embeddedAvatarScope ? embeddedAvatar : null;
   // Only the OS modal supplies this draft; never create a conversation on mount.
   useEffect(()=>{
     if(!embedded || !embeddedDraft?.phone || !readyAccount)return;
@@ -3422,8 +3439,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         <section className={`${embedded ? "relative flex h-full w-full overflow-hidden" : (selectedId || newConversationDraft) ? "fixed inset-x-0 bottom-0 top-[var(--admin-shell-header-height,4rem)] z-[45] flex w-full overflow-hidden overscroll-contain lg:relative lg:inset-auto lg:h-auto lg:w-auto" : "hidden lg:relative lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden bg-card`}>
           {embedded && embeddedDraft ? <>
             <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 py-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
-              <WhatsAppContactAvatar name={embeddedDraft.name||embeddedDraft.phone} size="header" identity={embeddedDraft.avatarIdentity || (activeOrganizationId && activeChannelPhone && embeddedDraft.phone.replace(/\D/g,"").length>=12 ? {organizationId:activeOrganizationId,accountPhone:activeChannelPhone,chatJid:embeddedDraft.phone.replace(/\D/g,"")+"@s.whatsapp.net",conversationId:null} : null)}/>
-              <div className="min-w-0 flex-1"><p className="truncate text-sm font-black text-foreground">{embeddedDraft.name||formatWhatsAppPhone(embeddedDraft.phone)}</p><p className="truncate text-xs text-muted-foreground">{formatWhatsAppPhone(embeddedDraft.phone)}</p></div>
+              <WhatsAppContactAvatar name={embeddedDraft.name||embeddedDraft.phone} size="header" src={resolvedEmbeddedAvatar?.url} identity={resolvedEmbeddedAvatar?.url ? null : embeddedDraft.avatarIdentity || (activeOrganizationId && activeChannelPhone && embeddedDraft.phone.replace(/\D/g,"").length>=12 ? {organizationId:activeOrganizationId,accountPhone:activeChannelPhone,chatJid:embeddedDraft.phone.replace(/\D/g,"")+"@s.whatsapp.net",conversationId:null} : null)}/>
+              <div className="min-w-0 flex-1"><p className="truncate text-sm font-black text-foreground">{embeddedDraft.name||formatWhatsAppPhone(embeddedDraft.phone)}</p><p className="truncate text-xs text-muted-foreground">{formatWhatsAppPhone(embeddedDraft.phone)} <span className="ml-2 inline-flex rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold">Nova conversa</span></p></div>
               {onChangeRecipient && <AdminButton variant="secondary" size="sm" disabled={embeddedDraft.starting} onClick={onChangeRecipient} className="!h-8 !px-2.5" title="Escolher outro número desta OS" aria-label="Trocar número">Trocar número</AdminButton>}
             </header>
             {onEmbeddedNewOrder && hasPermission("orders.create") && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-3 py-2">
@@ -3438,7 +3455,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
               <div className="min-w-0 flex-1"><p className="truncate text-sm font-black text-foreground">{newConversationDraft.name}</p><p className="truncate text-xs text-muted-foreground">{formatWhatsAppPhone(newConversationDraft.phone)} <span className="ml-2 inline-flex rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold">Nova conversa</span></p></div>
               <AdminButton variant="tertiary" size="sm" disabled={starting} onClick={closeNewConversationDraft}><X size={16}/> Fechar</AdminButton>
             </header>
-            <div className="relative min-h-0 flex-1 overflow-hidden"><div className="h-full overflow-y-auto overscroll-contain bg-muted/25 px-3 py-4 [scrollbar-gutter:stable] sm:px-5" style={{ backgroundImage: "url('/assets/crm/whatsapp-chat-pattern.svg')", backgroundRepeat:"repeat", backgroundSize:"270px 270px", overflowAnchor:"none" }}><p className="p-5 text-center text-xs text-muted-foreground">Nenhuma mensagem armazenada nesta conversa.</p></div></div>
+            <div className="relative min-h-0 flex-1 overflow-hidden"><div className="h-full overflow-y-auto overscroll-contain bg-muted/25 px-3 py-4 [scrollbar-gutter:stable] sm:px-5" style={{ backgroundImage: "url('/assets/crm/whatsapp-chat-pattern.svg')", backgroundRepeat:"repeat", backgroundSize:"270px 270px", overflowAnchor:"none" }} /></div>
             <footer className="relative z-30 shrink-0 border-t border-border bg-card px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-3 sm:pt-3 sm:pb-3">{renderConversationComposer(true)}</footer>
           </> : !selected ? <div role="status" className="flex h-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
             {selectedId ? <>
