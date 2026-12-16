@@ -86,7 +86,7 @@ test("Dashboard preserva título e subseções desde a primeira visita", async (
   assert.ok(page.indexOf("<PageHeader") < page.indexOf("<DashboardModuleNav"));
   assert.ok(page.indexOf("<DashboardModuleNav") < page.indexOf('{dashboardInitialLoading ? <AdminOverviewPageSkeleton'));
   assert.match(page, /dashboardInitialLoading \? <AdminOverviewPageSkeleton variant="dashboard" contentOnly/);
-  assert.match(page, /orderChartsQuery\.isPending && !orderChartsQuery\.data/);
+  assert.match(page, /loading=\{orderChartsQuery\.isPending\}/);
   assert.match(platform, /variant="dashboard" contentOnly/);
   assert.ok(platform.indexOf("<PageHeader") < platform.indexOf("query.isPending && !query.data ?"));
   for(const [name,source] of [["TabDashboard",page],["UnionPlatformDashboard",platform]]) {
