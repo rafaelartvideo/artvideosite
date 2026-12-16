@@ -883,7 +883,7 @@ export function Section({
   </AdminCard>;
 }
 
-export function PageHeader({ title, subtitle, eyebrow, actions, className = "" }: { title: React.ReactNode; subtitle?: string; eyebrow?: string; actions?: React.ReactNode; className?: string }) {
+export function PageHeader({ title, subtitle, eyebrow, actions, className = "" }: { title: React.ReactNode; subtitle?: React.ReactNode; eyebrow?: string; actions?: React.ReactNode; className?: string }) {
   const onBack = React.useContext(AdminBackContext);
   return (
     <header className={cn("flex min-w-0 flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-start sm:justify-between", className)}>

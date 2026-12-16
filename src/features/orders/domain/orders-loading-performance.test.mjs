@@ -270,3 +270,21 @@ test("navegação da OS distingue retorno de fechamento de modal", () => {
     "src/features/finance/presentation/FinancePaymentMethodsSection.tsx",
   ]) assert.match(read(path),/modalOpen \? "Voltar" : "Fechar"/);
 });
+
+
+test("quantidade de OS e legenda mantêm altura durante consulta silenciosa", async () => {
+  const header = read("src/features/orders/presentation/OrdersHeader.tsx");
+  const table = read("src/features/orders/presentation/OrdersTable.tsx");
+  const admin = read("src/app/Admin.tsx");
+  const layout = read("src/shared/ui/admin/AdminLayout.tsx");
+  assert.match(header, /subtitle=\{<span className="block min-h-\[1\.625em\] tabular-nums"/);
+  assert.match(header, /loading \? <DelayedLoadingText/);
+  assert.match(admin, /subtitle=\{<span className="block min-h-\[1\.625em\] tabular-nums"/);
+  assert.match(layout, /title: React\.ReactNode; subtitle\?: React\.ReactNode; eyebrow/);
+  assert.match(table, /min-h-4 min-w-\[20ch\] whitespace-nowrap/);
+  assert.match(table, /hasActiveFilters && <span/);
+  assert.match(table, /loading \? "invisible" : ""/);
+  assert.match(table, /loading \? "border-b border-transparent"/);
+  assert.match(table, /loading \? null : filtered\.length === 0/);
+  assert.ok((await transformWithEsbuild(header, "OrdersHeader.tsx", { loader: "tsx" })).code.length > 0);
+});
