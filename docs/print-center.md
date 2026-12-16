@@ -58,3 +58,15 @@ O mesmo executável processa senhas RAW/ESC-POS da Elgin i9, etiquetas da L-42 e
 - Testar RLS do tópico privado, credencial revogada, offline/reconexão, dois servidores, impressões simultâneas e perda de ACK. Não considerar confirmação do spooler como confirmação de papel impresso.
 
 A publicação do executável, cadastro Auth e instalação no computador físico não estão automatizados nesta versão.
+
+## Instalação somente CRM (Fila temporariamente indisponível)
+
+1. Baixe o artefato Windows do build homologado.
+2. No CRM, cadastre o servidor e baixe server.json (não contém senha).
+3. Abra Union Print Agent → Configurar servidor da empresa → Importar configuração do CRM.
+4. Informe a conta Auth dedicada e sua senha; marque apenas as impressoras autorizadas e o expediente. Deixe a Fila desativada ou ausente. Não é necessário acessar o Supabase da Fila.
+5. Salve, feche e abra o aplicativo quando não houver impressão em andamento. O armazenamento server.dpapi em LocalAppData é protegido pelo DPAPI do usuário Windows; não pode ser reutilizado por outro usuário/computador. Um server.json legado é lido apenas se o arquivo protegido não existe; remova o arquivo antigo contendo segredos depois de confirmar a migração.
+6. Em cada estação, selecione a impressora compartilhada e use "Usar como padrão neste computador". A preferência é isolada por empresa/usuário/navegador. Não há envio automático ao abrir a página.
+7. Depois da reativação ou transferência da Fila, importe a configuração combinada usando server.example.json, habilite a Fila e reinicie o agente. A transferência de conta não exige juntar os bancos. Confira URL, chave publicável e credencial do projeto.
+
+Uma fonte inválida/offline não impede a outra de iniciar; o status de cada fonte é separado. Apenas uma instância do aplicativo é permitida por sessão Windows.
