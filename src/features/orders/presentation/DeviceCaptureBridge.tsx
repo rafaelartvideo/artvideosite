@@ -167,6 +167,7 @@ export function DeviceCaptureBridge({
         await closeDeviceCaptureSession(nextSession.id, nextSession.token).catch(() => undefined);
         return;
       }
+      setExpired(false);
       setSession(nextSession);
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "Não foi possível iniciar a conexão com o celular.");
