@@ -56,7 +56,7 @@ function EntryDetailContent({
   detail, accounts, paymentMethods, canEdit, canSettle, canReverseSettlement,
   settlementPending,
   reverseSettlementPending, settlementError, onEdit,
-  onRegisterSettlement, onReverseSettlement, scrollContainerRef, initialSettlementOpen, initialCancel,
+  onRegisterSettlement, onRequestReverse, scrollContainerRef, initialSettlementOpen,
   forecastPending, onAdjustInstallment,
 }: Parameters<typeof FinanceEntryDetail>[0]) {
   const [tab, setTab] = useState<EntryTab>(initialSettlementOpen ? "settlements" : "overview");
@@ -256,9 +256,9 @@ function EntryDetailContent({
     </div>}
 
     {tab === "settlements" && <FinanceSettlementPanel
-      detail={detail} canReverse={canReverseSettlement} initialCancel={initialCancel}
+      detail={detail} canReverse={canReverseSettlement}
       reversePending={reverseSettlementPending}
-      error={settlementError} onReverse={onReverseSettlement}
+      error={settlementError} onRequestReverse={onRequestReverse}
     />}
     {tab === "documents" && <FinanceDocumentsPanel entryId={detail.id} orderId={detail.origin_type === "service_order" ? detail.origin_reference : null} orderNumber={detail.source_details?.os_number} />}
   </div>;
@@ -285,10 +285,10 @@ export function FinanceEntryDetail({
   onReject,
   onRegisterSettlement,
   onReverseSettlement,
+  onRequestReverse,
   onAdjustInstallment,
   forecastPending = false,
   initialSettlementOpen = false,
-  initialCancel = false,
 }: {
   detail: FinancialEntryDetail;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
@@ -313,7 +313,7 @@ export function FinanceEntryDetail({
   onAdjustInstallment?: (installmentId: string, newAmount: number, reason: string) => Promise<void>;
   forecastPending?: boolean;
   initialSettlementOpen?: boolean;
-  initialCancel?: boolean;
+  onRequestReverse: (settlementId: string) => void;
 }) {
   return <EntryDetailContent
     detail={detail} accounts={accounts} paymentMethods={paymentMethods}
@@ -327,6 +327,6 @@ export function FinanceEntryDetail({
     onReverseSettlement={onReverseSettlement}
     onAdjustInstallment={onAdjustInstallment} forecastPending={forecastPending}
     initialSettlementOpen={initialSettlementOpen}
-    initialCancel={initialCancel}
+    onRequestReverse={onRequestReverse}
   />;
 }
