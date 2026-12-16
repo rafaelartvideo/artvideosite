@@ -1,3 +1,4 @@
+import { CalendarDays, CalendarClock } from "lucide-react";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -187,7 +188,7 @@ export function OrderOnsiteScheduleSection({form,editingOrder,employees,employee
     setScheduleDialogOpen(false);
   };
   if (form.order_type !== "external" || (form.order_intake_mode || (editingOrder ? "onsite" : "")) !== "onsite") return null;
-  return <Section title="Agendamento">                <div className="col-span-full space-y-4">
+  return <div className="grid min-w-0 items-center gap-3 border-t border-border pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                   <div>
                     <div className="mb-1.5 flex items-center gap-1"><span className="text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider">Necessita agendamento?</span><CrmHelp label="Necessita agendamento?">Reserve a data e o horário do atendimento e escolha os técnicos disponíveis. A programação de coleta é independente.</CrmHelp></div>
                     <AdminSegmentedControl
@@ -208,13 +209,13 @@ export function OrderOnsiteScheduleSection({form,editingOrder,employees,employee
                     />
                   </div>
                   {needsScheduling && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-3">
-                    <div className="min-w-0">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
                       {validSchedule
                         ? <>
-                            <p className="text-sm font-semibold text-foreground">
-                              {scheduleStart.slice(8, 10)}/{scheduleStart.slice(5, 7)}/{scheduleStart.slice(0, 4)} · {scheduleStart.slice(11, 16)} às {scheduleEnd.slice(11, 16)}
+                            <p className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-foreground">
+                              <CalendarDays size={15} className="text-muted-foreground"/>{scheduleStart.slice(8, 10)}/{scheduleStart.slice(5, 7)}/{scheduleStart.slice(0, 4)} · {scheduleStart.slice(11, 16)} às {scheduleEnd.slice(11, 16)}
                             </p>
-                            <p className="mt-1 break-words text-xs text-muted-foreground">
+                            <p className="min-w-0 break-words text-xs text-muted-foreground">
                               {selectedTechnicianIds.length} técnico{selectedTechnicianIds.length === 1 ? "" : "s"} · {selectedTechnicianIds.map(id => employees.find(person => person.id === id)?.full_name || "Técnico").join(", ")}
                             </p>
                           </>
@@ -226,8 +227,8 @@ export function OrderOnsiteScheduleSection({form,editingOrder,employees,employee
                     <button type="button"
                       disabled={!canAssign || employeesLoading}
                       onClick={() => setScheduleDialogOpen(true)}
-                      className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border bg-card px-4 py-2 text-xs font-bold text-foreground transition-colors hover:bg-muted disabled:opacity-50">
-                      {validSchedule ? "Reagendar" : "Escolher horário"}
+                      className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-xs font-bold text-foreground transition-colors hover:bg-muted disabled:opacity-50">
+                      <CalendarClock size={16}/>{validSchedule ? "Reagendar" : "Escolher horário"}
                     </button>
                   </div>}
                   <OrderServiceScheduleDraftDialog
@@ -243,6 +244,5 @@ export function OrderOnsiteScheduleSection({form,editingOrder,employees,employee
                     onConfirm={confirmSchedule}
                     onClose={closeSchedule}
                   />
-                </div>
-</Section>;
+                </div>;
 }

@@ -155,9 +155,12 @@ test('PABX table fills the same viewport while loading, empty or populated',asyn
  for(const source of [nav,contacts]){
   assert.match(source,/<AdminProgressiveViewport fill resetKey=[^>]*pending=\{loading\}/);
   assert.match(source,/<AdminProgressiveTable square fill/);
-  assert.match(source,/role="status" className="flex min-h-24 flex-1 items-center justify-center/);
  }
- assert.ok(nav.includes('loading?"Consultando chamadas..."'));
+ assert.match(contacts,/role="status" className="flex min-h-24 flex-1 items-center justify-center/);
+ assert.match(nav,/pending=\{loading\} pendingText=\{false\}/);
+ assert.match(nav,/<DelayedLoadingText text="Consultando chamadas\.\.\."/);
+ assert.match(nav,/mb-2 min-h-4 shrink-0 text-xs tabular-nums/);
+ assert.doesNotMatch(nav,/Carregando chamadas\.\.\.<\/p>/);
  assert.doesNotMatch(contacts,/if \(organizationId && active && agendaQuery\.isPending/);
  assert.ok(viewport.includes('flex min-h-full min-w-0 flex-col'));
  assert.ok(viewport.includes('(fade||pending)'));

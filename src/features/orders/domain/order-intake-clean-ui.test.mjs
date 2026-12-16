@@ -29,3 +29,19 @@ test("posse do equipamento vem logo após o cliente na criação, edição e det
  assert.match(details,/<OrderCustomerDetailsSection detail=\{detail\}[\s\S]*?\/>\s*\{!isReturnOrder && !isDisposal && hasPermission\("orders\.section\.service_location"\) && \(/);
  assert.ok(details.indexOf('<Section title={detail.order_intake_mode') < details.indexOf('<Section title="Dados de endereço">'));
 });
+
+
+test("endereço e agendamento ficam no card de posse com ações na mesma linha",()=>{
+ const loc=read("src/features/orders/presentation/OrderServiceLocationSection.tsx");
+ const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
+ const info=read("src/features/orders/presentation/OrderInformationSection.tsx");
+ assert.match(editor,/<OrderServiceLocationSection[^>]*>[\s\S]*?<OrderOnsiteScheduleSection[^>]*\/>\s*<\/OrderServiceLocationSection>/);
+ assert.match(loc,/\{children\}/);
+ assert.match(loc,/getAddressMapUrl\(previewAddress\)/);
+ assert.match(loc,/aria-label="Abrir endereço no mapa"/);
+ assert.match(loc,/<MapPin size=\{17\}/);
+ assert.match(loc,/md:grid-cols-\[minmax\(0,1fr\)_minmax\(0,2fr\)\]/);
+ assert.doesNotMatch(info,/<Section title="Agendamento">/);
+ assert.match(info,/<CalendarClock size=\{16\}\/>\{validSchedule \? "Reagendar"/);
+ assert.match(info,/flex min-w-0 flex-1 flex-wrap items-center gap-x-3/);
+});

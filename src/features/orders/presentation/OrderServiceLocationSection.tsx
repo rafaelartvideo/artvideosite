@@ -1,8 +1,9 @@
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { MapPin } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
 import { classifyOrderRegion, completeServiceAddress, orderNeedsServiceAddress } from "../domain/order-automatic-flow.mjs";
-import { formatZipCode } from "@/lib/address";
+import { formatZipCode, getAddressMapUrl } from "@/lib/address";
 import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { Section } from "@/shared/ui/admin/AdminLayout";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
@@ -29,8 +30,10 @@ export function OrderServiceLocationSection({
   clearServiceAddress,
   copyCustomerAddressToForm,
   loadIbgeCities,
+  children,
 }: {
   form: any;
+  children?: ReactNode;
   editing?: boolean;
   setForm: Dispatch<SetStateAction<any>>;
   serviceUseCustomerAddress: boolean;
@@ -58,6 +61,8 @@ export function OrderServiceLocationSection({
   const fixedIntake = editing && Boolean(mode);
   const validCustomerAddress = completeServiceAddress(selectedServiceAddress);
   const needsAddress = orderNeedsServiceAddress(form) && (editing || Boolean(mode));
+  const previewAddress = serviceUseCustomerAddress ? serviceAddressPreview : null;
+  const previewMapUrl = previewAddress ? getAddressMapUrl(previewAddress) : "";
   const toggleAddress = (enabled:boolean) => {
     if (enabled && validCustomerAddress) {
       setServiceUseCustomerAddress(true); setServiceCustomerAddressOverride(true);
@@ -100,12 +105,18 @@ export function OrderServiceLocationSection({
                 {needsAddress && <>
                   {mode==="pickup" && !editing && hasPermission("field_tracking.manage") && <p className="text-xs text-muted-foreground">Sem período, a coleta ficará pendente de agendamento na Logística.</p>}
                   {mode==="pickup" && region && <p className="text-xs font-semibold text-muted-foreground">Região de coleta: {region==="capital"?"Capital":"Interior"}</p>}
-                  <FToggle label="Usar endereço cadastrado do cliente" checked={serviceUseCustomerAddress} disabled={!serviceUseCustomerAddress && !validCustomerAddress} onChange={toggleAddress}/>
+                  <div className={previewAddress ? "grid min-w-0 items-center gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" : "min-w-0"}>
+                    <FToggle label="Usar endereço cadastrado do cliente" checked={serviceUseCustomerAddress} disabled={!serviceUseCustomerAddress && !validCustomerAddress} onChange={toggleAddress}/>
+                    {previewAddress && <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <p className="mb-1 font-bold text-foreground">Endereço que será usado</p>
+                        <p className="break-words text-muted-foreground">{[formatZipCode(String(previewAddress.zip_code||"")), [previewAddress.street, previewAddress.number].filter(Boolean).join(", "), previewAddress.complement, previewAddress.neighborhood, [previewAddress.city, previewAddress.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ")}</p>
+                      </div>
+                      {previewMapUrl && <a href={previewMapUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir endereço no mapa" title="Abrir endereço no mapa" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><MapPin size={17}/></a>}
+                    </div>}
+                  </div>
                   {serviceAddressMessage && <p role="status" className="text-xs text-muted-foreground">{serviceAddressMessage}</p>}
-                  {serviceUseCustomerAddress && serviceAddressPreview ? <div className="rounded-lg border border-border bg-muted p-3 text-xs text-[#5a6a82]">
-                    <p className="mb-1 font-bold text-[#0d1b2e]">Endereço que será usado</p>
-                    <p>{[serviceAddressPreview.zip_code, [serviceAddressPreview.street, serviceAddressPreview.number].filter(Boolean).join(", "), serviceAddressPreview.complement, serviceAddressPreview.neighborhood, [serviceAddressPreview.city, serviceAddressPreview.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ")}</p>
-                  </div> : <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
+                  {!previewAddress && <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
                     <FInput label="CEP" required loading={serviceZipLoading} value={form.service_zip_code} onChange={(e:any)=>{const value=formatZipCode(String(e?.target?.value??""));setForm(current=>({...current,service_zip_code:value}));}}/>
                     <FInput label="Número" required value={form.service_number} onChange={(e:any)=>upF("service_number",e.target.value)}/>
                     <FSelect label="Estado" required value={form.service_state} loading={ibgeStatesLoading} onChange={(e:any)=>{const value=e.target.value;upF("service_state",value);upF("service_city","");void loadIbgeCities(value);}} options={[{value:"",label:"Selecionar estado..."},...ibgeStates.map(state=>({value:state.sigla,label:state.sigla+" — "+state.nome}))]}/>
@@ -117,6 +128,7 @@ export function OrderServiceLocationSection({
                     <div className="sm:col-span-3"><FInput label="Complemento" value={form.service_complement} onChange={(e:any)=>upF("service_complement",e.target.value)}/></div>
                   </div>}
                 </>}
+                {children}
               </div>
             </Section>
   );
