@@ -27,7 +27,7 @@ test("fotos e campos obrigatórios são validados na etapa correta",()=>{
  assert.match(rules.validateRules(optional,{customer_notes:""},[],"create"),/Descrição do problema/);
  const staged={...optional,photos:{...optional.photos,equipment:{mode:"required",stage:"finish",minCount:2}}};
  assert.equal(rules.validateRules(staged,{customer_notes:"Defeito"},[],"create"),null);
- assert.match(rules.validateRules(staged,{customer_notes:"Defeito",diagnosis:"Identificado",solution:"Reparo concluído"},[],"finish"),/Fotos do equipamento/);
+ assert.match(rules.validateRules(staged,{customer_notes:"Defeito",diagnosis:"Identificado",solution:"Reparo concluído"},[],"finish"),/Foto do sintoma/);
 });
 
 test("dados provisórios permitem apenas abertura e não substituem evidência real",()=>{
