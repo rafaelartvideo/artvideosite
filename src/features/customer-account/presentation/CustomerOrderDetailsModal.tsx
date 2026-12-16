@@ -246,7 +246,7 @@ export function CustomerOrderDetailsModal({ order, onClose }: Props) {
               :<p className="py-6 text-center text-xs text-[#72849b]">Nenhum serviço ou produto associado disponível.</p>}
           </section>
           <section className="rounded-xl border border-[#dce5f1] bg-white p-4">
-            <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#193756]"><ImageIcon size={17}/> Fotos do equipamento e da etiqueta</h3>
+            <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#193756]"><ImageIcon size={17}/> Foto do sintoma e da etiqueta</h3>
             {detail.photos.length?<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {detail.photos.map(photo=><div key={photo.id} className="overflow-hidden rounded-lg border border-[#e3e9f2] bg-[#f6f8fc]">
                 {photos[photo.id] ? <a href={photos[photo.id]} target="_blank" rel="noopener noreferrer"
@@ -254,7 +254,7 @@ export function CustomerOrderDetailsModal({ order, onClose }: Props) {
                   : <div className="flex aspect-square items-center justify-center"><LoaderCircle size={22} className="animate-spin text-[#1032DC]"/></div>}
                 <div className="flex min-w-0 items-center justify-between gap-2 px-2 py-2">
                   <p className="min-w-0 flex-1 truncate text-[11px] text-[#60758e]" title={photo.name||"Foto da OS"}>{photo.name||"Foto da OS"}</p>
-                  <button type="button" title="Baixar imagem" aria-label={"Baixar "+(photo.name||"foto do equipamento")}
+                  <button type="button" title="Baixar imagem" aria-label={"Baixar "+(photo.name||"foto do sintoma")}
                     disabled={busy==="photo-download:"+photo.id}
                     onClick={()=>void downloadPhoto(photo.id)}
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-[var(--art-primary)] transition-colors hover:bg-blue-50 disabled:opacity-60">
