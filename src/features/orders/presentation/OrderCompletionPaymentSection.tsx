@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
+import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
 import { listOrderSituationDocuments } from "../infrastructure/order-documents.repository";
 import { situationDocumentMedia, type OrderSituationDocument } from "../domain/order-situation-document";
 import { Camera, Check, CheckCircle2, ChevronDown, CircleHelp, FileText, LoaderCircle, Plus, Trash2, Upload, X } from "lucide-react";
@@ -128,14 +129,9 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
           </p>
         </div>
         </button>
-        {file && <button type="button" onClick={() => choose(null)} disabled={saving}
-          aria-label={`Remover arquivo de ${title.toLowerCase()}`} title="Remover arquivo"
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted disabled:opacity-50">
-          <X size={16} />
-        </button>}
+        {(file || (saved && completion.canRemoveEvidence)) && <AdminIconButton variant="danger" onClick={() => {if(file)choose(null);else if(saved)void completion.removeSavedEvidence(saved.id);}} disabled={saving||Boolean(completion.removingEvidenceId)} loading={Boolean(saved&&!file&&completion.removingEvidenceId===saved.id)} ariaLabel={`Remover arquivo de ${title.toLowerCase()}`} title="Remover arquivo" className="shrink-0"><Trash2 size={16}/></AdminIconButton>}
       </div>}
       {viewerHost && displayUrl && (isImage ? <OrderImageLightbox image={{key:file?displayUrl:saved?.media_id||displayUrl,url:displayUrl,mediaId:file?undefined:saved?.media_id,file:file||undefined,name:displayName}} onClose={()=>setViewerHost(null)} description={title} onSaveRotation={file&&!saving?rotated=>choose(rotated):undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost))}
-      {payment && completion.paymentProofTypeLoading && <p role="status" className="text-xs text-muted-foreground">Preparando anexo...</p>}
       {payment && file && completion.paymentProofTypeError && <p role="alert" className="text-xs font-semibold text-destructive">{completion.paymentProofTypeError}</p>}
     </>}
   </div>;
@@ -175,20 +171,14 @@ export function OrderCompletionEvidenceSection({ completion, saving }: {
     },
     staleTime: 0,
   });
-  const savedProps = { documents: completion.canAttachPaymentProof ? documents.data || [] : [], documentsLoading: documents.isFetching, documentsError: documents.isError };
+  const savedProps = { documents: completion.canAttachPaymentProof ? documents.data || [] : [], documentsLoading: documents.isPending && documents.isFetching, documentsError: documents.isError };
   if (!completion.paymentProofEnabled && !completion.deliveryEvidenceEnabled) return null;
   return <div className="space-y-3">
-    {completion.paymentProofRequirementLoading && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-      <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> Carregando comprovante e evidência de entrega...
-    </p>}
     {completion.paymentProofRequirementError && <p role="alert" className="text-xs font-semibold text-destructive">Não foi possível verificar as evidências: {completion.paymentProofRequirementError}</p>}
-    {saving && (completion.paymentProofFile || completion.deliveryEvidenceFiles.length) && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-      <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> Salvando as evidências da OS...
-    </p>}
-    <div className="grid min-w-0 gap-3 md:grid-cols-2">
+    {(documents.isPending && documents.isFetching && hasAttached) ? <div role="status" className="flex min-h-24 items-center justify-center gap-2 text-xs text-muted-foreground"><LoadingSpinner size="sm"/> Consultando evidências...</div> : <div className="grid min-w-0 gap-3 md:grid-cols-2">
       {completion.paymentProofEnabled && !completion.coverageFree && <OrderCompletionEvidencePicker completion={completion} saving={saving} {...savedProps} kind="payment" />}
       {completion.deliveryEvidenceEnabled && <DeliveryEvidencePicker completion={completion} saving={saving} {...savedProps} />}
-    </div>
+    </div>}
   </div>;
 }
 
