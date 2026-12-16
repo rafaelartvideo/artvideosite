@@ -4,7 +4,7 @@ import { AdminProgressiveViewport } from "@/shared/ui/admin/AdminProgressiveView
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ContactRound, LoaderCircle, Plus, Search, Phone } from "lucide-react";
+import { ContactRound, Plus, Search, Phone } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { formatPbxNumber } from "../domain/pbx-display";
@@ -118,13 +118,13 @@ export function PbxContactDirectory({
       {debounced&&typeof matchedContacts==="number"&&<span className="w-full">{formatCount(matchedContacts)} {matchedContacts===1?"contato encontrado":"contatos encontrados"}</span>}
     </div>
     <AdminProgressiveViewport fill resetKey={organizationId+":"+debounced} pending={loading}>
-    <AdminProgressiveTable square fill loadedCount={loading?0:all.length} totalCount={(matchedContacts??contacts.length)+visibleExtensions.length} hasMore={!!agendaQuery.hasNextPage} loadingMore={agendaQuery.isFetchingNextPage} loadMoreError={agendaQuery.isFetchNextPageError} onLoadMore={()=>{if(agendaQuery.hasNextPage&&!agendaQuery.isFetchingNextPage)void agendaQuery.fetchNextPage();}} onRetry={()=>void agendaQuery.fetchNextPage()}>
+    <AdminProgressiveTable square fill pending={loading} pendingText="Consultando contatos..." pendingDelayMs={0} loadedCount={loading?0:all.length} totalCount={(matchedContacts??contacts.length)+visibleExtensions.length} hasMore={!!agendaQuery.hasNextPage} loadingMore={agendaQuery.isFetchingNextPage} loadMoreError={agendaQuery.isFetchNextPageError} onLoadMore={()=>{if(agendaQuery.hasNextPage&&!agendaQuery.isFetchingNextPage)void agendaQuery.fetchNextPage();}} onRetry={()=>void agendaQuery.fetchNextPage()}>
     <div className="flex flex-1 flex-col">
       <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-2 text-xs font-semibold text-muted-foreground"><span>Contato / número</span><span>Origem / ações</span></div>
       {!loading&&!error&&Array.from({length:Math.ceil(all.length/12)},(_,i)=><DirectoryRows key={organizationId+":"+i}
         contacts={all.slice(i*12,(i+1)*12)} organizationId={organizationId} cards={cards} revision={revision} onSelect={onSelect} onDial={onDial} callBusy={callBusy} renderWhatsApp={renderWhatsApp}/>)}
-      {loading?<div role="status" className="flex min-h-24 flex-1 items-center justify-center gap-2 px-3 py-4 text-sm font-medium text-primary"><LoaderCircle size={20} className="animate-spin"/> Preparando agenda...</div>:error?<p role="alert" className="flex min-h-24 flex-1 items-center justify-center px-3 py-4 text-center text-sm text-destructive">{error}</p>:!all.length?<p className="flex min-h-24 flex-1 items-center justify-center px-3 py-4 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>:null}
+      {loading?null:error?<p role="alert" className="flex min-h-24 flex-1 items-center justify-center px-3 py-4 text-center text-sm text-destructive">{error}</p>:!all.length?<p className="flex min-h-24 flex-1 items-center justify-center px-3 py-4 text-center text-sm text-muted-foreground">Nenhum contato encontrado. Você pode salvar um novo número no PABX.</p>:null}
     </div></AdminProgressiveTable></AdminProgressiveViewport>
-    <p className="shrink-0 text-[11px] text-muted-foreground">{loading?"Consultando contatos...":<>Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}</>}</p>
+    <p className="shrink-0 text-[11px] text-muted-foreground">{loading?null:<>Mostrando {formatCount(contacts.length)} {contacts.length===1?"contato":"contatos"}{typeof matchedContacts==="number"?` de ${formatCount(matchedContacts)}`:""}</>}</p>
   </div>;
 }
