@@ -1,0 +1,32 @@
+{
+  "sources": [
+    {
+      "kind": "crm",
+      "url": "https://SEU-PROJETO-CRM.supabase.co",
+      "publicKey": "CHAVE_PUBLICAVEL",
+      "email": "CONTA_EXCLUSIVA_DO_AGENTE",
+      "password": "SENHA_DA_CONTA",
+      "token": "CHAVE_GERADA_NA_CENTRAL",
+      "serverId": "UUID_DO_SERVIDOR",
+      "allowedPrinters": [
+        "ELGIN L42",
+        "IMPRESSORA A4"
+      ],
+      "operatingStartHour": 7,
+      "operatingEndHour": 20
+    },
+    {
+      "kind": "fila",
+      "url": "https://SEU-PROJETO-FILA.supabase.co",
+      "publicKey": "CHAVE_PUBLICAVEL_DA_FILA",
+      "email": "CONTA_EXCLUSIVA_DA_FILA",
+      "password": "SENHA_DA_CONTA",
+      "token": "agentToken_DO_CONFIG_ANTIGO",
+      "agentSlug": "reception",
+      "ticketPrinter": "ELGIN i9",
+      "operatingStartHour": 7,
+      "operatingEndHour": 20,
+      "feedLines": 13
+    }
+  ]
+}
