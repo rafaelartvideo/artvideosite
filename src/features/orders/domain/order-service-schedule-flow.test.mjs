@@ -36,8 +36,8 @@ test("dropdown de técnicos respeita o card e permite rolar até o último nome"
   assert.match(picker, /inlineDropdown = false/);
   assert.match(picker, /inlineDropdown \? "relative mb-3 mt-2 w-full" : "absolute/);
   assert.match(picker, /max-h-48 overflow-y-auto overscroll-contain pb-3 pr-1/);
-  assert.match(segmented, /cursor-default rounded-md border border-transparent/);
-  assert.match(segmented, /bg-primary-soft text-primary ring-1 ring-inset ring-primary/);
+  assert.match(segmented, /admin-segment-control cursor-default rounded-lg border border-transparent/);
+  assert.match(segmented, /bg-primary-soft text-primary border-primary/);
   assert.doesNotMatch(segmented, /value === option.value \? "border-primary bg-primary-soft/);
 });
 
