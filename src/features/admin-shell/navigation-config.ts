@@ -15,7 +15,6 @@ import {
   Megaphone,
   List,
   Package,
-  Printer,
   Settings,
   Truck,
   CreditCard,
@@ -49,7 +48,6 @@ export const mainItems: AdminNavigationItem[] = [
   { id: "pdv", label: "PDV", icon: ShoppingCart },
   { id: "finance", label: "Financeiro", icon: Landmark },
   { id: "fiscal", label: "Fiscal", icon: FileText },
-  { id: "printCenter", label: "Central de impressão", icon: Printer },
   { id: "partnerCompanies", label: "Empresas Parceiras", icon: Building2 },
   { id: "serviceProviders", label: "Prestadores de Serviços", icon: HardHat },
 

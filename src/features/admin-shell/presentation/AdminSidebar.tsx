@@ -86,11 +86,13 @@ export function AdminSidebar({
     hasPermission(item.permissionKey) && isAdminModuleEnabled(item.id as AdminTab, hasModule),
   );
   const canAccessTools = (
-    hasPermission("tools.view")
+    canAccessTab("printCenter")
+    || hasPermission("tools.view")
     || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
     || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
   ) && (
-      (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
+      canAccessTab("printCenter")
+      || (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
       ||       (isPlatformOperatorOrganization && hasPermission("platform.catalog.view"))
       || canAccessTab("fieldTracking")
       || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))

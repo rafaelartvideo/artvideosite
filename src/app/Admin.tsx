@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
-import { Database, List, MapPinned, MessageSquare, Phone, Store, Sparkles, ShieldCheck } from "lucide-react";
+import { Database, List, MapPinned, MessageSquare, Phone, Store, Sparkles, ShieldCheck, Printer } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import type { AdminPageState, AdminTab } from "@/features/admin-shell/domain/admin.types";
@@ -226,11 +226,13 @@ export function AdminDashboard({
     if (tab === "site") return siteItems.some(item => canAccessTab(item.id as AdminTab));
     if (tab === "operation") return !isPlatformOperatorOrganization && hasPermission("operation.view") && operationItems.some(item => hasPermission(item.permissionKey) && isAdminModuleEnabled(item.id as AdminTab, hasModule));
     if (tab === "tools") return (
-      hasPermission("tools.view")
+      canAccessTab("printCenter")
+      || hasPermission("tools.view")
       || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
       || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
     ) && (
-      (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
+      canAccessTab("printCenter")
+      || (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
       ||       (isPlatformOperatorOrganization && hasPermission("platform.catalog.view"))
       ||       (hasPermission("field_tracking.view")
         && (isPlatformOperatorOrganization || isAdminModuleEnabled("fieldTracking", hasModule)))
@@ -402,6 +404,7 @@ export function AdminDashboard({
   const canManagePbxTool = canAccessPbxTool && hasPermission("pbx.manage");
   const unionQueueUrl = "https://fila.unionworld.com.br";
   const toolItems = [
+    ...(canAccessTab("printCenter") ? [{ id: "printCenter", label: "Central de impressão", icon: Printer, description: "Crie etiquetas, modelos e gerencie os servidores e impressoras da empresa.", href: null }] : []),
     ...(hasPermission("tools.view") && hasPermission("tools.anatel.view") ? [{ id: "anatel", label: "Anatel", icon: ShieldCheck, description: "Consulte restrições de IMEI por roubo, furto ou extravio.", href: "https://www.gov.br/anatel/pt-br/assuntos/celular-legal/consulte-sua-situacao" }] : []),
     ...(canAccessUnionCatalogTool ? [{ id: "catalogo-inteligente", label: "Catálogo Inteligente", icon: Database, description: "Gerencie segmentos, equipamentos e marcas do catálogo oficial da Union.", href: null }] : []),
     ...(hasPermission("field_tracking.view")
@@ -435,6 +438,10 @@ export function AdminDashboard({
     centeredIcons
     actionLabel="Abrir"
     onSelect={id => {
+      if (id === "printCenter" && canAccessTab("printCenter")) {
+        navigateAdmin("printCenter", null, null, { menuTab: "tools" });
+        return;
+      }
       if (id === "catalogo-inteligente" && canAccessUnionCatalogTool) {
         navigateAdmin("tools", "catalogo-inteligente");
         return;
@@ -649,7 +656,8 @@ export function AdminDashboard({
             <Route path="operation/order-statuses/*" element={<OrderStatusesAdminPanel onBack={() => backToParent("orderStatuses")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("orderStatuses")} />} />
             <Route path="operation/roles/*" element={<TabRoles onBack={() => backToParent("roles")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("roles")} />} />
             <Route path="operation/employees/*" element={<Navigate to="/admin/operation/roles" replace />} />
-            <Route path="print-center/*" element={<PrintCenterPage key={activeWorkspaceKey}/>} />
+            <Route path="print-center/*" element={<Navigate to={adminPath("printCenter") + location.search} replace />} />
+            <Route path="tools/print-center/*" element={<PrintCenterPage key={activeWorkspaceKey} onBack={() => navigateAdmin("tools")} />} />
             <Route path="operation/documents/*" element={<TabDocuments onBack={() => backToParent("documents")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("documents")} />} />
             <Route path="operation/company/*" element={<TabSettings identityOnly={isPlatformOperatorOrganization && !crmMode} onBack={() => crmMode ? navigateAdmin("crm", null, null, { crmMode: true }) : isPlatformOperatorOrganization ? navigateAdmin("dashboard") : backToParent("settings")} />} />
             <Route path="integrations/*" element={isPlatformOperatorOrganization && !crmMode

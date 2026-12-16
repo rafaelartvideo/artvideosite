@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Barcode, Box, History, Image, LayoutTemplate, Minus, Plus, Printer, QrCode, Save, Tag, Type, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { AdminButton, AdminCard, AdminDialog, AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminDialog, AdminIconButton, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminSelect, FInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
@@ -45,7 +45,7 @@ function useRows<T extends {id:string}>(table:string,org:string,user:string,enab
  },{rows:d=>d.rows,total:d=>d.total,rowKey:e=>e.id,merge:(first,rows)=>({...first,rows})});
 }
 
-export function PrintCenterPage({quick=false}:{quick?:boolean}){
+export function PrintCenterPage({quick=false,onBack}:{quick?:boolean;onBack?:()=>void}){
  const {activeOrganizationId,activeOrganization,user,hasPermission,hasModule}=useAuth();
  const org=activeOrganizationId||"",uid=user?.id||"";
  const allowed=!!org&&!!uid&&hasModule("documents")&&hasPermission("documents.print");
@@ -208,7 +208,7 @@ export function PrintCenterPage({quick=false}:{quick?:boolean}){
  </AdminCard>
  <AdminCard className="space-y-3 p-4"><h2 className="text-sm font-bold">Medidas do papel</h2>{paperFields}{!validPaper(paper)&&<p className="text-xs text-destructive">Confira os limites da bobina e as dimensões.</p>}</AdminCard>
  </div></div>;
- return <div className="min-w-0 space-y-4">{!quick&&<PageHeader title="Central de impressão" subtitle="Etiquetas, modelos e impressoras da empresa."/>}
+ return <div className="min-w-0 space-y-4">{!quick&&<OperationPageHeader title="Central de impressão" subtitle="Etiquetas, modelos e impressoras da empresa." onBack={onBack}/>}
  {!quick&&<AdminSubsectionTabs<Tab> value={tab} onChange={setTab} ariaLabel="Central de impressão" items={[{id:"editor",label:"Etiquetas",Icon:Tag},{id:"templates",label:"Modelos",Icon:LayoutTemplate},{id:"history",label:"Histórico",Icon:History},{id:"printers",label:"Impressoras",Icon:Printer}]}/>}
  {tab==="editor"&&editPanel}
  {tab==="templates"&&<><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{starterModels.map(m=><AdminCard key={m.name} className="p-3 space-y-2"><div className="mx-auto w-full max-w-40" style={{aspectRatio:"32/23"}}><LabelCanvas design={builtIn(m.name,m.text)} values={baseValues}/></div><AdminButton variant="secondary" className="w-full" onClick={()=>load(builtIn(m.name,m.text),m.name)}>{m.name}</AdminButton></AdminCard>)}</div><AdminProgressiveTable {...templates.progressive} fadeBottom pending={templates.isPending} pendingText="Consultando modelos..." countLabel="modelos">{templates.isError?<p className="p-4 text-destructive">Não foi possível consultar modelos.</p>:<div className="divide-y divide-border">{(templates.data?.rows||[]).map(m=><div key={m.id} className="flex items-center justify-between gap-3 p-3"><button type="button" className="min-w-0 flex-1 text-left text-sm font-semibold" onClick={()=>load(m.design,m.name,m.id)}>{m.name}</button>{canEdit&&<AdminIconButton ariaLabel="Arquivar modelo" onClick={()=>void archive("union_label_templates",m.id)}><Archive size={15}/></AdminIconButton>}</div>)}{!templates.data?.rows.length&&<p className="p-5 text-center text-sm text-muted-foreground">Nenhum modelo salvo.</p>}</div>}</AdminProgressiveTable></>}
