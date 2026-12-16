@@ -12,6 +12,7 @@ import {
 } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
   closeMobileOrderEditSession,
+  pollMobileOrderEditSession,
   createMobileOrderEditSession,
   type MobileOrderEditSession,
 } from "../infrastructure/order-mobile-edit.gateway";
@@ -111,6 +112,9 @@ export function OrderMobileEditBridge({
       const status = String(row.status || "active");
       const expiresAt = row.expires_at ? Date.parse(row.expires_at) : NaN;
       const isExpired = status !== "active" || (Number.isFinite(expiresAt) && expiresAt <= Date.now());
+      if (row.expires_at && row.expires_at !== sessionRef.current?.expiresAt && sessionRef.current?.id === session.id) {
+        setSession({ ...sessionRef.current, expiresAt: row.expires_at });
+      }
       if (isExpired) {
         setExpired(true);
         setConnected(false);
@@ -120,6 +124,27 @@ export function OrderMobileEditBridge({
       applyUpdatedAt(String(row.order_updated_at || ""));
     };
 
+    let busy = false;
+    const refresh = async () => {
+      if (busy || cancelled || document.visibilityState !== "visible") return;
+      busy = true;
+      try {
+        const result = await pollMobileOrderEditSession(session.id);
+        if (cancelled) return;
+        applySessionRow({ id: session.id, status: result.status, expires_at: result.expires_at, order_updated_at: result.order_updated_at });
+        if (result.status === "active") {
+          setConnected(Boolean(result.connected));
+          if (result.connected && !errorRef.current) setOpen(false);
+        }
+      } catch {
+        // A temporary network failure must not revoke a valid session.
+      } finally { busy = false; }
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
+    const heartbeat = window.setInterval(onVisible, 15000);
+    void refresh();
     const unsubscribe = subscribeMobileSessionRealtime({
       sessionId: session.id,
       presenceRole: "desktop",
@@ -130,20 +155,23 @@ export function OrderMobileEditBridge({
         }
       },
       onSessionChange: applySessionRow,
+      onReady: () => void refresh(),
     });
 
     const expiresAtMs = Date.parse(session.expiresAt);
     const expiryTimer = Number.isFinite(expiresAtMs)
       ? window.setTimeout(() => {
           if (!cancelled) {
-            setExpired(true);
-            setConnected(false);
+            void refresh();
           }
         }, Math.max(0, expiresAtMs - Date.now()) + 250)
       : null;
 
     return () => {
       cancelled = true;
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
       if (expiryTimer !== null) window.clearTimeout(expiryTimer);
       unsubscribe();
     };
