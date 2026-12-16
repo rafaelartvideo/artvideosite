@@ -9,7 +9,7 @@ using System.Threading.Channels;
 
 namespace UnionWorld.PrintAgent;
 
-sealed record SourceConfig(string Kind,string Url,string PublicKey,string Email,string Password,string Token,string? ServerId,string? AgentSlug,string? TicketPrinter,int? OperatingStartHour=null,int? OperatingEndHour=null,int? FeedLines=null,string[]? AllowedPrinters=null);
+sealed record SourceConfig(string Kind,string Url,string PublicKey,string Email,string Password,string Token,string? ServerId,string? AgentSlug,string? TicketPrinter,int? OperatingStartHour=null,int? OperatingEndHour=null,int? FeedLines=null,string[]? AllowedPrinters=null,bool Enabled=true);
 sealed record RemoteConfig(SourceConfig[] Sources);
 sealed class RemotePrintWorker
 {
