@@ -408,7 +408,7 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
       delivery_enabled: type?.enable_delivery_evidence_on_completion === true,
     };
   }
-  if (order.service_type_id) {
+  if (order.service_type_id && session.mobile_flow !== "payment_proof" && !terminalEvidenceType(session.mobile_flow)) {
     const { data: links, error } = await admin.from("service_type_situations")
       .select("situation_id,sort_order").eq("organization_id", organizationId)
       .eq("service_type_id", order.service_type_id).order("sort_order");
@@ -425,14 +425,14 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
       countBySituation.set(key, (countBySituation.get(key) || 0) + 1);
     }
   }
-  const permittedSituations = await Promise.all(situations.map(async (item: any) => ({
+  const permittedSituations = await Promise.all((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow) ? [] : situations).map(async (item: any) => ({
     id: item.id, name: item.name, color: item.color,
     count: countBySituation.get(String(item.id)) || 0,
     can_upload: await memberHasPermission(admin, organizationId, session.created_by, "orders.images.situation." + item.id + ".upload"),
   })));
   // All delivery attachments; latest attachment for other evidence types, scoped to this paired OS.
   // The caller has already revalidated the session and document permission.
-  const completionPreviews: { attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[] = [];
+  const completionPreviews: { link_id: string; attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[] = [];
   const terminalType=terminalEvidenceType(session.mobile_flow);
   if (session.mobile_flow === "payment_proof" || terminalType) {
     const evidenceTypeIds = (attachmentTypesResult.data || []).filter((type: any) => {
@@ -460,7 +460,7 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
           || (!ACCEPTED_IMAGE_TYPES.has(media.mime_type) && media.mime_type !== "application/pdf")) continue;
         seen.add(typeId);
         const { data: signed } = await admin.storage.from("service-images").createSignedUrl(media.storage_path, Math.min(remainingSeconds, 300));
-        completionPreviews.push({ attachment_type_id: typeId, media_id: String(media.id), file_name: String(media.file_name || "Arquivo anexado"), mime_type: String(media.mime_type), url: signed?.signedUrl || null });
+        completionPreviews.push({ link_id: String(row.id), attachment_type_id: typeId, media_id: String(media.id), file_name: String(media.file_name || "Arquivo anexado"), mime_type: String(media.mime_type), url: signed?.signedUrl || null });
       }
     }
   }
@@ -468,6 +468,7 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
     attachment_types: terminalType?(attachmentTypesResult.data||[]).filter((type:any)=>type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR")===terminalType):attachmentTypesResult.data || [],
     terminal_evidence:terminalType||undefined,
     completion_previews: completionPreviews,
+    can_remove_evidence: (session.mobile_flow === "payment_proof" || Boolean(terminalType)) && await memberHasPermission(admin, organizationId, session.created_by, "orders.documents.remove"),
     attachment_count: attachmentCount,
     situations: terminalType?[]:permittedSituations,
     completion_evidence: completionEvidence,
@@ -582,6 +583,30 @@ async function uploadMobileDocument(context: any) {
     await admin.storage.from("service-images").remove([storagePath]);
     throw error;
   }
+}
+
+async function removeMobileEvidence(context: any) {
+  const { input, admin } = context;
+  const session = await sessionByToken(admin, input.session_id, input.token);
+  if (!session) throw Object.assign(new Error("A conexão expirou ou foi encerrada."), { status: 401 });
+  await requireSessionPermission(admin, session, "orders.section.images", "Seu acesso às evidências foi removido.");
+  if (!(await memberHasPermission(admin, session.organization_id, session.created_by, "orders.documents.remove"))) {
+    throw Object.assign(new Error("Você não possui permissão para remover documentos desta OS."), { status: 403 });
+  }
+  const linkId = requireUuid(input.link_id, "Evidência");
+  const documents = await loadMobileDocuments(admin, session);
+  if (!documents.can_remove_evidence || !documents.completion_previews.some(item => item.link_id === linkId)) {
+    throw Object.assign(new Error("Evidência fora do escopo desta conexão."), { status: 403 });
+  }
+  const { data, error } = await admin.rpc("remove_mobile_order_evidence_v1", { p_session_id: session.id, p_link_id: linkId });
+  if (error) throw error;
+  for (const cleanup of data || []) {
+    if (cleanup.bucket_id === "service-images" && String(cleanup.storage_path).startsWith("orders/" + session.service_order_id + "/attachments/")) {
+      const { error: storageError } = await admin.storage.from("service-images").remove([cleanup.storage_path]);
+      if (storageError) console.warn("Não foi possível limpar evidência órfã do Storage.", storageError.message);
+    }
+  }
+  return { success: true };
 }
 
 async function createSession(context: any) {
@@ -750,16 +775,17 @@ async function getChecklist(context: any) {
 
   const { canChecklist, canDocuments } = await requireDocumentsOrChecklistPermission(admin, session);
   await touchSession(admin, session);
-  const payload = canChecklist && session.mobile_flow !== "payment_proof"
+  const evidenceOnly = session.mobile_flow === "payment_proof" || Boolean(terminalEvidenceType(session.mobile_flow));
+  const payload = canChecklist && !evidenceOnly
     ? await loadChecklist(admin, session)
     : { order: await orderById(admin, session.organization_id, session.service_order_id!), checklist: null };
-  const canReopen = canChecklist && await memberHasPermission(admin, session.organization_id, session.created_by, "orders.checklists.reopen");
+  const canReopen = !evidenceOnly && canChecklist && await memberHasPermission(admin, session.organization_id, session.created_by, "orders.checklists.reopen");
   return {
     success: true,
     expires_at: session.expires_at,
     ...payload,
     can_reopen: canReopen,
-    can_manage_checklist: canChecklist,
+    can_manage_checklist: !evidenceOnly && canChecklist,
     mobile_flow: session.mobile_flow === "payment_proof" ? "payment-proof" : terminalScope(session.mobile_flow),
     documents: canDocuments ? await loadMobileDocuments(admin, session) : null,
   };
@@ -1086,6 +1112,7 @@ Deno.serve(async request => {
     if (action === "reopen_stage") return json(await reopenStage(context));
     if (action === "upload_photo") return json(await uploadPhoto(context));
     if (action === "upload_document") return json(await uploadMobileDocument(context));
+    if (action === "remove_evidence") return json(await removeMobileEvidence(context));
 
     return json({ success: false, error: "Ação de checklist móvel inválida." }, 400);
   } catch (error) {
