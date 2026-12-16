@@ -1,7 +1,8 @@
 import {useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {Copy,Download,Printer,RefreshCw,Server,ShieldCheck} from "lucide-react";
-import {supabase} from "@/lib/supabase";
+import {supabase,supabaseUrl} from "@/lib/supabase";
+import {publicAnonKey} from "../../../../utils/supabase/info";
 import {AdminButton,AdminCard,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
 import {FInput,AdminSelect} from "@/shared/ui/admin/AdminFormControls";
 import {notifyAdmin} from "@/shared/ui/admin/AdminFeedback";
@@ -38,7 +39,7 @@ export function PrintServersPanel({org,uid,canCreate,canEdit}:{org:string;uid:st
  };
  const download=()=>{
   if(!pair)return;
-  const config={sources:[{kind:"crm",url:import.meta.env.VITE_SUPABASE_URL,publicKey:import.meta.env.VITE_SUPABASE_ANON_KEY||import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,email:"",password:"",token:pair.token,serverId:pair.id}]};
+  const config={sources:[{kind:"crm",url:supabaseUrl,publicKey:publicAnonKey,email:"",password:"",token:pair.token,serverId:pair.id,allowedPrinters:[]}]};
   const blob=new Blob([JSON.stringify(config,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="server.json";a.click();URL.revokeObjectURL(url);
  };
  return <AdminCard className="space-y-4 p-4">
