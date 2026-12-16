@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, Clock3, Hash, ImagePlus, Loader2, LogOut, Save, Smartphone } from "lucide-react";
 import { useLocation } from "react-router";
 import { EmployeeMultiSelect } from "@/features/orders/presentation/OrderFormControls";
+import { isTerminalMobileSessionError, startVisibleMobileRefresh } from "@/features/device-capture/infrastructure/mobile-session-refresh";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
   getMobileOrderEditor,
+  getMobileOrderEditStatus,
   pairMobileOrderEditCode,
   saveMobileOrderEditor,
   uploadMobileOrderEditPhoto,
@@ -80,6 +82,7 @@ export function MobileOrderEditPage() {
   const [pairingCode, setPairingCode] = useState("");
   const [pairBusy, setPairBusy] = useState(false);
   const [loading, setLoading] = useState(Boolean(pairing));
+  const [reconnecting,setReconnecting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<"label" | "equipment" | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
@@ -147,12 +150,20 @@ export function MobileOrderEditPage() {
       const editor = await getMobileOrderEditor(current.id, current.token);
       hydrate(editor);
       setState("connected");
+      setReconnecting(false);
       setNotice(null);
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(current));
       if (window.location.search) window.history.replaceState(window.history.state, "", "/editar-os-mobile");
     } catch (error) {
-      setState("expired");
-      setNotice({ type: "error", text: error instanceof Error ? error.message : "A conexão expirou." });
+      if (isTerminalMobileSessionError(error)) {
+        sessionStorage.removeItem(STORAGE_KEY);
+        sessionStorage.removeItem(LEGACY_STORAGE_KEY);
+        setState("expired");
+        setNotice({ type: "error", text: error instanceof Error ? error.message : "A conexão expirou." });
+      } else {
+        setReconnecting(true);
+        setNotice({ type: "error", text: "Conexão temporariamente indisponível. Tentando reconectar." });
+      }
     } finally {
       setLoading(false);
     }
@@ -163,9 +174,9 @@ export function MobileOrderEditPage() {
   }, []);
 
   useEffect(() => {
-    if (!pairing) return;
-    void loadEditor(pairing);
-  }, [pairing?.id, pairing?.token, loadEditor]);
+    if (!pairing || state !== "checking") return;
+    return startVisibleMobileRefresh(async () => { await loadEditor(pairing); }, 5000);
+  }, [pairing?.id, pairing?.token, state, loadEditor]);
 
   useEffect(() => {
     if (!pairing || state !== "connected") return;
@@ -176,20 +187,24 @@ export function MobileOrderEditPage() {
   }, [pairing?.id, state]);
 
   useEffect(() => {
-    if (!pairing || state !== "connected" || !data?.expires_at) return;
-    const expiresAtMs = Date.parse(data.expires_at);
-    if (!Number.isFinite(expiresAtMs)) return;
-    const remaining = expiresAtMs - Date.now();
-    if (remaining <= 0) {
-      setState("expired");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setState("expired");
-      setNotice({ type: "error", text: "A conexão expirou. Conecte novamente para continuar." });
-    }, remaining + 250);
-    return () => window.clearTimeout(timer);
-  }, [pairing?.id, state, data?.expires_at]);
+    if (!pairing || state !== "connected") return;
+    return startVisibleMobileRefresh(async isCancelled => {
+      try {
+        const status = await getMobileOrderEditStatus(pairing.id, pairing.token);
+        if (isCancelled()) return;
+        if (status.expires_at) setData(current => current ? { ...current, expires_at: String(status.expires_at) } : current);
+        setReconnecting(false);
+      } catch (error) {
+        if (isCancelled()) return;
+        if (isTerminalMobileSessionError(error)) {
+          sessionStorage.removeItem(STORAGE_KEY);
+          sessionStorage.removeItem(LEGACY_STORAGE_KEY);
+          setState("expired");
+          setNotice({type:"error",text:error instanceof Error?error.message:"A conexão expirou."});
+        } else setReconnecting(true);
+      }
+    });
+  }, [pairing?.id, pairing?.token, state]);
 
   const connectByCode = async () => {
     const code = pairingCodeDigits(pairingCode);
@@ -277,7 +292,7 @@ export function MobileOrderEditPage() {
   const expiresLabel = data.expires_at ? new Date(data.expires_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
 
   return <div className="min-h-dvh bg-[#f4f7fb] pb-[calc(7rem+env(safe-area-inset-bottom))]">
-    <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0d1b2e] px-4 pb-3 pt-[calc(.75rem+env(safe-area-inset-top))] text-white shadow-lg"><div className="mx-auto flex max-w-2xl items-center justify-between gap-3"><div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-white/55">Edição temporária</p><h1 className="truncate text-lg font-black">OS #{order.os_number || "—"}</h1><p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/60"><Clock3 size={11}/> Expira às {expiresLabel}</p></div><button type="button" onClick={disconnect} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5" aria-label="Desconectar"><LogOut size={17}/></button></div></header>
+    <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0d1b2e] px-4 pb-3 pt-[calc(.75rem+env(safe-area-inset-top))] text-white shadow-lg"><div className="mx-auto flex max-w-2xl items-center justify-between gap-3"><div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-white/55">Edição temporária</p><h1 className="truncate text-lg font-black">OS #{order.os_number || "—"}</h1><p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/60"><Clock3 size={11}/> {reconnecting ? "Reconectando..." : `Expira às ${expiresLabel}`}</p></div><button type="button" onClick={disconnect} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5" aria-label="Desconectar"><LogOut size={17}/></button></div></header>
 
     <main className="mx-auto max-w-2xl space-y-4 p-4">
       {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.type === "success" && <CheckCircle2 size={17} className="mt-0.5 shrink-0"/>}<span>{notice.text}</span></div>}
