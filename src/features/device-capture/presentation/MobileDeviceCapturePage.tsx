@@ -5,6 +5,7 @@ import { useLocation, useParams } from "react-router";
 import { pairMobileOrderEditCode } from "@/features/orders/infrastructure/order-mobile-edit.gateway";
 import { pairMobileOrderChecklistCode } from "@/features/checklists/infrastructure/order-mobile-checklist.gateway";
 import { MobileEntryChecklist } from "./MobileEntryChecklist";
+import { MobilePendingFiles } from "@/features/device-capture/presentation/MobilePendingFiles";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
   connectDeviceCaptureByCode,
@@ -256,6 +257,8 @@ export function MobileDeviceCapturePage() {
   }, [pairing?.sessionId]);
   const [pairScannerOpen, setPairScannerOpen] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const [unconfirmedFiles,setUnconfirmedFiles]=useState<File[]>([]);
+  const keepUnconfirmedFiles=(files:File[])=>setUnconfirmedFiles(current=>[...current,...files.filter(file=>!current.includes(file))]);
   const [canInstall, setCanInstall] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
   const installPromptRef = useRef<CaptureInstallPrompt | null>(null);
@@ -691,6 +694,7 @@ export function MobileDeviceCapturePage() {
         </header>
 
         <main className="mx-auto max-w-lg space-y-4 p-4">
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
           {connectionInterrupted && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800">Conexão instável. A foto pendente será mantida; tente enviar novamente quando a conexão retornar.</div>}
         {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.text}</div>}
 
@@ -782,6 +786,7 @@ export function MobileDeviceCapturePage() {
       </header>
 
       <main className="mx-auto max-w-lg space-y-4 p-4">
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
         <div className="rounded-2xl border border-[#0d1b2e]/8 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div><p className="text-xs font-black uppercase tracking-wider text-[#5a6a82]">Sessão ativa</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{photoCount} de {captureContext === "quote" ? 20 : captureContext === "product" ? 4 : 5} fotos enviadas</p></div>
@@ -941,7 +946,7 @@ export function MobileDeviceCapturePage() {
             <button type="button" className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#0d1b2e]" onClick={()=>setViewQuotePhoto(null)}>Fechar</button>
           </div>
         </div>}
-        {captureContext === "order" && <MobileEntryChecklist sessionId={pairing.sessionId} token={pairing.token} />}
+        {captureContext === "order" && <MobileEntryChecklist sessionId={pairing.sessionId} token={pairing.token} onUnconfirmedFiles={keepUnconfirmedFiles} />}
 
         <button type="button" onClick={disconnectDevice} disabled={uploadingKind !== null} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#0d1b2e]/15 bg-white px-4 text-sm font-black text-[#0d1b2e]"><Unplug size={17} /> {captureContext === "registration" ? "Desconectar" : captureContext === "product" ? "Desconectar e conectar outro produto" : "Desconectar e conectar outra OS"}</button>
         <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#5a6a82]"><WifiOff size={12} /> A conexão também encerra automaticamente quando o QR/código expirar ou o PC fechar a sessão.</div>
