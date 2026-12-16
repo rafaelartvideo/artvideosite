@@ -171,22 +171,18 @@ export function AdminIconButton({
   // Ações de edição usam o terceiro estilo do CRM em todas as telas que
   // compartilham o botão de ícone, independentemente do módulo.
   const editAction = /^editar(?:\s|$)/i.test(normalizedLabel);
-  const effectiveVariant = editAction ? "tertiary" : variant;
   const activeStateAction = normalizedLabel.startsWith("inativar") || normalizedLabel.startsWith("desativar")
     ? "deactivate"
     : normalizedLabel.startsWith("ativar")
       ? "activate"
       : null;
+  const effectiveVariant = activeStateAction === "deactivate" ? "quaternary" : activeStateAction === "activate" ? "success" : editAction ? "tertiary" : variant;
   const resolvedLabel = activeStateAction === "deactivate"
     ? rawLabel.replace(/^(desativar|inativar)/i, "Inativar")
     : activeStateAction === "activate"
       ? rawLabel.replace(/^ativar/i, "Ativar")
       : rawLabel;
-  const activeStateClass = activeStateAction === "deactivate"
-    ? "border border-red-500/35 bg-card text-red-500 hover:border-red-500/55 hover:bg-red-500/10 hover:text-red-500"
-    : activeStateAction === "activate"
-      ? "border border-emerald-500/35 bg-card text-emerald-500 hover:border-emerald-500/55 hover:bg-emerald-500/10 hover:text-emerald-500"
-      : "";
+
 
   const handleClick: React.MouseEventHandler<HTMLButtonElement> = event => {
     if (!resolvedOnClick || resolvedLoading) return;
@@ -209,10 +205,11 @@ export function AdminIconButton({
     title={activeStateAction ? resolvedLabel : (title ?? buttonProps["aria-label"] ?? ariaLabel)}
     data-admin-loading={resolvedLoading ? "true" : undefined}
     data-admin-icon-button-variant={effectiveVariant}
+    data-admin-state-action={activeStateAction ?? undefined}
     data-admin-has-spinner={resolvedLoading ? "true" : undefined}
     className={cn(
       "inline-flex h-9 w-9 cursor-default items-center justify-center overflow-hidden rounded-lg bg-clip-padding transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-default disabled:opacity-40",
-      activeStateAction ? activeStateClass : variants[effectiveVariant],
+      variants[effectiveVariant],
       className,
     )}
   >

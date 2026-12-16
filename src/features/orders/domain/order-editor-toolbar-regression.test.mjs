@@ -329,3 +329,17 @@ test("gestor pode corrigir a série na edição de OS aberta; recebimento contin
  assert.ok(form.includes("canCorrectSerial = false"));
  assert.ok(form.includes('canCorrectSerial && String(form.serial_number || "").trim() !== String(editingOrder.serial_number || "").trim()'));
 });
+
+
+test("ativar e inativar mantêm variantes semânticas e cores suaves no tema escuro",()=>{
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const css=read("src/styles/index.css");
+ assert.match(layout,/const effectiveVariant = activeStateAction === "deactivate" \? "quaternary" : activeStateAction === "activate" \? "success"/);
+ assert.match(layout,/data-admin-state-action=\{activeStateAction \?\? undefined\}/);
+ assert.match(layout,/<Pause size=\{15\}/);
+ assert.match(layout,/<Play size=\{15\}/);
+ assert.match(css,/--admin-deactivate-text: #fda4af/);
+ assert.match(css,/--admin-activate-text: #6ee7b7/);
+ assert.match(css,/button\[data-admin-state-action="deactivate"\] \{[^}]*color: var\(--admin-deactivate-text\) !important;[^}]*border-color: var\(--admin-deactivate-border\)/);
+ assert.match(css,/button\[data-admin-state-action="activate"\] \{[^}]*color: var\(--admin-activate-text\) !important;[^}]*border-color: var\(--admin-activate-border\)/);
+});
