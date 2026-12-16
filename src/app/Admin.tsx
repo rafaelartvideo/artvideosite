@@ -22,6 +22,7 @@ import { TermsAcceptanceGate } from "@/features/terms/presentation/TermsAcceptan
 import { CompanySegmentsOnboardingGate } from "@/features/segments/presentation/CompanySegments";
 import type { PendingOrganizationTerm } from "@/features/terms/infrastructure/terms.repository";
 
+const PrintCenterPage = lazy(() => import("@/features/print-center/presentation/PrintCenterPage").then(({ PrintCenterPage }) => ({ default: PrintCenterPage })));
 const TabDocuments = lazy(() => import("@/features/documents/presentation/TabDocuments").then(({ TabDocuments }) => ({ default: TabDocuments })));
 const TabOrders = lazy(() => import("@/features/orders/presentation/TabOrders").then(({ TabOrders }) => ({ default: TabOrders })));
 const TechnicianPanel = lazy(() => import("@/features/technician-panel/presentation/TechnicianPanel").then(({ TechnicianPanel }) => ({ default: TechnicianPanel })));
@@ -567,6 +568,7 @@ export function AdminDashboard({
       username={(profile as any)?.username || user?.email?.split("@")[0] || ""}
       roleName={roleName}
       canViewPlanUsage={!isPlatformOperatorOrganization && hasPermission("settings.details.view")}
+      canQuickPrint={Boolean(activeOrganizationId && hasModule("documents") && hasPermission("documents.print"))}
       onOrganizationChange={handleOrganizationChange}
       onSignOut={() => signOut()}
       onToggleSidebar={() => setSidebarOpen(current => !current)}
@@ -647,6 +649,7 @@ export function AdminDashboard({
             <Route path="operation/order-statuses/*" element={<OrderStatusesAdminPanel onBack={() => backToParent("orderStatuses")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("orderStatuses")} />} />
             <Route path="operation/roles/*" element={<TabRoles onBack={() => backToParent("roles")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("roles")} />} />
             <Route path="operation/employees/*" element={<Navigate to="/admin/operation/roles" replace />} />
+            <Route path="print-center/*" element={<PrintCenterPage key={activeWorkspaceKey}/>} />
             <Route path="operation/documents/*" element={<TabDocuments onBack={() => backToParent("documents")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("documents")} />} />
             <Route path="operation/company/*" element={<TabSettings identityOnly={isPlatformOperatorOrganization && !crmMode} onBack={() => crmMode ? navigateAdmin("crm", null, null, { crmMode: true }) : isPlatformOperatorOrganization ? navigateAdmin("dashboard") : backToParent("settings")} />} />
             <Route path="integrations/*" element={isPlatformOperatorOrganization && !crmMode
