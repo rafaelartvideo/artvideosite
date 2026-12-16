@@ -21,6 +21,7 @@ internal static class StartupPreference
             shortcut=wsh.CreateShortcut(ShortcutPath);
             dynamic link=shortcut;
             link.TargetPath=InstalledPath;
+            link.Arguments="--background";
             link.WorkingDirectory=Path.GetDirectoryName(InstalledPath)!;
             link.Description="Union World - servidor de impressão";
             link.Save();

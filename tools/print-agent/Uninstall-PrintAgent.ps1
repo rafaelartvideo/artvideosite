@@ -1,7 +1,7 @@
 # Removes application and shortcuts; preserves credentials/configuration for deliberate recovery.
 $ErrorActionPreference = 'Stop'
 if (Get-Process -Name 'UnionWorld-PrintAgent' -ErrorAction SilentlyContinue) {
-    throw 'Feche o agente antes de desinstalar.'
+    throw 'Use Sair do agente no icone ao lado do relogio antes de desinstalar.'
 }
 foreach ($folder in @([Environment]::GetFolderPath('Startup'),[Environment]::GetFolderPath('Programs'))) {
     $link = Join-Path $folder 'Union Print Agent.lnk'

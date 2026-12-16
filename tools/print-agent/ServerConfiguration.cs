@@ -153,7 +153,6 @@ sealed class ServerConfigurationForm:Form
             }else if(crmEnabled.Checked)throw new InvalidOperationException("Cole o código gerado na Central de impressão.");
             if(fila!=null){fila=fila with {Enabled=filaEnabled.Checked};if(fila.Enabled){using var validationGate=new SemaphoreSlim(1,1);_=new RemotePrintWorker(fila,_=>{},validationGate);}sources.Add(fila);}
             if(sources.Count==0)throw new InvalidOperationException("Importe ao menos uma configuração.");
-            if(MessageBox.Show(this,"Após salvar, feche e abra o agente quando não houver impressões em andamento. A Fila não precisa estar configurada.","Salvar configuração",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
             ServerConfigStore.Save(new RemoteConfig(sources.ToArray()));saving=false;DialogResult=DialogResult.OK;Close();
         }catch(Exception e){MessageBox.Show(this,e is InvalidOperationException or ArgumentException?e.Message:e is HttpRequestException or TaskCanceledException?"Falha de comunicação com o CRM. Confira a internet e tente novamente.":"Não foi possível salvar a configuração protegida.","Union Print Agent",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
         finally{saving=false;save.Enabled=true;}

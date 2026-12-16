@@ -8,7 +8,7 @@ if (!(Test-Path -LiteralPath $source -PathType Leaf)) {
 }
 $running = Get-Process -Name 'UnionWorld-PrintAgent' -ErrorAction SilentlyContinue
 if ($running) {
-    throw 'Feche o Union Print Agent e confirme que nao existem trabalhos em andamento antes de atualizar.'
+    throw 'Use Sair do agente no icone ao lado do relogio e confirme que nao existem trabalhos em andamento antes de atualizar.'
 }
 $target = Join-Path $env:LOCALAPPDATA 'UnionWorld\PrintAgent\app'
 New-Item -ItemType Directory -Path $target -Force | Out-Null
@@ -19,9 +19,10 @@ Copy-Item -LiteralPath $source -Destination $exe -Force
 $startup = [Environment]::GetFolderPath('Startup')
 $startMenu = [Environment]::GetFolderPath('Programs')
 $shell = New-Object -ComObject WScript.Shell
-function Write-Shortcut([string]$path) {
+function Write-Shortcut([string]$path, [string]$arguments = '') {
     $shortcut = $shell.CreateShortcut($path)
     $shortcut.TargetPath = $exe
+    $shortcut.Arguments = $arguments
     $shortcut.WorkingDirectory = $target
     $shortcut.Description = 'Union World - servidor de impressao'
     $shortcut.Save()
@@ -31,7 +32,7 @@ $startupLink = Join-Path $startup 'Union Print Agent.lnk'
 if ($NoStartup) {
     if (Test-Path -LiteralPath $startupLink) { Remove-Item -LiteralPath $startupLink }
 }
-elseif (!$existingInstall -or (Test-Path -LiteralPath $startupLink)) { Write-Shortcut $startupLink }
+elseif (!$existingInstall -or (Test-Path -LiteralPath $startupLink)) { Write-Shortcut $startupLink '--background' }
 # Existing installations with startup disabled retain that preference.
 Write-Host "Instalado em: $exe"
 Write-Host 'Configuracoes protegidas e drivers existentes foram preservados.'

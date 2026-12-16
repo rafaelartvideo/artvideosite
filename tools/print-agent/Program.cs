@@ -21,10 +21,12 @@ static class Program
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        if(args.Length>0){if(args[0]=="--apply-update")UpdateManager.ApplyAfterExit(args);return;}
+        if(args.Length>0&&args[0]=="--apply-update"){UpdateManager.ApplyAfterExit(args);return;}
+        bool background=args.Length==1&&args[0]=="--background";
+        if(args.Length>0&&!background)return;
         using var instance=new Mutex(true,@"Local\UnionWorld.PrintAgent",out bool first);
-        if(!first){MessageBox.Show("O Union Print Agent já está em execução neste usuário.","Union Print Agent");return;}
-        Application.Run(new AgentForm());
+        if(!first){if(!background)MessageBox.Show("O Union Print Agent já está em execução. Abra pelo ícone ao lado do relógio.","Union Print Agent");return;}
+        Application.Run(new AgentForm(background));
     }
 }
 
@@ -38,13 +40,17 @@ sealed class AgentForm : Form
     readonly Label status = new() { Dock = DockStyle.Top, Height = 52, Text = "Iniciando serviço local..." };
     readonly CheckBox enabled = new() { Dock = DockStyle.Top, Text = "Autorizar impressão direta nesta sessão", Checked = false };
     readonly SemaphoreSlim gate = new(1, 1);
-    readonly CancellationTokenSource stopWorkers=new();
+    CancellationTokenSource stopWorkers=new();
+    readonly List<Task> remoteTasks=new();
+    readonly NotifyIcon tray=new(){Icon=SystemIcons.Application,Text="Union Print Agent"};
+    bool allowExit, reloading, updating, configuring;
+    int generation;
     readonly Label remoteStatus=new(){Dock=DockStyle.Top,Height=48,Text="Servidor da empresa: não configurado."};
     string? chosenPrinter;
     volatile bool printingEnabled;
     WebApplication? app;
 
-    public AgentForm()
+    public AgentForm(bool background=false)
     {
         Text = "Union World · Agente de impressão";
         Width = 570; Height = 535; StartPosition = FormStartPosition.CenterScreen;
@@ -60,15 +66,23 @@ sealed class AgentForm : Form
         printers.SelectedIndexChanged += (_, _) => Volatile.Write(ref chosenPrinter, printers.SelectedItem as string);
         enabled.CheckedChanged += (_, _) => printingEnabled = enabled.Checked;
         var configure=new Button { Dock=DockStyle.Top,Text="Configurar servidor da empresa",Height=38 };
-        configure.Click+=(_,_)=>{using var dialog=new ServerConfigurationForm();if(dialog.ShowDialog(this)==DialogResult.OK){MessageBox.Show(this,"Configuração salva. Feche e abra novamente o agente para aplicar.","Union Print Agent");}};
+        configure.Click+=async(_,_)=>{
+            if(reloading||updating||configuring)return;
+            configuring=true;configure.Enabled=false;
+            try{
+                using var dialog=new ServerConfigurationForm();
+                if(dialog.ShowDialog(this)==DialogResult.OK)await ReloadRemoteWorkers();
+            }catch(Exception){remoteStatus.Text="Não foi possível aplicar a configuração. Abra Configurar servidor e tente novamente.";}
+            finally{configuring=false;configure.Enabled=true;}
+        };
         var update=new Button{Dock=DockStyle.Bottom,Text="Verificar atualizações · "+UpdateManager.CurrentVersion.ToString(3),Height=36};
         var progressBar=new ProgressBar{Dock=DockStyle.Bottom,Height=14,Minimum=0,Maximum=100,Style=ProgressBarStyle.Continuous,Visible=false};
         var updateStatus=new Label{Dock=DockStyle.Bottom,Height=28,TextAlign=ContentAlignment.MiddleLeft,Visible=false};
         var footer=new Panel{Dock=DockStyle.Bottom,Height=90,Padding=new Padding(0,6,0,0)};
         footer.Controls.Add(update);footer.Controls.Add(progressBar);footer.Controls.Add(updateStatus);
-        bool updating=false,handedOff=false;
-        FormClosing+=(_,e)=>{if(updating&&!handedOff){e.Cancel=true;MessageBox.Show(this,"Aguarde o término do download antes de fechar o agente.","Union Print Agent");}};
+        bool handedOff=false;
         update.Click+=async(_,_)=>{
+            if(configuring||reloading||updating)return;
             update.Enabled=false;configure.Enabled=false;bool locked=false;updating=true;
             string? path=null;
             updateStatus.Visible=true;progressBar.Visible=true;progressBar.Value=0;
@@ -87,7 +101,7 @@ sealed class AgentForm : Form
                 locked=true;
                 updateStatus.Text="Aplicando atualização e reiniciando...";progressBar.Value=100;
                 UpdateManager.StartInstaller(path,build);
-                handedOff=true;stopWorkers.Cancel();printingEnabled=false;Close();
+                handedOff=true;allowExit=true;stopWorkers.Cancel();printingEnabled=false;Close();
             }catch(Exception e){
                 updateStatus.Text="Falha ao atualizar. Tente novamente.";progressBar.Visible=false;
                 string detail=e is not InvalidDataException && (e is IOException || e is System.Net.Http.HttpRequestException || e is OperationCanceledException)
@@ -124,20 +138,66 @@ sealed class AgentForm : Form
         panel.Controls.Add(printers);
         panel.Controls.Add(new Label { Dock = DockStyle.Top, Text = "Impressora local (driver Windows)", Height = 24 });
         Controls.Add(panel);
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Abrir Union Print Agent",null,(_,_)=>ShowWindow());
+        menu.Items.Add("Configurar servidor",null,(_,_)=>{ShowWindow();configure.PerformClick();});
+        menu.Items.Add("Verificar atualizações",null,(_,_)=>{ShowWindow();update.PerformClick();});
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Sair do agente",null,async(_,_)=>await ExitAgent());
+        tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>ShowWindow();tray.Visible=true;
+        Resize+=(_,_)=>{if(WindowState==FormWindowState.Minimized)HideWindow();};
+        FormClosing+=(_,e)=>{if(!allowExit&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;HideWindow();}};
         Shown += async (_, _) => { try { await StartAgent(); status.Text = "Agente conectado em 127.0.0.1:" + Port + ". Autorize a impressão e cole a chave no CRM."; } catch (Exception e) { status.Text = "Não foi possível iniciar o serviço: " + e.Message; } };
-        Shown += (_,_)=>StartRemoteWorkers();
-        FormClosed += (_, _) => { stopWorkers.Cancel(); printingEnabled = false; if (app is not null) { _ = app.StopAsync(); } };
+        Shown += (_,_)=>{
+            StartRemoteWorkers();
+            // Upgrade existing startup shortcut in place, preserving opt-out.
+            try{if(StartupPreference.IsInstalled&&StartupPreference.Enabled)StartupPreference.SetEnabled(true);}catch{}
+            if(background)HideWindow();
+        };
+        FormClosed += (_, _) => { stopWorkers.Cancel(); printingEnabled = false; tray.Visible=false;tray.Dispose(); if (app is not null) { _ = app.StopAsync(); } };
+    }
+
+    void ShowWindow(){Show();ShowInTaskbar=true;WindowState=FormWindowState.Normal;Activate();}
+    void HideWindow(){Hide();ShowInTaskbar=false;}
+
+    async Task ExitAgent()
+    {
+        if(updating||configuring||reloading){ShowWindow();MessageBox.Show(this,"Conclua a operação atual antes de sair.","Union Print Agent");return;}
+        ShowWindow();
+        if(MessageBox.Show(this,"Encerrar o servidor de impressão? As impressões remotas ficarão indisponíveis.","Union Print Agent",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        if(!await gate.WaitAsync(0)){MessageBox.Show(this,"Existe uma impressão em andamento. Tente novamente após concluir.","Union Print Agent");return;}
+        allowExit=true;printingEnabled=false;stopWorkers.Cancel();Close();
+    }
+
+    async Task ReloadRemoteWorkers()
+    {
+        if(reloading)return;
+        reloading=true;
+        remoteStatus.Text="Aplicando configuração do servidor...";
+        // Do not cancel an acknowledgement while a print job owns the shared gate.
+        await gate.WaitAsync();
+        try{
+            generation++;
+            stopWorkers.Cancel();
+            try{await Task.WhenAll(remoteTasks);}catch(OperationCanceledException){}
+            remoteTasks.Clear();
+            stopWorkers.Dispose();stopWorkers=new CancellationTokenSource();
+            StartRemoteWorkers();
+        }finally{gate.Release();reloading=false;}
     }
 
     void StartRemoteWorkers()
     {
         try {
             var cfg=ServerConfigStore.Read();
-            if(cfg==null)return;
+            if(cfg==null){remoteStatus.Text="Servidor da empresa: não configurado.";return;}
+            int currentGeneration=generation;
+            var workerToken=stopWorkers.Token;
             if(cfg.Sources is null||cfg.Sources.Length<1||cfg.Sources.Length>2||cfg.Sources.Select(x=>x.Kind).Distinct().Count()!=cfg.Sources.Length)throw new InvalidOperationException();
             var states=new Dictionary<string,string>();
             void Report(string kind,string message){
                 if(!IsDisposed&&IsHandleCreated)BeginInvoke(new Action(()=>{
+                    if(currentGeneration!=generation||IsDisposed)return;
                     states[kind]=message;remoteStatus.Text=string.Join(Environment.NewLine,states.OrderBy(x=>x.Key).Select(x=>x.Value));
                 }));
             }
@@ -146,7 +206,7 @@ sealed class AgentForm : Form
                 try{
                     var worker=new RemotePrintWorker(source,message=>Report(source.Kind,message),gate);
                     Report(source.Kind,source.Kind+": iniciando conexão privada.");
-                    _=Task.Run(()=>worker.Run(stopWorkers.Token));
+                    remoteTasks.Add(Task.Run(()=>worker.Run(workerToken)));
                 }catch{Report(source.Kind,source.Kind+": configuração inválida; as outras fontes continuam.");}
             }
         }catch{remoteStatus.Text="Servidor: configuração inválida. Abra Configurar servidor.";}
