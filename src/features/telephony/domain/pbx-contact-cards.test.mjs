@@ -228,7 +228,7 @@ test("Missed queue calls are red and only after-hours calls are amber across his
 
  test("recent calls fit phones and tablets, with callback below status",()=>{
   const source=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
-  assert.ok(source.includes('flex min-w-0 max-w-full flex-wrap gap-1.5'));
+  assert.match(source,/className="flex min-w-0 max-w-full flex-wrap gap-2" role="group" aria-label="Filtrar chamadas"/);
   const cards=source.slice(source.indexOf('aria-label="Chamadas recentes em cartões"'),source.indexOf('Nenhuma chamada encontrada para esse filtro.'));
   assert.ok(cards.includes("grid-cols-[minmax(0,1fr)_auto]"));
   assert.ok(cards.includes('flex shrink-0 flex-col items-center gap-1.5'));
