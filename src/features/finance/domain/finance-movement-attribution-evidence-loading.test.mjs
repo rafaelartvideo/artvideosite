@@ -120,3 +120,18 @@ test("datas da movimentação, registro da baixa e conclusão são distintas, se
  assert.match(correction,/new Date\(r.received_at\).toISOString\(\)/);
  for(const [name,source] of Object.entries({view,completion,picker,correction,repository}))assert.ok((await transformWithEsbuild(source,name,{loader:name==="completion"||name==="repository"?"ts":"tsx"})).code);
 });
+
+
+test("conclusão usa o relógio do banco e quitação homogênea registra uma baixa com rateio",()=>{
+ const sql=read("supabase/migrations/20261216152348_order_completion_timestamp_and_grouped_settlement.sql");
+ const dialog=read("src/features/finance/presentation/FinanceSettlementDialog.tsx");
+ assert.match(sql,/jsonb_build_object\('occurred_at',v_completed_at\)/);
+ assert.match(sql,/public.register_financial_bulk_settlement\(/);
+ assert.match(sql,/count\(distinct \(p->>'payment_method_id',p->>'financial_account_id',\(p->>'occurred_at'\)::timestamptz\)\)/);
+ assert.match(sql,/r.amount is distinct from o.amount/);
+ assert.match(sql,/\(v_result->>'remaining'\)::numeric is distinct from 0/);
+ assert.match(sql,/jsonb_build_array\(v_result\)/);
+ assert.match(sql,/public.register_financial_settlement\(/);
+ assert.match(dialog,/const unifiedPayment = settlementParts.length > 1/);
+ assert.match(dialog,/paymentMethodFee\(gross,unifiedMethod.percentage_fee,unifiedMethod.fixed_fee\)/);
+});
