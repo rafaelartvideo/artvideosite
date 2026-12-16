@@ -52,7 +52,8 @@ export type MobileOrderChecklistData = {
     attachment_count: number;
     terminal_evidence?: "evidencia de devolucao" | "evidencia de descarte";
     completion_evidence?: { payment_enabled: boolean; delivery_enabled: boolean };
-    completion_previews?: { attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[];
+    can_remove_evidence?: boolean;
+    completion_previews?: { link_id: string; attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[];
     situations: { id: string; name: string; color: string | null; count: number; can_upload: boolean }[];
   } | null;
   checklist: {
@@ -67,7 +68,7 @@ export type MobileOrderChecklistData = {
 };
 
 async function edgeFunctionErrorMessage(error: any) {
-  const fallback = error?.message || "Não foi possível acessar o checklist móvel.";
+  const fallback = error?.message || "Não foi possível acessar a OS pelo celular.";
   const context = error?.context;
   if (!context || typeof context.clone !== "function") return fallback;
 
@@ -82,7 +83,7 @@ async function edgeFunctionErrorMessage(error: any) {
 async function invoke(body: Record<string, unknown> | FormData) {
   const { data, error } = await supabase.functions.invoke("order-mobile-checklist", { body });
   if (error) throw new Error(await edgeFunctionErrorMessage(error));
-  if (!data?.success) throw new Error(data?.error || "Não foi possível acessar o checklist móvel.");
+  if (!data?.success) throw new Error(data?.error || "Não foi possível acessar a OS pelo celular.");
   return data;
 }
 
@@ -205,4 +206,8 @@ export async function uploadMobileOrderDocument(
   body.append(kind === "attachment" ? "attachment_type_id" : "situation_id", targetId);
   body.append("file", prepared);
   return invoke(body);
+}
+
+export async function removeMobileOrderEvidence(sessionId: string, token: string, linkId: string) {
+  return invoke({ action: "remove_evidence", session_id: sessionId, token, link_id: linkId });
 }
