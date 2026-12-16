@@ -369,7 +369,8 @@ test("commercial intelligence uses existing data and preserves financial and ope
  assert.match(leads,/from\("crm_lead_priority"\)/);
  assert.match(leads,/gte\("priority_score",50\)/);
  assert.match(leads,/Mais informações \(opcional\)/);
- assert.match(home,/O que precisa de atenção/);
+ assert.match(home,/<CrmManagementOverview/);
+ assert.match(read("src/features/customers/presentation/CrmManagementOverview.tsx"),/O que precisa de atenção/);
 });
 test("new operational documents are linked only after the existing creation flow confirms the ID",()=>{
  const links=read("src/features/customers/presentation/CrmDealOperationalLinks.tsx");
@@ -672,4 +673,21 @@ test("editorial materials preserve same-campaign identity and historical content
  assert.match(campaigns,/content_links:crm_campaign_content\(count\)/);
  assert.match(campaigns,/creative_links:crm_campaign_creative_links\(count\)/);
  assert.match(campaigns,/aria-label=\{"Criativos de "\+d.name\}/);
+});
+
+test("management overview shows scoped bounded priorities and separates monthly estimated results from receipts",()=>{
+ const ui=read("src/features/customers/presentation/CrmManagementOverview.tsx");
+ assert.match(ui,/activeOrganizationId===organizationId/);
+ assert.match(ui,/\.eq\("is_active",true\)/);
+ assert.match(ui,/\.gte\("priority_score",50\)/);
+ assert.match(ui,/\.lt\("due_at",now\)/);
+ assert.match(ui,/\.lte\("expected_close",day\)/);
+ assert.equal((ui.match(/\.limit\(5\)/g)||[]).length,3);
+ assert.match(ui,/crm_commercial_productivity/);
+ assert.match(ui,/crm_goal_progress/);
+ assert.match(ui,/owner_employee_id===null/);
+ assert.match(ui,/t\.won\/\(t\.won\+t\.lost\)/);
+ assert.match(ui,/não receita ou recebimentos/);
+ assert.match(ui,/refetchInterval:false/);
+ assert.match(ui,/LoadingState/);
 });
