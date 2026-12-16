@@ -406,12 +406,12 @@ export function UnionPbxOperatorWorkspace({
           </div>
           {mode === "chamadas" ? <>
             <div className="mt-4 flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2">
-              <div className="flex min-w-0 max-w-full flex-wrap gap-1.5 xl:gap-2" role="group" aria-label="Filtrar chamadas">
+              <div className="flex min-w-0 max-w-full flex-wrap gap-2" role="group" aria-label="Filtrar chamadas">
                 {([["todas","Todas"],["atendidas","Atendidas"],["perdidas","Não atendidas"],["nao_retornadas","Não retornadas"],["sem_cadastro","Sem cadastro"],["fora","Fora do horário"],["feriado","Feriados"],["ura","URA"]] as const).map(([value,label])=>
                   <button type="button" key={value} aria-pressed={recentFilter===value} onClick={()=>{setRecentFilter(value);}}
-                    className={`inline-flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs font-semibold leading-tight xl:px-3 xl:py-2 ${recentFilter===value?"border-primary/20 bg-primary/10 text-primary":"border-border text-muted-foreground hover:bg-muted"}`}>
-                    {value==="atendidas"&&<PhoneIncoming size={15} className="text-emerald-600"/>}
-                    {value==="nao_retornadas"&&<PhoneMissed size={15} className="text-red-600"/>}{value==="sem_cadastro"&&<ContactRound size={15}/>} {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600"/>}{value==="fora"&&<Clock size={15} className="text-amber-500"/>}{value==="feriado"&&<CalendarDays size={15} className="text-purple-500"/>}{value==="ura"&&<Network size={15} className="text-blue-500"/>}
+                    className="admin-filter-control">
+                    {value==="atendidas"&&<PhoneIncoming size={15} className="text-emerald-600 dark:text-emerald-400"/>}
+                    {value==="nao_retornadas"&&<PhoneMissed size={15} className="text-red-600 dark:text-red-400"/>}{value==="sem_cadastro"&&<ContactRound size={15}/>} {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600 dark:text-red-400"/>}{value==="fora"&&<Clock size={15} className="text-amber-500"/>}{value==="feriado"&&<CalendarDays size={15} className="text-purple-500"/>}{value==="ura"&&<Network size={15} className="text-blue-500"/>}
                     {label}
                   </button>)}
               </div>
@@ -419,7 +419,7 @@ export function UnionPbxOperatorWorkspace({
                 <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
                 <input type="tel" value={search} onChange={event => {setSearch(event.target.value);}}
                   placeholder="Buscar por número" aria-label="Buscar chamadas por número"
-                  className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm outline-none focus:border-primary"/>
+                  className="admin-input h-10 w-full rounded-lg border border-border bg-input-background pl-9 pr-3 text-sm outline-none focus:border-primary"/>
               </label>
             </div>
             <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col"><div className="mb-2 min-h-4 shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{loading?<DelayedLoadingText text="Consultando chamadas..." />:`${visibleRows.length} de ${filteredTotal} ${recentFilter==="nao_retornadas"?"números":"chamadas"}`}</div>
@@ -454,7 +454,7 @@ export function UnionPbxOperatorWorkspace({
                       </ContactPhotoPreview>
                       <div className="min-w-0"><div className="flex min-w-0 items-center gap-1.5"><p className="max-w-[205px] truncate font-semibold" title={name}>{name}</p>{recentFilter==="nao_retornadas"&&<PendingAttempts count={row.attempts}/>}</div><p className="max-w-[205px] truncate text-[11px] text-muted-foreground">{extension ? formatPbxNumber(number) : recentFilter==="nao_retornadas"?formatPbxNumber(number):(formatPbxNumber(row.source) || "Não identificado") + " → " + formatPbxNumber(row.destination)}</p></div>
                     </div></td>
-                    <td className="border-b border-border/60 px-1.5 py-2"><span className="inline-flex items-center gap-1">{row.direction === "inbound" ? <ArrowDownLeft size={14} className="text-emerald-600"/> : <ArrowUpRight size={14} className="text-primary"/>}{directionLabels[row.direction] || row.direction}</span></td>
+                    <td className="border-b border-border/60 px-1.5 py-2"><span className="inline-flex items-center gap-1">{row.direction === "inbound" ? <ArrowDownLeft size={14} className="text-emerald-600 dark:text-emerald-400"/> : <ArrowUpRight size={14} className="text-primary"/>}{directionLabels[row.direction] || row.direction}</span></td>
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2" title={new Date(row.started_at).toLocaleString("pt-BR")}>{displayTime(row.started_at)}</td>
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2 tabular-nums">{callDuration(row.duration_seconds || 0)}</td>
                     <td className="border-b border-border/60 px-1.5 py-2 text-center align-middle">
