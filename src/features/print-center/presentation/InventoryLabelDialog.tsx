@@ -11,7 +11,7 @@ import {readOrderLabelLayout} from "@/features/orders/domain/order-label-print";
 import {openPrintWindow} from "@/features/documents/domain/order-print-document";
 import {inventoryLabelSeed,inventoryLabelDesign} from "../domain/inventory-label";
 import {DEFAULT_PAPER,validDesign} from "../domain/label-design";
-import {defaultSharedPrinter,printerOptions,readPreferredPrinter,savePreferredPrinter} from "../domain/printer-preference";
+import {resolveLabelDestination,printerOptions,readPreferredPrinter,savePreferredPrinter,availableSharedPrinter,isUnavailableQueueRejection} from "../domain/printer-preference";
 import {dispatchSharedLabel,recordBrowserLabel} from "../application/shared-label-dispatch";
 import {usePrintServers} from "./PrintServersPanel";
 import {LabelCanvas,renderLabelPrint} from "./LabelCanvas";
@@ -36,18 +36,27 @@ export function InventoryLabelDialog({organizationId,product,products,onClose}:{
  const paper=useMemo(()=>{const p=readOrderLabelLayout();return {...DEFAULT_PAPER,width:p.width,height:p.height,gap:p.gap,margin:p.margin,offset:p.verticalOffset};},[]);
  const design=useMemo(()=>seed?inventoryLabelDesign(paper,seed.values):null,[paper,seed]);
  const options=printerOptions(servers.data||[]);
- const destination=selection??defaultSharedPrinter(servers.data||[],saved);
+ const requested=selection??resolveLabelDestination(servers.data||[],saved);
+ const destination=servers.isPending||servers.isError?requested:requested!=="browser"&&requested!=="none"&&!availableSharedPrinter(servers.data||[],requested)?"browser":requested;
  const chosen=options.find(x=>x.value===destination);
  const browser=destination==="browser";
  const valid=allowed&&!family.isPending&&!family.isError&&!!seed?.values.sku&&!!design&&validDesign(design,seed.values)&&Number.isInteger(quantity)&&quantity>=1&&quantity<=90&&Number.isInteger(start)&&start>=1&&start<=paper.columns;
- const canPrint=valid&&!busy&&(browser||(!servers.isPending&&!servers.isError&&!!chosen?.online&&Math.ceil((quantity+start-1)/paper.columns)<=30));
+ const canPrint=valid&&!busy&&!servers.isPending&&(browser||(!servers.isPending&&!servers.isError&&!!chosen?.online&&Math.ceil((quantity+start-1)/paper.columns)<=30));
  const print=async()=>{
   if(!canPrint||!seed||!design||inFlight.current)return;
   inFlight.current=true;setBusy(true);
-  const popup=browser?openPrintWindow():null;
+  let popup=browser?openPrintWindow():null;
   try{
    if(browser){if(!popup)throw Error("Permita pop-ups para imprimir.");await recordBrowserLabel({org:organizationId,design,quantity,start,name:seed.name,values:seed.values});renderLabelPrint(popup,design,quantity,start,[],seed.values);notifyAdmin("Prévia preparada.","success");}
-   else{await dispatchSharedLabel({org:organizationId,destination,servers:servers.data||[],design,quantity,start,name:seed.name,values:seed.values});notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");}
+   else{
+    try{await dispatchSharedLabel({org:organizationId,destination,servers:servers.data||[],design,quantity,start,name:seed.name,values:seed.values});notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");}
+    catch(error){
+     if(!isUnavailableQueueRejection(error))throw error;
+     popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir.");
+     await recordBrowserLabel({org:organizationId,design,quantity,start,name:seed.name,values:seed.values});
+     renderLabelPrint(popup,design,quantity,start,[],seed.values);
+    }
+   }
    onClose();
   }catch(e){popup?.close();notifyAdmin(systemErrorMessage(e,"Não foi possível imprimir a etiqueta."),"error");}finally{inFlight.current=false;setBusy(false);}
  };
@@ -60,7 +69,7 @@ export function InventoryLabelDialog({organizationId,product,products,onClose}:{
  <div className="rounded-lg border border-border bg-muted/30 p-4"><div className="mx-auto w-full max-w-[210px] overflow-hidden rounded-sm border border-border bg-white" style={{aspectRatio:paper.width+"/"+paper.height}}><LabelCanvas design={design} values={seed.values}/></div><p className="mt-2 text-center text-xs text-muted-foreground">{paper.width} × {paper.height} mm · SKU {seed.values.sku}</p></div>
  <div className="grid grid-cols-2 gap-3"><FInput label="Quantidade" type="number" min={1} max={90} value={quantity} disabled={busy} onChange={e=>setQuantity(Number(e.target.value))}/><FInput label="Posição inicial" type="number" min={1} max={paper.columns} value={start} disabled={busy} onChange={e=>setStart(Number(e.target.value))}/></div>
  <div className="space-y-2"><div className="flex items-center justify-between"><label className="text-xs font-semibold text-muted-foreground">Impressora</label><AdminIconButton ariaLabel="Atualizar impressoras" disabled={busy||servers.isFetching} onClick={()=>void servers.refetch()}><RefreshCw size={14}/></AdminIconButton></div>
- <AdminSelect disabled={busy||servers.isPending} value={destination} onValueChange={setSelection} options={[{value:"none",label:servers.isPending?"Consultando impressoras...":"Selecionar impressora"},{value:"browser",label:"Imprimir pelo navegador"},...options.map(o=>({value:o.value,label:o.label+(o.online?"":" · Offline")})),...(destination!=="none"&&!browser&&!chosen?[{value:destination,label:"Impressora padrão indisponível"}]:[])]}/>
+ <AdminSelect disabled={busy||servers.isPending} value={destination} onValueChange={setSelection} options={[{value:"none",label:servers.isPending?"Consultando impressoras...":"Selecionar impressora"},{value:"browser",label:"Imprimir pelo navegador"},...options.filter(o=>o.online).map(o=>({value:o.value,label:o.label})),...(destination!=="none"&&!browser&&!chosen?[{value:destination,label:"Impressora padrão indisponível"}]:[])]}/>
  {chosen?.online?<div className="flex items-center justify-between gap-2 text-xs"><span className="text-emerald-600 font-semibold">Servidor conectado</span>{saved!==destination&&<button type="button" disabled={busy} onClick={remember} className="font-semibold text-primary">Usar como padrão</button>}</div>:!browser&&!servers.isPending&&<p className="text-xs text-muted-foreground">{servers.isError?"Falha ao consultar impressoras. Atualize a lista.":destination==="none"?"Selecione o destino da impressão.":"Servidor indisponível. Confira o agente."}</p>}
  </div>
  </>}

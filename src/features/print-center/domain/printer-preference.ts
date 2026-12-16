@@ -11,3 +11,19 @@ export function defaultSharedPrinter(servers:SharedPrinterServer[],saved:string)
  const options=printerOptions(servers);
  return options.length===1?options[0].value:"none";
 }
+
+// A missing/disabled/offline preferred destination falls back to the OS print dialog,
+// never silently to a different shared printer.
+export function availableSharedPrinter(servers:SharedPrinterServer[],destination:string):boolean{
+ return printerOptions(servers).some(p=>p.value===destination&&p.online);
+}
+export function resolveLabelDestination(servers:SharedPrinterServer[],saved:string):string{
+ const destination=defaultSharedPrinter(servers,saved);
+ return availableSharedPrinter(servers,destination)?destination:"browser";
+}
+export function isUnavailableQueueRejection(error:unknown):boolean{
+ if(!error||typeof error!=="object")return false;
+ const e=error as {code?:string;message?:string};
+ // Only a definite PostgreSQL rejection before INSERT is safe for fallback.
+ return e.code==="P0001"&&(e.message==="Printer unavailable"||e.message==="Print server offline");
+}

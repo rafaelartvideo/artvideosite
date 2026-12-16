@@ -1,11 +1,11 @@
 import {readOrderLabelLayout} from "@/features/orders/domain/order-label-print";
 import {createElement,DEFAULT_PAPER,type LabelDesign} from "../domain/label-design";
-import {defaultSharedPrinter,readPreferredPrinter} from "../domain/printer-preference";
+import {resolveLabelDestination,readPreferredPrinter,isUnavailableQueueRejection} from "../domain/printer-preference";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
 export async function printOrderLabelDirect(org:string,uid:string,order:{os_number?:string|number|null;external_os_number?:string|number|null}):Promise<boolean>{
  const servers=await fetchSharedPrinters(org);
- const destination=defaultSharedPrinter(servers,readPreferredPrinter(org,uid));
- if(destination==="none")return false;
+ const destination=resolveLabelDestination(servers,readPreferredPrinter(org,uid));
+ if(destination==="browser")return false;
  const layout=readOrderLabelLayout(),paper={...DEFAULT_PAPER,width:layout.width,height:layout.height,gap:layout.gap,margin:layout.margin,offset:layout.verticalOffset};
  const number=String(order.os_number||"").trim();
  if(!number)throw Error("Esta OS não possui número para impressão.");
@@ -16,6 +16,7 @@ export async function printOrderLabelDirect(org:string,uid:string,order:{os_numb
  if(externalOnly)add(external,1,paper.height-2,17);
  else if(external){add("OS "+number,1,paper.height*.55,17);add(external,paper.height*.59,paper.height*.36,13);}
  else add("OS "+number,1,paper.height-2,17);
- await dispatchSharedLabel({org,destination,servers,design:{paper,elements},quantity:layout.quantity,start:1,name:"Etiqueta OS "+number,values:{}});
+ try{await dispatchSharedLabel({org,destination,servers,design:{paper,elements},quantity:layout.quantity,start:1,name:"Etiqueta OS "+number,values:{}});}
+ catch(error){if(isUnavailableQueueRejection(error))return false;throw error;}
  return true;
 }

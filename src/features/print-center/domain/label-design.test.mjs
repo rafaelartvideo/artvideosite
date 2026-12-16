@@ -104,3 +104,21 @@ test("histórico de impressão consulta trabalhos por data sem filtro archived",
  assert.match(page,/if\(!history\)q=q\.eq\("archived",false\)/);
  assert.match(page,/order\(history\?"created_at":"name",\{ascending:!history\}\)/);
 });
+
+test("etiquetas usam navegador quando destino preferencial desativado, offline ou removido",async()=>{
+ const code=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(code,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const server={id:"one",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+ const chosen=JSON.stringify(["one","L42"]);
+ assert.equal(p.resolveLabelDestination([server],chosen),chosen);
+ assert.equal(p.resolveLabelDestination([{...server,enabled:false}],chosen),"browser");
+ assert.equal(p.resolveLabelDestination([{...server,last_seen_at:null}],chosen),"browser");
+ assert.equal(p.resolveLabelDestination([],chosen),"browser");
+ assert.equal(p.resolveLabelDestination([{...server,printers:["A4"]}],chosen),"browser");
+ assert.equal(p.resolveLabelDestination([server],"none"),chosen);
+ assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Printer unavailable"}),true);
+ assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Print server offline"}),true);
+ assert.equal(p.isUnavailableQueueRejection({message:"Failed to fetch"}),false);
+ assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Print queue full"}),false);
+});
