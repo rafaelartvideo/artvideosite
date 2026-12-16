@@ -156,9 +156,12 @@ test('PABX table fills the same viewport while loading, empty or populated',asyn
   assert.match(source,/<AdminProgressiveViewport fill resetKey=[^>]*pending=\{loading\}/);
   assert.match(source,/<AdminProgressiveTable square fill/);
  }
- assert.match(contacts,/role="status" className="flex min-h-24 flex-1 items-center justify-center/);
+ assert.match(contacts,/pending=\{loading\} pendingText="Consultando contatos\.\.\." pendingDelayMs=\{0\}/);
  assert.match(nav,/pending=\{loading\} pendingText="Consultando chamadas\.\.\."/);
- assert.match(nav,/pendingText="Consultando chamadas\.\.\."/);
+ assert.match(nav,/pendingText="Consultando chamadas\.\.\." pendingDelayMs=\{0\}/);
+ assert.match(nav,/const loading = recentHistoryQuery\.isPending && !recentHistoryQuery\.data/);
+ assert.match(contacts,/agendaQuery\.isPending && !agendaQuery\.data/);
+ assert.match(table,/fill\?"flex min-h-0 flex-1 items-center justify-center"/);
  assert.match(nav,/mb-2 min-h-4 shrink-0 text-xs tabular-nums/);
  assert.doesNotMatch(nav,/Carregando chamadas\.\.\.<\/p>/);
  assert.doesNotMatch(contacts,/if \(organizationId && active && agendaQuery\.isPending/);
