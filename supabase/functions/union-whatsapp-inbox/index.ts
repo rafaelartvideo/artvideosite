@@ -1571,6 +1571,17 @@ if(action==="contacts_groups_manage") {
         }
         joined=true;
       }else if(!alreadyOwn && !canManage){
+        // A closed thread is not an active attendance. Operators allowed to
+        // start/send can compose a new message without accessing its history.
+        // Keep the previous owner and all protocols unchanged until sending.
+        if(thread.status==="finished" && allowed("start") && allowed("send")){
+          const {data:activeProtocol,error:protocolError}=await admin.from("union_whatsapp_protocols")
+            .select("id").eq("organization_id",org).eq("conversation_id",thread.id)
+            .is("closed_at",null).limit(1);
+          if(protocolError)throw protocolError;
+          if(!activeProtocol?.length)
+            return json({success:true,found:false,can_start:true});
+        }
         return json({success:false,error:"Este atendimento está fora da sua fila ou já foi finalizado."},403);
       }
       let responsible_name:string|null=null;
