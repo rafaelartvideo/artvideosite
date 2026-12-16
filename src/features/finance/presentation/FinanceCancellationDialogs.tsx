@@ -1,5 +1,8 @@
 import { isFinanceReversalReason } from "./FinanceCancellationReasonField";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { queryKeys } from "@/infrastructure/query/query-keys";
+import { getFinancialEntryDetail } from "../infrastructure/finance-entries.repository";
+import { FinanceEntryDetail } from "./FinanceEntryDetail";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
@@ -101,7 +104,29 @@ function Origin({row}:{row:CancelledRow}){
  const e=row.entry;
  return <>{e.origin_type==="service_order"&&e.origin_reference?<FinanceServiceOrderLink orderId={e.origin_reference} number={String(e.source_details?.os_number||"")}/>:<span className="font-semibold">{e.origin_type==="pdv_sale"?"PDV":e.origin_type==="sales_order"?"Venda":e.description||"Lançamento financeiro"}</span>}<p className="mt-1 text-[11px] text-muted-foreground">{e.description}</p></>;
 }
-export function FinanceCancelledSettlementsSection({organizationId,canViewReceivable,canViewPayable,onInitialReady,onOpenEntry}:{organizationId:string;canViewReceivable:boolean;canViewPayable:boolean;onInitialReady?:()=>void;onOpenEntry:(type:EntryType,id:string)=>void}){
+export function FinanceCancelledAccountDialog({organizationId,row,onClose}:{organizationId:string;row:CancelledRow;onClose:()=>void}){
+ const scrollRef=useRef<HTMLDivElement|null>(null);
+ const detail=useQuery({queryKey:queryKeys.finance.entry(organizationId,row.financial_entry_id),queryFn:()=>getFinancialEntryDetail(organizationId,row.financial_entry_id)});
+ const noop=()=>{};
+ const noopAsync=async()=>{};
+ const closed=Boolean(detail.data&&["cancelled","reversed"].includes(detail.data.approval_status));
+ return <AdminDialog open onClose={onClose}
+  title={detail.data&&!closed?"Detalhes do cancelamento":"Conta cancelada"} description={row.entry.description}
+  className="h-[calc(100dvh-1.5rem)] max-w-5xl sm:h-[min(820px,calc(100dvh-2rem))]"
+  bodyRef={scrollRef} bodyClassName="overscroll-contain"
+  preparing={detail.isPending} preparingKey={row.id} preparingText="Preparando conta cancelada..."
+  preparingError={detail.isError?systemErrorMessage(detail.error,"Não foi possível carregar a conta cancelada."):null} onRetryPreparing={()=>void detail.refetch()}
+  footerClassName="!justify-start" footer={<AdminButton variant="secondary" onClick={onClose}>Fechar</AdminButton>}>
+  {detail.data&&<FinanceEntryDetail key={row.id} detail={detail.data} accounts={[]} paymentMethods={[]} scrollContainerRef={scrollRef}
+   canEdit={false} canApprove={false} canSettle={false} canReverseSettlement={false} currentUserId={null}
+   decisionPending={false} settlementPending={false} reverseSettlementPending={false}
+   onBack={onClose} onEdit={noop} onApprove={noopAsync} onReject={noopAsync}
+   onRegisterSettlement={noopAsync} onReverseSettlement={noopAsync} onRequestReverse={noop}
+   cancellation={{amount:row.gross_amount,reason:row.reversal_reason,date:date(row.reversed_at),actor:row.actor||"Não identificado",kind:isFinanceReversalReason(row.reversal_reason||"")?"Estorno":"Cancelamento",paymentMethod:row.payment_method_name_snapshot,account:row.financial_account_name_snapshot}}/>}
+ </AdminDialog>;
+}
+export function FinanceCancelledSettlementsSection({organizationId,canViewReceivable,canViewPayable,onInitialReady}:{organizationId:string;canViewReceivable:boolean;canViewPayable:boolean;onInitialReady?:()=>void}){
+ const [selectedCancellation,setSelectedCancellation]=useState<CancelledRow|null>(null);
  const [search,setSearch]=useState("");
  const [debouncedSearch,setDebouncedSearch]=useState("");
  const [field,setField]=useState("entry");
@@ -116,7 +141,7 @@ export function FinanceCancelledSettlementsSection({organizationId,canViewReceiv
  const rows=query.data?.items||[];
  const hasFilters=Boolean(search||field!=="entry"||kind!=="all"||from||to);
  const clear=()=>{setSearch("");setDebouncedSearch("");setField("entry");setKind("all");setFrom("");setTo("");};
- const open=(row:CancelledRow)=>onOpenEntry(row.entry_type,row.financial_entry_id);
+ const open=(row:CancelledRow)=>setSelectedCancellation(row);
  return <div className="min-w-0 space-y-4">
   <AdminSearchPanel title="Buscar baixas canceladas" fieldColumns={4} fields={[
    {value:"field",label:"Buscar por",content:<FSelect label="Buscar por" value={field} onChange={(e:any)=>{setField(e.target.value);setSearch("");setDebouncedSearch("");}} options={[{value:"entry",label:"Cliente, OS ou venda"},{value:"reason",label:"Motivo"},{value:"payment",label:"Forma de pagamento"}]}/>},
@@ -135,9 +160,10 @@ export function FinanceCancelledSettlementsSection({organizationId,canViewReceiv
    {query.isPending?<AdminWorkspaceSkeleton columns={7} rows={10}/>:query.isError?<div role="alert" className="p-5 text-sm text-destructive">{systemErrorMessage(query.error,"Não foi possível consultar as baixas canceladas.")}</div>:rows.length===0?<div className="p-5"><EmptyState icon={RotateCcw} title="Nenhuma baixa cancelada encontrada" description="Os cancelamentos de baixas aparecerão aqui."/></div>:<>
     <div className="divide-y divide-border md:hidden">{rows.map(row=><button type="button" key={row.id} onClick={()=>open(row)} className="block w-full space-y-2 p-4 text-left text-xs hover:bg-muted/40"><span className="flex justify-between gap-2"><strong>{row.entry.description}</strong><strong className="tabular-nums text-destructive">{formatCurrency(row.gross_amount)}</strong></span><span className="block">{row.entry.counterpart_name_snapshot||"—"}</span><span className="block">{row.reversal_reason||"—"}</span><span className="flex justify-between gap-2"><span>{date(row.reversed_at)} · {row.actor||"Não identificado"}</span><CancelledBadge/></span></button>)}</div>
     <FinanceTableSurface className="hidden md:block" embedded><table className="w-full min-w-[900px]"><thead><tr>{["Origem","Cliente / parceiro / fornecedor","Baixa original","Cancelamento","Motivo","Valor","Situação"].map((label,i)=><th key={label} className={i===5?"text-right":"text-left"}>{label}</th>)}</tr></thead><tbody>
-     {rows.map(row=><FinanceTableRow key={row.id} label={"Abrir extrato "+row.entry.description} onOpen={()=>open(row)}><td className="max-w-48 text-xs"><Origin row={row}/></td><td className="max-w-48 text-xs font-semibold">{row.entry.counterpart_name_snapshot||"—"}</td><td className="text-xs">{row.cancellation_kind==="reported_receipt"?"Recebimento informado":date(row.occurred_at)}<p className="text-muted-foreground">{row.payment_method_name_snapshot||"—"} · {row.financial_account_name_snapshot||"—"}</p></td><td className="text-xs">{date(row.reversed_at)}<p className="font-semibold">{row.actor||"Responsável não identificado"}</p></td><td className="max-w-56 text-xs"><p className="line-clamp-2" title={row.reversal_reason||undefined}>{row.reversal_reason||"—"}</p><span className="text-[11px] font-semibold text-muted-foreground">{isFinanceReversalReason(row.reversal_reason||"")?"Estorno":"Cancelamento"}</span></td><td className="text-right text-xs font-bold tabular-nums text-destructive">{formatCurrency(row.gross_amount)}</td><td><CancelledBadge/></td></FinanceTableRow>)}
+     {rows.map(row=><FinanceTableRow key={row.id} label={"Abrir conta cancelada "+row.entry.description} onOpen={()=>open(row)}><td className="max-w-48 text-xs"><Origin row={row}/></td><td className="max-w-48 text-xs font-semibold">{row.entry.counterpart_name_snapshot||"—"}</td><td className="text-xs">{row.cancellation_kind==="reported_receipt"?"Recebimento informado":date(row.occurred_at)}<p className="text-muted-foreground">{row.payment_method_name_snapshot||"—"} · {row.financial_account_name_snapshot||"—"}</p></td><td className="text-xs">{date(row.reversed_at)}<p className="font-semibold">{row.actor||"Responsável não identificado"}</p></td><td className="max-w-56 text-xs"><p className="line-clamp-2" title={row.reversal_reason||undefined}>{row.reversal_reason||"—"}</p><span className="text-[11px] font-semibold text-muted-foreground">{isFinanceReversalReason(row.reversal_reason||"")?"Estorno":"Cancelamento"}</span></td><td className="text-right text-xs font-bold tabular-nums text-destructive">{formatCurrency(row.gross_amount)}</td><td><CancelledBadge/></td></FinanceTableRow>)}
     </tbody></table></FinanceTableSurface>
    </>}
   </AdminProgressiveTable>
+  {selectedCancellation&&<FinanceCancelledAccountDialog key={selectedCancellation.id} organizationId={organizationId} row={selectedCancellation} onClose={()=>setSelectedCancellation(null)}/>}
  </div>;
 }

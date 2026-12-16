@@ -51,13 +51,14 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
 
 
 type EntryTab = "overview" | "settlements" | "documents" | "history";
+type CancellationSummary = {amount:number;reason:string|null;date:string;actor:string;kind:string;paymentMethod:string|null;account:string|null};
 
 function EntryDetailContent({
   detail, accounts, paymentMethods, canEdit, canSettle, canReverseSettlement,
   settlementPending,
   reverseSettlementPending, settlementError, onEdit,
   onRegisterSettlement, onRequestReverse, scrollContainerRef, initialSettlementOpen,
-  forecastPending, onAdjustInstallment,
+  forecastPending, onAdjustInstallment, cancellation,
 }: Parameters<typeof FinanceEntryDetail>[0]) {
   const [tab, setTab] = useState<EntryTab>(initialSettlementOpen ? "settlements" : "overview");
   const [forecastEdit, setForecastEdit] = useState<{ id: string; amount: string } | null>(null);
@@ -66,6 +67,7 @@ function EntryDetailContent({
   const forecastSavingRef = useRef(false);
   const forecastBusy = forecastSaving || Boolean(forecastPending);
   const isReceivable = detail.entry_type === "receivable";
+  const isCancelled = ["cancelled", "reversed"].includes(detail.approval_status);
   const settledAmount = detail.installments.reduce((sum, item) => sum + Number(item.settled_amount || 0), 0);
   const remaining = ["cancelled", "reversed"].includes(detail.approval_status)
     ? 0
@@ -78,7 +80,7 @@ function EntryDetailContent({
   const customerRemaining = Math.max(0, remaining - awaitingAmount);
   const plannedMethods = getOrderPaymentMethodNames(detail.source_details, paymentMethods);
   const displayedMethods = detail.origin_type === "service_order" && plannedMethods.length ? plannedMethods : [...new Set([...methods, ...plannedMethods])];
-  const due = detail.installments.filter(item => receiptFor(item).open > 0.005).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+  const due = isCancelled || cancellation ? undefined : detail.installments.filter(item => receiptFor(item).open > 0.005).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
   const dueUrgency = financialDueUrgency(due?.due_date);
   const dueTone = dueUrgency === "today" || dueUrgency === "overdue"
     ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400"
@@ -124,7 +126,9 @@ function EntryDetailContent({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <h3 className="min-w-0 break-words text-lg font-bold leading-tight text-foreground">{detail.description}</h3>
-              {isReceivable && awaitingAmount > 0 && <span role="status" className="inline-flex items-center rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-bold text-blue-700 dark:text-blue-300">Aguardando baixa</span>}
+              {isCancelled && <span role="status" className="inline-flex items-center rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-bold text-red-700 dark:text-red-300">Cancelada</span>}
+              {!isCancelled && cancellation && <span className="inline-flex items-center rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-bold text-red-700 dark:text-red-300">Cancelamento registrado</span>}
+              {!cancellation && isReceivable && awaitingAmount > 0 && <span role="status" className="inline-flex items-center rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-bold text-blue-700 dark:text-blue-300">Aguardando baixa</span>}
               {due && <span role="status" className={`inline-flex max-w-full items-center rounded-full border px-3 py-1.5 text-sm font-bold tabular-nums ${dueTone}`}>
                 Próximo vencimento: {formatDate(due.due_date)}{dueMessage}
               </span>}
@@ -152,8 +156,8 @@ function EntryDetailContent({
       </div>
       <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="px-5 py-4 text-center"><p className="text-xs text-muted-foreground">Valor original</p><p className="mt-1 text-xl font-bold tabular-nums text-foreground">{warrantyPending ? "A definir" : formatCurrency(detail.original_amount)}</p></div>
-        <div className="bg-emerald-500/10 px-5 py-4 text-center"><p className="text-xs text-muted-foreground">{isReceivable ? "Total recebido" : "Total pago"}</p><p className="mt-1 text-xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">{formatCurrency(receivedAmount)}</p>{isReceivable && awaitingAmount > 0 && <p className="mt-1 text-xs text-muted-foreground">Baixado: {formatCurrency(settledAmount)}</p>}</div>
-        <div className="bg-amber-500/10 px-5 py-4 text-center"><p className="text-xs text-muted-foreground">Saldo em aberto</p><p className="mt-1 text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">{formatCurrency(customerRemaining)}</p>{isReceivable && awaitingAmount > 0 && <p className="mt-1 text-xs text-blue-700 dark:text-blue-300">Aguardando baixa: {formatCurrency(awaitingAmount)}</p>}</div>
+        <div className={cancellation?"bg-red-500/10 px-5 py-4 text-center":"bg-emerald-500/10 px-5 py-4 text-center"}><p className="text-xs text-muted-foreground">{cancellation?"Valor cancelado":isReceivable ? "Total recebido" : "Total pago"}</p><p className={`mt-1 text-xl font-bold tabular-nums ${cancellation?"text-destructive":"text-emerald-600 dark:text-emerald-400"}`}>{formatCurrency(cancellation?cancellation.amount:receivedAmount)}</p>{!cancellation && isReceivable && awaitingAmount > 0 && <p className="mt-1 text-xs text-muted-foreground">Baixado: {formatCurrency(settledAmount)}</p>}</div>
+        <div className={isCancelled?"bg-muted/30 px-5 py-4 text-center":"bg-amber-500/10 px-5 py-4 text-center"}><p className="text-xs text-muted-foreground">{isCancelled?"Saldo após cancelamento":"Saldo em aberto"}</p><p className="mt-1 text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">{formatCurrency(customerRemaining)}</p>{isReceivable && awaitingAmount > 0 && <p className="mt-1 text-xs text-blue-700 dark:text-blue-300">Aguardando baixa: {formatCurrency(awaitingAmount)}</p>}</div>
       </div>
     </section>
 
@@ -175,6 +179,17 @@ function EntryDetailContent({
     />}
 
     {tab === "overview" && <div className="space-y-4">
+      {cancellation && <AdminCard>
+        <AdminCardHeader><h3 className="text-sm font-bold text-foreground">Detalhes do cancelamento</h3></AdminCardHeader>
+        <AdminCardContent><div className="grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Info label="Operação" value={cancellation.kind}/>
+          <Info label="Cancelado em" value={cancellation.date}/>
+          <Info label="Cancelado por" value={cancellation.actor}/>
+          <Info label="Forma de pagamento original" value={cancellation.paymentMethod||"—"}/>
+          <Info label="Conta financeira original" value={cancellation.account||"—"}/>
+          <Info label="Motivo" value={cancellation.reason||"—"}/>
+        </div></AdminCardContent>
+      </AdminCard>}
       <AdminCard>
         <AdminCardHeader><h3 className="text-sm font-bold text-foreground">Resumo</h3></AdminCardHeader>
         <AdminCardContent>
@@ -260,7 +275,7 @@ function EntryDetailContent({
       reversePending={reverseSettlementPending}
       error={settlementError} onRequestReverse={onRequestReverse}
     />}
-    {tab === "documents" && <FinanceDocumentsPanel entryId={detail.id} orderId={detail.origin_type === "service_order" ? detail.origin_reference : null} orderNumber={detail.source_details?.os_number} />}
+    {tab === "documents" && <FinanceDocumentsPanel readOnly={Boolean(cancellation)||isCancelled} entryId={detail.id} orderId={detail.origin_type === "service_order" ? detail.origin_reference : null} orderNumber={detail.source_details?.os_number} />}
   </div>;
 }
 
@@ -289,6 +304,7 @@ export function FinanceEntryDetail({
   onAdjustInstallment,
   forecastPending = false,
   initialSettlementOpen = false,
+  cancellation,
 }: {
   detail: FinancialEntryDetail;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
@@ -313,6 +329,7 @@ export function FinanceEntryDetail({
   onAdjustInstallment?: (installmentId: string, newAmount: number, reason: string) => Promise<void>;
   forecastPending?: boolean;
   initialSettlementOpen?: boolean;
+  cancellation?: CancellationSummary;
   onRequestReverse: (settlementId: string) => void;
 }) {
   return <EntryDetailContent
@@ -326,7 +343,7 @@ export function FinanceEntryDetail({
     onRegisterSettlement={onRegisterSettlement}
     onReverseSettlement={onReverseSettlement}
     onAdjustInstallment={onAdjustInstallment} forecastPending={forecastPending}
-    initialSettlementOpen={initialSettlementOpen}
+    initialSettlementOpen={initialSettlementOpen} cancellation={cancellation}
     onRequestReverse={onRequestReverse}
   />;
 }

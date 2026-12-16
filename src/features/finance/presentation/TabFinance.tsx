@@ -83,13 +83,26 @@ export function TabFinance({
       return count??0;
     },
   });
+  const cancellationTypes = [...(hasPermission("finance.receivables.view")?["receivable"]:[]),...(hasPermission("finance.payables.view")?["payable"]:[])];
+  const cancelledCount=useQuery({
+    queryKey:["finance","cancelled-settlements",organizationId,"tab-count",cancellationTypes.join(",")],
+    enabled:Boolean(activeOrganizationId&&cancellationTypes.length),
+    staleTime:30_000,
+    queryFn:async()=>{
+      const {count,error}=await (supabase as any).from("financial_cancellation_history").select("id",{count:"exact",head:true}).eq("organization_id",organizationId).eq("settlement_status","reversed").in("entry_type",cancellationTypes);
+      if(error)throw error;
+      return count??0;
+    },
+  });
   const countErrors: FinanceSection[] = [
+    ...(cancellationTypes.length&&cancelledCount.isError?["cancelled" as const]:[]),
     ...(hasPermission("finance.receivables.view") && receivableCount.isError ? ["receivables" as const] : []),
     ...(hasPermission("finance.payables.view") && payableCount.isError ? ["payables" as const] : []),
     ...(hasPermission("finance.accounts.view") && movementsCount.isError ? ["movements" as const] : []),
     ...(hasPermission("finance.reports.view") && lossesCount.isError ? ["losses" as const] : []),
   ];
   const tabCounts: Partial<Record<FinanceSection, number>> = {
+    ...(cancelledCount.data!==undefined?{cancelled:cancelledCount.data}:{}),
     ...(receivableCount.data !== undefined ? { receivables: receivableCount.data } : {}),
     ...(payableCount.data !== undefined ? { payables: payableCount.data } : {}),
     ...(movementsCount.data !== undefined ? { movements: movementsCount.data } : {}),
@@ -205,7 +218,7 @@ export function TabFinance({
     {section === "overview" && <FinanceOverviewFoundation onSelectSection={selectSection} onSelectEntry={(type, id) => onRouteChange?.(type === "receivable" ? "receivables" : "payables", id)} />}
     {section === "receivables" && <FinanceEntriesSection newEntrySignal={newEntrySignal} entryType="receivable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("receivables", id)} />}
     {section === "payables" && <FinanceEntriesSection newEntrySignal={newEntrySignal} entryType="payable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("payables", id)} />}
-    {section === "cancelled" && canViewCancelledSettlements && <FinanceCancelledSettlementsSection key={organizationId} organizationId={organizationId} canViewReceivable={canViewReceivable} canViewPayable={canViewPayable} onOpenEntry={(type,id)=>onRouteChange?.(type==="receivable"?"receivables":"payables",id)} />}
+    {section === "cancelled" && canViewCancelledSettlements && <FinanceCancelledSettlementsSection key={organizationId} organizationId={organizationId} canViewReceivable={canViewReceivable} canViewPayable={canViewPayable} />}
     {section === "movements" && <FinanceMovementsSection createSignal={newEntrySignal} />}
     {section === "accounts" && <FinanceAccountsSection createSignal={newEntrySignal} />}
     {section === "losses" && <FinanceLossesSection />}

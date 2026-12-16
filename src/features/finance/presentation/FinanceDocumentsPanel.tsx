@@ -40,12 +40,12 @@ function formatSize(bytes: number | null) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function FinanceDocumentsPanel({ entryId, orderId, orderNumber }: { entryId: string; orderId?: string | null; orderNumber?: unknown }) {
+export function FinanceDocumentsPanel({ entryId, orderId, orderNumber, readOnly = false }: { entryId: string; orderId?: string | null; orderNumber?: unknown; readOnly?: boolean }) {
   const { activeOrganizationId, hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const organizationId = activeOrganizationId || "";
   const organizationKey = activeOrganizationId || "none";
-  const canManage = hasPermission("finance.documents.manage");
+  const canManage = !readOnly && hasPermission("finance.documents.manage");
   const canView = hasPermission("finance.documents.view");
   const [viewing, setViewing] = useState<FinancialAttachment | null>(null);
   const [type, setType] = useState<FinancialAttachmentType>("other");

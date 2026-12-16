@@ -123,3 +123,24 @@ test("cancelamento e estorno encerram o título sem dívida",()=>{
  assert.doesNotMatch(reason,/saldo volta a ficar em aberto/);
  assert.doesNotMatch(entries,/if\(!isFinanceReversalReason/);
 });
+
+
+test("canceladas tem contagem própria e abre extrato de auditoria sem mudar de seção",()=>{
+ const tab=read("src/features/finance/presentation/TabFinance.tsx");
+ const tabs=read("src/features/finance/presentation/FinanceSectionTabs.tsx");
+ const view=read("src/features/finance/presentation/FinanceCancellationDialogs.tsx");
+ const detail=read("src/features/finance/presentation/FinanceEntryDetail.tsx");
+ const docs=read("src/features/finance/presentation/FinanceDocumentsPanel.tsx");
+ assert.match(tab,/cancelled:cancelledCount.data/);
+ assert.match(tab,/financial_cancellation_history/);
+ assert.match(tabs,/id==="losses"\|\|id==="cancelled"\?"danger"/);
+ assert.doesNotMatch(tab,/FinanceCancelledSettlementsSection[^\n]*onOpenEntry/);
+ assert.match(view,/setSelectedCancellation\(row\)/);
+ assert.match(view,/<FinanceCancelledAccountDialog/);
+ assert.match(view,/footerClassName="!justify-start"/);
+ assert.match(view,/canEdit=\{false\} canApprove=\{false\} canSettle=\{false\} canReverseSettlement=\{false\}/);
+ assert.match(detail,/const due = isCancelled \|\| cancellation \? undefined/);
+ assert.match(detail,/Detalhes do cancelamento/);
+ assert.match(detail,/Valor cancelado/);
+ assert.match(docs,/!readOnly && hasPermission\("finance.documents.manage"\)/);
+});

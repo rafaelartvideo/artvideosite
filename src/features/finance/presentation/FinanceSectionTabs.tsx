@@ -61,7 +61,7 @@ export function FinanceSectionTabs({
     value={section} items={primary.map(id => ({
       id, label: LABELS[id], Icon: ICONS[id],
       count: id==="accounts"?undefined:counts?.[id], countUnavailable: id!=="accounts"&&countErrors.includes(id),
-      countTone: id === "receivables" || id === "payables" ? "pending" as const : id==="movements"?"progress" as const:id==="losses"?"danger" as const:undefined,
+      countTone: id === "receivables" || id === "payables" ? "pending" as const : id==="movements"?"progress" as const:id==="losses"||id==="cancelled"?"danger" as const:undefined,
     }))}
     onChange={onSelect} ariaLabel="Áreas do financeiro" countSize="md"
     trailing={hasRegistryMenu ? <>
