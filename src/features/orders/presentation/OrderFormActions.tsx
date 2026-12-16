@@ -21,7 +21,7 @@ export function OrderFormActions({
 }) {
   const controls = <>
       <BtnSecondary onClick={onCancel} disabled={saving} className="shrink-0">
-        {inDialog ? "Fechar" : "Voltar"}
+        Cancelar
       </BtnSecondary>
       <div className={`${inDialog ? "" : "ml-auto "}flex min-w-0 flex-wrap items-center justify-end gap-2`}>
         {rightActions}
