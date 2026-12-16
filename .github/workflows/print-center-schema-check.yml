@@ -1,0 +1,36 @@
+name: Print Center Schema Check
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/*print_center.sql'
+      - 'supabase/migrations/*union_print_servers.sql'
+      - 'scripts/print-center/**'
+      - '.github/workflows/print-center-schema-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: print-center-schema-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate print schema, tenant boundaries and dispatch
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          cat scripts/print-center/ci-fixture.sql supabase/migrations/20261216191000_print_center.sql supabase/migrations/20261216195100_union_print_servers.sql scripts/print-center/ci-verify.sql | docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1
