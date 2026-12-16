@@ -90,7 +90,7 @@ sealed class AgentForm : Form
                 handedOff=true;stopWorkers.Cancel();printingEnabled=false;Close();
             }catch(Exception e){
                 updateStatus.Text="Falha ao atualizar. Tente novamente.";progressBar.Visible=false;
-                string detail=e is IOException and not InvalidDataException || e is System.Net.Http.HttpRequestException || e is OperationCanceledException
+                string detail=e is not InvalidDataException && (e is IOException || e is System.Net.Http.HttpRequestException || e is OperationCanceledException)
                     ?"A conexão foi interrompida. Confira a internet e tente novamente. Nenhum arquivo incompleto foi instalado."
                     :e.Message;
                 MessageBox.Show(this,detail+"\n\nSe persistir, baixe o pacote pela Central de impressão.","Falha na atualização",MessageBoxButtons.OK,MessageBoxIcon.Warning);
