@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const read=p=>readFileSync(new URL("../../../../"+p,import.meta.url),"utf8");
+const luminance=hex=>{const [r,g,b]=hex.match(/\w\w/g).map(s=>parseInt(s,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b;};
+const contrast=(a,b)=>(Math.max(luminance(a),luminance(b))+.05)/(Math.min(luminance(a),luminance(b))+.05);
+test("dark controls have visible boundaries and selected text",()=>{
+ const css=read("src/styles/index.css");
+ for(const [token,value] of Object.entries({"admin-field-border":"64748b","admin-selected-border":"91a5ff","admin-selected-surface":"25345b","admin-selected-text":"bdc9ff"}))assert.ok(css.includes("--"+token+": #"+value));
+ assert.ok(contrast("64748b","131d2f")>=3);
+ assert.ok(contrast("91a5ff","25345b")>=3);
+ assert.ok(contrast("bdc9ff","25345b")>=4.5);
+ assert.match(css,/\.admin-filter-control/);
+ assert.match(css,/\.admin-segment-control/);
+ assert.match(css,/\[aria-pressed="true"\]/);
+ assert.match(css,/\[aria-selected="true"\]/);
+ assert.match(css,/\[data-admin-dialog-content="true"\]/);
+ assert.match(css,/outline-color: var\(--admin-field-focus\)/);
+});
+test("shared components and PABX use consistent controls",()=>{
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const form=read("src/shared/ui/admin/AdminFormControls.tsx");
+ const tabs=read("src/shared/ui/admin/AdminSubsectionTabs.tsx");
+ const pbx=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ assert.match(layout,/sm: "min-h-9/);
+ assert.match(layout,/md: "min-h-10/);
+ assert.match(layout,/lg: "min-h-11/);
+ assert.match(layout,/admin-segment-control/);
+ assert.match(form,/h-auto min-h-10 cursor-default/);
+ assert.match(tabs,/admin-subsection-tab/);
+ assert.match(pbx,/className="admin-filter-control"/);
+});
