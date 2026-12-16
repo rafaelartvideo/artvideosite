@@ -74,3 +74,49 @@ test("interface e SQL preservam isolamento e não habilitam agentes automaticame
  assert.ok(mascot.includes('cancelAnimationFrame'));
  for(const [name,code] of [["UniChatPanel",panel],["UniMascot",mascot],["UniToolPage",read("src/features/union-ai/presentation/UniToolPage.tsx")]])assert.ok((await transformWithEsbuild(code,name+".tsx",{loader:"tsx"})).code.length);
 });
+
+test("pesquisa web exige confirmação e nunca recebe contexto de OS",async()=>{
+ const f=fixture();
+ for(const body of [{research:true},{research:true,public_search_confirmed:true,order_id:order},{research:true,public_search_confirmed:true,image:"data:image/png;base64,AAAA"}])assert.equal((await f.run(body)).status,400);
+ assert.equal(f.calls.length,0);
+ const oldFetch=globalThis.fetch,oldDeno=globalThis.Deno;
+ let payload;
+ globalThis.Deno={env:{get:()=>"test-key"}};
+ globalThis.fetch=async(_,opts)=>{payload=JSON.parse(opts.body);return new Response(JSON.stringify({usage:{input_tokens:100,output_tokens:50},output:[{type:"web_search_call"},{content:[{type:"output_text",text:"Manual disponível.",annotations:[{type:"url_citation",title:"Manual",url:"https://example.com/manual"}]}]}]}));};
+ try{
+  const response=await f.run({research:true,public_search_confirmed:true,history:[{role:"user",text:"PRIVATE-HISTORY"}],message:"Manual público Samsung ABC"});
+  assert.equal(response.status,200);
+  const result=await response.json();
+  assert.equal(result.sources[0].url,"https://example.com/manual");
+  assert.equal(payload.max_tool_calls,1);
+  assert.ok(!JSON.stringify(payload).includes("PRIVATE-HISTORY"));
+  assert.ok(f.calls.some(x=>x[0]==="uni_agent_reserve"&&x[1].p_search===true));
+  assert.ok(f.calls.some(x=>x[0]==="uni_agent_finalize"&&x[1].p_web_calls===1));
+ }finally{globalThis.fetch=oldFetch;if(oldDeno===undefined)delete globalThis.Deno;else globalThis.Deno=oldDeno;}
+});
+test("histórico usa empresa, usuário, contexto e escopo de permissões; conhecimento exige aprovação",async()=>{
+ const {scopedThreads,findUniKnowledge}=await import(storageUrl);
+ const filters=[];
+ const db={from(table){const q={select(){return q},eq(k,v){filters.push([k,v]);return q},is(k,v){filters.push([k,v]);return q}};return q;},async rpc(name,args){filters.push([name,args]);return {data:[]}}};
+ scopedThreads(db,{organizationId:org,userId:"user",orderId:order,technicianContext:true,permissionScope:"permission"});
+ assert.deepEqual(filters,[["organization_id",org],["user_id","user"],["permission_scope","permission"],["technician_context",true],["order_id",order]]);
+ await findUniKnowledge(db,org,"Samsung backlight",false);
+ assert.deepEqual(filters.at(-1),["uni_knowledge_search",{p_org:org,p_query:"samsung OR backlight",p_private:false}]);
+ const sql=read("docs/uni/sql/02-conversations-knowledge.candidate.sql");
+ assert.ok(sql.includes("k.status='approved'"));
+ assert.ok(sql.includes("k.organization_id=p_org"));
+ assert.ok(sql.includes("on delete cascade"));
+});
+test("a gestão de créditos fica em tabela separada e a interface administrativa compila",async()=>{
+ const sql=read("docs/uni/sql/01-agent-foundation.candidate.sql");
+ assert.ok(sql.includes("revoke all on public.uni_agent_entitlements from public,anon,authenticated"));
+ assert.ok(sql.includes("join public.uni_agent_entitlements ent"));
+ const platform=read("supabase/functions/union-ai-text/uni-platform.ts");
+ assert.ok(platform.includes('is_platform_operator!==true'));
+ assert.ok(platform.includes('keys.has("platform.management.manage")'));
+ assert.ok(platform.includes('keys.has("organizations.modules.manage")'));
+ for(const name of ["UniKnowledgePanel","UniUsagePanel","UniPlatformCompanyPanel"]){
+  const code=read("src/features/union-ai/presentation/"+name+".tsx");
+  assert.ok((await transformWithEsbuild(code,name+".tsx",{loader:"tsx"})).code.length);
+ }
+});
