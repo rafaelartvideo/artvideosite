@@ -28,8 +28,20 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
   db.from("system_modules").select("is_active").eq("key","uni").maybeSingle()
  ]);
  if(licenseError||systemError||!license?.is_enabled||!system?.is_active)return respond({error:"Uni indisponível para esta empresa."},403);
+ const {data:effective,error:permissionError}=await userClient.rpc("my_organization_permissions",{p_organization_id:organizationId});
+ if(permissionError||!Array.isArray(effective))return respond({error:"Não foi possível verificar as permissões."},403);
+ const permissions=new Set(effective.map((p:any)=>p.permission_key));
+ if(!permissions.has("uni.use"))return respond({error:"Sem permissão para utilizar o Uni."},403);
  let context="";
- if(orderId){
+ if(orderId&&body.technician_context===true){
+  // Scope the requested ID to the active company, then use the existing assignment- and field-aware technician RPC.
+  const {data:belongs,error:belongsError}=await db.from("service_orders").select("id").eq("id",orderId).eq("organization_id",organizationId).maybeSingle();
+  if(belongsError||!belongs)return respond({error:"OS não disponível para seu perfil."},403);
+  const {data:technical,error:technicalError}=await userClient.rpc("get_my_technician_order_details_v1",{p_order_id:orderId});
+  if(technicalError||technical?.id!==orderId)return respond({error:"OS não disponível para seu perfil."},403);
+  context=JSON.stringify({brand:redact(technical.equipment_brand,120),model:redact(technical.equipment_model,120),diagnosis:redact(technical.diagnosis,1000),condition:redact(technical.equipment_condition,500)});
+ }else if(orderId){
+  if(!permissions.has("orders.view")||!permissions.has("orders.details.view"))return respond({error:"Sem acesso aos detalhes da OS."},403);
   // Use the caller's client, never service-role, so existing OS visibility is enforced.
   const {data:order,error}=await userClient.from("service_orders")
    .select("id,customer_notes,diagnosis,equipment_type_id,equipment_brand_id,equipment_model_id")
@@ -40,8 +52,8 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
    const {data}=await userClient.from(table).select("name").eq("id",id).eq("organization_id",organizationId).maybeSingle();
    return redact(data?.name,120);
   };
-  const [type,brand,model]=await Promise.all([label("equipment_types",order.equipment_type_id),label("equipment_brands",order.equipment_brand_id),label("equipment_models",order.equipment_model_id)]);
-  context=JSON.stringify({equipment:type,brand,model,symptoms:redact(order.customer_notes,1500),diagnosis:redact(order.diagnosis,1000)});
+  const [type,brand,model]=permissions.has("orders.section.equipment")?await Promise.all([label("equipment_types",order.equipment_type_id),label("equipment_brands",order.equipment_brand_id),label("equipment_models",order.equipment_model_id)]):["","",""];
+  context=JSON.stringify({equipment:type,brand,model,symptoms:permissions.has("orders.section.problem")?redact(order.customer_notes,1500):"",diagnosis:permissions.has("orders.solve")?redact(order.diagnosis,1000):""});
  }
  const key=Deno.env.get("OPENAI_API_KEY");
  if(!key)return respond({error:"Uni não configurado pela plataforma."},503);
