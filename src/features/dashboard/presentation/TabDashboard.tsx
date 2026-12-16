@@ -3,7 +3,7 @@ import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSk
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
@@ -169,7 +169,6 @@ type DashboardReturnState = {
   activeModule: DashboardModule;
   periodDays: number;
   orderDistributionSelection: OrderDistributionSelection | null;
-  orderDistributionPage: number;
 };
 
 function distributionPoints(items: DashboardOrderDistributionItem[], kind: OrderDistributionKind): DashboardChartPoint[] {
@@ -306,7 +305,6 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
   const [metricSelection, setMetricSelection] = useState<MetricSelection | null>(null);
   const [orderDistributionSelection, setOrderDistributionSelection] = useState<OrderDistributionSelection | null>(returnState?.orderDistributionSelection || null);
   const [orderClosureFilter, setOrderClosureFilter] = useState<"all" | "open" | "closed">("all");
-  const [orderDistributionPage, setOrderDistributionPage] = useState(Math.max(1, returnState?.orderDistributionPage || 1));
   const [orderCardModes,setOrderCardModes] = useState<Record<string,DashboardOrderChartMode>>(
     ()=>readOrderCardModes(activeOrganizationId,user?.id));
   const widgetSettings=useDashboardWidgetSettings(activeOrganizationId,user?.id||null);
@@ -387,7 +385,6 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
     selectionUserRef.current = user?.id;
     setOrderDistributionSelection(null);
     setOrderClosureFilter("all");
-    setOrderDistributionPage(1);
     setMetricSelection(null);
   }, [activeOrganizationId,user?.id]);
 
@@ -429,22 +426,25 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
   });
   const orderSelectionActive = Boolean(activeOrganizationId && user?.id && access.orders && activeModule === "orders"
     && orderDistributionSelection && organizationRef.current === activeOrganizationId && selectionUserRef.current === user?.id);
-  const orderGroupPageQuery = useQuery({
-    queryKey: [
-      "dashboard", "orders-selection-page", activeOrganizationId, user?.id, periodDays,
-      orderDistributionSelection?.kind || "none",
-      orderDistributionSelection?.id ?? null,
-      orderDistributionSelection?.value ?? null,
-      orderDistributionSelection?.slaState ?? null,
-      orderClosureFilter, orderDistributionPage, DASHBOARD_ORDER_PAGE_SIZE,
-    ],
-    queryFn: ({signal}) => loadDashboardOrderSelectionPage({
+  const orderSelectionKey = [
+    "dashboard", "orders-selection-progressive", activeOrganizationId, user?.id, periodDays,
+    orderDistributionSelection?.kind || "none",
+    orderDistributionSelection?.id ?? null,
+    orderDistributionSelection?.value ?? null,
+    orderDistributionSelection?.slaState ?? null,
+    orderClosureFilter, DASHBOARD_ORDER_PAGE_SIZE,
+  ] as const;
+  const orderGroupPageQuery = useInfiniteQuery({
+    queryKey: orderSelectionKey,
+    initialPageParam: 1,
+    queryFn: ({signal, pageParam}) => loadDashboardOrderSelectionPage({
       organizationId: activeOrganizationId!, kind: orderDistributionSelection!.kind,
       groupId: orderDistributionSelection!.id,
       value: orderDistributionSelection!.value ?? null,
       slaState: orderDistributionSelection!.slaState || null,
-      closureFilter: orderClosureFilter, periodDays, page: orderDistributionPage, pageSize: DASHBOARD_ORDER_PAGE_SIZE, signal,
+      closureFilter: orderClosureFilter, periodDays, page: pageParam, pageSize: DASHBOARD_ORDER_PAGE_SIZE, signal,
     }),
+    getNextPageParam: (lastPage, pages, lastPageParam) => lastPage.rows.length > 0 && lastPageParam * DASHBOARD_ORDER_PAGE_SIZE < (pages[0]?.total ?? 0) ? lastPageParam + 1 : undefined,
     enabled: orderSelectionActive,
     staleTime: 60_000, refetchOnWindowFocus: false, retry: false,
   });
@@ -496,15 +496,15 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
   const convertedQuoteIds = new Set(data.orders.map(order => order.quote_request_id).filter(Boolean));
   const fmtDate = (value?: string | null) => formatDateOnly(value, "—");
   const open = (tab: AdminTab) => onNavigate?.(tab);
-  const selectedOrderTotal = orderGroupPageQuery.data?.total ?? (orderClosureFilter === "all" ? orderDistributionSelection?.total ?? 0 : 0);
-  const selectedOrderTotalPages = Math.max(1, Math.ceil(selectedOrderTotal / DASHBOARD_ORDER_PAGE_SIZE));
-  const safeOrderDistributionPage = Math.min(orderDistributionPage, selectedOrderTotalPages);
-  const closeOrderSelection = () => { setOrderDistributionSelection(null); setOrderClosureFilter("all"); setOrderDistributionPage(1); };
+  const selectedOrderTotal = orderGroupPageQuery.data?.pages[0]?.total ?? (orderClosureFilter === "all" ? orderDistributionSelection?.total ?? 0 : 0);
+  const selectedOrderRows = useMemo(() => Array.from(new Map(
+    (orderGroupPageQuery.data?.pages ?? []).flatMap(page => page.rows).map(row => [row.row_key || row.id, row] as const)
+  ).values()), [orderGroupPageQuery.data]);
+  const closeOrderSelection = () => { setOrderDistributionSelection(null); setOrderClosureFilter("all"); };
   const selectOrderGroup = (next: OrderDistributionSelection) => {
     setMetricSelection(null);
     setOrderDistributionSelection(next);
     setOrderClosureFilter("all");
-    setOrderDistributionPage(1);
   };
   const selectedTitle = orderDistributionSelection
     ? ORDER_SELECTION_LABELS[orderDistributionSelection.kind] + (orderDistributionSelection.kind.startsWith("metric_") ? "" : " · " + orderDistributionSelection.name)
@@ -514,9 +514,6 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       orderDistributionSelection.slaState ? SLA_STATE_LABELS[orderDistributionSelection.slaState] : null,
       ["situation","status","metric_active","metric_waiting"].includes(orderDistributionSelection.kind) ? "Todas as OS" : `Últimos ${periodDays} dias`,
     ].filter(Boolean).join(" · ") : "";
-  useEffect(() => {
-    if (orderGroupPageQuery.data && orderDistributionPage > selectedOrderTotalPages) setOrderDistributionPage(selectedOrderTotalPages);
-  }, [orderDistributionPage, selectedOrderTotalPages, orderGroupPageQuery.data]);
 
   const openOrderFromDashboard = (orderId: string) => {
     if (onOpenOrder) {
@@ -534,7 +531,6 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
             total: selectedOrderTotal,
           }
         : null,
-      orderDistributionPage: safeOrderDistributionPage,
     });
     open("orders");
   };
@@ -865,19 +861,25 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       {metricSelection && <AdminMetricDetailDialog
         open onClose={() => setMetricSelection(null)} title={metricSelection.title}
         value={metricSelection.value} description={metricSelection.description}
-        rows={metricSelection.rows}
+        rows={metricSelection.rows} continuous
         onViewAll={metricSelection.tab && onNavigate ? () => open(metricSelection.tab!) : undefined}
       />}
 
       {orderSelectionActive && orderDistributionSelection && <DashboardOrderSelectionDialog
         title={selectedTitle} description={selectedSubtitle}
-        closureFilter={orderClosureFilter} onClosureFilterChange={filter=>{setOrderClosureFilter(filter);setOrderDistributionPage(1);}}
-        rows={orderGroupPageQuery.data?.rows || []} total={selectedOrderTotal}
-        page={safeOrderDistributionPage} pageSize={DASHBOARD_ORDER_PAGE_SIZE}
-        loading={orderGroupPageQuery.isPending} error={orderGroupPageQuery.isError ? systemErrorMessage(orderGroupPageQuery.error) : null}
+        closureFilter={orderClosureFilter} onClosureFilterChange={setOrderClosureFilter}
+        rows={selectedOrderRows} scopeKey={JSON.stringify(orderSelectionKey)}
+        progressive={{
+          loadedCount: selectedOrderRows.length, totalCount: selectedOrderTotal,
+          hasMore: orderGroupPageQuery.hasNextPage,
+          loadingMore: orderGroupPageQuery.isFetchingNextPage,
+          loadMoreError: orderGroupPageQuery.isFetchNextPageError,
+          onLoadMore: ()=>{if (!orderGroupPageQuery.isFetching) void orderGroupPageQuery.fetchNextPage({cancelRefetch:false});},
+          onRetry: ()=>{if (!orderGroupPageQuery.isFetching) void orderGroupPageQuery.fetchNextPage({cancelRefetch:false});},
+        }}
+        loading={orderGroupPageQuery.isPending} error={orderGroupPageQuery.isError && !orderGroupPageQuery.data ? systemErrorMessage(orderGroupPageQuery.error) : null}
         canOpen={Boolean(onOpenOrder && hasPermission("orders.details.view"))}
         onClose={closeOrderSelection} onRetry={()=>{void orderGroupPageQuery.refetch();}}
-        onPageChange={nextPage=>setOrderDistributionPage(Math.max(1,Math.min(nextPage,selectedOrderTotalPages)))}
       />}
 
       <div className="min-w-0">
