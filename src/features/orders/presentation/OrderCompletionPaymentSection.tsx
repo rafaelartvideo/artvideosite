@@ -299,7 +299,7 @@ export function OrderCompletionPaymentSection({
                 const changeDue=Math.max(0,cashDifference);
                 return (
                 <div key={installment.id} className="min-w-0 bg-card px-3 py-3 sm:px-4">
-                  <div className={cn("grid min-w-0 items-start gap-3",cash?"xl:grid-cols-[minmax(110px,0.75fr)_minmax(125px,0.85fr)_minmax(180px,1.15fr)_88px_minmax(140px,0.8fr)_42px]":"xl:grid-cols-[minmax(140px,0.9fr)_minmax(200px,1.5fr)_88px_minmax(140px,0.8fr)_42px]")}>
+                  <div className={cn("grid min-w-0 items-start gap-3",cash?"xl:grid-cols-[minmax(110px,0.75fr)_minmax(125px,0.85fr)_minmax(180px,1.15fr)_88px_42px]":"xl:grid-cols-[minmax(140px,0.9fr)_minmax(200px,1.5fr)_88px_42px]")}>
                     <FCurrencyInput
                       label={`Valor${completion.installments.length > 1 ? ` · ${index + 1}ª` : ""}`}
                       value={installment.amount}
@@ -328,7 +328,7 @@ export function OrderCompletionPaymentSection({
                           <PopoverTrigger asChild><button type="button" aria-label="Entenda o recebimento" className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:text-primary"><CircleHelp size={14} /></button></PopoverTrigger>
                           <PopoverContent className="z-[350] w-72 max-w-[85vw] text-sm leading-relaxed" align="end" side="top" sideOffset={8}>
                             <p className="mb-1 font-bold">Pagamento do cliente</p>
-                            <p>Marque apenas quando o cliente tiver pago. No cartão, marque quando a transação for aprovada, mesmo que o repasse da operadora ocorra depois. Em parcelas futuras ainda não pagas, deixe desmarcado. A baixa será conferida no Financeiro; esta marcação não movimenta o caixa.</p>
+                            <p>Marque apenas quando o cliente tiver pago. No cartão, marque quando a transação for aprovada, mesmo que o repasse da operadora ocorra depois. Em parcelas futuras ainda não pagas, deixe desmarcado. O horário será registrado automaticamente na conclusão da OS. A baixa será conferida no Financeiro; esta marcação não movimenta o caixa.</p>
                           </PopoverContent>
                         </Popover>
                       </div>
@@ -354,18 +354,6 @@ export function OrderCompletionPaymentSection({
                         </span>
                       </button>
                     </div>
-
-                    {installment.received ? (
-                      <FInput
-                        label="Data e hora do recebimento"
-                        type="datetime-local"
-                        value={installment.received_at}
-                        disabled={saving}
-                        onChange={(event: any) => completion.updateInstallment(installment.id, { received_at: event.target.value })}
-                      />
-                    ) : (
-                      <div className="hidden xl:block" />
-                    )}
 
                     <div className="flex justify-end xl:pt-[22px]">
                       <AdminIconButton
