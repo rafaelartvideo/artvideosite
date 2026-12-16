@@ -26,6 +26,7 @@ const TOOL_MODULE_SECTIONS: Record<string, string> = {
   pbx: "PABX Union",
   marketplace: "Marketplace Union",
   ai: "Union IA",
+  uni: "Uni — Assistente técnico",
   sac_digital: "SAC Digital",
 };
 
