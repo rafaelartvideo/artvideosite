@@ -48,6 +48,8 @@ function movementPaymentLabel(item: FinancialMovement) {
     : item.description_snapshot;
 }
 
+function moneyCents(value: unknown) { return Math.round(Number(value || 0) * 100); }
+
 function formatDateTime(value: string) {
   return new Date(value).toLocaleString("pt-BR");
 }
@@ -95,6 +97,10 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
     staleTime: 60_000,
   });
 
+  const settlement=settlementDetails.data;
+  const isPaymentMovement=selectedMovement?.movement_type==="receipt"||selectedMovement?.movement_type==="payment";
+  const showMovementAmount=!settlement||!isPaymentMovement||(moneyCents(selectedMovement?.amount)!==moneyCents(settlement.gross_amount)&&moneyCents(selectedMovement?.amount)!==moneyCents(settlement.net_amount));
+  const adjustments=settlement ? [{label:"Desconto",value:settlement.discount_amount,negative:true},{label:"Juros",value:settlement.interest_amount,negative:false},{label:"Multa",value:settlement.penalty_amount,negative:false},{label:"Outros acréscimos",value:settlement.other_additions,negative:false}].filter(item=>moneyCents(item.value)!==0) : [];
   const evidenceEntryId=selectedMovement?.movement_type==="receipt"&&selectedMovement.origin_order_id?selectedMovement.origin_entry_id:null;
   const canViewEvidence=hasPermission("finance.documents.view")||hasPermission("finance.documents.manage");
   const evidenceQuery=useQuery({queryKey:queryKeys.finance.attachments(activeOrganizationId||"none",evidenceEntryId||""),enabled:Boolean(canViewEvidence&&activeOrganizationId&&evidenceEntryId&&selectedMovement?.organization_id===activeOrganizationId),queryFn:()=>listFinancialAttachments(activeOrganizationId!,evidenceEntryId!),staleTime:60_000});
@@ -198,15 +204,17 @@ export function FinanceMovementsSection({ createSignal = 0, onInitialReady }: { 
         <div><dt className="text-xs text-muted-foreground">Conta</dt><dd className="text-sm font-semibold text-foreground">{accountById.get(selectedMovement.financial_account_id)?.name || "—"}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Tipo</dt><dd className="text-sm font-semibold text-foreground">{MOVEMENT_LABELS[selectedMovement.movement_type]}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Origem</dt><dd className="text-sm font-semibold text-foreground">{selectedMovement.origin_order_id ? <FinanceServiceOrderLink orderId={selectedMovement.origin_order_id} label={formatFinanceOriginLabel(selectedMovement.origin_label || "Ordem de Serviço") + (selectedMovement.is_warranty ? " · Garantia" : "")} /> : formatFinanceOriginLabel(selectedMovement.origin_label || "Movimentação financeira")}</dd></div>
-        <div><dt className="text-xs text-muted-foreground">Valor</dt><dd className={`text-sm font-semibold ${selectedMovement.direction === "credit" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>{selectedMovement.direction === "credit" ? "+" : "-"}{formatCurrency(selectedMovement.amount)}</dd></div>
+        {showMovementAmount&&<div><dt className="text-xs text-muted-foreground">Valor da movimentação</dt><dd className={`text-sm font-semibold ${selectedMovement.direction === "credit" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>{selectedMovement.direction === "credit" ? "+" : "-"}{formatCurrency(selectedMovement.amount)}</dd></div>}
         <div><dt className="text-xs text-muted-foreground">{["receipt","payment"].includes(selectedMovement.movement_type)?"Forma de pagamento":"Descrição"}</dt><dd className="break-words text-sm font-semibold text-foreground">{settlementDetails.data?.payment_method_name_snapshot || movementPaymentLabel(selectedMovement)}</dd></div>
         {settlementId && settlementDetails.data && <>
           {settlementDetails.data.settlement_status==="reversed"&&<div><dt className="text-xs text-muted-foreground">Situação</dt><dd className="text-sm font-semibold text-destructive">Baixa cancelada</dd></div>}
           
-          <div><dt className="text-xs text-muted-foreground">Taxa</dt><dd className="text-sm font-semibold">{formatCurrency(settlementDetails.data.fee_amount)}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">Valor bruto</dt><dd className="text-sm font-semibold">{formatCurrency(settlementDetails.data.gross_amount)}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">Valor líquido</dt><dd className="text-sm font-semibold">{formatCurrency(settlementDetails.data.net_amount)}</dd></div>
-          <div className="sm:col-span-2 lg:col-span-3"><dt className="text-xs text-muted-foreground">Parcelas vinculadas à baixa</dt><dd className="mt-1 space-y-1 text-sm">{settlementDetails.data.allocations.map((allocation, index) => <div key={index} className="flex flex-wrap items-baseline gap-x-2 gap-y-1"><span>{allocation.installment ? `Parcela ${allocation.installment.installment_number}/${allocation.installment.total_installments}` : "Parcela não identificada"}</span><span aria-hidden="true" className="text-muted-foreground">·</span><span className="whitespace-nowrap font-semibold tabular-nums">{formatCurrency(allocation.principal_amount)}</span></div>)}</dd></div>
+          {(adjustments.length>0||moneyCents(settlementDetails.data.principal_amount)!==moneyCents(settlementDetails.data.gross_amount))&&<div><dt className="text-xs text-muted-foreground">Valor original da baixa</dt><dd className="text-sm font-semibold tabular-nums text-foreground">{formatCurrency(settlementDetails.data.principal_amount)}</dd></div>}
+          {adjustments.map(item=><div key={item.label}><dt className="text-xs text-muted-foreground">{item.label}</dt><dd className={`text-sm font-semibold tabular-nums ${item.negative?"text-red-600 dark:text-red-400":"text-foreground"}`}>{item.negative?"−":"+"}{formatCurrency(item.value)}</dd></div>)}
+          <div><dt className="text-xs text-muted-foreground">{selectedMovement.movement_type==="receipt"?"Valor recebido":selectedMovement.movement_type==="payment"?"Valor pago":"Valor da baixa"}</dt><dd className={`text-sm font-bold tabular-nums ${selectedMovement.movement_type==="payment"?"text-red-600 dark:text-red-400":selectedMovement.movement_type==="receipt"?"text-emerald-600 dark:text-emerald-400":"text-foreground"}`}>{formatCurrency(settlementDetails.data.gross_amount)}</dd></div>
+          {moneyCents(settlementDetails.data.fee_amount)!==0&&<div><dt className="text-xs text-muted-foreground">Taxa financeira</dt><dd className="text-sm font-semibold tabular-nums text-red-600 dark:text-red-400">−{formatCurrency(settlementDetails.data.fee_amount)}</dd></div>}
+          {moneyCents(settlementDetails.data.net_amount)!==moneyCents(settlementDetails.data.gross_amount)&&<div><dt className="text-xs text-muted-foreground">Valor líquido</dt><dd className="text-sm font-semibold tabular-nums text-foreground">{formatCurrency(settlementDetails.data.net_amount)}</dd></div>}
+          <div className="sm:col-span-2 lg:col-span-3"><dt className="text-xs text-muted-foreground">Parcelas vinculadas à baixa</dt><dd className="mt-1 space-y-1 text-sm">{settlementDetails.data.allocations.map((allocation, index) => <div key={index} className="flex flex-wrap items-baseline gap-x-2 gap-y-1"><span>{allocation.installment ? `Parcela ${allocation.installment.installment_number}/${allocation.installment.total_installments}` : "Parcela não identificada"}</span>{(settlementDetails.data!.allocations.length>1||moneyCents(allocation.principal_amount)!==moneyCents(settlementDetails.data!.principal_amount))&&<><span aria-hidden="true" className="text-muted-foreground">·</span><span className="whitespace-nowrap font-semibold tabular-nums">{formatCurrency(allocation.principal_amount)}</span></>}</div>)}</dd></div>
         </>}
         {selectedMovement.origin_order_id && <div>
           <dt className="text-xs text-muted-foreground">OS concluída por</dt>
