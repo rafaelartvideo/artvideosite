@@ -600,6 +600,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
       onRetryPreparing={() => { void finance.detailQuery.refetch(); }}
       onClose={closeSelectedEntry}
       title={correctionOpen ? <span className="flex items-center gap-2"><AdminIconButton variant="secondary" ariaLabel="Voltar" title="Voltar" disabled={finance.correctPaymentPlanMutation.isPending} onClick={closePaymentCorrection}><ChevronLeft size={18}/></AdminIconButton><span>Corrigir lançamento</span></span> : reversingOpen ? "Cancelar baixa" : reportedOpen ? (unpaidCancellation?"Cancelar lançamento":"Cancelar recebimento informado") : finance.detailQuery.data?.id===selectedEntryId && ["cancelled","reversed"].includes(finance.detailQuery.data.approval_status) ? "Conta cancelada" : editingSelectedEntry ? "Editar lançamento" : settlementDialogOpen ? (finance.detailQuery.data && warrantyNeedsDetails(finance.detailQuery.data) ? "Preencher conta a receber da garantia" : isReceivable ? "Receber lançamento" : "Pagar lançamento") : isReceivable ? "Conta a receber" : "Conta a pagar"}
+      headerActions={!correctionOpen&&canCorrectSelectedPayment&&!reversingOpen&&!reportedOpen&&<AdminButton variant="tertiary" size="sm" disabled={finance.settlementMutation.isPending||finance.adjustInstallmentMutation.isPending||finance.correctPaymentPlanMutation.isPending} onClick={()=>{setCorrectionValid(false);setCorrectingPayment(true);}}><Pencil size={15}/><span className="hidden sm:inline">Corrigir pagamento</span><span className="sr-only sm:hidden">Corrigir pagamento</span></AdminButton>}
       titleAccessory={!editingSelectedEntry && settlementDialogOpen && finance.detailQuery.data?.id === selectedEntryId && warrantyNeedsDetails(finance.detailQuery.data) ? <Popover>
         <PopoverTrigger asChild><button type="button" aria-label="Informações sobre a garantia" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><CircleHelp size={16} aria-hidden="true"/></button></PopoverTrigger>
         <PopoverContent align="start" side="bottom" className="z-[310] w-80 max-w-[85vw] text-xs leading-relaxed">
@@ -661,6 +662,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
                 await Promise.all([finance.detailQuery.refetch(),finance.entriesQuery.refetch()]);
                 notifyAdmin("Dados da garantia salvos. Confira e confirme a baixa financeira.", "success");
               }}/>
+          : correctionOpen ? <FinancePaymentCorrection key={selectedEntryId} detail={finance.detailQuery.data} accounts={accounts} paymentMethods={paymentMethods} saving={finance.correctPaymentPlanMutation.isPending} onValidityChange={setCorrectionValid} onSave={async draft=>{await finance.correctPaymentPlanMutation.mutateAsync(draft);setCorrectingPayment(false);setCorrectionValid(false);notifyAdmin("Pagamento corrigido. Confira os dados antes de dar baixa.","success");}}/>
           : <FinanceSettlementDialog
           open={settlementDialogOpen}
           detail={finance.detailQuery.data}
@@ -669,9 +671,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           saving={finance.settlementMutation.isPending}
           forecastPending={finance.adjustInstallmentMutation.isPending}
           canAdjustInstallment={!isReceivable && canEdit}
-          canCorrectPayment={canEdit && canSettle}
-          correctionPending={finance.correctPaymentPlanMutation.isPending}
-          onCorrectPayment={async (draft) => { await finance.correctPaymentPlanMutation.mutateAsync(draft); }}
+
           onAdjustInstallment={adjustSelectedInstallment}
           onClose={() => { if (!finance.settlementMutation.isPending && !finance.adjustInstallmentMutation.isPending && !finance.correctPaymentPlanMutation.isPending) setSettlementDialogOpen(false); }}
           onSave={async (draft: FinancialSettlementDraft) => {
