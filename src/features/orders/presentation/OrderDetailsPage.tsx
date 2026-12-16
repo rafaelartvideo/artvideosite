@@ -31,6 +31,7 @@ import { OrderChecklistToolbarButton } from "@/features/checklists/presentation/
 import { OrderDetailsActions } from "./OrderDetailsActions";
 import { OrderCustomerDetailsSection, OrderDetailsContent, OrderEquipmentDetailsSection } from "./OrderDetailsContent";
 import { OrderDetailSectionTabs } from "./OrderDetailSectionTabs";
+import { UniOrderEntry } from "@/features/union-ai/presentation/UniToolPage";
 import { OrderHistoryPage } from "./OrderHistoryPage";
 import { OrderDocumentsPage } from "./OrderDocumentsPage";
 import { OrderSignatureRequestDialog } from "./OrderSignatureRequestDialog";
@@ -1047,6 +1048,7 @@ export function OrderDetailsPage(props: Props) {
           onOverviewChange={handleItemsOverviewChange}
         /> : <>
           {!isDisposal && hasPermission("orders.section.sla_cards") && <ServiceOrderSlaCards order={detail} slaHours={getSlaForOrder(detail.service_type_id, detail.situation_id, detail.situation)?.hours ?? null} visits={slaVisits.visits} onOpenRecords={() => onOpenSubpage("sla-records")} />}
+          {!monitorView && !isDisposal && !pendingEquipment && detail.organization_id && <UniOrderEntry key={detail.id} organizationId={detail.organization_id} orderId={detail.id} />}
           <OrderDetailsContent
             detail={detail}
             equipmentEditor={pendingEquipment ? props.equipmentEditor : undefined}
