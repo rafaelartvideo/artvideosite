@@ -1,0 +1,22 @@
+import {supabase} from "@/lib/supabase";
+import {rasterizeLabelPages} from "../presentation/LabelCanvas";
+import {type LabelDesign} from "../domain/label-design";
+import {serverOnline,type SharedPrinterServer} from "../domain/printer-preference";
+const db=supabase as any;
+export async function fetchSharedPrinters(org:string):Promise<SharedPrinterServer[]>{
+ const {data,error}=await db.from("union_print_servers").select("id,name,enabled,last_seen_at,printers").eq("organization_id",org).order("name").limit(100);
+ if(error)throw error;return (data||[]) as SharedPrinterServer[];
+}
+export async function dispatchSharedLabel({org,destination,servers,design,quantity,start,name,values}:{org:string;destination:string;servers:SharedPrinterServer[];design:LabelDesign;quantity:number;start:number;name:string;values:Record<string,string>}){
+ if(destination==="none")throw Error("Selecione uma impressora compartilhada.");
+ const [id,printer]=JSON.parse(destination);
+ const server=servers.find(s=>s.id===id&&serverOnline(s)&&s.printers.includes(printer));
+ if(!server)throw Error("A impressora selecionada está indisponível. Confira o agente e atualize a lista.");
+ const payload=await rasterizeLabelPages(design,quantity,start,[],values);
+ const dispatchId=crypto.randomUUID();
+ const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:name.slice(0,100),printer_name:(server.name+" · "+printer).slice(0,100),quantity,start_position:start,design,variables:values,batch:[],dispatch_id:dispatchId});
+ if(error)throw error;
+ const {error:queueError}=await db.rpc("queue_union_print_dispatch",{p_organization_id:org,p_server_id:id,p_printer:printer,p_width_mm:payload.width,p_height_mm:payload.height,p_pages:payload.pages,p_request_id:dispatchId});
+ if(queueError)throw queueError;
+ return dispatchId;
+}

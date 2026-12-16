@@ -47,7 +47,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   formatDate: (value?: string | null, time?: boolean) => string; equipmentSummary: (order: any) => string;
   pageSize: number; hasMore: boolean; loadingMore: boolean; loadMoreError: boolean; onLoadMore: () => void; onRetryLoadMore: () => void;
 }) {
-  const { profile, activeOrganizationId, hasModule } = useAuth();
+  const { profile, activeOrganizationId, hasModule, user } = useAuth();
   const [logisticsOrder, setLogisticsOrder] = useState<any | null>(null);
   const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
   const [expandedSituationOrderId, setExpandedSituationOrderId] = useState<string | null>(null);
@@ -106,6 +106,23 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   };
   const rowNumber = (index: number) => filteredRowNumber({ page: 1, pageSize, index });
   const availableSituations = (order: any) => getSituations(order.service_type_id, order.situation_id, order.situation);
+
+  const printLabelDirect = async (order: any) => {
+    if(!canPrint||printingOrderId)return;
+    setPrintingOrderId(order.id);
+    try{
+      if(activeOrganizationId&&user?.id&&hasModule("documents")&&(!order.organization_id||order.organization_id===activeOrganizationId)){
+        const {printOrderLabelDirect}=await import("@/features/print-center/application/print-order-label-direct");
+        if(await printOrderLabelDirect(activeOrganizationId,user.id,order)){
+          setActionToast({msg:"Etiqueta enviada ao servidor de impressão.",type:"success"});return;
+        }
+      }
+      const popup=openPrintWindow();
+      if(!popup)throw Error("Selecione uma impressora padrão na Central de impressão ou permita pop-ups.");
+      try{renderServiceOrderLabel(popup,order);}catch(e){popup.close();throw e;}
+    }catch(error){setActionToast({msg:systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),type:"error"});}
+    finally{setPrintingOrderId(null);}
+  };
 
   const printA4 = async (order: any) => {
     if (!canPrint || printingOrderId || hasPendingEquipment(order)) return;
@@ -169,7 +186,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       <DropdownMenuContent align="end" className="w-56" onClick={event => event.stopPropagation()}>
         {!hasAnyAction && <DropdownMenuItem disabled>Nenhuma ação disponível</DropdownMenuItem>}
 
-        {canPrint && hasPendingEquipment(order) && <DropdownMenuItem onSelect={() => { const popup = openPrintWindow(); if (!popup) { setActionToast({msg:"Permita pop-ups para imprimir a etiqueta.",type:"error"}); return; } try { renderServiceOrderLabel(popup,order); } catch(error) { popup.close(); setActionToast({msg:systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),type:"error"}); } }} className="font-semibold"><Printer size={15} /> Etiqueta</DropdownMenuItem>}
+        {canPrint && hasPendingEquipment(order) && <DropdownMenuItem disabled={!!printingOrderId} onSelect={()=>void printLabelDirect(order)} className="font-semibold"><Printer size={15} /> Etiqueta</DropdownMenuItem>}
         {canPrint && !hasPendingEquipment(order) && <DropdownMenuItem
           disabled={printingOrderId === order.id}
           onSelect={() => void printA4(order)}

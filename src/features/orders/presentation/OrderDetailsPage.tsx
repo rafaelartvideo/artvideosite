@@ -138,7 +138,8 @@ export function OrderDetailsPage(props: Props) {
     onEdit: openEdit, onClose, monitorView = false, monitorContact = null,
   } = props;
   const queryClient = useQueryClient();
-  const { activeOrganizationId, hasModule } = useAuth();
+  const { activeOrganizationId, hasModule, user } = useAuth();
+  const [labelPrinting,setLabelPrinting]=useState(false);
   const [printingFiscalId,setPrintingFiscalId]=useState<string|null>(null);
   const [downloadingFiscalId,setDownloadingFiscalId]=useState<string|null>(null);
   const [printingTemplateId, setPrintingTemplateId] = useState<string | null>(null);
@@ -726,25 +727,21 @@ export function OrderDetailsPage(props: Props) {
     } finally { setPrintingWarranty(false); }
   };
 
-  const printLabel = () => {
-    const showError = (message: string) => notifyAdmin(message, "error");
-    if (!detail?.os_number) {
-      showError("Não foi possível montar a etiqueta desta OS.");
-      return;
-    }
-
-    const popup = openPrintWindow();
-    if (!popup) {
-      showError("O navegador bloqueou a janela de impressão. Permita pop-ups para este site.");
-      return;
-    }
-
-    try {
-      renderServiceOrderLabel(popup, detail);
-    } catch (error) {
-      popup.close();
-      showError(systemErrorMessage(error, "Não foi possível preparar a etiqueta."));
-    }
+  const printLabel = async () => {
+    if(labelPrinting||!detail?.os_number||!canPrintDocuments)return;
+    setLabelPrinting(true);
+    try{
+      if(activeOrganizationId&&user?.id&&hasModule("documents")&&detail.organization_id===activeOrganizationId){
+        const {printOrderLabelDirect}=await import("@/features/print-center/application/print-order-label-direct");
+        if(await printOrderLabelDirect(activeOrganizationId,user.id,detail)){
+          notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");return;
+        }
+      }
+      const popup=openPrintWindow();
+      if(!popup){notifyAdmin("Selecione uma impressora padrão na Central de impressão ou permita pop-ups para imprimir.","error");return;}
+      try{renderServiceOrderLabel(popup,detail);}catch(error){popup.close();throw error;}
+    }catch(error){notifyAdmin(systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),"error");}
+    finally{setLabelPrinting(false);}
   };
 
   const emailTemplate = async (template: PrintTemplate) => {
@@ -901,7 +898,7 @@ export function OrderDetailsPage(props: Props) {
           <div className="flex flex-wrap items-center gap-2"><OrderReturnSwitcher order={detail} /><span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${getOrderStatusBadgeClass((detail.order_status as any)?.name)}`}>{(detail.order_status as any)?.name || "—"}</span>{detail.return_root_id && <span className="inline-flex items-center rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-700 dark:text-orange-300">Retorno</span>}{!returnDiagnosisActive && !(detail.completed_at && detail.closure_outcome === "rejected_quote_return") && (detail.situation as any)?.name && <StatusBadge status={(detail.situation as any).name} color={(detail.situation as any)?.color} />}{pendingEquipment && <StatusBadge status="Equipamento pendente" />}{showQuoteStatusBadge && <OrderQuoteStatusBadge status={quoteState!.status} />}{detail.completed_at ? <OrderLifecycleTag status="completed" /> : detail.is_solved ? <OrderLifecycleTag status="solved" /> : null}{detail.closure_outcome === "rejected_quote_return" && <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground">DEVOLVIDA SEM REPARO</span>}</div>
           <div className="flex w-full min-w-0 flex-col gap-2 border-t border-border pt-3 md:w-auto md:border-l md:border-t-0 md:pl-3 md:pt-0 md:flex-row md:flex-wrap md:items-center">
             <div className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2 max-md:[&>div>button]:h-full max-md:[&>div>button]:min-h-11 max-md:[&>div>button]:w-full max-md:[&>div>button]:flex-wrap max-md:[&>div>button]:whitespace-normal max-md:[&>div>button]:px-2 max-md:[&>div>button]:text-center max-md:[&>div>button]:text-xs md:flex md:w-auto md:flex-wrap">
-              {pendingEquipment && canPrintDocuments && <div className="min-w-0 flex-1 md:flex-none"><button type="button" onClick={printLabel} aria-label="Imprimir etiqueta" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Tag size={14} /> Etiqueta</button></div>}
+              {pendingEquipment && canPrintDocuments && <div className="min-w-0 flex-1 md:flex-none"><button type="button" disabled={labelPrinting} onClick={printLabel} aria-label="Imprimir etiqueta" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Tag size={14} /> Etiqueta</button></div>}
               {!pendingEquipment && (canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem onSelect={event => { event.preventDefault(); printLabel(); }} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><div key={"fiscal:"+d.id} className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-sm text-popover-foreground outline-none transition-colors hover:bg-muted/75 focus-within:bg-muted/60 dark:hover:bg-accent dark:focus-within:bg-accent">
                 <div className="min-w-0 flex-1 overflow-hidden px-1">
                   <span className="block break-words text-xs font-semibold leading-5">Nota fiscal · {d.model==="NFSE"?"Serviço":"Produto"}</span>
