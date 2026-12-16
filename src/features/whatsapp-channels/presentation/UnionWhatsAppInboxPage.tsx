@@ -1326,6 +1326,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   // a cada troca de conversa, protocolo ou filtro.
   const selectedIdRef=useRef(selectedId);
   selectedIdRef.current=selectedId;
+  const attendanceViewMountedRef=useRef(false);
+  useEffect(()=>{attendanceViewMountedRef.current=true;return()=>{attendanceViewMountedRef.current=false;};},[]);
   // Both embedded and full inboxes receive the confirmed documentary link.
   useEffect(()=>{
     const onOrderLinked=(event:Event)=>{
@@ -2184,7 +2186,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     const sameScope = () => organizationRef.current === org && accountRef.current === account;
     attendanceActionGate.current=true;
     setRunningAction(action);
-    if(action==="finish"){
+    const closeEmbeddedOnSuccess=embedded && (action==="finish" || action==="return_queue");
+    if(action==="finish" && !closeEmbeddedOnSuccess){
       setOptimisticFinish({id:conversationId,organizationId:org,account:account||null});
       setSelectedId(null);
       setSelectedFallback(null);
@@ -2201,6 +2204,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       // O status da conversa muda, mas a aba escolhida pelo operador não muda.
       // Atualizar o filtro atual e manter a conversa assumida aberta, mesmo fora da lista.
       if (!sameScope()) return;
+      // O modal não possui lista de conversas: fechar somente após confirmação do servidor.
+      if(closeEmbeddedOnSuccess){
+        conversationTotalCacheRef.current.clear();
+        conversationPageCacheRef.current.clear();
+        notifyAdmin(action==="finish"?"Atendimento finalizado com sucesso.":"Atendimento devolvido à fila.","success");
+        if(attendanceViewMountedRef.current && selectedIdRef.current===conversationId)onBack();
+        return;
+      }
       if (action !== "assume" && selectedIdRef.current === conversationId) {
         setSelectedId(null);
         setSelectedFallback(null);
@@ -2231,7 +2242,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       };
       if (successMessages[action]) notifyAdmin(successMessages[action],"success");
     } catch (reason) {
-      if(sameScope()){
+      if(sameScope() && attendanceViewMountedRef.current){
         if(action==="finish"&&!confirmed&&selectedIdRef.current===null){
           setSelectedFallback(original);
           setSelectedId(conversationId);
