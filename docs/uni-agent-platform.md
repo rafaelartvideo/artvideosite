@@ -1,29 +1,44 @@
 # Uni — agente técnico oficial da Union World
 
-## Distribuição
+## Distribuição e licenciamento
 
-O Uni é um agente independente, distribuído pela Union. Chave de módulo `uni`, permissão `uni.use`. Não depende de contratar a IA de redação. A Union administra a concessão e orçamento; cada empresa autoriza seus funcionários. Nenhuma empresa foi habilitada automaticamente.
+O Uni é um produto independente da Union World, integrado à infraestrutura Union IA. Chave `uni`, permissão `uni.use`. A Union define créditos e recursos contratados; cada empresa autoriza os seus funcionários. Nenhuma empresa é ativada automaticamente.
 
-## Implementado na branch
+A licença comercial fica em `uni_agent_entitlements`, separada de `organization_modules.settings`. Somente a administração Union, com associação direta, perfil ativo, `platform.management.manage` e `organizations.modules.manage`, pode alterar esses limites pelo endpoint autenticado. O módulo precisa ser habilitado também no catálogo e na empresa. Gestores podem consultar o consumo e administrar sua própria base técnica conforme permissões.
 
-- Ferramentas > Uni: página dedicada com conversa temporária, câmera, galeria, nova conversa e modo avançado.
-- Atalho contextual na OS e no Painel do Técnico. Sem chamada de IA na abertura: o usuário inicia a consulta.
-- Mascote 3D procedural WebGL, animado pelo estado de carregamento, com fallback e pausa fora da tela/aba oculta.
-- Ação autenticada `uni_chat` em `union-ai-text`. Licença, associação e permissões efetivas verificadas; cliente com RLS para OS comum e RPC de atribuição existente para técnico. Contexto minimizado; não envia cadastro de cliente, CPF, endereço ou número de série. Fotos somente por seleção explícita.
-- Terra padrão e Sol avançado (dependente da licença). Luna continua nas operações de redação atuais. Preços standard por milhão de tokens consultados em 16/12/2026: Terra US$1/5, Sol US$2/10 (entrada/saída). Reserva conservadora antes da chamada; cobranças calculadas pelos tokens retornados. Respostas de status incerto ficam reservadas para conciliação.
-- Testes de contrato e simulação da chamada à OpenAI, integrados a `npm run test:ci`.
+## Código desenvolvido na branch
 
-## Banco — ainda não aplicado
+- Página Ferramentas > Uni com conversas, histórico por usuário/empresa/OS, exclusão de conversa, câmera e galeria. Imagens são reduzidas a 1600px e reencodadas sem EXIF; não são arquivadas pelo agente.
+- Entrada contextual em detalhes de OS e Painel do Técnico. Os campos de OS comum passam por RLS e permissões; no painel restrito é usada a RPC de OS atribuída. Não há análise paga automática na abertura.
+- Chat com Terra e Sol, fonte de conhecimento recuperada e contexto autorizado. Sem alteração automática de OS. Respostas separam hipóteses e testes confirmados.
+- Mascote 3D procedural WebGL com movimento em estados de análise, escuta e fala, pausa em aba oculta, suporte a movimento reduzido e fallback.
+- Ditado local e leitura por voz local do navegador. Não inicia transmissão de áudio a um serviço de reconhecimento remoto. Depende de suporte e idioma instalado no dispositivo; não equivale a sessão de voz contínua.
+- Pesquisa pública de manuais sob confirmação explícita e licença; não envia contexto da OS, imagem, histórico ou base privada ao pedido com ferramenta web. Limite de uma chamada de pesquisa; fontes com links HTTPS.
+- Histórico persistente por empresa, funcionário, OS e escopo de permissão. Histórico do componente não é usado como fonte confiável para conversas persistentes. Anexos não são armazenados. Exclui a conversa e seus turnos por cascata.
+- Base global curada pela Union e base privada curada por gestor autorizado. Categoria, marca, modelo/chassi, componente, fonte e status. Rascunhos não entram na recuperação; busca textual PostgreSQL por termos relevantes, não embeddings. Não há transferência de reparos privados para a base global.
+- Cadastro e aprovação explícita de conhecimento técnico; nenhum aprendizado de hipóteses não confirmadas. Não há ingestão automática das OS finalizadas.
+- Relatório de gastos por empresa e usuário, pesquisas e reservas não conciliadas. Configuração comercial na ficha da empresa parceira.
+- Testes de aplicação com provedor simulado, testes estáticos, compilação dos componentes e fixture PostgreSQL isolado incorporados ao check de PR.
 
-O SQL candidato em `docs/uni/sql/01-agent-foundation.candidate.sql` prepara catálogo, permissão, ledger isolado, índices, RLS e funções internas de reserva/finalização. Mantém o módulo inativo. **Não é uma migração aplicada nem uma instrução para executar em produção.** Promover a uma migração gerada pelo Supabase CLI somente após ensaio PostgreSQL isolado. Validar concorrência, estados de erro, reconciliação de reservas antigas, limites e integração com planos e quotas comerciais. O uso do chat permanece indisponível enquanto a estrutura não existir e a Union não o liberar.
+## Cobrança
 
-## Pendências antes do merge
+Preços Standard confirmados em 16/12/2026: Terra US$1/5, Sol US$2/10 por milhão de tokens entrada/saída. Pesquisa web: US$0,01 por chamada mais tokens. Reserva inicial conservadora de US$0,10/0,20 (Terra/Sol) e adicional de US$0,40 para pesquisa. O valor reservado não é cobrança final; utiliza-se o consumo retornado pelo provedor. Falhas com faturamento incerto permanecem reservadas. A reserva é uma proteção conservadora, não garantia absoluta de teto em cada chamada.
 
-- Validar migração e concessão pelo catálogo/planos, configuração de créditos pela Union, conciliação, política de preços e relatório de uso do Uni por empresa e funcionário.
-- Histórico persistente com retenção, exclusão e RLS por empresa/usuário; recuperar somente mensagens autorizadas. Hoje o histórico está apenas na sessão do componente.
-- Memória de reparos confirmados, busca por categoria/marca/modelo/chassi/código da peça e documentos autorizados. Base global sem OS privadas; memórias de empresa segregadas. Pesquisa de manuais com fonte explícita.
-- Voz com consentimento, controle de custos e opção de desativar; anexos da OS sob seleção e autorização; análise visual com resolução validada.
-- Mascote final com identidade visual e GLB autoral, poses e sincronização de voz. O WebGL atual é um protótipo tridimensional original, não um render final.
-- Validação em navegador desktop e celular, testes em homologação com técnicos, simulação de bloqueios entre empresas e smoke test real da API após autorização de consumo.
+## SQL ainda candidato — não executar em produção
 
-Fontes: https://developers.openai.com/api/docs/pricing e https://developers.openai.com/api/docs/models/gpt-6.1-terra.
+`docs/uni/sql/01-agent-foundation.candidate.sql`: catálogo, permissões, licenças, cotas, ledger e funções de relatório.
+`docs/uni/sql/02-conversations-knowledge.candidate.sql`: conversas e conhecimento técnico, RLS, grants restritos ao serviço, recuperação textual.
+`supabase/tests/uni-agent-fixture.sql`: fixture descartável para o CI; não utiliza credenciais de produção.
+
+Os SQLs devem ser promovidos a migrações oficiais após ensaio em banco isolado e conferência das dependências reais. O módulo fica inativo por padrão; a branch não altera produção.
+
+## Critérios antes do merge e liberação
+
+1. Aprovar todos os checks da revisão final, executar migrações em homologação, confirmar escopos e concorrência, testar revogação e exclusão de dados, validar reservas e conciliação com o provedor.
+2. Validar os modelos habilitados na chave, uso real, câmera, fotos, fala, estados e responsividade em desktop/celular. Revisar a UI com técnicos e definir a versão visual final do mascote.
+3. Definir retenção e exclusão administrativa de históricos, política de privacidade e autorização das imagens. Implementar conciliação operacional das reservas, auditoria de alteração de licença e relatórios comerciais finais.
+4. Popular a base global com documentação autorizada e revisar um conjunto representativo de reparos reais. Avaliar respostas por marca/modelo/categoria. Implementar ingestão estruturada e aprovada a partir de OS concluídas, pesquisa semântica e diagnóstico guiado mais estruturado.
+5. Confirmar preço comercial, margem, assinatura e créditos; não ativar o módulo por inclusão automática em planos. O conhecimento de todos os modelos não é garantido.
+6. Somente depois de aprovação, preparar merge e publicação em etapas; manter a Artvideo como primeiro piloto.
+
+Referências: https://developers.openai.com/api/docs/pricing e https://developers.openai.com/api/docs/guides/tools-web-search.
