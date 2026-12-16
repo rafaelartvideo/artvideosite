@@ -1,13 +1,24 @@
 import { useState } from "react";
-import { ArrowLeft, Bot } from "lucide-react";
+import { ArrowLeft, Bot, BookOpen, Coins } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminDialog, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { UniChatPanel } from "./UniChatPanel";
+import { UniKnowledgePanel } from "./UniKnowledgePanel";
+import { UniUsagePanel } from "./UniUsagePanel";
 
 export function UniToolPage({onBack}:{onBack:()=>void}){
  const {activeOrganizationId,hasModule,hasPermission}=useAuth();
+ const [tab,setTab]=useState<"chat"|"knowledge"|"usage">("chat");
+ const canKnowledge=hasPermission("uni.knowledge.manage"),canUsage=hasPermission("uni.usage.view")||hasPermission("settings.update");
  if(!activeOrganizationId||!hasModule("uni")||!hasPermission("uni.use"))return null;
- return <div className="space-y-3"><div className="flex justify-end"><BtnSecondary onClick={onBack}><ArrowLeft size={15}/> Voltar</BtnSecondary></div><UniChatPanel key={activeOrganizationId} organizationId={activeOrganizationId}/></div>;
+ const visibleTab=tab==="knowledge"&&!canKnowledge||tab==="usage"&&!canUsage?"chat":tab;
+ return <div className="space-y-3">
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <div className="flex flex-wrap gap-2"><BtnSecondary onClick={()=>setTab("chat")}><Bot size={15}/> Conversas</BtnSecondary>{canKnowledge&&<BtnSecondary onClick={()=>setTab("knowledge")}><BookOpen size={15}/> Base técnica</BtnSecondary>}{canUsage&&<BtnSecondary onClick={()=>setTab("usage")}><Coins size={15}/> Consumo</BtnSecondary>}</div>
+   <BtnSecondary onClick={onBack}><ArrowLeft size={15}/> Voltar</BtnSecondary>
+  </div>
+  {visibleTab==="chat"?<UniChatPanel key={activeOrganizationId} organizationId={activeOrganizationId}/>:visibleTab==="knowledge"?<UniKnowledgePanel key={activeOrganizationId} organizationId={activeOrganizationId}/>:<UniUsagePanel key={activeOrganizationId} organizationId={activeOrganizationId}/>}
+ </div>;
 }
 export function UniOrderEntry({organizationId,orderId,technicianContext=false}:{organizationId:string;orderId:string;technicianContext?:boolean}){
  const {activeOrganizationId,hasModule,hasPermission}=useAuth();
