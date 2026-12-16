@@ -6,6 +6,7 @@ import { assertOrderRulesForStage } from "../infrastructure/order-rules-validati
 import {
   attachOrderSituationDocument,
   getOrderCompletionEvidenceConfig,
+  removeOrderSituationDocument,
 } from "../infrastructure/order-documents.repository";
 import { issueWarrantyCertificate, listWarrantyOptions, printWarrantyCertificate, type WarrantyOption, type WarrantyCertificate } from "./order-warranty";
 import {
@@ -152,6 +153,8 @@ export function useOrderCompletion({
   const [paymentProofRequired, setPaymentProofRequired] = useState(false);
   const [deliveryEvidenceEnabled, setDeliveryEvidenceEnabled] = useState(false);
   const [deliveryEvidenceRequired, setDeliveryEvidenceRequired] = useState(false);
+  const [removingEvidenceId,setRemovingEvidenceId]=useState<string|null>(null);
+  const removingEvidenceRef=useRef(false);
   const [deliveryEvidenceFiles, setDeliveryEvidenceFiles] = useState<File[]>([]);
   const [deliveryEvidenceAttachmentTypeId, setDeliveryEvidenceAttachmentTypeId] = useState("");
   const [deliveryEvidenceAlreadyOnOrder, setDeliveryEvidenceAlreadyOnOrder] = useState(false);
@@ -400,14 +403,24 @@ export function useOrderCompletion({
     if (requestId !== paymentProofRequirementRequestRef.current) return;
     setPaymentProofAttachmentTypeId(config.payment_attachment_type_id || "");
     setDeliveryEvidenceAttachmentTypeId(config.delivery_attachment_type_id || "");
-    // Preserve an unsaved local selection when a different evidence arrives by phone.
+    // Preserve unsaved local selections, but clear saved flags when the last evidence is removed.
     setPaymentProofAlreadyOnOrder(config.payment_attached);
     setDeliveryEvidenceAlreadyOnOrder(config.delivery_attached);
+    if(!config.payment_attached)setPaymentProofAttached(false);
+    if(!config.delivery_attached)setDeliveryEvidenceAttached(false);
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["orders", organizationId, String(detail.id), "situation-documents"] }),
       queryClient.invalidateQueries({ queryKey: ["orders", organizationId, String(detail.id), "situation-documents-count"] }),
     ]);
   }, [open, detail?.id, detail?.organization_id, queryClient]);
+
+  const removeSavedEvidence=async(linkId:string)=>{
+    if(!open||removingEvidenceRef.current||!hasPermission("orders.documents.remove"))return;
+    removingEvidenceRef.current=true;setRemovingEvidenceId(linkId);
+    try{await removeOrderSituationDocument(linkId);await refreshPaymentProofFromMobile();showToast({msg:"Evidência removida da OS.",type:"success"});}
+    catch(error){showToast({msg:formatError(error),type:"error"});}
+    finally{removingEvidenceRef.current=false;setRemovingEvidenceId(null);}
+  };
 
   const choosePaymentProof = (file: File | null) => {
     if (!file) {
@@ -704,6 +717,7 @@ export function useOrderCompletion({
       showToast({ msg: warrantyError || "Carregando opções de garantia.", type: "error" });
       return;
     }
+    if (removingEvidenceRef.current) return;
     if (paymentProofRequirementLoading || paymentProofRequirementError) {
       showToast({ msg: paymentProofRequirementError || "Verificando a exigência do comprovante de pagamento.", type: "error" });
       return;
@@ -851,6 +865,7 @@ export function useOrderCompletion({
     paymentProofOsNumber: detail?.os_number ? String(detail.os_number) : null,
     refreshPaymentProofFromMobile,
     canAttachPaymentProof: hasPermission("orders.section.images"),
+    canRemoveEvidence: hasPermission("orders.documents.remove"), removingEvidenceId, removeSavedEvidence,
     installmentTotal, installmentDifference, totalPaidNow, openAmount,
     financeOptions, financeOptionsLoading, financeOptionsError, financeValidationMessage, completionAttempted,
     commercialItems, commercialItemsLoading, commercialItemsError,
