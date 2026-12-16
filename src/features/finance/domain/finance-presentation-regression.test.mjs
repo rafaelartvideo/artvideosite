@@ -210,8 +210,10 @@ test("settlement supports inline payable installment adjustment with back naviga
   assert.doesNotMatch(dialog, /Salvar ajuste/);
   assert.doesNotMatch(dialog, /forecastEdit\.reason/);
   assert.match(dialog, /Valor atualizado durante a baixa financeira/);
-  assert.match(dialog, /<ArrowLeft size=\{16\} \/> Voltar/);
-  assert.match(dialog, /disabled=\{saving \|\| forecastBusy \|\| Boolean\(forecastEdit\)\}/);
+  assert.match(entries, /form="finance-settlement-form"/);
+  assert.match(dialog, /id="finance-settlement-form"/);
+  assert.match(dialog, /onBusyChange\(saving \|\| forecastBusy \|\| Boolean\(forecastEdit\)\)/);
+  assert.match(entries, /disabled=\{settlementFormBusy\|\|finance.settlementMutation.isPending\|\|finance.adjustInstallmentMutation.isPending\}/);
   assert.match(entries, /finance\.adjustInstallmentMutation\.mutateAsync/);
   assert.match(entries, /await finance\.detailQuery\.refetch\(\)/);
 });
@@ -447,7 +449,7 @@ test("finance X does not expand the modal to Resumo before closing in A pagar or
   assert.match(entries, /onClose=\{closeSelectedEntry\}/);
   assert.match(entries, /onClick=\{closeSelectedEntry\}>Fechar<\/AdminButton>/);
   assert.match(entries, /onClose=\{closeEditor\}/);
-  assert.match(entries, /onClose=\{\(\) => \{ if \(!finance\.settlementMutation\.isPending/);
+  assert.match(entries, /onClick=\{\(\) => \{ if \(!finance\.settlementMutation\.isPending/);
   assert.match(entries, /settlementDialogOpen \|\| editingSelectedEntry/);
 });
 
@@ -559,4 +561,28 @@ test("recebimento inicia pela quitação total e fecha diretamente quando não s
  assert.doesNotMatch(dialog,/await onSave\(draft\);\s*onClose\(\)/);
  assert.match(entries,/const fullySettled = Boolean\(draft.settle_all \|\| Math.round\(Number\(draft.principal_amount\)\*100\) >= openCents\)/);
  assert.match(entries,/await finance.settlementMutation.mutateAsync\(draft\);[\s\S]*?if \(fullySettled\) \{[\s\S]*?onSelectEntry\(null\);\s*return;\s*\}\s*setLastSettledEntryId\(selectedEntryId\);\s*setSettlementDialogOpen\(false\);/);
+});
+
+test("baixa e correção compartilham rodapé fixo e controles do CRM",()=>{
+ const entries=source("FinanceEntriesSection.tsx");
+ const dialog=source("FinanceSettlementDialog.tsx");
+ const correction=source("FinancePaymentCorrection.tsx");
+ const reasons=source("FinanceCancellationReasonField.tsx");
+ assert.match(entries,/form="finance-settlement-form"/);
+ assert.match(entries,/form="finance-payment-correction"/);
+ assert.match(entries,/Corrigir lançamento\{finance.detailQuery.data\?\.origin_type==="service_order"/);
+ assert.doesNotMatch(dialog,/> Confirmar baixa<\/AdminButton>/);
+ assert.match(dialog,/<Section title=\{<span[^>]+>Parcelas e formas/);
+ assert.match(dialog,/contentClassName="divide-y divide-border"/);
+ assert.doesNotMatch(dialog,/className="space-y-2 rounded-lg border border-border p-2"/);
+ assert.match(correction,/role="checkbox" aria-checked=\{r.received\}/);
+ assert.match(correction,/translate-x-\[18px\]/);
+ assert.match(correction,/transition-\[grid-template-columns,opacity\]/);
+ assert.match(correction,/<Popover open=\{moreOpen\} onOpenChange=\{setMoreOpen\}><PopoverTrigger asChild><button/);
+ assert.match(correction,/split\(n\);setMoreOpen\(false\)/);
+ assert.doesNotMatch(correction,/Total distribuído:/);
+ assert.match(correction,/sum!==editableTotal&&<p role="alert"/);
+ assert.match(reasons,/transition-\[grid-template-columns\]/);
+ assert.match(reasons,/creating\?<Check size=\{17\}\/>:<Plus size=\{17\}\/>/);
+ assert.match(reasons,/onChange\(previousValue\)/);
 });
