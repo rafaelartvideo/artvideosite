@@ -1,4 +1,4 @@
-import { createUniThread, findUniKnowledge, handleUniHistory, loadUniThread, loadUniTurns, saveUniTurn } from "./uni-storage.ts";
+import { createUniThread, findUniKnowledge, handleUniHistory, handleUniManagement, loadUniThread, loadUniTurns, saveUniTurn } from "./uni-storage.ts";
 // Separate agent, no writes to orders and no client-selected model identifiers.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const redact=(value:unknown,max:number)=>String(value??"").slice(0,max)
@@ -69,6 +69,10 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  const scope={organizationId,userId,orderId:orderId||null,technicianContext:Boolean(orderId&&body.technician_context===true),
   permissionScope:orderId?[...permissions].filter(k=>String(k).startsWith("orders.")||String(k).startsWith("technician_panel.")||String(k).startsWith("uni.")).sort().join("|"):"general"};
  if(["uni_threads","uni_history","uni_delete"].includes(body.action))return await handleUniHistory(db,scope,body,respond);
+ if(["uni_status","uni_usage","uni_knowledge_list","uni_knowledge_create","uni_knowledge_review"].includes(body.action)){
+  if(orderId)return respond({error:"Ação administrativa não vinculada à OS."},400);
+  return await handleUniManagement(db,scope,body,permissions,license.settings,respond);
+ }
  if(!isChat)return respond({error:"Ação inválida."},400);
  if(research&&license.settings?.allow_web_search!==true)return respond({error:"Pesquisa externa não contratada."},403);
  let thread:any=null;
@@ -92,7 +96,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  const reservation=reservations?.[0];
  if(quotaError||!reservation?.reservation_id||!["gpt-6.1-terra","gpt-6.2-sol"].includes(reservation.model_id)){
   const msg=String(quotaError?.message||"Uni ainda não disponível.");
-  const permitted=["Uni não contratado ou indisponível","Sem permissão para utilizar o Uni","Modo avançado não contratado","Limite mensal do Uni atingido","Limite diário do Uni atingido","Aguarde antes de enviar novamente"];
+  const permitted=["Pesquisa externa não contratada","Uni não contratado ou indisponível","Sem permissão para utilizar o Uni","Modo avançado não contratado","Limite mensal do Uni atingido","Limite diário do Uni atingido","Aguarde antes de enviar novamente"];
   return respond({error:permitted.includes(msg)?msg:"Uni ainda não disponível."},429);
  }
  const input:any[]=[...history.map((m:any)=>({role:m.role,content:redact(m.text,1600)})),{role:"user",content:[
