@@ -19,6 +19,8 @@ import { OrderCallAction } from "./OrderCallAction";
 import type { useOrderCompletion } from "../application/useOrderCompletion";
 import type { OrderCommercialItem } from "../infrastructure/order-commercial-items.repository";
 import { OrderCompletionPaymentActions, OrderCompletionPaymentSection, OrderCompletionEvidenceSection } from "./OrderCompletionPaymentSection";
+import { useScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
+import { closeMobileOrderChecklistSession, type MobileOrderChecklistSession } from "@/features/checklists/infrastructure/order-mobile-checklist.gateway";
 import { OrderChecklistMobileBridge } from "@/features/checklists/presentation/OrderChecklistMobileBridge";
 import { OrderConclusionButton } from "./OrderConclusionButton";
 import { useAuth } from "@/lib/auth";
@@ -198,6 +200,7 @@ export function OrderCompletionModal({
   onCancelPreparing?: () => void;
   formatCurrency: (value: number) => string;
 }) {
+  const mobileSessionOwner=useScopedMobileSessionOwner<MobileOrderChecklistSession>(`${completion.open}:${detail?.organization_id||""}:${detail?.id||completion.paymentProofOrderId||""}:payment-proof`,closeMobileOrderChecklistSession);
   const [addressExpanded, setAddressExpanded] = useState(false);
 
   useEffect(() => {
@@ -501,6 +504,7 @@ export function OrderCompletionModal({
         <Section title="Evidências de conclusão" actions={
           completion.canAttachPaymentProof && completion.paymentProofOrderId ? (
             <OrderChecklistMobileBridge
+              sessionOwner={mobileSessionOwner}
               orderId={completion.paymentProofOrderId}
               osNumber={completion.paymentProofOsNumber}
               scope="payment-proof"
