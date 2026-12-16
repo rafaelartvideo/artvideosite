@@ -289,7 +289,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
       loadMoreError={!loading && loadMoreError} onLoadMore={onLoadMore} onRetry={onRetryLoadMore}>
       {loading ? null : filtered.length === 0 ? (
-        <EmptyState icon={ClipboardList} title="Nenhuma OS encontrada" message={hasActiveFilters ? "Tente ajustar os filtros." : "Crie a primeira OS com o botão Nova OS."} />
+        <EmptyState fillViewport icon={ClipboardList} title="Nenhuma OS encontrada" message={hasActiveFilters ? "Tente ajustar os filtros." : "Crie a primeira OS com o botão Nova OS."} />
       ) : (
         <>
           <div className="divide-y divide-[#0d1b2e]/8 md:hidden">
