@@ -249,7 +249,7 @@ export function MobileOrderEditPage() {
     setNotice(null);
     try {
       await uploadMobileOrderEditPhoto(pairing.id, pairing.token, kind, file);
-      setNotice({ type: "success", text: kind === "label" ? "Foto da etiqueta adicionada à OS." : "Foto do equipamento adicionada à OS." });
+      setNotice({ type: "success", text: kind === "label" ? "Foto da etiqueta adicionada à OS." : "Foto do sintoma adicionada à OS." });
     } catch (error) {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Não foi possível enviar a foto." });
     } finally {
