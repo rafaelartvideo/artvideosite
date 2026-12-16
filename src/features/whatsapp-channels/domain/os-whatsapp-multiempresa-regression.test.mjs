@@ -1924,3 +1924,21 @@ test("modal externo fecha após finalizar ou devolver à fila, sem exibir seleç
  assert.match(action,/await refresh\(true\)/);
  assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
 });
+
+
+test("rascunhos de novos clientes mostram a foto confirmada sem criar protocolo ao abrir", async()=>{
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const compact=read("src/features/whatsapp-channels/presentation/WhatsAppDraftConversation.tsx");
+  const effect=inbox.slice(inbox.indexOf("const embeddedDraftPhone="),inbox.indexOf("// Only the OS modal supplies this draft"));
+  assert.match(effect,/readyAccount===accountIdentity/);
+  assert.match(effect,/JSON.stringify\(\[activeOrganizationId,activeChannelPhone,embeddedDraftPhone\]\)/);
+  assert.match(effect,/"check_number",\{phone:embeddedDraftPhone\}/);
+  assert.match(effect,/if\(!cancelled\)setEmbeddedAvatar/);
+  assert.match(effect,/embeddedAvatar\?\.scope===embeddedAvatarScope/);
+  assert.doesNotMatch(effect,/startUnionWhatsApp|send_text|send_media/);
+  assert.match(inbox,/src=\{resolvedEmbeddedAvatar\?\.url\}/);
+  assert.match(compact,/"check_number",\{phone\}/);
+  assert.match(compact,/avatar\?\.scope===avatarScope && activeOrganizationId===organizationId/);
+  for(const [name,source] of [["inbox",inbox],["compact",compact]])
+    assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
