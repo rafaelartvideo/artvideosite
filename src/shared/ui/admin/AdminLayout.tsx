@@ -77,9 +77,9 @@ export function AdminButton({
   };
 
   const sizes: Record<AdminButtonSize, string> = {
-    sm: "gap-1.5 px-3 py-2 text-xs",
-    md: "gap-2 px-4 py-2.5 text-sm",
-    lg: "gap-2 px-5 py-3 text-sm",
+    sm: "min-h-9 gap-1.5 px-3 py-1.5 text-xs",
+    md: "min-h-10 gap-2 px-4 py-2 text-sm",
+    lg: "min-h-11 gap-2 px-5 py-2.5 text-sm",
   };
 
   const handleClick: React.MouseEventHandler<HTMLButtonElement> = event => {
@@ -211,7 +211,7 @@ export function AdminIconButton({
     data-admin-icon-button-variant={effectiveVariant}
     data-admin-has-spinner={resolvedLoading ? "true" : undefined}
     className={cn(
-      "inline-flex h-8 w-8 cursor-default items-center justify-center overflow-hidden rounded-lg bg-clip-padding transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-default disabled:opacity-40",
+      "inline-flex h-9 w-9 cursor-default items-center justify-center overflow-hidden rounded-lg bg-clip-padding transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-default disabled:opacity-40",
       activeStateAction ? activeStateClass : variants[effectiveVariant],
       className,
     )}
@@ -276,7 +276,7 @@ export function AdminSegmentedControl<T extends string>({
   disabled?: boolean;
   className?: string;
 }) {
-  return <div className={cn("grid min-w-0 overflow-hidden rounded-lg border border-border bg-card", className)}>
+  return <div className={cn("grid min-w-0 gap-0.5 rounded-lg border border-border bg-card p-0.5", className)}>
     {options.map((option) => (
       <button
         key={option.value}
@@ -285,8 +285,8 @@ export function AdminSegmentedControl<T extends string>({
         aria-pressed={value === option.value}
         onClick={() => onChange(option.value)}
         className={cn(
-          "cursor-default rounded-md border border-transparent px-3 py-2.5 text-xs font-black tracking-wide transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset",
-          value === option.value ? "bg-primary-soft text-primary ring-1 ring-inset ring-primary" : "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+          "admin-segment-control cursor-default rounded-lg border border-transparent px-3 py-2 text-xs font-semibold tracking-wide transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset",
+          value === option.value ? "bg-primary-soft text-primary border-primary" : "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
           disabled && "cursor-default opacity-70",
         )}
       >
