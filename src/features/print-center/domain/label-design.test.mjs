@@ -41,3 +41,24 @@ test("rotas, ACL, editor e impressão usam os componentes do CRM",async()=>{
  for(const table of ["union_label_templates","union_print_jobs","union_printer_profiles"])assert.ok(sql.includes("alter table public."+table+" enable row level security"));
  assert.match(sql,/user_id=\(select auth.uid\(\)\)/);assert.match(sql,/private.can_manage_own_operation_config/);
 });
+
+test("servidor compartilhado usa fila durável, ACL de empresa e wake sem conteúdo",async()=>{
+ const sql=readFileSync("supabase/migrations/20261216195100_union_print_servers.sql","utf8");
+ const agent=readFileSync("tools/print-agent/RemotePrintWorker.cs","utf8");
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
+ assert.ok((await transformWithEsbuild(panel,"PrintServersPanel.tsx",{loader:"tsx"})).code);
+ assert.match(sql,/alter table private\.union_print_dispatch enable row level security/);
+ assert.match(sql,/x\.organization_id=p_organization_id/);
+ assert.match(sql,/s\.realtime_user_id=auth.uid\(\)/);
+ assert.match(sql,/realtime\.send\('\{\}'::jsonb,'wake'/);
+ assert.match(sql,/for update skip locked/);
+ assert.match(sql,/status='uncertain',pages='\[\]'/);
+ assert.match(agent,/TimeSpan\.FromMinutes\(5\)/);
+ assert.match(agent,/TimeSpan\.FromSeconds\(25\)/);
+ assert.match(agent,/AllowedPrinters/);
+ assert.match(agent,/Channel\.CreateBounded/);
+ assert.match(agent,/claim_union_fila_print_job/);
+ assert.match(page,/queue_union_print_dispatch/);
+ assert.match(page,/get_union_print_dispatch_status/);
+});
