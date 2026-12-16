@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { renewOwnedMobileLease } from "../_shared/mobile-session-lease.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,11 +34,12 @@ type CaptureSession = {
   pairing_code_hash: string | null;
   status: "active" | "closed" | "expired";
   expires_at: string;
+  created_at: string;
   connected_at: string | null;
   last_seen_at: string | null;
 };
 
-const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,capture_context,product_photo_count,product_has_cover,quote_targets,service_order_id";
+const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,created_at,connected_at,last_seen_at,capture_context,product_photo_count,product_has_cover,quote_targets,service_order_id";
 
 function randomToken() {
   const bytes = new Uint8Array(32);
@@ -188,7 +190,7 @@ async function sessionByToken(admin: AdminClient, sessionId: string, token: stri
   const session = data as CaptureSession;
   if (session.status !== "active") return null;
   if (new Date(session.expires_at).getTime() <= Date.now()) {
-    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
     return null;
   }
   return session;
@@ -368,9 +370,10 @@ Deno.serve(async (request) => {
         return json({ success: false, error: "Acesso à empresa não permitido." }, 403);
       }
 
+      await renewOwnedMobileLease(admin, session);
       const isExpired = new Date(session.expires_at).getTime() <= Date.now();
       if (isExpired && session.status === "active") {
-        await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+        await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
       }
 
       const lastEventId = Math.max(0, Number(input.last_event_id || 0) || 0);
@@ -448,11 +451,12 @@ Deno.serve(async (request) => {
       const sessionId = String(input.session_id || "").trim();
       const session = await ownedSession(admin, sessionId, user.id);
       if (!session) return json({ success: true });
-      await removeSessionPhotos(admin, session.id);
-      await admin
+      const { error: closeError } = await admin
         .from("device_capture_sessions")
         .update({ status: "closed", updated_at: new Date().toISOString() })
         .eq("id", session.id);
+      if (closeError) throw closeError;
+      await removeSessionPhotos(admin, session.id);
       return json({ success: true });
     }
 
