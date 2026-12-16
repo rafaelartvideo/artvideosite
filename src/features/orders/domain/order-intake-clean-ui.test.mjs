@@ -21,13 +21,15 @@ test("endereço exibe somente a obrigatoriedade e valida ao salvar; consulta CEP
  assert.match(loc,/<FInput label="CEP" required/);
 });
 
-test("posse do equipamento vem logo após o cliente na criação, edição e detalhes",()=>{
+test("posse segue o cliente na criação e edição e fica ao lado do problema nos detalhes",()=>{
  const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
  assert.match(editor,/<OrderCustomerSection[^\n]*\/>\s*\{!isDisposal&&serviceLocationSection\}\s*\{equipmentSection\}/);
  assert.equal((editor.match(/&&serviceLocationSection\}/g)||[]).length,1);
  const details=read("src/features/orders/presentation/OrderDetailsContent.tsx");
- assert.match(details,/<OrderCustomerDetailsSection detail=\{detail\}[\s\S]*?\/>\s*\{!isReturnOrder && !isDisposal && hasPermission\("orders\.section\.service_location"\) && \(/);
- assert.ok(details.indexOf('<Section title={detail.order_intake_mode') < details.indexOf('<Section title="Dados de endereço">'));
+ assert.match(details,/const showServiceLocation = !isReturnOrder && !isDisposal && hasPermission\("orders\.section\.service_location"\)/);
+ assert.match(details,/const showProblem = !isDisposal && Boolean\(reportedProblem\) && hasPermission\("orders\.section\.problem"\)/);
+ assert.match(details,/\(showProblem \|\| showServiceLocation\) && <div className=\{\x60grid min-w-0 gap-5 \$\{showProblem && showServiceLocation \? "lg:grid-cols-2" : "grid-cols-1"\}/);
+ assert.match(details,/\{showProblem && \([\s\S]*?Descrição do problema[\s\S]*?<\/Section>\s*\)\}\s*\{showServiceLocation && \([\s\S]*?Posse do equipamento/);
 });
 
 
