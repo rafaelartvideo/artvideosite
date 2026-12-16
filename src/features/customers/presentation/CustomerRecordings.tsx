@@ -1,6 +1,7 @@
 import { useEffect,useRef,useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Mic,Play,Pause,ArrowDownLeft,ArrowUpRight,LoaderCircle } from "lucide-react";
+import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
+import { Mic,Play,Pause,ArrowDownLeft,ArrowUpRight } from "lucide-react";
 import { supabase,supabaseUrl } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { AdminDialog,AdminIconButton,BtnSecondary,Section } from "@/shared/ui/admin/AdminLayout";
@@ -10,7 +11,6 @@ import { createRecordingsApi,formatRecordingDuration,type RecordingPage,type Rec
 import { formatPbxNumber } from "@/features/telephony/domain/pbx-display";
 
 const PAGE_SIZE=20;
-const LOADING_DELAY_MS=700;
 const directions={inbound:"Entrada",outbound:"Saída",internal:"Interna"};
 export function RecordingsList({organizationId,customerId,phone,inModal}:{organizationId:string;customerId?:string;phone?:string;inModal:boolean}){
  const {user}=useAuth();
@@ -23,14 +23,7 @@ export function RecordingsList({organizationId,customerId,phone,inModal}:{organi
    const {data,error}=await (phone?supabase.rpc("pbx_contact_recordings",{p_organization_id:organizationId,p_phone:phone,p_page:pageParam,p_page_size:PAGE_SIZE}):supabase.rpc("crm_customer_recordings",{p_organization_id:organizationId,p_customer_id:customerId,p_page:pageParam,p_page_size:PAGE_SIZE})).abortSignal(signal);
    if(error)throw error;return data as RecordingPage;
   },getNextPageParam:(last,pages)=>last.rows.length&&pages.length*PAGE_SIZE<(pages[0]?.total??0)?pages.length+1:undefined});
- const [showLoading,setShowLoading]=useState(false);
- const pending=q.isPending&&q.isFetching;
- useEffect(()=>{
-  setShowLoading(false);
-  if(!pending)return;
-  const timer=window.setTimeout(()=>setShowLoading(true),LOADING_DELAY_MS);
-  return()=>window.clearTimeout(timer);
- },[pending]);
+ const pending=q.isPending&&q.isFetching&&!q.data;
  const rows=Array.from(new Map((q.data?.pages??[]).flatMap(p=>p.rows).map(row=>[row.id,row] as const)).values());
  const total=q.data?.pages[0]?.total??0;
  const updateFade=()=>{const el=scroll.current;if(el)setFade(el.scrollHeight-el.clientHeight-el.scrollTop>4);};
@@ -64,7 +57,7 @@ export function RecordingsList({organizationId,customerId,phone,inModal}:{organi
      {q.isError&&!rows.length?<div className="flex flex-col items-center gap-2 py-6 text-xs text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><BtnSecondary onClick={()=>void q.refetch()}>Tentar novamente</BtnSecondary></div>:!q.isPending&&!rows.length?<p className="py-8 text-center text-sm text-muted-foreground">{phone?"Nenhuma gravação encontrada para este contato.":"Nenhuma gravação disponível."}</p>:null}
     </AdminProgressiveTable>}
    </div>
-   {pending&&showLoading&&<div role="status" aria-label="Consultando gravações" className="pointer-events-none absolute inset-0 flex items-center justify-center text-primary"><LoaderCircle aria-hidden="true" size={20} className="animate-spin"/></div>}
+   {pending&&<div role="status" aria-label="Consultando gravações" className="pointer-events-none absolute inset-0 flex items-center justify-center text-primary"><LoadingSpinner size="md"/></div>}
    {fade&&<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-card to-transparent"/>}
   </div>
   {rows.length>0&&<div className="shrink-0 space-y-1.5">
