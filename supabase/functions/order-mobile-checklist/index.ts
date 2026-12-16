@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { renewOwnedMobileLease } from "../_shared/mobile-session-lease.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -22,7 +23,7 @@ const ACCEPTED_ATTACHMENT_TYPES = new Set([
   "application/zip", "application/octet-stream",
 ]);
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id,mobile_flow";
+const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,created_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id,mobile_flow";
 
 type AdminClient = ReturnType<typeof createClient>;
 type MobileSession = {
@@ -33,6 +34,7 @@ type MobileSession = {
   pairing_code_hash: string | null;
   status: "active" | "closed" | "expired";
   expires_at: string;
+  created_at: string;
   connected_at: string | null;
   last_seen_at: string | null;
   purpose: "order_checklist";
@@ -201,7 +203,7 @@ async function sessionByToken(admin: AdminClient, sessionId: unknown, rawToken: 
   const session = data as MobileSession;
   if (session.status !== "active" || !session.service_order_id) return null;
   if (new Date(session.expires_at).getTime() <= Date.now()) {
-    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
     return null;
   }
   return session;
@@ -738,9 +740,13 @@ async function ownerPoll(context: any) {
   const session = await ownedSession(admin, input.session_id, user.id);
   if (!session) throw Object.assign(new Error("Sessão móvel não encontrada."), { status: 404 });
 
+  if (session.status === "active") {
+    await requireDocumentsOrChecklistPermission(admin, session);
+    await renewOwnedMobileLease(admin, session);
+  }
   const expired = new Date(session.expires_at).getTime() <= Date.now();
   if (expired && session.status === "active") {
-    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
   }
 
   const lastSeen = session.last_seen_at ? new Date(session.last_seen_at).getTime() : 0;
