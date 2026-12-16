@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { CheckCircle2, Clock3, Hash, RefreshCw, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { useScopedMobileSessionOwner, type ScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
 import { AdminUseMobileButton } from "@/shared/ui/admin/AdminUseMobileButton";
 import {
   subscribeMobileSessionRealtime,
@@ -29,34 +30,39 @@ export function OrderChecklistMobileBridge({
   disabled = false,
   scope = "checklist",
   onDocumentsUpdated,
+  sessionOwner,
 }: {
   orderId: string;
   osNumber?: string | null;
   disabled?: boolean;
   scope?: "checklist" | "documents" | "payment-proof" | "terminal-return" | "terminal-disposal";
   onDocumentsUpdated?: () => void;
+  sessionOwner?: ScopedMobileSessionOwner<MobileOrderChecklistSession>;
 }) {
   const { activeOrganizationId } = useAuth();
   const evidenceScope=scope==="payment-proof"||scope==="terminal-return"||scope==="terminal-disposal";
   const terminalEvidence=scope==="terminal-return"||scope==="terminal-disposal";
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [session, setSession] = useState<MobileOrderChecklistSession | null>(null);
+  const localOwner=useScopedMobileSessionOwner<MobileOrderChecklistSession>(`${activeOrganizationId||""}:${orderId}:${scope}`,closeMobileOrderChecklistSession);
+  const owner=sessionOwner||localOwner;
+  const session=useSyncExternalStore(owner.subscribe,owner.getSession,owner.getSession);
+  const setSession=owner.setSession;
+  const sessionRef=owner.sessionRef;
   const [creating, setCreating] = useState(false);
   const [ending, setEnding] = useState(false);
   const [connected, setConnected] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState("");
   const [savedChanges, setSavedChanges] = useState(0);
-  const sessionRef = useRef<MobileOrderChecklistSession | null>(null);
   const lastChecklistUpdateRef = useRef("");
   const errorRef = useRef("");
 
-  sessionRef.current = session;
   errorRef.current = error;
 
   const startSession = useCallback(async () => {
-    if (!activeOrganizationId || disabled || creating || !orderId) return;
+    if (!activeOrganizationId || disabled || creating || !orderId || owner.creating || owner.disposed) return;
+    owner.creating=true;
     setCreating(true);
     setError("");
     setExpired(false);
@@ -69,15 +75,17 @@ export function OrderChecklistMobileBridge({
         await closeMobileOrderChecklistSession(sessionRef.current.id).catch(() => undefined);
       }
       const next = await createMobileOrderChecklistSession(activeOrganizationId, orderId, scope);
-      sessionRef.current = next;
+      if(owner.disposed){await closeMobileOrderChecklistSession(next.id).catch(()=>undefined);return;}
+      setExpired(false);
       setSession(next);
     } catch (nextError) {
       setSession(null);
       setError(nextError instanceof Error ? nextError.message : evidenceScope?"Não foi possível iniciar a conexão de evidências pelo celular.":"Não foi possível iniciar a conexão pelo celular.");
     } finally {
+      owner.creating=false;
       setCreating(false);
     }
-  }, [activeOrganizationId, creating, disabled, orderId, scope, evidenceScope]);
+  }, [activeOrganizationId, creating, disabled, orderId, scope, evidenceScope, owner]);
 
   const openBridge = () => {
     setOpen(true);
@@ -197,7 +205,7 @@ export function OrderChecklistMobileBridge({
       if (expiryTimer !== null) window.clearTimeout(expiryTimer);
       unsubscribe();
     };
-  }, [session?.id, expired, orderId, queryClient, scope, terminalEvidence, onDocumentsUpdated]);
+  }, [session?.id, expired, orderId, queryClient, scope, terminalEvidence, onDocumentsUpdated, owner]);
 
   const checklistUrl = session
     ? `${window.location.origin}/checklist-mobile?session=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}${scope === "payment-proof" ? "&mode=payment-proof" : scope === "documents" ? "&mode=documents" : terminalEvidence ? "&mode="+scope : ""}`
