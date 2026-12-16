@@ -9,7 +9,7 @@ using System.Threading.Channels;
 
 namespace UnionWorld.PrintAgent;
 
-sealed record SourceConfig(string Kind,string Url,string PublicKey,string Email,string Password,string Token,string? ServerId,string? AgentSlug,string? TicketPrinter,int? OperatingStartHour=null,int? OperatingEndHour=null,int? FeedLines=null);
+sealed record SourceConfig(string Kind,string Url,string PublicKey,string Email,string Password,string Token,string? ServerId,string? AgentSlug,string? TicketPrinter,int? OperatingStartHour=null,int? OperatingEndHour=null,int? FeedLines=null,string[]? AllowedPrinters=null);
 sealed record RemoteConfig(SourceConfig[] Sources);
 sealed class RemotePrintWorker
 {
@@ -30,7 +30,8 @@ sealed class RemotePrintWorker
         if(cfg.Kind=="crm"&&!Guid.TryParse(cfg.ServerId,out _))throw new ArgumentException("ID do servidor inválido");
         if(cfg.Kind=="fila"&&(string.IsNullOrWhiteSpace(cfg.AgentSlug)||string.IsNullOrWhiteSpace(cfg.TicketPrinter)))throw new ArgumentException("Configure a impressora da fila");
         if(cfg.OperatingStartHour is <0 or >23 || cfg.OperatingEndHour is <0 or >23 || cfg.FeedLines is <11 or >18)throw new ArgumentException("Horário ou avanço inválido");
-        printers=PrinterSettings.InstalledPrinters.Cast<string>().Where(x=>x.Length<=160).Take(30).ToArray();
+        printers=PrinterSettings.InstalledPrinters.Cast<string>().Where(x=>x.Length<=160 && (cfg.AllowedPrinters??Array.Empty<string>()).Contains(x,StringComparer.Ordinal)).Take(30).ToArray();
+        if(cfg.Kind=="crm"&&printers.Length==0)throw new ArgumentException("Configure allowedPrinters com os nomes exatos dos drivers compartilhados");
     }
     string BaseUrl=>cfg.Url.TrimEnd('/');
     async Task<JsonElement> Request(string path,object body,bool authenticated,CancellationToken ct)
