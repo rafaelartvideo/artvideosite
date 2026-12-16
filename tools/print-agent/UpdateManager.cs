@@ -67,7 +67,7 @@ internal static class UpdateManager
         throw new InvalidDataException("O executável não foi encontrado no release oficial.");
     }
 
-    public static async Task<string> DownloadVerifiedAsync(RemoteBuild build, IProgress<int>? progress)
+    public static async Task<string> DownloadVerifiedAsync(RemoteBuild build, IProgress<DownloadProgress>? progress)
     {
         if (build.Url != AssetUrl || build.Size <= 0 || build.Size > MaxDownload
             || !Regex.IsMatch(build.Sha256, @"\A[0-9a-f]{64}\z"))
@@ -75,46 +75,12 @@ internal static class UpdateManager
 
         Directory.CreateDirectory(UpdateDirectory);
         string output = Path.Combine(UpdateDirectory, "UnionWorld-PrintAgent-" + Guid.NewGuid().ToString("N") + ".exe");
-        try
-        {
-            using HttpClient client = new() { Timeout = TimeSpan.FromMinutes(12) };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("UnionWorldPrintAgent/1.0");
-            using var response = await client.GetAsync(build.Url, HttpCompletionOption.ResponseHeadersRead);
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength is long known && known != build.Size)
-                throw new InvalidDataException("O tamanho do arquivo recebido diverge do release oficial.");
-
-            await using Stream stream = await response.Content.ReadAsStreamAsync();
-            await using (FileStream destination = new(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, true))
-            {
-                byte[] buffer = new byte[128 * 1024];
-                long downloaded = 0;
-                int count;
-                while ((count = await stream.ReadAsync(buffer)) > 0)
-                {
-                    downloaded += count;
-                    if (downloaded > build.Size)
-                        throw new InvalidDataException("O arquivo excede o tamanho autorizado.");
-                    await destination.WriteAsync(buffer.AsMemory(0, count));
-                    progress?.Report((int)(downloaded * 100 / build.Size));
-                }
-                if (downloaded != build.Size)
-                    throw new InvalidDataException("O arquivo está incompleto.");
-            }
-
-            await using FileStream downloadedFile = File.OpenRead(output);
-            byte[] hash = await SHA256.HashDataAsync(downloadedFile);
-            string actual = Convert.ToHexString(hash).ToLowerInvariant();
-            if (!string.Equals(actual, build.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("O SHA-256 do download não corresponde ao publicado no GitHub.");
-            progress?.Report(100);
-            return output;
-        }
-        catch
-        {
-            try { File.Delete(output); } catch { }
-            throw;
-        }
+        await UpdateDownload.TransferAsync(()=>{
+            var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=true}){Timeout=Timeout.InfiniteTimeSpan};
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("UnionWorldPrintAgent/1.1");
+            return client;
+        },build.Url,output,build.Size,build.Sha256,progress);
+        return output;
     }
 
     public static void StartInstaller(string verifiedPath, RemoteBuild build)

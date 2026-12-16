@@ -61,21 +61,48 @@ sealed class AgentForm : Form
         enabled.CheckedChanged += (_, _) => printingEnabled = enabled.Checked;
         var configure=new Button { Dock=DockStyle.Top,Text="Configurar servidor da empresa",Height=38 };
         configure.Click+=(_,_)=>{using var dialog=new ServerConfigurationForm();if(dialog.ShowDialog(this)==DialogResult.OK){MessageBox.Show(this,"Configuração salva. Feche e abra novamente o agente para aplicar.","Union Print Agent");}};
-        var update=new Button{Dock=DockStyle.Top,Text="Verificar atualizações · "+UpdateManager.CurrentVersion.ToString(3),Height=36};
+        var update=new Button{Dock=DockStyle.Bottom,Text="Verificar atualizações · "+UpdateManager.CurrentVersion.ToString(3),Height=36};
+        var progressBar=new ProgressBar{Dock=DockStyle.Bottom,Height=14,Minimum=0,Maximum=100,Style=ProgressBarStyle.Continuous,Visible=false};
+        var updateStatus=new Label{Dock=DockStyle.Bottom,Height=28,TextAlign=ContentAlignment.MiddleLeft,Visible=false};
+        var footer=new Panel{Dock=DockStyle.Bottom,Height=90,Padding=new Padding(0,6,0,0)};
+        footer.Controls.Add(update);footer.Controls.Add(progressBar);footer.Controls.Add(updateStatus);
+        bool updating=false,handedOff=false;
+        FormClosing+=(_,e)=>{if(updating&&!handedOff){e.Cancel=true;MessageBox.Show(this,"Aguarde o término do download antes de fechar o agente.","Union Print Agent");}};
         update.Click+=async(_,_)=>{
-            update.Enabled=false;bool locked=false,handedOff=false;
+            update.Enabled=false;configure.Enabled=false;bool locked=false;updating=true;
+            string? path=null;
+            updateStatus.Visible=true;progressBar.Visible=true;progressBar.Value=0;
             try{
-                update.Text="Verificando atualizações...";
+                updateStatus.Text="Verificando atualizações...";
+                progressBar.Style=ProgressBarStyle.Marquee;
                 var build=await UpdateManager.FindNewerAsync();
-                if(build==null){MessageBox.Show(this,"Você já está na versão mais recente.","Union Print Agent");return;}
-                if(MessageBox.Show(this,"Versão "+build.Version.ToString(3)+" disponível. Baixar e atualizar? O agente será reiniciado; a configuração será preservada.","Union Print Agent",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
-                var path=await UpdateManager.DownloadVerifiedAsync(build,new Progress<int>(percent=>update.Text="Baixando atualização · "+percent+"%"));
-                if(!await gate.WaitAsync(0)){try{File.Delete(path);}catch{}MessageBox.Show(this,"Existe um trabalho em andamento. Tente novamente quando terminar.","Union Print Agent");return;}
+                progressBar.Style=ProgressBarStyle.Continuous;
+                if(build==null){updateStatus.Text="Você já está na versão mais recente.";progressBar.Visible=false;return;}
+                if(MessageBox.Show(this,"Versão "+build.Version.ToString(3)+" disponível. Baixar e atualizar? O agente será reiniciado; a configuração será preservada.","Union Print Agent",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK){updateStatus.Visible=false;progressBar.Visible=false;return;}
+                update.Text="Atualizando...";
+                path=await UpdateManager.DownloadVerifiedAsync(build,new Progress<DownloadProgress>(p=>{
+                    if(updating&&!handedOff){progressBar.Value=Math.Clamp(p.Percent,0,100);updateStatus.Text=p.Status+" · "+p.Percent+"%";}
+                }));
+                if(!await gate.WaitAsync(0)){updateStatus.Text="Impressão em andamento. Tente novamente.";progressBar.Visible=false;return;}
                 locked=true;
+                updateStatus.Text="Aplicando atualização e reiniciando...";progressBar.Value=100;
                 UpdateManager.StartInstaller(path,build);
                 handedOff=true;stopWorkers.Cancel();printingEnabled=false;Close();
-            }catch(Exception e){MessageBox.Show(this,"Não foi possível atualizar: "+e.Message,"Union Print Agent",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
-            finally{if(!handedOff){if(locked)gate.Release();update.Enabled=true;update.Text="Verificar atualizações · "+UpdateManager.CurrentVersion.ToString(3);}}
+            }catch(Exception e){
+                updateStatus.Text="Falha ao atualizar. Tente novamente.";progressBar.Visible=false;
+                string detail=e is IOException and not InvalidDataException || e is System.Net.Http.HttpRequestException || e is OperationCanceledException
+                    ?"A conexão foi interrompida. Confira a internet e tente novamente. Nenhum arquivo incompleto foi instalado."
+                    :e.Message;
+                MessageBox.Show(this,detail+"\n\nSe persistir, baixe o pacote pela Central de impressão.","Falha na atualização",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            }
+            finally{
+                updating=false;
+                if(!handedOff){
+                    if(locked)gate.Release();
+                    if(path!=null){try{File.Delete(path);}catch{}}
+                    progressBar.Style=ProgressBarStyle.Continuous;update.Enabled=true;configure.Enabled=true;update.Text="Verificar atualizações · "+UpdateManager.CurrentVersion.ToString(3);
+                }
+            }
         };
         var startup=new CheckBox{Dock=DockStyle.Top,Height=30,Text="Iniciar automaticamente com o Windows",Checked=StartupPreference.Enabled,Enabled=StartupPreference.IsInstalled};
         bool syncingStartup=false;
@@ -85,7 +112,7 @@ sealed class AgentForm : Form
             catch(Exception ex){MessageBox.Show(this,"Não foi possível alterar a inicialização: "+ex.Message,"Union Print Agent",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
             finally{syncingStartup=true;startup.Checked=StartupPreference.Enabled;syncingStartup=false;}
         };
-        panel.Controls.Add(update);
+        panel.Controls.Add(footer);
         panel.Controls.Add(startup);
         panel.Controls.Add(remoteStatus);
         panel.Controls.Add(configure);

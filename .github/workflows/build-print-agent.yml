@@ -26,6 +26,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Testar interrupção e retomada do download
+        shell: pwsh
+        run: dotnet run --project tools/print-agent/tests/UpdateDownloadTests.csproj -c Release
       - name: Publicar agente Windows x64
         shell: pwsh
         run: |
