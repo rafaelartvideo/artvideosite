@@ -1894,3 +1894,16 @@ test("fotos da OS identificam conteúdo real mesmo sem MIME de imagem no storage
   assert.doesNotMatch(gallery,/!type.startsWith\("image\/"\)/);
   assert.ok((await transformWithEsbuild(gallery,"WhatsAppOrderImages.tsx",{loader:"tsx"})).code);
 });
+
+
+test("Atendimentos mostra loading imediato e preserva as conversas durante atualizações",()=>{
+ const admin=read("src/app/Admin.tsx");
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
+ assert.match(admin,/activeTab === "tools" && route.resourceId === "union-whatsapp" \? <div[^>]+><LoadingState text="Carregando atendimentos\.\.\." delayMs=\{0\}/);
+ assert.match(inbox,/bootLoading \? <div[^>]+><LoadingState text="Carregando atendimentos\.\.\." delayMs=\{0\}/);
+ assert.match(inbox,/conversationPageLoading && visible.length===0 \?[\s\S]*?<LoadingState text="Consultando conversas\.\.\." delayMs=\{0\}/);
+ assert.match(inbox,/timeline.length===0\s*\? <LoadingState text="Carregando mensagens\.\.\." delayMs=\{0\}/);
+ assert.match(modal,/<LoadingState text=\{state.message \|\| "Consultando números\.\.\."\} delayMs=\{0\}/);
+ assert.match(modal,/<LoadingState text="Carregando atendimento\.\.\." delayMs=\{0\}/);
+});
