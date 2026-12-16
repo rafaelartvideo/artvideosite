@@ -233,7 +233,7 @@ test("Pré-OS completa carrega campos técnicos e tipos de atendimento e abre o 
  assert.ok(tab.includes("technicalValues:typeValid?"));
  assert.ok(tab.includes("p.service_type_id"));
  assert.ok(editor.includes("intakeMode={Boolean(initialIntake)}"));
- assert.ok(equipment.includes('intakeMode?"Fotos do defeito"'));
+ assert.ok(equipment.includes('Foto do sintoma'));
  assert.ok(modals.includes("initialIntake?.customerDraft?.values"));
  assert.ok(modals.includes("initialModelName="));
 });
