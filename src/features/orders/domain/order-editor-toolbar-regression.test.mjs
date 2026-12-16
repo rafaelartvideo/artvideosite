@@ -252,8 +252,8 @@ test("ações do CRM usam bordas legíveis por tema e a mesma altura na barra da
  const checklist=read("src/features/checklists/presentation/OrderChecklistToolbarButton.tsx");
  const logistics=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx");
  assert.match(css,/--admin-button-border: rgba\(13, 27, 46, 0\.10\)/);
- assert.match(css,/--admin-button-border: rgba\(180, 196, 222, 0\.28\)/);
- assert.match(css,/--admin-button-blue-border: #53669d/);
+ assert.match(css,/--admin-button-border: #64748b/);
+ assert.match(css,/--admin-button-blue-border: #8297ef/);
  assert.match(css,/--admin-button-green-border: #3c7865/);
  assert.match(css,/border-color: var\(--admin-button-border\) !important/);
  const actionExclusions = [...css.matchAll(/:not\(([^()]*\[data-admin-button-variant\][^()]*)\)/g)]
