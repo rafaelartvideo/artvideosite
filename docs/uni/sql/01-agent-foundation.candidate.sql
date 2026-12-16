@@ -6,6 +6,19 @@ on conflict(key) do nothing;
 insert into public.permissions(key,label,description,module_name,sort_order)
 values ('uni.use','Utilizar Uni','Consultar o agente técnico contratado','Uni',3350)
 on conflict(key) do nothing;
+create table public.uni_agent_entitlements(
+ organization_id uuid primary key references public.organizations(id),
+ monthly_budget_usd numeric(10,2) not null default 0 check(monthly_budget_usd between 0 and 500),
+ daily_request_limit integer not null default 40 check(daily_request_limit between 1 and 500),
+ per_minute_limit integer not null default 5 check(per_minute_limit between 1 and 30),
+ allow_advanced boolean not null default false,
+ allow_web_search boolean not null default false,
+ updated_by uuid not null,
+ updated_at timestamptz not null default now()
+);
+alter table public.uni_agent_entitlements enable row level security;
+revoke all on public.uni_agent_entitlements from public,anon,authenticated;
+grant select,insert,update on public.uni_agent_entitlements to service_role;
 create table if not exists public.uni_agent_usage(
  id uuid primary key default gen_random_uuid(),
  organization_id uuid not null references public.organizations(id),
@@ -32,7 +45,8 @@ declare cfg jsonb; budget numeric; spent numeric; daily integer; minute_limit in
 begin
  if current_user <> 'service_role' then raise exception 'Acesso restrito'; end if;
  perform pg_advisory_xact_lock(hashtextextended(p_org::text, 778321));
- select om.settings into cfg from public.organization_modules om
+ select to_jsonb(ent) into cfg from public.organization_modules om
+ join public.uni_agent_entitlements ent on ent.organization_id=om.organization_id
  join public.system_modules sm on sm.key=om.module_key and sm.is_active
  join public.organizations o on o.id=om.organization_id and o.status='active'
  where om.organization_id=p_org and om.module_key='uni' and om.is_enabled;
