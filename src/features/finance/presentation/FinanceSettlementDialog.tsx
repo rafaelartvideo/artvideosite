@@ -3,8 +3,9 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
-import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
-import { ArrowLeft, CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
+import { AdminButton, AdminIconButton, Section } from "@/shared/ui/admin/AdminLayout";
+import { ArrowLeft, CircleHelp, Pencil, Plus, Trash2 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { getOrderReportedReceipts, getDisplayReportedReceipts, getInstallmentReceiptDisplay, getInstallmentPaymentPreference, getCancelledReceiptInstallments, hasCancelledReceiptDefault } from "../domain/finance-reported-receipts";
 import {
   paymentMethodFee,
@@ -41,7 +42,7 @@ export function FinanceSettlementDialog({
   forecastPending = false,
   canAdjustInstallment = false,
   onAdjustInstallment,
-  onClose,
+  onBusyChange,
   onSave,
 }: {
   open: boolean;
@@ -52,7 +53,7 @@ export function FinanceSettlementDialog({
   forecastPending?: boolean;
   canAdjustInstallment?: boolean;
   onAdjustInstallment?: (installmentId: string, newAmount: number, reason: string) => Promise<void>;
-  onClose: () => void;
+  onBusyChange: (busy: boolean) => void;
   onSave: (draft: FinancialSettlementDraft) => Promise<void>;
 }) {
   const openInstallments = useMemo(
@@ -84,6 +85,7 @@ export function FinanceSettlementDialog({
   const [forecastSaving, setForecastSaving] = useState(false);
   const forecastSavingRef = useRef(false);
   const forecastBusy = forecastSaving || forecastPending;
+  useEffect(()=>{onBusyChange(saving || forecastBusy || Boolean(forecastEdit));return ()=>onBusyChange(false);},[saving,forecastBusy,forecastEdit,onBusyChange]);
   const selectedInstallment = openInstallments.find(item => item.id === installmentId) || null;
   const displayReportedReceipts = getDisplayReportedReceipts(detail);
   const receiptBadge = (item: typeof openInstallments[number]) => {
@@ -258,7 +260,7 @@ export function FinanceSettlementDialog({
 
   if (!open) return null;
   // Fluxo embutido no Extrato: o título já está no cabeçalho do modal principal.
-  return <section aria-label="Baixa financeira" className="min-w-0 space-y-5">
+  return <form id="finance-settlement-form" aria-label="Baixa financeira" noValidate onSubmit={event=>{event.preventDefault();void save();}} className="min-w-0 space-y-5">
     <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
       {detail.entry_type === "receivable" && <FSelect
@@ -313,25 +315,23 @@ export function FinanceSettlementDialog({
         <FSelect label="Forma de pagamento" required error={fieldErrors.method} value={methodId} onChange={(event: any) => changeMethod(event.target.value)} options={[{value:"",label:"Selecionar..."},...activeMethods.map(item => ({ value: item.id, label: item.name }))]} />
         <FSelect label="Conta financeira" required error={fieldErrors.account} value={accountId} onChange={(event: any) => setAccountId(event.target.value)} options={[{value:"",label:"Selecionar..."},...activeAccounts.map(item => ({ value: item.id, label: item.name }))]} />
         <FInput label="Data e hora" required type="datetime-local" value={occurredAt} onChange={(event: any) => setOccurredAt(event.target.value)} />
-      </div> : <section className="space-y-3 rounded-xl border border-border p-3">
-        <p className="text-sm font-bold">Parcelas e formas de pagamento</p>
-        <p className="text-xs text-muted-foreground">Cada parcela mantém sua forma prevista. Divida um pagamento se necessário; juros e descontos são rateados proporcionalmente. Pagamentos com a mesma forma, conta e data/hora serão consolidados em uma única baixa.</p>
-        {openInstallments.map(item=><div key={item.id} className="space-y-2 border-t border-border pt-3">
+      </div> : <Section title={<span className="flex items-center gap-2">Parcelas e formas <Popover><PopoverTrigger asChild><button type="button" aria-label="Ajuda sobre parcelas e formas" className="inline-flex size-5 items-center justify-center text-muted-foreground"><CircleHelp size={15}/></button></PopoverTrigger><PopoverContent className="z-[350] w-72 max-w-[85vw] text-xs leading-relaxed">Cada parcela mantém sua forma prevista. Juros e descontos são rateados proporcionalmente. Pagamentos com a mesma forma, conta e data/hora serão consolidados em uma única baixa.</PopoverContent></Popover></span>} contentClassName="divide-y divide-border">
+        {openInstallments.map(item=><div key={item.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
           <div className="flex items-center justify-between gap-2"><span className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold"><span>Parcela {item.installment_number}/{item.total_installments} · {formatCurrency(Number(item.original_amount)-Number(item.settled_amount))}</span>{receiptBadge(item) && <span title={receiptBadge(item)?.description} className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-500/30 dark:text-blue-300">{receiptBadge(item)?.text}</span>}</span>
             <AdminButton variant="tertiary" size="sm" disabled={saving || parts.length>=200} onClick={()=>setParts(current=>[...current,{key:crypto.randomUUID(),installment_id:item.id,principal:"0",...defaultsFor(item)}])}><Plus size={14}/> Dividir</AdminButton></div>
-          {parts.map((part,index)=>part.installment_id===item.id && <div key={part.key} className="space-y-2 rounded-lg border border-border p-2">
+          {parts.map((part,index)=>part.installment_id===item.id && <div key={part.key} className="space-y-2">
             <div className="grid gap-2 sm:grid-cols-2">
               <FCurrencyInput label="Valor" value={part.principal} onChange={(event:any)=>patchPart(part.key,{principal:event.target.value})}/>
               <FSelect label="Forma de pagamento" value={part.methodId} required options={[{value:"",label:"Selecionar..."},...activeMethods.map(m=>({value:m.id,label:m.name}))]} onChange={(event:any)=>{const id=event.target.value;patchPart(part.key,{methodId:id,accountId:(isWarranty && (part.accountId || warrantyAccountId)) || activeAccounts.find(a=>a.id===activeMethods.find(m=>m.id===id)?.default_financial_account_id)?.id||""});}}/>
               <FSelect label="Conta financeira" value={part.accountId} required options={[{value:"",label:"Selecionar..."},...activeAccounts.map(a=>({value:a.id,label:a.name}))]} onChange={(event:any)=>patchPart(part.key,{accountId:event.target.value})}/>
               <FInput label="Data e hora" type="datetime-local" value={part.occurredAt} onChange={(event:any)=>patchPart(part.key,{occurredAt:event.target.value})}/>
             </div>
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{unifiedPayment?"Incluída na baixa única":<>Taxa: {formatCurrency(settlementParts[index].fee)} · Líquido: {formatCurrency(settlementNetAmount(settlementParts[index].gross,settlementParts[index].fee))}</>}</span>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{!unifiedPayment && parts.length>1 && settlementParts[index].fee>0 ? <>Taxa: {formatCurrency(settlementParts[index].fee)} · Líquido: {formatCurrency(settlementNetAmount(settlementParts[index].gross,settlementParts[index].fee))}</> : null}</span>
               {parts.filter(p=>p.installment_id===item.id).length>1 && <AdminIconButton ariaLabel="Remover divisão" onClick={()=>setParts(current=>current.filter(p=>p.key!==part.key))}><Trash2 size={14}/></AdminIconButton>}</div>
           </div>)}
         </div>)}
         {(fieldErrors.method || fieldErrors.account) && <p role="alert" className="text-xs text-destructive">{fieldErrors.method || fieldErrors.account}</p>}
-      </section>}
+      </Section>}
       <div className="grid gap-3 rounded-xl border border-border bg-muted/30 p-4 sm:grid-cols-3">
         
         <div><p className="text-[10px] font-bold uppercase text-[#5a6a82]">Valor da baixa</p><p className="mt-1 text-sm font-black text-[#0057e7]">{formatCurrency(gross)}</p></div>
@@ -339,10 +339,6 @@ export function FinanceSettlementDialog({
         <div><p className="text-[10px] font-bold uppercase text-[#5a6a82]">Líquido</p><p className="mt-1 text-sm font-black text-emerald-700">{formatCurrency(net)}</p></div>
       </div>
     </div>
-      <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-        <AdminButton variant="secondary" disabled={saving || forecastBusy} onClick={onClose}><ArrowLeft size={16} /> Voltar</AdminButton>
-        <AdminButton loading={saving} loadingText="Registrando..." disabled={saving || forecastBusy || Boolean(forecastEdit)} onClick={() => void save()}><CheckCircle2 size={16} /> Confirmar baixa</AdminButton>
-      </div>
-  </section>;
+  </form>;
 
 }
