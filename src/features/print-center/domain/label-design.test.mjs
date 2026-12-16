@@ -122,3 +122,17 @@ test("etiquetas usam navegador quando destino preferencial desativado, offline o
  assert.equal(p.isUnavailableQueueRejection({message:"Failed to fetch"}),false);
  assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Print queue full"}),false);
 });
+
+test("estação local é priorizada, celular escolhe destino e empresa alheia não interfere",async()=>{
+ const src=readFileSync(root+"domain/printer-preference.ts","utf8");const compiled=await transformWithEsbuild(src,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const a={id:"a",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+ const b={...a,id:"b",name:"Bancada"};
+ const va=JSON.stringify(["a","L42"]),vb=JSON.stringify(["b","L42"]);
+ assert.equal(p.resolveStationDestination([a,b],va,{serverId:"b",printer:"L42"}),vb);
+ assert.equal(p.resolveStationDestination([a,b],"none",null,true),"choose");
+ assert.equal(p.resolveStationDestination([a],"none",null,true),"choose");
+ assert.equal(p.resolveStationDestination([a,b],"none",{serverId:"foreign",printer:"L42"}),"choose");
+ assert.equal(p.resolveStationDestination([{...a,enabled:false}],va,null),"browser");
+ assert.equal(p.resolveStationDestination([a,b],vb,null,true),vb);
+});

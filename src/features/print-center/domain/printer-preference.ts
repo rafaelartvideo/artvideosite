@@ -27,3 +27,31 @@ export function isUnavailableQueueRejection(error:unknown):boolean{
  // Only a definite PostgreSQL rejection before INSERT is safe for fallback.
  return e.code==="P0001"&&(e.message==="Printer unavailable"||e.message==="Print server offline");
 }
+
+export type LocalPrintStation={serverId:string;printer:string|null};
+export function isMobilePrintClient(){return typeof navigator!=="undefined"&&(/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1));}
+export async function detectLocalPrintStation():Promise<LocalPrintStation|null>{
+ if(isMobilePrintClient())return null;
+ try{
+  const response=await fetch("http://127.0.0.1:17631/station",{cache:"no-store",signal:AbortSignal.timeout(1800)});
+  if(!response.ok)return null;
+  const data=await response.json();
+  if(!data||typeof data.serverId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.serverId))return null;
+  return {serverId:data.serverId,printer:typeof data.printer==="string"?data.printer:null};
+ }catch{return null;}
+}
+export function resolveStationDestination(servers:SharedPrinterServer[],saved:string,local:LocalPrintStation|null,mobile=false):string{
+ const available=printerOptions(servers).filter(p=>p.online);
+ if(local){
+  const own=available.filter(p=>JSON.parse(p.value)[0]===local.serverId);
+  if(own.length){
+   if(own.some(p=>p.value===saved))return saved;
+   const preferred=own.find(p=>JSON.parse(p.value)[1]===local.printer);
+   if(preferred)return preferred.value;
+   return own.length===1?own[0].value:"choose";
+  }
+ }
+ if(saved!=="none")return available.some(p=>p.value===saved)?saved:"browser";
+ if(!available.length)return "browser";
+ return mobile||available.length>1?"choose":available[0].value;
+}
