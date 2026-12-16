@@ -653,3 +653,23 @@ test("creative gallery and campaign manager reuse private thumbnails and tenant-
  assert.match(manager,/<CreativeThumbnail/);
  assert.match(manager,/createSignedUrl\(a.storage_path,900\)/);
 });
+
+test("editorial materials preserve same-campaign identity and historical content links",()=>{
+ const sql=read("supabase/migrations/20261216182235_crm_editorial_content_creative_links.sql");
+ const calendar=read("src/features/customers/presentation/CrmCampaignContentCalendar.tsx");
+ const manager=read("src/features/customers/presentation/CrmCampaignCreativeManager.tsx");
+ const campaigns=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
+ assert.match(sql,/alter table public\.crm_content_creative_links enable row level security/);
+ assert.match(sql,/foreign key\(organization_id,campaign_id,content_id\)/);
+ assert.match(sql,/references public\.crm_campaign_creative_links\(organization_id,campaign_id,creative_id\) on delete restrict/);
+ assert.match(sql,/c\.status in \('draft','ready'\)/);
+ assert.match(calendar,/creative_links:crm_content_creative_links\(count\)/);
+ assert.match(calendar,/contentId=\{creativeContent.id\}/);
+ assert.match(manager,/\.eq\("links.content_id",contentId\)/);
+ assert.match(manager,/\.eq\("campaign_links.campaign_id",campaignId\)/);
+ assert.match(manager,/\.from\("crm_content_creative_links"\)\.insert/);
+ assert.match(manager,/req\.ilike\("title"/);
+ assert.match(campaigns,/content_links:crm_campaign_content\(count\)/);
+ assert.match(campaigns,/creative_links:crm_campaign_creative_links\(count\)/);
+ assert.match(campaigns,/aria-label=\{"Criativos de "\+d.name\}/);
+});
