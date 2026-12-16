@@ -65,7 +65,8 @@ alter table public.uni_knowledge enable row level security;
 revoke all on public.uni_knowledge from public,anon,authenticated;
 grant select,insert,update on public.uni_knowledge to service_role;
 insert into public.permissions(key,label,description,module_name,sort_order)
-values ('uni.knowledge.manage','Gerenciar conhecimento técnico','Cadastrar e validar conhecimento técnico privado da empresa','Uni',3351)
+values ('uni.knowledge.read','Consultar conhecimento técnico privado','Utilizar resumos aprovados da própria empresa','Uni',3352),
+ ('uni.knowledge.manage','Gerenciar conhecimento técnico','Cadastrar e validar conhecimento técnico privado da empresa','Uni',3351)
 on conflict(key) do nothing;
 -- Global entries cannot be written by tenant endpoints.
 create or replace function public.uni_knowledge_search(p_org uuid,p_query text,p_private boolean default false)
