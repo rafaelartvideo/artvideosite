@@ -200,7 +200,7 @@ test("Operação usa preparação centralizada e cabeçalhos sem barra fixa", as
  assert.ok(header.indexOf("<h1")<header.indexOf("ml-auto"));
  assert.doesNotMatch(header,/sticky bottom-0|data-admin-sticky-toolbar/);
  const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
- assert.match(feedback,/OPERATION_LOADING_DELAY_MS = 700/);
+ assert.match(feedback,/OPERATION_LOADING_DELAY_MS = ADMIN_LOADING_DELAY_MS/);
  assert.match(feedback,/window\.clearTimeout\(timer\)/);
  assert.match(feedback,/return visible \? <LoadingState text=\{text\} delayMs=\{0\}/);
  for(const file of paths){const source=read("src/features/"+file+".tsx");assert.doesNotMatch(source,/if \((?:loading|query\.isPending)\) return <OperationPreparing/);}
@@ -250,9 +250,9 @@ test("Listagens preservam a estrutura e limitam skeleton aos resultados", () => 
   }
 });
 
-test("Skeleton e carregamento simples aguardam 700ms e cancelam timer ao desmontar", async () => {
+test("Skeleton e carregamento simples aguardam 1200ms e cancelam timer ao desmontar", async () => {
   const hook=read("src/shared/ui/admin/useDelayedLoading.ts");
-  assert.match(hook,/ADMIN_LOADING_DELAY_MS = 700/);
+  assert.match(hook,/ADMIN_LOADING_DELAY_MS = 1200/);
   assert.match(hook,/window\.setTimeout\(\(\) => setVisible\(true\), delayMs\)/);
   assert.match(hook,/window\.clearTimeout\(timer\)/);
   for(const file of ["src/shared/ui/admin/AdminWorkspaceSkeleton.tsx","src/shared/ui/admin/AdminOverviewPageSkeleton.tsx","src/features/orders/presentation/OrdersSkeletons.tsx","src/shared/ui/admin/AdminFeedback.tsx"]) {
@@ -391,7 +391,10 @@ test("CRM usa o mesmo spinner em resultados, modais e controles, sem criar card 
  for(const src of [feedback,layout,fields,select])assert.match(src,/AdminLoadingSpinner/);
  assert.match(spinner,/data-admin-spinner="true"/);
  assert.match(spinner,/border-r-transparent/);
- assert.match(table,/<LoadingState text=\{pendingText\|\|"Consultando registros\.\.\."\} delayMs=\{700\}/);
+ assert.match(table,/<LoadingState text=\{pendingText\|\|"Consultando registros\.\.\."\} delayMs=\{pendingDelayMs\}/);
+  assert.match(table,/pendingDelayMs=ADMIN_LOADING_DELAY_MS/);
+  assert.match(table,/fill\?"flex min-h-0 flex-1 items-center justify-center"/);
+  assert.match(read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx"),/pendingText="Consultando chamadas\.\.\." pendingDelayMs=\{0\}/);
  assert.match(feedback,/flex min-h-\[180px\] w-full flex-col items-center justify-center/);
  assert.match(css,/--border: #303c4f/);
  assert.match(css,/--admin-field-border: #3d495c/);
