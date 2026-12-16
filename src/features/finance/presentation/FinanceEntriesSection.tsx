@@ -675,10 +675,17 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           onAdjustInstallment={adjustSelectedInstallment}
           onClose={() => { if (!finance.settlementMutation.isPending && !finance.adjustInstallmentMutation.isPending && !finance.correctPaymentPlanMutation.isPending) setSettlementDialogOpen(false); }}
           onSave={async (draft: FinancialSettlementDraft) => {
+            const openCents = finance.detailQuery.data!.installments.reduce((sum,item) => sum + Math.max(0,Math.round(Number(item.original_amount)*100)-Math.round(Number(item.settled_amount)*100)),0);
+            const fullySettled = Boolean(draft.settle_all || Math.round(Number(draft.principal_amount)*100) >= openCents);
             await finance.settlementMutation.mutateAsync(draft);
+            notifyAdmin("Baixa de " + formatCurrency(draft.principal_amount) + " registrada com sucesso.", "success");
+            if (fullySettled) {
+              // Fechar diretamente, antes de limpar o modo de baixa ou expandir o resumo.
+              onSelectEntry(null);
+              return;
+            }
             setLastSettledEntryId(selectedEntryId);
             setSettlementDialogOpen(false);
-            notifyAdmin("Baixa de " + formatCurrency(draft.principal_amount) + " registrada com sucesso.", "success");
           }}
         />
         : finance.detailQuery.isLoading
