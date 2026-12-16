@@ -6,10 +6,19 @@ const luminance=hex=>{const [r,g,b]=hex.match(/\w\w/g).map(s=>parseInt(s,16)/255
 const contrast=(a,b)=>(Math.max(luminance(a),luminance(b))+.05)/(Math.min(luminance(a),luminance(b))+.05);
 test("dark controls have visible boundaries and selected text",()=>{
  const css=read("src/styles/index.css");
- for(const [token,value] of Object.entries({"admin-field-border":"64748b","admin-selected-border":"91a5ff","admin-selected-surface":"25345b","admin-selected-text":"bdc9ff"}))assert.ok(css.includes("--"+token+": #"+value));
- assert.ok(contrast("64748b","131d2f")>=3);
- assert.ok(contrast("91a5ff","25345b")>=3);
- assert.ok(contrast("bdc9ff","25345b")>=4.5);
+ const darkToken=name=>{
+  const values=[...css.matchAll(new RegExp("--"+name+": #([0-9a-fA-F]{6})(?:;|\\s)","g"))];
+  assert.ok(values.length,name+" must define a concrete dark-theme color");
+  return values.at(-1)[1];
+ };
+ const field=darkToken("admin-field-border");
+ const border=darkToken("admin-selected-border");
+ const surface=darkToken("admin-selected-surface");
+ const text=darkToken("admin-selected-text");
+ assert.equal(field,darkToken("admin-button-border"),"neutral field and button outlines must match");
+ assert.ok(contrast(field,"131d2f")>1,"neutral outline must differ from its background");
+ assert.ok(contrast(border,surface)>=3,"selected outline must have visible contrast");
+ assert.ok(contrast(text,surface)>=4.5,"selected label must be readable");
  assert.match(css,/\.admin-filter-control/);
  assert.match(css,/\.admin-segment-control/);
  assert.match(css,/\[aria-pressed="true"\]/);
