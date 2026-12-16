@@ -404,7 +404,7 @@ export function OrderEquipmentSection({
 
         {showImages && (
           <div className="min-w-0 border-t border-border pt-4 sm:col-span-2">
-            <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-[#0d1b2e]">{intakeMode?"Fotos":"Fotos do equipamento"}</p>
+            <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-[#0d1b2e]">Fotos da OS</p>
 
             <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 md:grid-cols-2">
               <div className={(rules.photos.label?.mode==="hidden"&&!labelImages.length?"hidden ":"")+"h-full min-w-0 overflow-hidden rounded-xl border border-dashed border-border bg-primary-soft/70 p-3"}>
@@ -435,10 +435,10 @@ export function OrderEquipmentSection({
               <div className={(rules.photos.equipment?.mode==="hidden"&&!otherImages.length?"hidden ":"")+"h-full min-w-0 overflow-hidden rounded-xl border border-dashed border-border bg-card p-3"}>
                 <div className="mb-3 flex items-start justify-between gap-2 md:min-h-[74px]">
                   <div className="min-w-0">
-                    <p className="text-sm font-black text-[#0d1b2e]">{intakeMode?"Fotos do defeito":"Fotos do equipamento"}</p>
-                    <p className="mt-0.5 text-xs leading-5 text-[#5a6a82]">{intakeMode?"Confira as fotos do defeito ou da parte afetada enviadas pelo cliente.":"Registre o estado geral, detalhes, avarias e outros pontos importantes."}</p>
+                    <p className="text-sm font-black text-[#0d1b2e]">Foto do sintoma</p>
+                    <p className="mt-0.5 text-xs leading-5 text-[#5a6a82]">{intakeMode?"Confira as foto do sintoma ou da parte afetada enviadas pelo cliente.":"Registre o sintoma apresentado ou a parte afetada do equipamento."}</p>
                   </div>
-                  <OrderImageDownloadMenu images={otherImages} label={intakeMode?"fotos do defeito":"fotos do equipamento"} />
+                  <OrderImageDownloadMenu images={otherImages} label="foto do sintoma" />
                 </div>
                 {!otherImages.length && isPending("photo_equipment") && <div className="mb-3"><ProvisionalEquipmentPhoto kind="equipment" onView={onViewImage}/></div>}
                 {(!provisionalActive || !isPending("photo_equipment") || otherImages.length > 0) && <OrderImagesField
