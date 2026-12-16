@@ -42,7 +42,7 @@ function UploadAction({
 }
 
 export function MobileOrderDocumentsSection({
-  documents, pairing, section, onRefresh, onNotice, paymentProofOnly = false,
+  documents, pairing, section, onRefresh, onNotice, onUnconfirmedFiles, paymentProofOnly = false,
 }: {
   documents: Documents;
   paymentProofOnly?: boolean;
@@ -50,6 +50,7 @@ export function MobileOrderDocumentsSection({
   section: Section;
   onRefresh: () => Promise<void>;
   onNotice: (notice: Notice) => void;
+  onUnconfirmedFiles?: (files:File[])=>void;
 }) {
   const [attachmentTypeId, setAttachmentTypeId] = useState("");
   const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
@@ -103,6 +104,7 @@ export function MobileOrderDocumentsSection({
         text: count === 1 ? "Arquivo adicionado à OS." : count + " arquivos adicionados à OS.",
       });
     } catch (error) {
+      if (count < files.length) onUnconfirmedFiles?.(files.slice(count));
       if (count) await onRefresh().catch(() => undefined);
       onNotice({
         type: "error",

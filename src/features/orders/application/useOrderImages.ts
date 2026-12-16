@@ -62,6 +62,7 @@ export function useOrderImages() {
 
   const addOrderImages = useCallback((files: FileList | File[] | null, kind: Exclude<OrderImageKind, "solution"> = "equipment", captureEventId?:number) => {
     setOrderImages(current => {
+      if (captureEventId !== undefined && current.some(image => image.key === `capture-${captureEventId}`)) return current;
       const selected = Array.from(files || [])
         .filter(file => ACCEPTED_IMAGE_TYPES.has(file.type))
         .slice(0, Math.max(0, MAX_IMAGES - current.length));

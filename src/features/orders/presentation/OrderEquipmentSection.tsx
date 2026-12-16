@@ -9,7 +9,7 @@ import { readSerialCodes } from "../domain/read-serial-code";
 import { CatalogCombobox } from "./OrderQuickCreateModals";
 import type { EquipmentTypeTechnicalField, ServiceOrderTechnicalValue } from "@/features/equipment/domain/equipment";
 import { NewOrderEntryChecklist } from "@/features/checklists/presentation/NewOrderEntryChecklist";
-import { DeviceCaptureBridge } from "./DeviceCaptureBridge";
+import { DeviceCaptureBridge, type DeviceCaptureOwner } from "./DeviceCaptureBridge";
 import { isMobileDeviceType, OrderDeviceUnlockEditor } from "./OrderDeviceUnlockField";
 import { OrderImageDownloadMenu, OrderImagesField, type OrderImage } from "./OrderImages";
 import type { OrderImageKind } from "../domain/order-image";
@@ -43,6 +43,7 @@ export function OrderEquipmentSection({
   unlockCanView,
   onUnlockUpdate,
   orderId,
+  captureOwner,
 }: {
   intakeMode?: boolean;
   inlineReceipt?: boolean;
@@ -72,6 +73,7 @@ export function OrderEquipmentSection({
   unlockCanView: boolean;
   onUnlockUpdate: (patch: Record<string, unknown>) => void;
   orderId?: string;
+  captureOwner?: DeviceCaptureOwner;
 }) {
   const scannerInput = useRef<HTMLInputElement>(null);
   const [scanOpen, setScanOpen] = useState(false);
@@ -178,10 +180,12 @@ export function OrderEquipmentSection({
       actions={(!editingOS || receiving) && showImages && canAddImages ? (
         <div className="hidden md:block">
           <DeviceCaptureBridge
+            captureOwner={captureOwner}
             standalonePhotos={receiving}
             equipmentTypeId={receiving ? undefined : form.equipment_type_id}
             onSerial={value => { if (showSerial && (!editingOS || canFillSerial)) upF("serial_number", value); }}
             onPhoto={(file, kind, _itemId, eventId) => {
+              if(eventId!==undefined&&images.some(item=>item.key===`capture-${eventId}`))return;
               if(!canAddImages||images.length>=5||!["image/jpeg","image/png","image/webp"].includes(file.type))throw Error("Não é possível adicionar mais fotos nesta OS.");
               onAddImages([file], kind, eventId);
             }}

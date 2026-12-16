@@ -56,7 +56,7 @@ function checklistSignature(checklist: DeviceEntryChecklist | null) {
   return `${checklist.equipmentTypeId}|${checklist.stageCode}|${checklist.items.map(item => item.key).join("|")}`;
 }
 
-export function MobileEntryChecklist({ sessionId, token }: { sessionId: string; token: string }) {
+export function MobileEntryChecklist({ sessionId, token, onUnconfirmedFiles }: { sessionId: string; token: string; onUnconfirmedFiles?: (files:File[])=>void }) {
   const [checklist, setChecklist] = useState<DeviceEntryChecklist | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyItemKey, setBusyItemKey] = useState<string | null>(null);
@@ -135,6 +135,7 @@ export function MobileEntryChecklist({ sessionId, token }: { sessionId: string; 
       const photo = await uploadDeviceChecklistPhoto(sessionId, token, item.key, file);
       updateItem(item.key, { photos: [...item.photos, photo] });
     } catch (error) {
+      onUnconfirmedFiles?.([file]);
       setNotice({ text: error instanceof Error ? error.message : "Não foi possível enviar a foto do checklist.", type: "error" });
     } finally {
       setUploadingItemKey(null);
