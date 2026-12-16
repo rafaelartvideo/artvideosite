@@ -3,6 +3,7 @@ import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { useLocation } from "react-router";
 import { isTerminalMobileSessionError, startVisibleMobileRefresh } from "@/features/device-capture/infrastructure/mobile-session-refresh";
+import { MobilePendingFiles } from "@/features/device-capture/presentation/MobilePendingFiles";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
   Camera,
@@ -94,6 +95,7 @@ function MobileChecklistItemCard({
   disabled,
   onRefresh,
   onNotice,
+  onUnconfirmedFiles,
 }: {
   pairing: Pairing;
   item: MobileChecklistItem;
@@ -101,6 +103,7 @@ function MobileChecklistItemCard({
   disabled: boolean;
   onRefresh: () => Promise<void>;
   onNotice: (notice: Notice) => void;
+  onUnconfirmedFiles: (files:File[])=>void;
 }) {
   const [responseCode, setResponseCode] = useState(item.response_code || "");
   const [responseText, setResponseText] = useState(item.response_text || "");
@@ -145,12 +148,15 @@ function MobileChecklistItemCard({
 
   const uploadPhoto = async (file: File) => {
     setUploading(true);
+    let uploaded=false;
     try {
       await uploadMobileOrderChecklistPhoto(pairing.id, pairing.token, item.id, file);
+      uploaded=true;
       await onRefresh();
       onNotice({ type: "success", text: "Foto adicionada ao checklist." });
     } catch (error) {
-      onNotice({ type: "error", text: error instanceof Error ? error.message : "Não foi possível adicionar a foto." });
+      if(!uploaded)onUnconfirmedFiles([file]);
+      onNotice({ type: "error", text: uploaded?"Foto enviada, mas não foi possível atualizar o checklist.":error instanceof Error ? error.message : "Não foi possível adicionar a foto." });
     } finally {
       setUploading(false);
     }
@@ -307,6 +313,8 @@ export function MobileOrderChecklistPage() {
   const accessMode=data?.mobile_flow||pairing?.mode||params.get("mode");
   const accessTitle=accessMode==="payment-proof"?"Evidências de conclusão":accessMode==="terminal-return"?"Evidência de devolução":accessMode==="terminal-disposal"?"Evidência de descarte":accessMode==="documents"?"Documentos":null;
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [unconfirmedFiles,setUnconfirmedFiles]=useState<File[]>([]);
+  const keepUnconfirmedFiles=(files:File[])=>setUnconfirmedFiles(current=>[...current,...files.filter(file=>!current.includes(file))]);
   const [pairBusy, setPairBusy] = useState(false);
   const [stageBusy, setStageBusy] = useState(false);
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
@@ -493,6 +501,7 @@ export function MobileOrderChecklistPage() {
         </header>
 
         <main className="mx-auto max-w-lg space-y-4 p-4">
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
           {notice && (
             <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>
               {notice.text}
@@ -567,6 +576,8 @@ export function MobileOrderChecklistPage() {
       </header>
 
       <main className="mx-auto max-w-lg space-y-4 p-4">
+        {reconnecting&&<p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">Reconectando à OS...</p>}
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
         {notice && (
           <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>
             {notice.text}
@@ -600,6 +611,7 @@ export function MobileOrderChecklistPage() {
             pairing={pairing}
             onRefresh={refresh}
             onNotice={setNotice}
+             onUnconfirmedFiles={keepUnconfirmedFiles}
           />
         ) : (
           <>
@@ -687,6 +699,7 @@ export function MobileOrderChecklistPage() {
                       disabled={!editable}
                       onRefresh={refresh}
                       onNotice={setNotice}
+             onUnconfirmedFiles={keepUnconfirmedFiles}
                     />
                   ))}
 
