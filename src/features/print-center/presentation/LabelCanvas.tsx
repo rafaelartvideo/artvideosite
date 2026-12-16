@@ -59,3 +59,40 @@ export function renderLabelPrint(popup:Window,design:LabelDesign,quantity:number
  popup.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Union World – Impressão</title><style>@page{size:'+width+'mm '+height+'mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;font-family:Arial;background:#e9edf2}.toolbar{padding:16px;text-align:center}.sheet{display:flex;gap:'+p.gap+'mm;width:'+width+'mm;height:'+height+'mm;padding:0 '+p.margin+'mm;align-items:center;background:white;margin:8px auto;break-inside:avoid;break-after:page}.sheet:last-child{break-after:auto}.label{flex:0 0 '+p.width+'mm;width:'+p.width+'mm;height:'+p.height+'mm;overflow:hidden;transform:translateY('+p.offset+'mm)}@media print{html,body{background:white}.toolbar{display:none}.sheet{margin:0;outline:0}}</style></head><body><div class="toolbar"><button id="print" type="button">Imprimir</button><p>Selecione o papel correspondente, escala 100% e sem margens.</p></div>'+pages+'<script>document.getElementById("print").onclick=function(){window.print()};<\/script></body></html>');
  popup.document.close();
 }
+
+const AGENT_URL="http://127.0.0.1:17631";
+export async function agentStatus(key:string):Promise<{ready:boolean;printer:string|null}>{
+ if(!/^[a-f0-9]{64}$/.test(key))throw Error("Chave de pareamento inválida.");
+ const response=await fetch(AGENT_URL+"/status",{headers:{"X-Union-Print-Key":key},cache:"no-store",signal:AbortSignal.timeout(5000)});
+ if(!response.ok)throw Error("Agente não autorizado ou indisponível.");
+ return response.json();
+}
+async function toImage(markup:string):Promise<HTMLImageElement>{
+ const url=URL.createObjectURL(new Blob([markup],{type:"image/svg+xml;charset=utf-8"}));
+ try{const image=new Image();image.src=url;await image.decode();return image;}finally{URL.revokeObjectURL(url);}
+}
+export async function printWithAgent(key:string,design:LabelDesign,quantity:number,start:number,batch:Record<string,string>[],base:Record<string,string>={}){
+ const status=await agentStatus(key);if(!status.ready)throw Error("Autorize a impressão direta no agente.");
+ const p=design.paper,rows=planRows(quantity,p.columns,start),width=paperWidth(p),height=p.maxWidth===210&&p.width===190&&p.height===277?297:p.height;
+ if(!validDesign(design,{...base,...(batch[0]||{})})||rows.length>100)throw Error("Impressão direta: até 100 fileiras por solicitação.");
+ const ratio=203/25.4,pages:string[]=[];
+ const canvas=document.createElement("canvas");canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
+ const ctx=canvas.getContext("2d");if(!ctx)throw Error("Não foi possível preparar as imagens.");
+ let size=0;
+ for(const row of rows){
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  for(let col=0;col<row.length;col++){
+   const i=row[col];if(i===null)continue;
+   const vars={...base,...(batch[i]||{})};if(!validDesign(design,vars))throw Error("Etiqueta "+(i+1)+" inválida.");
+   const svg=renderToStaticMarkup(<LabelCanvas design={design} values={vars}/>);
+   const sized=svg.replace(/^<svg /,'<svg width="'+Math.round(p.width*ratio)+'" height="'+Math.round(p.height*ratio)+'" ').replace("width:100%;height:100%;","");
+   const image=await toImage(sized);
+   ctx.drawImage(image,(p.margin+col*(p.width+p.gap))*ratio,((height-p.height)/2+p.offset)*ratio,p.width*ratio,p.height*ratio);
+  }
+  const png=canvas.toDataURL("image/png").split(",")[1];size+=png.length;if(size>20*1024*1024)throw Error("Lote direto muito grande. Divida em solicitações menores.");pages.push(png);
+ }
+ // Não repetir automaticamente após falha: o spooler pode já ter recebido o trabalho.
+ const response=await fetch(AGENT_URL+"/print",{method:"POST",headers:{"Content-Type":"application/json","X-Union-Print-Key":key},body:JSON.stringify({widthMm:width,heightMm:height,pages}),signal:AbortSignal.timeout(120000)});
+ const result=await response.json();if(!response.ok||!result.submitted)throw Error(result.error||"Não foi possível confirmar o envio ao spooler.");
+ return result as {submitted:boolean;printer:string;pages:number};
+}
