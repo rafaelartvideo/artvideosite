@@ -228,7 +228,9 @@ export function MobileDeviceCapturePage() {
   const [pairingCode, setPairingCode] = useState("");
   const [pairingCodeBusy, setPairingCodeBusy] = useState(false);
   const [uploadingKind, setUploadingKind] = useState<DeviceCapturePhotoKind | null>(null);
-  const [pendingPhoto, setPendingPhoto] = useState<{ file: File; kind: DeviceCapturePhotoKind } | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<{ file: File; kind: DeviceCapturePhotoKind; uploadId: string } | null>(null);
+  const [retryUpload,setRetryUpload] = useState<{file:File;kind:DeviceCapturePhotoKind;uploadId:string;targetId?:string}|null>(null);
+  const [retryUrl,setRetryUrl] = useState("");
   const [photoRotation, setPhotoRotation] = useState(0);
   const [previewUrl, setPreviewUrl] = useState("");
   const confirmingPhotoRef = useRef(false);
@@ -240,10 +242,16 @@ export function MobileDeviceCapturePage() {
     photoPreviewRef.current?.scrollIntoView({ block: "nearest" });
     return () => URL.revokeObjectURL(url);
   }, [pendingPhoto]);
+  useEffect(() => {
+    if (!retryUpload) { setRetryUrl(""); return; }
+    const url=URL.createObjectURL(retryUpload.file); setRetryUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [retryUpload]);
   // Only switching to another session discards a previous draft photo.
   // Network interruptions keep the original file available for a manual retry.
   useEffect(() => {
     setPendingPhoto(null);
+    setRetryUpload(null);
     setPhotoRotation(0);
   }, [pairing?.sessionId]);
   const [pairScannerOpen, setPairScannerOpen] = useState(false);
@@ -597,17 +605,23 @@ export function MobileDeviceCapturePage() {
     }
   };
 
-  const uploadPhoto = async (kind: DeviceCapturePhotoKind, file?: File): Promise<boolean> => {
+  const uploadPhoto = async (kind: DeviceCapturePhotoKind, file?: File, uploadId = crypto.randomUUID(), targetId = captureContext === "quote" ? quoteItemId : undefined): Promise<boolean> => {
     if (!file || connectionState !== "connected" || !pairing) return false;
     if (captureContext === "product" && kind !== "label") {
       setNotice({ text: "Pelo celular, envie somente a foto da capa do produto.", type: "error" });
       return false;
     }
+    if (captureContext !== "order" && retryUpload && retryUpload.file !== file) {
+      setNotice({text:"Conclua ou descarte a foto pendente antes de selecionar outra.",type:"error"});
+      return false;
+    }
     setUploadingKind(kind);
     setNotice(null);
+    if (captureContext !== "order") setRetryUpload({file,kind,uploadId,targetId});
     try {
-      if(captureContext==="quote"&&!quoteItemId)throw Error("Selecione o serviço antes de enviar.");
-      const result = await uploadDeviceCapturePhoto(pairing.sessionId, pairing.token, kind, file,captureContext==="quote"?quoteItemId:undefined);
+      if(captureContext==="quote"&&!targetId)throw Error("Selecione o serviço antes de enviar.");
+      const result = await uploadDeviceCapturePhoto(pairing.sessionId, pairing.token, kind, file,targetId,uploadId);
+      setRetryUpload(null);
       setPhotoCount(result.photoCount);
       try{const state = await connectDeviceCaptureSession(pairing.sessionId,pairing.token); applyQuotePhotoState(state); if(state.expires_at)setExpiresAt(String(state.expires_at)); setConnectionInterrupted(false);}catch{/* Próxima atualização da sessão recupera a galeria. */}
       if (captureContext === "product") setHasCover(result.hasCover);
@@ -628,7 +642,7 @@ export function MobileDeviceCapturePage() {
     if (!file || captureContext !== "order" || connectionState !== "connected" || !pairing || photoCount >= 5 || uploadingKind || pendingPhoto) return;
     setNotice(null);
     setPhotoRotation(0);
-    setPendingPhoto({ file, kind });
+    setPendingPhoto({ file, kind, uploadId: crypto.randomUUID() });
   };
 
   const confirmOrderPhoto = async () => {
@@ -638,7 +652,7 @@ export function MobileDeviceCapturePage() {
     setNotice(null);
     try {
       const file = await rotateOrderPhoto(pendingPhoto.file, photoRotation, pendingPhoto.kind);
-      if (await uploadPhoto(pendingPhoto.kind, file)) {
+      if (await uploadPhoto(pendingPhoto.kind, file, pendingPhoto.uploadId)) {
         setPendingPhoto(null);
         setPhotoRotation(0);
       }
@@ -680,6 +694,7 @@ export function MobileDeviceCapturePage() {
           {connectionInterrupted && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800">Conexão instável. A foto pendente será mantida; tente enviar novamente quando a conexão retornar.</div>}
         {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.text}</div>}
 
+          {retryUpload && retryUrl && <section className="rounded-2xl border border-amber-200 bg-white p-4"><p className="text-sm font-bold">Foto pendente de envio</p><a href={retryUrl} download={retryUpload.file.name || "foto.jpg"} className="mt-2 flex min-h-11 items-center justify-center gap-2 rounded-xl border text-sm font-bold"><Download size={17}/> Salvar foto no celular</a></section>}
           {pendingPhoto && previewUrl && <section className="rounded-2xl border border-amber-200 bg-white p-4"><p className="text-sm font-bold text-[#0d1b2e]">Foto não enviada</p><p className="mt-1 text-xs text-[#5a6a82]">Salve a foto no celular antes de conectar outra OS.</p><img src={previewUrl} alt="Foto pendente" className="my-3 max-h-44 w-full object-contain"/><a href={previewUrl} download={pendingPhoto.file.name || "foto.jpg"} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border text-sm font-bold"><Download size={17}/> Salvar foto no celular</a></section>}
           <section className="overflow-hidden rounded-3xl border border-[#0d1b2e]/8 bg-white shadow-sm">
             <div className="p-5 text-center">
@@ -776,6 +791,8 @@ export function MobileDeviceCapturePage() {
 
         {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.text}</div>}
 
+        {connectionInterrupted && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800">Reconectando. Sua foto pendente será mantida.</div>}
+        {retryUpload && !uploadingKind && <section className="space-y-3 rounded-2xl border border-amber-200 bg-white p-4"><p className="text-sm font-bold">Foto pendente de envio</p><p className="text-xs">A foto foi mantida no celular. Tente novamente para o mesmo destino.</p>{retryUrl && <img src={retryUrl} alt="Foto pendente" className="max-h-40 w-full object-contain"/>}<div className="flex gap-2"><button type="button" onClick={()=>setRetryUpload(null)} className="min-h-11 flex-1 rounded-xl border text-sm font-bold">Descartar</button><button type="button" onClick={()=>void uploadPhoto(retryUpload.kind,retryUpload.file,retryUpload.uploadId,retryUpload.targetId)} className="min-h-11 flex-1 rounded-xl bg-[#0057e7] text-sm font-bold text-white">Tentar novamente</button></div></section>}
         {captureContext !== "registration" && captureContext !== "quote" && <section className="overflow-hidden rounded-2xl border border-[#0d1b2e]/8 bg-white shadow-sm">
           <div className="border-b border-[#0d1b2e]/8 p-4">
             <div className="flex items-center gap-3">
