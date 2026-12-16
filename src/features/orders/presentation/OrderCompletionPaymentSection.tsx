@@ -43,7 +43,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
     : completion.deliveryEvidenceAttached || completion.deliveryEvidenceAlreadyOnOrder;
   const choose = (next: File | null) => { if(payment) completion.choosePaymentProof(next); else if(next) completion.chooseDeliveryEvidence(next, deliveryFile); else if(deliveryFile) completion.removeDeliveryEvidence(deliveryFile); };
   const typeId = payment ? completion.paymentProofAttachmentTypeId : completion.deliveryEvidenceAttachmentTypeId;
-  const saved = !payment ? deliverySaved : typeId ? documents.filter(item => !item.situation_id && item.attachment_type_id === typeId).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))[0] : undefined;
+  const saved = !payment ? deliverySaved : typeId && attached ? documents.filter(item => !item.situation_id && item.attachment_type_id === typeId).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))[0] : undefined;
   const savedMedia = saved ? situationDocumentMedia(saved) : null;
   const savedPreview = useMediaUrl(!file ? saved?.media_id : null);
   const displayUrl = file ? previewUrl : savedPreview.url;
@@ -116,7 +116,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
         {isImage ? <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted/60" style={{containerType:"size"}}>
           {!previewLoaded && (file || savedPreview.loading || displayUrl) && <span role="status" aria-label={`Carregando prévia de ${title.toLowerCase()}`}
             className="absolute inset-0 flex items-center justify-center">
-            <LoaderCircle size={18} className="animate-spin text-muted-foreground" aria-hidden="true" />
+            <span className="text-muted-foreground"><LoadingSpinner size="sm"/></span>
           </span>}
           {displayUrl ? <img src={displayUrl} alt={`Prévia: ${title}`} onLoad={() => setPreviewLoaded(true)} onError={() => setPreviewLoaded(true)}
             style={rotatedThumbnailStyle(savedRotation.degrees)} className={`object-cover transition-opacity ${previewLoaded ? "opacity-100" : "opacity-0"}`} /> : !savedPreview.loading && !file ? <FileText size={22} className="m-auto h-full text-muted-foreground" /> : null}
@@ -140,7 +140,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
 function DeliveryEvidencePicker({completion,saving,documents,documentsLoading,documentsError}:{completion:CompletionController;saving:boolean;documents:OrderSituationDocument[];documentsLoading:boolean;documentsError:boolean}){
   const input=useRef<HTMLInputElement>(null);
   const camera=useRef<HTMLInputElement>(null);
-  const saved=documents.filter(item=>!item.situation_id&&item.attachment_type_id===completion.deliveryEvidenceAttachmentTypeId);
+  const saved=(completion.deliveryEvidenceAttached||completion.deliveryEvidenceAlreadyOnOrder)?documents.filter(item=>!item.situation_id&&item.attachment_type_id===completion.deliveryEvidenceAttachmentTypeId):[];
   const files=completion.deliveryEvidenceFiles;
   const add=(list:FileList|null)=>{for(const file of Array.from(list||[]))completion.chooseDeliveryEvidence(file);};
   const props={completion,saving,documents,documentsLoading,documentsError};
