@@ -573,7 +573,7 @@ export function MobileDeviceCapturePage() {
       try{applyQuotePhotoState(await connectDeviceCaptureSession(pairing.sessionId,pairing.token));}catch{/* Próxima atualização da sessão recupera a galeria. */}
       if (captureContext === "product") setHasCover(result.hasCover);
       setNotice({
-        text: captureContext === "quote" ? "Foto enviada. Aguardando confirmação do computador." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do equipamento enviada para o computador.",
+        text: captureContext === "quote" ? "Foto enviada. Aguardando confirmação do computador." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do sintoma enviada para o computador.",
         type: "success",
       });
       return true;
@@ -803,7 +803,7 @@ export function MobileDeviceCapturePage() {
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eef5ff] text-[#0057e7]"><Camera size={18}/></span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-black text-[#0d1b2e]">{captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Foto da capa" : "Fotos do equipamento"}</h2>
+              <h2 className="text-sm font-black text-[#0d1b2e]">{captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Foto da capa" : "Foto do sintoma"}</h2>
               <p className="text-xs text-[#5a6a82]">{captureContext === "registration" ? "A foto enviada aparece no formulário do computador." : captureContext === "product" ? "Envie ou substitua apenas a foto principal do produto." : "As fotos aparecem automaticamente na OS do computador."}</p>
             </div>
           </div>
@@ -835,7 +835,7 @@ export function MobileDeviceCapturePage() {
               </button>
               <button type="button" disabled={photoCount >= 5 || uploadingKind !== null || pendingPhoto !== null} onClick={() => equipmentInputRef.current?.click()}
                 className="flex min-h-16 items-center justify-between gap-3 rounded-xl border border-[#0d1b2e]/10 bg-white px-4 text-left disabled:opacity-45">
-                <span><span className="block text-sm font-black text-[#0d1b2e]">Foto do equipamento</span><span className="mt-0.5 block text-xs text-[#5a6a82]">Estado geral, avarias e outros detalhes</span></span>
+                <span><span className="block text-sm font-black text-[#0d1b2e]">Foto do sintoma</span><span className="mt-0.5 block text-xs text-[#5a6a82]">Sintoma apresentado ou parte afetada</span></span>
                 {uploadingKind === "equipment" ? <Loader2 className="shrink-0 animate-spin text-[#0057e7]" size={20}/> : <ImagePlus className="shrink-0 text-[#5a6a82]" size={20}/>}
               </button>
             </div>
