@@ -10,7 +10,7 @@ import { readSerialCodes } from "../domain/read-serial-code";
 
 const field="w-full rounded-xl border bg-white px-3 py-3 text-base text-slate-900 outline-none transition-colors";
 const fieldStyle=(invalid:boolean)=>field+(invalid?" border-red-500 focus:border-red-600 focus:ring-2 focus:ring-red-100":" border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100");
-const photoNames={label:"Foto da etiqueta",problem:"Foto do defeito",equipment:"Foto do equipamento"};
+const photoNames={label:"Foto da etiqueta",problem:"Foto do sintoma",equipment:"Foto do sintoma"};
 const button="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#0131cd] px-5 py-3 text-sm font-bold text-white disabled:opacity-50";
 const formatIntakeDocument=(value:string,type:"PF"|"PJ")=>type==="PJ"?formatCnpj(value):formatCpf(value);
 const initial: IntakePayload={customer_type:"PF",name:"",document:"",trade_name:"",state_registration:"",foundation_date:"",phone:"",address:{...emptyAddress},type_id:"",brand_id:null,brand_text:"",model:"",model_id:null,serial:"",problem:"",service_type_id:"",technical_values:{}};
@@ -136,7 +136,7 @@ export function PublicOrderIntakePage(){
     }
     if(currentStep===3){
       if(payload.problem.trim().length<5)errors.problem="Descreva o problema em algumas palavras.";
-      if(!hasPhoto("problem"))errors.problemPhoto="Adicione uma foto do defeito ou da parte afetada.";
+      if(!hasPhoto("problem"))errors.problemPhoto="Adicione uma foto do sintoma ou da parte afetada.";
     }
     return errors;
   };
@@ -201,12 +201,12 @@ export function PublicOrderIntakePage(){
             <div className="flex items-start gap-2"><div className="min-w-0 flex-1">{input("serial","Número de série *",payload.serial,v=>update("serial",v))}</div><button type="button" disabled={busy} className="mt-7 flex min-h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-blue-200 text-[#0131cd]" onClick={()=>serialInput.current?.click()} aria-label="Escanear número de série"><ScanLine size={23}/></button></div>
             {technicalFields.map(f=><label key={f.id} className="block space-y-1.5 text-sm font-semibold">{requiredLabel(f.label+" *")}<input aria-required="true" aria-invalid={Boolean(fieldErrors[f.id])} className={fieldStyle(Boolean(fieldErrors[f.id]))} maxLength={500} inputMode={f.field_type==="number"?"decimal":"text"} value={payload.technical_values?.[f.id]||""} disabled={busy} onChange={e=>{const value=e.target.value;clearField(f.id);setConfirmed(false);setPayload(p=>({...p,technical_values:{...p.technical_values,[f.id]:value}}));}}/>{inlineError(f.id)}</label>)}
             {photoButton("label","Foto da etiqueta *")}</>}
-          {step===3&&<><h2 className="text-lg font-bold">O que aconteceu?</h2><label className="block space-y-1.5 text-sm font-semibold">{requiredLabel("Descreva o problema *")}<textarea aria-required="true" aria-invalid={Boolean(fieldErrors.problem)} aria-describedby={fieldErrors.problem?"error-problem":undefined} rows={5} maxLength={2500} className={fieldStyle(Boolean(fieldErrors.problem))} value={payload.problem} onChange={e=>update("problem",e.target.value)} placeholder="Ex.: Liga, mas não aparece imagem."/>{inlineError("problem")}</label>{photoButton("problem","Foto do defeito *")}</>}
+          {step===3&&<><h2 className="text-lg font-bold">O que aconteceu?</h2><label className="block space-y-1.5 text-sm font-semibold">{requiredLabel("Descreva o problema *")}<textarea aria-required="true" aria-invalid={Boolean(fieldErrors.problem)} aria-describedby={fieldErrors.problem?"error-problem":undefined} rows={5} maxLength={2500} className={fieldStyle(Boolean(fieldErrors.problem))} value={payload.problem} onChange={e=>update("problem",e.target.value)} placeholder="Ex.: Liga, mas não aparece imagem."/>{inlineError("problem")}</label>{photoButton("problem","Foto do sintoma *")}</>}
           {step===4&&<><h2 className="text-lg font-bold">Confira antes de enviar</h2>
             {firstStep===0&&<section className="space-y-3 rounded-xl border border-slate-200 p-4"><h3 className="text-sm font-bold">Identificação e endereço</h3><div className="grid grid-cols-2 gap-3">{reviewField("Tipo de pessoa",isPj?"Pessoa jurídica":"Pessoa física")}{reviewField(isPj?"Razão social":"Nome",payload.name)}{reviewField(isPj?"CNPJ":"CPF",payload.document.replace(/.(?=.{4})/g,"•"))}{isPj&&<>{reviewField("Nome fantasia",payload.trade_name)}{payload.state_registration&&reviewField("Inscrição estadual",payload.state_registration)}{payload.foundation_date&&reviewField("Fundação",payload.foundation_date)}</>}{reviewField("WhatsApp","Identificado automaticamente")}{reviewField("Telefone",payload.phone||"Mesmo número do WhatsApp")}</div>{reviewField("Endereço",[payload.address.street,payload.address.number,payload.address.complement,payload.address.neighborhood,payload.address.city,payload.address.state,payload.address.zip_code].filter(Boolean).join(", "))}</section>}
             <section className="space-y-3 rounded-xl border border-slate-200 p-4"><h3 className="text-sm font-bold">Equipamento</h3><div className="grid grid-cols-2 gap-3">{reviewField("Tipo de atendimento",catalog.service_types?.find(t=>t.id===payload.service_type_id)?.name)}{reviewField("Tipo de equipamento",catalog.types?.find(t=>t.id===payload.type_id)?.name)}{reviewField("Marca",catalog.brands?.find(b=>b.id===payload.brand_id)?.name||payload.brand_text)}{reviewField("Modelo",payload.model)}{reviewField("Número de série",payload.serial)}{technicalFields.map(f=><div key={f.id}>{reviewField(f.label,payload.technical_values?.[f.id])}</div>)}</div></section>
             <section className="rounded-xl border border-slate-200 p-4">{reviewField("Descrição do problema",payload.problem)}</section>
-            {photoButton("label","Foto da etiqueta *")}{photoButton("problem","Foto do defeito *")}
+            {photoButton("label","Foto da etiqueta *")}{photoButton("problem","Foto do sintoma *")}
             <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-4 text-sm leading-5"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} className="mt-1 size-4 accent-[#0131cd]"/><span>Confirmo os dados e autorizo seu uso para identificar meu cadastro e prestar o atendimento solicitado.<span className="ml-1 text-red-600">*</span></span></label>
           </>}
           {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
