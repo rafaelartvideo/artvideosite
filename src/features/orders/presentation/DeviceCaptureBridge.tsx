@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CheckCircle2, Clock3, Hash, Loader2, RefreshCw, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useAuth } from "@/lib/auth";
@@ -106,7 +106,7 @@ export function DeviceCaptureBridge({
 }) {
   const { activeOrganizationId } = useAuth();
   const [open, setOpen] = useState(false);
-  const [localOwner] = useState(createDeviceCaptureOwner);
+  const localOwner = useMemo(createDeviceCaptureOwner, [activeOrganizationId, context, quoteOrderId]);
   const owner = captureOwner || localOwner;
   const session = useSyncExternalStore(owner.subscribe, owner.getSession, owner.getSession);
   const setSession = owner.setSession;
@@ -283,9 +283,9 @@ export function DeviceCaptureBridge({
           if (captureResult.status !== "active") {
             setExpired(true);
             setConnected(false);
-          } else if (captureResult.connected && !errorRef.current) {
-            setConnected(true);
-            setOpen(false);
+          } else {
+            setConnected(captureResult.connected);
+            if (captureResult.connected && !errorRef.current) setOpen(false);
           }
 
           // Reconcile only attachments acknowledged in earlier passes, after
