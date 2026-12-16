@@ -1,3 +1,4 @@
+import { handleUniPlatform } from "./uni-platform.ts";
 import { handleUniChat } from "./uni-chat.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 
@@ -53,6 +54,7 @@ Deno.serve(async request=>{
     const {data:member,error:memberError}=await db.from("organization_members")
       .select("role_id,is_owner,status").eq("organization_id",organizationId).eq("user_id",user.id).eq("status","active").maybeSingle();
     if(memberError||!member)return respond({error:"Usuário sem acesso à empresa"},403);
+    if(["uni_platform_status","uni_platform_configure","uni_platform_usage","uni_platform_global_list","uni_platform_global_create","uni_platform_global_review"].includes(body?.action))return await handleUniPlatform({body,organizationId,userId:user.id,db,userClient,respond});
     if(["uni_chat","uni_threads","uni_history","uni_delete","uni_status","uni_usage","uni_knowledge_list","uni_knowledge_create","uni_knowledge_review"].includes(body?.action))return await handleUniChat({body,organizationId,userId:user.id,db,userClient,respond});
     const {data:module}=await db.from("organization_modules").select("is_enabled,settings")
       .eq("organization_id",organizationId).eq("module_key","ai").maybeSingle();
