@@ -399,8 +399,11 @@ export function useOrderCompletion({
     if (!open || !detail?.organization_id || !detail?.id) return;
     const requestId = paymentProofRequirementRequestRef.current;
     const organizationId = String(detail.organization_id);
-    const config = await getOrderCompletionEvidenceConfig(organizationId, String(detail.id));
+    let config: Awaited<ReturnType<typeof getOrderCompletionEvidenceConfig>>;
+    try { config = await getOrderCompletionEvidenceConfig(organizationId, String(detail.id)); }
+    catch(error){if(requestId===paymentProofRequirementRequestRef.current)setPaymentProofRequirementError(formatError(error));throw error;}
     if (requestId !== paymentProofRequirementRequestRef.current) return;
+    setPaymentProofRequirementError("");
     setPaymentProofAttachmentTypeId(config.payment_attachment_type_id || "");
     setDeliveryEvidenceAttachmentTypeId(config.delivery_attachment_type_id || "");
     // Preserve unsaved local selections, but clear saved flags when the last evidence is removed.
@@ -415,9 +418,9 @@ export function useOrderCompletion({
   }, [open, detail?.id, detail?.organization_id, queryClient]);
 
   const removeSavedEvidence=async(linkId:string)=>{
-    if(!open||removingEvidenceRef.current||!hasPermission("orders.documents.remove"))return;
+    if(!open||!detail?.id||!detail?.organization_id||removingEvidenceRef.current||!hasPermission("orders.documents.remove"))return;
     removingEvidenceRef.current=true;setRemovingEvidenceId(linkId);
-    try{await removeOrderSituationDocument(linkId);await refreshPaymentProofFromMobile();showToast({msg:"Evidência removida da OS.",type:"success"});}
+    try{await removeOrderSituationDocument(linkId);const key=["orders",String(detail.organization_id),String(detail.id),"situation-documents"];queryClient.setQueryData<Array<{id:string}>>(key,current=>current?.filter(item=>item.id!==linkId));await refreshPaymentProofFromMobile();showToast({msg:"Evidência removida da OS.",type:"success"});}
     catch(error){showToast({msg:formatError(error),type:"error"});}
     finally{removingEvidenceRef.current=false;setRemovingEvidenceId(null);}
   };
