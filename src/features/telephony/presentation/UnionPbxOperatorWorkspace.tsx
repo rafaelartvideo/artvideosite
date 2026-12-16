@@ -29,7 +29,7 @@ import type { UnionPbxSection } from "./UnionPbxSectionTabs";
 type Extension = { number: number; display_name: string; endpoint_name: string };
 type Queue = { number: number; name: string };
 type WorkspaceMode = "chamadas" | "contatos";
-type RecentFilter = "todas" | "atendidas" | "perdidas" | "fora" | "feriado" | "ura";
+type RecentFilter = "todas" | "atendidas" | "perdidas" | "fora" | "feriado" | "ura" | "sem_cadastro" | "nao_retornadas";
 const EMPTY_CALL_ROWS: CallHistoryRow[] = [];
 type Props = {
   isActive: boolean;
@@ -76,6 +76,7 @@ export function CallOutcomeIcon({row,size=19,showLabel=false}:{row:CallHistoryRo
  const color=status==='answered'?'text-emerald-600 dark:text-emerald-400':status==='after_hours'?'text-amber-600 dark:text-amber-400':status==='holiday'?'text-purple-600 dark:text-purple-400':status==='ivr'?'text-blue-600 dark:text-blue-400':status==='unconfirmed'?'text-muted-foreground':'text-red-600 dark:text-red-400';
  return <span role="img" title={outcomeLabels[status]} aria-label={outcomeLabels[status]} className={`inline-flex items-center gap-1.5 ${color}`}><Icon size={size} className="shrink-0"/>{showLabel&&<span className="text-[11px] font-medium">{outcomeLabels[status]}</span>}</span>;
 }
+function PendingAttempts({count}:{count?:number}){return <span title={`${count||1} chamadas não retornadas`} aria-label={`${count||1} chamadas não retornadas`} className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-bold text-red-600 dark:text-red-400">{count||1}</span>;}
 function initials(value: string) {
   const words = String(value || "").trim().split(/\s+/).filter(Boolean);
   const first = words[0] || "";
@@ -167,6 +168,11 @@ export function UnionPbxOperatorWorkspace({
       const outcomes=recentFilter==="todas"?[]:recentFilter==="atendidas"?["answered"]:recentFilter==="perdidas"?["unanswered","queue_unanswered","busy","failed"]:recentFilter==="fora"?["after_hours"]:recentFilter==="feriado"?["holiday"]:["ivr"];
       const filters={...initialHistoryFilters(),number:numberSearch};
       const bounds=historyFilterValues(activeOrganizationId,filters);
+      if(recentFilter==="sem_cadastro"||recentFilter==="nao_retornadas"){
+        const {data,error}=await pbxRequest(requestSignal=>(supabase as any).rpc("pbx_operator_filtered_calls_v1",{p_org:activeOrganizationId,p_from:bounds.from,p_to:bounds.to,p_filter:recentFilter==="sem_cadastro"?"unregistered":"unreturned",p_number:bounds.number,p_page:pageParam}).abortSignal(requestSignal),"Chamadas filtradas",{signal});
+        if(error||!data||!Array.isArray(data.rows)||!Number.isSafeInteger(data.total))throw error||new Error("Não foi possível consultar as chamadas filtradas.");
+        return {rows:data.rows as CallHistoryRow[],total:data.total as number};
+      }
       const {data,error}=await pbxRequest(requestSignal=>supabase.functions.invoke<{success:boolean;rows:CallHistoryRow[];total:number}>("union-pbx-contact-cards",{
         body:{action:"recent",organization_id:activeOrganizationId,...bounds,page:pageParam,page_size:pageSize,outcomes},signal:requestSignal,
       }),"Chamadas recentes",{signal});
@@ -239,6 +245,7 @@ export function UnionPbxOperatorWorkspace({
   // Seleciona apenas a ligação que realmente acabou, nunca o primeiro item do histórico.
   useEffect(() => {
     if (!isActive || !completedCall.sequence || completedHandledRef.current >= completedCall.sequence) return;
+    if(recentFilter==="sem_cadastro"||recentFilter==="nao_retornadas"){completedHandledRef.current=completedCall.sequence;return;}
     if (Date.now() - completedCall.at > 120_000) {
       completedHandledRef.current = completedCall.sequence;
       return;
@@ -265,11 +272,11 @@ export function UnionPbxOperatorWorkspace({
     setDebouncedSearch("");
     
     setSelectedId(matching.id);
-  }, [isActive, completedCall, loadedRows]);
+  }, [isActive, completedCall, loadedRows,recentFilter]);
 
   useEffect(() => {
     if (!isActive || !completedCall.sequence) return;
-    setRecentFilter("todas");setSearch("");setDebouncedSearch("");
+    setRecentFilter(current=>current==="sem_cadastro"||current==="nao_retornadas"?current:"todas");
     setRevision(value => value + 1);
     // O CDR pode chegar após o evento SIP de encerramento; uma segunda leitura limitada resolve o atraso.
     const timer = setTimeout(() => setRevision(value => value + 1), 1800);
@@ -399,11 +406,11 @@ export function UnionPbxOperatorWorkspace({
           {mode === "chamadas" ? <>
             <div className="mt-4 flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2">
               <div className="flex min-w-0 max-w-full flex-wrap gap-1.5 xl:gap-2" role="group" aria-label="Filtrar chamadas">
-                {([["todas","Todas"],["atendidas","Atendidas"],["perdidas","Não atendidas"],["fora","Fora do horário"],["feriado","Feriados"],["ura","URA"]] as const).map(([value,label])=>
+                {([["todas","Todas"],["atendidas","Atendidas"],["perdidas","Não atendidas"],["nao_retornadas","Não retornadas"],["sem_cadastro","Sem cadastro"],["fora","Fora do horário"],["feriado","Feriados"],["ura","URA"]] as const).map(([value,label])=>
                   <button type="button" key={value} aria-pressed={recentFilter===value} onClick={()=>{setRecentFilter(value);}}
                     className={`inline-flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs font-semibold leading-tight xl:px-3 xl:py-2 ${recentFilter===value?"border-primary/20 bg-primary/10 text-primary":"border-border text-muted-foreground hover:bg-muted"}`}>
                     {value==="atendidas"&&<PhoneIncoming size={15} className="text-emerald-600"/>}
-                    {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600"/>}{value==="fora"&&<Clock size={15} className="text-amber-500"/>}{value==="feriado"&&<CalendarDays size={15} className="text-purple-500"/>}{value==="ura"&&<Network size={15} className="text-blue-500"/>}
+                    {value==="nao_retornadas"&&<PhoneMissed size={15} className="text-red-600"/>}{value==="sem_cadastro"&&<ContactRound size={15}/>} {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600"/>}{value==="fora"&&<Clock size={15} className="text-amber-500"/>}{value==="feriado"&&<CalendarDays size={15} className="text-purple-500"/>}{value==="ura"&&<Network size={15} className="text-blue-500"/>}
                     {label}
                   </button>)}
               </div>
@@ -414,7 +421,7 @@ export function UnionPbxOperatorWorkspace({
                   className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm outline-none focus:border-primary"/>
               </label>
             </div>
-            <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col"><div className="mb-2 shrink-0 text-xs text-muted-foreground" aria-live="polite">{loading?"Consultando chamadas...":`${visibleRows.length} de ${filteredTotal} chamadas`}</div>
+            <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col"><div className="mb-2 shrink-0 text-xs text-muted-foreground" aria-live="polite">{loading?"Consultando chamadas...":`${visibleRows.length} de ${filteredTotal} ${recentFilter==="nao_retornadas"?"números":"chamadas"}`}</div>
               <AdminProgressiveViewport fill resetKey={activeOrganizationId+":"+recentFilter+":"+numberSearch} pending={loading}>
               <AdminProgressiveTable square fill loadedCount={visibleRows.length} totalCount={filteredTotal} hasMore={!!recentHistoryQuery.hasNextPage} loadingMore={recentHistoryQuery.isFetchingNextPage} loadMoreError={recentHistoryQuery.isFetchNextPageError} onLoadMore={()=>{if(recentHistoryQuery.hasNextPage&&!recentHistoryQuery.isFetchingNextPage)void recentHistoryQuery.fetchNextPage();}} onRetry={()=>void recentHistoryQuery.fetchNextPage()}>
               <table className="hidden w-full table-fixed xl:table border-separate border-spacing-0 text-left text-xs">
@@ -444,7 +451,7 @@ export function UnionPbxOperatorWorkspace({
                               onError={() => setBrokenAvatar(old => ({...old, [avatarKey + ":" + avatar]: true}))}/>
                           : initials(name)}
                       </ContactPhotoPreview>
-                      <div className="min-w-0"><p className="max-w-[205px] truncate font-semibold" title={name}>{name}</p><p className="max-w-[205px] truncate text-[11px] text-muted-foreground">{extension ? formatPbxNumber(number) : (formatPbxNumber(row.source) || "Não identificado") + " → " + formatPbxNumber(row.destination)}</p></div>
+                      <div className="min-w-0"><div className="flex min-w-0 items-center gap-1.5"><p className="max-w-[205px] truncate font-semibold" title={name}>{name}</p>{recentFilter==="nao_retornadas"&&<PendingAttempts count={row.attempts}/>}</div><p className="max-w-[205px] truncate text-[11px] text-muted-foreground">{extension ? formatPbxNumber(number) : recentFilter==="nao_retornadas"?formatPbxNumber(number):(formatPbxNumber(row.source) || "Não identificado") + " → " + formatPbxNumber(row.destination)}</p></div>
                     </div></td>
                     <td className="border-b border-border/60 px-1.5 py-2"><span className="inline-flex items-center gap-1">{row.direction === "inbound" ? <ArrowDownLeft size={14} className="text-emerald-600"/> : <ArrowUpRight size={14} className="text-primary"/>}{directionLabels[row.direction] || row.direction}</span></td>
                     <td className="whitespace-nowrap border-b border-border/60 px-1.5 py-2" title={new Date(row.started_at).toLocaleString("pt-BR")}>{displayTime(row.started_at)}</td>
@@ -486,8 +493,8 @@ export function UnionPbxOperatorWorkspace({
                        </ContactPhotoPreview>
                        <button type="button" className="min-w-0 flex-1 text-left"
                          onClick={() => {setSelectedId(row.id);setSelectedExtension(null);setSelectedExternal(null);setDetailsOpen(true);}}>
-                         <span className="block min-w-0 break-words text-sm font-semibold leading-tight">{name}</span>
-                         <p className="mt-1.5 break-words text-xs text-muted-foreground">{formatPbxNumber(row.source) || "Não identificado"} → {formatPbxNumber(row.destination)}</p>
+                         <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold leading-tight"><span className="min-w-0 break-words">{name}</span>{recentFilter==="nao_retornadas"&&<PendingAttempts count={row.attempts}/>}</span>
+                         <p className="mt-1.5 break-words text-xs text-muted-foreground">{recentFilter==="nao_retornadas"?formatPbxNumber(number):(formatPbxNumber(row.source)||"Não identificado")+" → "+formatPbxNumber(row.destination)}</p>
                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{directionLabels[row.direction] || row.direction} · {displayTime(row.started_at)} · {callDuration(row.duration_seconds || 0)}</p>
                        </button>
                      </div>
