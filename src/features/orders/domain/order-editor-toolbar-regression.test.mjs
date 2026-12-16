@@ -312,7 +312,7 @@ test("WhatsApp distingue fotos do equipamento, etiqueta e solução pelo víncul
   const gallery=read("src/features/whatsapp-channels/presentation/WhatsAppOrderImages.tsx");
   assert.match(gallery,/orderImageKindFromSortOrder\(row.sort_order\)/);
   assert.match(gallery,/label:"Foto da etiqueta"/);
-  assert.match(gallery,/equipment:"Foto do equipamento"/);
+  assert.match(gallery,/equipment:"Foto do sintoma"/);
   assert.doesNotMatch(gallery,/Equipamento \/ solução/);
   assert.ok((await transformWithEsbuild(gallery,"WhatsAppOrderImages.tsx",{loader:"tsx"})).code.length>0);
 });
