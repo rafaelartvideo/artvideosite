@@ -20,3 +20,12 @@ test("endereço exibe somente a obrigatoriedade e valida ao salvar; consulta CEP
  assert.match(payload,/Informe CEP, estado, cidade, rua e número/);
  assert.match(loc,/<FInput label="CEP" required/);
 });
+
+test("posse do equipamento vem logo após o cliente na criação, edição e detalhes",()=>{
+ const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
+ assert.match(editor,/<OrderCustomerSection[^\n]*\/>\s*\{!isDisposal&&serviceLocationSection\}\s*\{equipmentSection\}/);
+ assert.equal((editor.match(/&&serviceLocationSection\}/g)||[]).length,1);
+ const details=read("src/features/orders/presentation/OrderDetailsContent.tsx");
+ assert.match(details,/<OrderCustomerDetailsSection detail=\{detail\}[\s\S]*?\/>\s*\{!isReturnOrder && !isDisposal && hasPermission\("orders\.section\.service_location"\) && \(/);
+ assert.ok(details.indexOf('<Section title={detail.order_intake_mode') < details.indexOf('<Section title="Dados de endereço">'));
+});
