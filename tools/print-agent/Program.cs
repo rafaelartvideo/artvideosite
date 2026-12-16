@@ -21,6 +21,8 @@ static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
+        using var instance=new Mutex(true,@"Local\UnionWorld.PrintAgent",out bool first);
+        if(!first){MessageBox.Show("O Union Print Agent já está em execução neste usuário.","Union Print Agent");return;}
         Application.Run(new AgentForm());
     }
 }
@@ -44,7 +46,7 @@ sealed class AgentForm : Form
     public AgentForm()
     {
         Text = "Union World · Agente de impressão";
-        Width = 540; Height = 355; StartPosition = FormStartPosition.CenterScreen;
+        Width = 570; Height = 430; StartPosition = FormStartPosition.CenterScreen;
         var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18) };
         var copy = new Button { Dock = DockStyle.Top, Text = "Copiar chave de pareamento", Height = 36 };
         copy.Click += (_, _) => Clipboard.SetText(token);
@@ -56,7 +58,10 @@ sealed class AgentForm : Form
         chosenPrinter = printers.SelectedItem as string;
         printers.SelectedIndexChanged += (_, _) => Volatile.Write(ref chosenPrinter, printers.SelectedItem as string);
         enabled.CheckedChanged += (_, _) => printingEnabled = enabled.Checked;
+        var configure=new Button { Dock=DockStyle.Top,Text="Configurar servidor da empresa",Height=38 };
+        configure.Click+=(_,_)=>{using var dialog=new ServerConfigurationForm();if(dialog.ShowDialog(this)==DialogResult.OK){MessageBox.Show(this,"Configuração salva. Feche e abra novamente o agente para aplicar.","Union Print Agent");}};
         panel.Controls.Add(remoteStatus);
+        panel.Controls.Add(configure);
         panel.Controls.Add(status);
         panel.Controls.Add(enabled);
         panel.Controls.Add(copy);
@@ -72,18 +77,25 @@ sealed class AgentForm : Form
 
     void StartRemoteWorkers()
     {
-        // Configuração local, fora do diretório público, com acesso apenas ao usuário Windows.
-        var file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"UnionWorld","PrintAgent","server.json");
-        if(!File.Exists(file))return;
         try {
-            var cfg=JsonSerializer.Deserialize<RemoteConfig>(File.ReadAllText(file),new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            if(cfg?.Sources is null||cfg.Sources.Length<1||cfg.Sources.Length>2||cfg.Sources.Select(x=>x.Kind).Distinct().Count()!=cfg.Sources.Length)throw new InvalidOperationException();
-            var workers=cfg.Sources.Select(source=>new RemotePrintWorker(source,message=>{
-                if(!IsDisposed&&IsHandleCreated)BeginInvoke(new Action(()=>remoteStatus.Text=message));
-            },gate)).ToArray();
-            remoteStatus.Text="Servidor da empresa: iniciando conexões privadas.";
-            foreach(var worker in workers)_=Task.Run(()=>worker.Run(stopWorkers.Token));
-        }catch{remoteStatus.Text="Servidor: configuração inválida. Confira server.json.";}
+            var cfg=ServerConfigStore.Read();
+            if(cfg==null)return;
+            if(cfg.Sources is null||cfg.Sources.Length<1||cfg.Sources.Length>2||cfg.Sources.Select(x=>x.Kind).Distinct().Count()!=cfg.Sources.Length)throw new InvalidOperationException();
+            var states=new Dictionary<string,string>();
+            void Report(string kind,string message){
+                if(!IsDisposed&&IsHandleCreated)BeginInvoke(new Action(()=>{
+                    states[kind]=message;remoteStatus.Text=string.Join(Environment.NewLine,states.OrderBy(x=>x.Key).Select(x=>x.Value));
+                }));
+            }
+            foreach(var source in cfg.Sources){
+                if(!source.Enabled){Report(source.Kind,source.Kind+": desativado.");continue;}
+                try{
+                    var worker=new RemotePrintWorker(source,message=>Report(source.Kind,message),gate);
+                    Report(source.Kind,source.Kind+": iniciando conexão privada.");
+                    _=Task.Run(()=>worker.Run(stopWorkers.Token));
+                }catch{Report(source.Kind,source.Kind+": configuração inválida; as outras fontes continuam.");}
+            }
+        }catch{remoteStatus.Text="Servidor: configuração inválida. Abra Configurar servidor.";}
     }
 
     bool Authorized(HttpContext context)
