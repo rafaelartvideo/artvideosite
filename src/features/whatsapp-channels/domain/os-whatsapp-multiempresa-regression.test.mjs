@@ -644,7 +644,12 @@ test("Abrir WhatsApp pela OS ou Cadastros nao cria protocolo antes da primeira m
   assert.match(draft,/Nenhuma mensagem nesta conversa/);
   assert.match(draft,/aria-label="Mensagem"/);
   assert.match(draft,/onSubmit=\{event => \{ event\.preventDefault\(\); submit\(\); \}\}/);
-  assert.doesNotMatch(draft,/operateUnionWhatsAppInbox|startUnionWhatsAppWithFirstMessage/);
+  // Number verification may load a public/provider-authorized avatar without
+  // creating a conversation. No other inbox operation is allowed in this draft.
+  const draftCalls=[...draft.matchAll(/operateUnionWhatsAppInbox\s*\(/g)];
+  assert.equal(draftCalls.length,1);
+  assert.match(draft,/operateUnionWhatsAppInbox\(organizationId,crypto\.randomUUID\(\),"check_number",\{phone\}\)/);
+  assert.doesNotMatch(draft,/startUnionWhatsAppWithFirstMessage|startUnionWhatsAppWithFirstAttachment/);
   assert.match(draft,/if \(starting \|\| !message\.trim\(\)\) return;/);
   assert.match(draft,/void onSend\(message\.trim\(\)\)/);
   assert.match(modal,/onSend=\{sendFirstMessage\}/);
@@ -653,7 +658,7 @@ test("Abrir WhatsApp pela OS ou Cadastros nao cria protocolo antes da primeira m
   assert.match(modal,/!message\.trim\(\)/);
 
   // Reabrir uma conversa finalizada na OS tambem requer uma mensagem.
-  const finished=inbox.slice(inbox.indexOf("const canStartFinished ="),inbox.indexOf("// Focus once"));
+  const finished=inbox.slice(inbox.indexOf("const canStartFinished ="),inbox.indexOf("// Resolve the actual provider identity"));
   assert.match(finished,/canStartFinished/);
   assert.doesNotMatch(finished,/operateUnionWhatsAppInbox|startUnionWhatsAppWithFirstMessage/);
   assert.match(inbox,/conversationId=await startUnionWhatsAppWithFirstMessage\(/);
