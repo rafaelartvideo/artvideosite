@@ -437,6 +437,7 @@ test("finance X does not expand the modal to Resumo before closing in A pagar or
   for (const update of [
     "setEditorOpen(false)", "setEditing(null)", "setSettlementDialogOpen(false)",
     "setLastSettledEntryId(null)", "setCancelRequest(null)", "setReportedCancel(null)",
+    "setCorrectingPayment(false)", "setCorrectionValid(false)",
     'setReportedPassword("")', 'setReportedReason("")', 'setReportedError("")',
     'setReversePassword("")', 'setReverseReason("")', 'setReverseError("")',
   ]) {
@@ -510,7 +511,17 @@ test("extrato omite informações vazias e permite corrigir o pagamento sem cria
  assert.match(detail,/FinanceServiceOrderLink orderId=\{detail.origin_reference\} label=\{detail.description\}/);
  assert.doesNotMatch(sourceBlock,/label="Valor a receber do parceiro"/);
  assert.doesNotMatch(entries,/Cancela o lançamento de/);
- assert.match(dialog,/Corrigir pagamento/);
+ assert.match(entries,/headerActions=\{!correctionOpen&&canCorrectSelectedPayment/);
+ assert.match(entries,/Corrigir pagamento/);
+ assert.match(entries,/Corrigir lançamento/);
+ assert.doesNotMatch(dialog,/Corrigir pagamento/);
+ assert.match(entries,/form="finance-payment-correction"/);
+ assert.match(correction,/id="finance-payment-correction"/);
+ assert.match(correction,/role="checkbox" aria-checked=\{r.received\}/);
+ assert.match(correction,/\[1,2,3,4,5,6\]/);
+ assert.match(correction,/FinanceCancellationReasonField kind="correction"/);
+ assert.match(correction,/protectedTotal>0&&/);
+ assert.match(correction,/PopoverContent/);
  assert.match(hook,/correct_financial_payment_plan_v1/);
  assert.match(correction,/sum===editableTotal/);
  assert.match(correction,/expectedUpdatedAt!==detail.updated_at/);
