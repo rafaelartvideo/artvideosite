@@ -14,6 +14,7 @@ function fixture({permissions=["uni.use","orders.view","orders.details.view","or
  const query=(table,scoped)=>{const q={select(){return q},eq(key,value){calls.push([table,key,value,scoped]);return q},async maybeSingle(){
   if(table==="organization_modules")return {data:{is_enabled:licensed}};
   if(table==="system_modules")return {data:{is_active:true}};
+  if(table==="uni_agent_entitlements")return {data:{monthly_budget_usd:10,allow_advanced:true,allow_web_search:true}};
   if(table==="service_orders")return {data:orderVisible?{id:order,customer_notes:"TV sem imagem",diagnosis:"Teste ainda não confirmado"}:null};
   return {data:{name:"TV"}};
  }};return q;};
