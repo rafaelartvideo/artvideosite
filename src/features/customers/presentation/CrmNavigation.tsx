@@ -9,9 +9,11 @@ export const crmGroups=[
  {id:"campaigns",label:"Marketing",sections:["campaigns"]},
 ] as const;
 const tabs={portfolio:[{value:"portfolio",label:"Carteira"},{value:"segments",label:"Segmentos"}],leads:[{value:"leads",label:"Leads"},{value:"deals",label:"Negócios"},{value:"goals",label:"Metas e produtividade"}]} as const;
-const CrmNavigationContext=createContext<{section:string;onSelect:(section:string)=>void}|null>(null);
-export function CrmNavigationProvider({section,onSelect,children}:{section:string;onSelect:(section:string)=>void;children:ReactNode}){
- return <CrmNavigationContext.Provider value={{section,onSelect}}>{children}</CrmNavigationContext.Provider>;
+export type CrmFocus="priority"|"overdue"|"closing";
+const CrmNavigationContext=createContext<{section:string;onSelect:(section:string)=>void;focus?:CrmFocus}|null>(null);
+export function useCrmFocus(){return useContext(CrmNavigationContext)?.focus;}
+export function CrmNavigationProvider({section,onSelect,focus,children}:{section:string;onSelect:(section:string)=>void;focus?:CrmFocus;children:ReactNode}){
+ return <CrmNavigationContext.Provider value={{section,onSelect,focus}}>{children}</CrmNavigationContext.Provider>;
 }
 export function CrmSectionTabs(){
  const ctx=useContext(CrmNavigationContext);
