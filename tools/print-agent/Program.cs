@@ -291,7 +291,20 @@ sealed class AgentForm : Form
         document.PrintController = new StandardPrintController();
         document.DefaultPageSettings.Margins = new Margins(0,0,0,0);
         int paperWidth = (int)Math.Round(width / 25.4 * 100), paperHeight = (int)Math.Round(height / 25.4 * 100);
-        document.DefaultPageSettings.PaperSize = new PaperSize("Union World", paperWidth, paperHeight);
+        // Reuse the driver's own form (including its RawKind), rather than replacing
+        // an already registered label form with DMPAPER_USER on every job.
+        var registered = document.PrinterSettings.PaperSizes.Cast<PaperSize>()
+            .Where(p => Math.Abs(p.Width-paperWidth)<=1 && Math.Abs(p.Height-paperHeight)<=1)
+            .OrderBy(p => Math.Abs(p.Width-paperWidth)+Math.Abs(p.Height-paperHeight))
+            .ThenBy(p => p.RawKind==document.PrinterSettings.DefaultPageSettings.PaperSize.RawKind?0:1)
+            .FirstOrDefault();
+        var requestedPaper = registered ?? new PaperSize("Union World", paperWidth, paperHeight);
+        document.DefaultPageSettings.PaperSize = requestedPaper;
+        document.QueryPageSettings += (_, e) => {
+            e.PageSettings.PaperSize = requestedPaper;
+            e.PageSettings.Landscape = false;
+            e.PageSettings.Margins = new Margins(0,0,0,0);
+        };
         document.DefaultPageSettings.Landscape = false;
         int index = 0;
         document.PrintPage += (_, e) => {
