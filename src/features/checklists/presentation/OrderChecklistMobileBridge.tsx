@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Clock3, Hash, Loader2, RefreshCw, Smartphone, Wifi, WifiOff } from "lucide-react";
+import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { CheckCircle2, Clock3, Hash, RefreshCw, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -35,6 +36,7 @@ export function OrderChecklistMobileBridge({
   onDocumentsUpdated?: () => void;
 }) {
   const { activeOrganizationId } = useAuth();
+  const evidenceScope=scope==="payment-proof"||scope==="terminal-return"||scope==="terminal-disposal";
   const terminalEvidence=scope==="terminal-return"||scope==="terminal-disposal";
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -70,11 +72,11 @@ export function OrderChecklistMobileBridge({
       setSession(next);
     } catch (nextError) {
       setSession(null);
-      setError(nextError instanceof Error ? nextError.message : "Não foi possível iniciar o checklist pelo celular.");
+      setError(nextError instanceof Error ? nextError.message : evidenceScope?"Não foi possível iniciar a conexão de evidências pelo celular.":"Não foi possível iniciar a conexão pelo celular.");
     } finally {
       setCreating(false);
     }
-  }, [activeOrganizationId, creating, disabled, orderId, scope]);
+  }, [activeOrganizationId, creating, disabled, orderId, scope, evidenceScope]);
 
   const openBridge = () => {
     setOpen(true);
@@ -198,10 +200,7 @@ export function OrderChecklistMobileBridge({
       >
         <div className="space-y-4">
           {creating && (
-            <div className="flex min-h-64 flex-col items-center justify-center text-center">
-              <Loader2 className="h-8 w-8 animate-spin text-[#0057e7]" />
-              <p className="mt-3 text-sm font-bold text-[#5a6a82]">Gerando conexão segura...</p>
-            </div>
+            <div className="flex min-h-64 items-center justify-center"><LoadingState text={evidenceScope?"Preparando conexão de evidências...":"Gerando conexão segura..."} delayMs={0}/></div>
           )}
 
           {!creating && error && (
@@ -254,7 +253,7 @@ export function OrderChecklistMobileBridge({
 
               {savedChanges > 0 && (
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-700">
-                  <CheckCircle2 size={15} /> {(scope === "documents" || terminalEvidence || scope==="payment-proof") ? "Documentos atualizados pelo celular." : "Checklist atualizado pelo celular."}
+                  <CheckCircle2 size={15} /> {evidenceScope?"Evidências atualizadas pelo celular.":scope==="documents"?"Documentos atualizados pelo celular.":"Checklist atualizado pelo celular."}
                 </div>
               )}
 
@@ -272,7 +271,7 @@ export function OrderChecklistMobileBridge({
               </div>
               <div>
                 <p className="text-base font-black text-[#0d1b2e]">A conexão expirou</p>
-                <p className="mt-1 text-sm text-[#5a6a82]">{scope === "documents" ? "Gere outra conexão para continuar os documentos pelo celular." : "Gere outra conexão para continuar o checklist pelo celular."}</p>
+                <p className="mt-1 text-sm text-[#5a6a82]">{evidenceScope?"Gere outra conexão para continuar enviando evidências.":scope === "documents" ? "Gere outra conexão para continuar os documentos pelo celular." : "Gere outra conexão para continuar o checklist pelo celular."}</p>
               </div>
               <AdminButton onClick={() => void startSession()}>
                 <RefreshCw size={14} /> Gerar nova conexão
