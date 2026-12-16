@@ -115,13 +115,16 @@ export async function loadDashboardOverview({ organizationId, periodDays, access
 export async function loadDashboardOrdersSummary({
   organizationId,
   periodDays,
+  closureFilter = "all",
 }: {
   organizationId: string;
   periodDays: number;
+  closureFilter?: "all" | "open" | "closed";
 }): Promise<DashboardOrdersSummary> {
-  const { data, error } = await supabase.rpc("load_dashboard_orders_summary_v2", {
+  const { data, error } = await supabase.rpc("load_dashboard_orders_summary_scoped_v1", {
     p_organization_id: organizationId,
     p_period_days: Math.max(1, Math.trunc(periodDays || 30)),
+    p_closure_filter: closureFilter,
   });
   if (error) throw error;
 
@@ -166,11 +169,12 @@ export async function loadDashboardOrderGroupPage({
 
 /** Agregações pagas uma única vez pelo banco; respeitam RLS e o período selecionado. */
 export async function loadDashboardOrdersCharts({
-  organizationId,periodDays,
-}: { organizationId:string;periodDays:number }):Promise<DashboardOrdersCharts>{
-  const { data,error } = await supabase.rpc("load_dashboard_orders_charts_v1",{
+  organizationId,periodDays,closureFilter="all",
+}: { organizationId:string;periodDays:number;closureFilter?:"all"|"open"|"closed" }):Promise<DashboardOrdersCharts>{
+  const { data,error } = await supabase.rpc("load_dashboard_orders_charts_scoped_v1",{
     p_organization_id:organizationId,
     p_period_days:periodDays,
+    p_closure_filter:closureFilter,
   });
   if(error) throw error;
   const result = (data || {}) as Partial<DashboardOrdersCharts>;
