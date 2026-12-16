@@ -115,7 +115,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false}:{o
    <div className="flex items-center gap-2"><Bot size={20} className="text-primary"/><div><h2 className="font-bold">Uni — Assistente técnico</h2><p className="text-xs text-muted-foreground">{orderId?"Contexto da OS selecionada":"Dúvidas sobre equipamentos, marcas e modelos"}</p></div></div>
    <div className="flex gap-2">
     <button type="button" disabled={disabled||!status} onClick={()=>{setShowHistory(!showHistory);if(!showHistory)void reloadThreads();}} className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs"><History size={14}/> Conversas</button>
-    <button type="button" disabled={disabled} onClick={newThread} className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs"><Plus size={14}/> Nova conversa</button>
+    <button type="button" disabled={disabled||!status} onClick={newThread} className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs"><Plus size={14}/> Nova conversa</button>
    </div>
   </header>
   {showHistory&&<div className="max-h-56 overflow-y-auto border-b border-border px-4 py-3">
