@@ -39,11 +39,27 @@ test('conversation list loads progressively, preserves totals and has a bounded 
   assert.match(list,/onScroll=\{onConversationListScroll\}/);
   assert.match(source,/if\(append && conversationRequestPendingRef.current\)return/);
   assert.match(source,/if\(area && conversationHasMore && !conversationLoadMoreFailed &&\s*!conversationPageLoading && area.scrollHeight-area.scrollTop-area.clientHeight<160\)/);
-  assert.match(list,/role="status" aria-label="Carregando mais conversas"/);
+  assert.match(list,/<ConversationListSkeleton count=\{3\} more\/>/);
   assert.match(list,/conversationLoadMoreFailed && <button[^>]*>/);
   assert.match(list,/Tentar carregar mais conversas/);
   assert.match(list,/!conversationPageLoading && conversationHasMore && !conversationLoadMoreFailed/);
   assert.match(list,/pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t/);
   assert.doesNotMatch(list,/Página anterior de conversas|Próxima página de conversas|nesta página/);
   assert.ok((await transform(source,{loader:'tsx'})).code);
+});
+
+test('conversation skeleton replaces centered loading on initial open, filter and append',()=>{
+  const source=readFileSync('src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx','utf8');
+  const skeleton=source.slice(source.indexOf('function ConversationListSkeleton'),source.indexOf('export function UnionWhatsAppInboxPage'));
+  const boot=source.slice(source.indexOf('{bootLoading ? embedded'),source.indexOf('channelReady === false ?'));
+  const list=source.slice(source.indexOf('ref={conversationListRef}'),source.indexOf('</aside>',source.indexOf('ref={conversationListRef}')));
+  assert.ok(skeleton.includes('Carregando mais conversas'));
+  assert.ok(skeleton.includes('aria-busy="true"'));
+  assert.ok(skeleton.includes('rounded-full'));
+  assert.ok(skeleton.includes('motion-reduce:animate-none'));
+  assert.ok(boot.includes('<ConversationListSkeleton count={12}/>'));
+  assert.ok(boot.includes('embedded'));
+  assert.match(list,/conversationPageLoading && visible.length===0 \?\s*<ConversationListSkeleton count=\{12\}\/>/);
+  assert.match(list,/visible.length>0 && conversationPageLoading && <ConversationListSkeleton count=\{3\} more\/>/);
+  assert.doesNotMatch(list,/LoadingState|animate-spin/);
 });
