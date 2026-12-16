@@ -115,8 +115,8 @@ test("datas da movimentação, registro da baixa e conclusão são distintas, se
  assert.match(repository,/net_amount,settlement_status,created_at"\)/);
  assert.doesNotMatch(completion,/T12:00:00/);
  assert.doesNotMatch(correction,/T12:00:00/);
- assert.match(picker,/label="Data e hora do recebimento"\s+type="datetime-local"/);
- assert.match(completion,/item.received_at.slice\(0,10\)/);
+ assert.doesNotMatch(picker,/label="Data e hora do recebimento"/);
+ assert.match(completion,/occurred_at: null, \/\/ O banco usa o mesmo timestamp de completed_at/);
  assert.match(correction,/new Date\(r.received_at\).toISOString\(\)/);
  for(const [name,source] of Object.entries({view,completion,picker,correction,repository}))assert.ok((await transformWithEsbuild(source,name,{loader:name==="completion"||name==="repository"?"ts":"tsx"})).code);
 });
