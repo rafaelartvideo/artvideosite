@@ -68,8 +68,10 @@ test("modal de configuração usa seções, controles segmentados e restauraçã
  for(const [name,source] of [["dialog",dialog],["rules",rules],["custom",custom]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
  assert.match(dialog,/<Section title="Conclusão da OS">/);
  assert.match(dialog,/md:grid-cols-2/);
- assert.equal((dialog.match(/<AdminSegmentedControl/g)||[]).length,2);
- assert.match(dialog,/value=\{requireDeliveryEvidence \? "on" : "off"\}/);
+ assert.match(dialog,/notifyAdmin\("Alterações das Ordens de Serviço salvas com sucesso\."/);
+ assert.match(dialog,/className="space-y-5"/);
+ assert.equal((dialog.match(/<Checkbox/g)||[]).length,2);
+ assert.match(dialog,/checked=\{requireDeliveryEvidence\}/);
  assert.doesNotMatch(dialog,/type="checkbox"/);
  assert.match(dialog,/footer=\{[\s\S]*?rulesRef\.current\?\.restoreDefaults\(\)[\s\S]*?Restaurar padrão/);
  assert.match(rules,/restoreDefaults: \(\) => \{ if \(canRestore\) editCurrent\(\{\}\); \}/);
