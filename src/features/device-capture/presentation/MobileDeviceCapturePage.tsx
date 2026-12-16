@@ -34,6 +34,22 @@ const SERIAL_BARCODE_FORMATS = [
 type ScannerControls = { stop: () => void };
 type Notice = { text: string; type: "success" | "error" } | null;
 type Pairing = { sessionId: string; token: string };
+const CAPTURE_STORAGE_KEY = "unionworld:mobile-capture-session";
+function readCapturePairing(): Pairing | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CAPTURE_STORAGE_KEY) || "null");
+    return saved?.sessionId && saved?.token ? {sessionId:String(saved.sessionId),token:String(saved.token)} : null;
+  } catch { return null; }
+}
+function storeCapturePairing(value: Pairing | null) {
+  try {
+    if (value) sessionStorage.setItem(CAPTURE_STORAGE_KEY, JSON.stringify(value));
+    else sessionStorage.removeItem(CAPTURE_STORAGE_KEY);
+  } catch { /* Storage may be blocked by browser privacy settings. */ }
+}
+function isClosedCapture(message: string) {
+  return /conexão (?:expirou|foi encerrada)|sessão (?:de captura )?(?:inválida|expirada|não encontrada)|acesso.*(?:removido|não está mais disponível)/i.test(message);
+}
 type NativeBarcode = { rawValue?: string | null };
 type NativeBarcodeDetector = { detect: (source: unknown) => Promise<NativeBarcode[]> };
 type NativeBarcodeDetectorConstructor = {
@@ -186,12 +202,13 @@ export function MobileDeviceCapturePage() {
     ? { sessionId: initialSessionId, token: initialToken }
     : null;
 
-  const [pairing, setPairing] = useState<Pairing | null>(() => initialPairing);
+  const [pairing, setPairing] = useState<Pairing | null>(() => initialPairing || readCapturePairing());
   const [captureContext, setCaptureContext] = useState<"order" | "product" | "registration" | "quote">(initialParams.get("context") === "quote" ? "quote" : initialParams.get("context") === "registration" ? "registration" : initialParams.get("context") === "product" ? "product" : "order");
   const [connectionState, setConnectionState] = useState<"idle" | "checking" | "connected" | "expired">(
-    initialPairing ? "checking" : "idle",
+    pairing ? "checking" : "idle",
   );
   const [expiresAt, setExpiresAt] = useState("");
+  const [connectionInterrupted, setConnectionInterrupted] = useState(false);
   const [photoCount, setPhotoCount] = useState(0);
   const [hasCover, setHasCover] = useState(false);
   const [quoteTargets,setQuoteTargets]=useState<QuoteCaptureTarget[]>([]);
@@ -223,12 +240,12 @@ export function MobileDeviceCapturePage() {
     photoPreviewRef.current?.scrollIntoView({ block: "nearest" });
     return () => URL.revokeObjectURL(url);
   }, [pendingPhoto]);
+  // Only switching to another session discards a previous draft photo.
+  // Network interruptions keep the original file available for a manual retry.
   useEffect(() => {
-    if (connectionState !== "connected") {
-      setPendingPhoto(null);
-      setPhotoRotation(0);
-    }
-  }, [connectionState, pairing?.sessionId]);
+    setPendingPhoto(null);
+    setPhotoRotation(0);
+  }, [pairing?.sessionId]);
   const [pairScannerOpen, setPairScannerOpen] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [canInstall, setCanInstall] = useState(false);
@@ -268,7 +285,9 @@ export function MobileDeviceCapturePage() {
 
   const disconnectDevice = () => {
     stopPairScanner();
+    storeCapturePairing(null);
     setPairing(null);
+    setConnectionInterrupted(false);
     setConnectionState("idle");
     setExpiresAt("");
     setPhotoCount(0);
@@ -334,11 +353,19 @@ export function MobileDeviceCapturePage() {
   useEffect(() => {
     if (!pairing) return;
     let cancelled = false;
+    let busy = false;
+    let finished = false;
+    storeCapturePairing(pairing);
 
     const connect = async () => {
+      if (cancelled || busy || finished || document.visibilityState !== "visible") return;
+      busy = true;
       try {
         const result = await connectDeviceCaptureSession(pairing.sessionId, pairing.token);
         if (cancelled) return;
+        finished = true;
+        setConnectionInterrupted(false);
+        setNotice(null);
         setConnectionState("connected");
         setExpiresAt(String(result.expires_at || ""));
         setPhotoCount(Number(result.photo_count || 0));
@@ -350,18 +377,33 @@ export function MobileDeviceCapturePage() {
         keepFixedCaptureUrl();
       } catch (error) {
         if (cancelled) return;
-        stopPairScanner();
-        setConnectionState("expired");
-        setNotice({ text: error instanceof Error ? error.message : "A conexão expirou.", type: "error" });
-        keepFixedCaptureUrl();
-      }
+        const message = error instanceof Error ? error.message : "Não foi possível conectar.";
+        if (isClosedCapture(message)) {
+          finished = true;
+          stopPairScanner();
+          storeCapturePairing(null);
+          setConnectionState("expired");
+          setNotice({ text: message, type: "error" });
+          keepFixedCaptureUrl();
+        } else {
+          setConnectionInterrupted(true);
+          setNotice({ text: "Conexão temporariamente indisponível. Tentando reconectar.", type: "error" });
+        }
+      } finally { busy = false; }
     };
 
     setConnectionState("checking");
     void connect();
+    const retry = window.setInterval(() => void connect(), 5000);
+    const resume = () => { void connect(); };
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
 
     return () => {
       cancelled = true;
+      window.clearInterval(retry);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [pairing?.sessionId, pairing?.token]);
 
@@ -372,10 +414,12 @@ export function MobileDeviceCapturePage() {
       presenceRole: "mobile",
       onSessionChange: row => {
         if (row.status && row.status !== "active") {
+          storeCapturePairing(null);
           setConnectionState("expired");
           setNotice({ text: "A conexão foi encerrada no computador.", type: "error" });
           return;
         }
+        if (row.expires_at) setExpiresAt(row.expires_at);
         if (captureContext === "product") {
           if (typeof row.product_photo_count === "number") setPhotoCount(row.product_photo_count);
           if (typeof row.product_has_cover === "boolean") setHasCover(row.product_has_cover);
@@ -396,6 +440,8 @@ export function MobileDeviceCapturePage() {
       try {
         const state = await connectDeviceCaptureSession(pairing.sessionId, pairing.token);
         if (cancelled) return;
+        setConnectionInterrupted(false);
+        if (state.expires_at) setExpiresAt(String(state.expires_at));
         applyQuotePhotoState(state);
         if (state.capture_context === "product") {
           setPhotoCount(Number(state.photo_count || 0));
@@ -404,10 +450,13 @@ export function MobileDeviceCapturePage() {
       } catch (refreshError) {
         if (cancelled) return;
         const message = refreshError instanceof Error ? refreshError.message : "Não foi possível atualizar a conexão.";
-        if (/expirou|encerrad|não encontrada|invalid|inválid/i.test(message)) {
+        if (isClosedCapture(message)) {
+          storeCapturePairing(null);
           setConnectionState("expired");
+          setNotice({ text: message, type: "error" });
+        } else {
+          setConnectionInterrupted(true);
         }
-        setNotice({ text: message, type: "error" });
       } finally {
         busy = false;
       }
@@ -415,28 +464,18 @@ export function MobileDeviceCapturePage() {
     const interval = window.setInterval(() => { void refreshPhotoState(); }, 5000);
     const onVisible = () => { if (document.visibilityState === "visible") void refreshPhotoState(); };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
+    void refreshPhotoState();
     return () => {
       cancelled = true;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
     };
   }, [pairing?.sessionId, pairing?.token, connectionState]);
 
-  useEffect(() => {
-    if (!pairing || !expiresAt || connectionState === "expired") return;
-    const expiresAtMs = Date.parse(expiresAt);
-    if (!Number.isFinite(expiresAtMs)) return;
-    const remaining = expiresAtMs - Date.now();
-    if (remaining <= 0) {
-      setConnectionState("expired");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setConnectionState("expired");
-      setNotice({ text: "A conexão expirou. Gere ou informe um novo código.", type: "error" });
-    }, remaining + 250);
-    return () => window.clearTimeout(timer);
-  }, [pairing?.sessionId, expiresAt, connectionState]);
+  // The server owns expiry; a stale local timer must not expire a renewed lease.
+  // The visible/online heartbeat above revalidates it after camera or gallery use.
 
   const connectByCode = async () => {
     const code = pairingCodeDigits(pairingCode);
@@ -570,7 +609,7 @@ export function MobileDeviceCapturePage() {
       if(captureContext==="quote"&&!quoteItemId)throw Error("Selecione o serviço antes de enviar.");
       const result = await uploadDeviceCapturePhoto(pairing.sessionId, pairing.token, kind, file,captureContext==="quote"?quoteItemId:undefined);
       setPhotoCount(result.photoCount);
-      try{applyQuotePhotoState(await connectDeviceCaptureSession(pairing.sessionId,pairing.token));}catch{/* Próxima atualização da sessão recupera a galeria. */}
+      try{const state = await connectDeviceCaptureSession(pairing.sessionId,pairing.token); applyQuotePhotoState(state); if(state.expires_at)setExpiresAt(String(state.expires_at)); setConnectionInterrupted(false);}catch{/* Próxima atualização da sessão recupera a galeria. */}
       if (captureContext === "product") setHasCover(result.hasCover);
       setNotice({
         text: captureContext === "quote" ? "Foto enviada. Aguardando confirmação do computador." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do sintoma enviada para o computador.",
@@ -620,7 +659,8 @@ export function MobileDeviceCapturePage() {
       <div className="flex min-h-dvh items-center justify-center bg-[#f5f7fa] p-6">
         <div className="text-center">
           <Loader2 className="mx-auto h-8 w-8 animate-spin text-[#0057e7]" />
-          <p className="mt-3 text-sm font-bold text-[#5a6a82]">Conectando ao computador...</p>
+          <p className="mt-3 text-sm font-bold text-[#5a6a82]">{connectionInterrupted ? "Reconectando ao computador..." : "Conectando ao computador..."}</p>
+          {connectionInterrupted && <button type="button" onClick={disconnectDevice} className="mt-4 rounded-xl border px-4 py-2 text-sm font-bold">Usar outro código</button>}
         </div>
       </div>
     );
@@ -637,8 +677,10 @@ export function MobileDeviceCapturePage() {
         </header>
 
         <main className="mx-auto max-w-lg space-y-4 p-4">
-          {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.text}</div>}
+          {connectionInterrupted && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800">Conexão instável. A foto pendente será mantida; tente enviar novamente quando a conexão retornar.</div>}
+        {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.text}</div>}
 
+          {pendingPhoto && previewUrl && <section className="rounded-2xl border border-amber-200 bg-white p-4"><p className="text-sm font-bold text-[#0d1b2e]">Foto não enviada</p><p className="mt-1 text-xs text-[#5a6a82]">Salve a foto no celular antes de conectar outra OS.</p><img src={previewUrl} alt="Foto pendente" className="my-3 max-h-44 w-full object-contain"/><a href={previewUrl} download={pendingPhoto.file.name || "foto.jpg"} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border text-sm font-bold"><Download size={17}/> Salvar foto no celular</a></section>}
           <section className="overflow-hidden rounded-3xl border border-[#0d1b2e]/8 bg-white shadow-sm">
             <div className="p-5 text-center">
               <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e8eef8] text-[#0057e7]"><ScanLine size={28} /></span>
@@ -720,7 +762,7 @@ export function MobileDeviceCapturePage() {
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0057e7]"><Smartphone size={20} /></span>
             <div className="min-w-0"><p className="text-sm font-black">Union World • {captureContext === "quote" ? "Fotos dos serviços" : captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Cadastro de produto" : "Captura da OS"}</p><p className="mt-0.5 text-xs text-white/65">Celular conectado ao computador</p></div>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-black text-emerald-300"><Wifi size={12} /> CONECTADO</span>
+          <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-black ${connectionInterrupted ? "bg-amber-500/15 text-amber-300" : "bg-emerald-500/15 text-emerald-300"}`}>{connectionInterrupted ? <WifiOff size={12}/> : <Wifi size={12}/>} {connectionInterrupted ? "RECONECTANDO" : "CONECTADO"}</span>
         </div>
       </header>
 
