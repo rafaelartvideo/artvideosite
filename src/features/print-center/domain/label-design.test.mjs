@@ -97,3 +97,10 @@ test("preferência da impressora é isolada por empresa e não redireciona impre
  assert.ok((await transformWithEsbuild(ui,"InventoryLabelDialog.tsx",{loader:"tsx"})).code);
  assert.match(ui,/footer=\{/);assert.match(ui,/dispatchSharedLabel/);
 });
+
+test("histórico de impressão consulta trabalhos por data sem filtro archived",()=>{
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ assert.match(page,/useRows<Job>\("union_print_jobs",org,uid,allowed&&tab==="history",true\)/);
+ assert.match(page,/if\(!history\)q=q\.eq\("archived",false\)/);
+ assert.match(page,/order\(history\?"created_at":"name",\{ascending:!history\}\)/);
+});
