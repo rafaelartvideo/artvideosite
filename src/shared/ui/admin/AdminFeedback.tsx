@@ -1,6 +1,6 @@
 import { LoadingSpinner } from "./AdminLoadingSpinner";
 export { LoadingSpinner } from "./AdminLoadingSpinner";
-import { useDelayedLoading } from "./useDelayedLoading";
+import { ADMIN_LOADING_DELAY_MS, useDelayedLoading } from "./useDelayedLoading";
 import { getStatusTone, STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import React, { useEffect, useState } from "react";
@@ -207,7 +207,7 @@ export function LoadingState({ text = "Carregando...", delayMs }: { text?: React
 }
 
 /** Keep the result area stable, without flashing a loader on a fast request. */
-export const OPERATION_LOADING_DELAY_MS = 700;
+export const OPERATION_LOADING_DELAY_MS = ADMIN_LOADING_DELAY_MS;
 export function OperationPreparing({ text = "Preparando operação..." }: { text?: string }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
