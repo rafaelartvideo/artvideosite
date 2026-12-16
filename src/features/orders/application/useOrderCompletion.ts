@@ -49,6 +49,11 @@ function todayIsoDate() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
+function localReceiptDateTime() {
+  const now=new Date();
+  return new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+
 function addMonthsClamped(dateText: string, months: number) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateText || ""));
   if (!match) return todayIsoDate();
@@ -76,7 +81,7 @@ function emptyInstallment(overrides: Partial<OrderCompletionInstallmentDraft> = 
     payment_method_id: "",
     financial_account_id: "",
     received: false,
-    received_at: todayIsoDate(),
+    received_at: localReceiptDateTime(),
     ...overrides,
   };
 }
@@ -95,7 +100,7 @@ function splitInstallments(
     payment_method_id: template?.payment_method_id || "",
     financial_account_id: template?.financial_account_id || "",
     received: index === 0 ? Boolean(template?.received) : false,
-    received_at: index === 0 && template?.received_at ? template.received_at : todayIsoDate(),
+    received_at: index === 0 && template?.received_at ? template.received_at : localReceiptDateTime(),
   }));
 }
 
@@ -295,7 +300,7 @@ export function useOrderCompletion({
     if (installments.some(item => item.received && financeOptions.payment_methods.some(method=>method.id===item.payment_method_id && method.method_type==="cash") && item.cash_tendered?.trim() && Number(item.cash_tendered) + 0.009 < Number(item.amount))) return "O dinheiro entregue não pode ser inferior ao valor da parcela recebida.";
     const receivedWithoutDate = installments.find(item => item.received && !item.received_at);
     if (receivedWithoutDate) return "Informe a data de recebimento das parcelas recebidas.";
-    if (installments.some(item => item.received && item.received_at > todayIsoDate())) return "A data de recebimento não pode ser futura. Desmarque Recebido se o cliente ainda não pagou.";
+    if (installments.some(item => item.received && (!Number.isFinite(new Date(item.received_at).getTime()) || new Date(item.received_at).getTime() > Date.now()))) return "A data de recebimento não pode ser futura. Desmarque Recebido se o cliente ainda não pagou.";
     return "";
   }, [financeOptionsError, financeEnabled, finalTotal, installments, installmentDifference, financeOptions.payment_methods]);
 
@@ -629,7 +634,7 @@ export function useOrderCompletion({
     const method=financeOptions.payment_methods.find(option=>option.id===template?.payment_method_id);
     const card=method?.method_type==="credit_card" || method?.method_type==="debit_card";
     const split=splitInstallments(finalTotal, count, firstDueDate, template);
-    setInstallments(card ? split.map(item=>({...item,due_date:todayIsoDate(),received:Boolean(template?.received),received_at:template?.received_at||todayIsoDate()})) : split);
+    setInstallments(card ? split.map(item=>({...item,due_date:todayIsoDate(),received:Boolean(template?.received),received_at:template?.received_at||localReceiptDateTime()})) : split);
   };
 
   const addInstallment = () => {
@@ -664,7 +669,7 @@ export function useOrderCompletion({
           || "";
       }
 
-      if (patch.received === true && !next.received_at) next.received_at = todayIsoDate();
+      if (patch.received === true && (!item.received || !next.received_at)) next.received_at = localReceiptDateTime();
       if (patch.received === false) next.cash_tendered=undefined;
       return next;
     }));
@@ -676,7 +681,7 @@ export function useOrderCompletion({
 
     const installmentPayload = installments.map((item, index) => ({
       installment_number: index + 1,
-      due_date: item.received ? (item.received_at || todayIsoDate()) : financeOptions.payment_methods.some(method=>method.id===item.payment_method_id && ["credit_card","debit_card"].includes(method.method_type)) ? todayIsoDate() : (item.due_date || todayIsoDate()),
+      due_date: item.received ? (item.received_at ? item.received_at.slice(0,10) : todayIsoDate()) : financeOptions.payment_methods.some(method=>method.id===item.payment_method_id && ["credit_card","debit_card"].includes(method.method_type)) ? todayIsoDate() : (item.due_date || todayIsoDate()),
       amount: Math.round(Number(item.amount || 0) * 100) / 100,
     }));
 
@@ -687,7 +692,7 @@ export function useOrderCompletion({
         principal_amount: Math.round(Number(item.amount || 0) * 100) / 100,
         payment_method_id: item.payment_method_id,
         financial_account_id: item.financial_account_id,
-        occurred_at: item.received_at ? new Date(`${item.received_at}T12:00:00`).toISOString() : null,
+        occurred_at: item.received_at ? new Date(item.received_at).toISOString() : null,
       }];
     });
     const payment_plan = installments.filter(item => item.payment_method_id).map(item => ({
