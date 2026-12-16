@@ -547,3 +547,16 @@ test("recebimento informado aparece na própria parcela sem confundir com baixa 
   assert.match(fields, /textValue=\{option.label\}/);
   assert.match(fields, /\{option.badge.text\}/);
 });
+
+
+test("recebimento inicia pela quitação total e fecha diretamente quando não sobra saldo",()=>{
+ const dialog=source("FinanceSettlementDialog.tsx");
+ const entries=source("FinanceEntriesSection.tsx");
+ assert.match(dialog,/useState<"installment" \| "all">\(detail.entry_type === "receivable" \? "all" : "installment"\)/);
+ assert.match(dialog,/options=\{\[\{ value: "all", label: "Quitar todo o saldo em aberto" \}, \{ value: "installment", label: "Receber uma parcela" \}\]\}/);
+ assert.match(dialog,/setParts\(scope === "all" \? makeParts\(\) : \[\]\)/);
+ assert.match(dialog,/if \(scope === "all"\) setPrincipal/);
+ assert.doesNotMatch(dialog,/await onSave\(draft\);\s*onClose\(\)/);
+ assert.match(entries,/const fullySettled = Boolean\(draft.settle_all \|\| Math.round\(Number\(draft.principal_amount\)\*100\) >= openCents\)/);
+ assert.match(entries,/await finance.settlementMutation.mutateAsync\(draft\);[\s\S]*?if \(fullySettled\) \{[\s\S]*?onSelectEntry\(null\);\s*return;\s*\}\s*setLastSettledEntryId\(selectedEntryId\);\s*setSettlementDialogOpen\(false\);/);
+});
