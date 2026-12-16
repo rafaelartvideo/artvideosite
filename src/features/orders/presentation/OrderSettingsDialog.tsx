@@ -73,6 +73,11 @@ export function OrderSettingsDialog({
             require_delivery_evidence_on_completion: requireDeliveryEvidence,
           },
         });
+        const confirmed = await companySettings.refetch();
+        if (confirmed.error) throw confirmed.error;
+        if (!confirmed.data || (confirmed.data.automatic_order_situations === true) !== automatic || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence) {
+          throw new Error("Não foi possível confirmar as configurações gravadas. Verifique sua permissão e tente novamente.");
+        }
       }
       setFeedback({ type: "success", message: "Alterações das Ordens de Serviço salvas com sucesso." });
     } catch (error) {
@@ -96,6 +101,8 @@ export function OrderSettingsDialog({
     className="w-[calc(100vw-1.5rem)] max-w-5xl"
     bodyClassName="space-y-3 p-3 sm:p-4"
     footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">
+      {regionMissing && <p role="alert" className="w-full text-sm text-destructive">Selecione um município da região de capital ou cadastre a cidade e UF da assistência antes de salvar.</p>}
+      {feedback && <p role={feedback.type === "error" ? "alert" : "status"} className={feedback.type === "error" ? "w-full text-sm text-destructive" : "w-full text-sm text-emerald-600 dark:text-emerald-400"}>{feedback.message}</p>}
       {canEdit && <div className="mr-auto flex items-center gap-1"><BtnSecondary disabled={!canRestore || busy || rulesLoading} onClick={() => { rulesRef.current?.restoreDefaults(); setFeedback(null); }}><RotateCcw size={15}/> Restaurar padrão</BtnSecondary><CrmHelp label="Restaurar padrão">Restaura somente as regras do escopo selecionado (geral, atendimento, equipamento ou combinação). Não altera as exigências de conclusão. Clique em Salvar para aplicar.</CrmHelp></div>}
       <BtnSecondary onClick={close} disabled={busy}>Fechar</BtnSecondary>
       {canEdit && <BtnPrimary
@@ -129,8 +136,5 @@ export function OrderSettingsDialog({
       onLoadingChange={setRulesLoading}
       onRestoreAvailableChange={setCanRestore}
     />
-    {feedback && <p role="status" className={feedback.type === "error" ? "text-sm text-destructive" : "text-sm text-emerald-600 dark:text-emerald-400"}>
-      {feedback.message}
-    </p>}
   </AdminDialog>;
 }
