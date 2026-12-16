@@ -49,11 +49,14 @@ test("endereço e agendamento ficam no card de posse com ações na mesma linha"
 });
 
 
-test("acessórios e agendamento usam controles compactos e deixam o espaço restante para o conteúdo",()=>{
+test("acessórios ficam ao lado da OS externa e agendamento mantém controle compacto",()=>{
  const info=read("src/features/orders/presentation/OrderInformationSection.tsx");
  assert.match(info,/Possui acessórios\?<\/label>[\s\S]*?<AdminSegmentedControl[\s\S]*?className="w-fit grid-cols-2"/);
  assert.match(info,/Necessita agendamento\?<\/span>[\s\S]*?<AdminSegmentedControl[\s\S]*?className="w-fit grid-cols-2"/);
- assert.equal((info.match(/sm:grid-cols-\[max-content_minmax\(0,1fr\)\]/g)||[]).length,2);
+ assert.equal((info.match(/sm:grid-cols-\[max-content_minmax\(0,1fr\)\]/g)||[]).length,1);
+ assert.match(info,/\(showExternalOrder \|\| showAccessories\) && <div className="col-span-full grid min-w-0 items-start gap-4 sm:grid-cols-2">/);
+ assert.match(info,/\{showExternalOrder&&<FInput label="OS Externa"[\s\S]*?\{showAccessories&&<div className="min-w-0 space-y-4">/);
+ assert.match(info,/className="w-fit grid-cols-2"\s*\/>\s*<\/div>[\s\S]*?\{hasAccessories && \(/);
  assert.match(info,/\{hasAccessories && \([\s\S]*?<FInput[\s\S]*?label="Acessórios"/);
  assert.match(info,/\{needsScheduling && <div/);
 });
