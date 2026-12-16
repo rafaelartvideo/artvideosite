@@ -44,7 +44,6 @@ export function OrderInformationSection({
   canAssign,
   situations,
   needsScheduling,
-  setNeedsScheduling,
   hasAccessories,
   setHasAccessories,
   onFieldChange,
@@ -67,7 +66,6 @@ export function OrderInformationSection({
   canAssign: boolean;
   situations: any[];
   needsScheduling: boolean;
-  setNeedsScheduling: Dispatch<SetStateAction<boolean>>;
   hasAccessories: boolean;
   setHasAccessories: Dispatch<SetStateAction<boolean>>;
   onFieldChange: (field: string, value: any) => void;
@@ -103,30 +101,6 @@ export function OrderInformationSection({
       return (data || []).map((row: any) => ({ id: String(row.id), name: String(row.name || "") }));
     },
   });
-  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
-  const scheduleStart = String(form.scheduled_at || "");
-  const scheduleEnd = String(form.scheduled_end_at || "");
-  const validSchedule = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduleStart)
-    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduleEnd)
-    && scheduleEnd > scheduleStart
-    && scheduleStart.slice(0, 10) === scheduleEnd.slice(0, 10);
-  const draftStart = validSchedule ? localOrderTimeToIso(scheduleStart) : "";
-  const draftEnd = validSchedule ? localOrderTimeToIso(scheduleEnd) : "";
-  const existingSchedule: ServiceScheduleDraft | null = draftStart && draftEnd
-    ? { startAt: draftStart, endAt: draftEnd, technicianIds: selectedTechnicianIds }
-    : null;
-  const closeSchedule = () => {
-    setScheduleDialogOpen(false);
-    // Cancelar a primeira seleção não deve deixar o formulário exigindo um horário inexistente.
-    if (!validSchedule) setNeedsScheduling(false);
-  };
-  const confirmSchedule = (selection: ServiceScheduleDraft) => {
-    onTechniciansChange(selection.technicianIds);
-    onFieldChange("scheduled_at", isoToLocalOrderTime(selection.startAt));
-    onFieldChange("scheduled_end_at", isoToLocalOrderTime(selection.endAt));
-    setNeedsScheduling(true);
-    setScheduleDialogOpen(false);
-  };
   const upF = onFieldChange;
   const accessoriesPending = !isDisposal && !form.equipment_received_at && form.equipment_provisional_fields?.includes("accessories") && !form.accessories;
   const setSelectedTechnicianIds = onTechniciansChange;
@@ -151,7 +125,69 @@ export function OrderInformationSection({
                 <EmployeeMultiSelect label="Vendedores" employees={employees} loading={employeesLoading} selectedIds={selectedSellerIds} onChange={setSelectedSellerIds} disabled={!hasPermission("orders.assign")} placeholder="Selecionar vendedores" clearLabel="Limpar Vendedores" />
                 <FSelect label="Prioridade" value={editingOS?.return_root_id ? "urgente" : form.priority} disabled={Boolean(editingOS?.return_root_id)} onChange={(e: any) => upF("priority", e.target.value)} options={[{ value: "baixa", label: "Baixa" }, { value: "normal", label: "Normal" }, { value: "alta", label: "Alta" }, { value: "urgente", label: "Urgente" }]} />
                 {(rules.fields.external_os_number?.mode!=="hidden"||Boolean(editingOS&&form.external_os_number))&&<FInput label="OS Externa" type="text" value={form.external_os_number} onChange={(e: any) => upF("external_os_number", e.target.value)} placeholder="Digite o número da OS externa" required={!editingOS&&rules.fields.external_os_number?.mode==="required"&&rules.fields.external_os_number?.stage==="create"}/>}
-                <div className="col-span-full space-y-4">
+                {(rules.fields.accessories?.mode!=="hidden"||Boolean(editingOS&&form.accessories))&&<div className="col-span-full grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider mb-1.5">Possui acessórios?</label>
+                    <AdminSegmentedControl
+                      value={accessoriesPending ? "pending" : hasAccessories ? "yes" : "no"}
+                      onChange={value => { const nextHasAccessories = value === "yes"; setHasAccessories(nextHasAccessories); if (!nextHasAccessories) upF("accessories", form.equipment_provisional_fields?.includes("accessories") ? "Sem acessórios" : ""); }}
+                      options={[{ value: "yes", label: "Sim" }, { value: "no", label: "Não" }]}
+                      className="grid-cols-2"
+                    />
+                  </div>
+                  {accessoriesPending && !hasAccessories && <p className="text-xs font-semibold text-[var(--admin-warning-text,#92400e)] dark:text-amber-400">Não informado. Selecione Sim ou Não quando receber o aparelho.</p>}
+                  {hasAccessories && (
+                    <FInput
+                      label="Acessórios"
+                      type="text"
+                      required
+                      value={form.accessories}
+                      onChange={(e: any) => upF("accessories", e.target.value)}
+                      placeholder="Descreva os acessórios"
+                    />
+                  )}
+                </div>}
+                </>}
+              </div>
+              {!isDisposal && <div className="mt-4 space-y-4">
+                {(rules.fields.customer_notes?.mode!=="hidden"||Boolean(editingOS&&form.customer_notes))&&<FTextarea label="Descrição do problema" required={!editingOS&&rules.fields.customer_notes?.mode==="required"&&rules.fields.customer_notes?.stage==="create"} autoCapitalize="sentences" value={form.customer_notes} onChange={(e: any) => upF("customer_notes", capitalizeSentenceStarts(e.target.value))} rows={4} />}
+                {(rules.fields.internal_notes?.mode!=="hidden"||Boolean(editingOS&&form.internal_notes))&&<FTextarea label="Observações internas" value={form.internal_notes} onChange={(e: any) => upF("internal_notes", e.target.value)} rows={3} />}
+              </div>}
+            </Section>
+  );
+}
+
+
+export function OrderOnsiteScheduleSection({form,editingOrder,employees,employeesLoading,selectedTechnicianIds,canAssign,needsScheduling,setNeedsScheduling,onFieldChange,onTechniciansChange}:{form:any;editingOrder:any;employees:any[];employeesLoading:boolean;selectedTechnicianIds:string[];canAssign:boolean;needsScheduling:boolean;setNeedsScheduling:Dispatch<SetStateAction<boolean>>;onFieldChange:(field:string,value:any)=>void;onTechniciansChange:Dispatch<SetStateAction<string[]>>;}) {
+  const {activeOrganizationId}=useAuth();
+  const editingOS=editingOrder;
+  const upF=onFieldChange;
+  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
+  const scheduleStart = String(form.scheduled_at || "");
+  const scheduleEnd = String(form.scheduled_end_at || "");
+  const validSchedule = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduleStart)
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduleEnd)
+    && scheduleEnd > scheduleStart
+    && scheduleStart.slice(0, 10) === scheduleEnd.slice(0, 10);
+  const draftStart = validSchedule ? localOrderTimeToIso(scheduleStart) : "";
+  const draftEnd = validSchedule ? localOrderTimeToIso(scheduleEnd) : "";
+  const existingSchedule: ServiceScheduleDraft | null = draftStart && draftEnd
+    ? { startAt: draftStart, endAt: draftEnd, technicianIds: selectedTechnicianIds }
+    : null;
+  const closeSchedule = () => {
+    setScheduleDialogOpen(false);
+    // Cancelar a primeira seleção não deve deixar o formulário exigindo um horário inexistente.
+    if (!validSchedule) setNeedsScheduling(false);
+  };
+  const confirmSchedule = (selection: ServiceScheduleDraft) => {
+    onTechniciansChange(selection.technicianIds);
+    onFieldChange("scheduled_at", isoToLocalOrderTime(selection.startAt));
+    onFieldChange("scheduled_end_at", isoToLocalOrderTime(selection.endAt));
+    setNeedsScheduling(true);
+    setScheduleDialogOpen(false);
+  };
+  if (form.order_type !== "external" || (form.order_intake_mode || (editingOrder ? "onsite" : "")) !== "onsite") return null;
+  return <Section title="Agendamento">                <div className="col-span-full space-y-4">
                   <div>
                     <div className="mb-1.5 flex items-center gap-1"><span className="text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider">Necessita agendamento?</span><CrmHelp label="Necessita agendamento?">Reserve a data e o horário do atendimento e escolha os técnicos disponíveis. A programação de coleta é independente.</CrmHelp></div>
                     <AdminSegmentedControl
@@ -208,34 +244,5 @@ export function OrderInformationSection({
                     onClose={closeSchedule}
                   />
                 </div>
-                {(rules.fields.accessories?.mode!=="hidden"||Boolean(editingOS&&form.accessories))&&<div className="space-y-4">
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider mb-1.5">Possui acessórios?</label>
-                    <AdminSegmentedControl
-                      value={accessoriesPending ? "pending" : hasAccessories ? "yes" : "no"}
-                      onChange={value => { const nextHasAccessories = value === "yes"; setHasAccessories(nextHasAccessories); if (!nextHasAccessories) upF("accessories", form.equipment_provisional_fields?.includes("accessories") ? "Sem acessórios" : ""); }}
-                      options={[{ value: "yes", label: "Sim" }, { value: "no", label: "Não" }]}
-                      className="w-fit grid-cols-2"
-                    />
-                  </div>
-                  {accessoriesPending && <p className="text-xs font-semibold text-[var(--admin-warning-text,#92400e)] dark:text-amber-400">Não informado. Selecione Sim ou Não quando receber o aparelho.</p>}
-                  {hasAccessories && (
-                    <FInput
-                      label="Acessórios"
-                      type="text"
-                      required
-                      value={form.accessories}
-                      onChange={(e: any) => upF("accessories", e.target.value)}
-                      placeholder="Descreva os acessórios"
-                    />
-                  )}
-                </div>}
-                </>}
-              </div>
-              {!isDisposal && <div className="mt-4 space-y-4">
-                {(rules.fields.customer_notes?.mode!=="hidden"||Boolean(editingOS&&form.customer_notes))&&<FTextarea label="Descrição do problema" required={!editingOS&&rules.fields.customer_notes?.mode==="required"&&rules.fields.customer_notes?.stage==="create"} autoCapitalize="sentences" value={form.customer_notes} onChange={(e: any) => upF("customer_notes", capitalizeSentenceStarts(e.target.value))} rows={4} />}
-                {(rules.fields.internal_notes?.mode!=="hidden"||Boolean(editingOS&&form.internal_notes))&&<FTextarea label="Observações internas" value={form.internal_notes} onChange={(e: any) => upF("internal_notes", e.target.value)} rows={3} />}
-              </div>}
-            </Section>
-  );
+</Section>;
 }
