@@ -70,3 +70,11 @@ A publicação do executável, cadastro Auth e instalação no computador físic
 7. Depois da reativação ou transferência da Fila, importe a configuração combinada usando server.example.json, habilite a Fila e reinicie o agente. A transferência de conta não exige juntar os bancos. Confira URL, chave publicável e credencial do projeto.
 
 Uma fonte inválida/offline não impede a outra de iniciar; o status de cada fonte é separado. Apenas uma instância do aplicativo é permitida por sessão Windows.
+
+## Pacote de instalação Windows
+
+O workflow publica um pacote x64 com o executável self-contained, SHA256SUMS.txt, configuração de exemplo, Install-PrintAgent.ps1 e Uninstall-PrintAgent.ps1. Baixe somente do workflow oficial do repositório e confira o hash. O hash comprova integridade do artefato, não substitui assinatura Authenticode. O executável ainda não está assinado.
+
+Extraia todos os arquivos. No PowerShell do usuário que operará o servidor, execute `& .\Install-PrintAgent.ps1 -StartNow` se a política de execução da empresa permitir. O instalador não muda a política de execução, não instala drivers e não exige administrador. Use `-NoStartup` para homologar sem criar o atalho de inicialização. A instalação fica em LocalAppData e a configuração protegida permanece no usuário Windows.
+
+Para atualizar, aguarde o fim dos trabalhos, feche o agente e execute o instalador do novo pacote. Para remover, feche o agente e execute Uninstall-PrintAgent.ps1. Revogue o servidor no CRM se não for mais utilizado. Não é necessário acessar a Fila para instalar ou testar o CRM.
