@@ -1,3 +1,4 @@
+import {calendarMonthDate as monthDate,calendarMonthDays,groupCalendarItems} from "../domain/crm-calendar.mjs";
 import { CrmChannelIcon } from "./CrmChannelIcon";
 import { LoadingState,StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { CrmHelp } from "./CrmUi";
@@ -17,7 +18,6 @@ const channels:Record<string,string>={instagram:"Instagram",facebook:"Facebook",
 type Item={id:string;campaign_id:string;channel:string;title:string;content_format:string;content_text:string;planned_on:string;status:string;updated_at:string;campaign:{name:string;archived:boolean}|null};
 const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Maceio",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const currentMonth=()=>today().slice(0,7);
-const monthDate=(month:string,offset=0)=>new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5))-1+offset,1));
 const dayLabel=(day:string)=>new Intl.DateTimeFormat("pt-BR",{weekday:"long",day:"numeric",month:"long",timeZone:"UTC"}).format(new Date(day+"T12:00:00Z"));
 const statusColors:Record<string,string>={draft:"#64748b",ready:"#2563eb",published:"#16a34a",cancelled:"#dc2626"};
 export function CrmCampaignContentCalendar({organizationId,campaignScope,onClearCampaign}:{organizationId:string;campaignScope?:{id:string;name:string;channels:string[]};onClearCampaign?:()=>void}){
@@ -37,8 +37,8 @@ export function CrmCampaignContentCalendar({organizationId,campaignScope,onClear
  const invalid=title.trim().length<2||!date||(!editing&&(!selected||!selected.channels.includes(channel)));
  const save=async()=>{if(!canWrite||busy||invalid)return;setBusy(true);try{const payload={title:title.trim(),content_format:format,content_text:body,planned_on:date,status};const result=editing?await supabase.from("crm_campaign_content").update(payload).eq("organization_id",organizationId).eq("id",editing.id).eq("updated_at",editing.updated_at).select("id").single():await supabase.from("crm_campaign_content").insert({...payload,organization_id:organizationId,campaign_id:campaign,channel}).select("id").single();if(result.error)throw result.error;setMonth(date.slice(0,7));setSelectedDay(date);setAdding(false);void qc.invalidateQueries({queryKey:key});notifyAdmin("Conteúdo salvo. Nenhuma publicação automática realizada.","success");}catch{notifyAdmin("Não foi possível salvar o conteúdo. Confira a campanha e os dados.","error");}finally{setBusy(false);}};
  const changeMonth=(value:string)=>{setMonth(value);setSelectedDay(value===currentMonth()?today():value+"-01");};
- const first=monthDate(month);const length=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();const offset=first.getUTCDay();const days=Array.from({length:Math.ceil((offset+length)/7)*7},(_,i)=>{const d=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth(),i-offset+1));return d.toISOString().slice(0,10);});
- const byDay=new Map<string,Item[]>();for(const item of q.data?.items||[]){const group=byDay.get(item.planned_on)||[];group.push(item);byDay.set(item.planned_on,group);}
+ const days=calendarMonthDays(month) as string[];
+ const byDay=groupCalendarItems(q.data?.items||[]) as Map<string,Item[]>;
  const dayItems=byDay.get(selectedDay)||[];
  if(!enabled)return null;
  return <Section title={<span className="inline-flex items-center gap-1">Calendário de conteúdo<CrmHelp label="Calendário de conteúdo">Planejamento editorial e anúncios. A situação de publicação é registrada manualmente.</CrmHelp></span>} actions={canWrite&&!adding?<BtnPrimary onClick={()=>start(null)}><Plus size={15}/> Novo conteúdo</BtnPrimary>:undefined}>
