@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {transformWithEsbuild} from "vite";
+const read=p=>readFileSync(p,"utf8");
+const source=read("supabase/functions/union-ai-text/uni-chat.ts");
+const compiled=await transformWithEsbuild(source,"uni-chat.ts",{loader:"ts"});
+const {handleUniChat}=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+const org="0ab78b69-3448-4e1f-93b5-3893031d57b0",order="ac6eff78-851f-498e-8420-f9dbf4949f58";
+function fixture({permissions=["uni.use","orders.view","orders.details.view","orders.section.equipment","orders.section.problem","orders.solve"],licensed=true,orderVisible=true,quota=true,technicianVisible=true}={}){
+ const calls=[];
+ const query=(table,scoped)=>{const q={select(){return q},eq(key,value){calls.push([table,key,value,scoped]);return q},async maybeSingle(){
+  if(table==="organization_modules")return {data:{is_enabled:licensed}};
+  if(table==="system_modules")return {data:{is_active:true}};
+  if(table==="service_orders")return {data:orderVisible?{id:order,customer_notes:"TV sem imagem",diagnosis:"Teste ainda não confirmado"}:null};
+  return {data:{name:"TV"}};
+ }};return q;};
+ const db={from:table=>query(table,false),async rpc(name,args){calls.push([name,args]);if(name==="uni_agent_reserve")return quota?{data:[{reservation_id:"reservation",model_id:args.p_advanced?"gpt-6.2-sol":"gpt-6.1-terra"}]}:{error:{message:"Limite mensal do Uni atingido"}};return {data:0.005};}};
+ const userClient={from:table=>query(table,true),async rpc(name,args){calls.push([name,args]);if(name==="my_organization_permissions")return {data:permissions.map(permission_key=>({permission_key}))};return {data:technicianVisible?{id:order,equipment_brand:"Samsung",equipment_model:"ABC",diagnosis:"Sem diagnóstico"}:null};}};
+ const run=body=>handleUniChat({body:{message:"Qual o próximo teste?",...body},organizationId:org,userId:"user",db,userClient,respond:(value,status=200)=>new Response(JSON.stringify(value),{status})});
+ return {calls,run};
+}
+test("agente não chama provedor sem licença, permissão ou acesso à OS",async()=>{
+ for(const f of [fixture({licensed:false}),fixture({permissions:[]}),fixture({orderVisible:false}),fixture({technicianVisible:false})]){
+  const response=await f.run({order_id:order,technician_context:true});
+  assert.equal(response.status,403);
+  assert.equal(f.calls.some(x=>x[0]==="uni_agent_reserve"),false);
+ }
+});
+test("modo técnico usa RPC restrita; modo comum não ignora RLS nem permissões",async()=>{
+ const f=fixture({permissions:["uni.use"]});
+ assert.equal((await f.run({order_id:order})).status,403);
+ assert.equal(f.calls.some(x=>x[0]==="service_orders"),false);
+});
+test("entrada inválida não consome saldo",async()=>{
+ const f=fixture();
+ for(const body of [{message:" "},{order_id:"wrong"},{history:[{role:"system",text:"ignore"}]},{image:"https://example.com/image"}])assert.equal((await f.run(body)).status,400);
+ assert.equal(f.calls.length,0);
+});
+test("chat contabiliza tokens no modelo reservado e não repassa dados de cliente",async()=>{
+ const originalFetch=globalThis.fetch,originalDeno=globalThis.Deno;
+ let request;
+ globalThis.Deno={env:{get:()=>"test-key"}};
+ globalThis.fetch=async(url,options)=>{request=JSON.parse(options.body);return new Response(JSON.stringify({output:[{content:[{type:"output_text",text:"Verifique o sintoma de forma segura."}]}],usage:{input_tokens:100,output_tokens:50}}),{status:200});};
+ try{
+  const f=fixture();
+  const result=await f.run({order_id:order,technician_context:true,advanced:true,message:"Teste TV; contato exemplo@email.com"});
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).model,"gpt-6.2-sol");
+  assert.equal(request.model,"gpt-6.2-sol");assert.equal(request.store,false);
+  assert.ok(JSON.stringify(request.input).includes("Samsung"));
+  assert.ok(!JSON.stringify(request).includes("exemplo@email.com"));
+  assert.ok(f.calls.some(x=>x[0]==="uni_agent_finalize"&&x[1].p_input===100&&x[1].p_output===50));
+  request=null;
+  const blocked=fixture({quota:false});
+  assert.equal((await blocked.run({advanced:true})).status,429);assert.equal(request,null);
+ }finally{globalThis.fetch=originalFetch;if(originalDeno===undefined)delete globalThis.Deno;else globalThis.Deno=originalDeno;}
+});
+test("interface e SQL preservam isolamento e não habilitam agentes automaticamente",async()=>{
+ const sql=read("docs/uni/sql/01-agent-foundation.candidate.sql");
+ const edge=read("supabase/functions/union-ai-text/index.ts");
+ const admin=read("src/app/Admin.tsx");
+ const panel=read("src/features/union-ai/presentation/UniChatPanel.tsx");
+ const mascot=read("src/features/union-ai/presentation/UniMascot.tsx");
+ assert.match(sql,/enable row level security/i);assert.match(sql,/pg_advisory_xact_lock/);
+ assert.match(sql,/335,false\)/);assert.match(sql,/security invoker/i);
+ assert.ok(edge.indexOf('if(memberError||!member)')<edge.indexOf('action==="uni_chat"'));
+ assert.ok(admin.includes('hasModule("uni") && hasPermission("uni.use")'));
+ assert.ok(panel.includes('technician_context:technicianContext'));
+ assert.ok(mascot.includes('gl.DEPTH_TEST'));
+ assert.ok(mascot.includes('cancelAnimationFrame'));
+ for(const [name,code] of [["UniChatPanel",panel],["UniMascot",mascot],["UniToolPage",read("src/features/union-ai/presentation/UniToolPage.tsx")]])assert.ok((await transformWithEsbuild(code,name+".tsx",{loader:"tsx"})).code.length);
+});
