@@ -4,9 +4,9 @@ import { invokeUni } from "../infrastructure/uni-client";
 import { BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 type Entry={id:string;title:string;body:string;category:string;brand:string;model:string;component:string;source_url:string|null;source_kind:string;status:"draft"|"approved"|"archived"};
 const initial={category:"",brand:"",model:"",component:"",title:"",content:"",source_url:"",source_kind:"validated_repair"};
-export function UniKnowledgePanel({organizationId}:{organizationId:string}){
+export function UniKnowledgePanel({organizationId,global=false}:{organizationId:string;global?:boolean}){
  const [entries,setEntries]=useState<Entry[]>([]);
- const [form,setForm]=useState(initial);
+ const [form,setForm]=useState(global?{...initial,source_kind:"manual"}:initial);
  const [confirmed,setConfirmed]=useState(false);
  const [creating,setCreating]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -15,39 +15,39 @@ export function UniKnowledgePanel({organizationId}:{organizationId:string}){
  const generation=useRef(0),lock=useRef(false);
  const refresh=async()=>{
   const id=generation.current;setBusy(true);setError("");
-  try{const data=await invokeUni({action:"uni_knowledge_list",organization_id:organizationId});if(id===generation.current)setEntries(data.entries||[]);}
+  try{const data=await invokeUni({action:global?"uni_platform_global_list":"uni_knowledge_list",organization_id:organizationId});if(id===generation.current)setEntries(data.entries||[]);}
   catch(e){if(id===generation.current)setError(e instanceof Error?e.message:"Falha ao consultar base técnica.");}
   finally{if(id===generation.current)setBusy(false);}
  };
- useEffect(()=>{generation.current++;lock.current=false;setEntries([]);setForm(initial);setConfirmed(false);setCreating(false);setFeedback("");void refresh();return()=>{generation.current++;};},[organizationId]);
+ useEffect(()=>{generation.current++;lock.current=false;setEntries([]);setForm(global?{...initial,source_kind:"manual"}:initial);setConfirmed(false);setCreating(false);setFeedback("");void refresh();return()=>{generation.current++;};},[organizationId,global]);
  const save=async()=>{
   if(lock.current||busy||!confirmed||!form.title.trim()||!form.content.trim())return;
   lock.current=true;setBusy(true);setError("");setFeedback("");const id=generation.current;
   try{
-   await invokeUni({action:"uni_knowledge_create",organization_id:organizationId,...form,confirm_no_personal_data:confirmed});
-   if(id!==generation.current)return;setForm(initial);setConfirmed(false);setCreating(false);setFeedback("Registro criado como rascunho. Revise antes de aprovar.");await refresh();
+   await invokeUni({action:global?"uni_platform_global_create":"uni_knowledge_create",organization_id:organizationId,...form,confirm_no_personal_data:confirmed});
+   if(id!==generation.current)return;setForm(global?{...initial,source_kind:"manual"}:initial);setConfirmed(false);setCreating(false);setFeedback("Registro criado como rascunho. Revise antes de aprovar.");await refresh();
   }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:"Falha ao salvar.");}
   finally{if(id===generation.current){setBusy(false);lock.current=false;}}
  };
  const review=async(entry:Entry,status:"approved"|"archived")=>{
   if(lock.current||busy)return;
-  if(!window.confirm(status==="approved"?"Confirma a validação técnica, ausência de dados pessoais e autorização para uso na base privada da empresa?":"Arquivar este conhecimento? Ele deixará de ser usado pelo Uni."))return;
+  if(!window.confirm(status==="approved"?"Confirma a validação técnica, ausência de dados pessoais e autorização para uso na base técnica?":"Arquivar este conhecimento? Ele deixará de ser usado pelo Uni."))return;
   const id=generation.current;lock.current=true;setBusy(true);setError("");setFeedback("");
-  try{await invokeUni({action:"uni_knowledge_review",organization_id:organizationId,entry_id:entry.id,status,confirm_validated:status==="approved"});if(id===generation.current){setFeedback(status==="approved"?"Conhecimento aprovado.":"Conhecimento arquivado.");await refresh();}}
+  try{await invokeUni({action:global?"uni_platform_global_review":"uni_knowledge_review",organization_id:organizationId,entry_id:entry.id,status,confirm_validated:status==="approved"});if(id===generation.current){setFeedback(status==="approved"?"Conhecimento aprovado.":"Conhecimento arquivado.");await refresh();}}
   catch(e){if(id===generation.current)setError(e instanceof Error?e.message:"Falha ao revisar.");}
   finally{if(id===generation.current){setBusy(false);lock.current=false;}}
  };
  const inputClass="w-full rounded-md border border-border bg-background px-3 py-2 text-sm";
- return <Section title="Conhecimento técnico da empresa" actions={<div className="flex gap-2"><BtnSecondary disabled={busy} onClick={()=>void refresh()}><RefreshCw size={14}/> Atualizar</BtnSecondary><BtnPrimary disabled={busy} onClick={()=>setCreating(!creating)}><Plus size={15}/> Novo</BtnPrimary></div>}>
+ return <Section title={global?"Conhecimento técnico global da Union":"Conhecimento técnico da empresa"} actions={<div className="flex gap-2"><BtnSecondary disabled={busy} onClick={()=>void refresh()}><RefreshCw size={14}/> Atualizar</BtnSecondary><BtnPrimary disabled={busy} onClick={()=>setCreating(!creating)}><Plus size={15}/> Novo</BtnPrimary></div>}>
   <div className="space-y-4">
-   <p className="text-xs text-muted-foreground">Cadastre somente reparos confirmados, procedimentos e documentação autorizada. Os rascunhos não serão consultados pela IA. A base privada não é compartilhada com outras empresas.</p>
+   <p className="text-xs text-muted-foreground">Cadastre somente reparos confirmados, procedimentos e documentação autorizada. Os rascunhos não serão consultados pela IA. {global?"A base global aceita somente documentação autorizada, nunca casos privados de clientes.":"A base privada não é compartilhada com outras empresas."}</p>
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{feedback&&<p role="status" className="text-sm text-emerald-600">{feedback}</p>}
    {creating&&<form onSubmit={e=>{e.preventDefault();void save();}} className="space-y-3 rounded-lg border border-border p-3">
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{(["category","brand","model","component"] as const).map((k,i)=><label key={k} className="space-y-1 text-xs font-medium"><span>{["Equipamento","Marca","Modelo/chassi","Componente"][i]}</span><input className={inputClass} maxLength={100} value={form[k]} onChange={e=>setForm(old=>({...old,[k]:e.target.value}))}/></label>)}</div>
-    <label className="block space-y-1 text-xs font-medium"><span>Tipo de conhecimento</span><select className={inputClass} value={form.source_kind} onChange={e=>setForm(old=>({...old,source_kind:e.target.value}))}><option value="validated_repair">Reparo validado</option><option value="procedure">Procedimento técnico</option><option value="manual">Manual</option><option value="bulletin">Boletim técnico</option></select></label>
+    <label className="block space-y-1 text-xs font-medium"><span>Tipo de conhecimento</span><select className={inputClass} value={form.source_kind} onChange={e=>setForm(old=>({...old,source_kind:e.target.value}))}>{!global&&<option value="validated_repair">Reparo validado</option>}<option value="procedure">Procedimento técnico</option><option value="manual">Manual</option><option value="bulletin">Boletim técnico</option></select></label>
     <label className="block space-y-1 text-xs font-medium"><span>Título *</span><input required className={inputClass} value={form.title} maxLength={180} onChange={e=>setForm(old=>({...old,title:e.target.value}))}/></label>
     <label className="block space-y-1 text-xs font-medium"><span>Sintomas, testes confirmados e solução *</span><textarea required rows={5} className={inputClass} value={form.content} maxLength={6000} onChange={e=>{setForm(old=>({...old,content:e.target.value}));setConfirmed(false);}}/></label>
-    <label className="block space-y-1 text-xs font-medium"><span>Fonte oficial (HTTPS, opcional)</span><input type="url" className={inputClass} value={form.source_url} maxLength={1000} onChange={e=>setForm(old=>({...old,source_url:e.target.value}))}/></label>
+    <label className="block space-y-1 text-xs font-medium"><span>Fonte oficial (HTTPS)</span><input type="url" required={global} className={inputClass} value={form.source_url} maxLength={1000} onChange={e=>setForm(old=>({...old,source_url:e.target.value}))}/></label>
     <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Confirmei que não há dados pessoais de clientes ou terceiros e que tenho autorização para utilizar este conteúdo.</label>
     <div className="flex justify-end gap-2"><BtnSecondary onClick={()=>setCreating(false)}>Cancelar</BtnSecondary><button type="submit" disabled={busy||!confirmed||!form.title.trim()||!form.content.trim()} className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">Salvar rascunho</button></div>
    </form>}
