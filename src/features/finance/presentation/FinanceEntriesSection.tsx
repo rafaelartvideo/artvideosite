@@ -22,6 +22,7 @@ import { useFinanceFoundation } from "../application/useFinanceFoundation";
 import type { FinancialAttachment, FinancialEntry, FinancialEntryDetail, FinancialEntryType, FinancialSettlementDraft } from "../domain/finance.types";
 import { FinanceEvidenceViewer } from "./FinanceOrderEvidenceGallery";
 import { FinanceEntryDetail } from "./FinanceEntryDetail";
+import { FinanceCancellationReasonField } from "./FinanceCancellationReasonField";
 import { FinancePasswordInput } from "./FinancePasswordInput";
 import { FinanceSettlementDialog } from "./FinanceSettlementDialog";
 import { FinanceWarrantyReceivableSetup } from "./FinanceWarrantyReceivableSetup";
@@ -117,11 +118,15 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
   const [reportedReason,setReportedReason]=useState("");
   const [reportedPassword,setReportedPassword]=useState("");
   const [reportedError,setReportedError]=useState("");
-  const openReportedCancellation=(entryId:string)=>{if(!activeOrganizationId)return;setSettlementDialogOpen(false);setReportedReason("");setReportedPassword("");setReportedError("");setReportedCancel({entryId,org:activeOrganizationId});onSelectEntry(entryId);};
-  const [cancelRequest, setCancelRequest] = useState<{ entryId: string; revision: number } | null>(null);
-  const openCancellation = (entryId: string) => {
+  const openReportedCancellation=(entryId:string)=>{if(!activeOrganizationId)return;setSettlementDialogOpen(false);setReportedReason("");setReportedPassword("");setReportedError("");setCancelRequest(null);setReportedCancel({entryId,org:activeOrganizationId});onSelectEntry(entryId);};
+  const [cancelRequest, setCancelRequest] = useState<{ entryId: string; revision: number; settlementId?: string } | null>(null);
+  const [reverseReason,setReverseReason]=useState("");
+  const [reversePassword,setReversePassword]=useState("");
+  const [reverseError,setReverseError]=useState("");
+  const openCancellation = (entryId: string, settlementId?: string) => {
     setSettlementDialogOpen(false);
-    setCancelRequest(previous => ({ entryId, revision: (previous?.revision ?? 0) + 1 }));
+    setReportedCancel(null);setReverseReason("");setReversePassword("");setReverseError("");
+    setCancelRequest(previous => ({ entryId, settlementId, revision: (previous?.revision ?? 0) + 1 }));
     onSelectEntry(entryId);
   };
   const openSettlement = (entryId?: string) => {
@@ -286,6 +291,12 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
   const reportedOpen=Boolean(reportedCancel&&reportedCancel.org===activeOrganizationId&&reportedCancel.entryId===selectedEntryId&&reportedDetail?.id===selectedEntryId);
   const closeReported=()=>{if(!finance.cancelReportedMutation.isPending){setReportedCancel(null);setReportedPassword("");setReportedReason("");setReportedError("");}};
   const submitReported=async()=>{if(!reportedOpen||!reportedCancel||reportedPending<=0||!reportedReason.trim()||!reportedPassword||finance.cancelReportedMutation.isPending)return;setReportedError("");try{await finance.cancelReportedMutation.mutateAsync({entryId:reportedCancel.entryId,reason:reportedReason.trim(),password:reportedPassword});setReportedCancel(null);setReportedPassword("");setReportedReason("");notifyAdmin("Recebimento informado cancelado.","success");}catch(e){setReportedError(systemErrorMessage(e));}finally{finance.cancelReportedMutation.reset();}};
+  const reversingOpen=Boolean(cancelRequest&&cancelRequest.entryId===selectedEntryId&&canReverseSettlement);
+  const cancellable=finance.detailQuery.data?.id===selectedEntryId ? finance.detailQuery.data?.settlements.filter(item=>item.settlement_status!=="reversed")||[] : [];
+  const reverseId=cancelRequest?.settlementId || (cancellable.length === 1 ? cancellable[0].id : "");
+  const selectedReverse=cancellable.find(item=>item.id===reverseId);
+  const closeCancellation=()=>{if(finance.reverseSettlementMutation.isPending)return;setLastSettledEntryId(selectedEntryId);setCancelRequest(null);setReversePassword("");setReverseReason("");setReverseError("");};
+  const submitCancellation=async()=>{if(!reversingOpen||!selectedReverse||!reverseReason.trim()||!reversePassword||finance.reverseSettlementMutation.isPending)return;setReverseError("");try{await finance.reverseSettlementMutation.mutateAsync({settlementId:selectedReverse.id,reason:reverseReason.trim(),password:reversePassword});setLastSettledEntryId(selectedEntryId);setCancelRequest(null);setReversePassword("");setReverseReason("");notifyAdmin("Baixa cancelada com sucesso.","success");}catch(error){setReversePassword("");setReverseError(systemErrorMessage(error,"Não foi possível cancelar a baixa."));}finally{finance.reverseSettlementMutation.reset();}};
   const entries = finance.entriesQuery.data?.items || [];
   const totalItems = finance.entriesQuery.data?.total || 0;
   const counterparties = finance.counterpartiesQuery.data || [];
@@ -572,7 +583,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
       preparingError={finance.detailQuery.isError ? systemErrorMessage(finance.detailQuery.error, "Não foi possível carregar o lançamento.") : null}
       onRetryPreparing={() => { void finance.detailQuery.refetch(); }}
       onClose={closeSelectedEntry}
-      title={editingSelectedEntry ? "Editar lançamento" : settlementDialogOpen ? (finance.detailQuery.data && warrantyNeedsDetails(finance.detailQuery.data) ? "Preencher conta a receber da garantia" : isReceivable ? "Receber lançamento" : "Pagar lançamento") : isReceivable ? "Conta a receber" : "Conta a pagar"}
+      title={reversingOpen ? "Cancelar baixa" : reportedOpen ? "Cancelar recebimento informado" : editingSelectedEntry ? "Editar lançamento" : settlementDialogOpen ? (finance.detailQuery.data && warrantyNeedsDetails(finance.detailQuery.data) ? "Preencher conta a receber da garantia" : isReceivable ? "Receber lançamento" : "Pagar lançamento") : isReceivable ? "Conta a receber" : "Conta a pagar"}
       titleAccessory={!editingSelectedEntry && settlementDialogOpen && finance.detailQuery.data?.id === selectedEntryId && warrantyNeedsDetails(finance.detailQuery.data) ? <Popover>
         <PopoverTrigger asChild><button type="button" aria-label="Informações sobre a garantia" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><CircleHelp size={16} aria-hidden="true"/></button></PopoverTrigger>
         <PopoverContent align="start" side="bottom" className="z-[310] w-80 max-w-[85vw] text-xs leading-relaxed">
@@ -581,12 +592,12 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
       </Popover> : null}
       description={editingSelectedEntry ? (editing?.description || "Atualizar dados financeiros") : settlementDialogOpen ? (finance.detailQuery.data?.description || "Preencher baixa financeira") : (finance.detailQuery.data?.description || "Extrato e movimentações da conta")}
       minimizedDescription={[finance.detailQuery.data?.counterpart_name_snapshot, finance.detailQuery.data ? formatCurrency(finance.detailQuery.data.original_amount) : null].filter(Boolean).join(" · ")}
-      className={settlementDialogOpen || editingSelectedEntry
+      className={reversingOpen || reportedOpen ? "max-w-lg" : settlementDialogOpen || editingSelectedEntry
         ? "h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] max-w-3xl transition-[max-width,max-height,height] duration-300 ease-out sm:h-auto"
         : "h-[calc(100dvh-1.5rem)] max-w-5xl transition-[max-width,max-height,height] duration-300 ease-out sm:h-[min(820px,calc(100dvh-2rem))]"}
       bodyClassName={settlementDialogOpen || editingSelectedEntry ? "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-6 sm:px-5 sm:py-5" : "overscroll-contain"}
       bodyRef={receivableScrollRef}
-      footer={settlementDialogOpen || editingSelectedEntry ? null : <div className="flex flex-wrap items-center justify-end gap-2">
+      footer={reversingOpen ? <div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={finance.reverseSettlementMutation.isPending} onClick={closeCancellation}>Voltar</AdminButton><AdminButton variant="quaternary" loading={finance.reverseSettlementMutation.isPending} disabled={!selectedReverse||!reverseReason.trim()||!reversePassword} onClick={()=>void submitCancellation()}>Cancelar</AdminButton></div> : reportedOpen ? <div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={finance.cancelReportedMutation.isPending} onClick={closeReported}>Voltar</AdminButton><AdminButton variant="quaternary" loading={finance.cancelReportedMutation.isPending} disabled={!reportedReason.trim()||!reportedPassword||reportedPending<=0} onClick={()=>void submitReported()}>Cancelar</AdminButton></div> : settlementDialogOpen || editingSelectedEntry ? null : <div className="flex flex-wrap items-center justify-end gap-2">
         <div className="mr-auto"><div className="flex flex-wrap gap-2">{canReverseSettlement && finance.detailQuery.data?.id === selectedEntryId && finance.detailQuery.data.settlements.some(item => item.settlement_status !== "reversed") && <div><AdminButton variant="danger" disabled={finance.reverseSettlementMutation.isPending} onClick={() => openCancellation(selectedEntryId!)}><CircleX size={16}/> Cancelar baixa</AdminButton></div>}{canReverseSettlement&&reportedDetail?.id===selectedEntryId&&reportedPending>0&&<AdminButton variant="quaternary" disabled={finance.cancelReportedMutation.isPending} onClick={()=>openReportedCancellation(selectedEntryId!)}><CircleX size={16}/> Cancelar recebimento</AdminButton>}</div></div>
         <AdminButton variant="secondary" onClick={closeSelectedEntry}>Fechar</AdminButton>
         {finance.detailQuery.data?.id === selectedEntryId && canCancelRecurring(finance.detailQuery.data)
@@ -597,7 +608,14 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           && <AdminButton onClick={() => openSettlement()}><CheckCircle2 size={16} /> Dar baixa</AdminButton>}
       </div>}
     >
-      {editingSelectedEntry
+      {reversingOpen ? <div className="space-y-3">
+        {cancellable.length===0?<p className="text-sm text-muted-foreground">Nenhuma baixa disponível para cancelamento.</p>:<>
+          {cancellable.length>1&&<FSelect label="Baixa" required value={reverseId} disabled={finance.reverseSettlementMutation.isPending} options={[{value:"",label:"Selecione a baixa..."},...cancellable.map(item=>({value:item.id,label:formatCurrency(item.gross_amount)+" · "+new Date(item.occurred_at).toLocaleString("pt-BR")+" · "+(item.payment_method_name_snapshot||"Pagamento")}))]} onChange={(event:any)=>{setCancelRequest(current=>current?{...current,settlementId:event.target.value}:null);setReversePassword("");setReverseError("");}}/>}
+          {selectedReverse&&<><p className="text-sm text-muted-foreground">A baixa de {formatCurrency(selectedReverse.gross_amount)} ficará no histórico e o saldo da conta será recalculado.</p>
+          <FinanceCancellationReasonField value={reverseReason} disabled={finance.reverseSettlementMutation.isPending} onChange={value=>{setReverseReason(value);setReverseError("");}}/>
+          <FinancePasswordInput label="Senha de cancelamento" autoComplete="off" value={reversePassword} disabled={finance.reverseSettlementMutation.isPending} onChange={value=>{setReversePassword(value);setReverseError("");}} error={reverseError}/></>}
+        </>}
+      </div> : reportedOpen ? <div className="space-y-3"><p className="text-sm text-muted-foreground">Cancela {formatCurrency(reportedPending)} informado na OS e ainda não baixado. O valor volta a ficar em aberto, sem movimentar o caixa. O registro original permanece no histórico.</p><FinanceCancellationReasonField value={reportedReason} disabled={finance.cancelReportedMutation.isPending} onChange={value=>{setReportedReason(value);setReportedError("");}}/><FinancePasswordInput label="Senha de cancelamento" autoComplete="off" value={reportedPassword} disabled={finance.cancelReportedMutation.isPending} onChange={v=>{setReportedPassword(v);setReportedError("");}} error={reportedError}/></div> : editingSelectedEntry
         ? <FinanceEntryEditorDialog
             open embedded
             entryType={entryType}
@@ -653,7 +671,6 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               key={selectedEntryId + (cancelRequest?.entryId === selectedEntryId ? `-cancelar-${cancelRequest.revision}` : lastSettledEntryId === selectedEntryId ? "-baixas" : "-resumo")}
               scrollContainerRef={receivableScrollRef}
               initialSettlementOpen={lastSettledEntryId === selectedEntryId || cancelRequest?.entryId === selectedEntryId}
-              initialCancel={cancelRequest?.entryId === selectedEntryId}
               detail={finance.detailQuery.data}
               accounts={accounts}
               paymentMethods={paymentMethods}
@@ -677,6 +694,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
               onApprove={async () => { await finance.decisionMutation.mutateAsync({ id: finance.detailQuery.data!.id, action: "approve" }); }}
               onReject={async note => { await finance.decisionMutation.mutateAsync({ id: finance.detailQuery.data!.id, action: "reject", note }); }}
               onRegisterSettlement={async (draft: FinancialSettlementDraft) => { await finance.settlementMutation.mutateAsync(draft); }}
+              onRequestReverse={settlementId=>openCancellation(selectedEntryId!,settlementId)}
               onReverseSettlement={async (settlementId, reason, password) => { try { await finance.reverseSettlementMutation.mutateAsync({ settlementId, reason, password }); } finally { finance.reverseSettlementMutation.reset(); } }}
               forecastPending={finance.adjustInstallmentMutation.isPending}
               onAdjustInstallment={adjustSelectedInstallment}
@@ -685,7 +703,6 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
     </AdminDialog>}
 
 
-    {reportedOpen&&<AdminDialog open title="Cancelar recebimento informado" className="max-w-lg" onClose={closeReported} minimizable={!finance.cancelReportedMutation.isPending} footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={finance.cancelReportedMutation.isPending} onClick={closeReported}>Voltar</AdminButton><AdminButton variant="quaternary" loading={finance.cancelReportedMutation.isPending} disabled={!reportedReason.trim()||!reportedPassword||reportedPending<=0} onClick={()=>void submitReported()}>Confirmar cancelamento</AdminButton></div>}><div className="space-y-3"><p className="text-sm text-muted-foreground">Cancela {formatCurrency(reportedPending)} informado na OS e ainda não baixado. O valor volta a ficar em aberto, sem movimentar o caixa. O registro original permanece no histórico.</p><FTextarea label="Motivo do cancelamento" required value={reportedReason} disabled={finance.cancelReportedMutation.isPending} onChange={(e:any)=>{setReportedReason(e.target.value);setReportedError("");}}/><FinancePasswordInput label="Senha de cancelamento" autoComplete="off" value={reportedPassword} disabled={finance.cancelReportedMutation.isPending} onChange={v=>{setReportedPassword(v);setReportedError("");}} error={reportedError}/></div></AdminDialog>}
     <FinanceEntryEditorDialog
       open={editorOpen && !editingSelectedEntry}
       entryType={entryType}
