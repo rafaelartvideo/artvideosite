@@ -12,9 +12,15 @@ on:
       - '.github/workflows/build-print-agent.yml'
 permissions:
   contents: read
+concurrency:
+  group: print-agent-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -23,7 +29,8 @@ jobs:
       - name: Publicar agente Windows x64
         shell: pwsh
         run: |
-          dotnet publish tools/print-agent/UnionPrintAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -o output/print-agent
+          $version = "1.1.$env:GITHUB_RUN_NUMBER"
+          dotnet publish tools/print-agent/UnionPrintAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true "-p:Version=$version" -o output/print-agent
           if (!(Test-Path "output/print-agent/UnionWorld-PrintAgent.exe")) { throw "Executável não encontrado." }
       - name: Preparar instalador e verificar scripts
         shell: pwsh
@@ -43,3 +50,25 @@ jobs:
         with:
           name: UnionWorld-PrintAgent-windows-x64
           path: output/print-agent/
+      - name: Publicar pacote e executável no canal oficial
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "union-print-agent"
+          $version = "1.1.$env:GITHUB_RUN_NUMBER"
+          $asset = "output/print-agent/UnionWorld-PrintAgent.exe"
+          $zip = "output/UnionWorld-PrintAgent-windows-x64.zip"
+          Compress-Archive -Path "output/print-agent/*" -DestinationPath $zip -Force
+          $versioned = "$asset#$version"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $versioned $zip --clobber
+          } else {
+            gh release create $tag $versioned $zip --target $env:GITHUB_SHA --title "Union World - Agente de Impressão" --notes "Windows x64. Atualização no aplicativo com confirmação e SHA-256. Executável ainda sem assinatura Authenticode." --latest=false
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar agente." }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
+          $published = $release.assets | Where-Object { $_.name -eq "UnionWorld-PrintAgent.exe" } | Select-Object -First 1
+          if ($null -eq $published -or $published.label -ne $version -or $published.digest -notmatch '^sha256:[0-9a-fA-F]{64}$') { throw "Release sem versão ou SHA-256 válido." }

@@ -82,3 +82,7 @@ Para atualizar, aguarde o fim dos trabalhos, feche o agente e execute o instalad
 ## Pareamento automático (CRM)
 
 Na Central de impressão > Impressoras, cadastre um servidor ou clique em Parear servidor em um existente. Copie o código de uso único, válido por 15 minutos. Abra a versão atualizada do agente, cole o código, selecione os drivers e salve. Feche/reabra o agente. Não é necessário criar e-mail ou senha no Supabase. O backend cria uma identidade técnica sem perfil de funcionário, e as credenciais do dispositivo são armazenadas com DPAPI. O código é consumido antes da emissão de credenciais; se a rede falhar durante essa operação, gere outro código. Não compartilhe o código. A rotação desconecta o agente antigo, expira pedidos pendentes e marca pedidos em processamento como incertos. A Fila continua independente e opcional; o arquivo de configuração legado pode ser importado para ela.
+
+## Atualização do agente
+
+A Central de impressão > Impressoras contém o download estável do pacote Windows. A primeira migração das versões anteriores exige fechar o agente, extrair o ZIP e executar o instalador novamente. Versões 1.1 em diante possuem Verificar atualizações no aplicativo: consulta sob demanda ao release oficial, validação de versão, tamanho e SHA-256, confirmação, troca do executável apenas com o gate de impressão livre, backup .previous e reinício. Configuração DPAPI e drivers não são alterados. O binário ainda não tem assinatura Authenticode; SHA-256 verifica integridade do release, não substitui assinatura do editor.

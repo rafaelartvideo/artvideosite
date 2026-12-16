@@ -18,9 +18,10 @@ record PrintRequest(double WidthMm, double HeightMm, string[] Pages);
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if(args.Length>0){if(args[0]=="--apply-update")UpdateManager.ApplyAfterExit(args);return;}
         using var instance=new Mutex(true,@"Local\UnionWorld.PrintAgent",out bool first);
         if(!first){MessageBox.Show("O Union Print Agent já está em execução neste usuário.","Union Print Agent");return;}
         Application.Run(new AgentForm());
@@ -46,7 +47,7 @@ sealed class AgentForm : Form
     public AgentForm()
     {
         Text = "Union World · Agente de impressão";
-        Width = 570; Height = 430; StartPosition = FormStartPosition.CenterScreen;
+        Width = 570; Height = 500; StartPosition = FormStartPosition.CenterScreen;
         var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18) };
         var copy = new Button { Dock = DockStyle.Top, Text = "Copiar chave de pareamento", Height = 36 };
         copy.Click += (_, _) => Clipboard.SetText(token);
@@ -60,6 +61,23 @@ sealed class AgentForm : Form
         enabled.CheckedChanged += (_, _) => printingEnabled = enabled.Checked;
         var configure=new Button { Dock=DockStyle.Top,Text="Configurar servidor da empresa",Height=38 };
         configure.Click+=(_,_)=>{using var dialog=new ServerConfigurationForm();if(dialog.ShowDialog(this)==DialogResult.OK){MessageBox.Show(this,"Configuração salva. Feche e abra novamente o agente para aplicar.","Union Print Agent");}};
+        var update=new Button{Dock=DockStyle.Top,Text="Verificar atualizações · "+UpdateManager.CurrentVersion.ToString(3),Height=36};
+        update.Click+=async(_,_)=>{
+            update.Enabled=false;bool locked=false,handedOff=false;
+            try{
+                update.Text="Verificando atualizações...";
+                var build=await UpdateManager.FindNewerAsync();
+                if(build==null){MessageBox.Show(this,"Você já está na versão mais recente.","Union Print Agent");return;}
+                if(MessageBox.Show(this,"Versão "+build.Version.ToString(3)+" disponível. Baixar e atualizar? O agente será reiniciado; a configuração será preservada.","Union Print Agent",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
+                var path=await UpdateManager.DownloadVerifiedAsync(build,new Progress<int>(percent=>update.Text="Baixando atualização · "+percent+"%"));
+                if(!await gate.WaitAsync(0)){try{File.Delete(path);}catch{}MessageBox.Show(this,"Existe um trabalho em andamento. Tente novamente quando terminar.","Union Print Agent");return;}
+                locked=true;
+                UpdateManager.StartInstaller(path,build);
+                handedOff=true;stopWorkers.Cancel();printingEnabled=false;Close();
+            }catch(Exception e){MessageBox.Show(this,"Não foi possível atualizar: "+e.Message,"Union Print Agent",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            finally{if(!handedOff){if(locked)gate.Release();update.Enabled=true;update.Text="Verificar atualizações · "+UpdateManager.CurrentVersion.ToString(3);}}
+        };
+        panel.Controls.Add(update);
         panel.Controls.Add(remoteStatus);
         panel.Controls.Add(configure);
         panel.Controls.Add(status);
