@@ -120,6 +120,13 @@ function StandaloneFallback({ text }: { text: string }) {
   return <div className="flex min-h-dvh items-center justify-center bg-[#f5f7fa]"><LoadingState text={text} /></div>;
 }
 
+function MobileOrderAccessFallback(){
+  const {search}=useLocation();
+  const mode=new URLSearchParams(search).get("mode");
+  const label=mode==="payment-proof"?"evidências de conclusão":mode==="terminal-return"?"evidência de devolução":mode==="terminal-disposal"?"evidência de descarte":mode==="documents"?"documentos":null;
+  return <div className="flex min-h-dvh items-center justify-center bg-[#f4f7fb] px-4"><LoadingState text={label?`Preparando ${label}...`:"Preparando acesso à OS..."} delayMs={0}/></div>;
+}
+
 function CaptureFallback() {
   return <StandaloneFallback text="Carregando captura..." />;
 }
@@ -265,7 +272,7 @@ function CrmApplication() {
       <Route path="/captura" element={<Suspense fallback={<CaptureFallback />}><MobileDeviceCapturePage /></Suspense>} />
       <Route path="/captura/:sessionId" element={<Suspense fallback={<CaptureFallback />}><MobileDeviceCapturePage /></Suspense>} />
       <Route path="/editar-os-mobile" element={<Suspense fallback={<StandaloneFallback text="Abrindo edição da OS..." />}><MobileOrderEditPage /></Suspense>} />
-      <Route path="/checklist-mobile" element={<Suspense fallback={<StandaloneFallback text="Abrindo checklist da OS..." />}><MobileOrderChecklistPage /></Suspense>} />
+      <Route path="/checklist-mobile" element={<Suspense fallback={<MobileOrderAccessFallback />}><MobileOrderChecklistPage /></Suspense>} />
       <Route path="/assinatura/:token" element={<Suspense fallback={<StandaloneFallback text="Carregando assinatura..." />}><PublicDocumentSignaturePage /></Suspense>} />
       <Route path="/verificar-documento/:verificationCode" element={<Suspense fallback={<StandaloneFallback text="Verificando documento..." />}><PublicDocumentVerificationPage /></Suspense>} />
       <Route path="/vendas/aprovar/:token" element={<Suspense fallback={<StandaloneFallback text="Carregando proposta comercial..." />}><PublicSalesProposalApprovalPage /></Suspense>} />
