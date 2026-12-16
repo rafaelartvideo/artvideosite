@@ -264,7 +264,11 @@ test("navegação da OS distingue retorno de fechamento de modal", () => {
   const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
   assert.match(actions,/ariaLabel="Voltar" title="Voltar"/);
   assert.match(actions,/<ArrowLeft size=\{17\}/);
-  assert.match(read("src/features/orders/presentation/OrderFormActions.tsx"),/inDialog \? "Fechar" : "Voltar"/);
+  const formActions=read("src/features/orders/presentation/OrderFormActions.tsx");
+  assert.match(formActions, /<BtnSecondary onClick=\{onCancel\} disabled=\{saving\}[^>]*>\s*Cancelar\s*<\/BtnSecondary>/);
+  assert.match(formActions, /if \(inDialog\) return <div/);
+  assert.match(formActions, /return <AdminStickyToolbar/);
+  assert.doesNotMatch(formActions, /inDialog \? "Fechar" : "Voltar"/);
   for (const path of [
     "src/features/finance/presentation/FinanceCategoriesSection.tsx",
     "src/features/finance/presentation/FinancePaymentMethodsSection.tsx",
