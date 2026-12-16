@@ -52,7 +52,7 @@ test("agregação protege a empresa, agrupa as decisões e não baixa lista de O
   assert.ok(rpc.includes("private.has_tenant_module_permission"));
   assert.match(rpc,/service_order_quote_proposals/);
   assert.match(rpc,/equipment_models/);
-  assert.match(repository,/load_dashboard_orders_charts_v1/);
+  assert.match(repository,/load_dashboard_orders_charts_scoped_v1/);
   assert.match(prefs,/ENABLE ROW LEVEL SECURITY/);
   assert.ok(prefs.includes("user_id=(select auth.uid())"));
 });
@@ -241,4 +241,31 @@ test("detalhes dos indicadores do Dashboard usam lista progressiva e janela dest
   assert.match(metric,/!progressive && !localContinuous && !loading/);
   assert.match(table,/node.ownerDocument.defaultView/);
   assert.match(table,/new view.IntersectionObserver/);
+});
+
+
+test("gráficos de OS iniciam em abertas e detalhes herdam o filtro, sem consultas por card",async()=>{
+ const tab=read("src/features/dashboard/presentation/TabDashboard.tsx");
+ const panel=read("src/features/dashboard/presentation/DashboardOrderChartPanel.tsx");
+ const dialog=read("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
+ const repository=read("src/features/dashboard/infrastructure/dashboard.repository.ts");
+ const sql=read("supabase/migrations/20261216205227_dashboard_order_chart_closure_filters.sql");
+ assert.match(tab,/orderCardFilters\[key\]\|\|"open"/);
+ assert.match(tab,/setOrderDistributionSelection\(\{\.\.\.next,closureFilter:filter\}\)/);
+ assert.match(tab,/setOrderClosureFilter\(filter\)/);
+ assert.match(tab,/next.kind==="metric_completed"\?"closed"/);
+ assert.match(tab,/orderCardFilter\(key\)===scope/);
+ assert.match(tab,/activeOrganizationId,user\?\.id,periodDays,scope/);
+ assert.match(tab,/closureFilter: orderClosureFilter, periodDays/);
+ assert.match(panel,/<DashboardOrderClosureControl value=\{closureFilter\} onChange=\{onClosureFilterChange\}\/>\{controls\}/);
+ assert.match(dialog,/<DashboardOrderClosureControl value=\{closureFilter\} onChange=\{onClosureFilterChange\}\/>/);
+ assert.match(repository,/load_dashboard_orders_summary_scoped_v1/);
+ assert.match(repository,/load_dashboard_orders_charts_scoped_v1/);
+ assert.equal((sql.match(/p_closure_filter='all'/g)||[]).length,4);
+ assert.match(sql,/private.is_current_user_service_order_staff/);
+ assert.match(sql,/REVOKE ALL ON FUNCTION public.load_dashboard_orders_summary_scoped_v1\(uuid,integer,text\) FROM PUBLIC,anon/);
+ await compile("src/features/dashboard/presentation/TabDashboard.tsx");
+ await compile("src/features/dashboard/presentation/DashboardOrderChartPanel.tsx");
+ await compile("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
+ await compile("src/features/dashboard/infrastructure/dashboard.repository.ts","ts");
 });
