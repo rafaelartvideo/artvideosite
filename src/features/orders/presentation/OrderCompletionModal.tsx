@@ -318,6 +318,7 @@ export function OrderCompletionModal({
     || (completion.generatesWarranty && Boolean(completion.warrantyError || completion.warrantyPriceError))
     || (completion.commercialPricing && Boolean(completion.commercialItemsError))
     || completion.paymentProofRequirementLoading
+    || Boolean(completion.removingEvidenceId)
     || Boolean(completion.paymentProofRequirementError)
     || (completion.deliveryEvidenceFiles.length > 0 && !completion.paymentProofRequirementLoading && !completion.deliveryEvidenceAlreadyOnOrder
       && Boolean(completion.paymentProofRequirementError))
