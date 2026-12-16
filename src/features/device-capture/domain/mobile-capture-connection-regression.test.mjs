@@ -89,11 +89,11 @@ test("Nova OS captura etiqueta e equipamento sem depender do campo de série e c
   for (const [name, source] of [["OrderEquipmentSection.tsx", equipment], ["MobileDeviceCapturePage.tsx", mobile]]) {
     assert.ok((await transformWithEsbuild(source, name, { loader: "tsx" })).code);
   }
-  assert.ok(equipment.includes("actions={!editingOS && showImages && canAddImages ?"));
-  assert.ok(equipment.includes('if (showSerial) upF("serial_number", value)'));
+  assert.ok(equipment.includes("actions={(!editingOS || receiving) && showImages && canAddImages ?"));
+  assert.ok(equipment.includes('if (showSerial && (!editingOS || canFillSerial)) upF("serial_number", value)'));
   assert.ok(mobile.includes('previewOrderPhoto("label", file)'));
   assert.ok(mobile.includes('previewOrderPhoto("equipment", file)'));
-  assert.ok(mobile.includes('if (await uploadPhoto(pendingPhoto.kind, file))'));
+  assert.ok(mobile.includes('if (await uploadPhoto(pendingPhoto.kind, file, pendingPhoto.uploadId))'));
   assert.ok(mobile.includes("const file = await rotateOrderPhoto(pendingPhoto.file, photoRotation, pendingPhoto.kind)"));
   assert.ok(mobile.includes("(value + 270) % 360"));
   assert.ok(mobile.includes("(value + 90) % 360"));
