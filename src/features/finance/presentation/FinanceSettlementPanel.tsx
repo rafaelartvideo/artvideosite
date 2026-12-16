@@ -1,17 +1,15 @@
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { RotateCcw } from "lucide-react";
 import { formatCurrency } from "@/shared/domain/formatters";
-import { FTextarea } from "@/shared/ui/admin/AdminFormControls";
-import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { FinanceTableSurface } from "./FinanceTableSurface";
 import { financeServiceOrderLabel, formatFinanceOriginLabel } from "../domain/finance-origin-label.mjs";
 import { getSettlementInstallmentAllocations } from "../domain/finance-reported-receipts";
 import type { FinancialEntryDetail } from "../domain/finance.types";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
-import { FinancePasswordInput } from "./FinancePasswordInput";
 
 function formatDateTime(value?: string | null) {
   return value ? new Date(value).toLocaleString("pt-BR") : "—";
@@ -22,48 +20,23 @@ function statusLabel(status: string) {
 }
 
 export function FinanceSettlementPanel({
-  detail, canReverse, reversePending, error, onReverse, initialCancel = false,
+  detail, canReverse, reversePending, error, onRequestReverse,
 }: {
   detail: FinancialEntryDetail;
   canReverse: boolean;
-  initialCancel?: boolean;
   reversePending: boolean;
   error?: unknown;
-  onReverse: (settlementId: string, reason: string, password: string) => Promise<void>;
+  onRequestReverse: (settlementId: string) => void;
 }) {
-  const cancellable = detail.settlements.filter(item => item.settlement_status !== "reversed");
-  const [reverseId, setReverseId] = useState<string | null>(() => initialCancel && canReverse && cancellable.length === 1 ? cancellable[0].id : null);
   const originReference = detail.origin_type === "service_order"
     ? financeServiceOrderLabel(detail.source_details?.os_number || detail.origin_reference)
     : formatFinanceOriginLabel(detail.origin_reference || (detail.origin_type === "manual" ? "Lançamento manual" : "Financeiro"));
-  const [reverseReason, setReverseReason] = useState("");
-  const [reverseReasonError, setReverseReasonError] = useState("");
-  const [password,setPassword]=useState("");
-  const [cancelError,setCancelError]=useState("");
   useEffect(() => {
     if (error) notifyAdmin(systemErrorMessage(error), "error");
   }, [error]);
 
-  const reverse = async () => {
-    const reason = reverseReason.trim();
-    if (!reverseId || reversePending || !canReverse || !cancellable.some(item => item.id === reverseId)) return;
-    if (!reason) { setReverseReasonError("Informe o motivo do cancelamento."); return; }
-    if(!password){setCancelError("Informe a senha de cancelamento.");return;}
-    try {
-      setReverseReasonError("");
-      setCancelError("");
-      await onReverse(reverseId, reason, password);
-      setPassword("");
-      setReverseId(null);
-      setReverseReason("");
-    } catch (error) {
-      setPassword("");
-      setCancelError(systemErrorMessage(error,"Não foi possível cancelar a baixa."));
-    }
-  };
 
   return <>
-    {initialCancel && canReverse && cancellable.length > 1 && <p className="mb-3 text-xs text-muted-foreground">Selecione a baixa que deseja cancelar.</p>}
     <FinanceTableSurface>
         <table className="w-full min-w-[760px] text-sm">
           <thead className="border-b border-border bg-muted/50 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -118,7 +91,7 @@ export function FinanceSettlementPanel({
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap justify-start gap-2">
-                    {item.settlement_status !== "reversed" && canReverse && <AdminButton size="sm" variant="danger" disabled={reversePending} onClick={() => { setReverseId(item.id); setReverseReason(""); setReverseReasonError(""); setPassword(""); setCancelError(""); }}><RotateCcw size={14} /> Cancelar baixa</AdminButton>}
+                    {item.settlement_status !== "reversed" && canReverse && <AdminButton size="sm" variant="danger" disabled={reversePending} onClick={() => onRequestReverse(item.id)}><RotateCcw size={14} /> Cancelar</AdminButton>}
                   </div>
                 </td>
               </tr>)}
@@ -127,6 +100,5 @@ export function FinanceSettlementPanel({
     </FinanceTableSurface>
 
 
-    {reverseId && <AdminDialog open onClose={() => { if (!reversePending) { setReverseId(null); setReverseReason(""); setReverseReasonError(""); setPassword(""); setCancelError(""); } }} title="Cancelar baixa" description="A baixa original ficará no histórico e o saldo da conta será recalculado." className="max-w-lg" footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AdminButton variant="secondary" onClick={() => { if (!reversePending) { setReverseId(null); setReverseReason(""); setReverseReasonError(""); setPassword(""); setCancelError(""); } }}>Voltar</AdminButton><AdminButton variant="danger" onClick={reverse} loading={reversePending} loadingText="Cancelando...">Confirmar cancelamento</AdminButton></div>}><div className="space-y-3"><FTextarea label="Motivo do cancelamento" required error={reverseReasonError} value={reverseReason} disabled={reversePending} onChange={(event: any) => { setReverseReasonError(""); setReverseReason(event.target.value); }} /><FinancePasswordInput label="Senha de cancelamento" autoComplete="off" value={password} disabled={reversePending} onChange={value=>{setPassword(value);setCancelError("");}} error={cancelError}/></div></AdminDialog>}
   </>;
 }
