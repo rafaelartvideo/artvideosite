@@ -1,7 +1,7 @@
 // Only explicit server revocation/expiry invalidates a mobile pairing.
 export function isTerminalMobileSessionError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error || "");
-  return /conexão (?:expirou|foi encerrada)|sessão (?:móvel |de captura )?(?:inválida|expirada|não encontrada)|acesso.*(?:removido|não está mais disponível)|OS (?:já foi|está) encerrada/i.test(message);
+  return /conexão (?:expirou|foi encerrada)|sessão (?:móvel |de captura )?(?:inválida|expirada|não encontrada)|acesso.*(?:removido|não está mais disponível)|OS (?:já foi|está) encerrada|OS não pode mais ser editada|módulo de Ordens de Serviço não está disponível/i.test(message);
 }
 
 // Foreground only, one request at a time; resume immediately after camera/gallery.
