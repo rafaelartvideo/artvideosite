@@ -3,7 +3,7 @@ export { LoadingSpinner } from "./AdminLoadingSpinner";
 import { ADMIN_LOADING_DELAY_MS, useDelayedLoading } from "./useDelayedLoading";
 import { getStatusTone, STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, AlertTriangle, CheckCircle, Package, Plus, X } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { AdminButton, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
@@ -218,14 +218,51 @@ export function OperationPreparing({ text = "Preparando operação..." }: { text
   return visible ? <LoadingState text={text} delayMs={0} /> : null;
 }
 
-export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLabel = "Adicionar" }: {
+/** Opt-in for full-page empty lists: measure the space beneath the real header and
+ * filters inside the existing scroll container, without introducing nested scroll. */
+function ViewportEmptyState({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    let root = node.parentElement;
+    while (root && !/auto|scroll/.test(window.getComputedStyle(root).overflowY)) root = root.parentElement;
+    const update = () => {
+      if (!node.getClientRects().length) return;
+      const top = node.getBoundingClientRect().top;
+      const bottom = root
+        ? root.getBoundingClientRect().top + root.clientTop + root.clientHeight - (parseFloat(window.getComputedStyle(root).paddingBottom) || 0)
+        : window.innerHeight;
+      const scrollTop = root?.scrollTop ?? window.scrollY;
+      // Use the unscrolled content position, so the surface cannot grow while scrolling.
+      const height = Math.max(180, Math.floor(bottom - top - scrollTop - 1));
+      node.style.minHeight = height + "px";
+    };
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    if (root) observer?.observe(root);
+    // Resizing the search panel, header or legend changes the available height.
+    for (let element: HTMLElement | null = node; element && element !== root; element = element.parentElement) {
+      for (let sibling = element.previousElementSibling; sibling; sibling = sibling.previousElementSibling) observer?.observe(sibling);
+    }
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  return <div ref={ref} className="flex min-h-[180px] w-full flex-col items-center justify-center">{children}</div>;
+}
+
+export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLabel = "Adicionar", fillViewport = false }: {
   icon?: React.ElementType;
   title: string;
   message?: string;
   onAdd?: () => void;
   addLabel?: string;
+  fillViewport?: boolean;
 }) {
-  return <AdminSectionEmpty className="min-h-[180px] gap-4 py-12">
+  const content = <AdminSectionEmpty className="min-h-[180px] gap-4 py-12">
     <div className="w-16 h-16 bg-[#0057e7]/8 rounded-2xl flex items-center justify-center">
       <Icon size={28} className="text-[#0057e7]/50" />
     </div>
@@ -237,6 +274,7 @@ export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLab
       <Plus size={16} /> {addLabel}
     </AdminButton>}
   </AdminSectionEmpty>;
+  return fillViewport ? <ViewportEmptyState>{content}</ViewportEmptyState> : content;
 }
 
 export function Toast({ message, type = "success", onClose, persistent = false, onRetry }: { message: unknown; type?: FeedbackType; onClose: () => void; persistent?: boolean; onRetry?: () => void }) {
