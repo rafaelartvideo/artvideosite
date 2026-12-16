@@ -25,6 +25,20 @@ jobs:
         run: |
           dotnet publish tools/print-agent/UnionPrintAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -o output/print-agent
           if (!(Test-Path "output/print-agent/UnionWorld-PrintAgent.exe")) { throw "Executável não encontrado." }
+      - name: Preparar instalador e verificar scripts
+        shell: pwsh
+        run: |
+          foreach ($name in @("Install-PrintAgent.ps1","Uninstall-PrintAgent.ps1")) {
+            $file = Join-Path "tools/print-agent" $name
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path,[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { throw ($errors | Out-String) }
+            Copy-Item $file "output/print-agent/"
+          }
+          Copy-Item "tools/print-agent/server.example.json" "output/print-agent/"
+          $hash = (Get-FileHash "output/print-agent/UnionWorld-PrintAgent.exe" -Algorithm SHA256).Hash
+          "$hash  UnionWorld-PrintAgent.exe" | Set-Content "output/print-agent/SHA256SUMS.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: UnionWorld-PrintAgent-windows-x64
