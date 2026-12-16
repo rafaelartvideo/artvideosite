@@ -3,6 +3,7 @@ import { Camera, CheckCircle2, Clock3, Hash, ImagePlus, Loader2, LogOut, Save, S
 import { useLocation } from "react-router";
 import { EmployeeMultiSelect } from "@/features/orders/presentation/OrderFormControls";
 import { isTerminalMobileSessionError, startVisibleMobileRefresh } from "@/features/device-capture/infrastructure/mobile-session-refresh";
+import { MobilePendingFiles } from "@/features/device-capture/presentation/MobilePendingFiles";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
   getMobileOrderEditor,
@@ -86,6 +87,8 @@ export function MobileOrderEditPage() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<"label" | "equipment" | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  const [unconfirmedFiles,setUnconfirmedFiles]=useState<File[]>([]);
+  const keepUnconfirmedFiles=(files:File[])=>setUnconfirmedFiles(current=>[...current,...files.filter(file=>!current.includes(file))]);
   const labelInputRef = useRef<HTMLInputElement>(null);
   const equipmentInputRef = useRef<HTMLInputElement>(null);
 
@@ -266,6 +269,7 @@ export function MobileOrderEditPage() {
       await uploadMobileOrderEditPhoto(pairing.id, pairing.token, kind, file);
       setNotice({ type: "success", text: kind === "label" ? "Foto da etiqueta adicionada à OS." : "Foto do sintoma adicionada à OS." });
     } catch (error) {
+      keepUnconfirmedFiles([file]);
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Não foi possível enviar a foto." });
     } finally {
       setUploading(null);
@@ -276,6 +280,7 @@ export function MobileOrderEditPage() {
     return <div className="min-h-dvh bg-[#f4f7fb] pb-[calc(2rem+env(safe-area-inset-bottom))]">
       <header className="bg-[#0d1b2e] px-4 pb-5 pt-[calc(1rem+env(safe-area-inset-top))] text-white shadow-lg"><div className="mx-auto flex max-w-lg items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0057e7]"><Smartphone size={22}/></span><div><h1 className="text-base font-black">Editar OS pelo celular</h1><p className="mt-0.5 text-xs text-white/65">Conexão temporária Union World</p></div></div></header>
       <main className="mx-auto max-w-lg space-y-4 p-4">
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
         {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.text}</div>}
         <section className="rounded-3xl border border-[#d9e1ec] bg-white p-5 shadow-sm"><div className="text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eef5ff] text-[#0057e7]"><Hash size={24}/></span><h2 className="mt-4 text-xl font-black text-[#0d1b2e]">Conectar à OS</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#64748b]">Escaneie o QR exibido no computador com a câmera do celular ou digite o código temporário.</p></div><div className="mt-6 space-y-3"><input inputMode="numeric" autoComplete="one-time-code" value={pairingCode} onChange={event => setPairingCode(formatPairingCode(event.target.value))} placeholder="0000 0000" className="h-14 w-full rounded-2xl border border-[#cbd5e1] bg-white px-4 text-center font-mono text-2xl font-black tracking-[0.18em] text-[#0d1b2e] outline-none focus:border-[#0057e7]"/><button type="button" onClick={() => void connectByCode()} disabled={pairingCodeDigits(pairingCode).length !== 8 || pairBusy} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0057e7] px-4 text-sm font-black text-white disabled:opacity-50">{pairBusy ? <Loader2 size={17} className="animate-spin"/> : <Smartphone size={17}/>} Conectar</button></div><p className="mt-4 text-center text-[11px] leading-5 text-[#64748b]">O código não dá acesso ao painel administrativo. Ele abre apenas a OS vinculada e expira automaticamente.</p></section>
         {state === "expired" && <button type="button" onClick={disconnect} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#cbd5e1] bg-white text-sm font-bold text-[#334155]"><LogOut size={16}/> Usar outro código</button>}
@@ -295,6 +300,7 @@ export function MobileOrderEditPage() {
     <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0d1b2e] px-4 pb-3 pt-[calc(.75rem+env(safe-area-inset-top))] text-white shadow-lg"><div className="mx-auto flex max-w-2xl items-center justify-between gap-3"><div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-white/55">Edição temporária</p><h1 className="truncate text-lg font-black">OS #{order.os_number || "—"}</h1><p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/60"><Clock3 size={11}/> {reconnecting ? "Reconectando..." : `Expira às ${expiresLabel}`}</p></div><button type="button" onClick={disconnect} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5" aria-label="Desconectar"><LogOut size={17}/></button></div></header>
 
     <main className="mx-auto max-w-2xl space-y-4 p-4">
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
       {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.type === "success" && <CheckCircle2 size={17} className="mt-0.5 shrink-0"/>}<span>{notice.text}</span></div>}
 
       <Section title="Cliente"><div className="rounded-xl bg-[#f8fafc] p-3"><p className="font-black text-[#0d1b2e]">{customer.full_name || "—"}</p><div className="mt-2 grid grid-cols-1 gap-1 text-xs font-semibold text-[#64748b] sm:grid-cols-2"><p>{customer.document || "Documento não informado"}</p><p>{customer.whatsapp || customer.phone || "Telefone não informado"}</p><p className="sm:col-span-2">{customer.email || "E-mail não informado"}</p></div></div><p className="text-[11px] text-[#64748b]">Os dados do cliente são somente leitura nesta conexão.</p></Section>
