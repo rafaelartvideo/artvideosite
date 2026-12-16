@@ -359,10 +359,22 @@ test("tabelas compartilhadas e badges não piscam nem exibem superfícies vazias
  const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
  assert.match(table,/if \(initialLoading\) return <>/);
  assert.match(table,/\{legend && <AdminCard square/);
- assert.match(table,/\{!legend && children\}/);
+ assert.match(table,/\{!legend && !pending && children\}/);
  assert.match(table,/min-h-\[38px\]/);
  assert.match(tabs,/reserveCount/);
  assert.match(tabs,/count===undefined&&!countUnavailable&&"invisible"/);
  assert.match(feedback,/delayMs \?\? \(immediate \? 0 : undefined\)/);
  assert.match(feedback,/function StableQuerySubtitle/);
+});
+
+
+test("PABX e logística preservam estrutura e ocultam tabela até os dados chegarem",()=>{
+ const pbx=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ const jobs=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx");
+ const fleet=read("src/features/field-tracking/presentation/FleetWorkspace.tsx");
+ assert.match(pbx,/pending=\{loading\} pendingText=\{false\}/);
+ assert.match(pbx,/<DelayedLoadingText text="Consultando chamadas\.\.\."/);
+ assert.match(jobs,/pending=\{operationsPending\}/);
+ assert.doesNotMatch(jobs,/if\(jobs.isPending\|\|fleet.isPending\)return/);
+ assert.match(fleet,/pending=\{fleetPending\}/);
 });

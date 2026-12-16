@@ -1,3 +1,4 @@
+import { DelayedLoadingText } from "@/shared/ui/admin/AdminFeedback";
 import { preferredPbxContactIdentity } from "../domain/pbx-contact-identity";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useWhatsAppActivity } from "@/features/whatsapp-channels/presentation/UnionWhatsAppActivityProvider";
@@ -421,9 +422,9 @@ export function UnionPbxOperatorWorkspace({
                   className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm outline-none focus:border-primary"/>
               </label>
             </div>
-            <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col"><div className="mb-2 shrink-0 text-xs text-muted-foreground" aria-live="polite">{loading?"Consultando chamadas...":`${visibleRows.length} de ${filteredTotal} ${recentFilter==="nao_retornadas"?"números":"chamadas"}`}</div>
+            <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col"><div className="mb-2 min-h-4 shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{loading?<DelayedLoadingText text="Consultando chamadas..." />:`${visibleRows.length} de ${filteredTotal} ${recentFilter==="nao_retornadas"?"números":"chamadas"}`}</div>
               <AdminProgressiveViewport fill resetKey={activeOrganizationId+":"+recentFilter+":"+numberSearch} pending={loading}>
-              <AdminProgressiveTable square fill loadedCount={visibleRows.length} totalCount={filteredTotal} hasMore={!!recentHistoryQuery.hasNextPage} loadingMore={recentHistoryQuery.isFetchingNextPage} loadMoreError={recentHistoryQuery.isFetchNextPageError} onLoadMore={()=>{if(recentHistoryQuery.hasNextPage&&!recentHistoryQuery.isFetchingNextPage)void recentHistoryQuery.fetchNextPage();}} onRetry={()=>void recentHistoryQuery.fetchNextPage()}>
+              <AdminProgressiveTable square fill pending={loading} pendingText={false} loadedCount={visibleRows.length} totalCount={filteredTotal} hasMore={!!recentHistoryQuery.hasNextPage} loadingMore={recentHistoryQuery.isFetchingNextPage} loadMoreError={recentHistoryQuery.isFetchNextPageError} onLoadMore={()=>{if(recentHistoryQuery.hasNextPage&&!recentHistoryQuery.isFetchingNextPage)void recentHistoryQuery.fetchNextPage();}} onRetry={()=>void recentHistoryQuery.fetchNextPage()}>
               <table className="hidden w-full table-fixed xl:table border-separate border-spacing-0 text-left text-xs">
                 <thead><tr className="text-muted-foreground">
                   <th className="w-[32%] border-b border-border px-1.5 py-2 font-medium">Contato / número</th>
@@ -510,7 +511,6 @@ export function UnionPbxOperatorWorkspace({
                 })}
               </div>
               {!loading && !error && visibleRows.length === 0 && <p className="flex min-h-24 flex-1 items-center justify-center px-3 py-4 text-center text-sm text-muted-foreground">Nenhuma chamada encontrada para esse filtro.</p>}
-              {loading && <p role="status" className="flex min-h-24 flex-1 items-center justify-center gap-2 px-3 py-4 text-sm font-medium text-primary"><LoaderCircle size={20} className="animate-spin"/> Carregando chamadas...</p>}
               {error && <p role="alert" className="flex min-h-24 flex-1 items-center justify-center px-3 py-4 text-center text-sm text-destructive">{error}</p>}
               </AdminProgressiveTable></AdminProgressiveViewport>
             </div>
