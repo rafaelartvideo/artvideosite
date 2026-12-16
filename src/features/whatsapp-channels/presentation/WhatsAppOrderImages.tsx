@@ -42,7 +42,7 @@ async function loadOrderImages(org:string, orderId:string) {
     if(!mime.startsWith("image/") && !((!mime || mime==="application/octet-stream" || mime==="binary/octet-stream") && /\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i.test(media.file_name||media.storage_path)))return;
     if(!found.has(media.id))found.set(media.id,{media,category});
   };
-  const imageLabels:Record<OrderImageKind,string>={equipment:"Foto do equipamento",label:"Foto da etiqueta",solution:"Foto da solução"};
+  const imageLabels:Record<OrderImageKind,string>={equipment:"Foto do sintoma",label:"Foto da etiqueta",solution:"Foto da solução"};
   if(sources[0].status==="fulfilled")sources[0].value.forEach(row=>add(row.media,imageLabels[orderImageKindFromSortOrder(row.sort_order)]));
   if(sources[1].status==="fulfilled")sources[1].value.forEach(row=>add(row.media,"Anexo / evidência"));
   if(sources[2].status==="fulfilled")sources[2].value.forEach(row=>add(row.media,"Orçamento"));
