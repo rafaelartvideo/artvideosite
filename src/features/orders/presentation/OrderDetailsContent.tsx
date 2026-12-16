@@ -217,6 +217,8 @@ export function OrderDetailsContent({
   const isReturnOrder = Boolean(detail.return_root_id);
   const isDisposal = detail.service_type?.is_disposal === true;
   const reportedProblem = isReturnOrder ? (detail.return_reason || detail.customer_notes) : detail.customer_notes;
+  const showServiceLocation = !isReturnOrder && !isDisposal && hasPermission("orders.section.service_location");
+  const showProblem = !isDisposal && Boolean(reportedProblem) && hasPermission("orders.section.problem");
   const getSlaForOrder = getSla;
   void getSlaForOrder;
   const customer = detail.customer as any;
@@ -226,22 +228,6 @@ export function OrderDetailsContent({
     <>
       <OrderCustomerDetailsSection detail={detail} hasPermission={hasPermission}
         onWhatsApp={onWhatsApp} onSendSignature={onSendSignature} />
-
-      {!isReturnOrder && !isDisposal && hasPermission("orders.section.service_location") && (
-        <Section title={detail.order_intake_mode ? "Posse do equipamento" : "Local do atendimento"}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <InfoRow label={detail.order_intake_mode ? "Posse" : "Tipo da OS"} value={detail.equipment_received_at || detail.order_intake_received_at || (detail.order_intake_mode==="store" && !hasPendingEquipment(detail)) ? "Na assistência" : detail.order_intake_mode==="pickup" ? "Coleta / recebimento pendente" : detail.order_intake_mode==="dropoff" ? "Aguardando recebimento" : detail.order_type === "external" ? "Externa" : "Interna"} />
-            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Origem do endereço" value={detail.service_address_source === "customer" ? "Endereço cadastrado do cliente" : "Endereço informado para esta OS"} />}
-            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="CEP" value={detail.service_zip_code} />}
-            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Estado" value={stateLabel(detail.service_state)} />}
-            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Cidade" value={detail.service_city} />}
-            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Bairro" value={detail.service_neighborhood} />}
-            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Rua" value={detail.service_street} />}
-            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Número" value={detail.service_number} />}
-            {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Complemento" value={detail.service_complement} />}
-          </div>
-        </Section>
-      )}
 
       {/* A seção de endereço da OS comum é independente do local do atendimento.
           A ordem de retorno mantém o layout próprio do diagnóstico. */}
@@ -298,14 +284,28 @@ export function OrderDetailsContent({
         <Section title="Observações internas"><p className="text-sm text-[#0d1b2e] whitespace-pre-line break-words">{detail.internal_notes}</p></Section>
       )}
 
-      <div className="grid min-w-0 gap-4">
-        {!isDisposal && reportedProblem && hasPermission("orders.section.problem") && (
+      {(showProblem || showServiceLocation) && <div className={`grid min-w-0 gap-5 ${showProblem && showServiceLocation ? "lg:grid-cols-2" : "grid-cols-1"}`}>
+        {showProblem && (
           <Section title={isReturnOrder ? "Motivo do retorno" : "Descrição do problema"}>
             <p className="text-sm text-[#0d1b2e] whitespace-pre-line break-words">{reportedProblem}</p>
           </Section>
         )}
-
-      </div>
+        {showServiceLocation && (
+          <Section title={detail.order_intake_mode ? "Posse do equipamento" : "Local do atendimento"}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <InfoRow label={detail.order_intake_mode ? "Posse" : "Tipo da OS"} value={detail.equipment_received_at || detail.order_intake_received_at || (detail.order_intake_mode==="store" && !hasPendingEquipment(detail)) ? "Na assistência" : detail.order_intake_mode==="pickup" ? "Coleta / recebimento pendente" : detail.order_intake_mode==="dropoff" ? "Aguardando recebimento" : detail.order_type === "external" ? "Externa" : "Interna"} />
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Origem do endereço" value={detail.service_address_source === "customer" ? "Endereço cadastrado do cliente" : "Endereço informado para esta OS"} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="CEP" value={detail.service_zip_code} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Estado" value={stateLabel(detail.service_state)} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Cidade" value={detail.service_city} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Bairro" value={detail.service_neighborhood} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Rua" value={detail.service_street} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Número" value={detail.service_number} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Complemento" value={detail.service_complement} />}
+            </div>
+          </Section>
+        )}
+      </div>}
     </>
   );
 }
