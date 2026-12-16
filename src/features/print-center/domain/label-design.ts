@@ -44,6 +44,13 @@ export function validDesign(d:LabelDesign,values:Record<string,string>={}):boole
   return v.length<=2000;
  });
 }
+/** A saved template may contain variables not supplied until print time. */
+export function validTemplate(d:LabelDesign):boolean{
+ if(!d||!Array.isArray(d.elements))return false;
+ const values:Record<string,string>=Object.create(null);
+ for(const e of d.elements){if(!e||typeof e.value!=="string")return false;for(const match of e.value.matchAll(/\{\{([\w.-]+)\}\}/g)) values[match[1]]="A1";}
+ return validDesign(d,values);
+}
 export function fitElement(e:LabelElement,p:LabelPaper):LabelElement{
  const w=Math.max(.5,Math.min(e.w,p.width)),h=Math.max(.5,Math.min(e.h,p.height));
  return {...e,w,h,x:Math.max(0,Math.min(e.x,p.width-w)),y:Math.max(0,Math.min(e.y,p.height-h))};
