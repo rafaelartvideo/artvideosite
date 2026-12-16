@@ -8,6 +8,7 @@ import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 
+export const isFinanceReversalReason=(reason:string)=>["estorno","estorno ou devolução do pagamento"].includes(reason.trim().toLocaleLowerCase("pt-BR"));
 const defaults = ["Baixa lançada em duplicidade", "Valor incorreto", "Forma de pagamento incorreta", "Conta financeira incorreta", "Pagamento não recebido", "Baixa vinculada à conta incorreta", "Erro de lançamento", "Estorno ou devolução do pagamento"];
 
 export function FinanceCancellationReasonField({value,onChange,disabled=false,error}:{value:string;onChange:(value:string)=>void;disabled?:boolean;error?:string}){
@@ -43,6 +44,7 @@ export function FinanceCancellationReasonField({value,onChange,disabled=false,er
    <FSelect label="Motivo do cancelamento" required value={value} error={error} disabled={disabled||creating||saving} loading={reasons.isPending} options={[{value:"",label:"Selecione o motivo..."},...options.map(reason=>({value:reason,label:reason}))]} onChange={(event:any)=>onChange(event.target.value)}/>
    <AdminButton variant="tertiary" disabled={disabled||saving||creating||!activeOrganizationId} onClick={()=>{setCreating(true);setDraft("");onChange("");}}><Plus size={15}/> Criar</AdminButton>
   </div>
+  {value && <p role="status" className="text-xs text-muted-foreground">{isFinanceReversalReason(value) ? "Estorno: o pagamento é revertido e o saldo volta a ficar em aberto." : "Cancelamento por erro: o lançamento inteiro será cancelado, sem gerar dívida. O histórico será preservado."}</p>}
   {reasons.isError&&<p className="text-xs text-destructive">Não foi possível consultar os motivos cadastrados. <button type="button" className="underline" onClick={()=>void reasons.refetch()}>Tentar novamente</button></p>}
   {creating&&<div className="space-y-2 border-t border-border pt-3">
    <FInput label="Novo motivo" required value={draft} disabled={disabled||saving} maxLength={200} onChange={(event:any)=>setDraft(event.target.value)}/>

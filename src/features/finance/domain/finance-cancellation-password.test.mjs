@@ -105,3 +105,17 @@ test("cancelled reported receipt clears defaults without removing outstanding pr
  assert.match(dialog,/hasCancelledReceiptDefault\(detail.source_details, installment.installment_number\) \? ""/);
  assert.match(dialog,/hasCancelledReceiptDefault\(detail.source_details, item.installment_number\)\) return \{ methodId: "", accountId: ""/);
 });
+
+
+test("erro cancela o título sem dívida; somente motivo explícito de estorno reabre saldo",()=>{
+ const sql=read("supabase/migrations/20261216122428_finance_distinguish_void_from_reversal.sql");
+ const reason=read("src/features/finance/presentation/FinanceCancellationReasonField.tsx");
+ assert.match(sql,/lower\(btrim\(p_reason\)\) not in \('estorno','estorno ou devolução do pagamento'\)/);
+ assert.match(sql,/if v_void then[\s\S]*?approval_status='cancelled'/);
+ assert.match(sql,/financial_cancellation_kind','void'/);
+ assert.match(sql,/s.id<>p_settlement_id and s.settlement_status<>'reversed'/);
+ assert.match(sql,/coalesce\(entry.source_details->>'financial_cancellation_kind',''\) <> 'void'/);
+ assert.match(sql,/extensions\.crypt\(p_password,v_hash\)/);
+ assert.match(reason,/sem gerar dívida/);
+ assert.match(reason,/saldo volta a ficar em aberto/);
+});
