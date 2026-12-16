@@ -365,12 +365,12 @@ export async function getFinancialSettlementMovementDetails(organizationId: stri
   type Installment = { installment_number: number; total_installments: number };
   type Allocation = { principal_amount: number; installment: Installment | null };
   type SettlementDetails = {
-    settlement_status: FinancialSettlementStatus; payment_method_name_snapshot: string; principal_amount: number; gross_amount: number; fee_amount: number; net_amount: number;
+    settlement_status: FinancialSettlementStatus; payment_method_name_snapshot: string; principal_amount: number; interest_amount: number; penalty_amount: number; other_additions: number; discount_amount: number; gross_amount: number; fee_amount: number; net_amount: number;
     installment: Installment | null; allocations: Allocation[];
   };
   // Evita relações PostgREST ambíguas/truncadas; os vínculos são consultados com o mesmo escopo.
   const {data,error}=await supabase.from("financial_settlements")
-    .select("id,financial_installment_id,payment_method_name_snapshot,principal_amount,gross_amount,fee_amount,net_amount,settlement_status")
+    .select("id,financial_installment_id,payment_method_name_snapshot,principal_amount,interest_amount,penalty_amount,other_additions,discount_amount,gross_amount,fee_amount,net_amount,settlement_status")
     .eq("organization_id",org).eq("id",settlementId).maybeSingle();
   if(error)throw error;
   if(!data)return null;
