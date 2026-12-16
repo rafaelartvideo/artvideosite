@@ -41,6 +41,7 @@ function eventLabel(type: string) {
     document_archived: "Documento arquivado",
     recurring_generated: "Ocorrência recorrente gerada",
     installment_amount_adjusted: "Previsão mensal ajustada",
+    payment_plan_corrected: "Pagamento corrigido",
     recurring_cancelled: "Ocorrência cancelada após encerramento da assinatura",
   } as Record<string, string>)[type] || type;
 }
@@ -92,6 +93,7 @@ function EntryDetailContent({
   const dueMessage = dueUrgency === "today" ? " · Vence hoje" : dueUrgency === "overdue" ? " · Vencido" : "";
   const originLabel = detail.origin_type === "manual" ? "Cadastro manual" : detail.origin_type === "service_order" ? "Ordem de Serviço" : detail.origin_type === "inventory_purchase" ? "Compra de estoque" : detail.origin_type === "recurring" ? "Recorrência" : "Outros";
   const warrantyPending = detail.source_details?.billing_model === "partner_warranty" && detail.source_details?.receivable_status === "pending_details";
+  const categories = [...new Set(detail.allocations.map(item => item.category_name_snapshot).filter(name=>Boolean(name?.trim())))].join(", ");
   const editable = canEdit && ["draft", "pending", "rejected", "approved"].includes(detail.approval_status) && detail.origin_type === "manual" && detail.settlements.length === 0;
   const canAdjustForecast = !isReceivable && canEdit && Boolean(onAdjustInstallment)
     && ["manual", "recurring"].includes(detail.origin_type)
@@ -125,7 +127,7 @@ function EntryDetailContent({
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h3 className="min-w-0 break-words text-lg font-bold leading-tight text-foreground">{detail.description}</h3>
+              <h3 className="min-w-0 break-words text-lg font-bold leading-tight text-foreground">{detail.origin_type === "service_order" ? <FinanceServiceOrderLink orderId={detail.origin_reference} label={detail.description}/> : detail.description}</h3>
               {isCancelled && <span role="status" className="inline-flex items-center rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-bold text-red-700 dark:text-red-300">Cancelada</span>}
               {!isCancelled && cancellation && <span className="inline-flex items-center rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-bold text-red-700 dark:text-red-300">Cancelamento registrado</span>}
               {!cancellation && isReceivable && awaitingAmount > 0 && <span role="status" className="inline-flex items-center rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-bold text-blue-700 dark:text-blue-300">Aguardando baixa</span>}
@@ -133,7 +135,7 @@ function EntryDetailContent({
                 Próximo vencimento: {formatDate(due.due_date)}{dueMessage}
               </span>}
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">{warrantyPending ? "Fabricante / parceiro a definir" : detail.counterpart_name_snapshot || (isReceivable ? "Cliente não informado" : "Favorecido não informado")}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{detail.counterpart_name_snapshot || (warrantyPending ? "Fabricante / parceiro a definir" : isReceivable ? "Cliente não informado" : "Favorecido não informado")}</p>
             {detail.counterpart_document_snapshot && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{formatFinancialDocument(detail.counterpart_document_snapshot)}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -150,8 +152,8 @@ function EntryDetailContent({
         </div>
         <div className="mt-5 grid gap-3 border-t border-border/70 pt-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
           <div><p className="text-muted-foreground">Emissão</p><p className="mt-0.5 font-semibold tabular-nums text-foreground">{formatDate(detail.issue_date)}</p></div>
-          <div><p className="text-muted-foreground">Origem</p><p className="mt-0.5 font-semibold text-foreground">{detail.origin_type === "service_order" ? <FinanceServiceOrderLink orderId={detail.origin_reference} number={detail.source_details?.os_number} /> : originLabel}</p></div>
-          <div><p className="text-muted-foreground">Parcelas</p><p className="mt-0.5 font-semibold tabular-nums text-foreground">{detail.installments.length}</p></div>
+          {detail.origin_type !== "service_order" && <div><p className="text-muted-foreground">Origem</p><p className="mt-0.5 font-semibold text-foreground">{originLabel}</p></div>}
+          {detail.installments.length > 0 && <div><p className="text-muted-foreground">Parcelas</p><p className="mt-0.5 font-semibold tabular-nums text-foreground">{detail.installments.length}</p></div>}
         </div>
       </div>
       <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
@@ -197,12 +199,11 @@ function EntryDetailContent({
             <Info label={isReceivable ? "Cliente / pagador" : "Favorecido"} value={detail.counterpart_name_snapshot || "—"} />
             <Info label="CPF / CNPJ" value={formatFinancialDocument(detail.counterpart_document_snapshot)} />
             <Info label="Formas de pagamento" value={displayedMethods.join(", ") || "A definir"} />
-            <Info label="Emissão" value={formatDate(detail.issue_date)} />
-            <Info label="Competência" value={formatDate(detail.competence_date)} />
-            <Info label="Categoria" value={Array.from(new Set(detail.allocations.map(item => item.category_name_snapshot))).join(", ") || "—"} />
+            {detail.competence_date && detail.competence_date !== detail.issue_date && <Info label="Competência" value={formatDate(detail.competence_date)} />}
+            {categories && <Info label="Categoria" value={categories} />}
             <Info label="Cadastrado por" value={detail.created_by_name || "Não identificado"} />
             <Info label="Cadastrado em" value={new Date(detail.created_at).toLocaleString("pt-BR")} />
-            {detail.updated_by_name && <Info label="Última alteração por" value={detail.updated_by_name} />}
+            {detail.updated_by_name && detail.updated_at !== detail.created_at && <Info label="Última alteração por" value={detail.updated_by_name} />}
             {detail.last_settlement_by_name && <Info label="Última baixa registrada por" value={detail.last_settlement_by_name} />}
           </div>
           {detail.notes && <div className="mt-4 border-t border-border pt-4"><Info label="Observações" value={detail.notes} /></div>}
@@ -216,7 +217,7 @@ function EntryDetailContent({
         <FinanceOrderEvidenceGallery entryId={detail.id} kind="delivery_evidence" />
       </div>}
 
-      <AdminCard>
+      {detail.installments.length > 0 && <AdminCard>
         <AdminCardHeader><h3 className="text-sm font-bold text-foreground">Parcelas</h3></AdminCardHeader>
         <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[760px] w-full"><thead><tr><th className="text-left">Parcela</th><th className="text-left">Vencimento</th><th className="text-left">Formas de pagamento</th><th className="text-right">Valor previsto</th><th className="text-right">{isReceivable ? "Recebido" : "Pago"}</th><th className="text-right">Em aberto</th>{canAdjustForecast && <th className="text-right">Ação</th>}</tr></thead>
@@ -247,7 +248,7 @@ function EntryDetailContent({
             </Fragment>)}</tbody>
           </table>
         </div>
-      </AdminCard>
+      </AdminCard>}
 
     </div>}
 
@@ -259,6 +260,7 @@ function EntryDetailContent({
             {detail.events.filter(event => !["submitted","resubmitted","approval_recorded","rejected","collection_recorded"].includes(event.event_type)).map(event => <div key={event.id} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0"><p className="text-sm font-semibold text-foreground">{eventLabel(event.event_type)}</p>
                 <p className="text-xs text-muted-foreground">{event.created_by ? detail.actor_names?.[event.created_by] || "Responsável não identificado" : "Sistema"}</p>
+                {event.event_type === "payment_plan_corrected" && <p className="text-xs text-muted-foreground">{String(event.event_data?.old_count||"")} → {String(event.event_data?.new_count||"")} parcelas · {String(event.event_data?.reason||"")}</p>}
                 {event.event_type === "installment_amount_adjusted" && <p className="text-xs text-muted-foreground">
                   Parcela {String(event.event_data?.installment_number || "")}: {formatCurrency(Number(event.event_data?.old_amount || 0))}
                   {" → "}{formatCurrency(Number(event.event_data?.new_amount || 0))} · {String(event.event_data?.reason || "")}

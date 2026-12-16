@@ -318,6 +318,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
     if (finance.settlementMutation.isPending
       || finance.reverseSettlementMutation.isPending
       || finance.cancelReportedMutation.isPending
+      || finance.correctPaymentPlanMutation.isPending
       || finance.adjustInstallmentMutation.isPending
       || finance.saveMutation.isPending) return;
     // O X fecha diretamente a rota: não alternamos antes para o Resumo.
@@ -621,7 +622,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           <FinanceCancellationReasonField value={reverseReason} disabled={finance.reverseSettlementMutation.isPending} onChange={value=>{setReverseReason(value);setReverseError("");}}/>
           <FinancePasswordInput label="Senha de cancelamento" autoComplete="off" value={reversePassword} disabled={finance.reverseSettlementMutation.isPending} onChange={value=>{setReversePassword(value);setReverseError("");}} error={reverseError}/></>}
         </>}
-      </div> : reportedOpen ? <div className="space-y-3"><p className="text-sm text-muted-foreground">{unpaidCancellation?`Cancela o lançamento de ${formatCurrency(reportedDetail?.original_amount||0)} sem gerar dívida nem movimentar o caixa. O histórico ficará em Canceladas.`:<>Cancela {formatCurrency(reportedPending)} informado na OS e ainda não baixado. A cobrança será encerrada, sem gerar dívida. Nenhum movimento de caixa será criado para um recebimento apenas informado.</>}</p><FinanceCancellationReasonField allowReversal={!unpaidCancellation} value={reportedReason} disabled={finance.cancelReportedMutation.isPending} onChange={value=>{setReportedReason(value);setReportedError("");}}/><FinancePasswordInput label="Senha de cancelamento" autoComplete="off" value={reportedPassword} disabled={finance.cancelReportedMutation.isPending} onChange={v=>{setReportedPassword(v);setReportedError("");}} error={reportedError}/></div> : editingSelectedEntry
+      </div> : reportedOpen ? <div className="space-y-3">{!unpaidCancellation && <p className="text-sm text-muted-foreground">Cancela {formatCurrency(reportedPending)} informado na OS e ainda não baixado.</p>}<FinanceCancellationReasonField allowReversal={!unpaidCancellation} value={reportedReason} disabled={finance.cancelReportedMutation.isPending} onChange={value=>{setReportedReason(value);setReportedError("");}}/><FinancePasswordInput label="Senha de cancelamento" autoComplete="off" value={reportedPassword} disabled={finance.cancelReportedMutation.isPending} onChange={v=>{setReportedPassword(v);setReportedError("");}} error={reportedError}/></div> : editingSelectedEntry
         ? <FinanceEntryEditorDialog
             open embedded
             entryType={entryType}
@@ -659,8 +660,11 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
           saving={finance.settlementMutation.isPending}
           forecastPending={finance.adjustInstallmentMutation.isPending}
           canAdjustInstallment={!isReceivable && canEdit}
+          canCorrectPayment={canEdit && canSettle}
+          correctionPending={finance.correctPaymentPlanMutation.isPending}
+          onCorrectPayment={async (draft) => { await finance.correctPaymentPlanMutation.mutateAsync(draft); }}
           onAdjustInstallment={adjustSelectedInstallment}
-          onClose={() => { if (!finance.settlementMutation.isPending && !finance.adjustInstallmentMutation.isPending) setSettlementDialogOpen(false); }}
+          onClose={() => { if (!finance.settlementMutation.isPending && !finance.adjustInstallmentMutation.isPending && !finance.correctPaymentPlanMutation.isPending) setSettlementDialogOpen(false); }}
           onSave={async (draft: FinancialSettlementDraft) => {
             await finance.settlementMutation.mutateAsync(draft);
             setLastSettledEntryId(selectedEntryId);

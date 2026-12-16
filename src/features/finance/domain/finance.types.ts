@@ -499,3 +499,11 @@ export interface FinancialCashFlowReport {
     realized_net: number;
   };
 }
+
+export interface FinancialPaymentCorrectionDraft {
+ entryId:string;
+ expectedUpdatedAt:string;
+ lockedCount:number;
+ reason:string;
+ rows:Array<{amount:number;due_date:string;payment_method_id:string;financial_account_id:string;received:boolean;occurred_at:string|null}>;
+}

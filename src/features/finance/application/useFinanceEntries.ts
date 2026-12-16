@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import type { FinancialApprovalAction, FinancialEntryDraft, FinancialEntryType, FinancialSettlementDraft } from "../domain/finance.types";
+import type { FinancialApprovalAction, FinancialEntryDraft, FinancialEntryType, FinancialSettlementDraft, FinancialPaymentCorrectionDraft } from "../domain/finance.types";
 import {
   decideFinancialEntry,
   getFinancialEntryDetail,
@@ -155,6 +155,18 @@ export function useFinanceEntries(
     onSuccess: (_result, variables) => { void invalidateEntry(variables.entryId); },
   });
 
+  const correctPaymentPlanMutation = useMutation({
+    mutationFn: async (draft: FinancialPaymentCorrectionDraft) => {
+      const {data,error}=await (supabase as any).rpc("correct_financial_payment_plan_v1",{
+        p_organization_id:organizationId,p_entry_id:draft.entryId,p_expected_updated_at:draft.expectedUpdatedAt,
+        p_locked_count:draft.lockedCount,p_rows:draft.rows,p_reason:draft.reason,
+      });
+      if(error)throw error;
+      if(!data?.success)throw new Error("Não foi possível corrigir o pagamento.");
+      return data;
+    },
+    onSuccess:async(_result,draft)=>{await invalidateEntry(draft.entryId);},
+  });
   const reverseSettlementMutation = useMutation({
     gcTime: 0,
     mutationFn: ({ settlementId, reason, password }: { settlementId: string; reason: string; password: string }) => reverseFinancialSettlement(organizationId, settlementId, reason, password),
@@ -176,6 +188,7 @@ export function useFinanceEntries(
     decisionMutation,
     settlementMutation,
     adjustInstallmentMutation,
+    correctPaymentPlanMutation,
     reverseSettlementMutation,
   };
 }
