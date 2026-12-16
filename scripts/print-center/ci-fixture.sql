@@ -1,11 +1,16 @@
 -- Disposable CI database. Models only the existing dependencies needed by the actual migrations.
 create role anon nologin;
 create role authenticated nologin;
+create role service_role nologin;
 create schema auth;
 create schema private;
 create schema realtime;
 grant usage on schema auth,private,realtime to authenticated;
-create table auth.users(id uuid primary key);
+create table auth.users(id uuid primary key,raw_app_meta_data jsonb default '{}',raw_user_meta_data jsonb default '{}',email text);
+create table public.roles(id uuid primary key,name text,is_active boolean);
+create table public.profiles(id uuid primary key,full_name text,email text,role_id uuid);
+create function public.handle_new_user() returns trigger language plpgsql as $$begin return new;end;$$;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 create function auth.jwt() returns jsonb language sql stable as $$ select '{"is_anonymous":false}'::jsonb $$;
 create table public.organizations(id uuid primary key);
