@@ -1,25 +1,29 @@
 # Uni — agente técnico oficial da Union World
 
-## Distribuição e licenciamento
+## Distribuição
 
-O Uni é um agente da Union IA e um produto contratável de forma independente (chave de módulo proposta: `uni`). A Union administra o catálogo e a concessão por empresa; habilitar `ai` não habilita automaticamente `uni`. A licença não concede acesso a nenhuma OS. O relatório autenticado apresenta o estado da licença para a organização solicitada e a fase de desenvolvimento. Não existe ainda endpoint de chat nem cobrança pelo agente.
+O Uni é um agente independente, distribuído pela Union. Chave de módulo `uni`, permissão `uni.use`. Não depende de contratar a IA de redação. A Union administra a concessão e orçamento; cada empresa autoriza seus funcionários. Nenhuma empresa foi habilitada automaticamente.
 
-## Próximas entregas
+## Implementado na branch
 
-1. Registrar o módulo no catálogo de plataforma, integrar planos e concessões, criar permissões específicas de uso e configuração e testar o isolamento. Não conceder automaticamente a empresas existentes.
-2. Estender o ledger e a reserva transacional de consumo para os modelos autorizados e o orçamento contratado, preservando redação e despesas atuais. A empresa não pode aumentar o limite comercial da Union.
-3. Criar chat dedicado e contextual na OS com verificação de acesso à OS pelo servidor (incluindo atribuições do Painel do Técnico), histórico isolado por empresa, mídia selecionada e confirmação antes de gravar sugestões. Sem análise automática onerosa ao abrir páginas.
-4. Adicionar mascote 3D real (modelo GLB, animações vinculadas ao estado real do agente, fallback acessível e carregamento sob demanda), voz, câmera e galeria.
-5. Recuperar conhecimento técnico por categoria, marca, modelo e código de componente; separar documentos técnicos licenciados e compartilháveis de casos privados por empresa. Aprender com diagnósticos confirmados, não com hipóteses não verificadas.
+- Ferramentas > Uni: página dedicada com conversa temporária, câmera, galeria, nova conversa e modo avançado.
+- Atalho contextual na OS e no Painel do Técnico. Sem chamada de IA na abertura: o usuário inicia a consulta.
+- Mascote 3D procedural WebGL, animado pelo estado de carregamento, com fallback e pausa fora da tela/aba oculta.
+- Ação autenticada `uni_chat` em `union-ai-text`. Licença, associação e permissões efetivas verificadas; cliente com RLS para OS comum e RPC de atribuição existente para técnico. Contexto minimizado; não envia cadastro de cliente, CPF, endereço ou número de série. Fotos somente por seleção explícita.
+- Terra padrão e Sol avançado (dependente da licença). Luna continua nas operações de redação atuais. Preços standard por milhão de tokens consultados em 16/12/2026: Terra US$1/5, Sol US$2/10 (entrada/saída). Reserva conservadora antes da chamada; cobranças calculadas pelos tokens retornados. Respostas de status incerto ficam reservadas para conciliação.
+- Testes de contrato e simulação da chamada à OpenAI, integrados a `npm run test:ci`.
 
-Os modelos, preços e créditos devem ser verificados antes de ativar consumo. O primeiro piloto será a Artvideo. Não há promessa de cobertura infalível de todos os modelos: indicar fontes e lacunas, não inventar medições, e priorizar segurança elétrica.
+## Banco — ainda não aplicado
 
-## Registro do módulo — proposta, não aplicada
+O SQL candidato em `docs/uni/sql/01-agent-foundation.candidate.sql` prepara catálogo, permissão, ledger isolado, índices, RLS e funções internas de reserva/finalização. Mantém o módulo inativo. **Não é uma migração aplicada nem uma instrução para executar em produção.** Promover a uma migração gerada pelo Supabase CLI somente após ensaio PostgreSQL isolado. Validar concorrência, estados de erro, reconciliação de reservas antigas, limites e integração com planos e quotas comerciais. O uso do chat permanece indisponível enquanto a estrutura não existir e a Union não o liberar.
 
-```sql
-insert into public.system_modules(key,name,description,category,sort_order,is_active)
-values ('uni','Uni — Assistente técnico','Agente técnico de IA para equipamentos e ordens de serviço.','operation',335,false)
-on conflict(key) do nothing;
-```
+## Pendências antes do merge
 
-A migração definitiva depende de validação do catálogo, permissões, contratos e homologação. Não executar a proposta diretamente em produção.
+- Validar migração e concessão pelo catálogo/planos, configuração de créditos pela Union, conciliação, política de preços e relatório de uso do Uni por empresa e funcionário.
+- Histórico persistente com retenção, exclusão e RLS por empresa/usuário; recuperar somente mensagens autorizadas. Hoje o histórico está apenas na sessão do componente.
+- Memória de reparos confirmados, busca por categoria/marca/modelo/chassi/código da peça e documentos autorizados. Base global sem OS privadas; memórias de empresa segregadas. Pesquisa de manuais com fonte explícita.
+- Voz com consentimento, controle de custos e opção de desativar; anexos da OS sob seleção e autorização; análise visual com resolução validada.
+- Mascote final com identidade visual e GLB autoral, poses e sincronização de voz. O WebGL atual é um protótipo tridimensional original, não um render final.
+- Validação em navegador desktop e celular, testes em homologação com técnicos, simulação de bloqueios entre empresas e smoke test real da API após autorização de consumo.
+
+Fontes: https://developers.openai.com/api/docs/pricing e https://developers.openai.com/api/docs/models/gpt-6.1-terra.
