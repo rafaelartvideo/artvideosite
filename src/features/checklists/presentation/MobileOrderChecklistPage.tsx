@@ -546,7 +546,7 @@ export function MobileOrderChecklistPage() {
       <header className="sticky top-0 z-30 bg-[#0d1b2e] px-4 pb-4 pt-[calc(0.75rem+env(safe-area-inset-top))] text-white shadow-lg">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-white/55">{accessTitle || (activeMobileTab === "checklist" ? "Checklist" : "Documentos")}</p>
+            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-white/55">{(accessTitle&&accessMode!=="documents"?accessTitle:null) || (activeMobileTab === "checklist" ? "Checklist" : "Documentos")}</p>
             <h1 className="truncate text-lg font-black">OS {data?.order.os_number || ""}</h1>
           </div>
           <button
