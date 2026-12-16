@@ -49,7 +49,7 @@ test("ordens de serviço aparecem em cards no mobile e tabela no desktop com sit
   assert.doesNotMatch(detail,/\["Aberta", "Em atendimento"/);
   assert.match(detail,/Dados do equipamento/);
   assert.match(detail,/Produtos e serviços associados/);
-  assert.match(detail,/Fotos do equipamento e da etiqueta/);
+  assert.match(detail,/Foto do sintoma e da etiqueta/);
   assert.match(detail,/Documentos da OS/);
   assert.match(detail,/Baixar certificado/);
 });
