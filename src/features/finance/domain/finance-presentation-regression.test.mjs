@@ -429,7 +429,20 @@ test("finance X does not expand the modal to Resumo before closing in A pagar or
   }
   assert.match(entries, /const previousSelectedEntryIdRef = useRef\(selectedEntryId\)/);
   assert.match(entries, /if \(!previousEntryId \|\| selectedEntryId\) return;/);
-  assert.match(entries, /setSettlementDialogOpen\(false\);\s*setLastSettledEntryId\(null\);\s*setCancelRequest\(null\);\s*\}, \[selectedEntryId\]\)/);
+  const cleanup = entries.match(/useEffect\(\(\) => \{\s*const previousEntryId = previousSelectedEntryIdRef\.current;([\s\S]*?)\n  \}, \[selectedEntryId\]\)/);
+  assert.ok(cleanup, "dismissal must have a dedicated cleanup effect");
+  const guard = "if (!previousEntryId || selectedEntryId) return;";
+  const guardIndex = cleanup[1].indexOf(guard);
+  assert.ok(guardIndex >= 0, "cleanup must wait until the selected entry is cleared");
+  for (const update of [
+    "setEditorOpen(false)", "setEditing(null)", "setSettlementDialogOpen(false)",
+    "setLastSettledEntryId(null)", "setCancelRequest(null)", "setReportedCancel(null)",
+    'setReportedPassword("")', 'setReportedReason("")', 'setReportedError("")',
+    'setReversePassword("")', 'setReverseReason("")', 'setReverseError("")',
+  ]) {
+    assert.ok(cleanup[1].indexOf(update) > guardIndex, update + " must run only after dismissal");
+    assert.ok(!closeHandler[1].includes(update), update + " must not run before dismiss");
+  }
   assert.match(entries, /onClose=\{closeSelectedEntry\}/);
   assert.match(entries, /onClick=\{closeSelectedEntry\}>Fechar<\/AdminButton>/);
   assert.match(entries, /onClose=\{closeEditor\}/);
