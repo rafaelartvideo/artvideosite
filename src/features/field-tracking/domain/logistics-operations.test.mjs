@@ -68,7 +68,9 @@ test("coleta sem agendamento aparece na logística e não pode ser atribuída an
  assert.match(location,/sm:grid-cols-3/);
  assert.match(location,/sm:col-span-3/);
  const labels=["CEP","Número","Estado","Cidade","Bairro","Rua","Complemento"];
- const address=location.slice(location.indexOf(' : <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">'));
+ const addressStart=location.indexOf('{!previewAddress && <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">');
+ assert.ok(addressStart>=0,"campos manuais aparecem apenas sem endereço cadastrado selecionado");
+ const address=location.slice(addressStart,location.indexOf("{children}",addressStart));
  assert.ok(labels.every((label,i)=>address.indexOf('label="'+label+'"')>=0&&(i===0||address.indexOf('label="'+label+'"')>address.indexOf('label="'+labels[i-1]+'"'))));
  assert.doesNotMatch(location,/AdminActiveStateButton|OrderAddressSelect/);
 });
