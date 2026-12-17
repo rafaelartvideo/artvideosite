@@ -3,7 +3,7 @@ import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {AdminButton,AdminCard,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {FSelect} from "@/shared/ui/admin/AdminFormControls";
 import {notifyAdmin} from "@/shared/ui/admin/AdminFeedback";
-import {Radio,Smartphone,Copy} from "lucide-react";
+import {Radio,Smartphone,Copy,ExternalLink} from "lucide-react";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 import {setupDriverTraccar,listFieldTrackingUnits,TRACCAR_INGEST_URL} from "../infrastructure/field-tracking.repository";
 import type {FieldTrackingUnit} from "../domain/field-tracking";
@@ -29,10 +29,29 @@ export function DriverTraccarSetup({org,driverId,profileId,units,onChanged}:{org
  {!setup?.device_identifier&&<>{rotate?<div className="space-y-2 rounded-lg border border-amber-500/30 p-3"><p className="text-xs">O código antigo deixará de funcionar. Atualize o aplicativo imediatamente.</p><div className="flex gap-2"><AdminButton variant="secondary" onClick={()=>setRotate(false)}>Cancelar</AdminButton><AdminButton loading={busy} onClick={()=>void save()}>Gerar novo código</AdminButton></div></div>:<AdminButton variant="secondary" onClick={()=>{setRotate(true);setExisting("");}}>Reconfigurar identificação</AdminButton>}</>}</>}
  <div className="space-y-1 rounded-lg border border-border p-3"><strong className="text-sm">Configuração sugerida</strong>{config.map(([k,v])=><div key={k} className="flex justify-between gap-3 border-t border-border py-1.5 text-xs"><span className="text-muted-foreground">{k}</span><span className="text-right">{v}</span></div>)}<p className="text-xs text-muted-foreground">Os nomes podem variar por versão e sistema. Ative o serviço no aplicativo. A posição do motorista será registrada somente no intervalo de uma jornada iniciada.</p></div>{error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</div></AdminDialog></div>;
 }
+const TRACCAR_PLAY_STORE="https://play.google.com/store/apps/details?id=org.traccar.client";
+const TRACCAR_CLIENT_SITE="https://www.traccar.org/client/";
+// The current Android client registers this browsable scheme. Never send configuration or credentials.
+const TRACCAR_OPEN_INTENT="intent://open/#Intent;scheme=org.traccar.client;package=org.traccar.client;S.browser_fallback_url="+encodeURIComponent(TRACCAR_PLAY_STORE)+";end";
 export function TraccarJourneyStatus({pending,tracker,refresh}:{org:string;shiftId:string;pending:boolean;tracker:NonNullable<DriverPortalContext["tracker"]>;refresh:()=>void}){
  const [now,setNow]=useState(Date.now());
- useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),15000);return()=>clearInterval(t);},[]);
- const recent=Boolean(tracker.last_seen_at&&now-Date.parse(tracker.last_seen_at)<120000);
- const live=recent&&(pending||Boolean(tracker.last_recorded_at&&now-Date.parse(tracker.last_recorded_at)<120000&&tracker.is_sharing));
- return <AdminCard className="mb-3 space-y-2 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-2 text-sm font-semibold"><Radio size={16} className={live?"text-emerald-600":"text-amber-500"}/> Traccar Client</span><span className={"text-xs font-semibold "+(live?"text-emerald-600":"text-amber-600")}>{live?(pending?"Conectado · pronto para iniciar":"GPS ativo"):"Sem sinal recente"}</span></div><p className="text-xs text-muted-foreground">{tracker.last_seen_at?"Último contato: "+new Date(tracker.last_seen_at).toLocaleTimeString("pt-BR"):"Nenhum contato recebido."}{tracker.battery_level!=null?" · Bateria "+Math.round(tracker.battery_level)+"%":""}</p><p className="text-xs text-muted-foreground">{pending?"Ative o Traccar antes de iniciar a jornada.":"Mantenha o serviço ativo. Se ficar offline, o Traccar enviará as posições armazenadas quando voltar a conectar."}</p>{!live&&<div className="flex flex-wrap items-center gap-2"><a className="text-xs text-primary underline" href="https://www.traccar.org/client/" target="_blank" rel="noopener noreferrer">Abrir instruções de instalação</a><AdminButton size="sm" variant="secondary" onClick={refresh}>Verificar conexão</AdminButton></div>}</AdminCard>;
+ useEffect(()=>{
+  const tick=()=>setNow(Date.now());
+  const t=setInterval(tick,5000);
+  document.addEventListener("visibilitychange",tick);
+  window.addEventListener("focus",tick);
+  return()=>{clearInterval(t);document.removeEventListener("visibilitychange",tick);window.removeEventListener("focus",tick);};
+ },[]);
+ const fresh=(value:string|null)=>{const lag=now-Date.parse(value??"");return Number.isFinite(lag)&&lag>=-30000&&lag<=120000;};
+ // Before departure the server records contact only, not driver coordinates.
+ const live=tracker.is_active&&fresh(tracker.last_seen_at)&&(pending||(tracker.is_sharing&&fresh(tracker.last_recorded_at)));
+ const android=/Android/i.test(navigator.userAgent);
+ const stamp=pending?tracker.last_seen_at:tracker.last_recorded_at;
+ return <AdminCard className="mb-3 space-y-2 p-3">
+  <div className="flex flex-wrap items-center justify-between gap-2" role="status">
+   <div className="flex min-w-0 items-center gap-2"><Radio size={18} className={live?"shrink-0 text-emerald-600":"shrink-0 text-amber-500"}/><div className="min-w-0"><p className={"text-sm font-semibold "+(live?"text-emerald-600":"text-amber-600")}>{live?(pending?"Traccar conectado":"GPS conectado"):"GPS sem sinal recente"}</p>{stamp&&<p className="text-xs text-muted-foreground">{pending?"Último contato: ":"Última posição: "}{new Date(stamp).toLocaleTimeString("pt-BR")}</p>}</div></div>
+   {!live&&android&&<AdminButton size="sm" onClick={()=>window.location.assign(TRACCAR_OPEN_INTENT)}><ExternalLink size={15}/> Abrir aplicativo GPS</AdminButton>}
+  </div>
+  {!live&&<><p className="text-xs text-muted-foreground">Ative o rastreamento no Traccar Client e volte ao painel para verificar a conexão.</p><div className="flex flex-wrap items-center gap-3"><a className="text-xs font-semibold text-primary underline" href={android?TRACCAR_PLAY_STORE:TRACCAR_CLIENT_SITE} target="_blank" rel="noopener noreferrer">{android?"Não abriu? Abrir na Play Store":"Instalar ou abrir o Traccar pela loja"}</a><AdminButton size="sm" variant="secondary" onClick={refresh}>Verificar conexão</AdminButton></div></>}
+ </AdminCard>;
 }
