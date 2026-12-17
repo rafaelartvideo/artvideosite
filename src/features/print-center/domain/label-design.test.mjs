@@ -136,3 +136,23 @@ test("estação local é priorizada, celular escolhe destino e empresa alheia n�
  assert.equal(p.resolveStationDestination([{...a,enabled:false}],va,null),"browser");
  assert.equal(p.resolveStationDestination([a,b],vb,null,true),vb);
 });
+
+
+test("calibração compartilhada é isolada por impressora e não soma deslocamentos",async()=>{
+ const code=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(code,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const d={paper:{offset:4,width:32},elements:[]};
+ const s={id:"a",name:"Recepção",enabled:true,last_seen_at:null,printers:["L42","A4"],printer_offsets:{L42:4}};
+ assert.equal(p.calibratedLabelDesign(d,s,"L42").paper.offset,4);
+ assert.equal(p.calibratedLabelDesign({paper:{offset:0}},s,"L42").paper.offset,4);
+ assert.equal(p.calibratedLabelDesign(d,{...s,printer_offsets:{L42:0}},"L42").paper.offset,0);
+ assert.equal(p.calibratedLabelDesign(d,s,"A4"),d);
+ assert.equal(p.calibratedLabelDesign(d,{...s,id:"b",printer_offsets:{}},"L42"),d);
+ assert.equal(p.calibratedLabelDesign(d,{...s,printer_offsets:{L42:99}},"L42"),d);
+ assert.equal(d.paper.offset,4);
+ const direct=readFileSync(root+"application/shared-label-dispatch.ts","utf8");
+ const editor=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ assert.match(direct,/rasterizeLabelPages\(calibratedLabelDesign/);
+ assert.match(editor,/rasterizeLabelPages\(calibratedLabelDesign/);
+});
