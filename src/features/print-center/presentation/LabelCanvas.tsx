@@ -44,7 +44,7 @@ export function LabelCanvas({design,values={},selected,onSelect,onMove}:{design:
  </svg>;
 }
 
-export function renderLabelPrint(popup:Window,design:LabelDesign,quantity:number,start:number,values:Record<string,string>[],baseValues:Record<string,string>={}){
+export function renderLabelPrint(popup:Window,design:LabelDesign,quantity:number,start:number,values:Record<string,string>[],baseValues:Record<string,string>={},autoPrint=false){
  const p=design.paper;
  if(!validDesign(design,baseValues)&&!values.length)throw Error("Confira o desenho e o conteúdo da etiqueta.");
  const rows=planRows(quantity,p.columns,start);
@@ -57,7 +57,7 @@ export function renderLabelPrint(popup:Window,design:LabelDesign,quantity:number
  const width=paperWidth(p),height=p.maxWidth===210&&p.width===190&&p.height===277?297:p.height;
  const pages=rows.map(row=>'<main class="sheet">'+row.map(i=>'<div class="label">'+(i===null?"":labels[i])+'</div>').join("")+'</main>').join("");
  popup.document.open();
- popup.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Union World – Impressão</title><style>@page{size:'+width+'mm '+height+'mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;font-family:Arial;background:#e9edf2}.toolbar{padding:16px;text-align:center}.sheet{display:flex;gap:'+p.gap+'mm;width:'+width+'mm;height:'+height+'mm;padding:0 '+p.margin+'mm;align-items:center;background:white;margin:8px auto;break-inside:avoid;break-after:page}.sheet:last-child{break-after:auto}.label{flex:0 0 '+p.width+'mm;width:'+p.width+'mm;height:'+p.height+'mm;overflow:hidden}@media print{html,body{background:white}.toolbar{display:none}.sheet{margin:0;outline:0}}</style></head><body><div class="toolbar"><button id="print" type="button">Imprimir</button><p>Selecione o papel correspondente, escala 100% e sem margens.</p></div>'+pages+'<script>document.getElementById("print").onclick=function(){window.print()};<\/script></body></html>');
+ popup.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Union World – Impressão</title><style>@page{size:'+width+'mm '+height+'mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;font-family:Arial;background:#e9edf2}.toolbar{padding:16px;text-align:center}.sheet{display:flex;gap:'+p.gap+'mm;width:'+width+'mm;height:'+height+'mm;padding:0 '+p.margin+'mm;align-items:center;background:white;margin:8px auto;break-inside:avoid;break-after:page}.sheet:last-child{break-after:auto}.label{flex:0 0 '+p.width+'mm;width:'+p.width+'mm;height:'+p.height+'mm;overflow:hidden}@media print{html,body{background:white}.toolbar{display:none}.sheet{margin:0;outline:0}}</style></head><body><div class="toolbar"><button id="print" type="button">Imprimir</button><p>Selecione o papel correspondente, escala 100% e sem margens.</p></div>'+pages+'<script>document.getElementById("print").onclick=function(){window.print()};'+(autoPrint?'window.addEventListener("load",function(){window.focus();window.print();});':'')+'<\/script></body></html>');
  popup.document.close();
 }
 
