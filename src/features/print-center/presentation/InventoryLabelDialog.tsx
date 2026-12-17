@@ -56,7 +56,7 @@ export function InventoryLabelDialog({organizationId,product,products,onClose}:{
    const useBrowser=browser||(!selection&&!mobile&&resolveStationDestination(servers.data||[],saved,await detectLocalPrintStation(),false)!==destination);
    if(useBrowser){if(!popup&&!browser)popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir.");const localDesign=inventoryLabelDesign(localPaper,seed.values),localStart=Math.min(start,localPaper.columns);await recordBrowserLabel({org:organizationId,design:localDesign,quantity,start:localStart,name:seed.name,values:seed.values});renderLabelPrint(popup,localDesign,quantity,localStart,[],seed.values);notifyAdmin("Prévia preparada.","success");}
    else{
-    try{await dispatchSharedLabel({org:organizationId,destination,servers:servers.data||[],design,quantity,start,name:seed.name,values:seed.values,inventory:true});notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");}
+    try{await dispatchSharedLabel({org:organizationId,destination,servers:servers.data||[],design:inventoryLabelDesign(localPaper,seed.values),quantity,start,name:seed.name,values:seed.values,inventory:true});notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");}
     catch(error){
      if(!isUnavailableQueueRejection(error))throw error;
      popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir.");
