@@ -24,6 +24,21 @@ export async function loadUniTurns(db:any,scope:UniScope,id:string,limit=50){
  if(error)throw Error("Não foi possível carregar mensagens.");
  return (data||[]).reverse();
 }
+// Keyset pagination uses a server-resolved anchor rather than client-provided filter syntax.
+export async function loadUniHistoryPage(db:any,scope:UniScope,id:string,before?:string){
+ const pageSize=25;
+ let query=db.from("uni_turns").select("id,question,answer,model,sources,created_at").eq("thread_id",id).eq("organization_id",scope.organizationId).eq("user_id",scope.userId);
+ if(before){
+  if(!uniUUID.test(before))throw Error("Cursor inválido.");
+  const {data:anchor,error}=await db.from("uni_turns").select("id,created_at").eq("id",before).eq("thread_id",id).eq("organization_id",scope.organizationId).eq("user_id",scope.userId).maybeSingle();
+  if(error||!anchor||!uniUUID.test(anchor.id)||typeof anchor.created_at!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(anchor.created_at))throw Error("Cursor indisponível.");
+  query=query.or("created_at.lt."+anchor.created_at+",and(created_at.eq."+anchor.created_at+",id.lt."+anchor.id+")");
+ }
+ const {data,error}=await query.order("created_at",{ascending:false}).order("id",{ascending:false}).limit(pageSize+1);
+ if(error)throw Error("Não foi possível carregar mensagens.");
+ const rows=Array.isArray(data)?data:[],page=rows.slice(0,pageSize);
+ return {turns:page.reverse(),next_before:rows.length>pageSize?page[0]?.id||null:null};
+}
 export async function saveUniTurn(db:any,scope:UniScope,id:string,requestId:string,question:string,answer:string,model:string,sources:any[]){
  const {error}=await db.from("uni_turns").insert({thread_id:id,organization_id:scope.organizationId,user_id:scope.userId,request_id:requestId,question:question.slice(0,4000),answer:answer.slice(0,16000),model,sources:sources.slice(0,12)});
  if(error)throw Error("Resposta gerada, mas não foi possível salvar o histórico.");
@@ -37,7 +52,10 @@ export async function handleUniHistory(db:any,scope:UniScope,body:any,respond:(b
  if(typeof body.thread_id!=="string"||!uniUUID.test(body.thread_id))return respond({error:"Conversa inválida."},400);
  const thread=await loadUniThread(db,scope,body.thread_id);
  if(!thread)return respond({error:"Conversa indisponível."},404);
- if(body.action==="uni_history")return respond({success:true,thread,turns:await loadUniTurns(db,scope,thread.id)});
+ if(body.action==="uni_history"){
+  if(body.before!=null&&(typeof body.before!=="string"||!uniUUID.test(body.before)))return respond({error:"Cursor inválido."},400);
+  return respond({success:true,thread,...await loadUniHistoryPage(db,scope,thread.id,body.before)});
+ }
  if(body.action==="uni_delete"){
   const {error}=await db.from("uni_threads").delete().eq("id",thread.id).eq("organization_id",scope.organizationId).eq("user_id",scope.userId);
   return error?respond({error:"Não foi possível excluir a conversa."},503):respond({success:true});
