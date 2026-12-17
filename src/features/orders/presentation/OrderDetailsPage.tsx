@@ -831,11 +831,10 @@ export function OrderDetailsPage(props: Props) {
       onReturnChanged={async(attempt,previousSituationId)=>{
         const situationId=attempt?.waiting_situation_id||previousSituationId;
         if(!situationId){void details.retryDetailLoad();return;}
-        const situation=attempt
-          ? {id:situationId,name:terminalOutcome==="disposal_confirmed"?"Aguardando descarte":"Aguardando retirada sem reparo",slug:terminalOutcome==="disposal_confirmed"?"aguardando-descarte":"aguardando-retirada-sem-reparo",color:"#d97706"}
-          : getSituationsForType(detail.service_type_id,situationId,undefined).find((item:any)=>item.id===situationId);
+        const situation=situations.find((item:any)=>item.id===situationId)||getSituationsForType(detail.service_type_id,situationId,undefined).find((item:any)=>item.id===situationId);
         await details.syncConfirmedOrderPatch(detail.id,{
           situation_id:situationId,
+          terminal_pending_kind:attempt?(terminalOutcome==="disposal_confirmed"?"disposal":"unrepaired"):null,
           situation:situation||null,
           situation_started_at:attempt?.started_at||new Date().toISOString(),
         });
@@ -843,13 +842,13 @@ export function OrderDetailsPage(props: Props) {
       onDone={result=>{
         setTerminalOutcome(null);setTerminalInitialAttempt(null);
         const closedStatus=statuses.find((item:any)=>String(item.name||"").toLowerCase()==="fechada");
-        const closedSituation=situations.find((item:any)=>item.slug===(result.outcome==="disposal_confirmed"?"descarte":"equipamento-devolvido-sem-reparo"));
+        const closedSituation=situations.find((item:any)=>result.situation_id?item.id===result.situation_id:item.slug===(result.outcome==="disposal_confirmed"?"descarte":"equipamento-devolvido-sem-reparo"));
         void details.syncConfirmedOrderPatch(detail.id,{
-          is_solved:result.outcome==="disposal_confirmed",completed_at:result.completed_at,
+          is_solved:result.outcome==="disposal_confirmed",completed_at:result.completed_at,terminal_pending_kind:null,
           completed_by:userId,closure_outcome:result.outcome,service_price:0,parts_total:0,subtotal:0,final_total:0,
           discount_type:"amount",discount_percentage:0,discount_amount:0,
           ...(closedStatus?{status_id:closedStatus.id,order_status:closedStatus}:{order_status:{name:"Fechada"}}),
-          ...(closedSituation?{situation_id:closedSituation.id,situation:closedSituation,situation_started_at:result.completed_at}:{}),
+          ...(result.situation_id||closedSituation?{situation_id:result.situation_id||closedSituation.id,situation:closedSituation||null,situation_started_at:result.completed_at}:{}),
         });
         notifyAdmin(result.outcome==="disposal_confirmed"
           ? "Descarte confirmado. OS fechada com evidência."
@@ -1033,7 +1032,8 @@ export function OrderDetailsPage(props: Props) {
               setTerminalOutcome("disposal_confirmed");
               void details.syncConfirmedOrderPatch(detail.id,{
                 situation_id:attempt.waiting_situation_id,
-                situation:{id:attempt.waiting_situation_id,name:"Aguardando descarte",slug:"aguardando-descarte",color:"#d97706"},
+                terminal_pending_kind:"disposal",
+                situation:situations.find((item:any)=>item.id===attempt.waiting_situation_id)||null,
                 situation_started_at:attempt.started_at,
               });
             }}
@@ -1044,7 +1044,8 @@ export function OrderDetailsPage(props: Props) {
              setTerminalOutcome("returned_unrepaired");
              void details.syncConfirmedOrderPatch(detail.id,{
                situation_id:attempt.waiting_situation_id,
-               situation:{id:attempt.waiting_situation_id,name:"Aguardando retirada sem reparo",slug:"aguardando-retirada-sem-reparo",color:"#d97706"},
+               terminal_pending_kind:"unrepaired",
+               situation:situations.find((item:any)=>item.id===attempt.waiting_situation_id)||null,
                situation_started_at:attempt.started_at,
              });
            }}
