@@ -44,9 +44,9 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  // A repair memory is a user-reviewed draft, never an automatic copy of customer records.
  if(body.action==="uni_repair_draft"){
   if(!orderId||body.technician_context===true||!permissions.has("uni.knowledge.manage")||!permissions.has("orders.view")||!permissions.has("orders.details.view"))return respond({error:"Sem permissão para registrar memória desta OS."},403);
-  const {data:order,error}=await userClient.from("service_orders").select("id,is_solved,completed_at,cancelled_at,closure_outcome").eq("id",orderId).eq("organization_id",organizationId).maybeSingle();
+  const {data:order,error}=await userClient.from("service_orders").select("id,is_solved,completed_at,cancelled_at,closure_outcome,cannot_be_solved").eq("id",orderId).eq("organization_id",organizationId).maybeSingle();
   if(error||!order)return respond({error:"OS não disponível para seu perfil."},403);
-  if(order.is_solved!==true||!order.completed_at||order.cancelled_at||order.closure_outcome&&order.closure_outcome!=="repaired")return respond({error:"Somente reparos concluídos e confirmados podem gerar memória técnica."},409);
+  if(order.is_solved!==true||!order.completed_at||order.cancelled_at||order.closure_outcome||order.cannot_be_solved===true)return respond({error:"Somente reparos concluídos e confirmados podem gerar memória técnica."},409);
   const value=(key:string,max:number)=>typeof body[key]==="string"?redact(body[key],max).trim():"";
   const category=value("category",100),brand=value("brand",100),model=value("model",120),component=value("component",120);
   const symptoms=value("symptoms",1200),tests=value("tests",1600),cause=value("cause",1200),solution=value("solution",1600);
