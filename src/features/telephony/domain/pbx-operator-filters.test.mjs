@@ -26,3 +26,18 @@ test("database groups normalized inbound missed calls only until answered outbou
  assert.match(sql,/public\.pbx_contacts/);
  assert.match(sql,/offset \(p_page::bigint-1\)\*25 limit 25/);
 });
+test("outgoing calls and repeat groups use server-side pagination and preserve raw dashboard totals",async()=>{
+ const ui=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ const sql=read("supabase/migrations/20261217110000_pbx_grouped_calls_dashboard.sql");
+ const dashboard=read("src/features/dashboard/presentation/TabDashboard.tsx");
+ const panel=read("src/features/dashboard/presentation/DashboardPbx.tsx");
+ assert.match(ui,/\["realizadas","Realizadas"\]/);
+ assert.match(ui,/recentFilter==="realizadas"\?"outbound"/);
+ assert.match(ui,/rpc\("pbx_operator_grouped_calls_v1"/);
+ assert.match(sql,/partition by group_key,direction,call_outcome/);
+ assert.match(sql,/grouped as materialized \(select \* from ranked where rn=1\)/);
+ assert.match(sql,/security invoker/i);
+ assert.match(dashboard,/<DashboardPbx organizationId=/);
+ assert.match(panel,/pbx_dashboard_calls_v1/);
+ assert.ok((await transformWithEsbuild(panel,"DashboardPbx.tsx",{loader:"tsx"})).code);
+});

@@ -67,6 +67,7 @@ import {
 import { DashboardOrderChartPanel, DASHBOARD_ORDER_CLOSURE_FILTERS, ORDER_CLOSURE_LABELS, type DashboardOrderClosureFilter, type DashboardOrderChartKey, type DashboardOrderChartMode } from "./DashboardOrderChartPanel";
 import { DashboardWidgetSettings, useDashboardWidgetSettings } from "./DashboardWidgetSettings";
 import { DashboardOrderSelectionDialog } from "./DashboardOrderSelectionDialog";
+const DashboardPbx = lazy(() => import("./DashboardPbx").then(({DashboardPbx}) => ({default:DashboardPbx})));
 const DashboardAttendances = lazy(() => import("./DashboardAttendances").then(({DashboardAttendances}) => ({default:DashboardAttendances})));
 
 type TabDashboardProps = {
@@ -346,6 +347,7 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
     staleTime:5*60_000,refetchOnWindowFocus:false,retry:false,
   });
   const canViewAttendanceDashboard=canRequestAttendanceDashboard && attendanceManagerQuery.data===true;
+  const canViewPbxDashboard=hasModule("pbx") && hasPermission("pbx.view");
   const access = useMemo<DashboardAccess>(() => ({
     orders: hasPermission("orders.view"),
     registrations: hasPermission("customers.view") || hasPermission("employees.view"),
@@ -362,8 +364,8 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
     { id: "agenda" as const, label: "Agenda", icon: CalendarDays, visible: access.agenda },
     { id: "quotes" as const, label: "Orçamentos", icon: FileText, visible: access.quotes },
     { id: "finance" as const, label: "Financeiro", icon: Banknote, visible: access.orders },
-    { id: "attendances" as const, label: "Atendimentos", icon: MessageSquare, visible: canViewAttendanceDashboard },
-  ].filter(item => item.visible), [access, canViewAttendanceDashboard]);
+    { id: "attendances" as const, label: "Atendimentos", icon: MessageSquare, visible: canViewAttendanceDashboard || canViewPbxDashboard },
+  ].filter(item => item.visible), [access, canViewAttendanceDashboard, canViewPbxDashboard]);
 
   const dashboardAccess = useMemo<DashboardAccess>(() => ({
     orders: access.orders && (activeModule === "overview" || activeModule === "finance" || activeModule === "quotes"),
@@ -625,12 +627,14 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       return <Suspense fallback={<div aria-label="Preparando painel de atendimentos" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {Array.from({length:6},(_,i)=><div key={i} className="h-28 animate-pulse rounded-xl bg-muted"/>)}
       </div>}>
-        <DashboardAttendances organizationId={activeOrganizationId!}
+        <div className="space-y-5">{canViewAttendanceDashboard && <DashboardAttendances organizationId={activeOrganizationId!}
           periodDays={periodDays}
           visible={key=>widgetVisible(key)}
           onRestore={()=>widgetSettings.restore("attendances")}
           onOpenInbox={onOpenWhatsApp}
-          onConfigureHours={onOpenAttendanceSettings}/>
+          onConfigureHours={onOpenAttendanceSettings}/>}
+        {canViewPbxDashboard && <DashboardPbx organizationId={activeOrganizationId!} userId={user?.id||""} periodDays={periodDays}/>}
+        </div>
       </Suspense>;
     }
     if (activeModule === "orders") {
