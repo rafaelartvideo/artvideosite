@@ -163,8 +163,8 @@ test("calibração compartilhada é isolada por impressora e não soma deslocame
  assert.equal(d.paper.offset,4);
  const direct=readFileSync(root+"application/shared-label-dispatch.ts","utf8");
  const editor=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
- assert.match(direct,/rasterizeLabelPages\(calibratedLabelDesign/);
- assert.match(editor,/rasterizeLabelPages\(calibratedLabelDesign/);
+ assert.match(direct,/preparePrinterLabel\(design,server,printer\)/);
+ assert.match(editor,/preparePrinterLabel\(d,server,printer\)/);
 });
 
 test("todas as entradas de etiquetas usam a resolução da estação local",()=>{
@@ -173,4 +173,28 @@ test("todas as entradas de etiquetas usam a resolução da estação local",()=>
   assert.match(source,/resolveStationDestination\(/);
   assert.match(source,/detectLocalPrintStation/);
  }
+});
+
+test("mídia adaptativa por impressora, área segura, texto e resolução",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:[root+"domain/adaptive-label.ts"],bundle:true,format:"esm",platform:"node",write:false});
+ const a=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ const base=m.initialDesign(m.DEFAULT_PAPER);
+ const target={width:50,height:30,columns:1,gap:0,margin:1,maxWidth:52,offset:0};
+ const server={id:"a",name:"A",enabled:true,last_seen_at:null,printers:["L42","Zebra"],printer_offsets:{Zebra:4},printer_media:{Zebra:{paper:target,horizontalOffset:-2,dpi:300}}};
+ const prepared=a.preparePrinterLabel(base,server,"Zebra");
+ assert.equal(prepared.paper.width,50);assert.equal(prepared.paper.columns,1);assert.equal(prepared.paper.offset,4);assert.equal(prepared.paper.horizontalOffset,-2);assert.equal(prepared.paper.dpi,300);
+ assert.equal(a.preparePrinterLabel(base,server,"L42").paper.width,32);
+ for(const p of [m.DEFAULT_PAPER,target,m.PAPER_A4,{...m.DEFAULT_PAPER,width:20,height:15,columns:2,maxWidth:45}]){
+  for(const offset of [-5,0,4,5]){
+   const design=a.adaptDesignToPaper(base,{...p,offset,horizontalOffset:offset});
+   const fitted=a.safePrintDesign(design);
+   assert.equal(fitted.paper.offset,0);
+   for(const e of fitted.elements){assert.ok(e.x>=0&&e.y>=0);assert.ok(e.x+e.w<=p.width+.001&&e.y+e.h<=p.height+.001);}
+   const text=a.fitLabelText("Samsung Cabo USB-A para USB Tipo-C 1 Metro",fitted.elements[0]);
+   assert.ok(text.font>0&&text.lines.length>0);
+  }
+ }
+ const ratio=a.printRasterRatio(210,297,300);assert.ok(210*ratio<3000&&297*ratio<3500&&210*297*ratio*ratio<9000000);
+ assert.equal(base.paper.width,32);
 });
