@@ -79,6 +79,7 @@ export function RegistrationEditor({
   supplierQuickCreate = false,
   quickCreateRole = "supplier",
   driverQuickCreate = false,
+  driverRoleError,driverRoleLoading,onRetryDriverRole,
   photoFile = null,
   photoEntityId = null,
   onPhotoChange,
@@ -113,6 +114,9 @@ export function RegistrationEditor({
   supplierQuickCreate?: boolean;
   quickCreateRole?: "supplier" | "partner";
   driverQuickCreate?: boolean;
+  driverRoleError?: string;
+  driverRoleLoading?: boolean;
+  onRetryDriverRole?: ()=>void;
   photoFile?: File | null;
   photoEntityId?: string | null;
   onPhotoChange?: (file: File | null) => void;
@@ -259,6 +263,7 @@ export function RegistrationEditor({
 
         {canShowAccess && <div className="mt-5 border-t border-[#0d1b2e]/8 pt-5">
           <div className="mb-4 text-sm font-black text-foreground">Acesso ao sistema</div>
+          {driverQuickCreate&&driverRoleError&&<div role="alert" className="mb-3 text-sm text-destructive">{driverRoleError} <button type="button" className="underline" onClick={onRetryDriverRole}>Tentar novamente</button></div>}
           <UserAccessSection
             embedded
             organizationId={organizationId}
@@ -267,7 +272,8 @@ export function RegistrationEditor({
             existingAccess={accessExisting}
             registrationEmail={form.email}
             disabled={!canModifyAccess}
-            loading={accessLoading}
+            loading={accessLoading||driverRoleLoading}
+            fixedRoleLabel={driverQuickCreate?"Motorista":undefined}
           />
         </div>}
       </Section>}
@@ -286,7 +292,7 @@ export function RegistrationEditor({
           {inlineSupplier ? "Voltar" : "Cancelar"}
         </AdminButton>
       : <BtnSecondary onClick={onClose} disabled={saving}>Cancelar</BtnSecondary>}
-    <BtnPrimary disabled={!canModify} onClick={onSave} loading={saving} loadingText="Salvando...">{creating ? <>{quickCreateRole === "partner" && supplierQuickCreate && <Plus size={16}/>} Criar</> : "Salvar alterações"}</BtnPrimary>
+    <BtnPrimary disabled={!canModify||Boolean(driverQuickCreate&&(driverRoleLoading||driverRoleError||!accessForm.role_id))} onClick={onSave} loading={saving} loadingText="Salvando...">{creating ? <>{quickCreateRole === "partner" && supplierQuickCreate && <Plus size={16}/>} Criar</> : "Salvar alterações"}</BtnPrimary>
   </>;
 
   if (supplierQuickCreate && inlineSupplier) return <div className="space-y-1" aria-label={quickCreateRole === "partner" ? "Cadastro de parceiro no modal atual" : "Cadastro de fornecedor no modal atual"}>
