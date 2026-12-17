@@ -1,14 +1,14 @@
 import {readOrderLabelLayout,renderServiceOrderLabel,specialOrderLabelLines,type ServiceOrderLabelOrder} from "@/features/orders/domain/order-label-print";
 import {createElement,DEFAULT_PAPER,type LabelDesign,type LabelPaper} from "../domain/label-design";
-import {resolveStationDestination,readPreferredPrinter,isUnavailableQueueRejection,isMobilePrintClient,probeLocalPrintStation,localPrintProbeMessage,type LocalStationProbe,type SharedPrinterServer} from "../domain/printer-preference";
+import {resolveStationDestination,readPreferredPrinter,isUnavailableQueueRejection,isMobilePrintClient,probeLocalPrintStation,type LocalStationProbe,type SharedPrinterServer} from "../domain/printer-preference";
 import {renderLabelPrint} from "../presentation/LabelCanvas";
 import {printerPaper,readBrowserLabelPaper} from "../domain/adaptive-label";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
-export async function printOrderLabelDirect(org:string,uid:string,order:ServiceOrderLabelOrder,choose?:(servers:SharedPrinterServer[])=>Promise<string|null>,numberMode:"both"|"external-only"="both",stationProbe?:Promise<LocalStationProbe>,onDetectionIssue?:(message:string)=>void):Promise<boolean|"cancelled">{
+export async function printOrderLabelDirect(org:string,uid:string,order:ServiceOrderLabelOrder,choose?:(servers:SharedPrinterServer[])=>Promise<string|null>,numberMode:"both"|"external-only"="both",stationProbe?:Promise<LocalStationProbe>):Promise<boolean|"cancelled">{
  const [result,probe]=await Promise.all([fetchSharedPrinters(org).then(servers=>({servers,error:null as unknown})).catch(error=>({servers:[] as SharedPrinterServer[],error})),stationProbe??probeLocalPrintStation()]);
  if(result.error&&probe.station)throw result.error;
  const servers=result.servers,local=probe.station;
- if(!local&&servers.some(s=>s.enabled)&&["permission","timeout","unpaired","invalid"].includes(probe.reason))onDetectionIssue?.(localPrintProbeMessage(probe.reason));
+ // Failure to identify the local station is an expected browser-print fallback, not a print failure.
  let destination=resolveStationDestination(servers,readPreferredPrinter(org,uid),local,isMobilePrintClient());
  if(destination==="choose"){const selected=choose?await choose(servers):null;if(!selected)return "cancelled";destination=selected;}
  if(destination==="browser")return false;

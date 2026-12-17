@@ -118,7 +118,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       if(activeOrganizationId&&user?.id&&hasModule("documents")&&(!order.organization_id||order.organization_id===activeOrganizationId)){
         const stationProbe=probeLocalPrintStation();
         const {printOrderLabelDirect}=await import("@/features/print-center/application/print-order-label-direct");
-        const result=await printOrderLabelDirect(activeOrganizationId,user.id,labelOrder,labelDestination.choose,numberMode,stationProbe,message=>setActionToast({msg:message,type:"error"}));
+        const result=await printOrderLabelDirect(activeOrganizationId,user.id,labelOrder,labelDestination.choose,numberMode,stationProbe);
         if(result==="cancelled")return;
         if(result){
           setActionToast({msg:"Etiqueta enviada ao servidor de impressão.",type:"success"});return;

@@ -95,3 +95,17 @@ test("descarte, devolução e retorno conservam os dois números em três linhas
  const direct=readFileSync("src/features/print-center/application/print-order-label-direct.ts","utf8");
  assert.match(direct,/specialOrderLabelLines\(order,paper.width,paper.height\)/);
 });
+
+
+test("fallback para impressão pelo navegador não exibe erro de identificação do agente",()=>{
+ const direct=readFileSync("src/features/print-center/application/print-order-label-direct.ts","utf8");
+ assert.doesNotMatch(direct,/onDetectionIssue|localPrintProbeMessage/);
+ assert.match(direct,/if\(destination==="browser"\)return false/);
+ assert.match(direct,/if\(isUnavailableQueueRejection\(error\)\)return false;throw error/);
+ for(const path of ["src/features/orders/presentation/OrdersTable.tsx","src/features/orders/presentation/OrderDetailsPage.tsx"]){
+  const source=readFileSync(path,"utf8");
+  assert.match(source,/await printOrderLabelDirect\([^\n]+,stationProbe\);/);
+ }
+ const manual=readFileSync("src/features/print-center/presentation/PrintServersPanel.tsx","utf8");
+ assert.match(manual,/localPrintProbeMessage\(/);
+});
