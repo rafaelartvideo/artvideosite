@@ -99,7 +99,7 @@ test("histórico usa empresa, usuário, contexto e escopo de permissões; conhec
  const filters=[];
  const db={from(table){const q={select(){return q},eq(k,v){filters.push([k,v]);return q},is(k,v){filters.push([k,v]);return q}};return q;},async rpc(name,args){filters.push([name,args]);return {data:[]}}};
  scopedThreads(db,{organizationId:org,userId:"user",orderId:order,technicianContext:true,permissionScope:"permission"});
- assert.deepEqual(filters,[["organization_id",org],["user_id","user"],["permission_scope","permission"],["technician_context",true],["order_id",order]]);
+ assert.deepEqual(filters,[["organization_id",org],["user_id","user"],["permission_scope","permission"],["technician_context",true],["guided",false],["order_id",order]]);
  await findUniKnowledge(db,org,"Samsung backlight",false);
  assert.deepEqual(filters.at(-1),["uni_knowledge_search",{p_org:org,p_query:"samsung OR backlight",p_private:false}]);
  const sql=read("docs/uni/sql/02-conversations-knowledge.candidate.sql");
@@ -143,4 +143,34 @@ test("memória da OS só registra reparo confirmado e privado como rascunho",asy
  assert.ok(entry.body.includes("Testes confirmados:"));assert.ok(calls.some(x=>x[0]==="scoped"&&x[2]==="organization_id"&&x[3]===org));
  assert.equal((await run({duplicate:true})).status,409);
  assert.ok((await transformWithEsbuild(read("src/features/union-ai/presentation/UniRepairMemoryForm.tsx"),"UniRepairMemoryForm.tsx",{loader:"tsx"})).code.length);
+});
+
+test("diagnóstico guiado exige OS, histórico privado e não permite pesquisa pública",async()=>{
+ const f=fixture();
+ for(const body of [{guided:true,persist:true},{guided:true,order_id:order},{guided:true,persist:true,order_id:order,research:true,public_search_confirmed:true}]){
+  assert.equal((await f.run(body)).status,400);
+ }
+ assert.equal(f.calls.length,0);
+ const {scopedThreads}=await import(storageUrl);const filters=[];
+ const db={from(){const q={select(){return q},eq(k,v){filters.push([k,v]);return q}};return q;}};
+ scopedThreads(db,{organizationId:org,userId:"user",orderId:order,technicianContext:true,permissionScope:"permission",guided:true});
+ assert.ok(filters.some(([k,v])=>k==="guided"&&v===true));
+ assert.ok(filters.some(([k,v])=>k==="order_id"&&v===order));
+ const sql=read("docs/uni/sql/02-conversations-knowledge.candidate.sql");
+ assert.match(sql,/guided boolean not null default false/);
+ assert.match(sql,/order_id is not null or \(technician_context=false and guided=false\)/);
+ const source=read("supabase/functions/union-ai-text/uni-chat.ts");
+ assert.ok(source.includes("guided?12:3"));
+ assert.ok(source.includes("somente uma próxima verificação segura"));
+});
+test("formulário guiado diferencia observação de hipótese e recusa resultados inválidos",async()=>{
+ const {resultQuestion,firstQuestion,summaryQuestion}=await import("./uni-guided-diagnosis.mjs");
+ assert.equal(resultQuestion({test:"",result:"observed",observation:"Sim"}),null);
+ assert.equal(resultQuestion({test:"Teste",result:"invalid",observation:"Sim"}),null);
+ assert.equal(resultQuestion({test:"Teste",result:"observed",observation:" "}),null);
+ const q=resultQuestion({test:"Inspeção",result:"inconclusive",observation:"Sem evidência suficiente"});
+ assert.ok(q.includes("não verificado pela IA"));assert.ok(q.includes("Inconclusivo"));
+ assert.ok(firstQuestion.includes("somente uma próxima verificação segura"));assert.ok(summaryQuestion().includes("Não declare reparo concluído"));
+ const ui=read("src/features/union-ai/presentation/UniGuidedDiagnosis.tsx");
+ assert.ok((await transformWithEsbuild(ui,"UniGuidedDiagnosis.tsx",{loader:"tsx"})).code.length);
 });
