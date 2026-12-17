@@ -53,8 +53,8 @@ function useRows<T extends {id:string}>(table:string,org:string,user:string,enab
 export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolean;onBack?:()=>void;initialLabel?:InventoryLabelSeed}){
  const {activeOrganizationId,activeOrganization,user,hasPermission,hasModule}=useAuth();
  const org=activeOrganizationId||"",uid=user?.id||"";
- const allowed=!!org&&!!uid&&hasModule("documents")&&hasPermission("documents.print");
- const canCreate=hasPermission("documents.create"),canEdit=hasPermission("documents.edit");
+ const allowed=!!org&&!!uid&&hasModule("documents")&&hasPermission(quick?(initialLabel?"documents.print":"documents.quick_print.use"):"documents.print_center.manage");
+ const canCreate=allowed&&!quick,canEdit=allowed&&!quick;
  const qc=useQueryClient();
  const [tab,setTab]=useState<Tab>("editor");
  const [design,setDesign]=useState(()=>{const paper=readBrowserLabelPaper(org)??fromCalibration();return initialLabel?inventoryLabelDesign(paper,initialLabel.values):initialDesign(paper);});
@@ -137,7 +137,7 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  const add=(kind:ElementKind)=>{if(design.elements.length>=MAX_ELEMENTS)return;const e=createElement(kind,design.paper);setDesign(d=>({...d,elements:[...d.elements,e]}));setSelected(e.id);};
  const remove=()=>{setDesign(d=>({...d,elements:d.elements.filter(e=>e.id!==selected)}));setSelected("");};
  const upload=async(file:File|undefined)=>{if(!file||!element)return;if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>240000){notifyAdmin("Escolha PNG, JPG ou WebP de até 240 KB.","error");return;}const reader=new FileReader();const target=element.id;reader.onload=()=>update(target,{value:String(reader.result)});reader.readAsDataURL(file);};
- const saveModel=async(asNew=false)=>{if(busy||!name.trim()||!validTemplate(design))return;setBusy(true);try{
+ const saveModel=async(asNew=false)=>{if(!canCreate||busy||!name.trim()||!validTemplate(design))return;setBusy(true);try{
   const payload={name:name.trim().slice(0,100),design,updated_at:new Date().toISOString()};
   const {data,error}=modelId&&!asNew?await db.from("union_label_templates").update(payload).eq("organization_id",org).eq("id",modelId).select("id").single():await db.from("union_label_templates").insert({...payload,organization_id:org}).select("id").single();
   if(error)throw error;setModelId(data.id);await refresh();notifyAdmin("Modelo salvo.","success");
@@ -194,7 +194,7 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
    void refresh();
   }catch(e){popup?.close();fail(e);}finally{setBusy(false);}
  };
- if(!allowed)return <p className="py-8 text-center text-sm text-muted-foreground">Sem permissão para acessar a Central de impressão.</p>;
+ if(!allowed)return <p className="py-8 text-center text-sm text-muted-foreground">{quick?"Sem permissão para impressão rápida.":"Sem permissão para acessar a Central de impressão."}</p>;
  const inputNumber=(label:string,value:number,change:(n:number)=>void,min:number,max:number,step=1)=><FInput label={label} type="number" min={min} max={max} step={step} value={value} onChange={e=>change(num(e))}/>;
  const paper=design.paper;
  const agentPanel=<div className="space-y-3"><div className="flex items-center justify-between"><h3 className="text-sm font-bold">Método de impressão</h3><span className="text-xs text-muted-foreground">{resolvingPrinter?"Identificando impressora...":central?"Servidor da empresa":direct?"Agente conectado":"Navegador"}</span></div>
