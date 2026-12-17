@@ -242,3 +242,20 @@ test("detecção local respeita permissões modernas e nunca infere estação pe
   assert.equal(p.resolveStationDestination([server],"none",{serverId:id,printer:"L42"}),JSON.stringify([id,"L42"]));
  }finally{globalThis.fetch=oldFetch;if(oldNav)Object.defineProperty(globalThis,"navigator",oldNav);else delete globalThis.navigator;}
 });
+
+
+test("impressão rápida mantém ações distintas e navegação sem rodapé duplicado",async()=>{
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const modal=readFileSync("src/shared/ui/admin/AdminSectionDialog.tsx","utf8");
+ assert.match(page,/kinds\.map\(\(\{kind,label,Icon\}\)=> <AdminButton|kinds\.map\(\(\{kind,label,Icon\}\)=><AdminButton key=\{kind\} variant="secondary"/);
+ assert.match(page,/design\.elements\.map[\s\S]*?variant="tertiary"[\s\S]*?aria-label=\{"Excluir elemento "\+\(i\+1\)\}[\s\S]*?bg-transparent text-destructive/);
+ assert.doesNotMatch(page,/Elemento selecionado|Impressão automática · Windows se não houver agente local/);
+ assert.match(page,/<FToggle label="Negrito" checked=\{element\.bold\}/);
+ assert.match(page,/footer=\{tab==="editor"\?/);
+ assert.match(page,/ariaLabel="Inserir variável"/);
+ assert.match(page,/aria-expanded=\{sourceOpen\}/);
+ assert.match(page,/aria-label="Remover lote"/);
+ assert.match(modal,/Destacar janela/);
+ assert.match(modal,/\{footer&&<div/);
+ assert.ok((await transformWithEsbuild(modal,"AdminSectionDialog.tsx",{loader:"tsx"})).code);
+});
