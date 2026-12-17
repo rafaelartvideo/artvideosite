@@ -1,8 +1,8 @@
-import {readOrderLabelLayout} from "@/features/orders/domain/order-label-print";
+import {readOrderLabelLayout,specialOrderLabelLines,type ServiceOrderLabelOrder} from "@/features/orders/domain/order-label-print";
 import {createElement,DEFAULT_PAPER,type LabelDesign} from "../domain/label-design";
 import {resolveStationDestination,readPreferredPrinter,isUnavailableQueueRejection,detectLocalPrintStation,isMobilePrintClient,type SharedPrinterServer} from "../domain/printer-preference";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
-export async function printOrderLabelDirect(org:string,uid:string,order:{os_number?:string|number|null;external_os_number?:string|number|null},choose?:(servers:SharedPrinterServer[])=>Promise<string|null>,numberMode:"both"|"external-only"="both"):Promise<boolean|"cancelled">{
+export async function printOrderLabelDirect(org:string,uid:string,order:ServiceOrderLabelOrder,choose?:(servers:SharedPrinterServer[])=>Promise<string|null>,numberMode:"both"|"external-only"="both"):Promise<boolean|"cancelled">{
  const [servers,local]=await Promise.all([fetchSharedPrinters(org),detectLocalPrintStation()]);
  let destination=resolveStationDestination(servers,readPreferredPrinter(org,uid),local,isMobilePrintClient());
  if(destination==="choose"){const selected=choose?await choose(servers):null;if(!selected)return "cancelled";destination=selected;}
@@ -14,7 +14,9 @@ export async function printOrderLabelDirect(org:string,uid:string,order:{os_numb
  const externalOnly=Boolean(external&&numberMode==="external-only");
  const elements:LabelDesign["elements"]=[];
  const add=(value:string,y:number,h:number,font:number)=>elements.push({...createElement("text",paper),value,x:1,y,w:paper.width-2,h,font:Math.max(4,Math.min(font,(paper.width-2)*72/(25.4*.58*Math.max(1,value.length)))),bold:true});
- if(externalOnly)add(external,1,paper.height-2,17);
+ const specialLines=specialOrderLabelLines(order,paper.width,paper.height);
+ if(specialLines.length)specialLines.forEach((line,i)=>elements.push({...createElement("text",paper),value:line.value,x:1,y:line.y,w:paper.width-2,h:line.h,font:line.font,bold:i!==2}));
+ else if(externalOnly)add(external,1,paper.height-2,17);
  else if(external){add("OS "+number,1,paper.height*.55,17);add(external,paper.height*.59,paper.height*.36,13);}
  else add("OS "+number,1,paper.height-2,17);
  try{await dispatchSharedLabel({org,destination,servers,design:{paper,elements},quantity:layout.quantity,start:1,name:"Etiqueta OS "+number,values:{}});}
