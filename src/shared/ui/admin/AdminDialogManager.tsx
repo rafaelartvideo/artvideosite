@@ -62,6 +62,14 @@ export function AdminDialogManagerProvider({ children }: { children: React.React
   const [tasks, setTasks] = React.useState<AdminDialogTask[]>([]);
   const orderRef = React.useRef(0);
 
+  // O escopo acompanha a sessão administrativa, inclusive portais no body.
+  // Remover ao sair do CRM preserva as animações do site público.
+  React.useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-crm-dialogs-instant", "true");
+    return () => root.removeAttribute("data-crm-dialogs-instant");
+  }, []);
+
   const pinDialog = React.useCallback((input: PinDialogInput) => {
     setTasks(current => {
       const existing = current.find(item => item.id === input.id);
@@ -144,7 +152,7 @@ function AdminMinimizedDialogDock({
   >
     {minimized.map(task => <div
       key={task.id}
-      className="admin-crm pointer-events-auto flex !h-auto max-h-[76px] !min-h-0 w-full min-w-0 shrink-0 items-center gap-3 overflow-hidden rounded-xl border border-border bg-card px-4 py-3 text-card-foreground shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200 ease-out motion-reduce:animate-none sm:w-[360px]"
+      className="admin-crm pointer-events-auto flex !h-auto max-h-[76px] !min-h-0 w-full min-w-0 shrink-0 items-center gap-3 overflow-hidden rounded-xl border border-border bg-card px-4 py-3 text-card-foreground shadow-2xl admin-dialog-no-animation sm:w-[360px]"
       style={{ height: "auto", minHeight: 0, maxHeight: "76px" }}
     >
       <button
