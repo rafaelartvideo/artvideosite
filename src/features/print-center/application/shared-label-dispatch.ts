@@ -1,10 +1,11 @@
 import {supabase} from "@/lib/supabase";
 import {rasterizeLabelPages} from "../presentation/LabelCanvas";
 import {type LabelDesign} from "../domain/label-design";
-import {serverOnline,calibratedLabelDesign,type SharedPrinterServer} from "../domain/printer-preference";
+import {preparePrinterLabel} from "../domain/adaptive-label";
+import {serverOnline,type SharedPrinterServer} from "../domain/printer-preference";
 const db=supabase as any;
 export async function fetchSharedPrinters(org:string):Promise<SharedPrinterServer[]>{
- const {data,error}=await db.from("union_print_servers").select("id,name,enabled,last_seen_at,printers,printer_offsets").eq("organization_id",org).order("name").limit(100);
+ const {data,error}=await db.from("union_print_servers").select("id,name,enabled,last_seen_at,printers,printer_offsets,printer_media").eq("organization_id",org).order("name").limit(100);
  if(error)throw error;return (data||[]) as SharedPrinterServer[];
 }
 export async function dispatchSharedLabel({org,destination,design,quantity,start,name,values}:{org:string;destination:string;servers:SharedPrinterServer[];design:LabelDesign;quantity:number;start:number;name:string;values:Record<string,string>}){
@@ -13,7 +14,7 @@ export async function dispatchSharedLabel({org,destination,design,quantity,start
  const fresh=await fetchSharedPrinters(org);
  const server=fresh.find(s=>s.id===id&&serverOnline(s)&&s.printers.includes(printer));
  if(!server)throw Object.assign(new Error("Printer unavailable"),{code:"P0001"});
- const payload=await rasterizeLabelPages(calibratedLabelDesign(design,server,printer),quantity,start,[],values);
+ const payload=await rasterizeLabelPages(preparePrinterLabel(design,server,printer),quantity,start,[],values);
  const dispatchId=crypto.randomUUID();
  const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:name.slice(0,100),printer_name:(server.name+" · "+printer).slice(0,100),quantity,start_position:start,design,variables:values,batch:[],dispatch_id:dispatchId});
  if(error)throw error;
