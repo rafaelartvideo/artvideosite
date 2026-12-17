@@ -1,6 +1,6 @@
 export type ElementKind = "text" | "qr" | "barcode" | "image" | "line" | "box";
 export type LabelElement = { id:string; kind:ElementKind; value:string; x:number; y:number; w:number; h:number; font:number; bold:boolean; align:"left"|"center"|"right"; rotation:number };
-export type LabelPaper = { width:number; height:number; columns:number; gap:number; margin:number; offset:number; maxWidth:number };
+export type LabelPaper = { width:number; height:number; columns:number; gap:number; margin:number; offset:number; maxWidth:number; horizontalOffset?:number; dpi?:203|300 };
 export type LabelDesign = { paper:LabelPaper; elements:LabelElement[] };
 export const DEFAULT_PAPER:LabelPaper = {width:32,height:23,columns:3,gap:3,margin:1,offset:0,maxWidth:104};
 export const PAPER_A4:LabelPaper = {width:190,height:277,columns:1,gap:0,margin:10,offset:0,maxWidth:210};
@@ -9,7 +9,7 @@ export const MAX_ELEMENTS=30;
 export const paperWidth=(p:LabelPaper)=>p.columns*p.width+(p.columns-1)*p.gap+2*p.margin;
 const finite=(n:unknown,min:number,max:number)=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
 export function validPaper(p:LabelPaper) {
- return !!p&&finite(p.width,10,200)&&finite(p.height,10,297)&&Number.isInteger(p.columns)&&finite(p.columns,1,6)&&finite(p.gap,0,15)&&finite(p.margin,0,20)&&finite(p.offset,-5,5)&&finite(p.maxWidth,20,210)&&paperWidth(p)<=p.maxWidth+0.0001;
+ return !!p&&finite(p.width,10,200)&&finite(p.height,10,297)&&Number.isInteger(p.columns)&&finite(p.columns,1,6)&&finite(p.gap,0,15)&&finite(p.margin,0,20)&&finite(p.offset,-5,5)&&finite(p.maxWidth,20,210)&&paperWidth(p)<=p.maxWidth+0.0001&&(p.horizontalOffset===undefined||finite(p.horizontalOffset,-5,5))&&(p.dpi===undefined||p.dpi===203||p.dpi===300);
 }
 export function imageSource(value:string){return /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)&&value.length<=350000;}
 const chars="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
