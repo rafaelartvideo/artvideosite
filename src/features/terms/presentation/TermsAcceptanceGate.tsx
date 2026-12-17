@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminDialog, BtnPrimary } from "@/shared/ui/admin/AdminLayout";
@@ -136,14 +136,17 @@ export function FormattedTermContent({ content }: { content: string }) {
 
 export function TermsAcceptanceGate({
   initialPending,
+  driverPortal = false,
 }: {
   initialPending: PendingOrganizationTerm[];
+  driverPortal?: boolean;
 }) {
   const { activeOrganizationId, refreshAccess } = useAuth();
   const [pending, setPending] = useState<PendingOrganizationTerm[]>(initialPending);
   const [accepted, setAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setPending(initialPending);
@@ -156,6 +159,7 @@ export function TermsAcceptanceGate({
   useEffect(() => {
     setAccepted(false);
     setError("");
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [current?.id, current?.version]);
 
   const confirm = async () => {
@@ -176,17 +180,53 @@ export function TermsAcceptanceGate({
 
   if (!current) return null;
 
-  return <AdminDialog
+  return <>
+  {driverPortal && <style>{`
+    /* The driver portal has no administrative shell header. */
+    [data-admin-dialog-content="true"].driver-terms-dialog {
+      top: calc(50dvh - var(--admin-browser-bottom-half-inset, 0px)) !important;
+      max-height: calc(100dvh - var(--admin-browser-bottom-inset, 0px) - 1rem) !important;
+    }
+    .driver-terms-dialog article { overflow-wrap: anywhere; }
+    .driver-terms-dialog article :is(h1,h2,h3,strong) { color: var(--foreground); }
+    .driver-terms-dialog article :is(p,ul,ol,blockquote) { color: var(--foreground); }
+    .driver-terms-dialog article h2 { border-color: var(--border); }
+    .driver-terms-dialog article blockquote { background: var(--muted); }
+    @media (max-width: 767px), (max-height: 480px) and (pointer: coarse) {
+      [data-admin-dialog-content="true"].driver-terms-dialog {
+        width: calc(100vw - 1rem) !important;
+        height: calc(100dvh - var(--admin-browser-bottom-inset, 0px) - 1rem) !important;
+        border-radius: 0.875rem;
+      }
+      .driver-terms-dialog > div:first-child { padding: 0.75rem 1rem; }
+      .driver-terms-dialog [data-admin-dialog-ready="true"] {
+        padding: 0.75rem 1rem;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+      }
+      .driver-terms-dialog article { padding: 0; }
+      .driver-terms-dialog article h1 { font-size: 1rem; line-height: 1.35; margin-bottom: 0.75rem; }
+      .driver-terms-dialog article h2 { font-size: 0.9375rem; line-height: 1.4; margin-top: 1rem; }
+      .driver-terms-dialog article h3 { line-height: 1.4; margin-top: 0.75rem; }
+      .driver-terms-dialog article :is(p,ul,ol,blockquote) { font-size: 0.875rem; line-height: 1.55; margin-block: 0.625rem; }
+      .driver-terms-dialog [data-admin-dialog-footer="true"] {
+        padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+      }
+    }
+  `}</style>}
+  <AdminDialog
     open
     onClose={() => undefined}
     title={current.title}
     description={`${current.organization_name} · versão ${current.version}`}
     minimizable={false}
     closable={false}
-    className="max-w-3xl"
-    footer={<div>
+    coverShell={driverPortal}
+    className={driverPortal ? "driver-terms-dialog max-w-3xl" : "max-w-3xl"}
+    bodyRef={bodyRef}
+    footer={<div className={driverPortal ? "w-full" : undefined}>
       {error && <p className="mb-3 text-sm font-semibold text-red-600">{error}</p>}
-      <label className="flex cursor-pointer items-start gap-3 text-sm font-semibold leading-5 text-[#35465c]">
+      <label className="flex cursor-pointer items-start gap-3 text-sm font-semibold leading-5 text-foreground">
         <input
           type="checkbox"
           checked={accepted}
@@ -194,12 +234,15 @@ export function TermsAcceptanceGate({
           className="mt-0.5 h-4 w-4 shrink-0 accent-[#0057e7]"
         />
         <span>
-          Li e concordo com {current.term_type === "usage" ? "os Termos de Uso" : "o Termo de Responsabilidade"} apresentados acima.
+          {current.term_type === "usage"
+            ? "Li e concordo com os Termos de Uso apresentados acima."
+            : "Li e concordo com o Termo de Responsabilidade apresentado acima."}
         </span>
       </label>
 
-      <div className="mt-4 flex justify-end">
+      <div className={driverPortal ? "mt-3 flex justify-end" : "mt-4 flex justify-end"}>
         <BtnPrimary
+          className={driverPortal ? "min-h-11 w-full md:w-auto" : undefined}
           onClick={() => void confirm()}
           disabled={!accepted || submitting}
           loading={submitting}
@@ -216,5 +259,6 @@ export function TermsAcceptanceGate({
       </p>
       <FormattedTermContent content={current.content} />
     </div>
-  </AdminDialog>;
+  </AdminDialog>
+  </>;
 }

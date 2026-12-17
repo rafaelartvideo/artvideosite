@@ -431,7 +431,7 @@ function AdminEntry() {
   if (DRIVER_HOST || /^\/admin\/motorista\/?$/.test(location.pathname)) {
     return <Suspense fallback={<AdminFallback progress={99} status="Abrindo painel do motorista" />}>
       <AdminDialogManagerProvider key={activeOrganization.organization_id}>
-        {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms}/></div> : <><DriverPortal/><DriverLocationGate/></>}
+        {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms} driverPortal/></div> : <><DriverPortal/><DriverLocationGate/></>}
       </AdminDialogManagerProvider>
     </Suspense>;
   }
