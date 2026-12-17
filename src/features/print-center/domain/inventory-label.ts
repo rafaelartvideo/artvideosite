@@ -18,7 +18,7 @@ export function inventoryLabelDesign(paper:LabelPaper,values:Record<string,strin
  if(reference)add("text",reference,1,10.2,30,3,5.5,true);
  const code=barcode39(values.sku||"");
  // Code 39 uppercases input. Preserve the exact SKU via QR when case or physical module width would be unsafe.
- if(code&&code.text===values.sku&&(30*scaleX)/code.width>=.25){
+ if(code&&code.text===values.sku&&(30*scaleX)/code.width>=.30){
   add("barcode","{{sku}}",1,13.5,30,8.8);
  }else{
   add("qr","{{sku}}",1,12.5,10,10);
