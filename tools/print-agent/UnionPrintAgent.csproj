@@ -6,6 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>UnionWorld-PrintAgent</AssemblyName>
+    <Product>Union Print Agent</Product>
+    <Company>Union World</Company>
+    <Description>Agente de impressão do Union World CRM</Description>
   </PropertyGroup>
   <ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup>
   <ItemGroup><Compile Remove="tests/**/*.cs" /></ItemGroup>
