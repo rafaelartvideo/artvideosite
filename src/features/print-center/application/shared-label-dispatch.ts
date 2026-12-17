@@ -12,7 +12,7 @@ export async function dispatchSharedLabel({org,destination,design,quantity,start
  const [id,printer]=JSON.parse(destination);
  const fresh=await fetchSharedPrinters(org);
  const server=fresh.find(s=>s.id===id&&serverOnline(s)&&s.printers.includes(printer));
- if(!server)throw Error("A impressora selecionada está indisponível. Confira o agente e atualize a lista.");
+ if(!server)throw Object.assign(new Error("Printer unavailable"),{code:"P0001"});
  const payload=await rasterizeLabelPages(calibratedLabelDesign(design,server,printer),quantity,start,[],values);
  const dispatchId=crypto.randomUUID();
  const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:name.slice(0,100),printer_name:(server.name+" · "+printer).slice(0,100),quantity,start_position:start,design,variables:values,batch:[],dispatch_id:dispatchId});
