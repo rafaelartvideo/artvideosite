@@ -26,19 +26,27 @@ export function preparePrinterLabel(design:LabelDesign,server:SharedPrinterServe
 
 // A correction shifts the ink, not the media or the row pitch. Fit the whole design
 // proportionally into a safe rectangle; preserve relative layout and leave barcode quiet zones.
-export function safePrintDesign(design:LabelDesign):LabelDesign{
+export function safePrintDesign(design:LabelDesign,values:Record<string,string>={}):LabelDesign{
  const p=design.paper;
  if(!validPaper(p)||!design.elements.length)return design;
  const pad=Math.min(1.25,p.width/10,p.height/10);
- const left=Math.min(...design.elements.map(e=>e.x)),top=Math.min(...design.elements.map(e=>e.y));
- const right=Math.max(...design.elements.map(e=>e.x+e.w)),bottom=Math.max(...design.elements.map(e=>e.y+e.h));
+ // Text boxes may cover the entire paper even when the ink occupies one line.
+ // Compact unrotated text boxes first, so real calibration is not cancelled by empty space.
+ const elements=design.elements.map(e=>{
+  if(e.kind!=="text"||e.rotation!==0)return e;
+  const v=resolveVariables(e.value,values),fit=fitLabelText(v,e);
+  const w=Math.min(e.w,Math.max(.5,fit.width+.65)),h=Math.min(e.h,Math.max(.5,fit.lines.length*fit.lineHeight+.5));
+  return {...e,x:e.x+(e.align==="center"?(e.w-w)/2:e.align==="right"?e.w-w:0),y:e.y+(e.h-h)/2,w,h,font:Math.max(4,fit.font*72/25.4)};
+ });
+ const left=Math.min(...elements.map(e=>e.x)),top=Math.min(...elements.map(e=>e.y));
+ const right=Math.max(...elements.map(e=>e.x+e.w)),bottom=Math.max(...elements.map(e=>e.y+e.h));
  const bw=Math.max(.5,right-left),bh=Math.max(.5,bottom-top);
  const scale=Math.min(1,(p.width-2*pad)/bw,(p.height-2*pad)/bh);
  const w=bw*scale,h=bh*scale;
  const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
  const x=clamp((left+right)/2+(p.horizontalOffset??0)-w/2,pad,p.width-pad-w);
  const y=clamp((top+bottom)/2+p.offset-h/2,pad,p.height-pad-h);
- return {paper:{...p,offset:0,horizontalOffset:0},elements:design.elements.map(e=>({...e,x:x+(e.x-left)*scale,y:y+(e.y-top)*scale,w:e.w*scale,h:e.h*scale,font:Math.max(4,e.font*scale)}))};
+ return {paper:{...p,offset:0,horizontalOffset:0},elements:elements.map(e=>({...e,x:x+(e.x-left)*scale,y:y+(e.y-top)*scale,w:e.w*scale,h:e.h*scale,font:Math.max(4,e.font*scale)}))};
 }
 export function assertPrintableCodes(design:LabelDesign,values:Record<string,string>){
  for(const e of design.elements){
@@ -82,7 +90,7 @@ export function fitLabelText(value:string,e:LabelElement,measure:Measure=(v,f)=>
   while(chars.length&&measure(chars.join("")+"…",font)>width)chars.pop();
   lines[last]=measure("…",font)<=width?chars.join("")+"…":"";
  }
- return {font,lines,lineHeight:font*1.22,truncated:clipped};
+ return {font,lines,width:Math.max(0,...lines.map(l=>measure(l,font))),lineHeight:font*1.22,truncated:clipped};
 }
 export function printRasterRatio(width:number,height:number,dpi:number=203){
  return Math.min(dpi/25.4,2999/width,3499/height,Math.sqrt(8_990_000/(width*height)));
