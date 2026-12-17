@@ -53,8 +53,9 @@ export function InventoryLabelDialog({organizationId,product,products,onClose}:{
   try{
    // Re-check the local station at dispatch time; a cached detection must not redirect to another PC.
    const mobile=isMobilePrintClient();
-   const actual=selection??(mobile?destination:resolveStationDestination(await fetchSharedPrinters(organizationId),saved,await detectLocalPrintStation(),false));
-   if(actual==="choose"){notifyAdmin("Selecione a impressora deste computador.","error");return;}
+   const localCheck=!selection&&!mobile?await Promise.all([fetchSharedPrinters(organizationId),detectLocalPrintStation()]):null;
+   const actual=selection??(localCheck?resolveStationDestination(localCheck[0],saved,localCheck[1],false):destination);
+   if(actual==="choose"||actual==="none"){notifyAdmin("Selecione a impressora deste computador.","error");return;}
    const useBrowser=actual==="browser";
    if(useBrowser){popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir.");const localDesign=inventoryLabelDesign(localPaper,seed.values),localStart=Math.min(start,localPaper.columns);await recordBrowserLabel({org:organizationId,design:localDesign,quantity,start:localStart,name:seed.name,values:seed.values});renderLabelPrint(popup,localDesign,quantity,localStart,[],seed.values);notifyAdmin("Prévia preparada.","success");}
    else{
