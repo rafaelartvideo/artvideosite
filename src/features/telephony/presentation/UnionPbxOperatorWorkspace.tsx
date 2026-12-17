@@ -6,7 +6,7 @@ import { useWhatsAppConversationModal } from "@/features/whatsapp-channels/prese
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowLeft, ChevronLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ContactRound, Headphones, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, Settings2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ChevronLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ContactRound, Headphones, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Reply, Search, Settings2, X } from "lucide-react";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminProgressiveViewport } from "@/shared/ui/admin/AdminProgressiveViewport";
 import { RecordingsList } from "@/features/customers/presentation/CustomerRecordings";
@@ -421,7 +421,7 @@ export function UnionPbxOperatorWorkspace({
                     className="admin-filter-control">
                     {value==="realizadas"&&<PhoneOutgoing size={15} className="text-primary"/>}
                     {value==="atendidas"&&<PhoneIncoming size={15} className="text-emerald-600 dark:text-emerald-400"/>}
-                    {value==="nao_retornadas"&&<PhoneMissed size={15} className="text-red-600 dark:text-red-400"/>}{value==="sem_cadastro"&&<ContactRound size={15}/>} {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600 dark:text-red-400"/>}{value==="fora"&&<Clock size={15} className="text-amber-500"/>}{value==="feriado"&&<CalendarDays size={15} className="text-purple-500"/>}{value==="ura"&&<Network size={15} className="text-blue-500"/>}
+                    {value==="nao_retornadas"&&<Reply size={15} className="text-red-600 dark:text-red-400"/>}{value==="sem_cadastro"&&<ContactRound size={15}/>} {value==="perdidas"&&<PhoneMissed size={15} className="text-red-600 dark:text-red-400"/>}{value==="fora"&&<Clock size={15} className="text-amber-500"/>}{value==="feriado"&&<CalendarDays size={15} className="text-purple-500"/>}{value==="ura"&&<Network size={15} className="text-blue-500"/>}
                     {label}
                   </button>)}
               </div>
