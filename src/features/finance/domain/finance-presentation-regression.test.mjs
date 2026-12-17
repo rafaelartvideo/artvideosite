@@ -577,12 +577,12 @@ test("baixa e correção compartilham rodapé fixo e controles do CRM",()=>{
  assert.doesNotMatch(dialog,/className="space-y-2 rounded-lg border border-border p-2"/);
  assert.match(correction,/role="checkbox" aria-checked=\{r.received\}/);
  assert.match(correction,/translate-x-\[18px\]/);
- assert.match(correction,/transition-\[grid-template-columns,opacity\]/);
+ assert.doesNotMatch(correction,/transition-\[grid-template-columns,opacity\]/);
  assert.match(correction,/<Popover open=\{moreOpen\} onOpenChange=\{setMoreOpen\}><PopoverTrigger asChild><button/);
  assert.match(correction,/split\(n\);setMoreOpen\(false\)/);
  assert.doesNotMatch(correction,/Total distribuído:/);
  assert.match(correction,/sum!==editableTotal&&<p role="alert"/);
- assert.match(reasons,/transition-\[grid-template-columns\]/);
+ assert.doesNotMatch(reasons,/transition-\[grid-template-columns\]/);
  assert.match(reasons,/creating\?<Check size=\{17\}\/>:<Plus size=\{17\}\/>/);
  assert.match(reasons,/onChange\(previousValue\)/);
 });
