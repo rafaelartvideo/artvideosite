@@ -114,4 +114,31 @@ do $$begin
  begin perform public.uni_knowledge_semantic_candidates('00000000-0000-4000-8000-000000000001','imagem',true);raise exception 'unexpected semantic access';exception when insufficient_privilege then null;end;
 end$$;
 reset role;
+set role service_role;
+do $$declare entry_id uuid; foreign_id uuid; rid uuid; v real[]; titles text[]; state text; report jsonb;
+begin
+ v:=array[1::real]||array_fill(0::real,array[255]);
+ select id into entry_id from public.uni_knowledge where title='Caso A';
+ select id into foreign_id from public.uni_knowledge where title='Caso B';
+ begin perform public.uni_knowledge_index_claim('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011',foreign_id,false);raise exception 'unexpected foreign index';exception when others then if sqlerrm not like '%aprovado indisponível%' then raise; end if;end;
+ select reservation_id into rid from public.uni_knowledge_index_claim('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011',entry_id,false);
+ begin perform public.uni_knowledge_index_claim('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011',entry_id,false);raise exception 'duplicate index';exception when others then if sqlerrm not like '%pendente de conciliação%' then raise;end if;end;
+ state:=public.uni_knowledge_index_finish(entry_id,rid,v,1000,false);
+ if state<>'ready' then raise exception 'vector failed %',state;end if;
+ select array_agg(title) into titles from public.uni_knowledge_vector_search('00000000-0000-4000-8000-000000000001',v,true);
+ if titles is distinct from array['Caso A'] then raise exception 'vector match failed %',titles;end if;
+ if exists(select 1 from public.uni_knowledge_vector_search('00000000-0000-4000-8000-000000000002',v,true)) then raise exception 'private vector leaked';end if;
+ if exists(select 1 from public.uni_knowledge_vector_search('00000000-0000-4000-8000-000000000001',v,false)) then raise exception 'private vector without permission';end if;
+ report:=public.uni_agent_usage_summary('00000000-0000-4000-8000-000000000001');
+ if (report->>'index_jobs')::integer<>1 or (report->>'embedding_tokens')::integer<>11000 then raise exception 'index ledger mismatch %',report;end if;
+ update public.uni_knowledge set status='archived' where id=entry_id;
+ if exists(select 1 from public.uni_knowledge_vector_search('00000000-0000-4000-8000-000000000001',v,true)) then raise exception 'archived vector leaked';end if;
+ if exists(select 1 from public.uni_knowledge where id=entry_id and index_vector is not null) then raise exception 'archived vector retained';end if;
+end$$;
+reset role;
+set role authenticated;
+do $$begin
+ begin perform public.uni_knowledge_vector_search('00000000-0000-4000-8000-000000000001',array_fill(0::real,array[256]),true);raise exception 'unexpected vector access';exception when insufficient_privilege then null;end;
+end$$;
+reset role;
 select 'Uni SQL fixture passed' as result;
