@@ -94,6 +94,7 @@ declare v jsonb; sid uuid;
 begin
  if not private.order_type_flow_enabled(p_org,p_type) then return null;end if;
  select st.situation_flow->'events' into v from public.service_types st where st.organization_id=p_org and st.id=p_type;
+ if p_event is null then return null;end if;
  if v?p_event then
   if v->p_event='null'::jsonb then return null;end if;
   select s.id into sid from public.os_situations s where s.organization_id=p_org and s.id=(v->>p_event)::uuid and s.is_active;
@@ -256,6 +257,10 @@ begin
  b:='private.order_type_flow_reserved(new.organization_id,new.service_type_id,new.situation_id)';
  if position(a in d)=0 then raise exception 'Contrato de validação de situação mudou';end if;
  execute replace(d,a,b);
+ d:=replace(pg_get_functiondef('private.set_service_order_situation_started_at()'::regprocedure),chr(13),'');
+ a:='new.situation_started_at := clock_timestamp();';
+ if position(a in d)=0 then raise exception 'Contrato de início de situação mudou';end if;
+ execute replace(d,a,'new.situation_started_at := coalesce(new.completed_at,new.cancelled_at,clock_timestamp());');
  d:=replace(pg_get_functiondef('private.track_service_order_situation_visit()'::regprocedure),chr(13),'');
  a:='  elsif new.completed_at is distinct from old.completed_at and new.completed_at is not null then';
  b:='  end if;'||chr(10)||'  if (new.completed_at is distinct from old.completed_at and new.completed_at is not null) or (new.cancelled_at is distinct from old.cancelled_at and new.cancelled_at is not null) then';
@@ -274,6 +279,38 @@ begin
  execute replace(d,a,a||chr(10)||'          ''situation_flow'', item.situation_flow,');
 end
 $patch$;
+
+
+do $entry$
+declare d text; a text; b text;
+begin
+ d:=pg_get_functiondef('public.create_service_order_return_v1(uuid,text,text)'::regprocedure);
+ a:=' if v_situation is null then raise exception';
+ b:=' select coalesce((select s.id from public.service_types st join public.os_situations s
+      on s.organization_id=st.organization_id and s.id=(st.situation_flow->''events''->>''return_started'')::uuid and s.is_active
+      where st.organization_id=v_root.organization_id and st.id=v_root.service_type_id
+        and (st.situation_flow->>''enabled'')::boolean is true),v_situation) into v_situation;
+'||a;
+ if position(a in d)=0 then raise exception 'Contrato de início do retorno mudou';end if;
+ execute replace(d,a,b);
+ d:=pg_get_functiondef('public.reopen_service_order_as_new_v2(uuid,text)'::regprocedure);
+ a:='  if v_situation is null then raise exception';
+ b:='  if private.order_type_flow_enabled(v_source.organization_id,v_source.service_type_id)
+     and not exists(select 1 from public.service_types st where st.id=v_source.service_type_id and st.organization_id=v_source.organization_id and st.is_disposal) then
+    v_situation:=coalesce(private.order_type_flow_target(v_source.organization_id,v_source.service_type_id,''reopened'',''assessment''),v_situation);
+  end if;
+'||a;
+ if position(a in d)=0 then raise exception 'Contrato de reabertura mudou';end if;
+ execute replace(d,a,b);
+ -- These existing creation RPCs do not set an intake mode. Allow their configured
+ -- initial situations even when they are not part of the manual SLA list.
+ d:=pg_get_functiondef('public.validate_service_order_type_situation()'::regprocedure);
+ a:='if new.situation_id=private.order_flow_lifecycle_target(null::public.service_orders,new) then return new;end if;';
+ b:=a||chr(10)||'    if new.order_intake_mode is null and new.situation_id=private.order_type_flow_target(new.organization_id,new.service_type_id,case when new.return_root_id is not null then ''return_started'' else ''reopened'' end,''assessment'') then return new;end if;';
+ if position(a in d)=0 then raise exception 'Contrato de validação da entrada mudou';end if;
+ execute replace(d,a,b);
+end
+$entry$;
 
 -- Existing opt-in organizations receive the new default situations, never rewrite historical orders.
 update public.organization_company_settings set automatic_order_situations=true where automatic_order_situations;
