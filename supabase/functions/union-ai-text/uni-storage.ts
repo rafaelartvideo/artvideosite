@@ -82,9 +82,9 @@ export async function handleUniManagement(db:any,scope:UniScope,body:any,permiss
  }
  if(!canManage)return reply("Sem permissão para gerenciar conhecimento.",403);
  if(body.action==="uni_knowledge_list"){
-  const {data,error}=await db.from("uni_knowledge").select("id,category,brand,model,component,title,body,source_url,source_kind,status,created_at")
+  const {data,error}=await db.from("uni_knowledge").select("id,category,brand,model,component,title,body,source_url,source_kind,status,created_at,index_state,indexed_at")
   .eq("organization_id",scope.organizationId).order("created_at",{ascending:false}).limit(100);
-  return error?reply("Não foi possível carregar a base técnica.",503):respond({success:true,entries:data||[]});
+  return error?reply("Não foi possível carregar a base técnica.",503):respond({success:true,entries:data||[],index_available:Deno.env.get("UNI_PERSISTENT_INDEX_ENABLED")==="true"});
  }
  if(body.action==="uni_knowledge_create"){
   const text=(k:string,n:number)=>typeof body[k]==="string"?body[k].trim().slice(0,n):"";
