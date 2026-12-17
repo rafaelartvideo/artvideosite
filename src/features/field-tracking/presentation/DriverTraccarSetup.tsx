@@ -47,11 +47,11 @@ export function TraccarJourneyStatus({pending,tracker,refresh}:{org:string;shift
  const live=tracker.is_active&&fresh(tracker.last_seen_at)&&(pending||(tracker.is_sharing&&fresh(tracker.last_recorded_at)));
  const android=/Android/i.test(navigator.userAgent);
  const stamp=pending?tracker.last_seen_at:tracker.last_recorded_at;
- return <AdminCard className="mb-3 space-y-2 p-3">
-  <div className="flex flex-wrap items-center justify-between gap-2" role="status">
-   <div className="flex min-w-0 items-center gap-2"><Radio size={18} className={live?"shrink-0 text-emerald-600":"shrink-0 text-amber-500"}/><div className="min-w-0"><p className={"text-sm font-semibold "+(live?"text-emerald-600":"text-amber-600")}>{live?(pending?"Traccar conectado":"GPS conectado"):"GPS sem sinal recente"}</p>{stamp&&<p className="text-xs text-muted-foreground">{pending?"Último contato: ":"Última posição: "}{new Date(stamp).toLocaleTimeString("pt-BR")}</p>}</div></div>
-   {!live&&android&&<AdminButton size="sm" onClick={()=>window.location.assign(TRACCAR_OPEN_INTENT)}><ExternalLink size={15}/> Abrir aplicativo GPS</AdminButton>}
+ return <AdminCard className="space-y-1.5 p-2.5">
+  <div className="flex min-w-0 items-center justify-between gap-2" role="status">
+   <div className="flex min-w-0 items-center gap-2"><Radio size={16} className={live?"shrink-0 text-emerald-600":"shrink-0 text-amber-500"}/><div className="min-w-0"><p className={"text-xs font-semibold "+(live?"text-emerald-600 dark:text-emerald-300":"text-amber-700 dark:text-amber-300")}>{live?"GPS conectado":"GPS sem sinal recente"}</p>{!live&&stamp&&<p className="text-[11px] text-muted-foreground">{pending?"Contato: ":"Posição: "}{new Date(stamp).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</p>}</div></div>
+   {!live&&android&&<AdminButton size="sm" onClick={()=>window.location.assign(TRACCAR_OPEN_INTENT)}><ExternalLink size={14}/> Abrir GPS</AdminButton>}
   </div>
-  {!live&&<><p className="text-xs text-muted-foreground">Ative o rastreamento no Traccar Client e volte ao painel para verificar a conexão.</p><div className="flex flex-wrap items-center gap-3"><a className="text-xs font-semibold text-primary underline" href={android?TRACCAR_PLAY_STORE:TRACCAR_CLIENT_SITE} target="_blank" rel="noopener noreferrer">{android?"Não abriu? Abrir na Play Store":"Instalar ou abrir o Traccar pela loja"}</a><AdminButton size="sm" variant="secondary" onClick={refresh}>Verificar conexão</AdminButton></div></>}
+  {!live&&<details className="text-xs text-muted-foreground"><summary className="w-fit cursor-pointer font-medium">Ajuda com a conexão</summary><p className="mt-1">Ative o rastreamento no Traccar Client e volte ao painel.</p><div className="mt-2 flex flex-wrap items-center gap-2"><a className="text-xs font-semibold text-primary underline" href={android?TRACCAR_PLAY_STORE:TRACCAR_CLIENT_SITE} target="_blank" rel="noopener noreferrer">Instalar aplicativo GPS</a><AdminButton size="sm" variant="secondary" onClick={refresh}>Verificar conexão</AdminButton></div></details>}
  </AdminCard>;
 }
