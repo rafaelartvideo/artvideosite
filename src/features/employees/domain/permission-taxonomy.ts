@@ -429,7 +429,7 @@ export type PermissionPresentationKind = "visual" | "actions";
 // editar/excluir. TODAS as colunas pertencem a Visualização > [Módulo] > Tabela.
 export function permissionPresentationKind(permission: PermissionRecord): PermissionPresentationKind {
   const key = String(permission.key || "");
-  if (key === "internal_chat.use") return "visual";
+  if (key === "internal_chat.use" || key === "documents.quick_print.use") return "visual";
   if (key.includes(".table.") || key.includes(".column.")) return "visual";
   if (key.endsWith(".view") || key.endsWith(".view_all") || key.endsWith(".view_others")
     || key.endsWith(".read") || key.startsWith("orders.section.")
@@ -455,4 +455,11 @@ export function permissionLabelForEditor(permission: PermissionRecord) {
 
 export function permissionLabel(permission: PermissionRecord) {
   return String(permission.label || permission.description || permission.key);
+}
+
+// Detailed column visibility remains independently configurable, but is collapsed
+// by default. Never remove these keys from the catalogue or persisted ACLs.
+export function permissionEditorAdvanced(permission: PermissionRecord) {
+  const key=String(permission.key||"");
+  return (key.includes(".table.") && !key.endsWith(".table.view")) || key.includes(".column.");
 }
