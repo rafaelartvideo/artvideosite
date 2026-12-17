@@ -104,7 +104,7 @@ export function renderServiceOrderLabel(
     : "";
   const label = special
     ? `<div class="label-content special-label">${specialLines.map((line,i)=>`<div class="special-line" style="font-size:${line.font}pt;height:${line.h}mm;font-weight:${i===2?700:900}">${escapeHtml(line.value)}</div>`).join("")}</div>`
-    : `<div class="label-content">`
+    : `<div class="label-content">
       <strong class="order-number" style="font-size: ${osFontSize}pt">${escapeHtml(osLabel)}</strong>
       ${caption}
     </div>`;
