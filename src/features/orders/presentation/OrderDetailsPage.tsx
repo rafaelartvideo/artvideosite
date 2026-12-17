@@ -553,6 +553,7 @@ export function OrderDetailsPage(props: Props) {
         customerId: detail.customer_id || undefined,
         phone: String((detail.customer as any)?.whatsapp || (detail.customer as any)?.phone || ""),
         customerName: String((detail.customer as any)?.full_name || (detail.customer as any)?.trade_name || (detail.customer as any)?.legal_name || ""),
+        onOpenQuote:()=>setDetailSection("products-services"),
         documentOptions:getWhatsAppDocumentOptions(),
         loadDocumentOptions:loadWhatsAppDocumentOptions,
         prepareDocument: !pendingEquipment && (canPrintDocuments || canSendFiscalFiles) ? buildWhatsAppTemplateDocument : undefined,

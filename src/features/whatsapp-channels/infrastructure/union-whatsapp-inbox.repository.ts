@@ -630,7 +630,7 @@ export async function listUnionWhatsAppProtocols(
 }
 
 export type UnionWhatsAppParticipant = { user_id:string; name:string; status:"active"|"requested"; requested_by:string|null; decided_by:string|null; created_at:string; updated_at:string };
-export type UnionWhatsAppInboxAction = "participants" | "participant_add" | "participant_respond" | "participant_remove" | "participant_request_protocol" | "os_join" | "contact_join" | "crm_contact_save" | "assume" | "return_queue" | "finish" | "reopen" | "mark_read" | "send_text" | "members" | "transfer" | "send_media" | "sticker_send" | "sticker_list" | "sticker_saved_ids" | "sticker_prepare" | "sticker_commit" | "sticker_save" | "sticker_favorite" | "sticker_remove" | "media_view" | "start" | "check_number" | "number_verification_status" | "contact_names_batch" | "channel_status" | "prepare_media" | "resolve_contact" | "contact_avatar" | "customer_match" | "departments_list" | "department_save" | "department_members" | "department_set_member" | "operator_list" | "operator_filter_list" | "operator_set" | "role_permissions_list" | "role_permissions_save" | "queue_default" | "queue_settings_get" | "queue_settings_save" | "transfer_department" | "handoff_history" | "order_recipients" | "order_options" | "order_link" | "order_created_link" | "presence_subscribe" | "contacts_list" | "contacts_avatar" | "contacts_groups" | "contacts_groups_avatar" | "contacts_groups_manage" | "contacts_crm_match" | "contacts_import" | "contacts_save" | "contacts_import_device" | "contacts_import_batch" | "contacts_apply_names" | "contacts_history";
+export type UnionWhatsAppInboxAction = "participants" | "participant_add" | "participant_respond" | "participant_remove" | "participant_request_protocol" | "order_quote_contact_gate" | "os_join" | "contact_join" | "crm_contact_save" | "assume" | "return_queue" | "finish" | "reopen" | "mark_read" | "send_text" | "members" | "transfer" | "send_media" | "sticker_send" | "sticker_list" | "sticker_saved_ids" | "sticker_prepare" | "sticker_commit" | "sticker_save" | "sticker_favorite" | "sticker_remove" | "media_view" | "start" | "check_number" | "number_verification_status" | "contact_names_batch" | "channel_status" | "prepare_media" | "resolve_contact" | "contact_avatar" | "customer_match" | "departments_list" | "department_save" | "department_members" | "department_set_member" | "operator_list" | "operator_filter_list" | "operator_set" | "role_permissions_list" | "role_permissions_save" | "queue_default" | "queue_settings_get" | "queue_settings_save" | "transfer_department" | "handoff_history" | "order_recipients" | "order_options" | "order_link" | "order_created_link" | "presence_subscribe" | "contacts_list" | "contacts_avatar" | "contacts_groups" | "contacts_groups_avatar" | "contacts_groups_manage" | "contacts_crm_match" | "contacts_import" | "contacts_save" | "contacts_import_device" | "contacts_import_batch" | "contacts_apply_names" | "contacts_history";
 
 export async function operateUnionWhatsAppInbox(
   organizationId: string,
@@ -642,6 +642,7 @@ export async function operateUnionWhatsAppInbox(
 ): Promise<{ success: true; already_sent?: boolean; provider_confirmed?: boolean; message_id?: string; provider_message_id?: string; conversation_id?: string; contact_name?: string; name_source?: "agenda"|"agenda_whatsapp"|"conversa"|"whatsapp"|null; avatar_url?: string | null; contacts?: UnionWhatsAppContact[]; groups?: UnionWhatsAppGroup[]; group?: UnionWhatsAppGroupDetails; jid?:string; changed?:number; invite_link?:string; invite_info?:UnionWhatsAppInviteInfo; requests?:UnionWhatsAppGroupJoinRequest[]; history_available?:boolean; messages?:UnionWhatsAppGroupMessage[]; next_before?:number|null; history?: UnionWhatsAppContactChange[]; has_more?: boolean; total?: number; imported?: number; truncated?: boolean; contact?: UnionWhatsAppContact; phone?: string; verified?: boolean; verified_at?: string | null; adjusted?: boolean; distinct_identities?: boolean; verified_name?: string; alternatives?: Array<{phone:string;query?:string;verified_name?:string}>; customer?: {id:string;name:string;customer_type?:string|null;gender?:string|null;document?:string|null;cnpj?:string|null;trade_name?:string|null;legal_name?:string|null;email?:string|null;phone?:string|null;whatsapp?:string|null;state_registration?:string|null;municipal_registration?:string|null;addresses?:Array<{id:string;street:string|null;number:string|null;complement:string|null;neighborhood:string|null;city:string|null;state:string|null;zip_code:string|null;reference:string|null;is_default:boolean|null}>} | null; ambiguous?: boolean; channel_connected?: boolean; channel_id?: string|null; channel_phone?: string|null; staff_role?: "manager"|"operator"|"both"|null; capabilities?: Record<string,boolean>; capability_definitions?: Array<{key:string;label:string;category:"Conversas"|"Administração";sort_order:number;manager:boolean;operator:boolean}>; upload_path?: string; upload_token?: string; url?: string; download_url?: string|null; filename?: string; mime?: string; members?: Array<{id:string;name:string}>; departments?: Array<{id:string;name:string;is_active:boolean;is_default?:boolean}>; member_ids?: string[]; operators?: Array<{id:string;name:string;eligible:boolean;can_attend:boolean;is_active:boolean;staff_role:"manager"|"operator"|"both";is_manager?:boolean}>;
   operator_counts?: Record<string,number>;
   participants?: UnionWhatsAppParticipant[]; participation_status?: "requested" | "active";
+  quote_contact_state?: "allowed"|"fill"|"forward"|"resend";
   found?: boolean; shortcut_token?: string; can_start?: boolean; first_message_sent?: boolean; signature_next_action?: "assume" | "restart"; participating?: boolean; responsible_name?: string | null;
   queue_settings?: UnionWhatsAppQueueSettings;
   stickers?: UnionWhatsAppSavedSticker[]; saved_message_ids?: string[]; sticker_id?: string; already_saved?: boolean;
@@ -690,19 +691,19 @@ export async function operateUnionWhatsAppInbox(
  * The regular private-media pipeline starts the protocol after provider confirmation. */
 export async function startUnionWhatsAppWithFirstAttachment(
   organizationId:string,phone:string,contactName:string,message:string,file:File,
-  clientMessageId:string,shortcutToken?:string,
+  clientMessageId:string,shortcutToken?:string,sourceOrderId?:string,
 ):Promise<string>{
   const text=message.trim();
   const kind=file.type==="image/webp"?"sticker":file.type.startsWith("image/")?"image":
     file.type.startsWith("audio/")?"audio":file.type.startsWith("video/")?"video":"file";
   if(text.length>3900 || (kind==="sticker"&&text))throw Error("Legenda inválida para este anexo.");
   const draft=await operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"start",{
-    phone,contact_name:contactName,first_message:"",first_attachment:true,client_message_id:clientMessageId,shortcut_token:shortcutToken,
+    phone,contact_name:contactName,first_message:"",first_attachment:true,client_message_id:clientMessageId,shortcut_token:shortcutToken,service_order_id:sourceOrderId,
   });
   const conversationId=draft.conversation_id;
   if(!conversationId)throw Error("Não foi possível preparar o envio inicial.");
   const base={media_name:file.name,media_mime:file.type,media_type:kind,media_size:file.size,
-    client_message_id:clientMessageId,first_media:true,shortcut_token:draft.shortcut_token||shortcutToken};
+    client_message_id:clientMessageId,first_media:true,shortcut_token:draft.shortcut_token||shortcutToken,service_order_id:sourceOrderId};
   const upload=await operateUnionWhatsAppInbox(organizationId,conversationId,"prepare_media",base);
   if(!upload.upload_path||!upload.upload_token)throw Error("O envio seguro do arquivo não foi autorizado.");
   const {error}=await supabase.storage.from("union-whatsapp-media")
@@ -721,7 +722,7 @@ export async function startUnionWhatsAppWithFirstMessage(
   clientMessageId:string=crypto.randomUUID(),
   onConfirmed?:(conversationId:string,providerMessageId:string)=>void,
   expectedClosedConversationId?:string,
-  shortcutToken?:string,
+  shortcutToken?:string,sourceOrderId?:string,
 ):Promise<string>{
   const text=message.trim();
   if(!text)throw new Error("Digite a primeira mensagem antes de iniciar o atendimento.");
@@ -729,7 +730,7 @@ export async function startUnionWhatsAppWithFirstMessage(
   // start + envio são tratados como uma única intenção no backend.
   // A ponte confirma a mensagem antes da criação/reabertura do protocolo.
   const sent=await operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"start",{
-    phone,contact_name:contactName,first_message:text,client_message_id:clientMessageId,shortcut_token:shortcutToken,
+    phone,contact_name:contactName,first_message:text,client_message_id:clientMessageId,shortcut_token:shortcutToken,service_order_id:sourceOrderId,
     ...(expectedClosedConversationId ? {linked_conversation_id:expectedClosedConversationId} : {}),
   });
   if(!sent.conversation_id || !sent.first_message_sent)

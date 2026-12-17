@@ -46,7 +46,7 @@ const envKey = (oldName: string, modernName: string) => {
     return String(data.default || Object.values(data)[0] || "");
   } catch { return ""; }
 };
-type ShortcutGrant={org:string;actor:string;channel:string;account:string;phone:string;threadPhone?:string;thread:string|null;exp:number};
+type ShortcutGrant={org:string;actor:string;channel:string;account:string;phone:string;threadPhone?:string;thread:string|null;orderId?:string;exp:number};
 const shortcutPhone=(value:unknown)=>{const digits=String(value||"").replace(/\D/g,"");return digits.length===10||digits.length===11?"55"+digits:digits;};
 async function shortcutKey(secret:string){return crypto.subtle.importKey("raw",encoder.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);}
 async function issueShortcutGrant(secret:string,grant:Omit<ShortcutGrant,"exp">){
@@ -212,8 +212,8 @@ Deno.serve(async request => {
     const org=String(body.organization_id || "");
     const conversationId=String(body.conversation_id || "");
     const action=String(body.action || "");
-    if (!uuid(org) || (!["participant_request_protocol","order_recipients","os_join","contact_join","start","crm_contact_save","check_number","number_verification_status","contact_names_batch","channel_status","role_permissions_list","role_permissions_save","departments_list","department_save","department_members","department_set_member","operator_list","operator_filter_list","operator_set","queue_default","queue_settings_get","queue_settings_save","contacts_list","contacts_import","contacts_import_device","contacts_import_batch","contacts_apply_names","contacts_save","contacts_avatar","contacts_groups","contacts_groups_avatar","contacts_groups_manage","contacts_crm_match","contacts_history"].includes(action) && !uuid(conversationId)) ||
-      !["participants","participant_add","participant_respond","participant_remove","participant_request_protocol","order_recipients","os_join","contact_join","assume","return_queue","finish","reopen","mark_read","send_text","send_media","sticker_send","sticker_list","sticker_saved_ids","sticker_prepare","sticker_commit","sticker_save","sticker_favorite","sticker_remove","media_view","members","transfer","start","crm_contact_save","check_number","number_verification_status","contact_names_batch","channel_status","role_permissions_list","role_permissions_save","prepare_media","resolve_contact","contact_avatar","customer_match","departments_list","department_save","department_members","department_set_member","transfer_department","handoff_history","order_options","order_link","order_created_link","presence_subscribe","operator_list","operator_filter_list","operator_set","queue_default","queue_settings_get","queue_settings_save","contacts_list","contacts_import","contacts_import_device","contacts_import_batch","contacts_apply_names","contacts_save","contacts_avatar","contacts_groups","contacts_groups_avatar","contacts_groups_manage","contacts_crm_match","contacts_history"].includes(action)) {
+    if (!uuid(org) || (!["participant_request_protocol","order_quote_contact_gate","order_recipients","os_join","contact_join","start","crm_contact_save","check_number","number_verification_status","contact_names_batch","channel_status","role_permissions_list","role_permissions_save","departments_list","department_save","department_members","department_set_member","operator_list","operator_filter_list","operator_set","queue_default","queue_settings_get","queue_settings_save","contacts_list","contacts_import","contacts_import_device","contacts_import_batch","contacts_apply_names","contacts_save","contacts_avatar","contacts_groups","contacts_groups_avatar","contacts_groups_manage","contacts_crm_match","contacts_history"].includes(action) && !uuid(conversationId)) ||
+      !["participants","participant_add","participant_respond","participant_remove","participant_request_protocol","order_quote_contact_gate","order_recipients","os_join","contact_join","assume","return_queue","finish","reopen","mark_read","send_text","send_media","sticker_send","sticker_list","sticker_saved_ids","sticker_prepare","sticker_commit","sticker_save","sticker_favorite","sticker_remove","media_view","members","transfer","start","crm_contact_save","check_number","number_verification_status","contact_names_batch","channel_status","role_permissions_list","role_permissions_save","prepare_media","resolve_contact","contact_avatar","customer_match","departments_list","department_save","department_members","department_set_member","transfer_department","handoff_history","order_options","order_link","order_created_link","presence_subscribe","operator_list","operator_filter_list","operator_set","queue_default","queue_settings_get","queue_settings_save","contacts_list","contacts_import","contacts_import_device","contacts_import_batch","contacts_apply_names","contacts_save","contacts_avatar","contacts_groups","contacts_groups_avatar","contacts_groups_manage","contacts_crm_match","contacts_history"].includes(action)) {
       return json({success:false,error:"Operação inválida."},400);
     }
     const scoped=createClient(baseUrl,publicKey,{
@@ -313,6 +313,58 @@ Deno.serve(async request => {
       !((action==="start" || action==="check_number") && shortcutNumberAllowed) &&
       !(action==="operator_list" && capabilities.manage_queues)){
       return json({success:false,error:"Seu perfil não possui permissão para esta operação."},403);
+    }
+
+    // Read the current saved quote version, never the editable situation or client-provided state.
+    const orderContactGate=async(orderId:string)=>{
+      if(!uuid(orderId)||!permissions.has("orders.details.view"))return {state:"unavailable",error:"Sem permissão para consultar a OS."};
+      const {data:order,error:orderError}=await scoped.from("service_orders")
+        .select("id,service_type_id,return_root_id,return_classification,completed_at,cancelled_at")
+        .eq("organization_id",org).eq("id",orderId).maybeSingle();
+      if(orderError)throw orderError;
+      if(!order)return {state:"unavailable",error:"OS não encontrada nesta empresa."};
+      if(permissions.has("orders.quote_contact.override"))return {state:"allowed"};
+      const {data:config,error:configError}=await admin.from("organization_company_settings")
+        .select("require_forwarded_quote_before_contact").eq("organization_id",org).maybeSingle();
+      if(configError)throw configError;
+      if(config?.require_forwarded_quote_before_contact!==true||order.completed_at||order.cancelled_at)return {state:"allowed"};
+      let required=false;
+      if(order.return_root_id)required=["unrelated","not_covered"].includes(String(order.return_classification));
+      else if(order.service_type_id){
+        const {data:type,error:typeError}=await admin.from("service_types").select("quote_workflow_enabled")
+          .eq("organization_id",org).eq("id",order.service_type_id).maybeSingle();
+        if(typeError)throw typeError;
+        if(!type)return {state:"unavailable",error:"Não foi possível identificar o tipo de atendimento."};
+        required=type.quote_workflow_enabled===true;
+      }
+      if(!required)return {state:"allowed"};
+      const {data:quote,error:quoteError}=await admin.from("service_order_quote_proposals")
+        .select("status,version,versions,diagnosis,proposed_solution,items")
+        .eq("organization_id",org).eq("service_order_id",orderId).maybeSingle();
+      if(quoteError)throw quoteError;
+      const versions=Array.isArray(quote?.versions)?quote.versions:[];
+      const submitted=versions.some((v:any)=>Number(v?.version)===quote?.version&&Boolean(v?.submitted_at));
+      if(quote&&["awaiting_approval","approved","rejected"].includes(quote.status)&&submitted)return {state:"allowed"};
+      if(quote?.status==="renegotiation"||versions.length>0)return {state:"resend"};
+      if(!quote?.diagnosis?.trim()||!quote?.proposed_solution?.trim()||!Array.isArray(quote?.items)||!quote.items.length)return {state:"fill"};
+      return {state:"forward"};
+    };
+    if(action==="order_quote_contact_gate"){
+      const result=await orderContactGate(String(body.service_order_id||""));
+      if(result.state==="unavailable")return json({success:false,error:result.error},403);
+      return json({success:true,quote_contact_state:result.state});
+    }
+    // Every contextual send is rechecked, including first attachment preparation.
+    // The signed shortcut retains the order ID even when the composer is reopened.
+    if(["start","prepare_media","send_media","send_text","sticker_send"].includes(action)){
+      const explicitOrder=String(body.service_order_id||"");
+      const signedOrder=shortcutGrant?.orderId||"";
+      if(explicitOrder&&signedOrder&&explicitOrder!==signedOrder)return json({success:false,error:"O contexto da OS mudou. Reabra a conversa."},403);
+      const orderId=signedOrder||explicitOrder;
+      if(orderId){
+        const result=await orderContactGate(orderId);
+        if(result.state!=="allowed")return json({success:false,error:result.error||"Preencha e encaminhe o orçamento desta OS antes de enviar mensagens."},403);
+      }
     }
 
     if(action==="queue_settings_get" || action==="queue_settings_save"){
@@ -1552,10 +1604,10 @@ if(action==="contacts_groups_manage") {
         return json({success:false,error:"Existem conversas ambíguas para este número. Consulte o Atendimento."},409);
       const thread=matching[0];
       const grantFor=async(phone:string,threadId:string|null,threadPhone?:string)=>canSend&&/^55[1-9]\d{9,10}$/.test(phone)
-        ? await issueShortcutGrant(privateKey,{org,actor:actorId,channel:channel.id,account:channel.phone,phone,threadPhone,thread:threadId}) : undefined;
+        ? await issueShortcutGrant(privateKey,{org,actor:actorId,channel:channel.id,account:channel.phone,phone,threadPhone,thread:threadId,...(action==="os_join"?{orderId:String(body.service_order_id)}:{})}) : undefined;
       if(!thread)return json({success:true,found:false,
         can_start:!selectedLinkedConversation&&canSend,shortcut_token:!selectedLinkedConversation?await grantFor(contactPhone,null):undefined});
-      const shortcutToken=thread.status==="finished" ? await grantFor(
+      const shortcutToken=(thread.status==="finished" || action==="os_join") ? await grantFor(
         selectedLinkedConversation?shortcutPhone(thread.contact_phone):contactPhone,thread.id,shortcutPhone(thread.contact_phone)) : undefined;
       // A waiting attendance has no owner yet. Use the same authenticated
       // SELECT/RLS scope as the inbox, including department and forwarding
@@ -1686,7 +1738,7 @@ if(action==="contacts_groups_manage") {
         if(openProtocolError)throw openProtocolError;
         if(openProtocols?.length)return json({success:false,error:"Existe um protocolo ativo. Reabra o atendimento."},409);
       }
-      const attachmentGrant=async(id:string)=>contextualStart?await issueShortcutGrant(privateKey,{org,actor:actorId,channel:channel.id,account:channel.phone,phone:shortcutPhone(phone),thread:id}):undefined;
+      const attachmentGrant=async(id:string)=>contextualStart?await issueShortcutGrant(privateKey,{org,actor:actorId,channel:channel.id,account:channel.phone,phone:shortcutPhone(phone),thread:id,...(shortcutGrant?.orderId?{orderId:shortcutGrant.orderId}:{})}):undefined;
       // For a signature restart, the verified WhatsApp identity must still be
       // exactly the closed thread authorized by os_join, never another contact.
       const expectedClosedId=String(body.linked_conversation_id||"");

@@ -3,6 +3,7 @@ import { useAuth } from "@/lib/auth";
 import { AdminDialog, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
 import { OrderAutomaticFlowSettings } from "./OrderAutomaticFlowSettings";
+import { FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { RotateCcw } from "lucide-react";
@@ -27,6 +28,7 @@ export function OrderSettingsDialog({
   const rulesRef = useRef<OrderRulesSettingsHandle>(null);
   const loadedOrganizationRef = useRef<string | null>(null);
   const [automatic, setAutomatic] = useState(false);
+  const [requireQuoteContact,setRequireQuoteContact]=useState(false);
   const [capitalCities, setCapitalCities] = useState<string[]>([]);
   const [requireProof, setRequireProof] = useState(false);
   const [requireDeliveryEvidence, setRequireDeliveryEvidence] = useState(false);
@@ -39,6 +41,7 @@ export function OrderSettingsDialog({
     if (!open || !companySettings.data || loadedOrganizationRef.current === organizationId) return;
     loadedOrganizationRef.current = organizationId;
     setAutomatic(companySettings.data.automatic_order_situations === true);
+    setRequireQuoteContact(companySettings.data.require_forwarded_quote_before_contact===true);
     setCapitalCities(companySettings.data.capital_municipalities || []);
     setRequireProof(companySettings.data.require_payment_proof_on_completion === true);
     setRequireDeliveryEvidence(companySettings.data.require_delivery_evidence_on_completion === true);
@@ -49,7 +52,8 @@ export function OrderSettingsDialog({
   const deliveryDirty = Boolean(companySettings.data &&
     requireDeliveryEvidence !== (companySettings.data.require_delivery_evidence_on_completion === true));
   const flowDirty = Boolean(companySettings.data && (automatic !== (companySettings.data.automatic_order_situations === true) || JSON.stringify(capitalCities) !== JSON.stringify(companySettings.data.capital_municipalities || [])));
-  const anyChanges = rulesDirty || proofDirty || deliveryDirty || flowDirty;
+  const contactDirty=Boolean(companySettings.data&&requireQuoteContact!==(companySettings.data.require_forwarded_quote_before_contact===true));
+  const anyChanges = rulesDirty || proofDirty || deliveryDirty || flowDirty || contactDirty;
   const busy = saving || saveSettings.isPending;
   const regionMissing = automatic && capitalCities.length===0 && (!companySettings.data?.company_city || !companySettings.data?.company_state);
 
@@ -60,7 +64,7 @@ export function OrderSettingsDialog({
       // Somente os escopos de regras modificados serão gravados.
       if (rulesDirty) await rulesRef.current?.saveChanges();
       // Não altera os dados cadastrais, nem regrava a exigência de comprovante sem mudanças.
-      if (proofDirty || deliveryDirty || flowDirty) {
+      if (proofDirty || deliveryDirty || flowDirty || contactDirty) {
         await saveSettings.mutateAsync({
           organizationId,
           updatedBy: user?.id || null,
@@ -68,6 +72,7 @@ export function OrderSettingsDialog({
           settings: {
             ...companySettings.data,
             automatic_order_situations: automatic,
+            require_forwarded_quote_before_contact:requireQuoteContact,
             capital_municipalities: capitalCities,
             require_payment_proof_on_completion: requireProof,
             require_delivery_evidence_on_completion: requireDeliveryEvidence,
@@ -75,7 +80,7 @@ export function OrderSettingsDialog({
         });
         const confirmed = await companySettings.refetch();
         if (confirmed.error) throw confirmed.error;
-        if (!confirmed.data || (confirmed.data.automatic_order_situations === true) !== automatic || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence) {
+        if (!confirmed.data || (confirmed.data.require_forwarded_quote_before_contact===true)!==requireQuoteContact || (confirmed.data.automatic_order_situations === true) !== automatic || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence) {
           throw new Error("Não foi possível confirmar as configurações gravadas. Verifique sua permissão e tente novamente.");
         }
       }
@@ -113,6 +118,7 @@ export function OrderSettingsDialog({
   >
     <div className="space-y-5">
     <OrderAutomaticFlowSettings automatic={automatic} cities={capitalCities} companyCity={companySettings.data?.company_city || ""} companyState={companySettings.data?.company_state || ""} disabled={!canEdit || busy} onAutomaticChange={value=>{setAutomatic(value);}} onCitiesChange={value=>{setCapitalCities(value);}} />
+    <Section title="Comunicação com o cliente"><div className="flex items-center gap-2"><FToggle label="Exigir orçamento antes do contato" checked={requireQuoteContact} onChange={setRequireQuoteContact} disabled={!canEdit||busy}/><CrmHelp label="Exigir orçamento antes do contato">Bloqueia mensagens pelos modais compartilhados da OS desde a criação até o encaminhamento da versão atual. Quem possui a função Contatar cliente antes do orçamento fica dispensado desta exigência, sem receber outras permissões de WhatsApp.</CrmHelp></div></Section>
     <Section title="Conclusão da OS">
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
         <div className="flex items-center gap-2"><label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground"><Checkbox checked={requireProof} disabled={!canEdit || busy || companySettings.isPending || Boolean(companySettings.error)} onCheckedChange={value=>setRequireProof(value===true)}/>Comprovante de pagamento</label><CrmHelp label="Exigir comprovante de pagamento para concluir a OS">Quando ativado, o comprovante é obrigatório nos tipos de atendimento que habilitam este anexo. Quando desativado, é opcional.</CrmHelp></div>
