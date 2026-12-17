@@ -5,6 +5,7 @@ import { AdminDialog, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { UniChatPanel } from "./UniChatPanel";
 import { UniKnowledgePanel } from "./UniKnowledgePanel";
 import { UniUsagePanel } from "./UniUsagePanel";
+import { UniRepairMemoryForm } from "./UniRepairMemoryForm";
 
 export function UniToolPage({onBack}:{onBack:()=>void}){
  const {activeOrganizationId,hasModule,hasPermission}=useAuth();
@@ -20,17 +21,18 @@ export function UniToolPage({onBack}:{onBack:()=>void}){
   {visibleTab==="chat"?<UniChatPanel key={activeOrganizationId} organizationId={activeOrganizationId}/>:visibleTab==="knowledge"?<UniKnowledgePanel key={activeOrganizationId} organizationId={activeOrganizationId}/>:<UniUsagePanel key={activeOrganizationId} organizationId={activeOrganizationId}/>}
  </div>;
 }
-export function UniOrderEntry({organizationId,orderId,technicianContext=false}:{organizationId:string;orderId:string;technicianContext?:boolean}){
+export function UniOrderEntry({organizationId,orderId,technicianContext=false,canRecordRepair=false}:{organizationId:string;orderId:string;technicianContext?:boolean;canRecordRepair?:boolean}){
  const {activeOrganizationId,hasModule,hasPermission}=useAuth();
- const [open,setOpen]=useState(false);
+ const [open,setOpen]=useState<"chat"|"memory"|null>(null);
  if(activeOrganizationId!==organizationId||!hasModule("uni")||!hasPermission("uni.use"))return null;
  return <>
   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
    <div className="flex items-center gap-2"><Bot size={24} className="text-primary"/><div><h3 className="text-sm font-semibold">Uni — Assistente técnico</h3><p className="text-xs text-muted-foreground">Analise esta OS, formule hipóteses e confira os próximos testes.</p></div></div>
-   <BtnSecondary onClick={()=>setOpen(true)}><Bot size={15}/> Consultar Uni</BtnSecondary>
+   <div className="flex flex-wrap gap-2">{canRecordRepair&&!technicianContext&&hasPermission("uni.knowledge.manage")&&<BtnSecondary onClick={()=>setOpen("memory")}><BookOpen size={15}/> Registrar aprendizado</BtnSecondary>}<BtnSecondary onClick={()=>setOpen("chat")}><Bot size={15}/> Consultar Uni</BtnSecondary></div>
   </div>
-  <AdminDialog open={open} onClose={()=>setOpen(false)} title="Uni · Assistência técnica" className="max-w-3xl">
-   {open&&<UniChatPanel key={organizationId+":"+orderId} organizationId={organizationId} orderId={orderId} technicianContext={technicianContext}/>}
+  <AdminDialog open={Boolean(open)} onClose={()=>setOpen(null)} title={open==="memory"?"Registrar memória técnica":"Uni · Assistência técnica"} className="max-w-3xl">
+   {open==="memory"&&canRecordRepair&&hasPermission("uni.knowledge.manage")&&<UniRepairMemoryForm key={orderId} organizationId={organizationId} orderId={orderId} onClose={()=>setOpen(null)}/>}
+   {open==="chat"&&<UniChatPanel key={organizationId+":"+orderId} organizationId={organizationId} orderId={orderId} technicianContext={technicianContext}/>}
   </AdminDialog>
  </>;
 }
