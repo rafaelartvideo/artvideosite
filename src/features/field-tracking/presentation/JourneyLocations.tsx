@@ -46,7 +46,7 @@ export function LocationEditor({org,initial,saveLocal=true,onClose,onSaved}:{org
  <JourneyOriginFields value={address} onChange={v=>{setAddress(v);setPoint(null);setLookup("");setTarget(null);}} point={point} onMark={()=>{const p=routePointFromAddress(address);if(p){pick(p);return;}setTarget("location");if(validJourneyOriginAddress(address)&&!searching){if(lookup===address&&!point)found.retry();else setLookup(address);}}}/>
  {suggestion&&!point&&<div className="space-y-2 rounded-lg border border-amber-500/30 p-3 text-xs"><p>{suggestion.label}{suggestion.postalMismatch?" · CEP divergente":" · Localização aproximada"}</p><AdminButton size="sm" variant="secondary" onClick={()=>pick(suggestion)}>Confirmar ponto encontrado</AdminButton></div>}
  <InitialJourneyMap origin={point} points={[]} center={[-14.235,-51.9253]} target={target} onPick={pick} approximateOrigin={suggestion} searching={searching} onCancelPick={()=>{setTarget(null);setLookup("");}}/>
- {target&&<JourneyPointInput onPick={pick}/>}
+ {target&&<JourneyPointInput key={target} org={org} onPick={pick}/>}
  {saveLocal&&<FToggle label="Destino final padrão da empresa" checked={makeDefault} onChange={setMakeDefault}/>}
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</div></AdminDialog>;
 }
