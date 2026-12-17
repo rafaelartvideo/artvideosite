@@ -1,4 +1,6 @@
 begin;
+-- Stable portal restriction is returned by the existing auth bootstrap role JSON.
+alter table public.roles add column if not exists driver_portal_only boolean not null default false;
 -- Provision a least-privilege role only for authorized driver onboarding.
 create or replace function private.ensure_motorista_role(p_org uuid) returns uuid
 language plpgsql security definer set search_path='' as $$
@@ -14,8 +16,8 @@ begin
   if exists(select 1 from public.roles where organization_id=p_org and lower(btrim(name))='motorista') then
    raise exception 'A função Motorista está inativa. Reative-a em Funções e Permissões.';
   end if;
-  insert into public.roles(organization_id,name,description,is_active,is_system)
-  values(p_org,'Motorista','Acesso ao próprio painel, jornadas e localização.',true,false)
+  insert into public.roles(organization_id,name,description,is_active,is_system,driver_portal_only)
+  values(p_org,'Motorista','Acesso ao próprio painel, jornadas e localização.',true,false,true)
   on conflict(organization_id,name) do nothing returning id into created_id;
   select id into rid from public.roles where organization_id=p_org and lower(btrim(name))='motorista' and is_active order by id limit 1;
   if created_id is not null then
@@ -73,8 +75,8 @@ create trigger logistics_driver_access_bootstrap before insert or update of is_a
 -- Make the default role visible immediately in organizations with logistics enabled.
 -- Never replace a role or existing permission set.
 with created as (
- insert into public.roles(organization_id,name,description,is_active,is_system)
- select o.id,'Motorista','Acesso ao próprio painel, jornadas e localização.',true,false
+ insert into public.roles(organization_id,name,description,is_active,is_system,driver_portal_only)
+ select o.id,'Motorista','Acesso ao próprio painel, jornadas e localização.',true,false,true
  from public.organizations o where o.status='active'
   and private.is_organization_module_enabled(o.id,'field_tracking')
   and not exists(select 1 from public.roles r where r.organization_id=o.id and lower(btrim(r.name))='motorista')
@@ -85,5 +87,6 @@ select created.id,p.id from created cross join public.permissions p
 where p.key in ('tools.view','field_tracking.share')
 on conflict do nothing;
 
+update public.roles set driver_portal_only=true where lower(btrim(name))='motorista' and not driver_portal_only;
 notify pgrst,'reload schema';
 commit;
