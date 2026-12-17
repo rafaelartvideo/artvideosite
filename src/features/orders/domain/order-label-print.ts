@@ -12,7 +12,7 @@ export type ServiceOrderLabelOrder = {
 export function orderLabelHeading(order: ServiceOrderLabelOrder): "DESCARTE" | "DEVOLUÇÃO" | "RETORNO" | "" {
   const situation=String(order.situation?.name||"").trim().toLowerCase();
   if(order.closure_outcome==="disposal_confirmed" || order.service_type?.is_disposal===true || order.situation?.slug==="aguardando-descarte" || situation==="aguardando descarte")return "DESCARTE";
-  if(order.closure_outcome==="returned_unrepaired" || order.closure_outcome==="rejected_quote_return" || order.situation?.slug==="aguardando-retirada-sem-reparo" || situation==="aguardando retirada sem reparo")return "DEVOLUÇÃO";
+  if(order.closure_outcome==="returned_unrepaired" || order.closure_outcome==="rejected_quote_return" || order.situation?.slug==="aguardando-retirada-sem-reparo" || situation==="aguardando retirada sem reparo" || order.situation?.slug==="equipamento-devolvido-sem-reparo" || situation==="equipamento devolvido sem reparo")return "DEVOLUÇÃO";
   if(order.return_root_id || Number(order.return_sequence)>0)return "RETORNO";
   return "";
 }
@@ -23,8 +23,8 @@ export function specialOrderLabelLines(order:ServiceOrderLabelOrder,width:number
  if(!heading)return [];
  const external=String(order.external_os_number??"").trim();
  const number=String(order.os_number??"").trim();
- const lines=[{value:heading,font:10},{value:"OS "+number,font:12},...(external?[{value:external,font:9}]:[])];
- const rowHeight=Math.min(4.5,(height-2)/lines.length);
+ const lines=[{value:heading,font:10},{value:"OS "+number,font:12},...(external?[{value:external,font:10}]:[])];
+ const rowHeight=Math.min(height/lines.length-1,Math.max(3.5,height*.18),Math.max(3.5,width*.14));
  return lines.map((line,i)=>({...line,font:Math.max(4,Math.min(line.font,(width-2)*72/(25.4*.62*Math.max(1,Array.from(line.value).length)),rowHeight*72/25.4*.85)),y:(height-rowHeight*lines.length)/2+i*rowHeight,h:rowHeight}));
 }
 
@@ -95,6 +95,8 @@ export function renderServiceOrderLabel(
   const special=specialLines.length>0;
   // Special labels always retain their internal number and the external number when present.
   if(special)numberMode="both";
+  const availableShift=special?Math.max(0,(layout.height-specialLines.reduce((sum,line)=>sum+line.h,0))/2-1.5):Math.max(0,layout.height/2-(externalNumber?8:5)-1.5);
+  const safeOffset=Math.max(-availableShift,Math.min(availableShift,layout.verticalOffset));
   const osLabel = `OS ${osNumber}`;
   const osFontSize = fontSizeForNumber(osLabel, [17, 14, 11, 9]);
   const externalFontSize = fontSizeForNumber(externalNumber, [13, 11, 9, 8]);
@@ -103,7 +105,7 @@ export function renderServiceOrderLabel(
     ? `<div class="external" style="font-size: ${externalFontSize}pt">${escapeHtml(externalNumber)}</div>`
     : "";
   const label = special
-    ? `<div class="label-content special-label">${specialLines.map((line,i)=>`<div class="special-line" style="font-size:${line.font}pt;height:${line.h}mm;font-weight:${i===2?700:900}">${escapeHtml(line.value)}</div>`).join("")}</div>`
+    ? `<div class="label-content special-label">${specialLines.map((line,i)=>`<div class="special-line" style="font-size:${line.font}pt;height:${line.h}mm;font-weight:900">${escapeHtml(line.value)}</div>`).join("")}</div>`
     : `<div class="label-content">
       <strong class="order-number" style="font-size: ${osFontSize}pt">${escapeHtml(osLabel)}</strong>
       ${caption}
@@ -153,7 +155,7 @@ export function renderServiceOrderLabel(
       --gap: ${layout.gap}mm;
       --side-margin: ${layout.margin}mm;
       --sheet-w: ${totalWidth}mm;
-      --vertical-offset: ${layout.verticalOffset}mm;
+      --vertical-offset: ${safeOffset}mm;
 
     }
     html, body { margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; color: #111; }
