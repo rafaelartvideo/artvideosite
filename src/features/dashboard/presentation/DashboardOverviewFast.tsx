@@ -25,10 +25,12 @@ function mergeTrend(parts:DashboardChartPoint[][],periodDays:number){
  for(const points of parts)for(const point of points)days.set(point.name,(days.get(point.name)||0)+Number(point.value));
  const count=periodDays<=7?7:periodDays<=30?10:periodDays<=90?9:12;
  const span=Math.ceil(periodDays/count);
- const today=new Date(new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"})+"T00:00:00Z");
+ const partsDate=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Maceio",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+ const part=(type:string)=>partsDate.find(p=>p.type===type)?.value;
+ const today=new Date(part("year")+"-"+part("month")+"-"+part("day")+"T00:00:00Z");
  if(!Number.isFinite(today.getTime()))return [...days].sort(([a],[b])=>a.localeCompare(b)).map(([name,value])=>({name:name.slice(8,10)+"/"+name.slice(5,7),value}));
- const start=new Date(today.getTime()-(periodDays-1)*86400000);
- return Array.from({length:Math.ceil(periodDays/span)},(_,i)=>{
+ const start=new Date(today.getTime()-periodDays*86400000);
+ return Array.from({length:Math.ceil((periodDays+1)/span)},(_,i)=>{
   const date=new Date(start.getTime()+i*span*86400000),key=date.toISOString().slice(0,10);
   let value=0;
   for(let d=0;d<span;d++)value+=days.get(new Date(date.getTime()+d*86400000).toISOString().slice(0,10))||0;
@@ -38,9 +40,10 @@ function mergeTrend(parts:DashboardChartPoint[][],periodDays:number){
 
 export function DashboardOverviewFast({organizationId,userId,periodDays,access,visibility,onRestore,onNavigate,onOpenOrder}:{organizationId:string;userId:string;periodDays:number;access:DashboardAccess;visibility:{metrics:boolean;movement:boolean;alerts:boolean};onRestore:()=>void;onNavigate:(tab:AdminTab)=>void;onOpenOrder:(id:string)=>void}){
  const queryClient=useQueryClient();
- const [selection,setSelection]=useState<Selection|null>(null);
- const scope=JSON.stringify([organizationId,userId,periodDays]);
- useEffect(()=>setSelection(null),[scope]);
+ const [selected,setSelected]=useState<(Selection&{scope:string})|null>(null);
+ const scope=JSON.stringify([organizationId,userId,periodDays,access]);
+ const selection=selected?.scope===scope?selected:null;
+ const setSelection=(next:Selection|null)=>setSelected(next?{...next,scope}:null);
  const flags=sections.map(section=>({
   section,
   metrics:visibility.metrics&&section!=="quotes",
