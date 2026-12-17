@@ -60,3 +60,20 @@ test("conclusão financeira aceita apenas a situação automática prevista no f
  assert.match(completion,/old\.is_solved is not true/);
  assert.doesNotMatch(completion,/-'diagnosis'|-'solution'|-'organization_id'/);
 });
+
+
+test("fluxo usa situações cadastradas com SLA e modal padrão, com ativo no header",()=>{
+ const ui=read("src/features/service-types/presentation/ServiceTypeSituationFlow.tsx");
+ const panel=read("src/features/service-types/presentation/ServiceTypesAdminPanel.tsx");
+ const standard=read("src/features/order-situations/presentation/OSSituationsView.tsx");
+ const fields=read("src/features/order-situations/presentation/OrderSituationFields.tsx");
+ assert.match(ui,/label:optionLabel\(s\)/);
+ assert.match(ui,/formatDurationHours\(Number\(hours\)\)/);
+ assert.match(ui,/title="Nova situação"/);
+ assert.match(ui,/hours:form.hours===""\?null:Number\(form.hours\)/);
+ assert.doesNotMatch(ui,/newEvent===key/);
+ for(const source of [ui,standard]){assert.match(source,/<OrderSituationFields/);assert.match(source,/headerActions=\{<FToggle label="Ativa"/);}
+ assert.match(fields,/<FHoursInput label="Prazo SLA \(horas\)"/);
+ assert.match(panel,/onLinkSla=\{canManageSla\?/);
+ assert.match(panel,/headerActions=\{<FToggle label="Ativo"/);
+});
