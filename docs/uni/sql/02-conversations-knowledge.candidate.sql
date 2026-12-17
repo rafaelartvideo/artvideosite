@@ -72,7 +72,7 @@ values ('uni.knowledge.read','Consultar conhecimento técnico privado','Utilizar
  ('uni.knowledge.manage','Gerenciar conhecimento técnico','Cadastrar e validar conhecimento técnico privado da empresa','Uni',3351)
 on conflict(key) do nothing;
 -- Global entries cannot be written by tenant endpoints.
-create or replace function public.uni_knowledge_search(p_org uuid,p_query text,p_private boolean default false)
+create or replace function public.uni_knowledge_search(p_org uuid,p_query text,p_private boolean default false,p_equipment jsonb default '{}'::jsonb)
 returns table(id uuid,title text,body text,source_url text,source_kind text,scope text)
 language sql stable security invoker set search_path='' as $$
  select k.id,k.title,left(k.body,1200),k.source_url,k.source_kind,
@@ -81,9 +81,15 @@ language sql stable security invoker set search_path='' as $$
  where k.status='approved'
  and (k.organization_id is null or (p_private is true and k.organization_id=p_org))
  and k.search_vector @@ websearch_to_tsquery('simple',left(p_query,500))
- order by ts_rank(k.search_vector,websearch_to_tsquery('simple',left(p_query,500))) desc,k.id
+ order by
+ (case when coalesce(p_equipment->>'model','')<>'' and coalesce(p_equipment->>'brand','')<>'' and
+ regexp_replace(lower(k.model),'[^[:alnum:]]','','g')=regexp_replace(lower(p_equipment->>'model'),'[^[:alnum:]]','','g')
+ and lower(btrim(k.brand))=lower(btrim(p_equipment->>'brand')) then 100 else 0 end
+ + case when coalesce(p_equipment->>'brand','')<>'' and lower(btrim(k.brand))=lower(btrim(p_equipment->>'brand')) then 10 else 0 end
+ + case when coalesce(p_equipment->>'category','')<>'' and lower(btrim(k.category))=lower(btrim(p_equipment->>'category')) then 5 else 0 end
+ + ts_rank(k.search_vector,websearch_to_tsquery('simple',left(p_query,500)))) desc,k.id
  limit 4
 $$;
-revoke all on function public.uni_knowledge_search(uuid,text,boolean) from public,anon,authenticated;
-grant execute on function public.uni_knowledge_search(uuid,text,boolean) to service_role;
+revoke all on function public.uni_knowledge_search(uuid,text,boolean,jsonb) from public,anon,authenticated;
+grant execute on function public.uni_knowledge_search(uuid,text,boolean,jsonb) to service_role;
 commit;
