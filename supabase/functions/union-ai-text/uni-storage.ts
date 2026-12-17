@@ -44,11 +44,11 @@ export async function handleUniHistory(db:any,scope:UniScope,body:any,respond:(b
  }
  return respond({error:"Ação inválida."},400);
 }
-export async function findUniKnowledge(db:any,organizationId:string,query:string,allowPrivate:boolean){
+export async function findUniKnowledge(db:any,organizationId:string,query:string,allowPrivate:boolean,equipment?:{category:string;brand:string;model:string}){
  const terms=query.normalize("NFKC").match(/[\p{L}\p{N}][\p{L}\p{N}._-]{2,}/gu)||[];
  const useful=[...new Set(terms.map(t=>t.toLowerCase()).filter(t=>!["como","qual","quais","para","uma","com","essa","esse","esta","este","que","tem","não","por","dos","das","sobre","teste","equipamento","próximo","modelo","marca","sintomas","diagnosis"].includes(t)))].slice(0,12);
  if(!useful.length)return [];
- const {data,error}=await db.rpc("uni_knowledge_search",{p_org:organizationId,p_query:useful.join(" OR "),p_private:allowPrivate});
+ const {data,error}=await db.rpc("uni_knowledge_search",{p_org:organizationId,p_query:useful.join(" OR "),p_private:allowPrivate,...(equipment&&Object.values(equipment).some(Boolean)?{p_equipment:equipment}:{})});
  if(error)throw Error("Base técnica temporariamente indisponível.");
  return Array.isArray(data)?data.slice(0,4):[];
 }
