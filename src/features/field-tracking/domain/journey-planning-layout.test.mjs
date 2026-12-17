@@ -14,6 +14,12 @@ test("point lookup has an accessible icon next to the input and keeps explicit c
  assert.ok(fields.includes('ariaLabel="Localizar ponto" title="Localizar ponto"'));
  assert.ok(fields.includes('onClick={()=>void locate()}><Search size={18}/></AdminIconButton>'));
  assert.ok(fields.includes('>Usar ponto</AdminButton>'));
+ const lookupRow=fields.split("\n").find(line=>line.includes('label="Link do Google Maps ou coordenadas"'));
+ assert.ok(lookupRow?.includes("grid-cols-[minmax(0,1fr)_auto_auto]"));
+ assert.ok(lookupRow.indexOf("<FInput")<lookupRow.indexOf(">Usar ponto</AdminButton>"));
+ assert.ok(lookupRow.indexOf(">Usar ponto</AdminButton>")<lookupRow.indexOf('ariaLabel="Localizar ponto"'));
+ assert.ok(lookupRow.includes("disabled={!candidate||busy}"));
+ assert.ok(fields.includes('<AdminFieldLabel label="Coordenadas" htmlFor={coordinatesId}/><output id={coordinatesId}'));
  assert.ok(!fields.includes('>Localizar ponto</AdminButton>'));
  for(const [source,name] of [[fleet,"FleetWorkspace.tsx"],[fields,"JourneyOriginFields.tsx"]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code);
 });
