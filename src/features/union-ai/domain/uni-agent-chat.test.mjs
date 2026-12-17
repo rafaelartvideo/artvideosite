@@ -120,3 +120,27 @@ test("a gestão de créditos fica em tabela separada e a interface administrativ
   assert.ok((await transformWithEsbuild(code,name+".tsx",{loader:"tsx"})).code.length);
  }
 });
+
+test("memória da OS só registra reparo confirmado e privado como rascunho",async()=>{
+ const {handleUniChat}=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const calls=[];
+ const valid={id:order,is_solved:true,completed_at:"2026-12-16",cancelled_at:null,closure_outcome:null,cannot_be_solved:false};
+ const input={action:"uni_repair_draft",order_id:order,category:"TV",brand:"Samsung",model:"ABC",component:"Placa",symptoms:"Sem imagem",tests:"Teste confirmado",cause:"Defeito identificado",solution:"Componente substituído",confirm_validated:true,confirm_no_personal_data:true};
+ const run=async({record=valid,permission=true,body=input,duplicate=false}={})=>{
+  const db={from(table){const q={select(){return q},eq(k,v){calls.push([table,k,v]);return q},async maybeSingle(){return {data:table==="organization_modules"?{is_enabled:true}:table==="system_modules"?{is_active:true}:{monthly_budget_usd:10}}},insert(v){calls.push(["insert",v]);return q},async single(){return duplicate?{error:{code:"23505"}}:{data:{id:"memory"}}}};return q;}};
+  const userClient={async rpc(){return {data:["uni.use","orders.view","orders.details.view",...(permission?["uni.knowledge.manage"]:[])].map(permission_key=>({permission_key}))}},from(table){const q={select(){return q},eq(k,v){calls.push(["scoped",table,k,v]);return q},async maybeSingle(){return {data:record}}};return q;}};
+  return handleUniChat({body,organizationId:org,userId:"user",db,userClient,respond:(v,status=200)=>new Response(JSON.stringify(v),{status})});
+ };
+ assert.equal((await run({permission:false})).status,403);
+ assert.equal((await run({record:null})).status,403);
+ for(const record of [{...valid,is_solved:false},{...valid,completed_at:null},{...valid,cancelled_at:"2026-12-16"},{...valid,closure_outcome:"disposal_confirmed"},{...valid,cannot_be_solved:true}])assert.equal((await run({record})).status,409);
+ assert.equal((await run({body:{...input,confirm_validated:false}})).status,400);
+ assert.equal((await run({body:{...input,technician_context:true}})).status,403);
+ assert.equal(calls.filter(x=>x[0]==="insert").length,0);
+ assert.equal((await run()).status,200);
+ const entry=calls.find(x=>x[0]==="insert")[1];
+ assert.equal(entry.organization_id,org);assert.equal(entry.source_order_id,order);assert.equal(entry.status,"draft");assert.equal(entry.source_kind,"validated_repair");
+ assert.ok(entry.body.includes("Testes confirmados:"));assert.ok(calls.some(x=>x[0]==="scoped"&&x[2]==="organization_id"&&x[3]===org));
+ assert.equal((await run({duplicate:true})).status,409);
+ assert.ok((await transformWithEsbuild(read("src/features/union-ai/presentation/UniRepairMemoryForm.tsx"),"UniRepairMemoryForm.tsx",{loader:"tsx"})).code.length);
+});
