@@ -111,7 +111,7 @@ begin
     Result := 'Aguarde a conclusão das impressões e use Sair no ícone do Union Print Agent, ao lado do relógio. Depois, tente novamente.';
     exit;
   end;
-  TargetVersion := {#GetPackedVersion(AgentSource)};
+  TargetVersion := {#StrToVersion(MyAppVersion + ".0")};
   if GetPackedVersion(ExpandConstant('{app}\UnionWorld-PrintAgent.exe'), InstalledVersion) then
     if ComparePackedVersion(InstalledVersion, TargetVersion) > 0 then
       Result := 'Já existe uma versão mais recente instalada. Baixe o instalador atualizado.';
