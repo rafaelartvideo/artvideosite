@@ -198,3 +198,26 @@ test("mídia adaptativa por impressora, área segura, texto e resolução",async
  const ratio=a.printRasterRatio(210,297,300);assert.ok(210*ratio<3000&&297*ratio<3500&&210*297*ratio*ratio<9000000);
  assert.equal(base.paper.width,32);
 });
+
+test("calibração não corta texto, QR ou código de estoque e preserva papel local por empresa",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:[root+"domain/adaptive-label.ts",root+"domain/inventory-label.ts"],bundle:true,format:"esm",platform:"node",write:false,outdir:"out"});
+ const load=async(name)=>import("data:text/javascript;base64,"+Buffer.from(outputFiles.find(f=>f.path.endsWith(name+".js")).text).toString("base64"));
+ const a=await load("adaptive-label"),inventory=await load("inventory-label");
+ const d=m.initialDesign(m.DEFAULT_PAPER);
+ const before=a.safePrintDesign(d);
+ const after=a.safePrintDesign({...d,paper:{...d.paper,offset:4}});
+ assert.ok(after.elements[0].y>before.elements[0].y);
+ assert.equal(after.paper.offset,0);
+ const values={produto:"Cabo Samsung USB-A para USB Tipo-C de 1 metro",sku:"1234",marca:"Samsung",codigo_produto:"GH39-02028A"};
+ for(const p of [m.DEFAULT_PAPER,{width:40,height:30,columns:1,gap:0,margin:1,maxWidth:42,offset:0},{width:50,height:50,columns:1,gap:0,margin:1,maxWidth:52,offset:0}]){
+  const stock=inventory.inventoryLabelDesign({...p,offset:4},values);
+  assert.ok(m.validDesign(stock,values));
+  const fitted=a.safePrintDesign(stock,values);
+  assert.doesNotThrow(()=>a.assertPrintableCodes(fitted,values));
+  for(const e of fitted.elements){assert.ok(e.x>=0&&e.y>=0&&e.x+e.w<=p.width+.001&&e.y+e.h<=p.height+.001);}
+ }
+ const data=new Map(),prior=globalThis.localStorage;
+ globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ try{a.saveBrowserLabelPaper("a",m.DEFAULT_PAPER);assert.equal(a.readBrowserLabelPaper("a").width,32);assert.equal(a.readBrowserLabelPaper("b"),null);a.saveBrowserLabelPaper("a",null);assert.equal(a.readBrowserLabelPaper("a"),null);}finally{if(prior===undefined)delete globalThis.localStorage;else globalThis.localStorage=prior;}
+});
