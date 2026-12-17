@@ -58,6 +58,7 @@ export type TechnicalField = {
   field_key: string;
   label: string;
   field_type: TechnicalFieldType;
+  default_required?: boolean;
   is_active: boolean;
   sort_order: number;
   created_at?: string;
