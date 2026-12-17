@@ -469,13 +469,14 @@ function ConversationListSkeleton({count=8,more=false}:{count?:number;more?:bool
     </div>)}
   </div>;
 }
-export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, sourceOrderId, onEmbeddedNewOrder, embeddedNewOrderDisabled=false, initialMessage, onNotificationSent, embeddedDraft }: {
+export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, sourceOrderId, onEmbeddedNewOrder, embeddedNewOrderDisabled=false, initialMessage, onNotificationSent, embeddedDraft, shortcutToken }: {
   onBack: () => void; onConfigure: () => void; onOpenCustomer?: (customerId:string) => void; onOpenOrder?: (orderId:string) => void;
   embedded?: boolean; embeddedFullControls?: boolean; compactSignatureControls?:boolean; initialConversationId?: string | null;
   onEmbeddedReady?: (ready: boolean) => void;
   onChangeRecipient?: () => void;
   initialMessage?:string;
   /** Read-only recipient resolved by the OS modal; the parent owns first send. */
+  shortcutToken?:string;
   embeddedDraft?: {phone:string;name:string;starting:boolean;error:string;avatarIdentity?:{organizationId:string;accountPhone:string;chatJid:string;conversationId:null}|null;onSend:(message:string,attachment?:File|null)=>Promise<void>;onEditMessage:()=>void};
   onNotificationSent?:(conversationId:string,providerMessageId:string)=>void;
   /** The detached browser window uses a desktop composer at tablet widths. */
@@ -2054,7 +2055,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const canReply = Boolean(selected && !conversationOpening && !protocolFilter && canSend && selected.status === "in_att" &&
     (isMine || canManage || isActiveCollaborator));
   const canStartFinished = Boolean(selected && !conversationOpening && !conversationOpeningError && !protocolFilter && canSend &&
-    selected.status==="finished" && selected.contact_phone && canAction("start") &&
+    selected.status==="finished" && selected.contact_phone && (canAction("start") || (embedded && Boolean(shortcutToken))) &&
     (embedded || canAction("reopen")) && activeOrganizationId && activeChannelId && activeChannelPhone);
   useEffect(()=>{
     if(!embedded||!initialMessage||notificationDraftLoaded.current||!selected||selected.id!==initialConversationId||conversationOpening)return;
@@ -2075,11 +2076,11 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     if(!embeddedAvatarScope || !activeOrganizationId)return;
     let cancelled=false;
     const org=activeOrganizationId;
-    void operateUnionWhatsAppInbox(org,crypto.randomUUID(),"check_number",{phone:embeddedDraftPhone})
+    void operateUnionWhatsAppInbox(org,crypto.randomUUID(),"check_number",{phone:embeddedDraftPhone,shortcut_token:shortcutToken})
       .then(result=>{if(!cancelled)setEmbeddedAvatar({scope:embeddedAvatarScope,url:result.avatar_url||null});})
       .catch(()=>{if(!cancelled)setEmbeddedAvatar({scope:embeddedAvatarScope,url:null});});
     return()=>{cancelled=true;};
-  },[embeddedAvatarScope,activeOrganizationId,embeddedDraftPhone]);
+  },[embeddedAvatarScope,activeOrganizationId,embeddedDraftPhone,shortcutToken]);
   const resolvedEmbeddedAvatar=embeddedAvatarScope && embeddedAvatar?.scope===embeddedAvatarScope ? embeddedAvatar : null;
   // Only the OS modal supplies this draft; never create a conversation on mount.
   useEffect(()=>{
@@ -2310,7 +2311,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         const fileType=file.type==="image/webp"?"sticker":file.type.startsWith("image/")?"image":
           file.type.startsWith("audio/")?"audio":file.type.startsWith("video/")?"video":"file";
         const base={media_name:file.name,media_mime:file.type,media_type:fileType,media_size:file.size,
-          client_message_id:requestId,first_media:true};
+          client_message_id:requestId,first_media:true,shortcut_token:shortcutToken};
         const upload=await operateUnionWhatsAppInbox(org,threadId,"prepare_media",base);
         if(!upload.upload_path || !upload.upload_token)throw Error("O envio seguro do arquivo não foi autorizado.");
         if(!currentScope())return;
@@ -2323,7 +2324,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         conversationId=result.conversation_id||"";
       }else{
         conversationId=await startUnionWhatsAppWithFirstMessage(
-          org,selected.contact_phone,selected.contact_name,message,finishedSendRef.current.id,onNotificationSent,threadId,
+          org,selected.contact_phone,selected.contact_name,message,finishedSendRef.current.id,onNotificationSent,threadId,shortcutToken,
         );
       }
       if(!currentScope())return;
@@ -2681,7 +2682,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     }finally { if(organizationRef.current===org)setQuickLoading(false); }
   };
   const prepareOrderDocument = async (templateId:string) => {
-    if(!onPrepareOrderDocument || documentPreparing || !(canReply || canStartFinished || (embeddedDraft && canSend && canAction("start"))))return;
+    if(!onPrepareOrderDocument || documentPreparing || !(canReply || canStartFinished || (embeddedDraft && canSend && (canAction("start") || Boolean(shortcutToken)))))return;
     const org=activeOrganizationId,threadId=selectedId,account=activeChannelPhone;
     setDocumentPreparing(templateId);
     try {
@@ -2697,7 +2698,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
 
   const prepareOrderImage = async (image:OrderImageOption) => {
     if(orderImageGate.current || !hasPermission("orders.section.images") ||
-      !(canReply || canStartFinished || (embeddedDraft && canSend && canAction("start"))))return;
+      !(canReply || canStartFinished || (embeddedDraft && canSend && (canAction("start") || Boolean(shortcutToken)))))return;
     const gate={};orderImageGate.current=gate;setOrderImagePreparing(true);
     const org=activeOrganizationId,threadId=selectedId,account=activeChannelPhone;
     const isCurrent=()=>orderImageGate.current===gate&&organizationRef.current===org&&selectedIdRef.current===threadId&&accountRef.current===account;
@@ -2977,7 +2978,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     const value=finished?finishedFirstMessage:draft;
     const osDraft=first&&!finished&&embedded?embeddedDraft:undefined;
     const busy=orderImagePreparing || (first&&(finished?sendingFinishedMessage:osDraft?osDraft.starting:starting));
-    const mediaEnabled=!first || finished || Boolean(canSend && canAction("start") && (osDraft || newConversationDraft));
+    const mediaEnabled=!first || finished || Boolean(canSend && ((osDraft && (canAction("start") || shortcutToken)) || (newConversationDraft && canAction("start"))));
     const firstError=first?(finished?finishedStartError:osDraft?osDraft.error:newDraftError):"";
     const customerName=finished?(selected?.contact_name||""):(first?osDraft?.name||newConversationDraft?.name||"":selected?.contact_name||"");
     const setValue=(next:string)=>{
