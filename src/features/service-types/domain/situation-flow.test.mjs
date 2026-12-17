@@ -29,7 +29,15 @@ test("eventos possuem explicações e configuração gravada no atendimento",()=
 });
 test("banco resolve eventos por atendimento, protege referências e encerra histórico",()=>{
  const sql=read("supabase/migrations/20261217195500_service_type_situation_flow.sql");
- for(const [key] of flowEvents)assert.ok(sql.includes("'"+key+"'"),key);
+ const extended=read("supabase/migrations/20261217213000_service_type_flow_event_separation.sql");
+ for(const [key] of flowEvents)assert.ok((sql+extended).includes("'"+key+"'"),key);
+ assert.match(extended,/private\.special_order_flow_target/);
+ assert.match(extended,/private\.active_order_exit_kind/);
+ assert.match(extended,/zz_order_flow_from_part_request/);
+ assert.match(extended,/zz_order_flow_from_displacement/);
+ assert.match(extended,/diagnosis_recorded/);
+ assert.match(extended,/return_classified/);
+ assert.equal(flowEvents.length,32);
  assert.match(sql,/new\.situation_flow->'events'/);
  assert.match(sql,/s\.organization_id=new\.organization_id and s\.is_active/);
  assert.match(sql,/private\.guard_configured_flow_situation/);
