@@ -576,7 +576,7 @@ export function AdminDashboard({
       username={(profile as any)?.username || user?.email?.split("@")[0] || ""}
       roleName={roleName}
       canViewPlanUsage={!isPlatformOperatorOrganization && hasPermission("settings.details.view")}
-      canQuickPrint={Boolean(activeOrganizationId && hasModule("documents") && hasPermission("documents.print"))}
+      canQuickPrint={Boolean(activeOrganizationId && hasModule("documents") && hasPermission("documents.quick_print.use"))}
       onOrganizationChange={handleOrganizationChange}
       onSignOut={() => signOut()}
       onToggleSidebar={() => setSidebarOpen(current => !current)}
