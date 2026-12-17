@@ -18,7 +18,7 @@ begin
   join public.employees e on e.id=d.employee_id and e.organization_id=s.organization_id
   where s.id=j.shift_id and s.organization_id=p_org and e.profile_id=auth.uid() and e.is_active;
   if nullif(btrim(driver_name),'') is null then raise exception 'Motorista indisponível.';end if;
-  update public.logistics_jobs set status='loaded',recipient=left('Motorista: '||btrim(driver_name),200),notes='Carregamento registrado ao iniciar deslocamento.' where id=j.id and organization_id=p_org and status='assigned';
+  update public.logistics_jobs set status='loaded',recipient=left('Motorista: '||btrim(driver_name),200),notes=coalesce(j.notes,'Carregamento registrado ao iniciar deslocamento.') where id=j.id and organization_id=p_org and status='assigned';
  end if;
  insert into public.logistics_displacements(organization_id,shift_id,job_id) values(p_org,j.shift_id,j.id) on conflict(organization_id,job_id) do nothing;
  select started_at into at from public.logistics_displacements where organization_id=p_org and job_id=j.id;
