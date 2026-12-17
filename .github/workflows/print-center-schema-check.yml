@@ -8,6 +8,7 @@ on:
       - 'supabase/migrations/*union_print_pairing.sql'
       - 'supabase/migrations/*union_print_pairing_auth_fix.sql'
       - 'supabase/migrations/*union_print_server_pause.sql'
+      - 'supabase/migrations/*union_print_printer_offsets.sql'
       - 'scripts/print-center/**'
       - '.github/workflows/print-center-schema-check.yml'
 permissions:
@@ -30,4 +31,4 @@ jobs:
           "$pg_bin/initdb" -D "$work/data" -A trust -U postgres --no-locale
           "$pg_bin/pg_ctl" -D "$work/data" -o "-k $work -p 55432 -c listen_addresses=''" -l "$work/postgres.log" -w start
           trap '"$pg_bin/pg_ctl" -D "$work/data" -m fast -w stop; rm -rf "$work"' EXIT
-          cat scripts/print-center/ci-fixture.sql supabase/migrations/20261216191000_print_center.sql supabase/migrations/20261216195100_union_print_servers.sql scripts/print-center/ci-verify.sql supabase/migrations/20261216204000_union_print_pairing.sql scripts/print-center/ci-pairing.sql supabase/migrations/20261216211800_union_print_pairing_auth_fix.sql scripts/print-center/ci-pairing-auth-fix.sql supabase/migrations/20261216220300_union_print_server_pause.sql scripts/print-center/ci-server-pause.sql | "$pg_bin/psql" -h "$work" -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1
+          cat scripts/print-center/ci-fixture.sql supabase/migrations/20261216191000_print_center.sql supabase/migrations/20261216195100_union_print_servers.sql scripts/print-center/ci-verify.sql supabase/migrations/20261216204000_union_print_pairing.sql scripts/print-center/ci-pairing.sql supabase/migrations/20261216211800_union_print_pairing_auth_fix.sql scripts/print-center/ci-pairing-auth-fix.sql supabase/migrations/20261216220300_union_print_server_pause.sql scripts/print-center/ci-server-pause.sql supabase/migrations/20261217130335_union_print_printer_offsets.sql scripts/print-center/ci-printer-offsets.sql | "$pg_bin/psql" -h "$work" -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1
