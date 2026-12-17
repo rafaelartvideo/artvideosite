@@ -255,3 +255,30 @@ test("consulta técnica considera sintoma e retorno apenas quando autorizados",(
  assert.ok(ui.includes("Carregar mensagens anteriores"));assert.ok(ui.includes("prependHeight"));assert.ok(ui.includes("stopSpeech()"));
  assert.ok(ui.includes("compact={compactMascot}"));
 });
+
+test("vetores persistentes são normalizados e indexação só envia o texto autorizado",async()=>{
+ const {unitVector,handleUniIndex,cleanIndexText}=await import(semanticUrl);
+ const v=Array.from({length:256},(_,i)=>i===0?4:0);
+ assert.equal(unitVector(v)[0],1);assert.equal(unitVector([1]),null);assert.equal(unitVector(Array(256).fill(0)),null);
+ assert.ok(!cleanIndexText("a@exemplo.com https://example.com/private").includes("example.com"));
+ const oldFetch=globalThis.fetch,oldDeno=globalThis.Deno;const calls=[];
+ globalThis.Deno={env:{get:k=>k==="UNI_PERSISTENT_INDEX_ENABLED"?"true":"test-key"}};
+ const db={async rpc(name,args){calls.push([name,args]);if(name==="uni_knowledge_index_claim")return {data:[{reservation_id:"reservation",content:"TV sem imagem; a@exemplo.com"}]};return {data:"ready"};}};
+ globalThis.fetch=async(_,opts)=>{const payload=JSON.parse(opts.body);assert.equal(payload.input.length,1);assert.ok(!payload.input[0].includes("a@exemplo.com"));return new Response(JSON.stringify({usage:{total_tokens:80},data:[{index:0,embedding:v}]}));};
+ const run=body=>handleUniIndex({db,organizationId:org,userId:"user",global:false,body,respond:(value,status=200)=>new Response(JSON.stringify(value),{status})});
+ try{
+  assert.equal((await run({entry_id:order})).status,400);assert.equal(calls.length,0);
+  assert.equal((await run({entry_id:order,confirm_index:true})).status,200);
+  assert.equal(calls[0][0],"uni_knowledge_index_claim");assert.equal(calls[0][1].p_global,false);
+  assert.equal(calls[1][0],"uni_knowledge_index_finish");assert.equal(calls[1][1].p_tokens,80);assert.equal(calls[1][1].p_vector[0],1);
+ }finally{globalThis.fetch=oldFetch;if(oldDeno===undefined)delete globalThis.Deno;else globalThis.Deno=oldDeno;}
+});
+test("índice persistente permanece desativado por padrão e usa escopo autorizado",()=>{
+ const sql=read("docs/uni/sql/02-conversations-knowledge.candidate.sql");
+ assert.ok(sql.includes("uni_knowledge_index_claim"));assert.ok(sql.includes("for update"));
+ assert.ok(sql.includes("index_fingerprint=public.uni_knowledge_fingerprint"));
+ assert.ok(sql.includes("k.organization_id=p_org"));assert.ok(sql.includes("uni_knowledge_invalidate_index"));
+ const chat=read("supabase/functions/union-ai-text/uni-chat.ts");
+ assert.ok(chat.indexOf('db.rpc("uni_agent_reserve"')<chat.indexOf("await embedTexts("));
+ assert.ok(chat.includes('permissions.has("uni.knowledge.manage")'));
+});
