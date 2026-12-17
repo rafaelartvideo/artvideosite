@@ -1,9 +1,11 @@
-import { useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Barcode, Box, History, Image, LayoutTemplate, Minus, Plus, Printer, QrCode, Save, Tag, Type, X } from "lucide-react";
+import { Archive, Barcode, Box, Camera, FileSpreadsheet, History, Image, LayoutTemplate, Minus, Plus, Printer, QrCode, Save, Tag, Trash2, Type, RotateCcw, Search } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { AdminButton, AdminCard, AdminDialog, AdminIconButton, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminIconButton, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminSectionDialog } from "@/shared/ui/admin/AdminSectionDialog";
+import { useLabelDestinationDialog } from "./useLabelDestinationDialog";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminSelect, FInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
@@ -16,12 +18,12 @@ import { readOrderLabelLayout } from "@/features/orders/domain/order-label-print
 import { listServiceOrdersPage } from "@/features/orders/infrastructure/orders-list.repository";
 import { listExactCustomersPage } from "@/features/customers/infrastructure/customers-filtered-page.repository";
 import { searchInventoryProductRelations } from "@/features/products/infrastructure/products.repository";
-import { LabelCanvas, renderLabelPrint, agentStatus, printWithAgent, rasterizeLabelPages } from "./LabelCanvas";
+import { LabelCanvas, renderLabelPrint, rasterizeLabelPages } from "./LabelCanvas";
 import { inventoryLabelDesign, type InventoryLabelSeed } from "../domain/inventory-label";
-import { PrintServersPanel, BrowserPaperSettings, ServerPrinterPicker, usePrintServers, serverOnline } from "./PrintServersPanel";
+import { PrintServersPanel, BrowserPaperSettings, usePrintServers, serverOnline } from "./PrintServersPanel";
 import { fetchSharedPrinters } from "../application/shared-label-dispatch";
-import { preparePrinterLabel,adaptDesignToPaper,safePrintDesign,readBrowserLabelPaper } from "../domain/adaptive-label";
-import { resolveStationDestination, detectLocalPrintStation, isMobilePrintClient, canRememberStationPrinter, readPreferredPrinter, isUnavailableQueueRejection } from "../domain/printer-preference";
+import { preparePrinterLabel,adaptDesignToPaper,safePrintDesign,readBrowserLabelPaper,printerPaper } from "../domain/adaptive-label";
+import { resolveStationDestination, detectLocalPrintStation, isMobilePrintClient, readPreferredPrinter, isUnavailableQueueRejection } from "../domain/printer-preference";
 import { OrderLabelPrintSettings } from "./OrderLabelPrintSettings";
 import { createElement, initialDesign, fitElement, validDesign, validTemplate, validPaper, paperWidth, parseBatch, DEFAULT_PAPER, PAPER_A4, MAX_ELEMENTS, MAX_QUANTITY, type LabelDesign, type LabelPaper, type LabelElement, type ElementKind } from "../domain/label-design";
 
@@ -50,7 +52,7 @@ function useRows<T extends {id:string}>(table:string,org:string,user:string,enab
  },{rows:d=>d.rows,total:d=>d.total,rowKey:e=>e.id,merge:(first,rows)=>({...first,rows})});
 }
 
-export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolean;onBack?:()=>void;initialLabel?:InventoryLabelSeed}){
+export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick?:boolean;onBack?:()=>void;onClose?:()=>void;initialLabel?:InventoryLabelSeed}){
  const {activeOrganizationId,activeOrganization,user,hasPermission,hasModule}=useAuth();
  const org=activeOrganizationId||"",uid=user?.id||"";
  const allowed=!!org&&!!uid&&hasModule("documents")&&hasPermission(quick?(initialLabel?"documents.print":"documents.quick_print.use"):"documents.print_center.manage");
@@ -63,29 +65,34 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  const [modelId,setModelId]=useState<string|null>(null);
  const [quantity,setQuantity]=useState(initialLabel?1:3),[start,setStart]=useState(1);
  const [profile,setProfile]=useState(()=>readBrowserLabelPaper(org)?"custom":"elgin"),[profileName,setProfileName]=useState(""),[busy,setBusy]=useState(false);
- const agentStorageKey="union-print-agent-session:"+org+":"+uid;
- const [agentKey,setAgentKey]=useState(()=>{try{return sessionStorage.getItem(agentStorageKey)||"";}catch{return "";}});
- const [direct,setDirect]=useState(false);
- const [localMode,setLocalMode]=useState(false);
- const printerPreferenceKey="union-print-destination:"+org+":"+uid;
  const savedPrinter=readPreferredPrinter(org,uid);
- const [centralChoice,setCentral]=useState<boolean|null>(null),[remoteChoice,setRemotePrinter]=useState<string|null>(null);
  const servers=usePrintServers(org,uid,allowed);
  const station=useQuery({queryKey:["print-local-station",org,uid],queryFn:()=>detectLocalPrintStation(false),enabled:allowed,staleTime:0,retry:false,refetchOnWindowFocus:false});
  const mobile=isMobilePrintClient();
  const automatic=resolveStationDestination(servers.isError?[]:servers.data||[],savedPrinter,station.data||null,mobile);
- const central=centralChoice??(automatic!=="browser");
- const remotePrinter=remoteChoice??(automatic==="browser"||automatic==="choose"?"none":automatic);
  const resolvingPrinter=station.isPending||servers.isPending;
- const canRemember=canRememberStationPrinter(remotePrinter,station.data||null,mobile);
- const rememberPrinter=()=>{try{if(central&&canRemember){localStorage.setItem(printerPreferenceKey,remotePrinter);notifyAdmin("Impressora preferencial salva neste navegador.","success");}}catch{notifyAdmin("Não foi possível salvar a preferência neste navegador.","error");}};
+ const destinationDialog=useLabelDestinationDialog();
+ const inFlight=useRef(false);
+ const browserPaper=readBrowserLabelPaper(org)??fromCalibration();
+ const inherited=automatic!=="browser"&&automatic!=="choose"?JSON.parse(automatic) as [string,string]:null;
+ const inheritedServer=inherited?servers.data?.find(s=>s.id===inherited[0]):undefined;
+ const inheritedPaper=inherited?printerPaper(browserPaper,inheritedServer,inherited[1]):browserPaper;
+ // The editor uses the inherited geometry. Calibration is applied once to the outgoing raster.
+ const editorPaper={...inheritedPaper,offset:0,horizontalOffset:0};
+ const paperKey=JSON.stringify(editorPaper);
+ useEffect(()=>{
+  if(!quick||resolvingPrinter)return;
+  setDesign(d=>validPaper(editorPaper)&&JSON.stringify(d.paper)!==paperKey?adaptDesignToPaper(d,editorPaper):d);
+  setStart(s=>Math.min(s,editorPaper.columns));
+ },[quick,resolvingPrinter,paperKey]);
  const [jobStatuses,setJobStatuses]=useState<Record<string,string>>({});
  const statusJob=async(job:Job)=>{if(!job.dispatch_id)return;try{const {data,error}=await db.rpc("get_union_print_dispatch_status",{p_organization_id:org,p_job_id:job.dispatch_id});if(error)throw error;setJobStatuses(old=>({...old,[job.id]:data||"not_sent"}));}catch(e){notifyAdmin(systemErrorMessage(e),"error");}};
  const statuses:Record<string,string>={pending:"Na fila",processing:"Enviando",submitted:"Enviado ao spooler",error:"Erro",uncertain:"Conferência necessária",expired:"Expirado",not_sent:"Não enviado"};
- const [agentPrinter,setAgentPrinter]=useState("");
- const [agentBusy,setAgentBusy]=useState(false);
- const connectAgent=async()=>{setAgentBusy(true);try{const state=await agentStatus(agentKey.trim());if(!state.ready)throw Error("Autorize a impressão e selecione uma impressora no agente.");setAgentPrinter(state.printer||"");setCentral(false);setDirect(true);try{sessionStorage.setItem(agentStorageKey,agentKey.trim());}catch{}notifyAdmin("Agente conectado nesta sessão.","success");}catch(e){setDirect(false);setAgentPrinter("");notifyAdmin(systemErrorMessage(e,"Não foi possível conectar ao agente."),"error");}finally{setAgentBusy(false);}};
  const [batch,setBatch]=useState<Record<string,string>[]>([]);
+ const [batchName,setBatchName]=useState("");
+ const [sourceOpen,setSourceOpen]=useState(false);
+ const [modelSearch,setModelSearch]=useState("");
+ const csvInput=useRef<HTMLInputElement>(null),imageInput=useRef<HTMLInputElement>(null),cameraInput=useRef<HTMLInputElement>(null);
  const [custom,setCustom]=useState<Record<string,string>>(()=>initialLabel?{...initialLabel.values}:{});
  type SourceRow={id:string;title:string;values:Record<string,string>};
  const canCustomers=hasModule("customers")&&hasPermission("customers.view"),canOrders=hasModule("orders")&&hasPermission("orders.view"),canProducts=(hasModule("inventory")&&hasPermission("inventory.view"))||(hasModule("products")&&hasPermission("products.view"));
@@ -132,10 +139,10 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  const update=(id:string,patch:Partial<LabelElement>)=>setDesign(d=>({...d,elements:d.elements.map(e=>e.id===id?fitElement({...e,...patch},d.paper):e)}));
  const changePaper=(paper:LabelPaper)=>{setDesign(d=>({...d,paper,elements:validPaper(paper)&&validPaper(d.paper)?adaptDesignToPaper(d,paper).elements:d.elements}));setStart(1);};
  const chooseProfile=(id:string)=>{setProfile(id);if(id==="elgin")changePaper(fromCalibration());else if(id==="a4"){changePaper({...PAPER_A4});setQuantity(1);}else if(id!=="custom"){const p=profileOptions.data?.find(x=>x.id===id);if(p&&validPaper(p.paper))changePaper(p.paper);}};
- const load=(d:LabelDesign,label:string,id:string|null=null)=>{if(!validTemplate(d)){notifyAdmin("Modelo inválido.","error");return;}setDesign(d);setSelected(d.elements[0]?.id||"");setName(label);setModelId(id);setProfile("custom");setBatch([]);setCustom({});setStart(1);setTab("editor");};
- const newDesign=()=>load(initialDesign(readBrowserLabelPaper(org)??fromCalibration()),"Etiqueta avulsa");
+ const load=(d:LabelDesign,label:string,id:string|null=null)=>{if(!validTemplate(d)){notifyAdmin("Modelo inválido.","error");return;}const next=quick?adaptDesignToPaper(d,editorPaper):d;setDesign(next);setSelected(next.elements[0]?.id||"");setName(label);setModelId(id);setProfile("custom");setBatch([]);setBatchName("");setCustom(initialLabel?{...initialLabel.values}:{});setStart(1);setTab("editor");};
+ const clearDesign=()=>{setDesign({paper:quick?editorPaper:{...design.paper},elements:[]});setSelected("");setName(initialLabel?.name||"Etiqueta avulsa");setModelId(null);setBatch([]);setBatchName("");setCustom(initialLabel?{...initialLabel.values}:{});setSourceRows([]);setSourceTerm("");setQuantity(1);setStart(1);};
  const add=(kind:ElementKind)=>{if(design.elements.length>=MAX_ELEMENTS)return;const e=createElement(kind,design.paper);setDesign(d=>({...d,elements:[...d.elements,e]}));setSelected(e.id);};
- const remove=()=>{setDesign(d=>({...d,elements:d.elements.filter(e=>e.id!==selected)}));setSelected("");};
+ const remove=(id:string)=>{setDesign(d=>({...d,elements:d.elements.filter(e=>e.id!==id)}));if(selected===id)setSelected("");};
  const upload=async(file:File|undefined)=>{if(!file||!element)return;if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>240000){notifyAdmin("Escolha PNG, JPG ou WebP de até 240 KB.","error");return;}const reader=new FileReader();const target=element.id;reader.onload=()=>update(target,{value:String(reader.result)});reader.readAsDataURL(file);};
  const saveModel=async(asNew=false)=>{if(!canCreate||busy||!name.trim()||!validTemplate(design))return;setBusy(true);try{
   const payload={name:name.trim().slice(0,100),design,updated_at:new Date().toISOString()};
@@ -144,63 +151,59 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  }catch(e){fail(e);}finally{setBusy(false);}};
  const saveProfile=async()=>{if(!canCreate||!profileName.trim()||!validPaper(design.paper)||busy)return;setBusy(true);try{const {error}=await db.from("union_printer_profiles").insert({organization_id:org,name:profileName.trim().slice(0,100),paper:design.paper});if(error)throw error;setProfileName("");await refresh();notifyAdmin("Perfil salvo.","success");}catch(e){fail(e);}finally{setBusy(false);}};
  const archive=async(table:string,id:string)=>{if(!canEdit||busy)return;setBusy(true);try{const {error}=await db.from(table).update({archived:true}).eq("organization_id",org).eq("id",id).select("id").single();if(error)throw error;await refresh();notifyAdmin("Registro arquivado.","success");}catch(e){fail(e);}finally{setBusy(false);}};
- const outputDesign=(()=>{if(!central||remotePrinter==="none"){const localPaper=readBrowserLabelPaper(org);return localPaper&&!direct&&validPaper(design.paper)?adaptDesignToPaper(design,localPaper):design;}const [id,printer]=JSON.parse(remotePrinter);const server=servers.data?.find(s=>s.id===id);return server&&validPaper(design.paper)?preparePrinterLabel(design,server,printer):design;})();
+ const outputDesign=validPaper(design.paper)?adaptDesignToPaper(design,inheritedPaper):design;
  const outputPaper=outputDesign.paper;
  const count=batch.length||quantity;
  const valid=validPaper(design.paper)&&Number.isInteger(count)&&count>=1&&count<=MAX_QUANTITY&&Number.isInteger(start)&&start>=1&&start<=outputPaper.columns&&(batch.length?batch:[{}]).every(row=>{const values={...baseValues,...row};return validDesign(design,values)&&vars.every(k=>Object.prototype.hasOwnProperty.call(values,k));});
  const print=async(job?:Job)=>{
-  if(!allowed||busy||resolvingPrinter||(!job&&!valid))return;
-  let useCentral=central;
-  const automaticDesktop=!direct&&!mobile&&centralChoice===null&&remoteChoice===null;
-  const localCheck=automaticDesktop?Promise.all([fetchSharedPrinters(org),detectLocalPrintStation()]):null;
-  let popup:Window|null=null;setBusy(true);
+  if(!allowed||busy||inFlight.current||resolvingPrinter||(!job&&!valid))return;
+  inFlight.current=true;setBusy(true);
+  // Begin local detection directly on the click, including browser permission prompts.
+  const localCheck=Promise.all([fetchSharedPrinters(org),detectLocalPrintStation()]);
+  let popup:Window|null=null;
   try {
+   const [fresh,local]=await localCheck;
+   let actualPrinter=resolveStationDestination(fresh,savedPrinter,local,mobile);
+   if(actualPrinter==="choose"){
+    const selectedDestination=await destinationDialog.choose(mobile?fresh:fresh.filter(s=>s.id===local?.serverId));
+    if(!selectedDestination)return;
+    actualPrinter=selectedDestination;
+   }
    let source=job;
    if(job){const {data,error}=await db.from("union_print_jobs").select("*").eq("organization_id",org).eq("id",job.id).single();if(error)throw error;source=data as Job;}
-   const d=source?.design||design, q=source?.quantity||count, s=source?.start_position||start;
-   const browserPaper=readBrowserLabelPaper(org);
-   const browserDesign=browserPaper?adaptDesignToPaper(d,browserPaper):d;
+   const d=source?.design||design,q=source?.quantity||count,s=source?.start_position||start;
+   const browserDesign=adaptDesignToPaper(d,readBrowserLabelPaper(org)??fromCalibration());
    const browserStart=Math.min(s,browserDesign.paper.columns);
    const referenced=new Set(d.elements.flatMap(e=>Array.from(e.value.matchAll(/\{\{([\w.-]+)\}\}/g),m=>m[1])));
    const onlyUsed=(values:Record<string,string>)=>Object.fromEntries(Object.entries(values).filter(([k])=>referenced.has(k)));
    const b=(source?.batch||batch).map(onlyUsed),v=onlyUsed(source?.variables||baseValues);
-   if(direct){const status=await agentStatus(agentKey.trim());if(!status.ready||status.printer!==agentPrinter)throw Error("A impressora mudou ou está indisponível. Reconecte o agente antes de imprimir.");}
-   let dispatchId:string|null=null,remoteName="",remotePayload:{width:number;height:number;pages:string[]}|null=null,serverId="",printer="";
-   let actualPrinter=remotePrinter;
-   if(localCheck){
-    const [fresh,local]=await localCheck;
-    actualPrinter=resolveStationDestination(fresh,savedPrinter,local,false);
-    if(actualPrinter==="choose")throw Error("Selecione a impressora deste computador.");
-    useCentral=actualPrinter!=="browser";
-    if(useCentral&&popup){popup.close();popup=null;}
-   }
-   if(useCentral){
-    if(actualPrinter==="none")throw Error("Selecione a impressora compartilhada.");
-    const fresh=await fetchSharedPrinters(org);
-    // Explicit choices are preserved; automatic choices require local proof.
-    if(centralChoice!==null&&remoteChoice===null&&!mobile&&resolveStationDestination(fresh,savedPrinter,await detectLocalPrintStation(),false)!==actualPrinter)useCentral=false;
+   let dispatchId:string|null=null,remoteName="",remotePayload:{width:number;height:number;pages:string[]}|null=null,serverId="",printer="",actualStart=browserStart;
+   if(actualPrinter!=="browser"){
     [serverId,printer]=JSON.parse(actualPrinter);
     const server=fresh.find(x=>x.id===serverId&&serverOnline(x)&&x.printers.includes(printer));
-    if(!server)useCentral=false;
-    if(useCentral&&server){remoteName=server.name+" · "+printer;const prepared=preparePrinterLabel(d,server,printer);remotePayload=await rasterizeLabelPages(prepared,q,s,b,v);dispatchId=crypto.randomUUID();}
-    else{popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");}
+    if(server){
+     remoteName=server.name+" · "+printer;
+     const prepared=preparePrinterLabel(d,server,printer);
+     actualStart=Math.min(s,prepared.paper.columns);
+     if(Math.ceil((q+actualStart-1)/prepared.paper.columns)>30)throw Error("O servidor aceita até 30 fileiras por impressão. Divida o lote.");
+     remotePayload=await rasterizeLabelPages(prepared,q,actualStart,b,v);dispatchId=crypto.randomUUID();
+    }
    }
-   if(!useCentral&&!direct&&!popup){popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");}
-   const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:source?.name||name.trim().slice(0,100)||"Etiqueta avulsa",printer_name:useCentral?remoteName.slice(0,100):direct?agentPrinter.slice(0,100):"Navegador",quantity:q,start_position:s,design:d,variables:v,batch:b,dispatch_id:dispatchId});
-   if(error){popup?.close();throw error;}
-   if(useCentral&&remotePayload&&dispatchId){const {error:queueError}=await db.rpc("queue_union_print_dispatch",{p_organization_id:org,p_server_id:serverId,p_printer:printer,p_width_mm:remotePayload.width,p_height_mm:remotePayload.height,p_pages:remotePayload.pages,p_request_id:dispatchId});if(queueError){void refresh();if(!isUnavailableQueueRejection(queueError))throw queueError;popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");renderLabelPrint(popup,browserDesign,q,browserStart,b,v);notifyAdmin("Servidor indisponível. Impressão pelo navegador.","success");}else notifyAdmin("Trabalho solicitado ao servidor. Consulte o histórico para acompanhar.","success");}
-   else if(direct){const result=await printWithAgent(agentKey.trim(),d,q,s,b,v);notifyAdmin("Enviado ao spooler: "+result.printer+". A saída física depende da impressora.","success");}
-   else if(popup){renderLabelPrint(popup,browserDesign,q,browserStart,b,v);notifyAdmin("Prévia preparada. Confirme a impressão na janela.","success");}
+   if(!remotePayload){popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");}
+   const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:source?.name||name.trim().slice(0,100)||"Etiqueta avulsa",printer_name:remotePayload?remoteName.slice(0,100):"Navegador",quantity:q,start_position:actualStart,design:d,variables:v,batch:b,dispatch_id:dispatchId});
+   if(error)throw error;
+   if(remotePayload&&dispatchId){const {error:queueError}=await db.rpc("queue_union_print_dispatch",{p_organization_id:org,p_server_id:serverId,p_printer:printer,p_width_mm:remotePayload.width,p_height_mm:remotePayload.height,p_pages:remotePayload.pages,p_request_id:dispatchId});if(queueError){void refresh();if(!isUnavailableQueueRejection(queueError))throw queueError;popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");renderLabelPrint(popup,browserDesign,q,browserStart,b,v,true);}else notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");}
+   else if(popup){renderLabelPrint(popup,browserDesign,q,browserStart,b,v,true);}
    void refresh();
-  }catch(e){popup?.close();fail(e);}finally{setBusy(false);}
+  }catch(e){popup?.close();fail(e);}finally{inFlight.current=false;setBusy(false);}
  };
+ const importCsv=async(file?:File)=>{if(!file)return;try{if(file.size>200000)throw Error("Arquivo de lote muito grande.");const rows=parseBatch(await file.text());setBatch(rows);setBatchName(file.name);setStart(1);}catch(error){fail(error);}};
+ const clearBatch=()=>{setBatch([]);setBatchName("");};
+ const canPrint=valid&&!busy&&!resolvingPrinter;
+ const printActions=<>{(modelId?canEdit:canCreate)&&<AdminButton variant="tertiary" disabled={busy||!name.trim()||!validTemplate(design)} onClick={()=>void saveModel()}><Save size={15}/> Salvar modelo</AdminButton>}{modelId&&canCreate&&<AdminButton variant="tertiary" disabled={busy||!validTemplate(design)} onClick={()=>void saveModel(true)}>Salvar cópia</AdminButton>}<AdminButton disabled={!canPrint} loading={busy} onClick={()=>void print()}><Printer size={15}/> Imprimir</AdminButton></>;
  if(!allowed)return <p className="py-8 text-center text-sm text-muted-foreground">{quick?"Sem permissão para impressão rápida.":"Sem permissão para acessar a Central de impressão."}</p>;
  const inputNumber=(label:string,value:number,change:(n:number)=>void,min:number,max:number,step=1)=><FInput label={label} type="number" min={min} max={max} step={step} value={value} onChange={e=>change(num(e))}/>;
  const paper=design.paper;
- const agentPanel=<div className="space-y-3"><div className="flex items-center justify-between"><h3 className="text-sm font-bold">Método de impressão</h3><span className="text-xs text-muted-foreground">{resolvingPrinter?"Identificando impressora...":central?"Servidor da empresa":direct?"Agente conectado":"Navegador"}</span></div>
- <AdminSelect value={central?"central":localMode?"agent":"browser"} onValueChange={v=>{setLocalMode(v==="agent");setDirect(false);setCentral(v==="central");}} options={[{value:"browser",label:"Navegador (janela de impressão)"},{value:"central",label:"Servidor de impressão da empresa"},{value:"agent",label:"Union Print Agent (local)"}]}/>
- {central&&<div className="space-y-2"><ServerPrinterPicker servers={servers.data||[]} value={remotePrinter} onChange={v=>{setRemotePrinter(v);setStart(1);}}/><div className="flex flex-wrap gap-2"><AdminButton variant="secondary" size="sm" disabled={!canRemember||resolvingPrinter||servers.isError} onClick={rememberPrinter}>Usar como padrão neste computador</AdminButton><AdminButton variant="secondary" size="sm" onClick={()=>{setRemotePrinter(null);setCentral(false);try{localStorage.removeItem(printerPreferenceKey);}catch{}}}>Remover padrão</AdminButton></div><div className="flex items-center justify-between gap-2"><p className="text-xs text-muted-foreground">{servers.isError?"Falha na consulta.":servers.isPending?"Consultando servidores...":"Até 30 fileiras. Impressora de outra estação exige seleção explícita."}</p><AdminButton size="sm" variant="secondary" onClick={()=>void servers.refetch()}>Atualizar</AdminButton></div></div>}
- {localMode&& !central&&<details open className="rounded-lg border border-border p-3"><summary className="cursor-pointer text-xs font-semibold">Conexão local (opcional)</summary><div className="mt-3 space-y-3"><p className="text-xs text-muted-foreground">Abra o Union Print Agent no Windows, selecione a impressora, autorize a sessão e cole a chave. Não compartilhe essa chave.</p><FInput label="Chave temporária" type="password" value={agentKey} onChange={e=>{setAgentKey(e.target.value);setDirect(false);setAgentPrinter("");}}/><div className="flex gap-2"><AdminButton variant="secondary" size="sm" disabled={agentBusy||!agentKey.trim()} onClick={()=>void connectAgent()}>Conectar e testar</AdminButton><AdminButton variant="secondary" size="sm" onClick={()=>{setDirect(false);setAgentKey("");setAgentPrinter("");try{sessionStorage.removeItem(agentStorageKey);}catch{}}}>Desconectar</AdminButton></div>{agentPrinter&&<p className="text-xs font-semibold">{agentPrinter}</p>}</div></details>}</div>;
  const paperFields=<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
  {inputNumber("Largura (mm)",paper.width,n=>{setProfile("custom");changePaper({...paper,width:n});},10,200,.5)}
  {inputNumber("Altura (mm)",paper.height,n=>{setProfile("custom");changePaper({...paper,height:n});},10,297,.5)}
@@ -210,17 +213,17 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  {inputNumber("Deslocamento vertical (mm)",paper.offset,n=>{setProfile("custom");changePaper({...paper,offset:n});},-5,5,.5)}
  {inputNumber("Largura máxima (mm)",paper.maxWidth,n=>{setProfile("custom");changePaper({...paper,maxWidth:n});},20,210,.5)}
  </div>;
- const editPanel=<div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(280px,1fr)_minmax(0,1.1fr)]">
- <AdminCard className="min-w-0 space-y-4 p-4">
- <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-bold">Editor</h2><AdminButton variant="secondary" size="sm" onClick={newDesign}><Plus size={14}/> Nova</AdminButton></div>
+ const editPanel=<div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(280px,1fr)_minmax(0,1.1fr)]">
+ <section className="min-w-0 space-y-4">
+ <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-bold">Editor</h2><AdminButton variant="tertiary" size="sm" disabled={busy} onClick={clearDesign}><RotateCcw size={14}/> Limpar</AdminButton></div>
  <FInput label="Nome da impressão" value={name} maxLength={100} onChange={e=>setName(e.target.value)}/>
- <div><label className="mb-1 block text-xs font-semibold text-muted-foreground">Perfil de papel</label><AdminSelect value={profile} onValueChange={chooseProfile} options={[{value:"elgin",label:"Elgin L-42 · 32 × 23 mm"},{value:"a4",label:"A4"},{value:"custom",label:"Personalizado"},...(profileOptions.data||[]).map(p=>({value:p.id,label:p.name}))]}/></div>
- <div className="flex flex-wrap gap-2">{kinds.map(({kind,label,Icon})=><AdminButton key={kind} variant="secondary" size="sm" onClick={()=>add(kind)} disabled={design.elements.length>=MAX_ELEMENTS}><Icon size={14}/> {label}</AdminButton>)}</div>
- <div className="flex flex-wrap gap-2">{design.elements.map((e,i)=><button type="button" key={e.id} className={"rounded-md border px-2 py-1 text-xs "+(selected===e.id?"border-primary text-primary":"border-border text-muted-foreground")} onClick={()=>setSelected(e.id)}>{kinds.find(k=>k.kind===e.kind)?.label} {i+1}</button>)}</div>
+ {!quick&&<div><label className="mb-1 block text-xs font-semibold text-muted-foreground">Perfil de papel</label><AdminSelect value={profile} onValueChange={chooseProfile} options={[{value:"elgin",label:"Elgin L-42 · 32 × 23 mm"},{value:"a4",label:"A4"},{value:"custom",label:"Personalizado"},...(profileOptions.data||[]).map(p=>({value:p.id,label:p.name}))]}/></div>}
+ <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{kinds.map(({kind,label,Icon})=><AdminButton key={kind} variant="tertiary" className="!rounded-sm justify-between !px-2" size="sm" onClick={()=>add(kind)} disabled={busy||design.elements.length>=MAX_ELEMENTS}><span className="flex min-w-0 items-center gap-1.5"><Icon size={14} className="shrink-0"/><span className="truncate">{label}</span></span><Plus size={14} className="shrink-0"/></AdminButton>)}</div>
+ <div className="flex flex-wrap gap-2">{design.elements.map((e,i)=><div key={e.id} className={"inline-flex items-center border rounded-sm "+(selected===e.id?"border-primary bg-primary/5":"border-border")}><AdminButton variant="tertiary" className="!rounded-none !border-0" size="sm" aria-pressed={selected===e.id} onClick={()=>setSelected(e.id)}>{kinds.find(k=>k.kind===e.kind)?.label} {i+1}</AdminButton><AdminIconButton ariaLabel={"Excluir elemento "+(i+1)} variant="quaternary" className="!rounded-none !border-0" disabled={busy} onClick={()=>remove(e.id)}><Trash2 size={14}/></AdminIconButton></div>)}</div>
  {element&&<div className="space-y-3 border-t border-border pt-3">
- <div className="flex justify-between items-center"><h3 className="text-sm font-bold">Elemento selecionado</h3><AdminIconButton ariaLabel="Remover elemento" onClick={remove}><X size={15}/></AdminIconButton></div>
+ <div className="flex justify-between items-center"><h3 className="text-sm font-bold">Elemento selecionado</h3></div>
  {["text","qr","barcode"].includes(element.kind)&&<div><label className="mb-1 block text-xs font-semibold text-muted-foreground">Conteúdo {element.kind==="barcode"?"(Code 39)":""}</label><textarea className={INPUT+" min-h-24 w-full"} value={element.value} maxLength={element.kind==="qr"?500:2000} onChange={e=>update(element.id,{value:e.target.value})}/></div>}
- {element.kind==="image"&&<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>void upload(e.target.files?.[0])}/>}
+ {element.kind==="image"&&<div className="flex flex-wrap items-center gap-2"><input ref={imageInput} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{void upload(e.target.files?.[0]);e.target.value="";}}/><input ref={cameraInput} hidden type="file" accept="image/*" capture="environment" onChange={e=>{void upload(e.target.files?.[0]);e.target.value="";}}/><AdminButton variant="tertiary" size="sm" ariaLabel="Selecionar imagem" onClick={()=>imageInput.current?.click()}><Image size={15}/><span className="hidden sm:inline">Selecionar</span></AdminButton><AdminButton variant="tertiary" size="sm" className="sm:hidden" ariaLabel="Câmera" onClick={()=>cameraInput.current?.click()}><Camera size={15}/></AdminButton>{element.value&&<span className="text-xs text-muted-foreground">Imagem adicionada</span>}</div>}
  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
  {inputNumber("X (mm)",element.x,n=>update(element.id,{x:n}),0,paper.width,.5)}
  {inputNumber("Y (mm)",element.y,n=>update(element.id,{y:n}),0,paper.height,.5)}
@@ -231,31 +234,33 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  </div>
  {element.kind==="text"&&<div className="flex flex-wrap items-center gap-3"><AdminSelect value={element.align} onValueChange={v=>update(element.id,{align:v as LabelElement["align"]})} options={[{value:"left",label:"Esquerda"},{value:"center",label:"Centralizado"},{value:"right",label:"Direita"}]}/><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={element.bold} onChange={e=>update(element.id,{bold:e.target.checked})}/> Negrito</label></div>}
  </div>}
- <div className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-bold">Variáveis e lote</h3><p className="text-xs text-muted-foreground">Use {"{{empresa}}"}, {"{{data}}"} ou nomes de colunas do CSV, como {"{{produto}}"}.</p>
- {(canCustomers||canOrders||canProducts)&&<details className="rounded-lg border border-border p-3"><summary className="cursor-pointer text-xs font-semibold">Preencher a partir de um cadastro do CRM</summary><div className="mt-3 space-y-2"><AdminSelect value={sourceKind} disabled={sourceBusy} onValueChange={v=>{setSourceKind(v as typeof sourceKind);setSourceRows([]);}} options={[...(canProducts?[{value:"product",label:"Produtos"}]:[]),...(canCustomers?[{value:"customer",label:"Clientes"}]:[]),...(canOrders?[{value:"order",label:"Ordens de serviço"}]:[])]}/><FInput label="Buscar por nome ou número da OS" value={sourceTerm} onChange={e=>setSourceTerm(e.target.value)}/><AdminButton variant="secondary" size="sm" disabled={sourceBusy||sourceTerm.trim().length<2} onClick={()=>void lookup()}>Buscar</AdminButton>{sourceRows.map(row=><button key={row.id} type="button" className="block w-full rounded-md border border-border p-2 text-left text-xs hover:bg-muted" onClick={()=>{setCustom(values=>({...values,...row.values}));setSourceRows([]);notifyAdmin("Variáveis preenchidas: "+Object.keys(row.values).map(k=>"{{"+k+"}}").join(", "),"success");}}>{row.title}</button>)}</div></details>}
- {vars.map(k=><FInput key={k} label={k} value={custom[k]||""} onChange={e=>setCustom(v=>({...v,[k]:e.target.value}))}/>)}
- <input type="file" accept=".csv,text/csv" aria-label="Importar lote CSV" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{setBatch(parseBatch(await f.text()));}catch(error){fail(error);}e.target.value="";}}/>
- {batch.length>0&&<div className="flex items-center justify-between text-xs"><span>{batch.length} registros importados</span><AdminButton variant="secondary" size="sm" onClick={()=>setBatch([])}>Limpar lote</AdminButton></div>}</div>
- </AdminCard>
+ <div className="space-y-3 border-t border-border pt-3"><h3 className="text-sm font-bold">Variáveis e lote</h3><p className="text-xs text-muted-foreground">Insira campos no texto ou importe uma planilha CSV (uma etiqueta por linha).</p><div className="flex flex-wrap gap-1.5">{Array.from(new Set(["empresa","data",...Object.keys(custom),...Object.keys(batch[0]||{})])).map(k=><AdminButton key={k} variant="tertiary" size="sm" className="!rounded-sm" disabled={!element||!["text","qr","barcode"].includes(element.kind)} onClick={()=>element&&update(element.id,{value:element.value+"{{"+k+"}}"})}>{k}<Plus size={12}/></AdminButton>)}</div>
+ {(canCustomers||canOrders||canProducts)&&<div className="space-y-2"><AdminButton variant="tertiary" size="sm" onClick={()=>setSourceOpen(v=>!v)}><Search size={14}/> Preencher pelo CRM</AdminButton>{sourceOpen&&<div className="space-y-2 border border-border rounded-sm p-3"><AdminSelect value={sourceKind} disabled={sourceBusy} onValueChange={v=>{setSourceKind(v as typeof sourceKind);setSourceRows([]);}} options={[...(canProducts?[{value:"product",label:"Produtos"}]:[]),...(canCustomers?[{value:"customer",label:"Clientes"}]:[]),...(canOrders?[{value:"order",label:"Ordens de serviço"}]:[])]}/><FInput label={sourceKind==="order"?"Número da OS":sourceKind==="product"?"Nome ou código do produto":"Nome do cliente"} value={sourceTerm} onChange={e=>setSourceTerm(e.target.value)}/><AdminButton variant="secondary" size="sm" disabled={sourceBusy||sourceTerm.trim().length<2} onClick={()=>void lookup()}><Search size={14}/> Buscar</AdminButton>{sourceRows.map(row=><button key={row.id} type="button" className="block w-full rounded-md border border-border p-2 text-left text-xs hover:bg-muted" onClick={()=>{setCustom(values=>({...values,...row.values}));setSourceRows([]);notifyAdmin("Variáveis preenchidas: "+Object.keys(row.values).map(k=>"{{"+k+"}}").join(", "),"success");}}>{row.title}</button>)}</div>}</div>}
+ <div className="grid grid-cols-2 gap-2">{vars.filter(k=>!batch.length||!batch.every(row=>Object.prototype.hasOwnProperty.call(row,k))).map(k=><FInput key={k} label={k} value={custom[k]||""} onChange={e=>setCustom(v=>({...v,[k]:e.target.value}))}/>)}</div>
+ <div className="flex flex-wrap items-center gap-2"><input ref={csvInput} hidden type="file" accept=".csv,text/csv" aria-label="Importar lote CSV" onChange={e=>{void importCsv(e.target.files?.[0]);e.target.value="";}}/><AdminButton variant="tertiary" size="sm" ariaLabel="Selecionar CSV" onClick={()=>csvInput.current?.click()}><FileSpreadsheet size={15}/><span className="hidden sm:inline">Selecionar CSV</span></AdminButton><span className="text-xs text-muted-foreground truncate">{batchName||"Nenhum lote selecionado"}</span></div>
+ {batch.length>0&&<div className="flex items-center justify-between text-xs"><span>{batch.length} registros importados</span><AdminButton variant="secondary" size="sm" onClick={clearBatch}><Trash2 size={14}/> Remover lote</AdminButton></div>}</div>
+ </section>
  <div className="min-w-0 space-y-4">
  <AdminCard className="space-y-4 p-4"><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-bold">Pré-visualização</h2><span className="text-xs text-muted-foreground">{paper.width} × {paper.height} mm</span></div>
  <div className="flex justify-center overflow-hidden rounded-lg bg-muted p-4"><div className="w-full max-w-[400px] overflow-hidden border border-border bg-white shadow-sm" style={{aspectRatio:validPaper(paper)?paper.width+"/"+paper.height:"1"}}>{validPaper(paper)&&<LabelCanvas design={design} values={previewValues} selected={selected} onSelect={setSelected} onMove={(id,x,y)=>update(id,{x,y})}/>}</div></div>
  <div className="overflow-x-auto rounded-lg border border-border bg-muted/30 p-3"><div className="mx-auto flex bg-white" style={{width:"min(100%, "+Math.max(0,paperWidth(outputPaper))*3.78+"px)",gap:Math.max(0,outputPaper.gap)*3.78,paddingInline:Math.max(0,outputPaper.margin)*3.78}}>{validPaper(outputPaper)&&Array.from({length:outputPaper.columns},(_,i)=><div key={i} className="min-w-0 flex-1 border border-dashed border-slate-300 bg-white" style={{aspectRatio:outputPaper.width+"/"+outputPaper.height}}>{i>=start-1&&i-start+1<count&&<LabelCanvas design={safePrintDesign(outputDesign,{...baseValues,...(batch[i-start+1]||{})})} values={{...baseValues,...(batch[i-start+1]||{})}}/>}</div>)}</div></div>
  <div className="grid grid-cols-2 gap-3">{inputNumber("Quantidade",count,n=>setQuantity(n),1,MAX_QUANTITY)}{inputNumber("Começar na posição",start,n=>setStart(n),1,Math.max(1,outputPaper.columns))}</div>
  <p className="text-xs text-muted-foreground">{validPaper(paper)?Math.ceil((count+start-1)/outputPaper.columns)+" fileira(s) · papel "+paperWidth(outputPaper)+" mm":"Medidas inválidas."} {batch.length>0&&"Quantidade definida pelo lote."}</p>
- {agentPanel}
- <div className="flex flex-wrap justify-end gap-2">{(modelId?canEdit:canCreate)&&<AdminButton variant="secondary" disabled={busy||!name.trim()||!validDesign(design,previewValues)} onClick={()=>void saveModel()}><Save size={15}/> Salvar modelo</AdminButton>}{modelId&&canCreate&&<AdminButton variant="secondary" disabled={busy} onClick={()=>void saveModel(true)}>Salvar cópia</AdminButton>}<AdminButton disabled={!valid||busy||resolvingPrinter||(localMode&&!direct)||(central&&(remotePrinter==="none"||servers.isPending||servers.isError))} onClick={()=>void print()}><Printer size={15}/> Imprimir</AdminButton></div>
+ <div className="flex items-center gap-2 text-xs text-muted-foreground"><Printer size={14}/>{resolvingPrinter?"Identificando impressora...":inheritedServer?inheritedServer.name+" · "+inherited?.[1]:automatic==="choose"?"Selecione a impressora ao imprimir.":"Impressão automática · Windows se não houver agente local"}</div>
+ {!onClose&&<div className="flex flex-wrap justify-end gap-2">{printActions}</div>}
  </AdminCard>
- <AdminCard className="space-y-3 p-4"><h2 className="text-sm font-bold">Medidas do papel</h2><p className="text-xs text-muted-foreground">O deslocamento do modelo é usado quando a impressora não tem uma calibração própria. Para o servidor, ajuste em Impressoras.</p>{paperFields}{!validPaper(paper)&&<p className="text-xs text-destructive">Confira os limites da bobina e as dimensões.</p>}</AdminCard>
+ {!quick&&<AdminCard className="space-y-3 p-4"><h2 className="text-sm font-bold">Medidas do papel</h2><p className="text-xs text-muted-foreground">O deslocamento do modelo é usado quando a impressora não tem uma calibração própria. Para o servidor, ajuste em Impressoras.</p>{paperFields}{!validPaper(paper)&&<p className="text-xs text-destructive">Confira os limites da bobina e as dimensões.</p>}</AdminCard>}
  </div></div>;
- return <div className="min-w-0 space-y-4">{!quick&&<OperationPageHeader title="Central de impressão" subtitle="Etiquetas, modelos e impressoras da empresa." onBack={onBack}/>}
+ const content=<div className="min-w-0 space-y-4">{!quick&&<OperationPageHeader title="Central de impressão" subtitle="Etiquetas, modelos e impressoras da empresa." onBack={onBack}/>}
  {!quick&&<AdminSubsectionTabs<Tab> value={tab} onChange={setTab} ariaLabel="Central de impressão" items={[{id:"editor",label:"Etiquetas",Icon:Tag},{id:"templates",label:"Modelos",Icon:LayoutTemplate},{id:"history",label:"Histórico",Icon:History},{id:"printers",label:"Impressoras",Icon:Printer}]}/>}
  {tab==="editor"&&editPanel}
- {tab==="templates"&&<><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{starterModels.map(m=><AdminCard key={m.name} className="p-3 space-y-2"><div className="mx-auto w-full max-w-40" style={{aspectRatio:"32/23"}}><LabelCanvas design={builtIn(m.name,m.text)} values={baseValues}/></div><AdminButton variant="secondary" className="w-full" onClick={()=>load(builtIn(m.name,m.text),m.name)}>{m.name}</AdminButton></AdminCard>)}</div><AdminProgressiveTable {...templates.progressive} fadeBottom pending={templates.isPending} pendingText="Consultando modelos..." countLabel="modelos">{templates.isError?<p className="p-4 text-destructive">Não foi possível consultar modelos.</p>:<div className="divide-y divide-border">{(templates.data?.rows||[]).map(m=><div key={m.id} className="flex items-center justify-between gap-3 p-3"><button type="button" className="min-w-0 flex-1 text-left text-sm font-semibold" onClick={()=>load(m.design,m.name,m.id)}>{m.name}</button>{canEdit&&<AdminIconButton ariaLabel="Arquivar modelo" onClick={()=>void archive("union_label_templates",m.id)}><Archive size={15}/></AdminIconButton>}</div>)}{!templates.data?.rows.length&&<p className="p-5 text-center text-sm text-muted-foreground">Nenhum modelo salvo.</p>}</div>}</AdminProgressiveTable></>}
+ {tab==="templates"&&<><FInput label="Buscar modelo" value={modelSearch} onChange={e=>setModelSearch(e.target.value)}/><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{starterModels.filter(m=>m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m=><AdminCard key={m.name} className="p-3 space-y-2"><div className="mx-auto w-full max-w-40" style={{aspectRatio:"32/23"}}><LabelCanvas design={builtIn(m.name,m.text)} values={baseValues}/></div><AdminButton variant="secondary" className="w-full" onClick={()=>load(builtIn(m.name,m.text),m.name)}>{m.name}</AdminButton></AdminCard>)}</div><AdminProgressiveTable {...templates.progressive} fadeBottom pending={templates.isPending} pendingText="Consultando modelos..." countLabel="modelos">{templates.isError?<p className="p-4 text-destructive">Não foi possível consultar modelos.</p>:<div className="divide-y divide-border">{(templates.data?.rows||[]).filter(m=>m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m=><div key={m.id} className="flex items-center justify-between gap-3 p-3"><button type="button" className="min-w-0 flex-1 text-left text-sm font-semibold" onClick={()=>load(m.design,m.name,m.id)}>{m.name}</button>{canEdit&&<AdminIconButton ariaLabel="Arquivar modelo" onClick={()=>void archive("union_label_templates",m.id)}><Archive size={15}/></AdminIconButton>}</div>)}{!templates.data?.rows.length&&<p className="p-5 text-center text-sm text-muted-foreground">Nenhum modelo salvo.</p>}</div>}</AdminProgressiveTable></>}
  {tab==="history"&&<AdminProgressiveTable {...history.progressive} fadeBottom pending={history.isPending} pendingText="Consultando impressões..." countLabel="solicitações"><div className="divide-y divide-border">{history.isError?<div className="space-y-3 p-4 text-center"><p className="text-sm text-muted-foreground">Não foi possível consultar o histórico de impressão.</p><AdminButton variant="secondary" size="sm" onClick={()=>void history.refetch()}>Tentar novamente</AdminButton></div>:(history.data?.rows||[]).map(j=><div key={j.id} className="flex flex-wrap items-center justify-between gap-3 p-3"><div className="min-w-0 flex-1"><p className="text-sm font-bold">{j.name}</p><p className="text-xs text-muted-foreground">{new Date(j.created_at).toLocaleString("pt-BR")} · {j.printer_name} · {j.quantity} etiqueta(s)</p><p className="text-xs text-muted-foreground">Solicitação de impressão · {j.user_id===uid?"Você":j.user_id.slice(0,8)}</p>{j.dispatch_id&&<div className="mt-1 flex items-center gap-2"><span className="text-xs text-muted-foreground">{statuses[jobStatuses[j.id]]||"Status não consultado"}</span><AdminButton size="sm" variant="secondary" onClick={()=>void statusJob(j)}>Consultar situação</AdminButton></div>}</div><AdminButton variant="secondary" size="sm" disabled={busy||resolvingPrinter} onClick={()=>{if(j.dispatch_id&&!window.confirm("Confirme que o trabalho anterior não será duplicado. Reimprimir?"))return;void print(j);}}><Printer size={15}/> Reimprimir</AdminButton></div>)}{!history.isPending&&!history.isError&&!history.data?.rows.length&&<p className="p-5 text-center text-sm text-muted-foreground">Nenhuma impressão solicitada.</p>}</div></AdminProgressiveTable>}
- {tab==="printers"&&<><PrintServersPanel org={org} uid={uid} canCreate={canCreate} canEdit={canEdit}/><AdminCard className="p-4">{agentPanel}</AdminCard><BrowserPaperSettings org={org} uid={uid} canEdit={canEdit}/><OrderLabelPrintSettings canEdit={canEdit}/><PrinterSetupPanel/><AdminCard className="space-y-3 p-4"><h2 className="text-sm font-bold">Perfis de papel da empresa</h2>{paperFields}{canCreate&&<div className="flex flex-wrap items-end gap-2"><FInput label="Nome do perfil" value={profileName} onChange={e=>setProfileName(e.target.value)}/><AdminButton disabled={busy||!profileName.trim()||!validPaper(paper)} onClick={()=>void saveProfile()}><Save size={15}/> Salvar perfil</AdminButton></div>}</AdminCard><AdminProgressiveTable {...profiles.progressive} fadeBottom pending={profiles.isPending} countLabel="perfis"><div className="divide-y divide-border">{profiles.isError?<p className="p-4 text-destructive">Não foi possível consultar perfis.</p>:(profiles.data?.rows||[]).map(p=><div key={p.id} className="flex items-center justify-between gap-3 p-3"><button type="button" className="flex-1 text-left text-sm" onClick={()=>{if(validPaper(p.paper)){changePaper(p.paper);setProfile(p.id);setTab("editor");}}}>{p.name} · {p.paper.width} × {p.paper.height} mm</button>{canEdit&&<AdminIconButton ariaLabel="Arquivar perfil" onClick={()=>void archive("union_printer_profiles",p.id)}><Archive size={15}/></AdminIconButton>}</div>)}</div></AdminProgressiveTable></>}
+ {tab==="printers"&&<><PrintServersPanel org={org} uid={uid} canCreate={canCreate} canEdit={canEdit}/><BrowserPaperSettings org={org} uid={uid} canEdit={canEdit}/><OrderLabelPrintSettings canEdit={canEdit}/><PrinterSetupPanel/><AdminCard className="space-y-3 p-4"><h2 className="text-sm font-bold">Perfis de papel da empresa</h2>{paperFields}{canCreate&&<div className="flex flex-wrap items-end gap-2"><FInput label="Nome do perfil" value={profileName} onChange={e=>setProfileName(e.target.value)}/><AdminButton disabled={busy||!profileName.trim()||!validPaper(paper)} onClick={()=>void saveProfile()}><Save size={15}/> Salvar perfil</AdminButton></div>}</AdminCard><AdminProgressiveTable {...profiles.progressive} fadeBottom pending={profiles.isPending} countLabel="perfis"><div className="divide-y divide-border">{profiles.isError?<p className="p-4 text-destructive">Não foi possível consultar perfis.</p>:(profiles.data?.rows||[]).map(p=><div key={p.id} className="flex items-center justify-between gap-3 p-3"><button type="button" className="flex-1 text-left text-sm" onClick={()=>{if(validPaper(p.paper)){changePaper(p.paper);setProfile(p.id);setTab("editor");}}}>{p.name} · {p.paper.width} × {p.paper.height} mm</button>{canEdit&&<AdminIconButton ariaLabel="Arquivar perfil" onClick={()=>void archive("union_printer_profiles",p.id)}><Archive size={15}/></AdminIconButton>}</div>)}</div></AdminProgressiveTable></>}
  </div>;
+ if(quick&&onClose)return <AdminSectionDialog rootTitle="Impressão rápida" title={tab==="templates"?"Modelos":"Impressão rápida"} onBack={tab==="templates"?()=>setTab("editor"):undefined} onClose={onClose} busy={busy} detachable={!mobile} actions={tab==="editor"?<AdminButton variant="tertiary" size="sm" disabled={busy} onClick={()=>{setModelSearch("");setTab("templates");}}><LayoutTemplate size={15}/> Modelos</AdminButton>:undefined} footer={<><AdminButton variant="secondary" disabled={busy} onClick={tab==="templates"?()=>setTab("editor"):onClose}>{tab==="templates"?"Voltar":"Cancelar"}</AdminButton>{tab==="editor"&&printActions}</>} extra={destinationDialog.dialog}>{content}</AdminSectionDialog>;
+ return <>{content}{destinationDialog.dialog}</>;
 }
 export function QuickPrintDialog({onClose}:{onClose:()=>void}){
- return <AdminDialog open onClose={onClose} title="Impressão rápida" className="!max-w-[1040px]" bodyClassName="max-h-[75dvh] overflow-y-auto"><PrintCenterPage quick/></AdminDialog>;
+ return <PrintCenterPage quick onClose={onClose}/>;
 }
