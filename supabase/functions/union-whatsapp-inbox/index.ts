@@ -46,7 +46,7 @@ const envKey = (oldName: string, modernName: string) => {
     return String(data.default || Object.values(data)[0] || "");
   } catch { return ""; }
 };
-type ShortcutGrant={org:string;actor:string;channel:string;account:string;phone:string;thread:string|null;exp:number};
+type ShortcutGrant={org:string;actor:string;channel:string;account:string;phone:string;threadPhone?:string;thread:string|null;exp:number};
 const shortcutPhone=(value:unknown)=>{const digits=String(value||"").replace(/\D/g,"");return digits.length===10||digits.length===11?"55"+digits:digits;};
 async function shortcutKey(secret:string){return crypto.subtle.importKey("raw",encoder.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);}
 async function issueShortcutGrant(secret:string,grant:Omit<ShortcutGrant,"exp">){
@@ -279,7 +279,7 @@ Deno.serve(async request => {
     const canManage=allowed("view_all");
     const canSend=allowed("send");
     const shortcutGrant=canSend?await readShortcutGrant(privateKey,body.shortcut_token,org,actorId):null;
-    const shortcutNumberAllowed=Boolean(shortcutGrant && shortcutGrant.phone===shortcutPhone(body.phone));
+    const shortcutNumberAllowed=Boolean(shortcutGrant && [shortcutGrant.phone,shortcutGrant.threadPhone].includes(shortcutPhone(body.phone)));
     const required:Record<string,string>={
       role_permissions_list:"manage_operators",role_permissions_save:"manage_operators",
       operator_list:"manage_operators",operator_filter_list:"view_all",operator_set:"manage_operators",
@@ -1551,12 +1551,12 @@ if(action==="contacts_groups_manage") {
       if(matching.length>1)
         return json({success:false,error:"Existem conversas ambíguas para este número. Consulte o Atendimento."},409);
       const thread=matching[0];
-      const grantFor=async(phone:string,threadId:string|null)=>canSend&&/^55[1-9]\d{9,10}$/.test(phone)
-        ? await issueShortcutGrant(privateKey,{org,actor:actorId,channel:channel.id,account:channel.phone,phone,thread:threadId}) : undefined;
+      const grantFor=async(phone:string,threadId:string|null,threadPhone?:string)=>canSend&&/^55[1-9]\d{9,10}$/.test(phone)
+        ? await issueShortcutGrant(privateKey,{org,actor:actorId,channel:channel.id,account:channel.phone,phone,threadPhone,thread:threadId}) : undefined;
       if(!thread)return json({success:true,found:false,
         can_start:!selectedLinkedConversation&&canSend,shortcut_token:!selectedLinkedConversation?await grantFor(contactPhone,null):undefined});
       const shortcutToken=thread.status==="finished" ? await grantFor(
-        selectedLinkedConversation?shortcutPhone(thread.contact_phone):contactPhone,thread.id) : undefined;
+        selectedLinkedConversation?shortcutPhone(thread.contact_phone):contactPhone,thread.id,shortcutPhone(thread.contact_phone)) : undefined;
       // A waiting attendance has no owner yet. Use the same authenticated
       // SELECT/RLS scope as the inbox, including department and forwarding
       // restrictions. The shortcut must not assume or join the conversation
@@ -1958,7 +1958,7 @@ if(action==="contacts_groups_manage") {
     // The queue-access result is also used by mark_read below. Keep it in
     // function scope: declaring it inside the manager guard caused repeated
     // ReferenceError/HTTP 500 for waiting conversations opened by operators.
-    const contextualFirstMedia=Boolean(shortcutGrant && shortcutGrant.thread===thread.id && shortcutGrant.channel===thread.channel_id && shortcutGrant.account===thread.account_phone && shortcutGrant.phone===shortcutPhone(thread.contact_phone) && thread.status==="finished" && body.first_media===true && (action==="prepare_media" || action==="send_media"));
+    const contextualFirstMedia=Boolean(shortcutGrant && shortcutGrant.thread===thread.id && shortcutGrant.channel===thread.channel_id && shortcutGrant.account===thread.account_phone && [shortcutGrant.phone,shortcutGrant.threadPhone].includes(shortcutPhone(thread.contact_phone)) && thread.status==="finished" && body.first_media===true && (action==="prepare_media" || action==="send_media"));
     if(contextualFirstMedia){
       const {data:openProtocols,error:openProtocolError}=await admin.from("union_whatsapp_protocols").select("id").eq("organization_id",org).eq("conversation_id",thread.id).is("closed_at",null).limit(1);
       if(openProtocolError)throw openProtocolError;

@@ -1071,7 +1071,7 @@ test("Permissões de contatos e botão Novo não bloqueiam abertura pela OS",()=
   assert.match(migration,/set label='Editar contatos'/);
   assert.match(migration,/set label='Iniciar atendimentos pela OS e Cadastros'/);
   assert.match(modal,/startUnionWhatsAppWithFirstMessage/);
-  assert.match(edge,/can_start:!selectedLinkedConversation&&allowed\("start"\)/);
+  assert.match(edge,/can_start:!selectedLinkedConversation&&canSend/);
 });
 
 
@@ -1628,7 +1628,7 @@ test("anexo inicial só abre protocolo após confirmação e mantém escopo e hi
   assert.match(inbox,/<WhatsAppAttachmentPreview file=\{attachment\}/);
   const first=edge.slice(edge.indexOf("const firstMedia="));
   assert.match(first,/thread.status==="finished"/);
-  assert.match(first,/allowed\("start"\) && canSend/);
+  assert.match(first,/\(allowed\("start"\) \|\| contextualFirstMedia\) && canSend/);
   const prepare=first.slice(first.indexOf('if(action==="prepare_media")'),first.indexOf("const text=typeof body.text"));
   assert.doesNotMatch(prepare,/status:"in_att"|union_whatsapp_protocols/);
   assert.ok(first.indexOf("messageId=await signedBridge(")<first.indexOf("if(firstMedia){"));
