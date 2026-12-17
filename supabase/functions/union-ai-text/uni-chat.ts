@@ -17,6 +17,8 @@ const INSTRUCTIONS=[
 export async function handleUniChat({body,organizationId,userId,db,userClient,respond}:{body:any;organizationId:string;userId:string;db:any;userClient:any;respond:(body:unknown,status?:number)=>Response}){
  const isChat=body.action==="uni_chat"||!body.action;
  const research=isChat&&body.research===true;
+ const guided=body.guided===true;
+ if(guided&&(!body.order_id||research||(isChat&&body.persist!==true)))return respond({error:"Diagnóstico guiado exige uma OS e histórico privado."},400);
  const persistent=isChat&&body.persist===true;
  const message=typeof body.message==="string"?redact(body.message,4000).trim():"";
  if(isChat&&!message)return respond({error:"Informe uma dúvida técnica."},400);
@@ -86,7 +88,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
   context=JSON.stringify({equipment:type,brand,model,symptoms:permissions.has("orders.section.problem")?redact(order.customer_notes,1500):"",diagnosis:permissions.has("orders.solve")?redact(order.diagnosis,1000):""});
  }
  // Reauthorize every read/delete/send and invalidate old OS threads if permission scope changes.
- const scope={organizationId,userId,orderId:orderId||null,technicianContext:Boolean(orderId&&body.technician_context===true),
+ const scope={organizationId,userId,orderId:orderId||null,technicianContext:Boolean(orderId&&body.technician_context===true),guided,
   permissionScope:[...permissions].filter(k=>String(k).startsWith("uni.")||(orderId&&(String(k).startsWith("orders.")||String(k).startsWith("technician_panel.")))).sort().join("|")};
  if(["uni_threads","uni_history","uni_delete"].includes(body.action))return await handleUniHistory(db,scope,body,respond);
  if(["uni_status","uni_usage","uni_knowledge_list","uni_knowledge_create","uni_knowledge_review"].includes(body.action)){
@@ -103,7 +105,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
   const {data:previous,error:previousError}=await db.from("uni_turns").select("question,answer,model,sources").eq("thread_id",thread.id).eq("organization_id",organizationId).eq("user_id",userId).eq("request_id",body.request_id).maybeSingle();
   if(previousError)return respond({error:"Não foi possível verificar a mensagem."},503);
   if(previous)return respond({success:true,text:previous.answer,model:previous.model,sources:previous.sources,thread_id:thread.id,replayed:true});
-  const turns=await loadUniTurns(db,scope,thread.id,3);
+  const turns=await loadUniTurns(db,scope,thread.id,guided?12:3);
   history=turns.flatMap((turn:any)=>[{role:"user",text:turn.question},{role:"assistant",text:turn.answer}]);
  }else if(persistent)history=[];
  // Never mix private conversation or OS context into a tool-enabled public web request.
@@ -126,7 +128,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),45000);
  try{
   const provider=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({
-   model:reservation.model_id,store:false,instructions:INSTRUCTIONS+(research?"\nPesquise documentação pública de fabricantes e manuais. Não tente obter dados privados. Cite as fontes realmente consultadas.":""),input,reasoning:{effort:"low"},max_output_tokens:1600,
+   model:reservation.model_id,store:false,instructions:INSTRUCTIONS+(guided?"\nModo diagnóstico guiado: organize fatos relatados, até três hipóteses não confirmadas, resultado e interpretação do último teste, lacunas e somente uma próxima verificação segura ou encaminhamento. Não repita testes sem motivo. Informe quando o contexto de conversas anteriores estiver limitado; não trate uma observação do técnico como medição independente.":"")+(research?"\nPesquise documentação pública de fabricantes e manuais. Não tente obter dados privados. Cite as fontes realmente consultadas.":""),input,reasoning:{effort:"low"},max_output_tokens:1600,
    ...(research?{tools:[{type:"web_search",search_context_size:"low"}],max_tool_calls:1}: {})
   }),signal:controller.signal});
   if(!provider.ok){
