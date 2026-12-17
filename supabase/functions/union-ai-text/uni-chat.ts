@@ -58,13 +58,15 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  }
  let context="";
  let equipmentQuery="";
+ let equipment={category:"",brand:"",model:""};
  if(orderId&&body.technician_context===true){
   // Scope the requested ID to the active company, then use the existing assignment- and field-aware technician RPC.
   const {data:belongs,error:belongsError}=await db.from("service_orders").select("id").eq("id",orderId).eq("organization_id",organizationId).maybeSingle();
   if(belongsError||!belongs)return respond({error:"OS não disponível para seu perfil."},403);
   const {data:technical,error:technicalError}=await userClient.rpc("get_my_technician_order_details_v1",{p_order_id:orderId});
   if(technicalError||technical?.id!==orderId)return respond({error:"OS não disponível para seu perfil."},403);
-  equipmentQuery=[technical.equipment_brand,technical.equipment_model].map(x=>redact(x,120)).join(" ");
+  equipment={category:redact(technical.equipment_type,120),brand:redact(technical.equipment_brand,120),model:redact(technical.equipment_model,120)};
+  equipmentQuery=Object.values(equipment).join(" ");
   context=JSON.stringify({brand:redact(technical.equipment_brand,120),model:redact(technical.equipment_model,120),diagnosis:redact(technical.diagnosis,1000),condition:redact(technical.equipment_condition,500)});
  }else if(orderId){
   if(!permissions.has("orders.view")||!permissions.has("orders.details.view"))return respond({error:"Sem acesso aos detalhes da OS."},403);
@@ -79,7 +81,8 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
    return redact(data?.name,120);
   };
   const [type,brand,model]=permissions.has("orders.section.equipment")?await Promise.all([label("equipment_types",order.equipment_type_id),label("equipment_brands",order.equipment_brand_id),label("equipment_models",order.equipment_model_id)]):["","",""];
-  equipmentQuery=[type,brand,model].join(" ");
+  equipment={category:type,brand,model};
+  equipmentQuery=Object.values(equipment).join(" ");
   context=JSON.stringify({equipment:type,brand,model,symptoms:permissions.has("orders.section.problem")?redact(order.customer_notes,1500):"",diagnosis:permissions.has("orders.solve")?redact(order.diagnosis,1000):""});
  }
  // Reauthorize every read/delete/send and invalidate old OS threads if permission scope changes.
@@ -105,7 +108,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  }else if(persistent)history=[];
  // Never mix private conversation or OS context into a tool-enabled public web request.
  if(research)history=[];
- const knowledge=persistent&&!research?await findUniKnowledge(db,organizationId,equipmentQuery+" "+message,permissions.has("uni.knowledge.read")||permissions.has("uni.knowledge.manage")):[];
+ const knowledge=persistent&&!research?await findUniKnowledge(db,organizationId,equipmentQuery+" "+message,permissions.has("uni.knowledge.read")||permissions.has("uni.knowledge.manage"),equipment):[];
  const evidence=knowledge.map((k:any)=>({id:String(k.id),title:redact(k.title,180),body:redact(k.body,1200),kind:k.source_kind,scope:k.scope}));
  const key=Deno.env.get("OPENAI_API_KEY");
  if(!key)return respond({error:"Uni não configurado pela plataforma."},503);
