@@ -81,10 +81,17 @@ begin
   end;
 end;
 
-procedure InitializeWizard;
+var
+  ShortcutDefaultsApplied: Boolean;
+
+procedure CurPageChanged(CurPageID: Integer);
 var
   Tasks: String;
 begin
+  { The task list is populated after InitializeWizard. Apply once, before
+    the user makes choices, including the silent wizard path. }
+  if ShortcutDefaultsApplied or ((CurPageID <> wpSelectTasks) and (CurPageID <> wpReady)) then exit;
+  ShortcutDefaultsApplied := True;
   { Preserve actual Windows shortcuts, including preferences changed in-app and legacy installations. }
   if FileExists(ExpandConstant('{localappdata}\UnionWorld\PrintAgent\app\UnionWorld-PrintAgent.exe')) and not HasExplicitTasks then begin
     if FileExists(ExpandConstant('{userstartup}\Union Print Agent.lnk')) then
@@ -94,6 +101,7 @@ begin
       Tasks := Tasks + ',desktopicon'
     else Tasks := Tasks + ',!desktopicon';
     WizardSelectTasks(Tasks);
+    Log('Preserved shortcut preferences: ' + WizardSelectedTasks(False));
   end;
 end;
 
