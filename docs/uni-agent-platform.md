@@ -15,8 +15,8 @@ A licença comercial fica em `uni_agent_entitlements`, separada de `organization
 - Ditado local e leitura por voz local do navegador. Não inicia transmissão de áudio a um serviço de reconhecimento remoto. Depende de suporte e idioma instalado no dispositivo; não equivale a sessão de voz contínua.
 - Pesquisa pública de manuais sob confirmação explícita e licença; não envia contexto da OS, imagem, histórico ou base privada ao pedido com ferramenta web. Limite de uma chamada de pesquisa; fontes com links HTTPS.
 - Histórico persistente por empresa, funcionário, OS e escopo de permissão. Histórico do componente não é usado como fonte confiável para conversas persistentes. Anexos não são armazenados. Exclui a conversa e seus turnos por cascata.
-- Base global curada pela Union e base privada curada por gestor autorizado. Categoria, marca, modelo/chassi, componente, fonte e status. Rascunhos não entram na recuperação; busca textual PostgreSQL por termos relevantes, não embeddings. Não há transferência de reparos privados para a base global.
-- Cadastro e aprovação explícita de conhecimento técnico; nenhum aprendizado de hipóteses não confirmadas. Não há ingestão automática das OS finalizadas.
+- Base global curada pela Union e base privada curada por gestor autorizado. Categoria, marca, modelo/chassi, componente, fonte e status. Rascunhos não entram na recuperação; busca textual PostgreSQL por termos relevantes, com prioridade para marca/modelo exatos (normalização de pontuação no modelo) e categoria autorizados da OS; ainda não usa embeddings. Não há transferência de reparos privados para a base global.
+- Cadastro e aprovação explícita de conhecimento técnico; nenhum aprendizado de hipóteses não confirmadas. Em OS solucionadas e concluídas, gestor autorizado pode registrar sintomas, testes comprovados, causa e solução em rascunho privado vinculado à OS, com bloqueio de duplicatas ativas. Não há importação automática de dados de clientes nem cobrança pela gravação. A aprovação permanece na base técnica.
 - Relatório de gastos por empresa e usuário, pesquisas e reservas não conciliadas. Configuração comercial na ficha da empresa parceira.
 - Testes de aplicação com provedor simulado, testes estáticos, compilação dos componentes e fixture PostgreSQL isolado incorporados ao check de PR.
 
@@ -37,8 +37,12 @@ Os SQLs devem ser promovidos a migrações oficiais após ensaio em banco isolad
 1. Aprovar todos os checks da revisão final, executar migrações em homologação, confirmar escopos e concorrência, testar revogação e exclusão de dados, validar reservas e conciliação com o provedor.
 2. Validar os modelos habilitados na chave, uso real, câmera, fotos, fala, estados e responsividade em desktop/celular. Revisar a UI com técnicos e definir a versão visual final do mascote.
 3. Definir retenção e exclusão administrativa de históricos, política de privacidade e autorização das imagens. Implementar conciliação operacional das reservas, auditoria de alteração de licença e relatórios comerciais finais.
-4. Popular a base global com documentação autorizada e revisar um conjunto representativo de reparos reais. Avaliar respostas por marca/modelo/categoria. Implementar ingestão estruturada e aprovada a partir de OS concluídas, pesquisa semântica e diagnóstico guiado mais estruturado.
+4. Popular a base global com documentação autorizada e revisar um conjunto representativo de reparos reais. Avaliar respostas por marca/modelo/categoria. Validar o novo registro estruturado a partir de OS concluídas, decidir se haverá sugestão automática de rascunhos com revisão humana, implementar pesquisa semântica e diagnóstico guiado mais estruturado.
 5. Confirmar preço comercial, margem, assinatura e créditos; não ativar o módulo por inclusão automática em planos. O conhecimento de todos os modelos não é garantido.
 6. Somente depois de aprovação, preparar merge e publicação em etapas; manter a Artvideo como primeiro piloto.
 
 Referências: https://developers.openai.com/api/docs/pricing e https://developers.openai.com/api/docs/guides/tools-web-search.
+
+## Atualização da branch
+
+A branch foi sincronizada com a main de 17/12/2026 sem publicar o Uni. O histórico geral também passa a considerar as permissões Uni atuais na chave de escopo, invalidando conversas de escopos revogados. A nova memória é manual e revisada, não treinamento automático do modelo. A aprovação dos testes do commit anterior não substitui o CI dos novos commits.
