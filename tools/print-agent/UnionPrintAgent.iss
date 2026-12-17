@@ -87,12 +87,12 @@ var
 begin
   { Preserve actual Windows shortcuts, including preferences changed in-app and legacy installations. }
   if FileExists(ExpandConstant('{localappdata}\UnionWorld\PrintAgent\app\UnionWorld-PrintAgent.exe')) and not HasExplicitTasks then begin
-    Tasks := '';
-    if FileExists(ExpandConstant('{userstartup}\Union Print Agent.lnk')) then Tasks := 'startup';
-    if FileExists(ExpandConstant('{userdesktop}\Union Print Agent.lnk')) then begin
-      if Tasks <> '' then Tasks := Tasks + ',';
-      Tasks := Tasks + 'desktopicon';
-    end;
+    if FileExists(ExpandConstant('{userstartup}\Union Print Agent.lnk')) then
+      Tasks := 'startup'
+    else Tasks := '!startup';
+    if FileExists(ExpandConstant('{userdesktop}\Union Print Agent.lnk')) then
+      Tasks := Tasks + ',desktopicon'
+    else Tasks := Tasks + ',!desktopicon';
     WizardSelectTasks(Tasks);
   end;
 end;
