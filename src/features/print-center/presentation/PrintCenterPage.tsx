@@ -151,7 +151,9 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  const print=async(job?:Job)=>{
   if(!allowed||busy||resolvingPrinter||(!job&&!valid))return;
   let useCentral=central;
-  let popup=direct||central?null:openPrintWindow();if(!direct&&!central&&!popup){notifyAdmin("Permita pop-ups para imprimir.","error");return;}setBusy(true);
+  const automaticDesktop=!direct&&!mobile&&centralChoice===null&&remoteChoice===null;
+  const localCheck=automaticDesktop?Promise.all([fetchSharedPrinters(org),detectLocalPrintStation()]):null;
+  let popup:Window|null=null;setBusy(true);
   try {
    let source=job;
    if(job){const {data,error}=await db.from("union_print_jobs").select("*").eq("organization_id",org).eq("id",job.id).single();if(error)throw error;source=data as Job;}
@@ -165,8 +167,9 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
    if(direct){const status=await agentStatus(agentKey.trim());if(!status.ready||status.printer!==agentPrinter)throw Error("A impressora mudou ou está indisponível. Reconecte o agente antes de imprimir.");}
    let dispatchId:string|null=null,remoteName="",remotePayload:{width:number;height:number;pages:string[]}|null=null,serverId="",printer="";
    let actualPrinter=remotePrinter;
-   if(!direct&&!mobile&&centralChoice===null&&remoteChoice===null){
-    actualPrinter=resolveStationDestination(await fetchSharedPrinters(org),savedPrinter,await detectLocalPrintStation(),false);
+   if(localCheck){
+    const [fresh,local]=await localCheck;
+    actualPrinter=resolveStationDestination(fresh,savedPrinter,local,false);
     if(actualPrinter==="choose")throw Error("Selecione a impressora deste computador.");
     useCentral=actualPrinter!=="browser";
     if(useCentral&&popup){popup.close();popup=null;}
