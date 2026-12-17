@@ -109,7 +109,7 @@ export const permissionForTab: Record<AdminTab, string> = {
   fiscal: "fiscal.documents.view",
   nfse: "nfse.view",
   documents: "documents.view",
-  printCenter: "documents.print",
+  printCenter: "documents.print_center.manage",
   situations: "situations.view",
   orderStatuses: "order_statuses.view",
   roles: "roles.view",

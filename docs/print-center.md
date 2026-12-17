@@ -2,7 +2,7 @@
 
 ## Acesso e permissões
 
-A página `/admin/print-center` é visível a empresas com o módulo Documentos habilitado e `documents.print`. O atalho global abre o mesmo editor. As permissões existentes são reaproveitadas: `documents.create` cria modelos/perfis, `documents.edit` edita/arquiva, `documents.view` permite consultar as solicitações da empresa; operadores que só imprimem veem as próprias solicitações. As três tabelas novas têm RLS, filtros por organização e proteção contra mudança de empresa. O histórico registra solicitações, não confirma a saída física.
+Em Funções e Permissões → Ferramentas → Impressão, há duas permissões independentes: **Central de impressão** (`documents.print_center.manage`) abre a página de Ferramentas, permite imprimir e administrar modelos, perfis, servidores, calibração e histórico da empresa; **Impressão rápida** (`documents.quick_print.use`) habilita o botão do cabeçalho e a edição/impressão avulsa sem salvar modelos ou administrar servidores. Ambas exigem o módulo Documentos habilitado. A permissão existente `documents.print` continua autorizando a impressão operacional pela OS e estoque, sem dar acesso à Central nem ao atalho do cabeçalho. A migração concede a impressão rápida às funções que já tinham impressão de documentos e a Central apenas às funções Gestor e Gestor do Sistema que já imprimiam. A separação também é aplicada nas políticas do banco, inclusive pareamento, calibração, gravação de modelos e histórico. O histórico registra solicitações, não confirma saída física.
 
 ## Etiquetas
 

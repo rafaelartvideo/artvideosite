@@ -81,6 +81,7 @@ const HIDDEN_LEGACY_PERMISSIONS = new Set([
 
 export function permissionModuleName(permission: PermissionRecord) {
   const key = String(permission.key || "");
+  if (key === "documents.print_center.manage" || key === "documents.quick_print.use") return "Ferramentas";
   if (key.startsWith("notifications.")) return "Notificações";
   if (key === "organizations.audit.view") return "Auditoria";
   if (key.startsWith("orders.monitor.")) return "Monitoramento de OS";
@@ -98,6 +99,7 @@ export function permissionModuleName(permission: PermissionRecord) {
 export function permissionSectionName(permission: PermissionRecord) {
   const key = String(permission.key || "");
   const module = key.split(".")[0];
+  if (key === "documents.print_center.manage" || key === "documents.quick_print.use") return "Impressão";
   if (module === "field_tracking") {
     if (key.startsWith("field_tracking.jobs.")) return "Coletas e entregas";
     if (key === "field_tracking.view") return "Acesso";
@@ -360,6 +362,7 @@ const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
 };
 
 export function permissionDependencies(key: string) {
+  if (key === "documents.print_center.manage" || key === "documents.quick_print.use") return [];
   if (key === "fiscal.order_documents.print") return ["orders.view","orders.details.view"];
   if (key === "fiscal.order_documents.send") return ["orders.view","orders.details.view","whatsapp.inbox.view","whatsapp.inbox.send"];
   if (["fiscal.drafts.create","fiscal.drafts.edit","fiscal.drafts.discard"].includes(key)) return ["fiscal.documents.view","fiscal.drafts.manage"];
