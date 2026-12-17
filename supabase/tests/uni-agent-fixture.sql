@@ -84,4 +84,16 @@ do $$begin
  begin update public.uni_agent_entitlements set monthly_budget_usd=500;raise exception 'unexpected success';exception when insufficient_privilege then null;end;
 end$$;
 reset role;
+set role service_role;
+insert into public.uni_threads(organization_id,user_id,order_id,technician_context,guided,permission_scope,title) values
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011','00000000-0000-4000-8000-000000000101',false,true,'uni.use','Diagnóstico guiado'),
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011','00000000-0000-4000-8000-000000000101',false,false,'uni.use','Conversa livre');
+do $$begin
+ if (select count(*) from public.uni_threads where guided and order_id='00000000-0000-4000-8000-000000000101')<>1 then raise exception 'guided thread scope mismatch'; end if;
+ begin
+ insert into public.uni_threads(organization_id,user_id,guided,permission_scope,title) values ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011',true,'uni.use','Sem OS');
+ raise exception 'guided conversation without order accepted';
+ exception when check_violation then null; end;
+end$$;
+reset role;
 select 'Uni SQL fixture passed' as result;
