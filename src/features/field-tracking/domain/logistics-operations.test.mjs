@@ -92,7 +92,7 @@ test("modal de logística exibe contagem de operações e acompanhamento no roda
  const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
  const dialog=workspace.slice(workspace.indexOf("function OrderLogisticsDialog("),workspace.indexOf("export function LogisticsJobsWorkspace("));
  const header=dialog.slice(dialog.indexOf("headerActions="),dialog.indexOf("footer="));
- const footer=dialog.slice(dialog.indexOf("footer="),dialog.indexOf("{inAction?("));
+ const footer=dialog.slice(dialog.indexOf("footer="),dialog.indexOf("{editDraft?<form"));
  assert.match(header,/Histórico/);
  assert.match(header,/\{rows\.length\}/);
  assert.doesNotMatch(header,/<LogisticsStatusBadge/);
@@ -105,3 +105,16 @@ test("modal de logística exibe contagem de operações e acompanhamento no roda
  assert.match(dialog,/Agendamento até/);
  assert.match(dialog,/role="alert"/);
 });
+
+ test("edição de operação solicitada mantém a mesma OS e estado",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const editMigration=readFileSync(new URL("../../../../supabase/migrations/20261217193000_edit_requested_logistics.sql",import.meta.url),"utf8");
+ assert.match(editMigration,/old.status<>'requested' or old.shift_id is not null/);
+ assert.match(editMigration,/'action','edited'/);
+ assert.match(editMigration,/'previous_kind',old.kind,'kind',new.kind/);
+ assert.match(workspace,/manager&&canEditLogisticsRequest\(active\)/);
+ assert.match(workspace,/Editar solicitação/);
+ assert.match(workspace,/editLogisticsRequest\(org,editDraft.job/);
+ assert.match(repo,/job.status==="requested"&&!job.shift_id&&Boolean\(job.order_id\)/);
+ assert.match(repo,/\.eq\("status","requested"\)\.is\("shift_id",null\)/);
+ });
