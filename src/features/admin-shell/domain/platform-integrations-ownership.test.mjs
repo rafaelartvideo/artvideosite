@@ -90,7 +90,7 @@ test("configurações do WhatsApp Union permanecem e rotas da SAC legada são bl
   assert.match(replies, /inlineStage==="reply-delete"/);
   assert.match(replies, /!embedded && <AdminDialog/);
   assert.match(layout, /transitionKey\?: string \| number \| null/);
-  assert.match(layout, /previousPanelSizeRef/);
+  assert.doesNotMatch(layout, /previousPanelSizeRef|resizeAnimationRef/);
   assert.match(attendanceSettings, /ref=\{setFooterTarget\}/);
   assert.doesNotMatch(attendanceSettings, /<AdminDialog open=\{!section\}/);
   assert.match(inbox, /data-whatsapp-attendance-settings-trigger/);

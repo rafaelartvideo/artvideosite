@@ -1526,8 +1526,22 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin
   }
 }
 
-/* Opt-in: janelas que precisam abrir e fechar sem fade ou transição. */
-.admin-dialog-no-animation {
+/* Modais instantâneos no CRM, inclusive portais Radix/Vaul e janelas customizadas.
+ * Não aplicar a todos os descendentes: loaders, medidores e feedback de controles continuam ativos. */
+.admin-dialog-no-animation,
+html[data-crm-dialogs-instant="true"] :is(
+  [data-slot="dialog-content"], [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-content"], [data-slot="alert-dialog-overlay"],
+  [data-slot="sheet-content"], [data-slot="sheet-overlay"],
+  [data-slot="drawer-content"], [data-slot="drawer-overlay"],
+  [role="dialog"], [role="alertdialog"]
+) {
+  animation: none !important;
+  transition: none !important;
+}
+/* Abertura/saída de painéis internos, sem afetar spinners e pulse. */
+:is(.admin-dialog-no-animation, html[data-crm-dialogs-instant="true"] [role="dialog"], html[data-crm-dialogs-instant="true"] [role="alertdialog"])
+  :is([class*="animate-in"], [class*="animate-out"]) {
   animation: none !important;
   transition: none !important;
 }
