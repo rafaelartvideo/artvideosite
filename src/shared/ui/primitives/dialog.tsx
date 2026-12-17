@@ -187,29 +187,28 @@ const DialogContent = React.forwardRef<
   const isAdminDialog = typeof className === "string" && className.includes("admin-crm");
   const runtime = React.useContext(DialogRuntimeContext);
   const manager = useOptionalAdminDialogManager();
+  const instant = isAdminDialog || Boolean(manager);
   const canMinimize = Boolean((minimizable ?? isAdminDialog) && runtime && manager);
   const fallbackTitle = typeof props["aria-label"] === "string" ? props["aria-label"] : "Janela minimizada";
   const dockTitle = minimizedTitle || fallbackTitle;
   const minimize = useDialogMinimizeAction(dockTitle, minimizedDescription);
   const minimizing = Boolean(canMinimize && runtime?.minimized);
 
-  // The minimized card owns the minimize animation. Removing the full dialog
-  // immediately avoids mobile browsers stretching the closing portal.
+  // Remove the full dialog immediately, without a closing animation.
   if (minimizing) return null;
 
   return (
     <DialogPortal data-slot="dialog-portal">
-      {showOverlay && <DialogOverlay className={cn(isAdminDialog && "admin-dialog-overlay z-[140]", overlayClassName)} />}
+      {showOverlay && <DialogOverlay className={cn(isAdminDialog && "admin-dialog-overlay z-[140]", instant && "admin-dialog-no-animation", overlayClassName)} />}
       <DialogPrimitive.Content
         ref={forwardedRef}
         data-slot="dialog-content"
         data-admin-dialog-content={isAdminDialog ? "true" : undefined}
         className={cn(
           "bg-background fixed top-[50%] left-[50%] z-50 grid translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 motion-reduce:animate-none",
-          // Dialogs do CRM não deslocam nem redimensionam o conteúdo durante a abertura.
-          // Manter só o fade evita zoom/tremor com formulários, teclado mobile e animação do Radix.
-          isAdminDialog
-            ? "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          // Modais administrativos, inclusive os que usam a primitiva diretamente, são instantâneos.
+          instant
+            ? "admin-dialog-no-animation"
             : "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-4",
           dialogSizingClass(isAdminDialog),
           isAdminDialog && "z-[150]",
