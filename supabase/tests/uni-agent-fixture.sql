@@ -96,4 +96,22 @@ do $$begin
  exception when check_violation then null; end;
 end$$;
 reset role;
+set role service_role;
+do $$declare titles text[]; rid uuid; total numeric; report jsonb;begin
+ select array_agg(title order by title) into titles from public.uni_knowledge_semantic_candidates('00000000-0000-4000-8000-000000000001','imagem escura',true,'{"brand":"Samsung","model":"ABC123"}');
+ if titles is distinct from array['Caso A','Manual Alpha'] then raise exception 'semantic candidates scope failure %',titles; end if;
+ select array_agg(title) into titles from public.uni_knowledge_semantic_candidates('00000000-0000-4000-8000-000000000001','imagem escura',false);
+ if titles is distinct from array['Manual Alpha'] then raise exception 'semantic private permission failure %',titles; end if;
+ select reservation_id into rid from public.uni_agent_reserve('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011',false,false);
+ total:=public.uni_agent_finalize(rid,2500,600,0,10000);
+ if total<>0.0057 then raise exception 'embedding price mismatch %',total; end if;
+ report:=public.uni_agent_usage_summary('00000000-0000-4000-8000-000000000001');
+ if (report->>'embedding_tokens')::integer<>10000 then raise exception 'embedding report mismatch %',report; end if;
+end$$;
+reset role;
+set role authenticated;
+do $$begin
+ begin perform public.uni_knowledge_semantic_candidates('00000000-0000-4000-8000-000000000001','imagem',true);raise exception 'unexpected semantic access';exception when insufficient_privilege then null;end;
+end$$;
+reset role;
 select 'Uni SQL fixture passed' as result;
