@@ -63,3 +63,33 @@ test("modo explícito do CRM imprime sem segunda escolha",async()=>{
  assert.match(page,/fiscalOrderAccess = Boolean\(detail\?\.completed_at/);
  assert.match(page,/enabled:Boolean\(visible&&printMenuOpen&&canPrintFiscalFiles&&detail\?\.id\)/);
 });
+
+
+test("descarte, devolução e retorno conservam os dois números em três linhas",async()=>{
+ const examples=[
+  [{service_type:{is_disposal:true}},"DESCARTE"],
+  [{closure_outcome:"disposal_confirmed"},"DESCARTE"],
+  [{situation:{name:"Aguardando retirada sem reparo"}},"DEVOLUÇÃO"],
+  [{closure_outcome:"returned_unrepaired",return_root_id:"root"},"DEVOLUÇÃO"],
+  [{closure_outcome:"rejected_quote_return"},"DEVOLUÇÃO"],
+  [{return_root_id:"root",return_sequence:1},"RETORNO"]
+ ];
+ for(const [fields,heading] of examples){
+  const order={os_number:"709R1",external_os_number:"EXT-123",...fields};
+  const html=await render(order,"external-only");
+  assert.match(html,new RegExp('special-line[^>]*>'+heading+'</div>.*special-line[^>]*>OS 709R1</div>.*special-line[^>]*>EXT-123</div>'));
+  assert.doesNotMatch(html,/name="number-mode"/);
+  assert.match(html,/class="sheet" id="sheet"/);
+  const noExternal=await render({...order,external_os_number:null});
+  assert.equal((noExternal.match(/class="special-line"/g)||[]).length,6);
+ }
+ const regular=await render({os_number:"709"});
+ assert.doesNotMatch(regular,/class="label-content special-label"/);
+ const compiled=await transformWithEsbuild(source,"order-label-print.ts",{loader:"ts",format:"esm"});
+ const m=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const lines=m.specialOrderLabelLines({os_number:"709R1",external_os_number:"EXT-123",return_root_id:"root"},32,23);
+ assert.deepEqual(lines.map(l=>l.value),["RETORNO","OS 709R1","EXT-123"]);
+ assert.ok(lines.at(-1).y+lines.at(-1).h+4<=23);
+ const direct=readFileSync("src/features/print-center/application/print-order-label-direct.ts","utf8");
+ assert.match(direct,/specialOrderLabelLines\(order,paper.width,paper.height\)/);
+});

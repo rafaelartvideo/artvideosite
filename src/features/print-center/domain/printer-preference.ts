@@ -1,4 +1,4 @@
-export type SharedPrinterServer={id:string;name:string;enabled:boolean;last_seen_at:string|null;printers:string[]};
+export type SharedPrinterServer={id:string;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>};
 export const serverOnline=(s:SharedPrinterServer)=>s.enabled&&!!s.last_seen_at&&Date.now()-new Date(s.last_seen_at).getTime()<7*60*1000;
 const key=(org:string,uid:string)=>"union-print-destination:"+org+":"+uid;
 export function readPreferredPrinter(org:string,uid:string):string{
@@ -54,4 +54,13 @@ export function resolveStationDestination(servers:SharedPrinterServer[],saved:st
  if(saved!=="none")return available.some(p=>p.value===saved)?saved:"browser";
  if(!available.length)return "browser";
  return mobile||available.length>1?"choose":available[0].value;
+}
+
+// A configured physical-printer offset replaces the legacy/model offset, not adds to it.
+// Keep the original design in history and templates; only calibrate the outgoing raster.
+export function calibratedLabelDesign<T extends {paper:{offset:number}}>(design:T,server:SharedPrinterServer,printer:string):T{
+ const offsets=server.printer_offsets;
+ const value=offsets&&Object.prototype.hasOwnProperty.call(offsets,printer)?offsets[printer]:undefined;
+ return typeof value==="number"&&Number.isFinite(value)&&value>=-5&&value<=5
+  ? {...design,paper:{...design.paper,offset:value}} : design;
 }

@@ -1,10 +1,34 @@
-type ServiceOrderLabelOrder = {
+export type ServiceOrderLabelOrder = {
   id?: string | null;
-  os_number?: string | null;
-  external_os_number?: string | null;
+  os_number?: string | number | null;
+  external_os_number?: string | number | null;
+  return_root_id?: string | null;
+  return_sequence?: number | null;
+  closure_outcome?: string | null;
+  service_type?: { is_disposal?: boolean | null } | null;
+  situation?: { name?: string | null; slug?: string | null } | null;
 };
 
-// Layout calibrável em Operação > Documentos > Impressão.
+export function orderLabelHeading(order: ServiceOrderLabelOrder): "DESCARTE" | "DEVOLUÇÃO" | "RETORNO" | "" {
+  const situation=String(order.situation?.name||"").trim().toLowerCase();
+  if(order.closure_outcome==="disposal_confirmed" || order.service_type?.is_disposal===true || order.situation?.slug==="aguardando-descarte" || situation==="aguardando descarte")return "DESCARTE";
+  if(order.closure_outcome==="returned_unrepaired" || order.closure_outcome==="rejected_quote_return" || order.situation?.slug==="aguardando-retirada-sem-reparo" || situation==="aguardando retirada sem reparo")return "DEVOLUÇÃO";
+  if(order.return_root_id || Number(order.return_sequence)>0)return "RETORNO";
+  return "";
+}
+
+// Keep the special three-line block compact so calibration does not cut the last line.
+export function specialOrderLabelLines(order:ServiceOrderLabelOrder,width:number,height:number){
+ const heading=orderLabelHeading(order);
+ if(!heading)return [];
+ const external=String(order.external_os_number??"").trim();
+ const number=String(order.os_number??"").trim();
+ const lines=[{value:heading,font:10},{value:"OS "+number,font:12},...(external?[{value:external,font:9}]:[])];
+ const rowHeight=Math.min(4.5,(height-2)/lines.length);
+ return lines.map((line,i)=>({...line,font:Math.max(4,Math.min(line.font,(width-2)*72/(25.4*.62*Math.max(1,Array.from(line.value).length)),rowHeight*72/25.4*.85)),y:(height-rowHeight*lines.length)/2+i*rowHeight,h:rowHeight}));
+}
+
+// Layout calibrável em Central de impressão > Impressoras.
 // Mantém a chave legada para preservar os ajustes já feitos neste navegador.
 export const ORDER_LABEL_LAYOUT_KEY = "artvideo-order-label-layout-v3";
 export const DEFAULT_LABEL_LAYOUT = { width: 32, height: 23, gap: 3, margin: 1, quantity: 3, verticalOffset: 0 };
@@ -67,6 +91,10 @@ export function renderServiceOrderLabel(
   const osNumber = cleanText(order.os_number);
   if (!osNumber) throw new Error("Esta OS não possui número para impressão.");
   const externalNumber = cleanText(order.external_os_number);
+  const specialLines=specialOrderLabelLines(order,layout.width,layout.height);
+  const special=specialLines.length>0;
+  // Special labels always retain their internal number and the external number when present.
+  if(special)numberMode="both";
   const osLabel = `OS ${osNumber}`;
   const osFontSize = fontSizeForNumber(osLabel, [17, 14, 11, 9]);
   const externalFontSize = fontSizeForNumber(externalNumber, [13, 11, 9, 8]);
@@ -74,7 +102,9 @@ export function renderServiceOrderLabel(
   const caption = externalNumber
     ? `<div class="external" style="font-size: ${externalFontSize}pt">${escapeHtml(externalNumber)}</div>`
     : "";
-  const label = `<div class="label-content">
+  const label = special
+    ? `<div class="label-content special-label">${specialLines.map((line,i)=>`<div class="special-line" style="font-size:${line.font}pt;height:${line.h}mm;font-weight:${i===2?700:900}">${escapeHtml(line.value)}</div>`).join("")}</div>`
+    : `<div class="label-content">
       <strong class="order-number" style="font-size: ${osFontSize}pt">${escapeHtml(osLabel)}</strong>
       ${caption}
     </div>`;
@@ -184,6 +214,8 @@ export function renderServiceOrderLabel(
       align-items: center; justify-content: center; gap: 1mm; overflow: hidden;
       transform: translateY(var(--vertical-offset));
     }
+    .special-label { gap: 0; }
+    .special-line { display: flex; align-items: center; justify-content: center; flex-shrink: 0; max-width: 100%; white-space: nowrap; line-height: 1; overflow: hidden; }
     .order-number {
       display: block; max-width: 100%; font-weight: 900; line-height: 1.08;
       white-space: nowrap; overflow: hidden; text-overflow: clip;
