@@ -40,3 +40,15 @@ test("banco resolve eventos por atendimento, protege referências e encerra hist
  assert.match(sql,/new\.completed_at,new\.cancelled_at/);
  assert.doesNotMatch(sql,/disable trigger|update public\.service_orders set completed_at|delete from public\.service_orders/i);
 });
+
+test("conclusão financeira aceita apenas a situação automática prevista no fluxo",()=>{
+ const sql=read("supabase/migrations/20261217212000_fix_order_completion_automatic_situation.sql");
+ const completion=sql.split("if current_setting('app.complete_service_order',true)='true' then")[1].split("\n  if old.cancelled_at is not null then")[0];
+ assert.match(completion,/new\.situation_id is distinct from old\.situation_id/);
+ assert.match(completion,/new\.completed_at is null/);
+ assert.match(completion,/new\.situation_id is distinct from private\.order_flow_lifecycle_target\(old,new\)/);
+ assert.equal((completion.match(/-'status_id'-'situation_id'-'completed_at'/g)||[]).length,2);
+ assert.match(completion,/A conclusão só pode alterar os campos financeiros da OS/);
+ assert.match(completion,/old\.is_solved is not true/);
+ assert.doesNotMatch(completion,/-'diagnosis'|-'solution'|-'organization_id'/);
+});
