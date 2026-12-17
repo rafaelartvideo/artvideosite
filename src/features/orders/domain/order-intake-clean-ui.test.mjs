@@ -5,7 +5,7 @@ const read=p=>readFileSync(p,"utf8");
 test("Nova OS omite completamente o campo de situação quando a automação está ativa",()=>{
  const info=read("src/features/orders/presentation/OrderInformationSection.tsx");
  const payload=read("src/features/orders/application/order-form.ts");
- assert.match(info,/const autoInitial = !editingOS && !isDisposal && flowSettings.data\?\.automatic_order_situations === true/);
+ assert.match(info,/const autoInitial = !editingOS && !isDisposal && flowEnabled\(currentServiceType,flowSettings.data\?\.automatic_order_situations\)/);
  assert.match(info,/\{!autoInitial && <div><FSelect label="Situação"/);
  assert.doesNotMatch(info,/Situação inicial|autoKey\.label/);
  assert.match(payload,/!\(!editingOrder && form.automatic_initial_situation === true\)/);
