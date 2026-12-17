@@ -35,3 +35,22 @@ test("fleet is lazy-mounted and scoped to organization",()=>{
   assert.match(map,/workspace==="fleet" && canView && canManage && activeOrganizationId/);
   assert.match(map,/<FleetWorkspace key=\{activeOrganizationId\}/);
 });
+
+test("frota usa tabelas progressivas e miniaturas privadas das placas",async()=>{
+ const {transform}=await import("esbuild");
+ const files=[["VehicleWorkspace.tsx","Veículos"],["FleetWorkspace.tsx","Motoristas"],["JourneyLocations.tsx","Locais"]];
+ for(const [file,label] of files){
+  const ui=readFileSync(new URL("../presentation/"+file,import.meta.url),"utf8");
+  assert.ok(ui.includes('<Table aria-label="'+label+'"'),file);
+  assert.match(ui,/<AdminProgressiveTable square fadeBottom/);
+  assert.ok((await transform(ui,{loader:"tsx"})).code,file);
+ }
+ const vehicle=readFileSync(new URL("../presentation/VehicleWorkspace.tsx",import.meta.url),"utf8");
+ assert.match(repository,/baseline_odometer_km,registration_photos/);
+ assert.match(vehicle,/p\.startsWith\(org\+"\/"\+v\.id\+"\/"\)/);
+ assert.match(vehicle,/startsWith\("plate-"\)/);
+ assert.match(vehicle,/vehicleFileUrls\(paths\)/);
+ assert.match(vehicle,/rotations\.degrees\[path\]/);
+ assert.match(vehicle,/Visualizar foto da placa/);
+ assert.match(vehicle,/<VehiclePhotoViewer image=\{platePreview\}/);
+});
