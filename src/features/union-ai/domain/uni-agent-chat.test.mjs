@@ -211,3 +211,47 @@ test("busca paga é posterior à reserva e não mistura pesquisa pública com ba
  const candidates=sql.slice(sql.indexOf("create or replace function public.uni_knowledge_semantic_candidates"));
  assert.ok(candidates.includes("k.status='approved'"));assert.ok(candidates.includes("k.organization_id=p_org"));assert.ok(candidates.includes("limit 12"));
 });
+
+test("mascote possui estados próprios para visão, pesquisa, voz e indisponibilidade",async()=>{
+ const {mascotState,mascotPose,mascotStates}=await import("./uni-mascot-motion.mjs");
+ assert.equal(mascotState({busy:true,photo:true}),"vision");
+ assert.equal(mascotState({busy:true,research:true}),"research");
+ assert.equal(mascotState({speaking:true}),"speaking");
+ assert.equal(mascotState({listening:true}),"listening");
+ assert.equal(mascotState({error:true}),"error");
+ assert.equal(mascotState({unavailable:true,busy:true}),"unavailable");
+ for(const state of mascotStates){
+  const first=mascotPose(state,0,{x:0,y:0},true),last=mascotPose(state,10,{x:1,y:-1},true);
+  assert.deepEqual(first,last);
+  assert.ok(Object.values(first).every(Number.isFinite));assert.equal(first.float,0);
+ }
+ assert.notEqual(mascotPose("vision",1).leftArm,mascotPose("idle",1).leftArm);
+ assert.ok(mascotPose("speaking",1).mouthOpen>mascotPose("idle",1).mouthOpen);
+ const render=read("src/features/union-ai/presentation/UniMascot.tsx");
+ assert.ok(render.includes("gl.DEPTH_TEST"));assert.ok(render.includes("jointTilt"));assert.ok(render.includes("webglcontextlost"));
+ assert.ok(render.includes('document.hidden'));assert.ok(render.includes('prefers-reduced-motion'));
+});
+test("histórico paginado resolve cursor dentro do mesmo usuário, empresa e conversa",async()=>{
+ const {loadUniHistoryPage}=await import(storageUrl);
+ const scope={organizationId:org,userId:"user",orderId:order,technicianContext:false,permissionScope:"uni.use"};
+ const anchor="ac6eff78-851f-498e-8420-f9dbf4949f58",calls=[];
+ const rows=Array.from({length:26},(_,i)=>({id:String(i),question:"Q"+i,answer:"A"+i}));
+ const db={from(table){const query={select(v){calls.push(["select",v]);return query},eq(k,v){calls.push([k,v]);return query},or(v){calls.push(["or",v]);return query},order(k){calls.push(["order",k]);return query},async maybeSingle(){return {data:{id:anchor,created_at:"2026-12-17T12:00:00.123456+00:00"}}},async limit(n){assert.equal(n,26);return {data:rows}}};return query}};
+ const page=await loadUniHistoryPage(db,scope,"thread",anchor);
+ assert.equal(page.turns.length,25);assert.equal(page.turns[0].id,"24");assert.equal(page.next_before,"24");
+ assert.equal(calls.filter(([k,v])=>k==="thread_id"&&v==="thread").length,2);
+ assert.equal(calls.filter(([k,v])=>k==="organization_id"&&v===org).length,2);
+ assert.equal(calls.filter(([k,v])=>k==="user_id"&&v==="user").length,2);
+ assert.ok(calls.some(([k,v])=>k==="or"&&v.includes("id.lt."+anchor)));
+ await assert.rejects(()=>loadUniHistoryPage(db,scope,"thread","not-a-cursor"),/Cursor inválido/);
+});
+test("consulta técnica considera sintoma e retorno apenas quando autorizados",()=>{
+ const source=read("supabase/functions/union-ai-text/uni-chat.ts");
+ assert.ok(source.includes('order.return_root_id?(order.return_reason||order.customer_notes):order.customer_notes'));
+ assert.ok(source.includes('permissions.has("orders.section.problem")?redact'));
+ assert.ok(source.includes('catalogModel||redact(order.model,120)'));
+ assert.ok(source.includes("retrievalQuery=[equipmentQuery,symptomQuery,message]"));
+ const ui=read("src/features/union-ai/presentation/UniChatPanel.tsx");
+ assert.ok(ui.includes("Carregar mensagens anteriores"));assert.ok(ui.includes("prependHeight"));assert.ok(ui.includes("stopSpeech()"));
+ assert.ok(ui.includes("compact={compactMascot}"));
+});
