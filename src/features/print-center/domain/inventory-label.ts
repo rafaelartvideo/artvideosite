@@ -1,4 +1,5 @@
 import {barcode39,createElement, type LabelDesign, type LabelPaper, type LabelElement} from "./label-design";
+import {safePrintDesign} from "./adaptive-label";
 
 export type InventoryLabelSeed={name:string;values:Record<string,string>};
 type ProductLabelRecord={name?:string|null;sku?:string|null;manufacturer_code?:string|null;barcode?:string|null;brands?:{name?:string|null}|null;inventory?:{sku?:string|null}|null};
@@ -18,9 +19,13 @@ export function inventoryLabelDesign(paper:LabelPaper,values:Record<string,strin
  if(reference)add("text",reference,1,10.2,30,3,5.5,true);
  const code=barcode39(values.sku||"");
  // Code 39 uppercases input. Preserve the exact SKU via QR when case or physical module width would be unsafe.
- if(code&&code.text===values.sku&&(29.5*scaleX)/code.width>=.25){
+ let useBarcode=!!code&&code.text===values.sku&&(29.5*scaleX)/code.width>=.25;
+ if(useBarcode&&code){
   add("barcode","{{sku}}",1.25,13,29.5,7.75);
- }else{
+  const fitted=safePrintDesign({paper,elements},values).elements.find(e=>e.kind==="barcode");
+  if(!fitted||fitted.w/code.width<.25){elements.pop();useBarcode=false;}
+ }
+ if(!useBarcode){
   const qrSize=Math.min(paper.width*.45,paper.height*.45,Math.max(8,10*Math.min(scaleX,scaleY)));
   const qx=paper.width*.035,qy=paper.height-qrSize-Math.min(1.3,paper.height*.06);
   elements.push({...createElement("qr",paper),value:"{{sku}}",x:qx,y:qy,w:qrSize,h:qrSize});
