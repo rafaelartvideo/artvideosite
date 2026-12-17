@@ -86,3 +86,22 @@ test("operation and order history render scheduled periods without recursive for
  assert.equal(format(hasSchedule,date,{window_start:"2026-12-15T12:00:00Z",window_end:"2026-12-15T13:00:00Z"}),"2026-12-15T12:00:00Z – 2026-12-15T13:00:00Z");
  assert.equal(format(hasSchedule,date,{window_start:null,window_end:null}),"Pendente de agendamento");
 });
+
+
+test("modal de logística exibe contagem de operações e acompanhamento no rodapé",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const dialog=workspace.slice(workspace.indexOf("function OrderLogisticsDialog("),workspace.indexOf("export function LogisticsJobsWorkspace("));
+ const header=dialog.slice(dialog.indexOf("headerActions="),dialog.indexOf("footer="));
+ const footer=dialog.slice(dialog.indexOf("footer="),dialog.indexOf("{inAction?("));
+ assert.match(header,/Histórico/);
+ assert.match(header,/\{rows\.length\}/);
+ assert.doesNotMatch(header,/<LogisticsStatusBadge/);
+ assert.match(footer,/step==="request"&&active&&<AdminButton[^>]*>/);
+ assert.match(footer,/Acompanhar operação/);
+ assert.equal((dialog.match(/Acompanhar operação/g)||[]).length,1);
+ assert.doesNotMatch(dialog,/Solicitação registrada\.|setSuccess\(/);
+ assert.match(dialog,/aria-label="Status logístico"/);
+ assert.match(dialog,/Agendamento de/);
+ assert.match(dialog,/Agendamento até/);
+ assert.match(dialog,/role="alert"/);
+});
