@@ -18,11 +18,14 @@ export function inventoryLabelDesign(paper:LabelPaper,values:Record<string,strin
  if(reference)add("text",reference,1,10.2,30,3,5.5,true);
  const code=barcode39(values.sku||"");
  // Code 39 uppercases input. Preserve the exact SKU via QR when case or physical module width would be unsafe.
- if(code&&code.text===values.sku&&(30*scaleX)/code.width>=.30){
-  add("barcode","{{sku}}",1,13.5,30,8.8);
+ if(code&&code.text===values.sku&&(29.5*scaleX)/code.width>=.25){
+  add("barcode","{{sku}}",1.25,13,29.5,7.75);
  }else{
-  add("qr","{{sku}}",1,12.5,10,10);
-  add("text","SKU: {{sku}}",12,13.5,19,8.5,6,true,"left");
+  const qrSize=Math.min(paper.width*.45,paper.height*.45,Math.max(8,10*Math.min(scaleX,scaleY)));
+  const qx=paper.width*.035,qy=paper.height-qrSize-Math.min(1.3,paper.height*.06);
+  elements.push({...createElement("qr",paper),value:"{{sku}}",x:qx,y:qy,w:qrSize,h:qrSize});
+  const x=qx+qrSize+Math.min(1,paper.width*.035);
+  elements.push({...createElement("text",paper),value:"SKU: {{sku}}",x,y:qy,w:paper.width-x-Math.min(1,paper.width*.035),h:qrSize,font:Math.max(4,Math.min(72,6*Math.min(scaleX,scaleY))),bold:true,align:"left"});
  }
  return {paper:{...paper},elements};
 }
