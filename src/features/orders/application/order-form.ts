@@ -143,7 +143,8 @@ export function prepareOrderForm({
 
   for (const relation of technicalFields) {
     const field = relation.technical_field;
-    const value = String(technicalValues[relation.technical_field_id] ?? "").trim();
+    if (!field || field.is_active === false) continue;
+    const value = String(field.field_key === "numero_serie" ? form.serial_number ?? "" : technicalValues[relation.technical_field_id] ?? "").trim();
     const deferred = !editingOrder && Array.isArray(form.equipment_provisional_fields) && (form.equipment_provisional_fields.includes("technical:"+relation.technical_field_id) || (field?.field_key === "numero_serie" && form.equipment_provisional_fields.includes("serial_number")));
     if (relation.required && !value && !deferred && !(editingOrder?.equipment_provisional_fields?.length && !editingOrder.equipment_received_at && !form.confirm_equipment_receipt)) {
       return { error: `Informe ${field?.label || "o campo técnico"}.` };
