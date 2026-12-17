@@ -179,7 +179,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
   if(!text)return respond({error:"O Uni não retornou uma resposta utilizável."},503);
   const url=(value:unknown)=>{try{const u=new URL(String(value));return u.protocol==="https:"?u.href:null;}catch{return null;}};
   const webSources=(result.output??[]).flatMap((o:any)=>o.content??[]).flatMap((c:any)=>c.annotations??[]).filter((x:any)=>x.type==="url_citation").map((x:any)=>({title:redact(x.title,180),url:url(x.url),scope:"web"})).filter((x:any)=>x.url);
-  const sources=[...knowledge.map((k:any)=>({title:redact(k.title,180),url:url(k.source_url),scope:k.scope})),...webSources].slice(0,12);
+  const sources=[...knowledge.map((k:any)=>({title:redact(k.title,180),url:url(k.source_url),scope:k.scope,kind:k.source_kind,brand:redact(k.brand,100),model:redact(k.model,120)})),...webSources].slice(0,12);
   let historySaved=false;
   if(persistent){
    try{
