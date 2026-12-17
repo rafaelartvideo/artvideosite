@@ -5,7 +5,9 @@ import {transformWithEsbuild} from "vite";
 const read=p=>readFileSync(p,"utf8");
 const storage=await transformWithEsbuild(read("supabase/functions/union-ai-text/uni-storage.ts"),"uni-storage.ts",{loader:"ts"});
 const storageUrl="data:text/javascript;base64,"+Buffer.from(storage.code).toString("base64");
-const source=read("supabase/functions/union-ai-text/uni-chat.ts").replace('"./uni-storage.ts"',()=>JSON.stringify(storageUrl));
+const semantic=await transformWithEsbuild(read("supabase/functions/union-ai-text/uni-semantic.ts"),"uni-semantic.ts",{loader:"ts"});
+const semanticUrl="data:text/javascript;base64,"+Buffer.from(semantic.code).toString("base64");
+const source=read("supabase/functions/union-ai-text/uni-chat.ts").replace('"./uni-storage.ts"',()=>JSON.stringify(storageUrl)).replace('"./uni-semantic.ts"',()=>JSON.stringify(semanticUrl));
 const compiled=await transformWithEsbuild(source,"uni-chat.ts",{loader:"ts"});
 const {handleUniChat}=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
 const org="0ab78b69-3448-4e1f-93b5-3893031d57b0",order="ac6eff78-851f-498e-8420-f9dbf4949f58";
@@ -173,4 +175,39 @@ test("formulário guiado diferencia observação de hipótese e recusa resultado
  assert.ok(firstQuestion.includes("somente uma próxima verificação segura"));assert.ok(summaryQuestion().includes("Não declare reparo concluído"));
  const ui=read("src/features/union-ai/presentation/UniGuidedDiagnosis.tsx");
  assert.ok((await transformWithEsbuild(ui,"UniGuidedDiagnosis.tsx",{loader:"tsx"})).code.length);
+});
+
+test("busca semântica prioriza modelo exato relevante e rejeita similaridade insuficiente",async()=>{
+ const {rankCandidates,cosine}=await import(semanticUrl);
+ const rows=[{id:"generic",brand:"LG",model:"X"},{id:"exact",brand:"Samsung",model:"AB-C123"},{id:"irrelevant",brand:"Samsung",model:"ABC123"}];
+ const query={category:"TV",brand:"Samsung",model:"ABC123"};
+ assert.deepEqual(rankCandidates(rows,[[1,0],[1,0],[.8,.6],[0,1]],query).map(x=>x.id),["exact","generic"]);
+ assert.equal(cosine([0,0],[1,2]),-1);
+ assert.equal(cosine([1],[1,2]),-1);
+});
+test("embeddings usam lote limitado, sem URLs, e contabilizam tokens retornados",async()=>{
+ const {semanticRerank,EMBEDDING_DIMENSIONS}=await import(semanticUrl);
+ const previous=globalThis.fetch;let payload;
+ const vector=Array.from({length:EMBEDDING_DIMENSIONS},(_,i)=>i===0?1:0);
+ const rows=Array.from({length:20},(_,i)=>({id:String(i),title:"Falha de iluminação",body:"Backlight apagado",source_url:"https://private.example/secret",scope:"company",brand:"Samsung",model:"ABC123"}));
+ globalThis.fetch=async(url,opts)=>{assert.ok(url.endsWith("/embeddings"));payload=JSON.parse(opts.body);return new Response(JSON.stringify({usage:{total_tokens:123},data:payload.input.map((_,index)=>({index,embedding:vector})).reverse()}));};
+ try{
+  const result=await semanticRerank({key:"test",query:"TV sem imagem",candidates:rows,equipment:{brand:"Samsung",model:"ABC123",category:"TV"},clean:(s,n)=>String(s).slice(0,n)});
+  assert.equal(payload.input.length,13);assert.equal(result.tokens,123);assert.equal(result.entries.length,4);
+  assert.ok(!JSON.stringify(payload).includes("private.example"));
+  globalThis.fetch=async()=>new Response(JSON.stringify({usage:{total_tokens:51},data:[]}));
+  const invalid=await semanticRerank({key:"test",query:"TV sem imagem",candidates:rows,equipment:{brand:"",model:"",category:""},clean:String});
+  assert.equal(invalid.tokens,51);assert.deepEqual(invalid.entries,[]);
+  globalThis.fetch=async()=>new Response("",{status:503});
+  await assert.rejects(()=>semanticRerank({key:"test",query:"TV",candidates:rows,equipment:{brand:"",model:"",category:""},clean:String}),/não confirmado/);
+ }finally{globalThis.fetch=previous;}
+});
+test("busca paga é posterior à reserva e não mistura pesquisa pública com base privada",()=>{
+ const code=read("supabase/functions/union-ai-text/uni-chat.ts");
+ assert.ok(code.indexOf('db.rpc("uni_agent_reserve"')<code.indexOf('await semanticRerank('));
+ assert.ok(code.includes('persistent&&!research&&Deno.env.get("UNI_SEMANTIC_SEARCH_ENABLED")==="true"'));
+ assert.ok(code.includes("p_embedding_tokens:embeddingTokens"));
+ const sql=read("docs/uni/sql/02-conversations-knowledge.candidate.sql");
+ const candidates=sql.slice(sql.indexOf("create or replace function public.uni_knowledge_semantic_candidates"));
+ assert.ok(candidates.includes("k.status='approved'"));assert.ok(candidates.includes("k.organization_id=p_org"));assert.ok(candidates.includes("limit 12"));
 });
