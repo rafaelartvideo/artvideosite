@@ -70,5 +70,20 @@ begin
 end;$$;
 revoke all on function private.ensure_registered_driver_access() from public,anon,authenticated,service_role;
 create trigger logistics_driver_access_bootstrap before insert or update of is_active,employee_id on public.logistics_drivers for each row execute function private.ensure_registered_driver_access();
+-- Make the default role visible immediately in organizations with logistics enabled.
+-- Never replace a role or existing permission set.
+with created as (
+ insert into public.roles(organization_id,name,description,is_active,is_system)
+ select o.id,'Motorista','Acesso ao próprio painel, jornadas e localização.',true,false
+ from public.organizations o where o.status='active'
+  and private.is_organization_module_enabled(o.id,'field_tracking')
+  and not exists(select 1 from public.roles r where r.organization_id=o.id and lower(btrim(r.name))='motorista')
+ on conflict(organization_id,name) do nothing returning id
+)
+insert into public.role_permissions(role_id,permission_id)
+select created.id,p.id from created cross join public.permissions p
+where p.key in ('tools.view','field_tracking.share')
+on conflict do nothing;
+
 notify pgrst,'reload schema';
 commit;
