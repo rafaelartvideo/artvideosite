@@ -46,3 +46,7 @@ Referências: https://developers.openai.com/api/docs/pricing e https://developer
 ## Atualização da branch
 
 A branch foi sincronizada com a main de 17/12/2026 sem publicar o Uni. O histórico geral também passa a considerar as permissões Uni atuais na chave de escopo, invalidando conversas de escopos revogados. A nova memória é manual e revisada, não treinamento automático do modelo. A aprovação dos testes do commit anterior não substitui o CI dos novos commits.
+
+## Diagnóstico guiado
+
+Nas OS e no Painel do Técnico há uma entrada separada para diagnóstico guiado. A conversa tem seu próprio histórico, segregado do chat livre pelo campo `guided` e pelas permissões efetivas. O técnico inicia a análise, registra verificação, resultado observado/não observado/inconclusivo/não realizado e evidências; a IA reavalia hipóteses e propõe apenas o próximo passo seguro. Há resumo explícito sob demanda. Cada consulta usa o ledger existente; nenhuma chamada automática na abertura. O agente recebe até 12 turnos anteriores, com truncamento de texto; não tem acesso ilimitado ao histórico. Não altera a OS, não confirma medições autonomamente. Esta entrega usa o histórico de turnos, não um motor de regras de diagnóstico nem tabelas de medições estruturadas. Validar o fluxo no CI e em homologação antes de liberar.
