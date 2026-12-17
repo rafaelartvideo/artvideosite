@@ -7,9 +7,8 @@ export function readPreferredPrinter(org:string,uid:string):string{
 export function savePreferredPrinter(org:string,uid:string,value:string){if(value==="none")localStorage.removeItem(key(org,uid));else localStorage.setItem(key(org,uid),value);}
 export function printerOptions(servers:SharedPrinterServer[]){return servers.filter(s=>s.enabled).flatMap(s=>s.printers.map(p=>({value:JSON.stringify([s.id,p]),label:s.name+" · "+p,online:serverOnline(s)})));}
 export function defaultSharedPrinter(servers:SharedPrinterServer[],saved:string):string{
- if(saved!=="none")return saved;
- const options=printerOptions(servers);
- return options.length===1?options[0].value:"none";
+ // A company-wide singleton is not evidence that the printer is local.
+ return saved!=="none"?saved:"none";
 }
 
 // A missing/disabled/offline preferred destination falls back to the OS print dialog,
@@ -42,18 +41,20 @@ export async function detectLocalPrintStation():Promise<LocalPrintStation|null>{
 }
 export function resolveStationDestination(servers:SharedPrinterServer[],saved:string,local:LocalPrintStation|null,mobile=false):string{
  const available=printerOptions(servers).filter(p=>p.online);
- if(local){
-  const own=available.filter(p=>JSON.parse(p.value)[0]===local.serverId);
-  if(own.length){
-   if(own.some(p=>p.value===saved))return saved;
-   const preferred=own.find(p=>JSON.parse(p.value)[1]===local.printer);
-   if(preferred)return preferred.value;
-   return own.length===1?own[0].value:"choose";
-  }
+ // Mobile devices have no local agent; a saved mobile preference or explicit choice is intentional.
+ if(mobile){
+  if(saved!=="none")return available.some(p=>p.value===saved)?saved:"browser";
+  return available.length?"choose":"browser";
  }
- if(saved!=="none")return available.some(p=>p.value===saved)?saved:"browser";
- if(!available.length)return "browser";
- return mobile||available.length>1?"choose":available[0].value;
+ // A desktop may auto-print ONLY to a positively identified local station.
+ // Missing, disabled, foreign or offline agent: use the Windows/browser print dialog.
+ if(!local)return "browser";
+ const own=available.filter(p=>JSON.parse(p.value)[0]===local.serverId);
+ if(!own.length)return "browser";
+ if(own.some(p=>p.value===saved))return saved;
+ const preferred=own.find(p=>JSON.parse(p.value)[1]===local.printer);
+ if(preferred)return preferred.value;
+ return own.length===1?own[0].value:"choose";
 }
 
 // A configured physical-printer offset replaces the legacy/model offset, not adds to it.
@@ -63,4 +64,9 @@ export function calibratedLabelDesign<T extends {paper:{offset:number}}>(design:
  const value=offsets&&Object.prototype.hasOwnProperty.call(offsets,printer)?offsets[printer]:undefined;
  return typeof value==="number"&&Number.isFinite(value)&&value>=-5&&value<=5
   ? {...design,paper:{...design.paper,offset:value}} : design;
+}
+
+export function canRememberStationPrinter(destination:string,local:LocalPrintStation|null,mobile=false):boolean{
+ if(destination==="none"||destination==="browser")return false;
+ try{const pair=JSON.parse(destination);return Array.isArray(pair)&&pair.length===2&&typeof pair[0]==="string"&&typeof pair[1]==="string"&&(mobile||!!local&&pair[0]===local.serverId);}catch{return false;}
 }
