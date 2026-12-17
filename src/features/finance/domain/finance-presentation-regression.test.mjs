@@ -586,3 +586,17 @@ test("baixa e correção compartilham rodapé fixo e controles do CRM",()=>{
  assert.match(reasons,/creating\?<Check size=\{17\}\/>:<Plus size=\{17\}\/>/);
  assert.match(reasons,/onChange\(previousValue\)/);
 });
+
+
+test("modal financeiro troca baixa, resumo e correção sem animação de tamanho",()=>{
+ const entries=source("FinanceEntriesSection.tsx");
+ const start=entries.indexOf("{selectedEntryId && <AdminDialog");
+ const end=entries.indexOf("    >",start);
+ assert.ok(start>=0&&end>start);
+ const dialog=entries.slice(start,end);
+ assert.match(dialog,/\bdisableAnimation\b/);
+ assert.doesNotMatch(dialog,/transitionKey=|transition-\[max-width,max-height,height\]|duration-300/);
+ assert.match(dialog,/onClose=\{closeSelectedEntry\}/);
+ assert.match(dialog,/setSettlementDialogOpen\(false\)/);
+ assert.match(dialog,/Confirmar baixa/);
+});
