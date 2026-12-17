@@ -1531,6 +1531,23 @@ if(action==="contacts_groups_manage") {
       const thread=matching[0];
       if(!thread)return json({success:true,found:false,
         can_start:!selectedLinkedConversation&&allowed("start")});
+      // A waiting attendance has no owner yet. Use the same authenticated
+      // SELECT/RLS scope as the inbox, including department and forwarding
+      // restrictions. The shortcut must not assume or join the conversation
+      // simply because the operator opened the OS.
+      let waitingInOwnQueue=false;
+      if(thread.status==="waiting" && !thread.assigned_to){
+        if(canManage)waitingInOwnQueue=true;
+        else if(allowed("view_queues")){
+          const {data:visibleWaiting,error:visibleWaitingError}=await scoped
+            .from("union_whatsapp_conversations").select("id")
+            .eq("organization_id",org).eq("channel_id",channel.id)
+            .eq("account_phone",channel.phone).eq("id",thread.id)
+            .eq("status","waiting").is("assigned_to",null).maybeSingle();
+          if(visibleWaitingError)throw visibleWaitingError;
+          waitingInOwnQueue=Boolean(visibleWaiting);
+        }
+      }
       // Explicit signature sending may claim a waiting attendance or start a new
       // protocol for a finished thread. Ordinary OS/contact previews stay read-only.
       if(action==="os_join" && body.signature_invite===true &&
@@ -1538,7 +1555,7 @@ if(action==="contacts_groups_manage") {
         if(!allowed("send"))
           return json({success:false,error:"Seu perfil não permite enviar mensagens."},403);
         if(thread.status==="waiting"){
-          if(!allowed("assume") || thread.assigned_to || (!canManage && !allowed("view_queues")))
+          if(!allowed("assume") || !waitingInOwnQueue)
             return json({success:false,error:"Seu perfil não permite assumir este atendimento."},403);
           // The existing assume action checks department membership and claims
           // atomically; do not grant participation or ownership here.
@@ -1570,7 +1587,7 @@ if(action==="contacts_groups_manage") {
             .eq("organization_id",org).eq("id",thread.id);
         }
         joined=true;
-      }else if(!alreadyOwn && !canManage){
+      }else if(!alreadyOwn && !canManage && !waitingInOwnQueue){
         // A closed thread is not an active attendance. Operators allowed to
         // start/send can compose a new message without accessing its history.
         // Keep the previous owner and all protocols unchanged until sending.
