@@ -124,6 +124,17 @@ alter table public.uni_knowledge
  add column indexed_at timestamptz,
  add constraint uni_index_dimension check(index_vector is null or (array_ndims(index_vector)=1 and cardinality(index_vector)=256 and array_position(index_vector,null) is null)),
  add constraint uni_index_ready check(index_state<>'ready' or (index_vector is not null and index_fingerprint is not null and indexed_at is not null));
+create or replace function public.uni_knowledge_invalidate_index()
+returns trigger language plpgsql security invoker set search_path='' as $$
+begin
+ if old.index_state='ready' and (new.status<>'approved' or row(new.category,new.brand,new.model,new.component,new.title,new.body) is distinct from row(old.category,old.brand,old.model,old.component,old.title,old.body)) then
+  new.index_state:='unindexed';new.index_vector:=null;new.index_fingerprint:=null;new.indexed_at:=null;
+ end if;
+ return new;
+end $$;
+revoke all on function public.uni_knowledge_invalidate_index() from public,anon,authenticated;
+grant execute on function public.uni_knowledge_invalidate_index() to service_role;
+create trigger uni_knowledge_invalidate_index before update on public.uni_knowledge for each row execute function public.uni_knowledge_invalidate_index();
 create index uni_knowledge_ready_scope_idx on public.uni_knowledge(organization_id) where status='approved' and index_state='ready';
 create or replace function public.uni_knowledge_fingerprint(p_category text,p_brand text,p_model text,p_component text,p_title text,p_body text)
 returns text language sql immutable strict security invoker set search_path='' as $$
