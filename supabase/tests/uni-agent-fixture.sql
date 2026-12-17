@@ -59,6 +59,23 @@ do $$declare result text[];begin
  if result<>array['Manual Alpha'] then raise exception 'private knowledge without grant'; end if;
 end$$;
 reset role;
+update public.uni_knowledge set category='TV',brand='Samsung',model='AB-C123' where title='Caso A';
+update public.uni_knowledge set category='TV',brand='Samsung',model='DEF456' where title='Manual Alpha';
+update public.uni_knowledge set category='TV',brand='Samsung',model='AB-C123' where title in ('Caso B','Rascunho');
+insert into public.service_orders(id,organization_id) values ('00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000001');
+set role service_role;
+do $$declare first_title text;begin
+ select title into first_title from public.uni_knowledge_search('00000000-0000-4000-8000-000000000001','backlight',true,'{"category":"TV","brand":"Samsung","model":"ABC123"}') limit 1;
+ if first_title is distinct from 'Caso A' then raise exception 'exact model should outrank generic match %',first_title; end if;
+ select title into first_title from public.uni_knowledge_search('00000000-0000-4000-8000-000000000001','backlight',false,'{"category":"TV","brand":"Samsung","model":"ABC123"}') limit 1;
+ if first_title is distinct from 'Manual Alpha' then raise exception 'private entry without permission %',first_title; end if;
+ insert into public.uni_knowledge(organization_id,source_order_id,title,body,source_kind,created_by) values ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000101','Reparo confirmado','Memória em revisão','validated_repair','00000000-0000-4000-8000-000000000011');
+ begin
+ insert into public.uni_knowledge(organization_id,source_order_id,title,body,source_kind,created_by) values ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000101','Duplicado','Memória em revisão','validated_repair','00000000-0000-4000-8000-000000000011');
+ raise exception 'duplicate repair was accepted';
+ exception when unique_violation then null; end;
+end$$;
+reset role;
 set role authenticated;
 do $$begin
  begin perform public.uni_agent_reserve('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011',false,false);raise exception 'unexpected success';exception when insufficient_privilege then null;end;
