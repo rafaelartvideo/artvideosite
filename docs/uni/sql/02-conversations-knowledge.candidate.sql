@@ -6,11 +6,12 @@ create table public.uni_threads (
  user_id uuid not null,
  order_id uuid references public.service_orders(id) on delete cascade,
  technician_context boolean not null default false,
+ guided boolean not null default false,
  permission_scope text not null,
  title text not null check(char_length(title)<=100),
  created_at timestamptz not null default now(),
  updated_at timestamptz not null default now(),
- check(order_id is not null or technician_context=false),
+ check(order_id is not null or (technician_context=false and guided=false)),
  unique(id,organization_id,user_id)
 );
 create index uni_threads_scope_idx on public.uni_threads(organization_id,user_id,order_id,updated_at desc);
