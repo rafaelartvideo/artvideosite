@@ -8,7 +8,7 @@ function geoMessage(e:GeolocationPositionError){return e.code===1?"Permita a loc
 export function requestDriverPosition():Promise<GeolocationPosition>{
  return new Promise((resolve,reject)=>{if(!navigator.geolocation){reject(new Error("GPS indisponível neste navegador."));return;}navigator.geolocation.getCurrentPosition(p=>p.coords.accuracy<=100?resolve(p):reject(new Error("GPS impreciso. Tente em local aberto.")),e=>reject(new Error(geoMessage(e))),opts);});
 }
-export function DriverGpsStatus({org,shiftId}:{org:string;shiftId:string}){
+export function DriverGpsStatus({org,shiftId,visible=true}:{org:string;shiftId:string;visible?:boolean}){
  const [error,setError]=useState(""),[last,setLast]=useState(0),[now,setNow]=useState(Date.now()),[retry,setRetry]=useState(0);
  const lastPosition=useRef<GeolocationPosition|null>(null);
  useEffect(()=>{
@@ -36,5 +36,7 @@ export function DriverGpsStatus({org,shiftId}:{org:string;shiftId:string}){
   return()=>{disposed=true;if(watch!==undefined)navigator.geolocation.clearWatch(watch);window.clearInterval(tick);window.removeEventListener("online",resume);document.removeEventListener("visibilitychange",resume);};
  },[org,shiftId,retry]);
  const live=last>0&&now-last<60000&&!error;
+ // Keep the watcher mounted across tabs; only its visual status is conditional.
+ if(!visible)return null;
  return <div className={"mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs "+(live?"border-emerald-500/30 bg-emerald-500/5":"border-amber-500/30 bg-amber-500/5")}><div className="flex min-w-0 items-start gap-2">{live?<Radio size={16} className="mt-0.5 shrink-0 text-emerald-600"/>:error?<WifiOff size={16} className="mt-0.5 shrink-0 text-amber-600"/>:<MapPin size={16} className="mt-0.5 shrink-0 text-amber-600"/>}<div><strong>{live?"Localização ativa":error?"GPS precisa de atenção":"Aguardando posição GPS"}</strong><p className="text-muted-foreground">{error||"Mantenha o painel aberto. O navegador pode interromper o GPS com a tela bloqueada ou em outro aplicativo."}</p></div></div>{!live&&<AdminButton variant="secondary" size="sm" onClick={()=>setRetry(x=>x+1)}>Ativar localização</AdminButton>}</div>;
 }
