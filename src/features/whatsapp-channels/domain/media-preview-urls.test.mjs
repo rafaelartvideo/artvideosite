@@ -228,7 +228,9 @@ test("visualizador destaca fotos e baixa WebP sem consultar mídia novamente qua
   const {readFileSync}=await import("node:fs");
   const {transformWithEsbuild}=await import("vite");
   const viewer=readFileSync(new URL("../presentation/UnionWhatsAppMediaViewer.tsx",import.meta.url),"utf8");
-  const popup=readFileSync(new URL("../presentation/useDetachedMediaWindow.ts",import.meta.url),"utf8");
+  const popupAlias=readFileSync(new URL("../presentation/useDetachedMediaWindow.ts",import.meta.url),"utf8");
+  assert.match(popupAlias,/useDetachedAdminWindow as useDetachedMediaWindow/);
+  const popup=readFileSync(new URL("../../../shared/ui/admin/useDetachedAdminWindow.ts",import.meta.url),"utf8");
   const download=readFileSync(new URL("../application/download-media-webp.ts",import.meta.url),"utf8");
   assert.match(viewer,/onClick=\{detached\?reintegrate:detach\}/);
   assert.match(viewer,/Destacar janela/);
@@ -246,7 +248,7 @@ test("visualizador destaca fotos e baixa WebP sem consultar mídia novamente qua
   assert.match(download,/if\(!blob\)\{/);
   assert.match(download,/anchor.download=base\+"\.webp"/);
   assert.match(download,/URL.revokeObjectURL/);
-  for(const [name,code] of [["UnionWhatsAppMediaViewer.tsx",viewer],["useDetachedMediaWindow.ts",popup],["download-media-webp.ts",download]]){
+  for(const [name,code] of [["UnionWhatsAppMediaViewer.tsx",viewer],["useDetachedMediaWindow.ts",popupAlias],["useDetachedAdminWindow.ts",popup],["download-media-webp.ts",download]]){
     assert.ok((await transformWithEsbuild(code,name,{loader:name.endsWith(".tsx")?"tsx":"ts"})).code);
   }
 });
