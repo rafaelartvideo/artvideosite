@@ -27,7 +27,6 @@ export function OrderSettingsDialog({
   const saveSettings = useSaveCompanySettingsMutation();
   const rulesRef = useRef<OrderRulesSettingsHandle>(null);
   const loadedOrganizationRef = useRef<string | null>(null);
-  const [automatic, setAutomatic] = useState(false);
   const [requireQuoteContact,setRequireQuoteContact]=useState(false);
   const [capitalCities, setCapitalCities] = useState<string[]>([]);
   const [requireProof, setRequireProof] = useState(false);
@@ -40,7 +39,6 @@ export function OrderSettingsDialog({
   useEffect(() => {
     if (!open || !companySettings.data || loadedOrganizationRef.current === organizationId) return;
     loadedOrganizationRef.current = organizationId;
-    setAutomatic(companySettings.data.automatic_order_situations === true);
     setRequireQuoteContact(companySettings.data.require_forwarded_quote_before_contact===true);
     setCapitalCities(companySettings.data.capital_municipalities || []);
     setRequireProof(companySettings.data.require_payment_proof_on_completion === true);
@@ -51,11 +49,11 @@ export function OrderSettingsDialog({
     requireProof !== (companySettings.data.require_payment_proof_on_completion === true));
   const deliveryDirty = Boolean(companySettings.data &&
     requireDeliveryEvidence !== (companySettings.data.require_delivery_evidence_on_completion === true));
-  const flowDirty = Boolean(companySettings.data && (automatic !== (companySettings.data.automatic_order_situations === true) || JSON.stringify(capitalCities) !== JSON.stringify(companySettings.data.capital_municipalities || [])));
+  const flowDirty = Boolean(companySettings.data && (JSON.stringify(capitalCities) !== JSON.stringify(companySettings.data.capital_municipalities || [])));
   const contactDirty=Boolean(companySettings.data&&requireQuoteContact!==(companySettings.data.require_forwarded_quote_before_contact===true));
   const anyChanges = rulesDirty || proofDirty || deliveryDirty || flowDirty || contactDirty;
   const busy = saving || saveSettings.isPending;
-  const regionMissing = automatic && capitalCities.length===0 && (!companySettings.data?.company_city || !companySettings.data?.company_state);
+  const regionMissing = Boolean(companySettings.data?.automatic_order_situations) && capitalCities.length===0 && (!companySettings.data?.company_city || !companySettings.data?.company_state);
 
   const saveAll = async () => {
     if (!open || !canEdit || !anyChanges || regionMissing || busy || rulesLoading || companySettings.isPending || companySettings.error || !companySettings.data) return;
@@ -71,7 +69,6 @@ export function OrderSettingsDialog({
           scope: "orders",
           settings: {
             ...companySettings.data,
-            automatic_order_situations: automatic,
             require_forwarded_quote_before_contact:requireQuoteContact,
             capital_municipalities: capitalCities,
             require_payment_proof_on_completion: requireProof,
@@ -80,7 +77,7 @@ export function OrderSettingsDialog({
         });
         const confirmed = await companySettings.refetch();
         if (confirmed.error) throw confirmed.error;
-        if (!confirmed.data || (confirmed.data.require_forwarded_quote_before_contact===true)!==requireQuoteContact || (confirmed.data.automatic_order_situations === true) !== automatic || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence) {
+        if (!confirmed.data || (confirmed.data.require_forwarded_quote_before_contact===true)!==requireQuoteContact || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence) {
           throw new Error("Não foi possível confirmar as configurações gravadas. Verifique sua permissão e tente novamente.");
         }
       }
@@ -117,7 +114,7 @@ export function OrderSettingsDialog({
     </div>}
   >
     <div className="space-y-5">
-    <OrderAutomaticFlowSettings automatic={automatic} cities={capitalCities} companyCity={companySettings.data?.company_city || ""} companyState={companySettings.data?.company_state || ""} disabled={!canEdit || busy} onAutomaticChange={value=>{setAutomatic(value);}} onCitiesChange={value=>{setCapitalCities(value);}} />
+    <OrderAutomaticFlowSettings cities={capitalCities} companyCity={companySettings.data?.company_city || ""} companyState={companySettings.data?.company_state || ""} disabled={!canEdit || busy} onCitiesChange={value=>{setCapitalCities(value);}} />
     <Section title="Comunicação com o cliente"><div className="flex items-center gap-2"><FToggle label="Exigir orçamento antes do contato" checked={requireQuoteContact} onChange={setRequireQuoteContact} disabled={!canEdit||busy}/><CrmHelp label="Exigir orçamento antes do contato">Bloqueia mensagens e ligações pelos atalhos da OS desde a criação até o encaminhamento da versão atual. Quem possui a função Contatar cliente antes do orçamento fica dispensado desta exigência, sem receber outras permissões de WhatsApp ou PABX.</CrmHelp></div></Section>
     <Section title="Conclusão da OS">
       <div className="grid min-w-0 gap-4 md:grid-cols-2">

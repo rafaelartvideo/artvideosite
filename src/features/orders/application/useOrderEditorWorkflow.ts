@@ -1,3 +1,4 @@
+import { flowEnabled } from "@/features/service-types/domain/situation-flow.mjs";
 import { completeServiceAddress, orderNeedsServiceAddress, pickupPeriod } from "../domain/order-automatic-flow.mjs";
 import { useRef, type Dispatch, type SetStateAction } from "react";
 import { collectProvisionalFields, hasPendingEquipment } from "../domain/order-provisional-equipment";
@@ -52,7 +53,7 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
   const technicalFields=(isDisposal ? [] : workspace.technicalFieldLinks).filter((link:any)=>link.equipment_type_id===formState.form.equipment_type_id).map((link:any)=>({...link,technical_field:link.technical_field||workspace.technicalFields.find((field:any)=>field.id===link.technical_field_id)}));
   const effectiveRules=editingOrder?(editingOrder.order_rules_snapshot||defaultRules):resolveRules(rulesQuery.data||[],formState.form.service_type_id,formState.form.equipment_type_id);
   if (!editingOrder && !isDisposal && (flowSettings.isPending || flowSettings.isError)) { showToast({msg:"Não foi possível carregar as configurações da OS. Tente novamente.",type:"error"});return false; }
-  const automaticInitial = !editingOrder && !isDisposal && flowSettings.data?.automatic_order_situations === true;
+  const automaticInitial = !editingOrder && !isDisposal && flowEnabled(workspace.serviceTypes.find((type:any)=>type.id===formState.form.service_type_id),flowSettings.data?.automatic_order_situations);
   const waitingIntake = !editingOrder && !isDisposal && ["pickup","dropoff"].includes(formState.form.order_intake_mode);
   if(!editingOrder && !isDisposal && formState.form.order_type==="external" && !["pickup","dropoff","onsite"].includes(formState.form.order_intake_mode)){showToast({msg:"Selecione a forma de atendimento.",type:"error"});return false;}
   const normalizedOrderForm = isDisposal ? { ...formState.form, order_type: "internal" as const, order_intake_mode: "" as const, equipment_provisional_fields: [] } : editingOrder ? formState.form : {...formState.form,order_intake_mode:formState.form.order_type==="internal"?"store":formState.form.order_intake_mode==="pickup"||formState.form.order_intake_mode==="dropoff"?formState.form.order_intake_mode:"onsite",automatic_initial_situation:automaticInitial,equipment_provisional_fields:(waitingIntake || formState.form.equipment_provisional_fields.includes("receipt")) ? collectProvisionalFields(formState.form,effectiveRules,images.orderImages,technicalFields,technicalFields.some((relation:any)=>relation.technical_field?.field_key==="numero_serie"&&relation.technical_field?.is_active!==false&&(relation.required||effectiveRules.fields.serial_number?.mode!=="hidden"))) : []};

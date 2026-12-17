@@ -1,3 +1,4 @@
+import { isFlowSituation } from "@/features/service-types/domain/situation-flow.mjs";
 import {probeLocalPrintStation} from "@/features/print-center/domain/printer-preference";
 import {useLabelDestinationDialog} from "@/features/print-center/presentation/useLabelDestinationDialog";
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
@@ -1100,7 +1101,7 @@ export function OrderDetailsPage(props: Props) {
       </AdminStickyToolbar> : <OrderDetailsActions
         detail={detail}
         statuses={statuses}
-        situations={getSituationsForType(detail.service_type_id, detail.situation_id, detail.situation).filter(s=>!detail.order_intake_mode || !automaticFlowSettings.data?.automatic_order_situations || !s.automation_key || s.id===detail.situation_id)}
+        situations={getSituationsForType(detail.service_type_id, detail.situation_id, detail.situation).filter(s=>!detail.order_intake_mode || !isFlowSituation(workspace.serviceTypes.find((t:any)=>t.id===detail.service_type_id),s,automaticFlowSettings.data?.automatic_order_situations) || s.id===detail.situation_id)}
         hasPermission={hasPermission}
         onClose={closePage}
         onStatusChange={statusId => updateOrderStatus(detail, statusId)}

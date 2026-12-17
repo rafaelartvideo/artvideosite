@@ -872,7 +872,7 @@ export function TabOrders({
   const getSituationsForType = (serviceTypeId: string, currentSituationId?: string, currentSituation?: any) =>
     situationsForType(serviceTypeId, serviceTypeSituations, situations, currentSituationId, currentSituation);
   const getSlaForOrder = (serviceTypeId?: string, situationId?: string, relatedSituation?: any) =>
-    slaForOrder(serviceTypeId, situationId, relatedSituation, serviceTypeSituations, situations);
+    slaForOrder(serviceTypeId, situationId, relatedSituation, serviceTypeSituations, situations, serviceTypes.find((t:any)=>t.id===serviceTypeId));
 
   useLayoutEffect(() => {
     if (!embeddedSwitchGuardRef) return;

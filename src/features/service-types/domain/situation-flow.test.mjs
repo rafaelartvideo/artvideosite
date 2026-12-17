@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {flowEvents,flowEnabled,isFlowSituation} from "./situation-flow.mjs";
+const read=p=>readFileSync(p,"utf8");
+test("configuração por atendimento herda o legado somente enquanto não há escolha explícita",()=>{
+ assert.equal(flowEnabled({},true),true);
+ assert.equal(flowEnabled({situation_flow:{enabled:false}},true),false);
+ assert.equal(flowEnabled({situation_flow:{enabled:true}},false),true);
+ const type={situation_flow:{enabled:true,events:{solved:"ready",completed:"closed",delivered:null}}};
+ assert.equal(isFlowSituation(type,{id:"ready"},false),true);
+ assert.equal(isFlowSituation(type,{id:"manual"},false),false);
+ assert.equal(isFlowSituation(type,{id:"legacy",automation_key:"assessment"},false),true);
+ assert.equal(isFlowSituation({...type,situation_flow:{...type.situation_flow,enabled:false}},{id:"ready"},true),false);
+});
+test("eventos possuem explicações e configuração gravada no atendimento",()=>{
+ assert.equal(flowEvents.length,new Set(flowEvents.map(e=>e[0])).size);
+ for(const [key,label,description] of flowEvents){assert.ok(key&&label&&description);}
+ const ui=read("src/features/service-types/presentation/ServiceTypeSituationFlow.tsx");
+ const panel=read("src/features/service-types/presentation/ServiceTypesAdminPanel.tsx");
+ assert.match(ui,/<CrmHelp label=\{String\(label\)\}/);
+ assert.match(ui,/Não alterar situação/);
+ assert.match(ui,/Restaurar padrão/);
+ assert.match(panel,/situation_flow:\{\.\.\.situationFlow,enabled:flowEnabled/);
+ assert.match(panel,/<ServiceTypeSituationFlow/);
+ assert.match(panel,/queryKeys\.orders\.all/);
+ const region=read("src/features/orders/presentation/OrderAutomaticFlowSettings.tsx");
+ assert.doesNotMatch(region,/onAutomaticChange|Automatizar situações da OS/);
+});
+test("banco resolve eventos por atendimento, protege referências e encerra histórico",()=>{
+ const sql=read("supabase/migrations/20261217195500_service_type_situation_flow.sql");
+ for(const [key] of flowEvents)assert.ok(sql.includes("'"+key+"'"),key);
+ assert.match(sql,/new\.situation_flow->'events'/);
+ assert.match(sql,/s\.organization_id=new\.organization_id and s\.is_active/);
+ assert.match(sql,/private\.guard_configured_flow_situation/);
+ assert.match(sql,/private\.order_type_flow_target\(p_new\.organization_id,p_new\.service_type_id,'completed','completed'\)/);
+ assert.match(sql,/private\.order_type_flow_target\(p_new\.organization_id,p_new\.service_type_id,'cancelled','cancelled'\)/);
+ assert.match(sql,/public\.create_service_order_return_v1/);
+ assert.match(sql,/public\.reopen_service_order_as_new_v2/);
+ assert.match(sql,/new\.completed_at,new\.cancelled_at/);
+ assert.doesNotMatch(sql,/disable trigger|update public\.service_orders set completed_at|delete from public\.service_orders/i);
+});
