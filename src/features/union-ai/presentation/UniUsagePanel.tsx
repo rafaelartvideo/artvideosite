@@ -4,7 +4,7 @@ import { BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { invokeUni } from "../infrastructure/uni-client";
 const usd=(n:unknown)=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"USD",maximumFractionDigits:4}).format(Number(n||0));
 type UserUsage={user_id:string;requests:number;cost_usd:number;web_calls:number};
-type Report={monthly_budget_usd:number;usage:{spent_usd:number;reserved_usd:number;requests:number;web_calls:number;embedding_tokens?:number;by_user:UserUsage[]}};
+type Report={monthly_budget_usd:number;usage:{spent_usd:number;reserved_usd:number;requests:number;web_calls:number;embedding_tokens?:number;index_jobs?:number;by_user:UserUsage[]}};
 export function UniUsagePanel({organizationId}:{organizationId:string}){
  const [report,setReport]=useState<Report|null>(null);
  const [error,setError]=useState("");
@@ -23,7 +23,7 @@ export function UniUsagePanel({organizationId}:{organizationId:string}){
   {report&&<div className="space-y-4">
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Gasto",usd(report.usage.spent_usd)],["Reservas pendentes",usd(report.usage.reserved_usd)],["Limite contratado",usd(report.monthly_budget_usd)],["Consultas / pesquisas",String(report.usage.requests)+" / "+String(report.usage.web_calls)]].map(([label,value])=><div key={label} className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-bold tabular-nums">{value}</p></div>)}</div>
    <p className="text-xs text-muted-foreground">A Union define o limite comercial. As reservas pendentes são consideradas no bloqueio de consumo até conciliação. Os valores são em dólar.</p>
-   {report.usage.embedding_tokens!==undefined&&<p className="text-xs text-muted-foreground">Tokens de busca semântica: {Number(report.usage.embedding_tokens).toLocaleString("pt-BR")}</p>}
+   {report.usage.embedding_tokens!==undefined&&<p className="text-xs text-muted-foreground">Tokens de busca semântica: {Number(report.usage.embedding_tokens).toLocaleString("pt-BR")} · Indexações contabilizadas: {report.usage.index_jobs??0}</p>}
    <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="border-b border-border"><th className="p-2">Identificador do usuário</th><th className="p-2 text-right">Consultas</th><th className="p-2 text-right">Pesquisas</th><th className="p-2 text-right">Custo</th></tr></thead><tbody>{report.usage.by_user.map(u=><tr key={u.user_id} className="border-b border-border"><td className="p-2 font-mono">{u.user_id}</td><td className="p-2 text-right">{u.requests}</td><td className="p-2 text-right">{u.web_calls}</td><td className="p-2 text-right">{usd(u.cost_usd)}</td></tr>)}</tbody></table></div>
   </div>}
  </Section>;
