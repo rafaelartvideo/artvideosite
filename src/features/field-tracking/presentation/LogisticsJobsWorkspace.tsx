@@ -139,7 +139,9 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  const addressValid=!custom||Object.keys(validateCustomerAddress(address)).length===0;
  const jobs=useQuery({queryKey:["logistics-jobs",org,order.id],queryFn:()=>listJobs(org,order.id),enabled:menuOpen===undefined||open,retry:false,refetchOnWindowFocus:false,staleTime:30000});
  const rows=[...(jobs.data??[])].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
- const active=rows.find(j=>!terminal(j));const latest=active??rows[0];
+ const active=rows.find(j=>!terminal(j));
+ // Cancelled requests belong exclusively to history. Do not resurrect an older terminal request.
+ const latest=active??(rows[0]?.status==="cancelled"?undefined:rows[0]);
  const actionJob=rows.find(j=>j.id===actionJobId);
  const inAction=step!=="request"&&step!=="history";
  const actorIds=Array.from(new Set(rows.flatMap(job=>[job.last_actor,...(job.events??[]).map(event=>event.actor)]).filter((id):id is string=>Boolean(id)))).sort();

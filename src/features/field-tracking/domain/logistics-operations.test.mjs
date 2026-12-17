@@ -118,3 +118,21 @@ test("modal de logística exibe contagem de operações e acompanhamento no roda
  assert.match(repo,/job.status==="requested"&&!job.shift_id&&Boolean\(job.order_id\)/);
  assert.match(repo,/\.eq\("status","requested"\)\.is\("shift_id",null\)/);
  });
+
+
+test("solicitação cancelada permanece somente no histórico, sem resumo ou badge na OS",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const declaration=workspace.match(/const active=rows\.find\(j=>!terminal\(j\)\);[\s\S]*?const latest=([^;]+);/);
+ assert.ok(declaration);
+ const select=new Function("rows","terminal","const active=rows.find(j=>!terminal(j));return "+declaration[1]);
+ const terminal=j=>["received","delivered","cancelled"].includes(j.status);
+ const cancelled={status:"cancelled"}, delivered={status:"delivered"}, requested={status:"requested"};
+ assert.equal(select([cancelled],terminal),undefined);
+ assert.equal(select([cancelled,delivered],terminal),undefined);
+ assert.equal(select([cancelled,requested],terminal),requested);
+ assert.equal(select([delivered],terminal),delivered);
+ assert.equal(select([],terminal),undefined);
+ assert.match(workspace,/Logística\{latest&&<LogisticsStatusBadge/);
+ assert.match(workspace,/\{latest&&<section[^>]*aria-label="Status logístico"/);
+ assert.match(workspace,/rows\.map\(job=><OrderLogisticsHistoryCard/);
+});
