@@ -29,8 +29,8 @@ begin
      and (coalesce(s.name,'') ~* 'aguard|client|pendent' or coalesce(si.name,'') ~* 'aguard|client|pendent')));
   end if;
   if p_movement then
-   select coalesce(jsonb_agg(jsonb_build_object('name',day,'value',n) order by day),'[]'::jsonb) into v_trend
-   from (select (created_at at time zone 'America/Maceio')::date day,count(*) n from public.service_orders
+   select coalesce(jsonb_agg(jsonb_build_object('name',event_day,'value',n) order by event_day),'[]'::jsonb) into v_trend
+   from (select (created_at at time zone 'America/Maceio')::date as event_day,count(*) as n from public.service_orders
     where organization_id=p_organization_id and created_at>=v_since group by 1) d;
   end if;
  elsif p_section='registrations' and p_metrics then
@@ -42,8 +42,8 @@ begin
  elsif p_section='agenda' and (p_metrics or p_alerts) then
   select jsonb_build_object('today',count(*)) into v_result from public.appointments where organization_id=p_organization_id and appointment_date=v_today;
  elsif p_section='quotes' and p_movement then
-  select coalesce(jsonb_agg(jsonb_build_object('name',day,'value',n) order by day),'[]'::jsonb) into v_trend
-   from (select (created_at at time zone 'America/Maceio')::date day,count(*) n from public.quote_requests
+  select coalesce(jsonb_agg(jsonb_build_object('name',event_day,'value',n) order by event_day),'[]'::jsonb) into v_trend
+   from (select (created_at at time zone 'America/Maceio')::date as event_day,count(*) as n from public.quote_requests
     where organization_id=p_organization_id and created_at>=v_since group by 1) d;
  end if;
  return v_result||jsonb_build_object('trend',v_trend);
