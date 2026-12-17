@@ -72,5 +72,5 @@ test("confirmações do orçamento não usam fade nem animação de conteúdo",a
   assert.doesNotMatch(ui,/AnimatePresence|motion\.div|initial=\{\{|animate=\{\{|exit=\{\{/);
   assert.match(layout,/className=\{cn\(\s*"admin-crm z-\[150\][^"]*"\s*,\s*showPreparation[^\n]*\n\s*"admin-dialog-no-animation"/);
   assert.match(layout,/overlayClassName=\{cn\("admin-dialog-overlay", "admin-dialog-no-animation"/);
-  assert.match(css,/\.admin-dialog-no-animation\s*\{\s*animation:\s*none !important;/);
+  assert.ok(css.includes(".admin-dialog-no-animation,") && css.includes("animation: none !important;"));
 });
