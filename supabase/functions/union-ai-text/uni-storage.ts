@@ -1,7 +1,7 @@
-export type UniScope={organizationId:string;userId:string;orderId:string|null;technicianContext:boolean;permissionScope:string};
+export type UniScope={organizationId:string;userId:string;orderId:string|null;technicianContext:boolean;guided?:boolean;permissionScope:string};
 export const uniUUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function scopedThreads(db:any,scope:UniScope,columns="id,title,updated_at"){
- let query=db.from("uni_threads").select(columns).eq("organization_id",scope.organizationId).eq("user_id",scope.userId).eq("permission_scope",scope.permissionScope).eq("technician_context",scope.technicianContext);
+ let query=db.from("uni_threads").select(columns).eq("organization_id",scope.organizationId).eq("user_id",scope.userId).eq("permission_scope",scope.permissionScope).eq("technician_context",scope.technicianContext).eq("guided",scope.guided===true);
  return scope.orderId?query.eq("order_id",scope.orderId):query.is("order_id",null);
 }
 export async function loadUniThread(db:any,scope:UniScope,id:string){
@@ -12,7 +12,7 @@ export async function loadUniThread(db:any,scope:UniScope,id:string){
 }
 export async function createUniThread(db:any,scope:UniScope,title:string){
  const {data,error}=await db.from("uni_threads").insert({
-  organization_id:scope.organizationId,user_id:scope.userId,order_id:scope.orderId,technician_context:scope.technicianContext,permission_scope:scope.permissionScope,title:title.slice(0,100)
+  organization_id:scope.organizationId,user_id:scope.userId,order_id:scope.orderId,technician_context:scope.technicianContext,guided:scope.guided===true,permission_scope:scope.permissionScope,title:title.slice(0,100)
  }).select("id,title,updated_at").single();
  if(error||!data)throw Error("Não foi possível criar a conversa.");
  return data;
