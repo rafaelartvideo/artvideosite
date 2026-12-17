@@ -30,6 +30,7 @@ create table if not exists public.uni_agent_usage(
  input_tokens integer not null default 0,
  output_tokens integer not null default 0,
  web_calls integer not null default 0 check(web_calls>=0),
+ embedding_tokens integer not null default 0 check(embedding_tokens>=0),
  created_at timestamptz not null default now(),
  completed_at timestamptz
 );
@@ -69,20 +70,20 @@ begin
  return query insert into public.uni_agent_usage(organization_id,user_id,model,reserved_usd)
  values(p_org,p_user,chosen,amount) returning id,model;
 end $$;
-create or replace function public.uni_agent_finalize(p_id uuid,p_input integer,p_output integer,p_web_calls integer default 0)
+create or replace function public.uni_agent_finalize(p_id uuid,p_input integer,p_output integer,p_web_calls integer default 0,p_embedding_tokens integer default 0)
 returns numeric language plpgsql security invoker set search_path='' as $$
 declare cost numeric;
 begin
  if current_user<>'service_role' then raise exception 'Acesso restrito'; end if;
- if p_input is null or p_output is null or p_input<0 or p_output<0 or p_web_calls is null or p_web_calls<0 then raise exception 'Consumo inválido'; end if;
- update public.uni_agent_usage set status='success',input_tokens=p_input,output_tokens=p_output,web_calls=p_web_calls,
- cost_usd=round((p_input::numeric*case when model='gpt-6.2-sol' then 2 else 1 end+p_output::numeric*case when model='gpt-6.2-sol' then 10 else 5 end)/1000000+p_web_calls*0.01,8),completed_at=now()
+ if p_input is null or p_output is null or p_input<0 or p_output<0 or p_web_calls is null or p_web_calls<0 or p_embedding_tokens is null or p_embedding_tokens<0 then raise exception 'Consumo inválido'; end if;
+ update public.uni_agent_usage set status='success',input_tokens=p_input,output_tokens=p_output,web_calls=p_web_calls,embedding_tokens=p_embedding_tokens,
+ cost_usd=round((p_input::numeric*case when model='gpt-6.2-sol' then 2 else 1 end+p_output::numeric*case when model='gpt-6.2-sol' then 10 else 5 end)/1000000+p_web_calls*0.01+p_embedding_tokens::numeric*0.02/1000000,8),completed_at=now()
  where id=p_id and status='reserved' returning cost_usd into cost;
  if not found then raise exception 'Reserva inválida'; end if;
  return cost;
 end $$;
-revoke all on function public.uni_agent_reserve(uuid,uuid,boolean,boolean),public.uni_agent_finalize(uuid,integer,integer,integer) from public,anon,authenticated;
-grant execute on function public.uni_agent_reserve(uuid,uuid,boolean,boolean),public.uni_agent_finalize(uuid,integer,integer,integer) to service_role;
+revoke all on function public.uni_agent_reserve(uuid,uuid,boolean,boolean),public.uni_agent_finalize(uuid,integer,integer,integer,integer) from public,anon,authenticated;
+grant execute on function public.uni_agent_reserve(uuid,uuid,boolean,boolean),public.uni_agent_finalize(uuid,integer,integer,integer,integer) to service_role;
 insert into public.permissions(key,label,description,module_name,sort_order)
 values ('uni.usage.view','Consultar consumo do Uni','Visualizar consumo da empresa e por funcionário','Uni',3353)
 on conflict(key) do nothing;
@@ -100,6 +101,7 @@ returns jsonb language sql stable security invoker set search_path='' as $$
   'reserved_usd',coalesce(sum(reserved_usd) filter(where status='reserved'),0),
   'requests',count(*) filter(where status='success'),
   'web_calls',coalesce(sum(web_calls),0),
+  'embedding_tokens',coalesce(sum(embedding_tokens),0),
   'by_user',(select coalesce(jsonb_agg(to_jsonb(per_user)),'[]'::jsonb) from per_user)) from monthly
 $$;
 revoke all on function public.uni_agent_usage_summary(uuid) from public,anon,authenticated;
