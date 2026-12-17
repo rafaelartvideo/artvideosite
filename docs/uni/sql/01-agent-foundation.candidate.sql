@@ -31,6 +31,8 @@ create table if not exists public.uni_agent_usage(
  output_tokens integer not null default 0,
  web_calls integer not null default 0 check(web_calls>=0),
  embedding_tokens integer not null default 0 check(embedding_tokens>=0),
+ purpose text not null default 'chat' check(purpose in ('chat','index')),
+
  created_at timestamptz not null default now(),
  completed_at timestamptz
 );
@@ -93,13 +95,14 @@ returns jsonb language sql stable security invoker set search_path='' as $$
   select * from public.uni_agent_usage where organization_id=p_org
    and created_at>=date_trunc('month',now(),'UTC')
  ), per_user as (
-  select user_id,count(*) filter(where status='success') requests,
+  select user_id,count(*) filter(where status='success' and purpose='chat') requests,
   coalesce(sum(cost_usd),0) cost_usd,coalesce(sum(web_calls),0) web_calls
   from monthly group by user_id order by cost_usd desc limit 100
  )
  select jsonb_build_object('spent_usd',coalesce(sum(cost_usd),0),
   'reserved_usd',coalesce(sum(reserved_usd) filter(where status='reserved'),0),
-  'requests',count(*) filter(where status='success'),
+  'requests',count(*) filter(where status='success' and purpose='chat'),
+  'index_jobs',count(*) filter(where status='success' and purpose='index'),
   'web_calls',coalesce(sum(web_calls),0),
   'embedding_tokens',coalesce(sum(embedding_tokens),0),
   'by_user',(select coalesce(jsonb_agg(to_jsonb(per_user)),'[]'::jsonb) from per_user)) from monthly
