@@ -40,3 +40,17 @@ test("driver installation is an icon-only header action across tabs and hidden i
  assert.ok(!portal.includes('DriverInstallHint'));
  assert.ok(portal.includes('event.prompt().then(()=>event.userChoice)'));
 });
+
+
+test("exclusive driver role redirects before any CRM dashboard or detached order mounts",()=>{
+ const app=read("src/app/App.tsx");
+ const entry=app.slice(app.indexOf("function AdminEntry()"));
+ assert.match(entry,/role\?\.driver_portal_only === true/);
+ assert.match(entry,/driverOnly && !DRIVER_HOST/);
+ assert.match(entry,/window\.location\.replace\("https:\/\/motorista\.unionworld\.com\.br\/"\)/);
+ assert.ok(entry.indexOf("if (redirectDriver) return")<entry.indexOf("<DetachedWhatsAppOrderPage"));
+ assert.ok(entry.indexOf("if (redirectDriver) return")<entry.indexOf("<AdminDashboard"));
+ const sql=read("supabase/migrations/20261217203000_driver_default_access.sql");
+ assert.match(sql,/driver_portal_only boolean not null default false/);
+ assert.match(sql,/true,false,true/);
+});

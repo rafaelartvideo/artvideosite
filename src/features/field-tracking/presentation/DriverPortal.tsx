@@ -40,9 +40,35 @@ export function DriverPortal(){
  const qc=useQueryClient();
  const allowed=Boolean(activeOrganizationId&&user?.id&&employee?.id&&employee?.is_active!==false&&hasModule("field_tracking")&&hasPermission("field_tracking.share"));
  const org=activeOrganizationId??"";
- const q=useQuery({queryKey:["driver-portal",org,user?.id],queryFn:()=>driverPortalContext(org),enabled:allowed,staleTime:30000,refetchInterval:30000,refetchIntervalInBackground:false,refetchOnWindowFocus:"always",retry:false});
+ const q=useQuery({queryKey:["driver-portal",org,user?.id],queryFn:()=>driverPortalContext(org),enabled:allowed,staleTime:0,refetchInterval:15000,refetchIntervalInBackground:false,refetchOnWindowFocus:"always",refetchOnReconnect:"always",retry:false});
  const activeShiftId=q.data?.shift.id;
- useEffect(()=>{if(!allowed||!activeShiftId)return;const refresh=()=>{void qc.invalidateQueries({queryKey:["driver-portal",org,user?.id]});void qc.invalidateQueries({queryKey:["logistics-route-plans",org,activeShiftId]});void qc.invalidateQueries({queryKey:["logistics-my-jobs",org,activeShiftId]});};const channel=supabase.channel("driver-schedule:"+org+":"+activeShiftId).on("postgres_changes",{event:"INSERT",schema:"public",table:"logistics_route_plans",filter:"shift_id=eq."+activeShiftId},refresh).on("postgres_changes",{event:"UPDATE",schema:"public",table:"logistics_shifts",filter:"id=eq."+activeShiftId},refresh).on("postgres_changes",{event:"UPDATE",schema:"public",table:"logistics_jobs",filter:"shift_id=eq."+activeShiftId},refresh).subscribe(status=>{if(status==="SUBSCRIBED")refresh();});return()=>{void supabase.removeChannel(channel);};},[allowed,org,user?.id,activeShiftId,qc]);
+ // Listen even before a journey exists. RLS restricts visible rows to this driver.
+ useEffect(()=>{
+  if(!allowed)return;
+  let disposed=false;let timer:ReturnType<typeof setTimeout>|undefined;
+  const refresh=()=>{if(disposed||timer!==undefined)return;timer=setTimeout(()=>{
+   timer=undefined;if(disposed)return;
+   void qc.invalidateQueries({queryKey:["driver-portal",org,user?.id]});
+   void qc.invalidateQueries({queryKey:["driver-closed-history",org,user?.id]});
+   if(activeShiftId){
+    void qc.invalidateQueries({queryKey:["logistics-route-plans",org,activeShiftId]});
+    void qc.invalidateQueries({queryKey:["logistics-my-jobs",org,activeShiftId]});
+   }
+  },250);};
+  const channel=supabase.channel("driver-schedule:"+org+":"+user?.id+":"+(activeShiftId||"idle"));
+  for(const event of ["INSERT","UPDATE"] as const){
+   channel.on("postgres_changes",{event,schema:"public",table:"logistics_shifts",filter:"organization_id=eq."+org},refresh);
+   if(activeShiftId){
+    channel.on("postgres_changes",{event,schema:"public",table:"logistics_route_plans",filter:"shift_id=eq."+activeShiftId},refresh);
+    channel.on("postgres_changes",{event,schema:"public",table:"logistics_jobs",filter:"shift_id=eq."+activeShiftId},refresh);
+   }
+  }
+  channel.subscribe(status=>{if(status==="SUBSCRIBED")refresh();});
+  const visible=()=>{if(document.visibilityState==="visible")refresh();};
+  document.addEventListener("visibilitychange",visible);
+  window.addEventListener("online",refresh);
+  return()=>{disposed=true;if(timer!==undefined)clearTimeout(timer);document.removeEventListener("visibilitychange",visible);window.removeEventListener("online",refresh);void supabase.removeChannel(channel);};
+ },[allowed,org,user?.id,activeShiftId,qc]);
  const companyOptions=organizations.filter(o=>o.is_direct_member||o.organization_id===org);
  const company=<select aria-label="Empresa" className="w-full min-w-0 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-semibold text-foreground" value={org} onChange={e=>void setActiveOrganization(e.target.value)}>{companyOptions.map(o=><option key={o.organization_id} value={o.organization_id}>{o.organization_name}</option>)}</select>;
  return <OperationalShell compact title="Painel do motorista" subtitle={employee?.full_name??undefined} tabs={tabs} active={tab} onChange={t=>{setTab(t);window.scrollTo({top:0});}} company={companyOptions.length?company:undefined} headerActions={allowed&&dedicatedHost?<DriverInstallButton/>:undefined} onSignOut={()=>void signOut()}>
@@ -70,8 +96,8 @@ function DriverIdle({tab,onTab}:{tab:Tab;onTab:(t:Tab)=>void}){
 function DriverWaiting({org,context,tab,onStarted}:{org:string;context:DriverPortalContext;tab:Tab;onStarted:()=>void}){
  const {shift,vehicle}=context;
  const [busy,setBusy]=useState(false),[error,setError]=useState("");
- const jobs=useQuery({queryKey:["logistics-my-jobs",org,shift.id],queryFn:()=>myShiftJobs(org,shift.id),retry:false,refetchInterval:30000,refetchIntervalInBackground:false,staleTime:20000});
- const plans=useQuery({queryKey:["logistics-route-plans",org,shift.id],queryFn:()=>listRoutePlans(org,shift.id),retry:false,refetchInterval:30000,refetchIntervalInBackground:false,staleTime:20000});
+ const jobs=useQuery({queryKey:["logistics-my-jobs",org,shift.id],queryFn:()=>myShiftJobs(org,shift.id),retry:false,refetchInterval:30000,refetchIntervalInBackground:false,refetchOnWindowFocus:"always",refetchOnReconnect:"always",staleTime:10000});
+ const plans=useQuery({queryKey:["logistics-route-plans",org,shift.id],queryFn:()=>listRoutePlans(org,shift.id),retry:false,refetchInterval:30000,refetchIntervalInBackground:false,refetchOnWindowFocus:"always",refetchOnReconnect:"always",staleTime:10000});
  const order=plans.data?.[0]?.stops.map(s=>s.id)??[];
  const waitingPlan=plans.data?.[0];const plannedDeparture=waitingPlan?.planned_departure??shift.planned_start_at;const waitingDestination=waitingPlan?planDestination(waitingPlan):null;
  const rows=[...(jobs.data??[])].filter(j=>j.status!=="cancelled").sort((a,b)=>(order.includes(a.id)?order.indexOf(a.id):999)-(order.includes(b.id)?order.indexOf(b.id):999));
@@ -89,8 +115,8 @@ function DriverWaiting({org,context,tab,onStarted}:{org:string;context:DriverPor
 function DriverDay({org,context,tab,onTab,refresh}:{org:string;context:DriverPortalContext;tab:Tab;onTab:(t:Tab)=>void;refresh:()=>void}){
  const {shift,vehicle,tracker,contacts,displacements}=context;
  const qc=useQueryClient();
- const jobs=useQuery({queryKey:["logistics-my-jobs",org,shift.id],queryFn:()=>myShiftJobs(org,shift.id),retry:false,refetchInterval:60000,refetchIntervalInBackground:false,staleTime:20000});
- const plans=useQuery({queryKey:["logistics-route-plans",org,shift.id],queryFn:()=>listRoutePlans(org,shift.id),retry:false,refetchInterval:60000,refetchIntervalInBackground:false,staleTime:20000});
+ const jobs=useQuery({queryKey:["logistics-my-jobs",org,shift.id],queryFn:()=>myShiftJobs(org,shift.id),retry:false,refetchInterval:30000,refetchIntervalInBackground:false,refetchOnWindowFocus:"always",refetchOnReconnect:"always",staleTime:10000});
+ const plans=useQuery({queryKey:["logistics-route-plans",org,shift.id],queryFn:()=>listRoutePlans(org,shift.id),retry:false,refetchInterval:30000,refetchIntervalInBackground:false,refetchOnWindowFocus:"always",refetchOnReconnect:"always",staleTime:10000});
  const trip=useQuery({queryKey:["driver-trip",org,shift.id,shift.tracker_id],queryFn:()=>driverTrip(org,shift.id),enabled:tab==="home"||tab==="route"||tab==="vehicle",staleTime:120000,refetchInterval:120000,refetchIntervalInBackground:false,retry:false,refetchOnWindowFocus:false});
  const gps=useMemo(()=>trip.data?summarizeFieldTrip(trip.data.points):null,[trip.data]);
  const [now,setNow]=useState(Date.now());

@@ -37,7 +37,7 @@ type RoleOption = { id: string; name: string };
 type Availability = "idle" | "checking" | "available" | "unavailable" | "error";
 const rolesCache = new Map<string, RoleOption[]>();
 
-export function UserAccessSection({ organizationId, value, onChange, existingAccess, disabled = false, loading = false, embedded = false }: {
+export function UserAccessSection({ organizationId, value, onChange, existingAccess, disabled = false, loading = false, embedded = false, fixedRoleLabel }: {
   organizationId: string | null;
   value: EmployeeAccessFormState;
   onChange: (value: EmployeeAccessFormState) => void;
@@ -46,6 +46,7 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
   disabled?: boolean;
   loading?: boolean;
   embedded?: boolean;
+  fixedRoleLabel?: string;
 }) {
   const [roles, setRoles] = useState<RoleOption[]>(organizationId ? rolesCache.get(organizationId) || [] : []);
   const [showPassword, setShowPassword] = useState(false);
@@ -61,7 +62,7 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
 
   useEffect(() => {
     let cancelled = false;
-    if (!organizationId) return;
+    if (!organizationId || fixedRoleLabel) return;
     const cached = rolesCache.get(organizationId);
     if (cached) setRoles(cached);
     else void listActiveRoles(organizationId).then(({ data }) => {
@@ -71,7 +72,7 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
       setRoles(next);
     });
     return () => { cancelled = true; };
-  }, [organizationId]);
+  }, [organizationId,fixedRoleLabel]);
 
   useEffect(() => {
     if (!organizationId || !value.enabled || !username || !valid) return setAvailability("idle");
@@ -97,7 +98,7 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
 
   const content = <div className="space-y-4" aria-busy={loading}>
     <p className="text-xs leading-relaxed text-[#5a6a82]">O funcionário pode existir sem login. O usuário de acesso é global e único em todo o sistema.</p>
-    <FToggle label="Permitir acesso ao sistema" description={existingAccess ? "Desativar bloqueia o login sem excluir o funcionário." : "Ative para criar o usuário de acesso deste funcionário."} checked={value.enabled} disabled={disabled || loading} onChange={enabled => onChange({ ...value, enabled, email: enabled && !username ? PENDING_USERNAME_AUTH_EMAIL : value.email })} />
+    <FToggle label="Permitir acesso ao sistema" description={existingAccess ? "Desativar bloqueia o login sem excluir o funcionário." : "Ative para criar o usuário de acesso deste funcionário."} checked={value.enabled} disabled={disabled || loading || Boolean(fixedRoleLabel)} onChange={enabled => onChange({ ...value, enabled, email: enabled && !username ? PENDING_USERNAME_AUTH_EMAIL : value.email })} />
     {(value.enabled || existingAccess) && <div className="grid gap-4 sm:grid-cols-2">
       <div className="min-w-0">
         <FInput label="Usuário" required={value.enabled} disabled={disabled || loading} autoComplete="username" spellCheck={false} maxLength={32} placeholder="ex.: rafael.lima" value={username} onChange={(event: any) => {
@@ -110,7 +111,7 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
         <FInput label={existingAccess ? "Nova senha" : "Senha"} required={value.enabled && !existingAccess} disabled={disabled || loading || !value.enabled} type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} placeholder={existingAccess ? "Deixe em branco para manter" : "Mínimo de 8 caracteres"} value={value.password} onChange={(event: any) => onChange({ ...value, password: event.target.value })} className="pr-11" />
         {value.enabled && !disabled && <button type="button" onClick={() => setShowPassword(current => !current)} className={cn("absolute right-3 top-[35px] rounded p-1 text-[#5a6a82] hover:text-[#0057e7]")} aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"} title={showPassword ? "Ocultar senha" : "Mostrar senha"}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button>}
       </div>
-      <FSelect label="Função" required={value.enabled} disabled={disabled || loading || !value.enabled} value={value.role_id} onChange={(event: any) => onChange({ ...value, role_id: event.target.value })} options={roleOptions} />
+      {fixedRoleLabel?<FInput label="Função" value={fixedRoleLabel} required disabled/>:<FSelect label="Função" required={value.enabled} disabled={disabled || loading || !value.enabled} value={value.role_id} onChange={(event: any) => onChange({ ...value, role_id: event.target.value })} options={roleOptions} />}
       <div className="space-y-3 rounded-lg border border-[#0d1b2e]/10 bg-[#f8fafc] p-3 sm:col-span-2">
         <FToggle
           label="Restringir acesso por IP"

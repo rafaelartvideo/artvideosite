@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const read=p=>readFileSync(p,"utf8");
+test("driver receives first journey without an existing shift and refreshes when resuming",()=>{
+ const p=read("src/features/field-tracking/presentation/DriverPortal.tsx");
+ assert.match(p,/if\(!allowed\)return;/);
+ assert.doesNotMatch(p,/if\(!allowed\|\|!activeShiftId\)return/);
+ assert.match(p,/activeShiftId\|\|"idle"/);
+ assert.match(p,/for\(const event of \["INSERT","UPDATE"\]/);
+ assert.match(p,/table:"logistics_shifts",filter:"organization_id=eq\."\+org/);
+ assert.match(p,/refetchInterval:15000,refetchIntervalInBackground:false/);
+ assert.match(p,/visibilitychange/);
+ assert.match(p,/removeChannel\(channel\)/);
+ assert.match(p,/driver-closed-history/);
+});
+test("driver onboarding selects the fixed least privilege role and preserves existing staff roles",()=>{
+ const panel=read("src/features/registrations/presentation/TabRegistrations.tsx");
+ const editor=read("src/features/registrations/presentation/RegistrationEditor.tsx");
+ const access=read("src/features/access/presentation/UserAccessSection.tsx");
+ const sql=read("supabase/migrations/20261217203000_driver_default_access.sql");
+ assert.match(panel,/rpc\("ensure_motorista_role"/);
+ assert.match(panel,/accessForm\.role_id!==motoristaRole\.data/);
+ assert.match(editor,/fixedRoleLabel=\{driverQuickCreate\?"Motorista":undefined\}/);
+ assert.match(access,/fixedRoleLabel\?<FInput label="Função"/);
+ assert.match(sql,/p\.key in \('tools.view','field_tracking.share'\)/);
+ assert.match(sql,/roles.permissions.manage/);
+ assert.match(sql,/not u.is_allowed/);
+ assert.match(sql,/security invoker/);
+ assert.doesNotMatch(sql,/update public\.organization_members|update public\.employees|delete from public\.role_permissions/i);
+});
