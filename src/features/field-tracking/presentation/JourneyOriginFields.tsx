@@ -3,9 +3,9 @@ import {supabase} from "@/lib/supabase";
 import {JourneyRouteLines} from "./JourneyRouteLines";
 import type {HeiGITRoute} from "./useHeiGITRouting";
 import {LogisticsTileLayer} from "./LogisticsTileLayer";
-import {useEffect,useRef,useState,type ReactNode} from "react";
+import {useEffect,useId,useRef,useState,type ReactNode} from "react";
 import {MapPin,LoaderCircle,X,Maximize2,LocateFixed,Search} from "lucide-react";
-import {FInput,FToggle} from "@/shared/ui/admin/AdminFormControls";
+import {AdminFieldLabel,FInput,FToggle} from "@/shared/ui/admin/AdminFormControls";
 import {AdminButton,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
 import {fetchAddressByZipCode,formatZipCode} from "@/lib/address";
 import {MapContainer,CircleMarker,Tooltip,useMap,useMapEvents} from "react-leaflet";
@@ -124,6 +124,7 @@ export function JourneyOriginFields({value,onChange,onMark,point,notice,onUseTra
 export const routePointFromAddress=(address:string):RoutePoint|null=>{const p=parseGoogleMapsPoint(address);return p?{latitude:p.latitude,longitude:p.longitude}:null;};
 /** A shared Maps link is an explicitly selected point, never automatic address geocoding. */
 export function JourneyPointInput({org,onPick,onPreview}:{org:string;onPick:(p:RoutePoint)=>void;onPreview?:(p:RoutePoint|null)=>void}){
+ const coordinatesId=useId();
  const [raw,setRaw]=useState(""),[candidate,setCandidate]=useState<(RoutePoint&{kind:string})|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const generation=useRef(0);
  useEffect(()=>()=>{generation.current++;},[]);
@@ -149,10 +150,9 @@ export function JourneyPointInput({org,onPick,onPreview}:{org:string;onPick:(p:R
  };
  return <div className="space-y-3 rounded-lg border border-border p-3">
  <p className="text-xs text-muted-foreground">Cole o link compartilhado do Google Maps ou as coordenadas. Confira o ponto no mapa antes de confirmar.</p>
- <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2"><div className="min-w-0"><FInput label="Link do Google Maps ou coordenadas" value={raw} onChange={(e:any)=>change(e.target.value)} onKeyDown={(e:{key:string;preventDefault:()=>void})=>{if(e.key==="Enter"){e.preventDefault();if(raw.trim()&&!busy)void locate();}}} placeholder="https://maps.app.goo.gl/... ou latitude, longitude" maxLength={8192}/></div><AdminIconButton type="button" ariaLabel="Localizar ponto" title="Localizar ponto" className="!h-[42px] !w-[42px] shrink-0" loading={busy} disabled={!raw.trim()||busy} onClick={()=>void locate()}><Search size={18}/></AdminIconButton></div>
+ <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-2"><div className="min-w-0"><FInput label="Link do Google Maps ou coordenadas" value={raw} onChange={(e:any)=>change(e.target.value)} onKeyDown={(e:{key:string;preventDefault:()=>void})=>{if(e.key==="Enter"){e.preventDefault();if(raw.trim()&&!busy)void locate();}}} placeholder="https://maps.app.goo.gl/... ou latitude, longitude" maxLength={8192} className="h-[42px]"/></div><AdminButton type="button" className="!h-[42px] shrink-0 px-2 sm:px-4" disabled={!candidate||busy} onClick={()=>{if(candidate)onPick({latitude:candidate.latitude,longitude:candidate.longitude});}}>Usar ponto</AdminButton><AdminIconButton type="button" ariaLabel="Localizar ponto" title="Localizar ponto" className="!h-[42px] !w-[42px] shrink-0" loading={busy} disabled={!raw.trim()||busy} onClick={()=>void locate()}><Search size={18}/></AdminIconButton></div>
  {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
- {candidate&&<div className="space-y-1"><p className="text-xs font-semibold text-foreground">{candidate.latitude.toFixed(6)}, {candidate.longitude.toFixed(6)}</p>{candidate.kind==="viewport"&&<p className="text-xs text-amber-700 dark:text-amber-300">O link contém apenas o centro do mapa. Confirme visualmente ou selecione o local correto no mapa.</p>}</div>}
- {candidate&&<div className="flex justify-end"><AdminButton type="button" onClick={()=>onPick({latitude:candidate.latitude,longitude:candidate.longitude})}>Usar ponto</AdminButton></div>}
+ {candidate&&<div className="space-y-1"><div><AdminFieldLabel label="Coordenadas" htmlFor={coordinatesId}/><output id={coordinatesId} className="block break-words text-xs font-semibold text-foreground tabular-nums">{candidate.latitude.toFixed(6)}, {candidate.longitude.toFixed(6)}</output></div>{candidate.kind==="viewport"&&<p className="text-xs text-amber-700 dark:text-amber-300">O link contém apenas o centro do mapa. Confirme visualmente ou selecione o local correto no mapa.</p>}</div>}
  </div>;
 }
 function FitInitial({points,focus,fitVersion}:{points:[number,number][];focus?:[number,number];fitVersion:number}){
