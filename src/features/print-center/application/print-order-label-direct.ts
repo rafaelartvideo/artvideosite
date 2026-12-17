@@ -1,7 +1,8 @@
-import {readOrderLabelLayout,specialOrderLabelLines,type ServiceOrderLabelOrder} from "@/features/orders/domain/order-label-print";
-import {createElement,DEFAULT_PAPER,type LabelDesign} from "../domain/label-design";
+import {readOrderLabelLayout,renderServiceOrderLabel,specialOrderLabelLines,type ServiceOrderLabelOrder} from "@/features/orders/domain/order-label-print";
+import {createElement,DEFAULT_PAPER,type LabelDesign,type LabelPaper} from "../domain/label-design";
 import {resolveStationDestination,readPreferredPrinter,isUnavailableQueueRejection,detectLocalPrintStation,isMobilePrintClient,type SharedPrinterServer} from "../domain/printer-preference";
-import {printerPaper} from "../domain/adaptive-label";
+import {renderLabelPrint} from "../presentation/LabelCanvas";
+import {printerPaper,readBrowserLabelPaper} from "../domain/adaptive-label";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
 export async function printOrderLabelDirect(org:string,uid:string,order:ServiceOrderLabelOrder,choose?:(servers:SharedPrinterServer[])=>Promise<string|null>,numberMode:"both"|"external-only"="both"):Promise<boolean|"cancelled">{
  const [servers,local]=await Promise.all([fetchSharedPrinters(org).catch(()=>[]),detectLocalPrintStation()]);
@@ -11,6 +12,14 @@ export async function printOrderLabelDirect(org:string,uid:string,order:ServiceO
  const layout=readOrderLabelLayout(),basePaper={...DEFAULT_PAPER,width:layout.width,height:layout.height,gap:layout.gap,margin:layout.margin,offset:layout.verticalOffset};
  const [serverId,printer]=JSON.parse(destination);
  const paper=printerPaper(basePaper,servers.find(s=>s.id===serverId),printer);
+ const design=buildOrderLabelDesign(order,paper,numberMode);
+ const number=String(order.os_number||"").trim();
+ try{await dispatchSharedLabel({org,destination,servers,design,quantity:Math.min(layout.quantity,paper.columns),start:1,name:"Etiqueta OS "+number,values:{}});}
+ catch(error){if(isUnavailableQueueRejection(error))return false;throw error;}
+ return true;
+}
+
+export function buildOrderLabelDesign(order:ServiceOrderLabelOrder,paper:LabelPaper,numberMode:"both"|"external-only"="both"):LabelDesign{
  const number=String(order.os_number||"").trim();
  if(!number)throw Error("Esta OS não possui número para impressão.");
  const external=String(order.external_os_number||"").trim();
@@ -22,7 +31,10 @@ export async function printOrderLabelDirect(org:string,uid:string,order:ServiceO
  else if(externalOnly)add(external,1,paper.height-2,17);
  else if(external){add("OS "+number,1,paper.height*.55,17);add(external,paper.height*.59,paper.height*.36,13);}
  else add("OS "+number,1,paper.height-2,17);
- try{await dispatchSharedLabel({org,destination,servers,design:{paper,elements},quantity:Math.min(layout.quantity,paper.columns),start:1,name:"Etiqueta OS "+number,values:{}});}
- catch(error){if(isUnavailableQueueRejection(error))return false;throw error;}
- return true;
+ return {paper,elements};
+}
+export function renderOrderLabelForBrowser(popup:Window,org:string,order:ServiceOrderLabelOrder,numberMode:"both"|"external-only"="both"){
+ const paper=readBrowserLabelPaper(org);
+ if(!paper){renderServiceOrderLabel(popup,order,undefined,numberMode);return;}
+ renderLabelPrint(popup,buildOrderLabelDesign(order,paper,numberMode),Math.min(readOrderLabelLayout().quantity,paper.columns),1,[],{},true);
 }
