@@ -5,7 +5,7 @@ import {AdminButton,AdminIconButton,Section} from "@/shared/ui/admin/AdminLayout
 import {FSelect} from "@/shared/ui/admin/AdminFormControls";
 import {CrmHelp} from "@/features/customers/presentation/CrmUi";
 const states="AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
-export function OrderAutomaticFlowSettings({automatic,cities,companyCity,companyState,disabled,onAutomaticChange,onCitiesChange}:{automatic:boolean;cities:string[];companyCity:string;companyState:string;disabled:boolean;onAutomaticChange:(value:boolean)=>void;onCitiesChange:(value:string[])=>void}){
+export function OrderAutomaticFlowSettings({cities,companyCity,companyState,disabled,onCitiesChange}:{cities:string[];companyCity:string;companyState:string;disabled:boolean;onCitiesChange:(value:string[])=>void}){
  const [uf,setUf]=useState("");
  const [city,setCity]=useState("");
  const selectedState=uf||companyState||"";
