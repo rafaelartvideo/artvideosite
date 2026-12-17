@@ -8,6 +8,8 @@ create schema realtime;
 grant usage on schema auth,private,realtime to authenticated;
 create table auth.users(id uuid primary key,raw_app_meta_data jsonb default '{}',raw_user_meta_data jsonb default '{}',email text);
 create table public.roles(id uuid primary key,name text,is_active boolean);
+create table public.permissions(id uuid primary key default gen_random_uuid(),key text unique,label text,description text,module_name text,sort_order integer);
+create table public.role_permissions(role_id uuid references public.roles(id),permission_id uuid references public.permissions(id),primary key(role_id,permission_id));
 create table public.profiles(id uuid primary key,full_name text,email text,role_id uuid);
 create function public.handle_new_user() returns trigger language plpgsql as $$begin return new;end;$$;
 create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
