@@ -23,9 +23,10 @@ export function specialOrderLabelLines(order:ServiceOrderLabelOrder,width:number
  if(!heading)return [];
  const external=String(order.external_os_number??"").trim();
  const number=String(order.os_number??"").trim();
- const lines=[{value:heading,font:10},{value:"OS "+number,font:12},...(external?[{value:external,font:10}]:[])];
+ const scale=Math.max(.65,Math.min(5,width/32,height/23));
+ const lines=[{value:heading,font:10*scale},{value:"OS "+number,font:12*scale},...(external?[{value:external,font:10*scale}]:[])];
  const rowHeight=Math.min(height/lines.length-1,Math.max(3.5,height*.18),Math.max(3.5,width*.14));
- return lines.map((line,i)=>({...line,font:Math.max(4,Math.min(line.font,(width-2)*72/(25.4*.62*Math.max(1,Array.from(line.value).length)),rowHeight*72/25.4*.85)),y:(height-rowHeight*lines.length)/2+i*rowHeight,h:rowHeight}));
+ return lines.map((line,i)=>({...line,font:Math.max(4,Math.min(72,line.font,(width-2)*72/(25.4*.62*Math.max(1,Array.from(line.value).length)),rowHeight*72/25.4*.85)),y:(height-rowHeight*lines.length)/2+i*rowHeight,h:rowHeight}));
 }
 
 // Layout calibrável em Central de impressão > Impressoras.
