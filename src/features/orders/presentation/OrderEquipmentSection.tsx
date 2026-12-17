@@ -140,7 +140,7 @@ export function OrderEquipmentSection({
     }));
   const serialRelation = technicalFields.find(relation => relation.technical_field?.field_key === "numero_serie" && relation.technical_field?.is_active !== false);
   const serialRequired = !disposalMode && (intakeMode || Boolean(serialRelation?.required) || (rules.fields.serial_number?.mode === "required" && rules.fields.serial_number?.stage === "create"));
-  const displayedTechnicalFields = (disposalMode ? [] : [...technicalFields.filter(relation => relation.technical_field?.is_active !== false), ...historicalFields])
+  const displayedTechnicalFields = (disposalMode ? [] : [...technicalFields.filter(relation => relation.technical_field?.is_active !== false || Boolean(technicalValues[relation.technical_field_id])), ...historicalFields])
     .filter(relation => relation.technical_field?.field_key !== "numero_serie")
     .sort((first, second) => first.sort_order - second.sort_order);
   // Mostrar a série apenas para equipamentos com campo extra; preservar dados históricos.
@@ -380,7 +380,7 @@ export function OrderEquipmentSection({
               <div className="min-w-0 flex-1"><FInput
                 label={field.label}
                 className="w-full"
-                required={intakeMode||relation.required}
+                required={intakeMode||relation.required&&field.is_active!==false}
                 type="text"
                 inputMode={field.field_type==="number"?"decimal":undefined}
                 value={technicalValues[relation.technical_field_id] || ""}
