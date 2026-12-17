@@ -133,7 +133,7 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  const changePaper=(paper:LabelPaper)=>{setDesign(d=>({...d,paper,elements:validPaper(paper)&&validPaper(d.paper)?adaptDesignToPaper(d,paper).elements:d.elements}));setStart(1);};
  const chooseProfile=(id:string)=>{setProfile(id);if(id==="elgin")changePaper(fromCalibration());else if(id==="a4"){changePaper({...PAPER_A4});setQuantity(1);}else if(id!=="custom"){const p=profileOptions.data?.find(x=>x.id===id);if(p&&validPaper(p.paper))changePaper(p.paper);}};
  const load=(d:LabelDesign,label:string,id:string|null=null)=>{if(!validTemplate(d)){notifyAdmin("Modelo inválido.","error");return;}setDesign(d);setSelected(d.elements[0]?.id||"");setName(label);setModelId(id);setProfile("custom");setBatch([]);setCustom({});setStart(1);setTab("editor");};
- const newDesign=()=>load(makeDefault(),"Etiqueta avulsa");
+ const newDesign=()=>load(initialDesign(readBrowserLabelPaper(org)??fromCalibration()),"Etiqueta avulsa");
  const add=(kind:ElementKind)=>{if(design.elements.length>=MAX_ELEMENTS)return;const e=createElement(kind,design.paper);setDesign(d=>({...d,elements:[...d.elements,e]}));setSelected(e.id);};
  const remove=()=>{setDesign(d=>({...d,elements:d.elements.filter(e=>e.id!==selected)}));setSelected("");};
  const upload=async(file:File|undefined)=>{if(!file||!element)return;if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>240000){notifyAdmin("Escolha PNG, JPG ou WebP de até 240 KB.","error");return;}const reader=new FileReader();const target=element.id;reader.onload=()=>update(target,{value:String(reader.result)});reader.readAsDataURL(file);};
@@ -154,6 +154,9 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
    let source=job;
    if(job){const {data,error}=await db.from("union_print_jobs").select("*").eq("organization_id",org).eq("id",job.id).single();if(error)throw error;source=data as Job;}
    const d=source?.design||design, q=source?.quantity||count, s=source?.start_position||start;
+   const browserPaper=readBrowserLabelPaper(org);
+   const browserDesign=browserPaper?adaptDesignToPaper(d,browserPaper):d;
+   const browserStart=Math.min(s,browserDesign.paper.columns);
    const referenced=new Set(d.elements.flatMap(e=>Array.from(e.value.matchAll(/\{\{([\w.-]+)\}\}/g),m=>m[1])));
    const onlyUsed=(values:Record<string,string>)=>Object.fromEntries(Object.entries(values).filter(([k])=>referenced.has(k)));
    const b=(source?.batch||batch).map(onlyUsed),v=onlyUsed(source?.variables||baseValues);
@@ -172,9 +175,9 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
    }
    const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:source?.name||name.trim().slice(0,100)||"Etiqueta avulsa",printer_name:useCentral?remoteName.slice(0,100):direct?agentPrinter.slice(0,100):"Navegador",quantity:q,start_position:s,design:d,variables:v,batch:b,dispatch_id:dispatchId});
    if(error){popup?.close();throw error;}
-   if(useCentral&&remotePayload&&dispatchId){const {error:queueError}=await db.rpc("queue_union_print_dispatch",{p_organization_id:org,p_server_id:serverId,p_printer:printer,p_width_mm:remotePayload.width,p_height_mm:remotePayload.height,p_pages:remotePayload.pages,p_request_id:dispatchId});if(queueError){void refresh();if(!isUnavailableQueueRejection(queueError))throw queueError;popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");renderLabelPrint(popup,d,q,s,b,v);notifyAdmin("Servidor indisponível. Impressão pelo navegador.","success");}else notifyAdmin("Trabalho solicitado ao servidor. Consulte o histórico para acompanhar.","success");}
+   if(useCentral&&remotePayload&&dispatchId){const {error:queueError}=await db.rpc("queue_union_print_dispatch",{p_organization_id:org,p_server_id:serverId,p_printer:printer,p_width_mm:remotePayload.width,p_height_mm:remotePayload.height,p_pages:remotePayload.pages,p_request_id:dispatchId});if(queueError){void refresh();if(!isUnavailableQueueRejection(queueError))throw queueError;popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");renderLabelPrint(popup,browserDesign,q,browserStart,b,v);notifyAdmin("Servidor indisponível. Impressão pelo navegador.","success");}else notifyAdmin("Trabalho solicitado ao servidor. Consulte o histórico para acompanhar.","success");}
    else if(direct){const result=await printWithAgent(agentKey.trim(),d,q,s,b,v);notifyAdmin("Enviado ao spooler: "+result.printer+". A saída física depende da impressora.","success");}
-   else if(popup){renderLabelPrint(popup,d,q,s,b,v);notifyAdmin("Prévia preparada. Confirme a impressão na janela.","success");}
+   else if(popup){renderLabelPrint(popup,browserDesign,q,browserStart,b,v);notifyAdmin("Prévia preparada. Confirme a impressão na janela.","success");}
    void refresh();
   }catch(e){popup?.close();fail(e);}finally{setBusy(false);}
  };
