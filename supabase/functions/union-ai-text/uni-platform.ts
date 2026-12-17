@@ -1,3 +1,4 @@
+import { handleUniIndex, persistentIndexEnabled } from "./uni-semantic.ts";
 // Platform administration is independent of the tenant chat license.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export async function handleUniPlatform({body,organizationId,userId,db,userClient,respond}:{body:any;organizationId:string;userId:string;db:any;userClient:any;respond:(value:unknown,status?:number)=>Response}){
@@ -9,9 +10,10 @@ export async function handleUniPlatform({body,organizationId,userId,db,userClien
  ]);
  const keys=new Set((effective.data||[]).map((p:any)=>p.permission_key));
  if(organization.error||profile.error||effective.error||organization.data?.settings?.is_platform_operator!==true||!profile.data||!keys.has("platform.management.manage")||!keys.has("organizations.modules.manage"))return deny();
+ if(body.action==="uni_platform_global_index")return await handleUniIndex({db,organizationId,userId,body,global:true,respond});
  if(body.action==="uni_platform_global_list"){
-  const {data,error}=await db.from("uni_knowledge").select("id,category,brand,model,component,title,body,source_url,source_kind,status,created_at").is("organization_id",null).order("created_at",{ascending:false}).limit(100);
-  return error?respond({error:"Base global indisponível."},503):respond({success:true,entries:data||[]});
+  const {data,error}=await db.from("uni_knowledge").select("id,category,brand,model,component,title,body,source_url,source_kind,status,created_at,index_state,indexed_at").is("organization_id",null).order("created_at",{ascending:false}).limit(100);
+  return error?respond({error:"Base global indisponível."},503):respond({success:true,entries:data||[],index_available:persistentIndexEnabled()});
  }
  if(body.action==="uni_platform_global_create"){
   const value=(key:string,max:number)=>typeof body[key]==="string"?body[key].trim().slice(0,max):"";
