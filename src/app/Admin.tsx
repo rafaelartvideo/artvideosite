@@ -12,6 +12,7 @@ import { PlatformCrmHub } from "@/features/admin-shell/presentation/PlatformCrmH
 import { isAdminModuleEnabled, operationItems, permissionForTab, siteItems } from "@/features/admin-shell/navigation-config";
 import { adminPath, parentAdminTab, resolveAdminRoute } from "@/features/admin-shell/admin-routes";
 import { DelayedLoadingText, LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { WhatsAppInboxLoading } from "@/features/whatsapp-channels/presentation/WhatsAppInboxLoading";
 import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 
 import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader, PageHeader } from "@/shared/ui/admin/AdminLayout";
@@ -589,7 +590,7 @@ export function AdminDashboard({
       >
       <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
-          activeTab === "tools" && route.resourceId === "union-whatsapp" ? <div className="flex min-h-[300px] items-center justify-center"><LoadingState text="Carregando atendimentos..." delayMs={0}/></div> : operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
+          activeTab === "tools" && route.resourceId === "union-whatsapp" ? <WhatsAppInboxLoading/> : operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
             ? <div className="space-y-4"><PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" aria-live="polite"><DelayedLoadingText text="Consultando quantidade de OS..." /></span>} /></div>
             : <div className="min-w-0 space-y-4">{workspaceFallbackTitle && !route.resourceId && <PageHeader title={workspaceFallbackTitle} />}{route.resourceId ? <LoadingState text="Preparando cadastro..." delayMs={0} /> : <div className="text-xs text-muted-foreground"><DelayedLoadingText text="Preparando módulo..." /></div>}</div>
         }>

@@ -43,6 +43,7 @@ import {
 } from "../domain/attendance-display-preferences";
 import { RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { LoadingDots, LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { ConversationListSkeleton, SelectConversationPlaceholder } from "./WhatsAppInboxLoading";
 import { WhatsAppContactAvatar, WhatsAppFormattedText, formatWhatsAppPhone, waitingMinutes, waitingLabel, waitingClasses } from "./WhatsAppInboxVisuals";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import {
@@ -457,18 +458,6 @@ function WhatsAppIcon({size=19}:{size?:number}={}) {
     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.149-.67.149-.198.297-.768.966-.94 1.164-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.76-1.653-2.057-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.173.198-.298.297-.496.099-.198.05-.372-.025-.52-.074-.15-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.01-.372-.012-.57-.012s-.52.074-.793.372-1.04 1.016-1.04 2.479 1.065 2.875 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.71.306 1.263.489 1.695.625.712.226 1.36.194 1.872.118.571-.085 1.758-.718 2.006-1.412.248-.694.248-1.289.173-1.412-.074-.124-.272-.198-.57-.347zm-5.43 7.287h-.003a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.999-3.648-.236-.374a9.86 9.86 0 01-1.51-5.262c.002-5.442 4.429-9.87 9.874-9.87a9.81 9.81 0 016.986 2.895 9.81 9.81 0 012.89 6.99c-.002 5.444-4.43 9.87-9.866 9.87zm8.405-18.284A11.8 11.8 0 0012.04 0C5.495 0 .169 5.325.166 11.87a11.8 11.8 0 001.586 5.925L.064 23.968l6.318-1.657a11.86 11.86 0 005.653 1.44h.005c6.545 0 11.872-5.325 11.875-11.87a11.81 11.81 0 00-3.468-8.396z"/>
   </svg>;
 }
-function ConversationListSkeleton({count=8,more=false}:{count?:number;more?:boolean}){
-  return <div role="status" aria-label={more ? "Carregando mais conversas" : "Carregando conversas"} aria-busy="true" className="overflow-hidden">
-    {Array.from({length:count},(_,index)=><div key={index} aria-hidden="true" className="box-border flex w-full min-w-0 items-start gap-2.5 border-b border-border px-2.5 py-2.5 md:px-3 md:py-2 [@media(max-height:800px)]:py-1.5">
-      <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-muted motion-reduce:animate-none"/>
-      <div className="min-w-0 flex-1 space-y-2 py-0.5">
-        <div className="flex items-center justify-between gap-2"><span className="h-3 w-[54%] animate-pulse rounded bg-muted motion-reduce:animate-none"/><span className="h-2 w-8 shrink-0 animate-pulse rounded bg-muted motion-reduce:animate-none"/></div>
-        <div className="h-2.5 w-[40%] animate-pulse rounded bg-muted motion-reduce:animate-none"/>
-        <div className={`h-2.5 animate-pulse rounded bg-muted motion-reduce:animate-none ${index%3===0?"w-[82%]":index%3===1?"w-[66%]":"w-[92%]"}`}/>
-      </div>
-    </div>)}
-  </div>;
-}
 export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, sourceOrderId, onEmbeddedNewOrder, embeddedNewOrderDisabled=false, initialMessage, onNotificationSent, embeddedDraft, shortcutToken }: {
   onBack: () => void; onConfigure: () => void; onOpenCustomer?: (customerId:string) => void; onOpenOrder?: (orderId:string) => void;
   embedded?: boolean; embeddedFullControls?: boolean; compactSignatureControls?:boolean; initialConversationId?: string | null;
@@ -558,7 +547,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [conversationPage,setConversationPage]=useState(0);
   const [conversationHasMore,setConversationHasMore]=useState(false);
   const [conversationTotal,setConversationTotal]=useState<number|null>(null);
-  const [conversationPageLoading,setConversationPageLoading]=useState(false);
+  const [conversationPageLoading,setConversationPageLoading]=useState(true);
   const [conversationLoadMoreFailed,setConversationLoadMoreFailed]=useState(false);
   const [conversationFade,setConversationFade]=useState(false);
   const conversationListRef=useRef<HTMLDivElement>(null);
@@ -3261,23 +3250,9 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         <AdminButton variant="secondary" className="max-md:!px-3 max-md:!py-2" onClick={onBack}>Voltar</AdminButton>
       </div>
     </header>}
-    {bootLoading ? embedded
+    {bootLoading && embedded
       ? <div className="flex min-h-[300px] flex-1 items-center justify-center"><LoadingState text="Carregando atendimentos..." delayMs={0}/></div>
-      : <div className="-mx-2 h-[calc(100dvh-190px)] min-h-[260px] overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:mx-0 lg:h-[calc(100dvh-var(--admin-shell-header-height,4rem)-100px)] lg:min-h-[260px]">
-        <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <aside className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-border bg-card lg:border-r">
-            <div className="shrink-0 border-b border-border bg-muted/35 px-3 py-2">
-              <div className="flex h-8 items-center justify-between"><p className="text-sm font-black text-foreground sm:text-base">Conversas</p><span aria-hidden="true" className="h-6 w-24 animate-pulse rounded bg-muted motion-reduce:animate-none"/></div>
-              <div aria-hidden="true" className="mt-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] gap-1.5">{Array.from({length:3},(_,i)=><span key={i} className="h-9 animate-pulse rounded-lg border border-border bg-muted motion-reduce:animate-none"/>)}</div>
-              <div aria-hidden="true" className="mt-1.5 grid grid-cols-2 gap-1.5">{Array.from({length:2},(_,i)=><span key={i} className="h-9 animate-pulse rounded-lg border border-border bg-muted motion-reduce:animate-none"/>)}</div>
-              <div aria-hidden="true" className="mt-1.5 h-9 animate-pulse rounded-lg border border-border bg-muted motion-reduce:animate-none"/>
-            </div>
-            <div className="min-h-0 flex-1 overflow-hidden"><ConversationListSkeleton count={12}/></div>
-          </aside>
-          <div aria-hidden="true" className="hidden bg-card lg:block"/>
-        </div>
-      </div> :
-     channelReady === false ? <div className={embedded
+      : channelReady === false ? <div className={embedded
       ? "flex min-h-0 flex-1 items-center justify-center bg-card px-6 py-8 text-center"
       : "flex min-h-[440px] items-center justify-center bg-card px-6 py-12 text-center"}>
       <div className="flex w-full max-w-md flex-col items-center gap-3">
@@ -3294,7 +3269,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           </div>}
       </div>
     </div> : <div className={embedded ? "min-h-0 flex-1 overflow-hidden bg-card" : "-mx-2 h-[calc(100dvh-190px)] min-h-[260px] overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:mx-0 lg:h-[calc(100dvh-var(--admin-shell-header-height,4rem)-100px)] lg:min-h-[260px]"}>
-      {!embedded&&groupConversationsOpen&&canAction("manage_groups")&&activeOrganizationId&&activeChannelPhone
+      {!bootLoading&&!embedded&&groupConversationsOpen&&canAction("manage_groups")&&activeOrganizationId&&activeChannelPhone
         ? <UnionWhatsAppGroupsInbox organizationId={activeOrganizationId} accountPhone={activeChannelPhone}
           canManage={canAction("manage_groups")} canSend={canSend} onBack={()=>setGroupConversationsOpen(false)}/>
         : <div className={embedded ? "grid h-full min-h-0 grid-cols-1 grid-rows-1" : "grid h-full min-h-0 grid-cols-1 grid-rows-1 lg:grid-cols-[340px_minmax(0,1fr)] lg:grid-rows-1"}>
@@ -3403,7 +3378,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           </div>
           <div className="relative min-h-0 flex-1">
           <div ref={conversationListRef} onScroll={onConversationListScroll} className="h-full min-h-0 overflow-y-auto overscroll-contain">
-            {conversationPageLoading && visible.length===0 ?
+            {(bootLoading || conversationPageLoading) && visible.length===0 ?
               <ConversationListSkeleton count={12}/>
             : visible.length === 0 ? <div className="flex flex-col items-center gap-2 p-6 text-center text-xs text-muted-foreground">
               <WhatsAppIcon size={30}/><p>{canManage && supportsOperatorFilter(filter) && operatorFilter!=="all"
@@ -3459,7 +3434,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             })}
           {visible.length>0 && conversationPageLoading && <ConversationListSkeleton count={3} more/>}
             {conversationLoadMoreFailed && <button type="button" onClick={()=>void refresh(false,true)} className="w-full px-3 py-2 text-xs font-semibold text-primary hover:bg-muted">Tentar carregar mais conversas</button>}
-            {!conversationPageLoading && conversationHasMore && !conversationLoadMoreFailed && <button type="button" onClick={()=>void refresh(false,true)} className="w-full px-3 py-2 text-xs text-muted-foreground hover:bg-muted">Carregar mais conversas</button>}
+            {!bootLoading && !conversationPageLoading && conversationHasMore && !conversationLoadMoreFailed && <button type="button" onClick={()=>void refresh(false,true)} className="w-full px-3 py-2 text-xs text-muted-foreground hover:bg-muted">Carregar mais conversas</button>}
           </div>
           {(conversationFade||conversationHasMore) && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-card via-card/60 to-transparent"/>}
           </div>
@@ -3499,10 +3474,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                   setFallbackRetry(value=>value+1);
                   if(selectedId){void refreshMessages(selectedId);setParticipantsRevision(value=>value+1);}
                 }}>Tentar novamente</AdminButton>}
-            </> : <div className="flex flex-col items-center gap-3 text-center" aria-live="polite">
-              <p className="text-sm font-semibold text-muted-foreground">Selecione uma conversa</p>
-              <LoadingDots />
-            </div>}
+            </> : <SelectConversationPlaceholder/>}
           </div> : <>
             <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 pt-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
               <button type="button" onClick={()=>{

@@ -1905,11 +1905,11 @@ test("Atendimentos mostra loading imediato e preserva as conversas durante atual
  const admin=read("src/app/Admin.tsx");
  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
  const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
- assert.match(admin,/activeTab === "tools" && route.resourceId === "union-whatsapp" \? <div[^>]+><LoadingState text="Carregando atendimentos\.\.\." delayMs=\{0\}/);
- const boot=inbox.slice(inbox.indexOf('{bootLoading ? embedded'),inbox.indexOf('channelReady === false ?'));
+ assert.match(admin,/activeTab === "tools" && route.resourceId === "union-whatsapp" \? <WhatsAppInboxLoading\/>/);
+ const boot=inbox.slice(inbox.indexOf('{bootLoading && embedded'),inbox.indexOf('channelReady === false ?'));
  assert.match(boot,/embedded\s*\? <div[^>]+><LoadingState text="Carregando atendimentos\.\.\." delayMs=\{0\}/);
- assert.match(boot,/<ConversationListSkeleton count=\{12\}\/>/);
- assert.match(inbox,/conversationPageLoading && visible.length===0 \?\s*<ConversationListSkeleton count=\{12\}\/>/);
+ assert.doesNotMatch(boot,/ConversationListSkeleton|animate-pulse/);
+ assert.match(inbox,/\(bootLoading \|\| conversationPageLoading\) && visible.length===0 \?\s*<ConversationListSkeleton count=\{12\}\/>/);
  assert.match(inbox,/visible.length>0 && conversationPageLoading && <ConversationListSkeleton count=\{3\} more\/>/);
  assert.match(inbox,/timeline.length===0\s*\? <LoadingState text="Carregando mensagens\.\.\." delayMs=\{0\}/);
  assert.match(modal,/<LoadingState text=\{state.message \|\| "Consultando números\.\.\."\} delayMs=\{0\}/);
