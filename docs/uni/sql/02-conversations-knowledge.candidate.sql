@@ -115,4 +115,79 @@ language sql stable security invoker set search_path='' as $$
 $$;
 revoke all on function public.uni_knowledge_semantic_candidates(uuid,text,boolean,jsonb) from public,anon,authenticated;
 grant execute on function public.uni_knowledge_semantic_candidates(uuid,text,boolean,jsonb) to service_role;
+-- Persistent vectors, versioned by source fingerprint. Exact authorized scan; no extension required.
+alter table public.uni_knowledge
+ add column index_state text not null default 'unindexed' check(index_state in ('unindexed','pending','ready','failed')),
+ add column index_vector real[],
+ add column index_fingerprint text,
+ add column index_reservation_id uuid references public.uni_agent_usage(id),
+ add column indexed_at timestamptz,
+ add constraint uni_index_dimension check(index_vector is null or (array_ndims(index_vector)=1 and cardinality(index_vector)=256 and array_position(index_vector,null) is null)),
+ add constraint uni_index_ready check(index_state<>'ready' or (index_vector is not null and index_fingerprint is not null and indexed_at is not null));
+create index uni_knowledge_ready_scope_idx on public.uni_knowledge(organization_id) where status='approved' and index_state='ready';
+create or replace function public.uni_knowledge_fingerprint(p_category text,p_brand text,p_model text,p_component text,p_title text,p_body text)
+returns text language sql immutable strict security invoker set search_path='' as $$
+ select md5('text-embedding-3-small:256:v1:'||jsonb_build_array(p_category,p_brand,p_model,p_component,p_title,p_body)::text)
+$$;
+-- Lock the entry and reserve credits atomically, before sending anything to the provider.
+create or replace function public.uni_knowledge_index_claim(p_org uuid,p_user uuid,p_entry uuid,p_global boolean default false)
+returns table(reservation_id uuid,content text)
+language plpgsql security invoker set search_path='' as $$
+declare entry public.uni_knowledge%rowtype; rid uuid; fingerprint text;
+begin
+ if current_user<>'service_role' then raise exception 'Acesso restrito'; end if;
+ select * into entry from public.uni_knowledge k where k.id=p_entry and k.status='approved'
+ and ((p_global is true and k.organization_id is null) or (p_global is false and k.organization_id=p_org)) for update;
+ if not found then raise exception 'Conhecimento aprovado indisponível'; end if;
+ fingerprint:=public.uni_knowledge_fingerprint(entry.category,entry.brand,entry.model,entry.component,entry.title,entry.body);
+ if entry.index_state='pending' then raise exception 'Indexação pendente de conciliação'; end if;
+ if entry.index_state='ready' and entry.index_fingerprint=fingerprint then raise exception 'Conhecimento já indexado'; end if;
+ select r.reservation_id into rid from public.uni_agent_reserve(p_org,p_user,false,false) r;
+ update public.uni_agent_usage set purpose='index' where id=rid;
+ update public.uni_knowledge set index_state='pending',index_reservation_id=rid,index_fingerprint=fingerprint,index_vector=null,indexed_at=null where id=p_entry;
+ return query select rid,concat_ws(E'\n',entry.category,entry.brand,entry.model,entry.component,entry.title,entry.body);
+end $$;
+create or replace function public.uni_knowledge_index_finish(p_entry uuid,p_reservation uuid,p_vector real[],p_tokens integer,p_rejected boolean default false)
+returns text language plpgsql security invoker set search_path='' as $$
+declare entry public.uni_knowledge%rowtype; next_state text; norm double precision;
+begin
+ if current_user<>'service_role' then raise exception 'Acesso restrito'; end if;
+ select * into entry from public.uni_knowledge where id=p_entry and index_state='pending' and index_reservation_id=p_reservation for update;
+ if not found then raise exception 'Indexação indisponível'; end if;
+ if p_tokens is null or p_tokens<0 then raise exception 'Consumo inválido'; end if;
+ if p_rejected is true then
+  if p_tokens<>0 or p_vector is not null then raise exception 'Rejeição inválida'; end if;
+  update public.uni_agent_usage set status='failed',completed_at=now() where id=p_reservation and status='reserved' and purpose='index';
+  if not found then raise exception 'Reserva inválida'; end if;
+ else
+  perform public.uni_agent_finalize(p_reservation,0,0,0,p_tokens);
+ end if;
+ select sum(x::double precision*x::double precision) into norm from unnest(p_vector) x;
+ next_state:=case when p_rejected is false and p_tokens>0 and cardinality(p_vector)=256 and array_ndims(p_vector)=1 and array_position(p_vector,null) is null and norm between .99 and 1.01 and entry.status='approved'
+ and entry.index_fingerprint=public.uni_knowledge_fingerprint(entry.category,entry.brand,entry.model,entry.component,entry.title,entry.body)
+ then 'ready' else 'failed' end;
+ update public.uni_knowledge set index_state=next_state,index_vector=case when next_state='ready' then p_vector else null end,indexed_at=case when next_state='ready' then now() else null end where id=p_entry;
+ return next_state;
+end $$;
+create or replace function public.uni_knowledge_vector_search(p_org uuid,p_vector real[],p_private boolean default false,p_equipment jsonb default '{}'::jsonb)
+returns table(id uuid,title text,body text,source_url text,source_kind text,scope text,category text,brand text,model text,component text,similarity double precision)
+language sql stable security invoker set search_path='' as $$
+ with candidates as materialized (
+  select k.id,k.title,left(k.body,1200) body,k.source_url,k.source_kind,
+   case when k.organization_id is null then 'union' else 'company' end scope,k.category,k.brand,k.model,k.component,
+   (select sum(a.v::double precision*b.v::double precision) from unnest(k.index_vector) with ordinality a(v,i) join unnest(p_vector) with ordinality b(v,i) using(i)) similarity,
+   (coalesce(p_equipment->>'brand','')<>'' and coalesce(p_equipment->>'model','')<>'' and lower(btrim(k.brand))=lower(btrim(p_equipment->>'brand'))
+    and regexp_replace(lower(k.model),'[^[:alnum:]]','','g')=regexp_replace(lower(p_equipment->>'model'),'[^[:alnum:]]','','g')) exact_model
+  from public.uni_knowledge k
+  where k.status='approved' and k.index_state='ready'
+   and k.index_fingerprint=public.uni_knowledge_fingerprint(k.category,k.brand,k.model,k.component,k.title,k.body)
+   and (k.organization_id is null or (p_private is true and k.organization_id=p_org))
+   and cardinality(p_vector)=256 and array_ndims(p_vector)=1 and array_position(p_vector,null) is null
+ )
+ select c.id,c.title,c.body,c.source_url,c.source_kind,c.scope,c.category,c.brand,c.model,c.component,c.similarity
+ from candidates c where c.similarity between .40 and 1.001 or (c.exact_model and c.similarity between .25 and 1.001)
+ order by c.exact_model desc,c.similarity desc,c.id limit 4
+$$;
+revoke all on function public.uni_knowledge_fingerprint(text,text,text,text,text,text),public.uni_knowledge_index_claim(uuid,uuid,uuid,boolean),public.uni_knowledge_index_finish(uuid,uuid,real[],integer,boolean),public.uni_knowledge_vector_search(uuid,real[],boolean,jsonb) from public,anon,authenticated;
+grant execute on function public.uni_knowledge_fingerprint(text,text,text,text,text,text),public.uni_knowledge_index_claim(uuid,uuid,uuid,boolean),public.uni_knowledge_index_finish(uuid,uuid,real[],integer,boolean),public.uni_knowledge_vector_search(uuid,real[],boolean,jsonb) to service_role;
 commit;
