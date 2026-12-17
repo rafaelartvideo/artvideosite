@@ -70,6 +70,8 @@ test("descarte, devolução e retorno conservam os dois números em três linhas
   [{service_type:{is_disposal:true}},"DESCARTE"],
   [{closure_outcome:"disposal_confirmed"},"DESCARTE"],
   [{situation:{name:"Aguardando retirada sem reparo"}},"DEVOLUÇÃO"],
+  [{situation:{name:"Equipamento Devolvido Sem Reparo"}},"DEVOLUÇÃO"],
+  [{situation:{slug:"equipamento-devolvido-sem-reparo"}},"DEVOLUÇÃO"],
   [{closure_outcome:"returned_unrepaired",return_root_id:"root"},"DEVOLUÇÃO"],
   [{closure_outcome:"rejected_quote_return"},"DEVOLUÇÃO"],
   [{return_root_id:"root",return_sequence:1},"RETORNO"]
