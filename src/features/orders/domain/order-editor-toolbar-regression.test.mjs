@@ -343,3 +343,30 @@ test("ativar e inativar mantêm variantes semânticas e cores suaves no tema esc
  assert.match(css,/button\[data-admin-state-action="deactivate"\] \{[^}]*color: var\(--admin-deactivate-text\) !important;[^}]*border-color: var\(--admin-deactivate-border\)/);
  assert.match(css,/button\[data-admin-state-action="activate"\] \{[^}]*color: var\(--admin-activate-text\) !important;[^}]*border-color: var\(--admin-activate-border\)/);
 });
+
+
+test("série obrigatória segue o vínculo do equipamento e valida o valor canônico na criação e edição", async () => {
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:["src/features/orders/application/order-form.ts"],bundle:true,write:false,platform:"node",format:"esm"});
+ const {prepareOrderForm}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ const equipment=read("src/features/orders/presentation/OrderEquipmentSection.tsx");
+ assert.match(equipment,/required=\{serialRequired\}/);
+ assert.match(equipment,/Boolean\(serialRelation\?\.required\)/);
+ const relation={technical_field_id:"serial",required:true,technical_field:{field_key:"numero_serie",label:"NÚMERO DE SÉRIE",is_active:true}};
+ const args={form:{customer_id:"customer",service_type_id:"service",situation_id:"situation",order_type:"internal",serial_number:"SERIAL-123"},editingOrder:null,userId:"user",serviceUseCustomerAddress:false,serviceCustomerAddressOverride:false,selectedServiceAddress:null,needsScheduling:false,equipmentBrands:[],equipmentModels:[],technicalFields:[relation],technicalValues:{}};
+ assert.ok(prepareOrderForm(args).prepared);
+ assert.ok(prepareOrderForm({...args,editingOrder:{id:"os"}}).prepared);
+ assert.match(prepareOrderForm({...args,form:{...args.form,serial_number:""},technicalValues:{serial:"OLD"}}).error,/NÚMERO DE SÉRIE/);
+ assert.ok(prepareOrderForm({...args,form:{...args.form,serial_number:"",equipment_provisional_fields:["receipt","serial_number"]}}).prepared);
+ assert.ok(prepareOrderForm({...args,form:{...args.form,serial_number:""},technicalFields:[{...relation,required:false}]}).prepared);
+ const extra={technical_field_id:"extra",required:true,technical_field:{field_key:"potencia",label:"Potência",is_active:true}};
+ assert.match(prepareOrderForm({...args,technicalFields:[extra]}).error,/Potência/);
+ assert.ok(prepareOrderForm({...args,technicalFields:[extra],technicalValues:{extra:"100 W"}}).prepared);
+ const admin=read("src/features/equipment/presentation/EquipmentAdminPanel.tsx");
+ const migration=read("supabase/migrations/20261217181100_equipment_field_required_default.sql");
+ assert.match(admin,/label="Obrigatório" description="Novos vínculos/);
+ assert.match(admin,/required: Boolean\(technicalFields.find\(field => field.id === fieldId\)\?\.default_required\)/);
+ assert.match(migration,/default_required boolean not null default false/);
+ assert.match(migration,/v_field,\(select f.default_required/);
+ assert.match(migration,/v_serial,\(select f.default_required/);
+});
