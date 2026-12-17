@@ -322,6 +322,7 @@ function AdminEntry() {
     loading,
     loadingProgress,
     activeOrganization,
+    role,
     organizations,
     accessError,
     accessWindow,
@@ -358,6 +359,15 @@ function AdminEntry() {
     if (!shouldSwitchOrganization || !requestedOrganizationId) return;
     void setActiveOrganization(requestedOrganizationId);
   }, [shouldSwitchOrganization, requestedOrganizationId, setActiveOrganization]);
+
+  // Resolve the authenticated organization's role before mounting any CRM page.
+  const driverOnly = role?.driver_portal_only === true || String(role?.name || "").trim().toLocaleLowerCase("pt-BR") === "motorista";
+  const redirectDriver = Boolean(session && !loading && !accessError && activeOrganization && !shouldSwitchOrganization && driverOnly && !DRIVER_HOST);
+  useEffect(() => {
+    if (redirectDriver) window.location.replace("https://motorista.unionworld.com.br/");
+  }, [redirectDriver]);
+
+  if (redirectDriver) return <AdminFallback progress={99} status="Abrindo aplicativo do motorista" />;
 
   if ((loading && session) || shouldSwitchOrganization) {
     return (
