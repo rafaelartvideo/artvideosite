@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {transformWithEsbuild} from "vite";
+const read=path=>readFileSync(path,"utf8");
+test("fleet shows exactly one selected list, with native page scrolling",async()=>{
+ const fleet=read("src/features/field-tracking/presentation/FleetWorkspace.tsx"),vehicles=read("src/features/field-tracking/presentation/VehicleWorkspace.tsx"),locations=read("src/features/field-tracking/presentation/JourneyLocations.tsx"),jobs=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx"),table=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+ assert.match(fleet,/AdminSubsectionTabs value=\{fleetSection\}/);
+ for(const name of ["vehicles","drivers","locations"])assert.match(fleet,new RegExp('fleetSection==="'+name+'"&&<'));
+ assert.match(fleet,/fleetSection==="vehicles"&&<section[^>]*><VehicleWorkspace/);
+ assert.match(fleet,/fleetSection==="locations"&&<JourneyLocationsWorkspace/);
+ assert.match(fleet,/enabled:mode==="fleet"&&fleetSection==="drivers"/);
+ for(const code of [fleet,vehicles,locations])assert.match(code,/backToTopMode="long-table"/);
+ assert.doesNotMatch(fleet,/max-h-\[min\(75dvh,900px\)\]/);
+ assert.doesNotMatch(jobs,/max-h-\[min\(75dvh,900px\)\]/);
+ assert.match(table,/backToTopMode!=="long-table" \|\| isLong/);
+ assert.match(fleet,/backToTopMode="hidden" pending=\{fleetPending\}/);
+ assert.match(jobs,/backToTopMode="hidden" pending=\{operationsPending\}/);
+ for(const [name,code] of [["fleet",fleet],["vehicles",vehicles],["locations",locations],["jobs",jobs],["table",table]])assert.ok((await transformWithEsbuild(code,name+".tsx",{loader:"tsx"})).code);
+});

@@ -17,6 +17,7 @@ type Props = {
   square?: boolean;
   fadeBottom?: boolean;
   fill?: boolean;
+  backToTopMode?: "default" | "long-table" | "hidden";
   loadedCount: number;
   totalCount: number;
   hasMore: boolean;
@@ -37,7 +38,7 @@ function findScrollRoot(node: HTMLElement) {
  * A camada de dados do módulo controla cursor/páginas, cache e permissões.
  */
 export function AdminProgressiveTable({
-  children, className, legend, pending=false, pendingText, pendingDelayMs=ADMIN_LOADING_DELAY_MS, countLabel, hasActiveFilters, square, fadeBottom=false, fill = false, loadedCount, totalCount, hasMore, loadingMore,
+  children, className, legend, pending=false, pendingText, pendingDelayMs=ADMIN_LOADING_DELAY_MS, countLabel, hasActiveFilters, square, fadeBottom=false, fill = false, backToTopMode="default", loadedCount, totalCount, hasMore, loadingMore,
   loadMoreError, onLoadMore, onRetry,
 }: Props) {
   const initialLoading = pending || isValidElement<{variant?:string}>(children) && ((children.type === AdminWorkspaceSkeleton && (!children.props.variant || children.props.variant === "table")) || children.type === OperationPreparing);
@@ -46,7 +47,7 @@ export function AdminProgressiveTable({
   const [showBackToTop, setShowBackToTop] = useState(false);
   useEffect(() => {
     const node = surface.current;
-    if (!node) return;
+    if (!node || backToTopMode==="hidden") return;
     const root = findScrollRoot(node);
     const view = (node.ownerDocument.defaultView ?? window) as typeof window;
     const target = root ?? view;
@@ -54,7 +55,8 @@ export function AdminProgressiveTable({
       const rect = node.getBoundingClientRect();
       const bounds = root?.getBoundingClientRect();
       const scrolled = (root?.scrollTop ?? view.scrollY) > 120;
-      setShowBackToTop(scrolled && rect.bottom > (bounds?.top ?? 0) && rect.top < (bounds?.bottom ?? view.innerHeight));
+      const isLong=rect.height>(root?.clientHeight ?? view.innerHeight);
+      setShowBackToTop(scrolled && (backToTopMode!=="long-table" || isLong) && rect.bottom > (bounds?.top ?? 0) && rect.top < (bounds?.bottom ?? view.innerHeight));
     };
     update();
     target.addEventListener("scroll", update, { passive: true });
@@ -67,7 +69,7 @@ export function AdminProgressiveTable({
       view.removeEventListener("resize", update);
       observer?.disconnect();
     };
-  }, [initialLoading]);
+  }, [initialLoading,backToTopMode]);
   const backToTop = () => {
     const node = surface.current;
     if (!node) return;
@@ -121,7 +123,7 @@ export function AdminProgressiveTable({
     </div>}
     </AdminCard>
     <div className="pointer-events-none sticky bottom-4 z-20 h-0">
-      {showBackToTop && loadedCount > 0 && <button type="button" onClick={backToTop} title="Voltar ao topo" aria-label="Voltar ao topo"
+      {backToTopMode!=="hidden" && showBackToTop && loadedCount > 0 && <button type="button" onClick={backToTop} title="Voltar ao topo" aria-label="Voltar ao topo"
         className="pointer-events-auto absolute bottom-0 left-3 grid size-9 place-items-center rounded-full admin-back-to-top-button border border-current bg-card shadow-sm transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">
         <ChevronUp size={20} strokeWidth={2.5} className="admin-back-to-top-arrow" aria-hidden="true"/>
       </button>}
