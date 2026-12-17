@@ -35,7 +35,7 @@ function PrinterCalibration({org,server,printer,profiles,canEdit,onSaved}:{org:s
  const options=[...paperPresets,...profiles.filter(p=>validPaper(p.paper))];
  const selected=paper?options.find(p=>JSON.stringify(cleanPaper(p.paper))===JSON.stringify(cleanPaper(paper)))?.id??"custom":"model";
  const change=(patch:Partial<PrinterMedia>)=>setDraft({...current,media:{...media,...patch}});
- const changePaper=(patch:Partial<LabelPaper>)=>change({paper:cleanPaper({...paper??DEFAULT_PAPER,...patch})});
+ const changePaper=(patch:Partial<LabelPaper>)=>change({paper:cleanPaper({...(paper??DEFAULT_PAPER),...patch})});
  const valid=(!paper||validPaper(paper))&&Number.isFinite(vertical)&&Math.abs(vertical)<=5&&Number.isFinite(media.horizontalOffset)&&Math.abs(media.horizontalOffset)<=5;
  const save=async(reset=false)=>{
   if(!canEdit||saving||(!reset&&!valid))return;setSaving(true);
@@ -44,11 +44,11 @@ function PrinterCalibration({org,server,printer,profiles,canEdit,onSaved}:{org:s
  };
  const test=async()=>{
   if(saving||draft||!serverOnline(server))return;setSaving(true);
-  try{const d=initialDesign(stored?.paper??DEFAULT_PAPER);d.elements[0].value="TESTE DE IMPRESSÃO\\n"+d.paper.width+" × "+d.paper.height+" mm";
+  try{const d=initialDesign(stored?.paper??DEFAULT_PAPER);d.elements[0].value="TESTE DE IMPRESSÃO\n"+d.paper.width+" × "+d.paper.height+" mm";
    await dispatchSharedLabel({org,destination:JSON.stringify([server.id,printer]),servers:[server],design:d,quantity:1,start:1,name:"Teste de calibração",values:{}});notifyAdmin("Teste enviado à impressora selecionada.","success");}
   catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setSaving(false);}
  };
- const number=(label:string,value:number,min:number,max:number,onChange:(n:number)=>void,step=.5)=><FInput label={label} type="number" min={min} max={max} step={step} value={value} disabled={!canEdit||saving} onChange={e=>onChange(e.target.value===""?NaN:Number(e.target.value))}/>;
+ const number=(label:string,value:number,min:number,max:number,onChange:(n:number)=>void,step=.5)=><FInput label={label} type="number" min={min} max={max} step={step} value={Number.isFinite(value)?value:""} disabled={!canEdit||saving} onChange={e=>onChange(e.target.value===""?NaN:Number(e.target.value))}/>;
  return <details className="rounded-lg border border-border p-3">
   <summary className="cursor-pointer text-sm font-semibold"><Printer size={14} className="mr-1 inline"/>{printer}<span className="ml-2 text-xs font-normal text-muted-foreground">{stored?.paper?stored.paper.width+" × "+stored.paper.height+" mm · ":""}{configured===undefined?"Usa ajuste do modelo":"Vertical: "+configured+" mm"}</span></summary>
   <div className="mt-3 space-y-3">
@@ -100,11 +100,11 @@ export function BrowserPaperSettings({org,uid,canEdit}:{org:string;uid:string;ca
  const [dirty,setDirty]=useState(false);
  const options=[...paperPresets,...(profiles.data||[]).filter(p=>validPaper(p.paper))];
  const selected=paper?options.find(p=>JSON.stringify(cleanPaper(p.paper))===JSON.stringify(cleanPaper(paper)))?.id??"custom":"legacy";
- const change=(patch:Partial<LabelPaper>)=>{setPaper(p=>({...p??DEFAULT_PAPER,...patch}));setDirty(true);};
+ const change=(patch:Partial<LabelPaper>)=>{setPaper(p=>({...(p??DEFAULT_PAPER),...patch}));setDirty(true);};
  const valid=!paper||validPaper(paper);
  const number=(label:string,value:number,min:number,max:number,onChange:(n:number)=>void,step=.5)=><FInput label={label} type="number" min={min} max={max} step={step} value={Number.isFinite(value)?value:""} disabled={!canEdit} onChange={e=>onChange(e.target.value===""?NaN:Number(e.target.value))}/>;
  return <AdminCard className="space-y-3 p-4"><h2 className="text-sm font-bold">Impressão pelo navegador / Windows</h2><p className="text-xs text-muted-foreground">Papel padrão deste navegador para OS e estoque sem agente local. A impressora física é escolhida na janela do Windows; o CRM não consegue detectar o papel instalado.</p>
- <AdminSelect disabled={!canEdit} value={selected} onValueChange={id=>{setPaper(id==="legacy"?null:id==="custom"?{...paper??DEFAULT_PAPER}:{...options.find(p=>p.id===id)?.paper??DEFAULT_PAPER});setDirty(true);}} options={[{value:"legacy",label:"Usar medidas legadas de OS"},{value:"custom",label:"Personalizado"},...options.map(p=>({value:p.id,label:p.name}))]}/>
+ <AdminSelect disabled={!canEdit} value={selected} onValueChange={id=>{setPaper(id==="legacy"?null:id==="custom"?{...(paper??DEFAULT_PAPER)}:{...(options.find(p=>p.id===id)?.paper??DEFAULT_PAPER)});setDirty(true);}} options={[{value:"legacy",label:"Usar medidas legadas de OS"},{value:"custom",label:"Personalizado"},...options.map(p=>({value:p.id,label:p.name}))]}/>
  {paper&&<div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{number("Largura (mm)",paper.width,10,200,n=>change({width:n}))}{number("Altura (mm)",paper.height,10,297,n=>change({height:n}))}{number("Colunas",paper.columns,1,6,n=>change({columns:n}),1)}{number("Intervalo (mm)",paper.gap,0,15,n=>change({gap:n}))}{number("Margem (mm)",paper.margin,0,20,n=>change({margin:n}))}{number("Largura útil máxima (mm)",paper.maxWidth,20,210,n=>change({maxWidth:n}))}{number("Vertical (mm)",paper.offset,-5,5,n=>change({offset:n}))}{number("Horizontal (mm)",paper.horizontalOffset??0,-5,5,n=>change({horizontalOffset:n}))}</div>}
  {!valid&&<p className="text-xs text-destructive">Confira as dimensões e largura total da bobina.</p>}
  {canEdit&&<div className="flex justify-end"><AdminButton size="sm" disabled={!dirty||!valid} onClick={()=>{try{saveBrowserLabelPaper(org,paper);setDirty(false);notifyAdmin("Papel local salvo. Use a mesma medida no driver.","success");}catch(e){notifyAdmin(systemErrorMessage(e),"error");}}}>Salvar papel local</AdminButton></div>}
