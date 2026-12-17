@@ -60,7 +60,7 @@ import { OrderProductsServicesSection } from "./OrderProductsServicesSection";
 import { OrderReturnSwitcher } from "./OrderReturnsPanel";
 import { OrderReturnDiagnosisGate } from "./OrderReturnDiagnosisGate";
 import { OrderQuoteWorkspace } from "./OrderQuoteWorkspace";
-import { OrderQuoteStatusBadge, type OrderQuoteStatus } from "./OrderQuoteStatusBadge";
+import { OrderQuoteStatusBadge, situationMatchesQuoteStatus, type OrderQuoteStatus } from "./OrderQuoteStatusBadge";
 import { preloadEmbeddedWhatsAppConversation, useWhatsAppConversationModal } from "@/features/whatsapp-channels/presentation/WhatsAppConversationModal";
 import { notifyPhoneCallIntegration, phoneContactLinks } from "../domain/order-contact-actions";
 import { PRINT_TEMPLATE_TYPE_LABELS, type PrintTemplate } from "@/features/documents/domain/print-template";
@@ -321,7 +321,8 @@ export function OrderDetailsPage(props: Props) {
   // Solucionar e concluir já pressupõem a aprovação: a tag fica redundante.
   // Mantemos o estado da proposta intacto para permissões, auditoria e execução.
   const showQuoteStatusBadge = quoteWorkflowEnabled && quoteState?.orderId === detail?.id &&
-    !(quoteState.status === "approved" && (detail?.is_solved || detail?.completed_at));
+    !(quoteState.status === "approved" && (detail?.is_solved || detail?.completed_at)) &&
+    !(!returnDiagnosisActive && !(detail?.completed_at && detail?.closure_outcome === "rejected_quote_return") && (detail?.situation as any)?.name && situationMatchesQuoteStatus(detail?.situation as any, quoteState.status));
 
 
   const partsRule = useEffectiveOrderRules(detail?.organization_id, detail?.service_type_id, detail?.equipment_type_id);
