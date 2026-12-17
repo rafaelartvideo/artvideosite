@@ -1,3 +1,4 @@
+import {probeLocalPrintStation} from "@/features/print-center/domain/printer-preference";
 import {useLabelDestinationDialog} from "@/features/print-center/presentation/useLabelDestinationDialog";
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import type { ReactNode } from "react";
@@ -736,8 +737,9 @@ export function OrderDetailsPage(props: Props) {
     const labelOrder={...detail,service_type:{is_disposal:isDisposal}};
     try{
       if(activeOrganizationId&&user?.id&&hasModule("documents")&&detail.organization_id===activeOrganizationId){
+        const stationProbe=probeLocalPrintStation();
         const {printOrderLabelDirect}=await import("@/features/print-center/application/print-order-label-direct");
-        const result=await printOrderLabelDirect(activeOrganizationId,user.id,labelOrder,labelDestination.choose,numberMode);
+        const result=await printOrderLabelDirect(activeOrganizationId,user.id,labelOrder,labelDestination.choose,numberMode,stationProbe,message=>notifyAdmin(message,"error"));
         if(result==="cancelled")return;
         if(result){
           notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");return;

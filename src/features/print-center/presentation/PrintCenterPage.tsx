@@ -71,7 +71,7 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  const savedPrinter=readPreferredPrinter(org,uid);
  const [centralChoice,setCentral]=useState<boolean|null>(null),[remoteChoice,setRemotePrinter]=useState<string|null>(null);
  const servers=usePrintServers(org,uid,allowed);
- const station=useQuery({queryKey:["print-local-station",org,uid],queryFn:detectLocalPrintStation,enabled:allowed,staleTime:0,retry:false,refetchOnWindowFocus:false});
+ const station=useQuery({queryKey:["print-local-station",org,uid],queryFn:()=>detectLocalPrintStation(false),enabled:allowed,staleTime:0,retry:false,refetchOnWindowFocus:false});
  const mobile=isMobilePrintClient();
  const automatic=resolveStationDestination(servers.isError?[]:servers.data||[],savedPrinter,station.data||null,mobile);
  const central=centralChoice??(automatic!=="browser");
@@ -151,7 +151,9 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
  const print=async(job?:Job)=>{
   if(!allowed||busy||resolvingPrinter||(!job&&!valid))return;
   let useCentral=central;
-  let popup=direct||central?null:openPrintWindow();if(!direct&&!central&&!popup){notifyAdmin("Permita pop-ups para imprimir.","error");return;}setBusy(true);
+  const automaticDesktop=!direct&&!mobile&&centralChoice===null&&remoteChoice===null;
+  const localCheck=automaticDesktop?Promise.all([fetchSharedPrinters(org),detectLocalPrintStation()]):null;
+  let popup:Window|null=null;setBusy(true);
   try {
    let source=job;
    if(job){const {data,error}=await db.from("union_print_jobs").select("*").eq("organization_id",org).eq("id",job.id).single();if(error)throw error;source=data as Job;}
@@ -164,17 +166,26 @@ export function PrintCenterPage({quick=false,onBack,initialLabel}:{quick?:boolea
    const b=(source?.batch||batch).map(onlyUsed),v=onlyUsed(source?.variables||baseValues);
    if(direct){const status=await agentStatus(agentKey.trim());if(!status.ready||status.printer!==agentPrinter)throw Error("A impressora mudou ou está indisponível. Reconecte o agente antes de imprimir.");}
    let dispatchId:string|null=null,remoteName="",remotePayload:{width:number;height:number;pages:string[]}|null=null,serverId="",printer="";
+   let actualPrinter=remotePrinter;
+   if(localCheck){
+    const [fresh,local]=await localCheck;
+    actualPrinter=resolveStationDestination(fresh,savedPrinter,local,false);
+    if(actualPrinter==="choose")throw Error("Selecione a impressora deste computador.");
+    useCentral=actualPrinter!=="browser";
+    if(useCentral&&popup){popup.close();popup=null;}
+   }
    if(useCentral){
-    if(remotePrinter==="none")throw Error("Selecione a impressora compartilhada.");
-    const fresh=await fetchSharedPrinters(org).catch(()=>[]);
-    // An automatic desktop target must still be local at the moment of printing.
-    if(remoteChoice===null&&!mobile&&resolveStationDestination(fresh,savedPrinter,await detectLocalPrintStation(),false)!==remotePrinter)useCentral=false;
-    [serverId,printer]=JSON.parse(remotePrinter);
+    if(actualPrinter==="none")throw Error("Selecione a impressora compartilhada.");
+    const fresh=await fetchSharedPrinters(org);
+    // Explicit choices are preserved; automatic choices require local proof.
+    if(centralChoice!==null&&remoteChoice===null&&!mobile&&resolveStationDestination(fresh,savedPrinter,await detectLocalPrintStation(),false)!==actualPrinter)useCentral=false;
+    [serverId,printer]=JSON.parse(actualPrinter);
     const server=fresh.find(x=>x.id===serverId&&serverOnline(x)&&x.printers.includes(printer));
     if(!server)useCentral=false;
     if(useCentral&&server){remoteName=server.name+" · "+printer;const prepared=preparePrinterLabel(d,server,printer);remotePayload=await rasterizeLabelPages(prepared,q,s,b,v);dispatchId=crypto.randomUUID();}
     else{popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");}
    }
+   if(!useCentral&&!direct&&!popup){popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");}
    const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:source?.name||name.trim().slice(0,100)||"Etiqueta avulsa",printer_name:useCentral?remoteName.slice(0,100):direct?agentPrinter.slice(0,100):"Navegador",quantity:q,start_position:s,design:d,variables:v,batch:b,dispatch_id:dispatchId});
    if(error){popup?.close();throw error;}
    if(useCentral&&remotePayload&&dispatchId){const {error:queueError}=await db.rpc("queue_union_print_dispatch",{p_organization_id:org,p_server_id:serverId,p_printer:printer,p_width_mm:remotePayload.width,p_height_mm:remotePayload.height,p_pages:remotePayload.pages,p_request_id:dispatchId});if(queueError){void refresh();if(!isUnavailableQueueRejection(queueError))throw queueError;popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");renderLabelPrint(popup,browserDesign,q,browserStart,b,v);notifyAdmin("Servidor indisponível. Impressão pelo navegador.","success");}else notifyAdmin("Trabalho solicitado ao servidor. Consulte o histórico para acompanhar.","success");}

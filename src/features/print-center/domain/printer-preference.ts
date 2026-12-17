@@ -29,15 +29,51 @@ export function isUnavailableQueueRejection(error:unknown):boolean{
 
 export type LocalPrintStation={serverId:string;printer:string|null};
 export function isMobilePrintClient(){return typeof navigator!=="undefined"&&(/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1));}
-export async function detectLocalPrintStation():Promise<LocalPrintStation|null>{
- if(isMobilePrintClient())return null;
+export type LocalStationProbe={station:LocalPrintStation|null;reason:"connected"|"mobile"|"permission"|"unavailable"|"timeout"|"unpaired"|"invalid"};
+export async function localPrintPermission():Promise<PermissionState|null>{
+ if(typeof navigator==="undefined"||!navigator.permissions?.query)return null;
+ for(const name of ["loopback-network","local-network-access"]){
+  try{return (await navigator.permissions.query({name:name as PermissionName})).state;}catch{/* browsers without LNA */}
+ }
+ return null;
+}
+export async function probeLocalPrintStation(interactive=true):Promise<LocalStationProbe>{
+ const absent=(reason:LocalStationProbe["reason"]):LocalStationProbe=>({station:null,reason});
+ if(isMobilePrintClient())return absent("mobile");
+ // Do not open a permission prompt during background rendering. The print click
+ // and the explicit Central button can request permission and wait for the answer.
+ const permission=await localPrintPermission();
+ if(permission==="denied"||(!interactive&&permission==="prompt"))return absent("permission");
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),interactive&&permission!=="granted"?20000:4500);
  try{
-  const response=await fetch("http://127.0.0.1:17631/station",{cache:"no-store",signal:AbortSignal.timeout(1800)});
-  if(!response.ok)return null;
+  const options:RequestInit&{targetAddressSpace:"loopback"}={cache:"no-store",signal:controller.signal,targetAddressSpace:"loopback",credentials:"omit"};
+  const response=await fetch("http://127.0.0.1:17631/station",options);
+  if(!response.ok)return absent("unavailable");
   const data=await response.json();
-  if(!data||typeof data.serverId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.serverId))return null;
-  return {serverId:data.serverId,printer:typeof data.printer==="string"?data.printer:null};
- }catch{return null;}
+  if(data===null)return absent("unpaired");
+  if(!data||typeof data!=="object")return absent("invalid");
+  const serverId=data.serverId??data.ServerId,printer=data.printer??data.Printer;
+  if(typeof serverId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(serverId))return absent("invalid");
+  return {station:{serverId:serverId.toLowerCase(),printer:typeof printer==="string"?printer:null},reason:"connected"};
+ }catch{
+  if(controller.signal.aborted)return absent("timeout");
+  if(await localPrintPermission()==="denied")return absent("permission");
+  return absent("unavailable");
+ }finally{clearTimeout(timeout);}
+}
+export async function detectLocalPrintStation(interactive=true):Promise<LocalPrintStation|null>{
+ return (await probeLocalPrintStation(interactive)).station;
+}
+export function localPrintProbeMessage(reason:LocalStationProbe["reason"]):string{
+ switch(reason){
+  case "permission":return "Permita o acesso à rede de loopback/local nas configurações deste site e tente identificar o agente novamente.";
+  case "timeout":return "O agente local não respondeu a tempo. Confira a permissão de rede local e se o Union Print Agent está aberto.";
+  case "unpaired":return "Agente local encontrado, mas sem servidor CRM configurado.";
+  case "invalid":return "O agente local não informou uma estação válida. Verifique a versão e configuração.";
+  case "unavailable":return "Agente local não identificado. O navegador será usado; confira se o agente está aberto e atualizado.";
+  default:return "";
+ }
 }
 export function resolveStationDestination(servers:SharedPrinterServer[],saved:string,local:LocalPrintStation|null,mobile=false):string{
  const available=printerOptions(servers).filter(p=>p.online);

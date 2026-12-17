@@ -171,7 +171,7 @@ test("todas as entradas de etiquetas usam a resolução da estação local",()=>
  for(const path of ["application/print-order-label-direct.ts","presentation/InventoryLabelDialog.tsx","presentation/PrintCenterPage.tsx"]){
   const source=readFileSync(root+path,"utf8");
   assert.match(source,/resolveStationDestination\(/);
-  assert.match(source,/detectLocalPrintStation/);
+  assert.match(source,/detectLocalPrintStation|probeLocalPrintStation/);
  }
 });
 
@@ -220,4 +220,25 @@ test("calibração não corta texto, QR ou código de estoque e preserva papel l
  const data=new Map(),prior=globalThis.localStorage;
  globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
  try{a.saveBrowserLabelPaper("a",m.DEFAULT_PAPER);assert.equal(a.readBrowserLabelPaper("a").width,32);assert.equal(a.readBrowserLabelPaper("b"),null);a.saveBrowserLabelPaper("a",null);assert.equal(a.readBrowserLabelPaper("a"),null);}finally{if(prior===undefined)delete globalThis.localStorage;else globalThis.localStorage=prior;}
+});
+
+test("detecção local respeita permissões modernas e nunca infere estação pelo servidor online",async()=>{
+ const src=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(src,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const oldNav=Object.getOwnPropertyDescriptor(globalThis,"navigator"),oldFetch=globalThis.fetch;
+ let state="prompt",calls=0;
+ const id="0e9d71f5-bb5e-4f64-bd3b-2f022b596aee";
+ try{
+  Object.defineProperty(globalThis,"navigator",{configurable:true,value:{userAgent:"Chrome",platform:"Win32",permissions:{query:async()=>({state})}}});
+  globalThis.fetch=async(url,options)=>{calls++;assert.equal(url,"http://127.0.0.1:17631/station");assert.equal(options.targetAddressSpace,"loopback");return {ok:true,json:async()=>({ServerId:id,Printer:"L42"})};};
+  assert.equal((await p.probeLocalPrintStation(false)).reason,"permission");assert.equal(calls,0);
+  assert.equal((await p.probeLocalPrintStation()).station.serverId,id);assert.equal(calls,1);
+  state="denied";assert.equal((await p.probeLocalPrintStation()).reason,"permission");assert.equal(calls,1);
+  state="granted";globalThis.fetch=async()=>{throw new TypeError("Failed to fetch");};
+  assert.equal((await p.probeLocalPrintStation()).reason,"unavailable");
+  const server={id,name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+  assert.equal(p.resolveStationDestination([server],JSON.stringify([id,"L42"]),null),"browser");
+  assert.equal(p.resolveStationDestination([server],"none",{serverId:id,printer:"L42"}),JSON.stringify([id,"L42"]));
+ }finally{globalThis.fetch=oldFetch;if(oldNav)Object.defineProperty(globalThis,"navigator",oldNav);else delete globalThis.navigator;}
 });
