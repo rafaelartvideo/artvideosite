@@ -13,7 +13,7 @@ import { operateUnionWhatsAppInbox } from "../infrastructure/union-whatsapp-inbo
  * start + provider-confirmation flow as the normal WhatsApp inbox.
  */
 export function WhatsAppDraftConversation({
-  organizationId, name, phone, starting, error, onSend, onChangeRecipient, onEditMessage, initialMessage="",
+  organizationId, name, phone, starting, error, onSend, onChangeRecipient, onEditMessage, initialMessage="",shortcutToken,
 }: {
   organizationId: string;
   name: string;
@@ -24,6 +24,7 @@ export function WhatsAppDraftConversation({
   onChangeRecipient?: () => void;
   onEditMessage: () => void;
   initialMessage?:string;
+  shortcutToken?:string;
 }) {
   const { profile,activeOrganizationId } = useAuth();
   const [avatar,setAvatar]=useState<{scope:string;url:string|null}|null>(null);
@@ -31,11 +32,11 @@ export function WhatsAppDraftConversation({
   useEffect(()=>{
     if(!phone||activeOrganizationId!==organizationId)return;
     let cancelled=false;
-    void operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"check_number",{phone})
+    void operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"check_number",{phone,shortcut_token:shortcutToken})
       .then(result=>{if(!cancelled)setAvatar({scope:avatarScope,url:result.avatar_url||null});})
       .catch(()=>{if(!cancelled)setAvatar({scope:avatarScope,url:null});});
     return()=>{cancelled=true;};
-  },[activeOrganizationId,organizationId,phone,avatarScope]);
+  },[activeOrganizationId,organizationId,phone,avatarScope,shortcutToken]);
   const [message, setMessage] = useState(initialMessage);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);

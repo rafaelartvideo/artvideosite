@@ -91,7 +91,7 @@ test("Atalhos da OS e Cadastros mostram o histórico sem reabrir protocolo encer
   assert.match(modal, /onEmbeddedReady=\{setEmbeddedReady\}/);
   assert.match(modal, /Carregando atendimento\.\.\./);
   assert.match(inbox, /const canStartFinished = Boolean\(selected && !conversationOpening && !conversationOpeningError && !protocolFilter && canSend/);
-  assert.match(inbox, /selected.status==="finished" && selected.contact_phone && canAction\("start"\)/);
+  assert.match(inbox, /selected.status==="finished" && selected.contact_phone && \(canAction\("start"\)/);
   assert.match(inbox, /\(embedded \|\| canAction\("reopen"\)\)/);
   assert.doesNotMatch(inbox, /startNewProtocol|draftingFinished/);
   assert.match(inbox, /embedded && selected\.status==="finished" \? " · Histórico completo"/);
@@ -648,7 +648,7 @@ test("Abrir WhatsApp pela OS ou Cadastros nao cria protocolo antes da primeira m
   // creating a conversation. No other inbox operation is allowed in this draft.
   const draftCalls=[...draft.matchAll(/operateUnionWhatsAppInbox\s*\(/g)];
   assert.equal(draftCalls.length,1);
-  assert.match(draft,/operateUnionWhatsAppInbox\(organizationId,crypto\.randomUUID\(\),"check_number",\{phone\}\)/);
+  assert.match(draft,/operateUnionWhatsAppInbox\(organizationId,crypto\.randomUUID\(\),"check_number",\{phone,shortcut_token:shortcutToken\}\)/);
   assert.doesNotMatch(draft,/startUnionWhatsAppWithFirstMessage|startUnionWhatsAppWithFirstAttachment/);
   assert.match(draft,/if \(starting \|\| !message\.trim\(\)\) return;/);
   assert.match(draft,/void onSend\(message\.trim\(\)\)/);
@@ -1071,7 +1071,7 @@ test("Permissões de contatos e botão Novo não bloqueiam abertura pela OS",()=
   assert.match(migration,/set label='Editar contatos'/);
   assert.match(migration,/set label='Iniciar atendimentos pela OS e Cadastros'/);
   assert.match(modal,/startUnionWhatsAppWithFirstMessage/);
-  assert.match(edge,/can_start:!selectedLinkedConversation&&allowed\("start"\)/);
+  assert.match(edge,/can_start:!selectedLinkedConversation&&canSend/);
 });
 
 
@@ -1628,7 +1628,7 @@ test("anexo inicial só abre protocolo após confirmação e mantém escopo e hi
   assert.match(inbox,/<WhatsAppAttachmentPreview file=\{attachment\}/);
   const first=edge.slice(edge.indexOf("const firstMedia="));
   assert.match(first,/thread.status==="finished"/);
-  assert.match(first,/allowed\("start"\) && canSend/);
+  assert.match(first,/\(allowed\("start"\) \|\| contextualFirstMedia\) && canSend/);
   const prepare=first.slice(first.indexOf('if(action==="prepare_media")'),first.indexOf("const text=typeof body.text"));
   assert.doesNotMatch(prepare,/status:"in_att"|union_whatsapp_protocols/);
   assert.ok(first.indexOf("messageId=await signedBridge(")<first.indexOf("if(firstMedia){"));
@@ -1830,7 +1830,7 @@ test("nova conversa da OS oferece documento, anexo e avatar sem abrir protocolo 
   assert.match(draft,/avatarIdentity:/);
   assert.match(inbox,/const mediaEnabled=!first \|\| finished \|\| Boolean/);
   assert.match(inbox,/osDraft.onSend\(value.trim\(\),attachment\)/);
-  assert.match(inbox,/embeddedDraft && canSend && canAction\("start"\)/);
+  assert.match(inbox,/embeddedDraft && canSend && \(canAction\("start"\)/);
   const firstAttachment=repository.slice(repository.indexOf("export async function startUnionWhatsAppWithFirstAttachment"),repository.indexOf("export async function startUnionWhatsAppWithFirstMessage"));
   assert.ok(firstAttachment.indexOf("first_attachment:true")<firstAttachment.indexOf('"prepare_media"'));
   assert.ok(firstAttachment.indexOf("uploadToSignedUrl")<firstAttachment.indexOf('"send_media"'));
@@ -1940,12 +1940,12 @@ test("rascunhos de novos clientes mostram a foto confirmada sem criar protocolo 
   const effect=inbox.slice(inbox.indexOf("const embeddedDraftPhone="),inbox.indexOf("// Only the OS modal supplies this draft"));
   assert.match(effect,/readyAccount===accountIdentity/);
   assert.match(effect,/JSON.stringify\(\[activeOrganizationId,activeChannelPhone,embeddedDraftPhone\]\)/);
-  assert.match(effect,/"check_number",\{phone:embeddedDraftPhone\}/);
+  assert.match(effect,/"check_number",\{phone:embeddedDraftPhone,shortcut_token:shortcutToken\}/);
   assert.match(effect,/if\(!cancelled\)setEmbeddedAvatar/);
   assert.match(effect,/embeddedAvatar\?\.scope===embeddedAvatarScope/);
   assert.doesNotMatch(effect,/startUnionWhatsApp|send_text|send_media/);
   assert.match(inbox,/src=\{resolvedEmbeddedAvatar\?\.url\}/);
-  assert.match(compact,/"check_number",\{phone\}/);
+  assert.match(compact,/"check_number",\{phone,shortcut_token:shortcutToken\}/);
   assert.match(compact,/avatar\?\.scope===avatarScope && activeOrganizationId===organizationId/);
   for(const [name,source] of [["inbox",inbox],["compact",compact]])
     assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);

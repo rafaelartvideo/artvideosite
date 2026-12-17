@@ -97,7 +97,7 @@ export function UnionPbxOperatorWorkspace({
   const { activeOrganizationId, user, hasPermission } = useAuth();
   const activity=useWhatsAppActivity();
   const {openWhatsAppConversation,closeWhatsAppConversation,whatsAppModal}=useWhatsAppConversationModal();
-  const canWhatsApp=hasPermission("whatsapp.inbox.view")&&hasPermission("whatsapp.inbox.send")&&(activity?.staffRole==="manager"||activity?.staffRole==="both")&&activity.capabilities.view_all===true&&activity.capabilities.send===true;
+  const canWhatsApp=hasPermission("whatsapp.inbox.view")&&hasPermission("whatsapp.inbox.send")&&Boolean(activity?.staffRole)&&activity?.capabilities.send===true;
   const validWhatsApp=(number:string)=>Boolean(canWhatsApp&&activeOrganizationId&&pbxContactPhoneKey(number)&&!isOwnPbxLine(number,ownLineNumbers));
   const openWhatsApp=(number:string,name:string)=>{if(!activeOrganizationId||!validWhatsApp(number))return;openWhatsAppConversation({organizationId:activeOrganizationId,source:{kind:"contact",phone:pbxContactPhoneKey(number),customerName:name,pbxPhone:true}});};
   useEffect(()=>{closeWhatsAppConversation();},[activeOrganizationId,user?.id,canWhatsApp,closeWhatsAppConversation]);
