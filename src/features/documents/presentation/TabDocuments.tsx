@@ -7,7 +7,7 @@ import React, { useEffect, useState } from "react";
 import { Edit2, FileText, Tag, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/shared/domain/formatters";
-import { AdminSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
+import { FInput } from "@/shared/ui/admin/AdminFormControls";
 import { AdminCard, AdminDialog, AdminIconButton, AdminPage, BtnPrimary, BtnSecondary, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { EmptyState, StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -17,17 +17,6 @@ import type { AttachmentTypeRecord } from "../infrastructure/documents.repositor
 import { PrintTemplateEditor } from "./PrintTemplateEditor";
 
 type DocumentsSection = "printing" | "attachments" | "labels" | "printers";
-
-function DocumentsAreaHeader({ title, description, action }: { title: string; description?: string; action?: React.ReactNode }) {
-  return <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-    <div className="min-w-0">
-      <h2 className="break-words text-lg font-black text-foreground">{title}</h2>
-      {description && <p className="mt-1 max-w-3xl break-words text-xs leading-relaxed text-muted-foreground">{description}</p>}
-    </div>
-    {action && <div className="shrink-0">{action}</div>}
-  </div>;
-}
-
 
 export function TabDocuments({ onBack, routeResourceId, routeSubpage, onRouteChange }: { onBack?: () => void; routeResourceId?: string | null; routeSubpage?: string | null; onRouteChange?: (resourceId: string | null, subpage?: string | null) => void }) {
   const { hasPermission } = useAuth();
