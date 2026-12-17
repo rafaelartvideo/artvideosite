@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { Headphones, LoaderCircle, Mic, MicOff, Phone, PhoneIncoming, PhoneOff, ChevronDown, ChevronUp, ShieldCheck, Unplug, Delete, Radio, ArrowLeft, RefreshCw } from "lucide-react";
 import { PageHeader, AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { useAuth } from "@/lib/auth";
+import { checkOrderCallQuoteGate, orderCallQuoteFeedback } from "@/features/orders/infrastructure/order-call-quote-gate.repository";
 import { PHONE_CALL_EVENT } from "@/features/orders/domain/order-contact-actions";
 import { CHAT_PBX_PREFILL, publishChatPbxState } from "@/features/internal-chat/application/pbx-chat-bridge";
 import { supabase } from "@/lib/supabase";
@@ -103,8 +104,8 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [dialTarget, setDialTarget] = useState("");
   const [dialMode, setDialMode] = useState<"internal" | "external">("internal");
   const [externalTarget, setExternalTarget] = useState("");
-  const [pendingDialRequest, setPendingDialRequest] = useState<{ phone: string } | null>(null);
-  const armedDialRef=useRef<{phone:string}|null>(null);
+  const [pendingDialRequest, setPendingDialRequest] = useState<{ phone: string; orderId?:string; organizationId?:string } | null>(null);
+  const armedDialRef=useRef<{phone:string;orderId?:string;organizationId?:string}|null>(null);
   const [callResult,setCallResult]=useState("");
   useEffect(()=>{if(!callResult)return;const timer=setTimeout(()=>{setCallResult("");setNotice(current=>current===callResult?"":current);},6500);return()=>clearTimeout(timer);},[callResult]);
   const [registration, setRegistration] = useState<RegistrationState>("offline");
@@ -943,7 +944,8 @@ setTestFlowError('');
   useEffect(() => {
     if (!activeOrganizationId) return;
 
-    const requestCall = (rawPhone: string, requestedOrganizationId?: string | null) => {
+    let integrationDisposed=false;
+    const requestCall = (rawPhone: string, requestedOrganizationId?: string | null, orderId?:string) => {
       if (requestedOrganizationId && requestedOrganizationId !== activeOrganizationId) {
         setNotice("Este contato pertence a outra empresa. Confira a empresa ativa antes de ligar.");
         setMiniClosed(false);
@@ -961,19 +963,19 @@ setTestFlowError('');
 
       if (!destination) {
         setNotice("Telefone inválido. Informe um número nacional com DDD.");
-        setPendingDialRequest({ phone: rawPhone });
+        setPendingDialRequest({ phone: rawPhone, ...(orderId?{orderId,organizationId:activeOrganizationId}:{}) });
         return true;
       }
       if (registration !== "registered" || !uaRef.current?.isRegistered?.()) {
         setNotice("Conecte seu ramal para ligar.");
-        const request={phone:rawPhone};
+        const request={phone:rawPhone,...(orderId?{orderId,organizationId:activeOrganizationId}:{})};
         if(registration==="connecting")armedDialRef.current=request;
         setPendingDialRequest(request);
         return true;
       }
       if (!canUseExternal || !canMakeExternalCalls) {
         setNotice(!canMakeExternalCalls?"Só recebe: este tipo de ligação está bloqueado para o ramal.":"Aguardando autorização de saída do ramal.");
-        const request={phone:rawPhone};
+        const request={phone:rawPhone,...(orderId?{orderId,organizationId:activeOrganizationId}:{})};
         if(canMakeExternalCalls&&externalGrant?.allowed!==false)armedDialRef.current=request;
         setPendingDialRequest(request);
         return true;
@@ -985,8 +987,17 @@ setTestFlowError('');
     };
 
     const handleIntegrationCall = (event: Event) => {
-      const detail = (event as CustomEvent<{phone?: string; organizationId?: string | null}>).detail;
-      if (detail?.phone && requestCall(detail.phone, detail.organizationId)) event.preventDefault();
+      const detail = (event as CustomEvent<{phone?: string; organizationId?: string | null; serviceOrderId?:string|null}>).detail;
+      if(!detail?.phone)return;
+      if(!detail.serviceOrderId){if(requestCall(detail.phone,detail.organizationId))event.preventDefault();return;}
+      event.preventDefault();
+      const orderId=detail.serviceOrderId, org=detail.organizationId||activeOrganizationId, phone=detail.phone;
+      if(org!==activeOrganizationId){setNotice("Este contato pertence a outra empresa.");setMiniClosed(false);return;}
+      void checkOrderCallQuoteGate(org,orderId).then(state=>{
+        if(integrationDisposed)return;
+        if(state!=="allowed"){setNotice(orderCallQuoteFeedback(state));setMiniClosed(false);return;}
+        requestCall(phone,org,orderId);
+      }).catch(()=>{if(!integrationDisposed){setNotice("Não foi possível verificar o orçamento. Tente novamente.");setMiniClosed(false);}});
     };
     const handlePhoneAnchorClick = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button!==0 || !(event.target instanceof Element)) return;
@@ -1000,6 +1011,7 @@ setTestFlowError('');
     window.addEventListener(PHONE_CALL_EVENT, handleIntegrationCall);
     document.addEventListener("click", handlePhoneAnchorClick, true);
     return () => {
+      integrationDisposed=true;
       window.removeEventListener(PHONE_CALL_EVENT, handleIntegrationCall);
       document.removeEventListener("click", handlePhoneAnchorClick, true);
     };
@@ -1027,10 +1039,23 @@ setTestFlowError('');
       return;
     }
     if (!canMakeExternalCalls || !canUseExternal || !destination || !uaRef.current?.isRegistered?.() || sessionRef.current || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId || (!isPlatformOperatorOrganization&&!appliedCallMode)) return;
-    armedDialRef.current=null;
-    setPendingDialRequest(null);
-    setMiniClosed(false);
-    originateExternal(destination, raw);
+    const finishDial=()=>{
+      if(armedDialRef.current!==pendingDialRequest||sessionRef.current||outputPendingRef.current||!uaRef.current?.isRegistered?.()||uaOrganizationRef.current!==activeOrganizationId)return;
+      armedDialRef.current=null;
+      setPendingDialRequest(null);
+      setMiniClosed(false);
+      originateExternal(destination, raw);
+    };
+    if(!pendingDialRequest.orderId){finishDial();return;}
+    let disposed=false;
+    const refuse=(message:string)=>{if(disposed||armedDialRef.current!==pendingDialRequest)return;armedDialRef.current=null;setPendingDialRequest(null);setNotice(message);setMiniClosed(false);};
+    if(pendingDialRequest.organizationId!==activeOrganizationId){refuse("Este contato pertence a outra empresa.");return;}
+    void checkOrderCallQuoteGate(activeOrganizationId!,pendingDialRequest.orderId).then(state=>{
+      if(disposed||armedDialRef.current!==pendingDialRequest)return;
+      if(state!=="allowed"){refuse(orderCallQuoteFeedback(state));return;}
+      finishDial();
+    }).catch(()=>refuse("Não foi possível verificar o orçamento. Tente novamente."));
+    return()=>{disposed=true;};
   },[pendingDialRequest,registration,callState,canMakeExternalCalls,canUseExternal,externalGrant?.allowed,appliedCallMode,outputPending,activeOrganizationId,sipUser,microphoneId,isPlatformOperatorOrganization]);
   useEffect(()=>{
     if(!pendingDialRequest||registration!=="registered"||armedDialRef.current!==pendingDialRequest)return;

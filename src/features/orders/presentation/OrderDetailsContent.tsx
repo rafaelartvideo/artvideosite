@@ -103,11 +103,12 @@ export function OrderEquipmentDetailsSection({
 
 /** Seção Cliente única: mesmas informações e ações nos detalhes comuns e no diagnóstico do retorno. */
 export function OrderCustomerDetailsSection({
-  detail, hasPermission, onWhatsApp, onSendSignature,
+  detail, hasPermission, onWhatsApp, onSendSignature, onOpenQuote,
 }: {
   detail: any;
   hasPermission: (permission: string) => boolean;
   onWhatsApp?: () => void;
+  onOpenQuote?: () => void;
   onSendSignature?: () => void;
 }) {
   const customer = detail.customer as any;
@@ -134,7 +135,7 @@ export function OrderCustomerDetailsSection({
               </a>
             )}
             <CustomerRecordings organizationId={detail.organization_id} customerId={detail.customer_id} asButton className={`${contactActionClass} admin-action-blue-outline`} labelClassName={actionLabelClass}/>
-            <OrderCallAction customer={customer} orderId={detail.id} organizationId={detail.organization_id}
+            <OrderCallAction customer={customer} orderId={detail.id} organizationId={detail.organization_id} onOpenQuote={onOpenQuote}
               className={`${contactActionClass} admin-action-blue-outline`} labelClassName={actionLabelClass}/>
             {whatsappContact.whatsapp ? (
               onWhatsApp ? (
@@ -190,6 +191,7 @@ export function OrderDetailsContent({
   orderImages,
   onViewImage,
   onWhatsApp,
+  onOpenQuote,
   onSendSignature,
   equipmentEditor,
   onReceiveEquipment,
@@ -207,6 +209,7 @@ export function OrderDetailsContent({
   orderImages: OrderImage[];
   onViewImage: (image: OrderImage) => void;
   onWhatsApp?: () => void;
+  onOpenQuote?: () => void;
   onSendSignature?: () => void;
   equipmentEditor?: ReactNode;
   onReceiveEquipment?: () => void;
@@ -227,7 +230,7 @@ export function OrderDetailsContent({
   return (
     <>
       <OrderCustomerDetailsSection detail={detail} hasPermission={hasPermission}
-        onWhatsApp={onWhatsApp} onSendSignature={onSendSignature} />
+        onWhatsApp={onWhatsApp} onSendSignature={onSendSignature} onOpenQuote={onOpenQuote} />
 
       {/* A seção de endereço da OS comum é independente do local do atendimento.
           A ordem de retorno mantém o layout próprio do diagnóstico. */}

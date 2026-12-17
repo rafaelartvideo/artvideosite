@@ -995,7 +995,8 @@ export function OrderDetailsPage(props: Props) {
                 detail={detail}
                 hasPermission={hasPermission}
                 onSendSignature={!pendingEquipment && !monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
-                onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp) ? openOrderWhatsApp : undefined}
+                onOpenQuote={()=>setDetailSection("products-services")}
+                 onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp) ? openOrderWhatsApp : undefined}
               />
               <OrderEquipmentDetailsSection detail={detail} hasPermission={hasPermission}
                 orderImages={orderImages} onViewImage={setViewImage} />
@@ -1067,7 +1068,8 @@ export function OrderDetailsPage(props: Props) {
             orderImages={orderImages}
             onViewImage={setViewImage}
             onSendSignature={!pendingEquipment && !monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
-            onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp)
+            onOpenQuote={()=>setDetailSection("products-services")}
+                 onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp)
               ? openOrderWhatsApp
               : undefined}
           />
@@ -1083,7 +1085,7 @@ export function OrderDetailsPage(props: Props) {
             variant="secondary"
             title={monitorContact?.owner_name ? `Ligar para a empresa · proprietário: ${monitorContact.owner_name}` : "Ligar para a empresa"}
             aria-label="Ligar para a empresa parceira"
-            onClick={() => { if (!notifyPhoneCallIntegration(phoneContactLinks(contactPhone).phone, detail.id)) window.location.href = `tel:${contactPhone}`; }}
+            onClick={() => { if (!notifyPhoneCallIntegration(phoneContactLinks(contactPhone).phone)) window.location.href = `tel:${contactPhone}`; }}
           >
             <Phone size={15} /> Ligar
           </AdminButton>}
