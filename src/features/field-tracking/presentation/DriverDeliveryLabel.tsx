@@ -28,3 +28,11 @@ export function DriverDeliveryLabel({org,jobId}:{org:string;jobId:string}){
  if(!image)return <p className="text-xs text-muted-foreground">Sem foto da etiqueta cadastrada.</p>;
  return <div className="flex items-center gap-2 border-t border-border pt-2"><div className="shrink-0"><OrderImageThumb image={image} onView={()=>setPreview(true)}/></div><button type="button" className="text-left text-xs font-semibold text-primary" onClick={()=>setPreview(true)}>Foto da etiqueta<span className="block font-normal text-muted-foreground">Toque para ampliar</span></button>{preview&&<OrderImageLightbox image={image} onClose={()=>setPreview(false)}/>}</div>;
 }
+
+type EquipmentSummary={type:string|null;brand:string|null;model:string|null};
+export function DriverJobEquipment({org,jobId,fallback}:{org:string;jobId:string;fallback?:string|null}){
+ const q=useQuery({queryKey:["driver-job-equipment",org,jobId],staleTime:60000,retry:false,queryFn:async():Promise<EquipmentSummary|null>=>{const {data,error}=await supabase.rpc("driver_job_equipment",{p_org:org,p_job:jobId});if(error)throw error;return data as EquipmentSummary|null;}});
+ const parts=(fallback??"").split(" · ");
+ const type=q.data?.type||parts[0]||"Não informado",brand=q.data?.brand||parts[1]||"Não informada",model=q.data?.model||parts[2];
+ return <div className="grid grid-cols-2 gap-2 rounded-md bg-muted/40 p-2 text-xs"><div className="min-w-0"><p className="text-muted-foreground">Equipamento</p><strong className="break-words">{q.isPending&&!fallback?"Consultando…":type}</strong></div><div className="min-w-0"><p className="text-muted-foreground">Marca</p><strong className="break-words">{q.isPending&&!fallback?"Consultando…":brand}</strong></div>{model&&<div className="col-span-2 min-w-0"><p className="text-muted-foreground">Modelo</p><strong className="break-words">{model}</strong></div>}{q.isError&&<button type="button" className="col-span-2 text-left text-primary underline" onClick={()=>void q.refetch()}>Consultar dados novamente</button>}</div>;
+}
