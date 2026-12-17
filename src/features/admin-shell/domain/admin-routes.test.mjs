@@ -89,5 +89,9 @@ test("Central de impressão pertence a Ferramentas e preserva links antigos", as
   assert.match(admin,/canAccessTab\("printCenter"\) \? \[\{ id: "printCenter", label: "Central de impressão"/);
   assert.match(admin,/path="tools\/print-center\/\*" element=\{<PrintCenterPage/);
   assert.match(read("src/features/admin-shell/presentation/AdminSidebar.tsx"),/const canAccessTools = \(\s*canAccessTab\("printCenter"\)/);
-  assert.match(nav,/printCenter: "documents.print"/);
+  assert.match(nav,/printCenter: "documents.print_center.manage"/);
+  assert.ok(admin.includes('hasPermission("documents.quick_print.use")'));
+  const page=read("src/features/print-center/presentation/PrintCenterPage.tsx");
+  assert.ok(page.includes('hasPermission(quick?(initialLabel?"documents.print":"documents.quick_print.use"):"documents.print_center.manage")'));
+  assert.ok(page.includes("const canCreate=allowed&&!quick,canEdit=allowed&&!quick;"));
 });
