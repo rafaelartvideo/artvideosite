@@ -61,6 +61,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  }
  let context="";
  let equipmentQuery="";
+ let symptomQuery="";
  let equipment={category:"",brand:"",model:""};
  if(orderId&&body.technician_context===true){
   // Scope the requested ID to the active company, then use the existing assignment- and field-aware technician RPC.
@@ -70,12 +71,13 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
   if(technicalError||technical?.id!==orderId)return respond({error:"OS não disponível para seu perfil."},403);
   equipment={category:redact(technical.equipment_type,120),brand:redact(technical.equipment_brand,120),model:redact(technical.equipment_model,120)};
   equipmentQuery=Object.values(equipment).join(" ");
-  context=JSON.stringify({brand:redact(technical.equipment_brand,120),model:redact(technical.equipment_model,120),diagnosis:redact(technical.diagnosis,1000),condition:redact(technical.equipment_condition,500)});
+  symptomQuery=redact(technical.diagnosis,1000);
+  context=JSON.stringify({equipment:equipment.category,brand:equipment.brand,model:equipment.model,diagnosis:symptomQuery,condition:redact(technical.equipment_condition,500)});
  }else if(orderId){
   if(!permissions.has("orders.view")||!permissions.has("orders.details.view"))return respond({error:"Sem acesso aos detalhes da OS."},403);
   // Use the caller's client, never service-role, so existing OS visibility is enforced.
   const {data:order,error}=await userClient.from("service_orders")
-   .select("id,customer_notes,diagnosis,equipment_type_id,equipment_brand_id,equipment_model_id")
+   .select("id,customer_notes,return_root_id,return_reason,diagnosis,model,equipment_type_id,equipment_brand_id,equipment_model_id")
    .eq("id",orderId).eq("organization_id",organizationId).maybeSingle();
   if(error||!order)return respond({error:"OS não disponível para seu perfil."},403);
   const label=async(table:string,id:string|undefined)=>{
@@ -83,10 +85,14 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
    const {data}=await userClient.from(table).select("name").eq("id",id).eq("organization_id",organizationId).maybeSingle();
    return redact(data?.name,120);
   };
-  const [type,brand,model]=permissions.has("orders.section.equipment")?await Promise.all([label("equipment_types",order.equipment_type_id),label("equipment_brands",order.equipment_brand_id),label("equipment_models",order.equipment_model_id)]):["","",""];
+  const [type,brand,catalogModel]=permissions.has("orders.section.equipment")?await Promise.all([label("equipment_types",order.equipment_type_id),label("equipment_brands",order.equipment_brand_id),label("equipment_models",order.equipment_model_id)]):["","",""];
+  const model=permissions.has("orders.section.equipment")?(catalogModel||redact(order.model,120)):"";
   equipment={category:type,brand,model};
   equipmentQuery=Object.values(equipment).join(" ");
-  context=JSON.stringify({equipment:type,brand,model,symptoms:permissions.has("orders.section.problem")?redact(order.customer_notes,1500):"",diagnosis:permissions.has("orders.solve")?redact(order.diagnosis,1000):""});
+  const symptoms=permissions.has("orders.section.problem")?redact(order.return_root_id?(order.return_reason||order.customer_notes):order.customer_notes,1500):"";
+  const diagnosis=permissions.has("orders.solve")?redact(order.diagnosis,1000):"";
+  symptomQuery=[symptoms,diagnosis].filter(Boolean).join(" ");
+  context=JSON.stringify({equipment:type,brand,model,symptoms,diagnosis});
  }
  // Reauthorize every read/delete/send and invalidate old OS threads if permission scope changes.
  const scope={organizationId,userId,orderId:orderId||null,technicianContext:Boolean(orderId&&body.technician_context===true),guided,
@@ -111,7 +117,8 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  }else if(persistent)history=[];
  // Never mix private conversation or OS context into a tool-enabled public web request.
  if(research)history=[];
- let knowledge=persistent&&!research?await findUniKnowledge(db,organizationId,equipmentQuery+" "+message,permissions.has("uni.knowledge.read")||permissions.has("uni.knowledge.manage"),equipment):[];
+ const retrievalQuery=[equipmentQuery,symptomQuery,message].filter(Boolean).join(" ");
+ let knowledge=persistent&&!research?await findUniKnowledge(db,organizationId,retrievalQuery,permissions.has("uni.knowledge.read")||permissions.has("uni.knowledge.manage"),equipment):[];
 
  const key=Deno.env.get("OPENAI_API_KEY");
  if(!key)return respond({error:"Uni não configurado pela plataforma."},503);
@@ -126,11 +133,11 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  // Feature flag defaults off. The existing authorized chat reservation covers the bounded batch.
  if(persistent&&!research&&Deno.env.get("UNI_SEMANTIC_SEARCH_ENABLED")==="true"){
   try{
-   const terms=(equipmentQuery+" "+message).normalize("NFKC").match(/[\p{L}\p{N}][\p{L}\p{N}._-]{2,}/gu)||[];
+   const terms=retrievalQuery.normalize("NFKC").match(/[\p{L}\p{N}][\p{L}\p{N}._-]{2,}/gu)||[];
    const lexical=[...new Set(terms.map(t=>t.toLowerCase()))].slice(0,12).join(" OR ").slice(0,500);
    const {data:candidates,error:candidateError}=await db.rpc("uni_knowledge_semantic_candidates",{p_org:organizationId,p_query:lexical,p_private:permissions.has("uni.knowledge.read")||permissions.has("uni.knowledge.manage"),p_equipment:equipment});
    if(!candidateError&&Array.isArray(candidates)&&candidates.length){
-    const result=await semanticRerank({key,query:equipmentQuery+" "+message,candidates,equipment,clean:redact});
+    const result=await semanticRerank({key,query:retrievalQuery,candidates,equipment,clean:redact});
     embeddingTokens=result.tokens;
     if(result.entries.length)knowledge=result.entries;
     if(embeddingTokens>0){
