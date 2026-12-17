@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Camera, ImagePlus, Send, Plus, Sparkles, X, History, Trash2, Mic, Volume2, Square, Search, Loader2 } from "lucide-react";
+import { Bot, Camera, ImagePlus, Send, Plus, Sparkles, X, History, Trash2, Mic, Volume2, Square, Search, Loader2, ChevronUp, ChevronDown, Copy, RefreshCw } from "lucide-react";
 import { invokeUni, prepareUniImage } from "../infrastructure/uni-client";
 import { UniMascot } from "./UniMascot";
 import { UniGuidedDiagnosis } from "./UniGuidedDiagnosis";
@@ -14,6 +14,9 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  const [conversationVersion,setConversationVersion]=useState(0);
  const [showHistory,setShowHistory]=useState(false);
  const [status,setStatus]=useState<Status|null>(null);
+ const [statusLoading,setStatusLoading]=useState(true);
+ const [compactMascot,setCompactMascot]=useState(false);
+ const [copied,setCopied]=useState<number|null>(null);
  const [draft,setDraft]=useState("");
  const [photo,setPhoto]=useState<string|null>(null);
  const [advanced,setAdvanced]=useState(false);
@@ -26,13 +29,21 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  const [listening,setListening]=useState(false);
  const [speaking,setSpeaking]=useState(false);
  const lock=useRef(false),generation=useRef(0),gallery=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null),end=useRef<HTMLDivElement>(null),recognition=useRef<any>(null);
+ const voiceEpoch=useRef(0);
+ const stopSpeech=()=>{voiceEpoch.current++;if(typeof speechSynthesis!=="undefined")speechSynthesis.cancel();setSpeaking(false);};
  const base={organization_id:organizationId,order_id:orderId,technician_context:technicianContext,guided:guided&&Boolean(orderId)};
  useEffect(()=>{
-  const id=++generation.current;setConversationVersion(v=>v+1);setMessages([]);setThreads([]);setThreadId(null);setShowHistory(false);setDraft("");setPhoto(null);setError("");setBusy(false);setReading(false);setStatus(null);setAdvanced(false);setResearch(false);setConfirmed(false);setSpeaking(false);setListening(false);lock.current=false;
-  invokeUni({action:"uni_status",organization_id:organizationId}).then(data=>{if(id===generation.current)setStatus(data);}).catch(e=>{if(id===generation.current)setError(e.message);});
-  return ()=>{generation.current++;recognition.current?.abort();recognition.current=null;if(typeof speechSynthesis!=="undefined")speechSynthesis.cancel();};
+  const id=++generation.current;setConversationVersion(v=>v+1);setMessages([]);setThreads([]);setThreadId(null);setShowHistory(false);setDraft("");setPhoto(null);setError("");setBusy(false);setReading(false);setStatus(null);setStatusLoading(true);setCompactMascot(false);setCopied(null);setAdvanced(false);setResearch(false);setConfirmed(false);setSpeaking(false);setListening(false);lock.current=false;
+  invokeUni({action:"uni_status",organization_id:organizationId}).then(data=>{if(id===generation.current)setStatus(data);}).catch(e=>{if(id===generation.current)setError(e.message);}).finally(()=>{if(id===generation.current)setStatusLoading(false);});
+  return ()=>{generation.current++;voiceEpoch.current++;recognition.current?.abort();recognition.current=null;if(typeof speechSynthesis!=="undefined")speechSynthesis.cancel();};
  },[organizationId,orderId,technicianContext,guided]);
  useEffect(()=>{end.current?.scrollIntoView({block:"nearest"});},[messages,busy]);
+ const retryStatus=async()=>{
+  if(lock.current||statusLoading)return;const id=generation.current;setStatusLoading(true);setError("");
+  try{const data=await invokeUni({action:"uni_status",organization_id:organizationId});if(id===generation.current)setStatus(data);}
+  catch(e){if(id===generation.current)setError(e instanceof Error?e.message:"Uni indisponível.");}
+  finally{if(id===generation.current)setStatusLoading(false);}
+ };
  const reloadThreads=async()=>{
   const id=generation.current;setLoadingHistory(true);
   try{const data=await invokeUni({action:"uni_threads",...base});if(id===generation.current)setThreads(data.threads||[]);}
@@ -41,17 +52,17 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  };
  const openThread=async(thread:Thread)=>{
   if(lock.current||busy||reading||listening)return;
-  const id=++generation.current;lock.current=true;setLoadingHistory(true);setError("");
+  stopSpeech();const id=++generation.current;lock.current=true;setLoadingHistory(true);setError("");
   try{
    const data=await invokeUni({action:"uni_history",...base,thread_id:thread.id});
    if(id!==generation.current)return;
-   setConversationVersion(v=>v+1);setThreadId(thread.id);setMessages((data.turns||[]).flatMap((t:any)=>[{role:"user",text:t.question},{role:"assistant",text:t.answer,model:t.model,sources:t.sources}]));setDraft("");setPhoto(null);setShowHistory(false);
+   setCompactMascot(true);setCopied(null);setConversationVersion(v=>v+1);setThreadId(thread.id);setMessages((data.turns||[]).flatMap((t:any)=>[{role:"user",text:t.question},{role:"assistant",text:t.answer,model:t.model,sources:t.sources}]));setDraft("");setPhoto(null);setShowHistory(false);
   }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:"Falha ao abrir conversa.");}
   finally{if(id===generation.current){setLoadingHistory(false);lock.current=false;}}
  };
  const newThread=()=>{
   if(lock.current||busy||reading||listening)return;
-  generation.current++;setConversationVersion(v=>v+1);setThreadId(null);setMessages([]);setDraft("");setPhoto(null);setError("");setShowHistory(false);setLoadingHistory(false);
+  stopSpeech();generation.current++;setCompactMascot(false);setCopied(null);setConversationVersion(v=>v+1);setThreadId(null);setMessages([]);setDraft("");setPhoto(null);setError("");setShowHistory(false);setLoadingHistory(false);
  };
  const deleteThread=async(thread:Thread)=>{
   if(lock.current||busy||reading||listening||!window.confirm("Excluir permanentemente esta conversa?"))return;
@@ -60,7 +71,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
    await invokeUni({action:"uni_delete",...base,thread_id:thread.id});
    if(id!==generation.current)return;
    setThreads(old=>old.filter(t=>t.id!==thread.id));
-   if(threadId===thread.id){setConversationVersion(v=>v+1);setThreadId(null);setMessages([]);}
+   if(threadId===thread.id){stopSpeech();setCompactMascot(false);setCopied(null);setConversationVersion(v=>v+1);setThreadId(null);setMessages([]);}
   }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:"Falha ao excluir.");}
   finally{if(id===generation.current){lock.current=false;setLoadingHistory(false);}}
  };
@@ -73,16 +84,17 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  };
  const speak=(text:string)=>{
   if(typeof speechSynthesis==="undefined")return;
-  speechSynthesis.cancel();
+  stopSpeech();
   const voice=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase()==="pt-br");
   if(!voice){setError("Não há voz local em português disponível neste dispositivo.");return;}
-  const id=generation.current;const utterance=new SpeechSynthesisUtterance(text);utterance.voice=voice;utterance.lang="pt-BR";
-  utterance.onend=utterance.onerror=()=>{if(id===generation.current)setSpeaking(false);};
+  const id=++voiceEpoch.current;const utterance=new SpeechSynthesisUtterance(text);utterance.voice=voice;utterance.lang="pt-BR";
+  utterance.onend=utterance.onerror=()=>{if(id===voiceEpoch.current)setSpeaking(false);};
   setSpeaking(true);speechSynthesis.speak(utterance);
  };
  const dictate=async()=>{
   if(listening){recognition.current?.stop();return;}
   if(lock.current||busy||reading)return;
+  stopSpeech();
   const API=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition;
   if(!API){setError("Ditado indisponível neste navegador.");return;}
   const id=generation.current;
@@ -99,19 +111,20 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  const send=async(question=draft):Promise<boolean>=>{
   if(lock.current||busy||reading||listening||!status||!question.trim())return false;
   if(research&&!confirmed){setError("Confirme que a pesquisa contém apenas informações públicas.");return false;}
-  lock.current=true;const id=++generation.current;
+  stopSpeech();lock.current=true;const id=++generation.current;
   const text=question.trim().slice(0,4000);
-  setBusy(true);setError("");setDraft("");setMessages(old=>[...old,{role:"user",text}]);
+  setBusy(true);setError("");setDraft("");setCopied(null);setMessages(old=>[...old,{role:"user",text}]);
   try{
    const data=await invokeUni({action:"uni_chat",...base,message:text,persist:true,thread_id:threadId,request_id:crypto.randomUUID(),image:photo,advanced,research,public_search_confirmed:confirmed});
    if(id!==generation.current)return false;
-   setThreadId(data.thread_id||threadId);setMessages(old=>[...old,{role:"assistant",text:data.text,model:data.model,sources:data.sources}]);setPhoto(null);setConfirmed(false);
+   setCompactMascot(true);setThreadId(data.thread_id||threadId);setMessages(old=>[...old,{role:"assistant",text:data.text,model:data.model,sources:data.sources}]);setPhoto(null);setConfirmed(false);
    if(data.history_saved===false)setError("Resposta recebida, mas o histórico não foi salvo.");
    window.dispatchEvent(new CustomEvent("union-ai-consumption",{detail:{organizationId}}));
    return true;
   }catch(e){if(id===generation.current){setMessages(old=>old.slice(0,-1));setDraft(text);setError(e instanceof Error?e.message:"Falha na consulta.");}return false;}
   finally{if(id===generation.current){setBusy(false);lock.current=false;}}
  };
+ const copyAnswer=async(text:string,index:number)=>{const id=generation.current;try{await navigator.clipboard.writeText(text);if(id===generation.current)setCopied(index);}catch{if(id===generation.current)setError("Não foi possível copiar a resposta.");}};
  const disabled=busy||reading||loadingHistory||listening;
  return <section className="flex min-h-[480px] flex-col rounded-xl border border-border bg-card">
   <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -126,12 +139,14 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
   </div>}
   <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-5">
    <div className="mx-auto flex w-full max-w-2xl flex-col items-center gap-2">
-    <UniMascot busy={busy} speaking={speaking} listening={listening}/>
-    <p role="status" className="text-xs text-muted-foreground">{listening?"Ouvindo…":speaking?"Falando…":busy?(photo?"Analisando imagem e contexto…":research?"Pesquisando documentação…":"Analisando sua dúvida…"):status?"Pronto para auxiliar no diagnóstico":"Verificando disponibilidade…"}</p>
+    <UniMascot busy={busy} speaking={speaking} listening={listening} photo={Boolean(photo)} research={research} error={Boolean(error)} unavailable={!status&&!statusLoading} compact={compactMascot}/>
+    <button type="button" aria-label={compactMascot?"Expandir mascote":"Recolher mascote"} onClick={()=>setCompactMascot(v=>!v)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">{compactMascot?<ChevronDown size={14}/>:<ChevronUp size={14}/>} {compactMascot?"Expandir mascote":"Recolher mascote"}</button>
+    <p role="status" className="text-xs text-muted-foreground">{listening?"Ouvindo…":speaking?"Falando…":busy?(photo?"Analisando imagem e contexto…":research?"Pesquisando documentação…":"Analisando sua dúvida…"):status?"Pronto para auxiliar no diagnóstico":statusLoading?"Verificando disponibilidade…":"Uni indisponível"}</p>
+    {!status&&!statusLoading&&<button type="button" onClick={()=>void retryStatus()} className="inline-flex items-center gap-1 rounded-md border border-border px-3 py-2 text-xs"><RefreshCw size={14}/> Tentar novamente</button>}
    </div>
    {!guided&&!messages.length&&<div className="mx-auto flex max-w-xl flex-wrap justify-center gap-2">{(orderId?["Analise esta OS e sugira os próximos testes seguros","Quais são as hipóteses de defeito?"]:["Preciso de ajuda para diagnosticar um equipamento","Como identificar um componente pela foto?"]).map(s=><button type="button" key={s} disabled={disabled||!status||research} onClick={()=>void send(s)} className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-muted">{s}</button>)}</div>}
    <div className="mx-auto flex max-h-[48vh] w-full max-w-3xl flex-col gap-3 overflow-y-auto" aria-live="polite">
-    {messages.map((m,i)=><div key={i} className={m.role==="user"?"ml-auto max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground":"mr-auto max-w-[95%] rounded-xl border border-border bg-muted/20 px-3 py-2 text-sm"}><div className="whitespace-pre-wrap break-words">{m.text}</div>{!!m.sources?.length&&<div className="mt-3 space-y-1 border-t border-border pt-2 text-xs"><p className="font-semibold">Fontes consultadas</p>{m.sources.map((s,j)=><div key={j}>{s.url?.startsWith("https://")?<a href={s.url} target="_blank" rel="noopener noreferrer" className="underline">{s.title}</a>:s.title} <span className="text-muted-foreground">· {s.scope==="company"?"Base da empresa":s.scope==="union"?"Base Union":"Web"}</span></div>)}</div>}{m.model&&<div className="mt-2 flex items-center justify-between gap-3 text-[10px] text-muted-foreground"><span>Uni · {m.model}</span><button type="button" aria-label="Ouvir resposta" onClick={()=>speaking?(speechSynthesis.cancel(),setSpeaking(false)):speak(m.text)}>{speaking?<Square size={14}/>:<Volume2 size={14}/>}</button></div>}</div>)}
+    {messages.map((m,i)=><div key={i} className={m.role==="user"?"ml-auto max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground":"mr-auto max-w-[95%] rounded-xl border border-border bg-muted/20 px-3 py-2 text-sm"}><div className="whitespace-pre-wrap break-words">{m.text}</div>{!!m.sources?.length&&<div className="mt-3 space-y-1 border-t border-border pt-2 text-xs"><p className="font-semibold">Referências recuperadas</p>{m.sources.map((s,j)=><div key={j}>{s.url?.startsWith("https://")?<a href={s.url} target="_blank" rel="noopener noreferrer" className="underline">{s.title}</a>:s.title} <span className="text-muted-foreground">· {s.scope==="company"?"Base da empresa":s.scope==="union"?"Base Union":"Web"}</span></div>)}</div>}{m.model&&<div className="mt-2 flex items-center justify-between gap-3 text-[10px] text-muted-foreground"><span>Uni · {m.model}</span><div className="flex items-center gap-3"><button type="button" aria-label="Copiar resposta" onClick={()=>void copyAnswer(m.text,i)} className="inline-flex items-center gap-1"><Copy size={14}/>{copied===i?"Copiado":""}</button><button type="button" aria-label={speaking?"Parar leitura":"Ouvir resposta"} onClick={()=>speaking?stopSpeech():speak(m.text)}>{speaking?<Square size={14}/>:<Volume2 size={14}/>}</button></div></div>}</div>)}
     {busy&&<span className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={15} className="animate-spin"/> Preparando resposta…</span>}
     <div ref={end}/>
    </div>
