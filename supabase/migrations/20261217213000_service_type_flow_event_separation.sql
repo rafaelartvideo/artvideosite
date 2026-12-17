@@ -171,7 +171,7 @@ begin
  elsif new.kind='delivery' and o.is_solved is true then
   if new.status='delivered' then perform private.set_order_flow_event(new.organization_id,new.order_id,'delivered');
   elsif new.status='cancelled' then perform private.set_order_flow_event(new.organization_id,new.order_id,'delivery_cancelled');
-  elsif new.status in ('requested','assigned','loaded','arrived') then
+  elsif new.status in ('requested','assigned') then
    region:=private.order_flow_region(o.organization_id,o.service_city,o.service_state);
    if region is not null then perform private.set_order_flow_event(new.organization_id,new.order_id,'delivery_'||region);end if;
   end if;
