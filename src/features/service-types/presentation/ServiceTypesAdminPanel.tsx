@@ -85,7 +85,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
   const safePage = Math.min(page, totalPages);
   const pagedItems = useMemo(() => [...items].sort((a, b) => String(a.title || "").localeCompare(String(b.title || ""), "pt-BR", { sensitivity: "base" })).slice(0, safePage * pageSize), [items, safePage, pageSize]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
-  const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.serviceTypes.all });
+  const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.serviceTypes.all }),queryClient.invalidateQueries({queryKey:queryKeys.orders.all}),queryClient.invalidateQueries({queryKey:queryKeys.orderSituations.all})]);
 
   const openNew = () => { if (!canCreate) return; setEditItem(null); setSituationFlow({}); setFieldErrors({}); setForm({ title: "", description: "", forecast_days: "", is_active: true, quote_workflow_enabled: false, is_disposal: false, generates_warranty: false, charge_customer: true, default_partner_id: "", enable_payment_proof_on_completion: true, enable_delivery_evidence_on_completion: false, selectedSituations: [] }); setFormOpen(true); };
   const openEdit = (item: any) => {
