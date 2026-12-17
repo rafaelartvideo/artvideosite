@@ -85,8 +85,8 @@ test("preferência da impressora é isolada por empresa e não redireciona impre
  try{
   const server={id:"one",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
   const chosen=JSON.stringify(["one","L42"]);
-  assert.equal(p.defaultSharedPrinter([server],"none"),chosen);
-  assert.equal(p.defaultSharedPrinter([{...server,last_seen_at:null}],"none"),chosen);
+  assert.equal(p.defaultSharedPrinter([server],"none"),"none");
+  assert.equal(p.defaultSharedPrinter([{...server,last_seen_at:null}],"none"),"none");
   assert.equal(p.defaultSharedPrinter([{...server,printers:["L42","A4"]}],"none"),"none");
   p.savePreferredPrinter("empresa1","user",chosen);
   assert.equal(p.readPreferredPrinter("empresa1","user"),chosen);
@@ -116,7 +116,7 @@ test("etiquetas usam navegador quando destino preferencial desativado, offline o
  assert.equal(p.resolveLabelDestination([{...server,last_seen_at:null}],chosen),"browser");
  assert.equal(p.resolveLabelDestination([],chosen),"browser");
  assert.equal(p.resolveLabelDestination([{...server,printers:["A4"]}],chosen),"browser");
- assert.equal(p.resolveLabelDestination([server],"none"),chosen);
+ assert.equal(p.resolveLabelDestination([server],"none"),"browser");
  assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Printer unavailable"}),true);
  assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Print server offline"}),true);
  assert.equal(p.isUnavailableQueueRejection({message:"Failed to fetch"}),false);
@@ -132,7 +132,17 @@ test("estação local é priorizada, celular escolhe destino e empresa alheia n�
  assert.equal(p.resolveStationDestination([a,b],va,{serverId:"b",printer:"L42"}),vb);
  assert.equal(p.resolveStationDestination([a,b],"none",null,true),"choose");
  assert.equal(p.resolveStationDestination([a],"none",null,true),"choose");
- assert.equal(p.resolveStationDestination([a,b],"none",{serverId:"foreign",printer:"L42"}),"choose");
+ assert.equal(p.resolveStationDestination([a,b],"none",{serverId:"foreign",printer:"L42"}),"browser");
+ assert.equal(p.resolveStationDestination([a],"none",null),"browser");
+ assert.equal(p.resolveStationDestination([a,b],va,null),"browser");
+ assert.equal(p.resolveStationDestination([a,b],"none",{serverId:"a",printer:"L42"}),va);
+ assert.equal(p.resolveStationDestination([{...a,enabled:false},b],vb,{serverId:"a",printer:"L42"}),"browser");
+ assert.equal(p.resolveStationDestination([{...a,last_seen_at:null},b],vb,{serverId:"a",printer:"L42"}),"browser");
+ assert.equal(p.resolveStationDestination([b],vb,{serverId:"foreign",printer:"L42"}),"browser");
+ assert.equal(p.canRememberStationPrinter(va,null,false),false);
+ assert.equal(p.canRememberStationPrinter(va,{serverId:"b",printer:"L42"},false),false);
+ assert.equal(p.canRememberStationPrinter(va,{serverId:"a",printer:"L42"},false),true);
+ assert.equal(p.canRememberStationPrinter(va,null,true),true);
  assert.equal(p.resolveStationDestination([{...a,enabled:false}],va,null),"browser");
  assert.equal(p.resolveStationDestination([a,b],vb,null,true),vb);
 });
@@ -155,4 +165,12 @@ test("calibração compartilhada é isolada por impressora e não soma deslocame
  const editor=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
  assert.match(direct,/rasterizeLabelPages\(calibratedLabelDesign/);
  assert.match(editor,/rasterizeLabelPages\(calibratedLabelDesign/);
+});
+
+test("todas as entradas de etiquetas usam a resolução da estação local",()=>{
+ for(const path of ["application/print-order-label-direct.ts","presentation/InventoryLabelDialog.tsx","presentation/PrintCenterPage.tsx"]){
+  const source=readFileSync(root+path,"utf8");
+  assert.match(source,/resolveStationDestination\(/);
+  assert.match(source,/detectLocalPrintStation/);
+ }
 });
