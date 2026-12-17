@@ -34,7 +34,7 @@ test("rotas, ACL, editor e impressão usam os componentes do CRM",async()=>{
  const canvas=readFileSync(root+"presentation/LabelCanvas.tsx","utf8");
  for(const [file,code] of [["PrintCenterPage.tsx",page],["LabelCanvas.tsx",canvas]])assert.ok((await transformWithEsbuild(code,file,{loader:"tsx"})).code);
  assert.match(page,/AdminSubsectionTabs/);assert.match(page,/AdminProgressiveTable/);
- assert.match(page,/hasPermission\("documents.print"\)/);
+ assert.match(page,/documents\.print_center\.manage/);assert.match(page,/documents\.quick_print\.use/);
  assert.match(page,/eq\("organization_id",org\)/);
  assert.match(canvas,/QRCodeSVG/);assert.match(canvas,/renderToStaticMarkup/);
  const sql=readFileSync("supabase/migrations/20261216191000_print_center.sql","utf8");
