@@ -40,6 +40,7 @@ grant select,insert on public.uni_turns to service_role;
 create table public.uni_knowledge (
  id uuid primary key default gen_random_uuid(),
  organization_id uuid references public.organizations(id),
+ source_order_id uuid references public.service_orders(id) on delete set null,
  category text not null default '',
  brand text not null default '',
  model text not null default '',
@@ -55,11 +56,13 @@ create table public.uni_knowledge (
  created_at timestamptz not null default now(),
  check(status<>'approved' or (approved_by is not null and approved_at is not null)),
  check(organization_id is not null or source_kind<>'validated_repair'),
+ check(source_order_id is null or (organization_id is not null and source_kind='validated_repair')),
  search_vector tsvector generated always as (
  to_tsvector('simple',coalesce(category,'')||' '||coalesce(brand,'')||' '||coalesce(model,'')||' '||coalesce(component,'')||' '||coalesce(title,'')||' '||coalesce(body,''))
  ) stored
 );
 create index uni_knowledge_search_idx on public.uni_knowledge using gin(search_vector) where status='approved';
+create unique index uni_knowledge_one_active_repair on public.uni_knowledge(organization_id,source_order_id) where source_order_id is not null and status<>'archived';
 create index uni_knowledge_org_idx on public.uni_knowledge(organization_id,status);
 alter table public.uni_knowledge enable row level security;
 revoke all on public.uni_knowledge from public,anon,authenticated;
