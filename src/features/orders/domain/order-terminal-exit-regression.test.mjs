@@ -365,7 +365,7 @@ test("descarte em duas etapas persiste tentativa, valida evidência atual e acei
   assert.ok(dialog.includes("!invalidStock"));
   assert.doesNotMatch(dialog,/acknowledged|setAcknowledged/);
   assert.ok(actions.includes("awaitingDisposal && <BtnPrimary"));
-  assert.ok(page.includes('slug:terminalOutcome==="disposal_confirmed"?"aguardando-descarte"'));
+  assert.ok(page.includes('terminal_pending_kind:attempt?(terminalOutcome==="disposal_confirmed"?"disposal":"unrepaired"):null'));
   for(const name of ["get_order_disposal_v1","start_order_disposal_v1","cancel_order_disposal_v1"])assert.ok(repo.includes(name));
   for(const required of ["drop constraint if exists terminal_disposal_requires_signature","if p_signature_request_id is not null then","if v_partner is not null and not exists(","trg_guard_order_disposal_transition","trg_guard_quote_during_disposal","m.created_at>=a.started_at","set situation_id=a.prior_situation_id","set completed_at=new.completed_at","physical_confirmed' is distinct from 'true'"]) assert.ok(sql.includes(required),required);
   assert.ok((await transformWithEsbuild(dialog,"OrderTerminalExitDialog.tsx",{loader:"tsx"})).code.length>100);

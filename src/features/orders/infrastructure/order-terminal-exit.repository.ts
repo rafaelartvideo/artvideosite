@@ -55,7 +55,7 @@ export async function completeOrderTerminalExit({
   });
   if(error)throw error;
   if(!data?.id)throw new Error("Encerramento não confirmado pelo servidor.");
-  return data as {id:string;order_id:string;outcome:OrderTerminalOutcome;completed_at:string;returned_to_stock:number};
+  return data as {id:string;order_id:string;outcome:OrderTerminalOutcome;completed_at:string;situation_id?:string;returned_to_stock:number};
 }
 
 export type UnrepairedReturnAttempt = {
@@ -88,6 +88,7 @@ export async function cancelUnrepairedReturn(organizationId:string,orderId:strin
 }
 
 export function isAwaitingUnrepairedReturn(order:any):boolean{
+  if(order?.terminal_pending_kind!==undefined)return order.terminal_pending_kind==="unrepaired";
   return order?.situation?.slug==="aguardando-retirada-sem-reparo"||
     String(order?.situation?.name||"").trim().toLowerCase()==="aguardando retirada sem reparo";
 }
@@ -117,5 +118,6 @@ export async function cancelDisposal(organizationId:string,orderId:string):Promi
   if(error)throw error;
 }
 export function isAwaitingDisposal(order:any):boolean{
+  if(order?.terminal_pending_kind!==undefined)return order.terminal_pending_kind==="disposal";
   return order?.situation?.slug==="aguardando-descarte" || String(order?.situation?.name||"").trim().toLowerCase()==="aguardando descarte";
 }

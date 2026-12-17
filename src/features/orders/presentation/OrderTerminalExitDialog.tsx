@@ -107,7 +107,7 @@ export function OrderTerminalExitDialog({
   onSignatureDraft?:(draft:{phone:string;name:string;message:string},link:string)=>void;
   onNotifyCustomer?:(message:string,onSent:(conversationId:string,providerMessageId:string)=>Promise<void>)=>void;
   notificationConversationOpen?:boolean;
-  onDone:(result:{id:string;outcome:OrderTerminalOutcome;completed_at:string;returned_to_stock:number})=>void;
+  onDone:(result:{id:string;outcome:OrderTerminalOutcome;completed_at:string;situation_id?:string;returned_to_stock:number})=>void;
 }){
   const cfg=TERMINAL_CONFIG[outcome];
   const org=String(order.organization_id||"");

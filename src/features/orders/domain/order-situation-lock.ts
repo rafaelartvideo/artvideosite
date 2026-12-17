@@ -5,6 +5,7 @@ export function isOrderSituationLocked(order: {
   quote_proposal?: { status?: string | null } | { status?: string | null }[] | null;
   return_root_id?: unknown;
   return_classification?: string | null;
+  terminal_pending_kind?: string | null;
   completed_at?: unknown;
   cancelled_at?: unknown;
   order_status?: { name?: string | null } | null;
@@ -18,10 +19,10 @@ export function isOrderSituationLocked(order: {
   const quoteLocked = quoteExecutionAllowed === false || (quoteExecutionAllowed === undefined && needsQuote && quote?.status !== "approved");
   return Boolean(order.completed_at || order.cancelled_at || quoteLocked)
     || Boolean(order.return_root_id && (!order.return_classification || order.return_classification === "analysis"))
-    || order.situation?.slug === "aguardando-descarte"
+    || (order.terminal_pending_kind!==undefined ? Boolean(order.terminal_pending_kind) : (order.situation?.slug === "aguardando-descarte"
     || String(order.situation?.name || "").trim().toLocaleLowerCase("pt-BR") === "aguardando descarte"
     || order.situation?.slug === "aguardando-retirada-sem-reparo"
-    || String(order.situation?.name || "").trim().toLocaleLowerCase("pt-BR") === "aguardando retirada sem reparo"
+    || String(order.situation?.name || "").trim().toLocaleLowerCase("pt-BR") === "aguardando retirada sem reparo"))
     || statusName === "fechada"
     || statusName === "cancelada";
 }
