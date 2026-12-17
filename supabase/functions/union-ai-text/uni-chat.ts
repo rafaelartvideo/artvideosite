@@ -41,6 +41,21 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  if(!permissions.has("uni.use"))return respond({error:"Sem permissão para utilizar o Uni."},403);
  const {data:entitlement,error:entitlementError}=await db.from("uni_agent_entitlements").select("monthly_budget_usd,allow_advanced,allow_web_search").eq("organization_id",organizationId).maybeSingle();
  if(entitlementError||!entitlement)return respond({error:"Licenciamento do Uni ainda indisponível."},403);
+ // A repair memory is a user-reviewed draft, never an automatic copy of customer records.
+ if(body.action==="uni_repair_draft"){
+  if(!orderId||body.technician_context===true||!permissions.has("uni.knowledge.manage")||!permissions.has("orders.view")||!permissions.has("orders.details.view"))return respond({error:"Sem permissão para registrar memória desta OS."},403);
+  const {data:order,error}=await userClient.from("service_orders").select("id,is_solved,completed_at,cancelled_at,closure_outcome").eq("id",orderId).eq("organization_id",organizationId).maybeSingle();
+  if(error||!order)return respond({error:"OS não disponível para seu perfil."},403);
+  if(order.is_solved!==true||!order.completed_at||order.cancelled_at||order.closure_outcome&&order.closure_outcome!=="repaired")return respond({error:"Somente reparos concluídos e confirmados podem gerar memória técnica."},409);
+  const value=(key:string,max:number)=>typeof body[key]==="string"?redact(body[key],max).trim():"";
+  const category=value("category",100),brand=value("brand",100),model=value("model",120),component=value("component",120);
+  const symptoms=value("symptoms",1200),tests=value("tests",1600),cause=value("cause",1200),solution=value("solution",1600);
+  if(!category||!brand||!model||!symptoms||!tests||!cause||!solution||body.confirm_validated!==true||body.confirm_no_personal_data!==true)return respond({error:"Preencha identificação, sintomas, testes, causa, solução e confirme a revisão."},400);
+  const {data:entry,error:saveError}=await db.from("uni_knowledge").insert({organization_id:organizationId,source_order_id:orderId,created_by:userId,category,brand,model,component,title:("Reparo confirmado · "+brand+" "+model).slice(0,180),body:["Sintomas: "+symptoms,"Testes confirmados: "+tests,"Causa: "+cause,"Solução: "+solution].join("\n"),source_kind:"validated_repair",status:"draft"}).select("id").single();
+  if(saveError?.code==="23505")return respond({error:"Esta OS já possui memória técnica ativa. Revise-a na base técnica."},409);
+  if(saveError||!entry)return respond({error:"Não foi possível registrar a memória técnica."},503);
+  return respond({success:true,entry_id:entry.id});
+ }
  let context="";
  let equipmentQuery="";
  if(orderId&&body.technician_context===true){
@@ -69,7 +84,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  }
  // Reauthorize every read/delete/send and invalidate old OS threads if permission scope changes.
  const scope={organizationId,userId,orderId:orderId||null,technicianContext:Boolean(orderId&&body.technician_context===true),
-  permissionScope:orderId?[...permissions].filter(k=>String(k).startsWith("orders.")||String(k).startsWith("technician_panel.")||String(k).startsWith("uni.")).sort().join("|"):"general"};
+  permissionScope:[...permissions].filter(k=>String(k).startsWith("uni.")||(orderId&&(String(k).startsWith("orders.")||String(k).startsWith("technician_panel.")))).sort().join("|")};
  if(["uni_threads","uni_history","uni_delete"].includes(body.action))return await handleUniHistory(db,scope,body,respond);
  if(["uni_status","uni_usage","uni_knowledge_list","uni_knowledge_create","uni_knowledge_review"].includes(body.action)){
   if(orderId)return respond({error:"Ação administrativa não vinculada à OS."},400);
