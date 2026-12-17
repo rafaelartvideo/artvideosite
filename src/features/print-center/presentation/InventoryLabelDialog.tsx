@@ -10,7 +10,7 @@ import {listProductVariations} from "@/features/products/infrastructure/product-
 import {readOrderLabelLayout} from "@/features/orders/domain/order-label-print";
 import {openPrintWindow} from "@/features/documents/domain/order-print-document";
 import {inventoryLabelSeed,inventoryLabelDesign} from "../domain/inventory-label";
-import {printerPaper,safePrintDesign} from "../domain/adaptive-label";
+import {printerPaper,safePrintDesign,readBrowserLabelPaper} from "../domain/adaptive-label";
 import {DEFAULT_PAPER,validDesign} from "../domain/label-design";
 import {resolveStationDestination,detectLocalPrintStation,isMobilePrintClient,printerOptions,readPreferredPrinter,savePreferredPrinter,availableSharedPrinter,isUnavailableQueueRejection,canRememberStationPrinter} from "../domain/printer-preference";
 import {dispatchSharedLabel,recordBrowserLabel} from "../application/shared-label-dispatch";
@@ -35,7 +35,7 @@ export function InventoryLabelDialog({organizationId,product,products,onClose}:{
  const catalogProduct=products.find(p=>String(p.id)===selectedId);
  const record=selected?{...(catalogProduct||{}),name:selected.name,sku:selected.sku||catalogProduct?.inventory?.sku||"",barcode:selected.barcode||""}:selectedId===String(product.id)?product:null;
  const seed=useMemo(()=>record?inventoryLabelSeed(record,selected?.variation_label||""):null,[record?.name,record?.sku,record?.inventory?.sku,record?.barcode,record?.manufacturer_code,record?.brands?.name,selected?.variation_label]);
- const localPaper=useMemo(()=>{const p=readOrderLabelLayout();return {...DEFAULT_PAPER,width:p.width,height:p.height,gap:p.gap,margin:p.margin,offset:p.verticalOffset};},[]);
+ const localPaper=useMemo(()=>{const p=readOrderLabelLayout();return readBrowserLabelPaper(organizationId)??{...DEFAULT_PAPER,width:p.width,height:p.height,gap:p.gap,margin:p.margin,offset:p.verticalOffset};},[organizationId]);
  const options=printerOptions(servers.data||[]);
  const automatic=resolveStationDestination(servers.data||[],saved,station.data||null,isMobilePrintClient());
  const requested=selection??(automatic==="choose"?"none":automatic);
