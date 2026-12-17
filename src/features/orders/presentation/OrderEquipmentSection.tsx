@@ -138,11 +138,13 @@ export function OrderEquipmentSection({
         sort_order: 0,
       },
     }));
-  const displayedTechnicalFields = (disposalMode ? [] : [...technicalFields, ...historicalFields])
+  const serialRelation = technicalFields.find(relation => relation.technical_field?.field_key === "numero_serie" && relation.technical_field?.is_active !== false);
+  const serialRequired = !disposalMode && (intakeMode || Boolean(serialRelation?.required) || (rules.fields.serial_number?.mode === "required" && rules.fields.serial_number?.stage === "create"));
+  const displayedTechnicalFields = (disposalMode ? [] : [...technicalFields.filter(relation => relation.technical_field?.is_active !== false), ...historicalFields])
     .filter(relation => relation.technical_field?.field_key !== "numero_serie")
     .sort((first, second) => first.sort_order - second.sort_order);
   // Mostrar a série apenas para equipamentos com campo extra; preservar dados históricos.
-  const showSerial = intakeMode || disposalMode || (technicalFields.some(relation =>
+  const showSerial = intakeMode || disposalMode || serialRequired || (technicalFields.some(relation =>
     relation.technical_field?.field_key === "numero_serie"
       && relation.technical_field?.is_active !== false
   ) || Boolean(editingOS && String(form.serial_number || form.serial_number_original || "").trim()) || (receiving && form.equipment_provisional_fields.includes("serial_number")))
@@ -296,7 +298,7 @@ export function OrderEquipmentSection({
           <div className="min-w-0 w-full flex-1">
             <FInput
               label="NÚMERO DE SÉRIE"
-              required={intakeMode||!disposalMode&&!editingOS&&rules.fields.serial_number?.mode==="required"&&rules.fields.serial_number?.stage==="create"}
+              required={serialRequired}
               className="w-full"
               type="text"
               value={form.serial_number || ""}
