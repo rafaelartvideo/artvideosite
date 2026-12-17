@@ -163,8 +163,8 @@ test("calibração compartilhada é isolada por impressora e não soma deslocame
  assert.equal(d.paper.offset,4);
  const direct=readFileSync(root+"application/shared-label-dispatch.ts","utf8");
  const editor=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
- assert.match(direct,/rasterizeLabelPages\(calibratedLabelDesign/);
- assert.match(editor,/rasterizeLabelPages\(calibratedLabelDesign/);
+ assert.match(direct,/preparePrinterLabel\(design,server,printer\)/);
+ assert.match(editor,/preparePrinterLabel\(d,server,printer\)/);
 });
 
 test("todas as entradas de etiquetas usam a resolução da estação local",()=>{
@@ -173,4 +173,51 @@ test("todas as entradas de etiquetas usam a resolução da estação local",()=>
   assert.match(source,/resolveStationDestination\(/);
   assert.match(source,/detectLocalPrintStation/);
  }
+});
+
+test("mídia adaptativa por impressora, área segura, texto e resolução",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:[root+"domain/adaptive-label.ts"],bundle:true,format:"esm",platform:"node",write:false});
+ const a=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ const base=m.initialDesign(m.DEFAULT_PAPER);
+ const target={width:50,height:30,columns:1,gap:0,margin:1,maxWidth:52,offset:0};
+ const server={id:"a",name:"A",enabled:true,last_seen_at:null,printers:["L42","Zebra"],printer_offsets:{Zebra:4},printer_media:{Zebra:{paper:target,horizontalOffset:-2,dpi:300}}};
+ const prepared=a.preparePrinterLabel(base,server,"Zebra");
+ assert.equal(prepared.paper.width,50);assert.equal(prepared.paper.columns,1);assert.equal(prepared.paper.offset,4);assert.equal(prepared.paper.horizontalOffset,-2);assert.equal(prepared.paper.dpi,300);
+ assert.equal(a.preparePrinterLabel(base,server,"L42").paper.width,32);
+ for(const p of [m.DEFAULT_PAPER,target,m.PAPER_A4,{...m.DEFAULT_PAPER,width:20,height:15,columns:2,maxWidth:45}]){
+  for(const offset of [-5,0,4,5]){
+   const design=a.adaptDesignToPaper(base,{...p,offset,horizontalOffset:offset});
+   const fitted=a.safePrintDesign(design);
+   assert.equal(fitted.paper.offset,0);
+   for(const e of fitted.elements){assert.ok(e.x>=0&&e.y>=0);assert.ok(e.x+e.w<=p.width+.001&&e.y+e.h<=p.height+.001);}
+   const text=a.fitLabelText("Samsung Cabo USB-A para USB Tipo-C 1 Metro",fitted.elements[0]);
+   assert.ok(text.font>0&&text.lines.length>0);
+  }
+ }
+ const ratio=a.printRasterRatio(210,297,300);assert.ok(210*ratio<3000&&297*ratio<3500&&210*297*ratio*ratio<9000000);
+ assert.equal(base.paper.width,32);
+});
+
+test("calibração não corta texto, QR ou código de estoque e preserva papel local por empresa",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:[root+"domain/adaptive-label.ts",root+"domain/inventory-label.ts"],bundle:true,format:"esm",platform:"node",write:false,outdir:"out"});
+ const load=async(name)=>import("data:text/javascript;base64,"+Buffer.from(outputFiles.find(f=>f.path.endsWith(name+".js")).text).toString("base64"));
+ const a=await load("adaptive-label"),inventory=await load("inventory-label");
+ const d=m.initialDesign(m.DEFAULT_PAPER);
+ const before=a.safePrintDesign(d);
+ const after=a.safePrintDesign({...d,paper:{...d.paper,offset:4}});
+ assert.ok(after.elements[0].y>before.elements[0].y);
+ assert.equal(after.paper.offset,0);
+ const values={produto:"Cabo Samsung USB-A para USB Tipo-C de 1 metro",sku:"1234",marca:"Samsung",codigo_produto:"GH39-02028A"};
+ for(const p of [m.DEFAULT_PAPER,{width:40,height:30,columns:1,gap:0,margin:1,maxWidth:42,offset:0},{width:50,height:50,columns:1,gap:0,margin:1,maxWidth:52,offset:0}]){
+  const stock=inventory.inventoryLabelDesign({...p,offset:4},values);
+  assert.ok(m.validDesign(stock,values));
+  const fitted=a.safePrintDesign(stock,values);
+  assert.doesNotThrow(()=>a.assertPrintableCodes(fitted,values));
+  for(const e of fitted.elements){assert.ok(e.x>=0&&e.y>=0&&e.x+e.w<=p.width+.001&&e.y+e.h<=p.height+.001);}
+ }
+ const data=new Map(),prior=globalThis.localStorage;
+ globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ try{a.saveBrowserLabelPaper("a",m.DEFAULT_PAPER);assert.equal(a.readBrowserLabelPaper("a").width,32);assert.equal(a.readBrowserLabelPaper("b"),null);a.saveBrowserLabelPaper("a",null);assert.equal(a.readBrowserLabelPaper("a"),null);}finally{if(prior===undefined)delete globalThis.localStorage;else globalThis.localStorage=prior;}
 });

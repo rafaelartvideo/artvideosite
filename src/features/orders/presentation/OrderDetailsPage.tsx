@@ -65,7 +65,7 @@ import { notifyPhoneCallIntegration, phoneContactLinks } from "../domain/order-c
 import { PRINT_TEMPLATE_TYPE_LABELS, type PrintTemplate } from "@/features/documents/domain/print-template";
 import { buildOrderPrintDocumentHtml, openPrintWindow, renderOrderPrintDocument } from "@/features/documents/domain/order-print-document";
 import { freezeOrderPrintPdf } from "@/features/documents/domain/order-print-pdf-freeze";
-import { renderServiceOrderLabel, orderLabelHeading } from "../domain/order-label-print";
+import { orderLabelHeading } from "../domain/order-label-print";
 import { createWarrantyCertificatePdfFile, issueWarrantyCertificate, loadWarrantyCertificate, printWarrantyCertificate } from "../application/order-warranty";
 import { loadPrintTemplateEditorValue } from "@/features/documents/infrastructure/documents.repository";
 import { sendOrderDocumentEmail } from "@/features/documents/infrastructure/order-document-email.repository";
@@ -745,7 +745,7 @@ export function OrderDetailsPage(props: Props) {
       }
       const popup=openPrintWindow();
       if(!popup){notifyAdmin("Selecione uma impressora padrão na Central de impressão ou permita pop-ups para imprimir.","error");return;}
-      try{renderServiceOrderLabel(popup,labelOrder,undefined,numberMode);}catch(error){popup.close();throw error;}
+      try{const {renderOrderLabelForBrowser}=await import("@/features/print-center/application/print-order-label-direct");renderOrderLabelForBrowser(popup,activeOrganizationId||detail.organization_id||"",labelOrder,numberMode);}catch(error){popup.close();throw error;}
     }catch(error){notifyAdmin(systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),"error");}
     finally{setLabelPrinting(false);}
   };

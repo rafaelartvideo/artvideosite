@@ -1,4 +1,4 @@
-export type SharedPrinterServer={id:string;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>};
+export type SharedPrinterServer={id:string;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>;printer_media?:Record<string,import("./adaptive-label").PrinterMedia>};
 export const serverOnline=(s:SharedPrinterServer)=>s.enabled&&!!s.last_seen_at&&Date.now()-new Date(s.last_seen_at).getTime()<7*60*1000;
 const key=(org:string,uid:string)=>"union-print-destination:"+org+":"+uid;
 export function readPreferredPrinter(org:string,uid:string):string{
