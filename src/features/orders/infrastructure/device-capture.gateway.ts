@@ -186,6 +186,7 @@ export async function uploadDeviceCapturePhoto(
   kind: DeviceCapturePhotoKind,
   file: File,
   quoteItemId?:string,
+  uploadId?:string,
 ) {
   const preparedFile = await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
   const body = new FormData();
@@ -194,6 +195,7 @@ export async function uploadDeviceCapturePhoto(
   body.append("token", token);
   body.append("kind", kind);
   if(quoteItemId)body.append("quote_item_id",quoteItemId);
+  if(uploadId)body.append("upload_id",uploadId);
   body.append("file", preparedFile, preparedFile.name);
   const { data, error } = await supabase.functions.invoke("device-capture", { body });
   if (error) throw new Error("Não foi possível enviar a foto.");

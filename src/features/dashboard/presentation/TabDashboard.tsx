@@ -1,9 +1,8 @@
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSkeleton";
-import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
@@ -64,9 +63,11 @@ import {
   type DashboardMetricTone,
   type DashboardSlaChartPoint,
 } from "./DashboardUi";
-import { DashboardOrderChartPanel, type DashboardOrderChartKey, type DashboardOrderChartMode } from "./DashboardOrderChartPanel";
+import { DashboardOrderChartPanel, DASHBOARD_ORDER_CLOSURE_FILTERS, ORDER_CLOSURE_LABELS, type DashboardOrderClosureFilter, type DashboardOrderChartKey, type DashboardOrderChartMode } from "./DashboardOrderChartPanel";
 import { DashboardWidgetSettings, useDashboardWidgetSettings } from "./DashboardWidgetSettings";
 import { DashboardOrderSelectionDialog } from "./DashboardOrderSelectionDialog";
+import { DashboardOverviewFast } from "./DashboardOverviewFast";
+const DashboardPbx = lazy(() => import("./DashboardPbx").then(({DashboardPbx}) => ({default:DashboardPbx})));
 const DashboardAttendances = lazy(() => import("./DashboardAttendances").then(({DashboardAttendances}) => ({default:DashboardAttendances})));
 
 type TabDashboardProps = {
@@ -148,6 +149,7 @@ type OrderDistributionSelection = {
   name: string;
   total: number;
   slaState?: DashboardSlaState | null;
+  closureFilter?: DashboardOrderClosureFilter;
 };
 
 const ORDER_SELECTION_LABELS: Record<OrderDistributionKind,string> = {
@@ -169,7 +171,6 @@ type DashboardReturnState = {
   activeModule: DashboardModule;
   periodDays: number;
   orderDistributionSelection: OrderDistributionSelection | null;
-  orderDistributionPage: number;
 };
 
 function distributionPoints(items: DashboardOrderDistributionItem[], kind: OrderDistributionKind): DashboardChartPoint[] {
@@ -305,8 +306,10 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
   const [periodDays, setPeriodDays] = useState(returnState?.periodDays || 30);
   const [metricSelection, setMetricSelection] = useState<MetricSelection | null>(null);
   const [orderDistributionSelection, setOrderDistributionSelection] = useState<OrderDistributionSelection | null>(returnState?.orderDistributionSelection || null);
-  const [orderClosureFilter, setOrderClosureFilter] = useState<"all" | "open" | "closed">("all");
-  const [orderDistributionPage, setOrderDistributionPage] = useState(Math.max(1, returnState?.orderDistributionPage || 1));
+  const [orderClosureFilter, setOrderClosureFilter] = useState<DashboardOrderClosureFilter>(returnState?.orderDistributionSelection?.closureFilter || "open");
+  const [orderCardFilters,setOrderCardFilters]=useState<Partial<Record<DashboardOrderChartKey,DashboardOrderClosureFilter>>>({});
+  const orderCardFilter=(key:DashboardOrderChartKey):DashboardOrderClosureFilter=>orderCardFilters[key]||"open";
+  const setOrderCardFilter=(key:DashboardOrderChartKey,filter:DashboardOrderClosureFilter)=>setOrderCardFilters(current=>({...current,[key]:filter}));
   const [orderCardModes,setOrderCardModes] = useState<Record<string,DashboardOrderChartMode>>(
     ()=>readOrderCardModes(activeOrganizationId,user?.id));
   const widgetSettings=useDashboardWidgetSettings(activeOrganizationId,user?.id||null);
@@ -344,6 +347,7 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
     staleTime:5*60_000,refetchOnWindowFocus:false,retry:false,
   });
   const canViewAttendanceDashboard=canRequestAttendanceDashboard && attendanceManagerQuery.data===true;
+  const canViewPbxDashboard=hasModule("pbx") && hasPermission("pbx.view");
   const access = useMemo<DashboardAccess>(() => ({
     orders: hasPermission("orders.view"),
     registrations: hasPermission("customers.view") || hasPermission("employees.view"),
@@ -360,8 +364,8 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
     { id: "agenda" as const, label: "Agenda", icon: CalendarDays, visible: access.agenda },
     { id: "quotes" as const, label: "Orçamentos", icon: FileText, visible: access.quotes },
     { id: "finance" as const, label: "Financeiro", icon: Banknote, visible: access.orders },
-    { id: "attendances" as const, label: "Atendimentos", icon: MessageSquare, visible: canViewAttendanceDashboard },
-  ].filter(item => item.visible), [access, canViewAttendanceDashboard]);
+    { id: "attendances" as const, label: "Atendimentos", icon: MessageSquare, visible: canViewAttendanceDashboard || canViewPbxDashboard },
+  ].filter(item => item.visible), [access, canViewAttendanceDashboard, canViewPbxDashboard]);
 
   const dashboardAccess = useMemo<DashboardAccess>(() => ({
     orders: access.orders && (activeModule === "overview" || activeModule === "finance" || activeModule === "quotes"),
@@ -386,65 +390,62 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
     organizationRef.current = activeOrganizationId;
     selectionUserRef.current = user?.id;
     setOrderDistributionSelection(null);
-    setOrderClosureFilter("all");
-    setOrderDistributionPage(1);
+    setOrderCardFilters({});
+    setOrderClosureFilter("open");
     setMetricSelection(null);
   }, [activeOrganizationId,user?.id]);
 
   const dashboardQuery = useQuery({
     queryKey: queryKeys.admin.dashboard(activeOrganizationId || "no-organization", periodDays, accessScope),
     queryFn: () => loadDashboardOverview({ organizationId: activeOrganizationId!, periodDays, access: dashboardAccess }),
-    enabled: Boolean(activeOrganizationId && activeModule !== "orders" && activeModule !== "attendances"),
+    enabled: Boolean(activeOrganizationId && activeModule !== "overview" && activeModule !== "orders" && activeModule !== "attendances"),
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     retry: false, // Evita multiplicar RPCs quando o servidor retorna timeout 57014.
   });
 
-  const orderSummaryNeeded=["metrics","situation","status"]
-    .some(key=>widgetSettings.isVisible("orders",key));
-  const ordersSummaryQuery = useQuery({
-    queryKey: ["dashboard", "orders-summary", activeOrganizationId, periodDays],
-    queryFn: () => loadDashboardOrdersSummary({
-      organizationId: activeOrganizationId!,
-      periodDays,
-    }),
-    enabled: Boolean(activeOrganizationId && activeModule === "orders" && orderSummaryNeeded),
-    staleTime: 5 * 60_000,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
-
-  const orderChartsVisible=["opened","service_type","equipment_type","equipment_model","quote_approved","quote_rejected"]
-    .some(key=>widgetSettings.isVisible("orders",key));
-  const orderChartsQuery=useQuery({
-    queryKey:["dashboard","order-charts",activeOrganizationId,periodDays],
-    queryFn:()=>loadDashboardOrdersCharts({organizationId:activeOrganizationId!,periodDays}),
-    // Consulta agregada só inicia depois do resumo, para não concorrerem
-    // pelo mesmo conjunto de OS na primeira abertura da seção.
-    enabled:Boolean(activeOrganizationId && activeModule==="orders" && orderChartsVisible
-      && (!orderSummaryNeeded || ordersSummaryQuery.isSuccess)),
-    staleTime:5*60_000,
-    refetchOnWindowFocus:false,
-    retry:false,
-  });
+  const summaryKeys = ["situation","status"] as const;
+  const analyticsKeys = ["opened","service_type","equipment_type","equipment_model","quote_approved","quote_rejected"] as const;
+  const orderSummaryNeeded=["metrics",...summaryKeys].some(key=>widgetSettings.isVisible("orders",key));
+  const summaryNeededFor=(scope:DashboardOrderClosureFilter)=> (scope==="open" && widgetSettings.isVisible("orders","metrics")) || summaryKeys.some(key=>widgetSettings.isVisible("orders",key)&&orderCardFilter(key)===scope);
+  const summaryQueries=useQueries({queries:DASHBOARD_ORDER_CLOSURE_FILTERS.map(scope=>({
+    queryKey:["dashboard","orders-summary-scoped",activeOrganizationId,user?.id,periodDays,scope],
+    queryFn:()=>loadDashboardOrdersSummary({organizationId:activeOrganizationId!,periodDays,closureFilter:scope}),
+    enabled:Boolean(activeOrganizationId && user?.id && access.orders && activeModule==="orders" && summaryNeededFor(scope)),
+    staleTime:5*60_000,refetchOnWindowFocus:false,retry:false,
+  }))});
+  const summaryFor=(scope:DashboardOrderClosureFilter)=>summaryQueries[DASHBOARD_ORDER_CLOSURE_FILTERS.indexOf(scope)];
+  const ordersSummaryQuery=summaryFor("open");
+  const chartQueries=useQueries({queries:DASHBOARD_ORDER_CLOSURE_FILTERS.map(scope=>({
+    queryKey:["dashboard","order-charts-scoped",activeOrganizationId,user?.id,periodDays,scope],
+    queryFn:()=>loadDashboardOrdersCharts({organizationId:activeOrganizationId!,periodDays,closureFilter:scope}),
+    enabled:Boolean(activeOrganizationId && user?.id && access.orders && activeModule==="orders"
+      && analyticsKeys.some(key=>widgetSettings.isVisible("orders",key)&&orderCardFilter(key)===scope)
+      && (!summaryNeededFor(scope)||summaryFor(scope).isSuccess||summaryFor(scope).isError)),
+    staleTime:5*60_000,refetchOnWindowFocus:false,retry:false,
+  }))});
+  const chartsFor=(key:DashboardOrderChartKey)=>chartQueries[DASHBOARD_ORDER_CLOSURE_FILTERS.indexOf(orderCardFilter(key))];
   const orderSelectionActive = Boolean(activeOrganizationId && user?.id && access.orders && activeModule === "orders"
     && orderDistributionSelection && organizationRef.current === activeOrganizationId && selectionUserRef.current === user?.id);
-  const orderGroupPageQuery = useQuery({
-    queryKey: [
-      "dashboard", "orders-selection-page", activeOrganizationId, user?.id, periodDays,
-      orderDistributionSelection?.kind || "none",
-      orderDistributionSelection?.id ?? null,
-      orderDistributionSelection?.value ?? null,
-      orderDistributionSelection?.slaState ?? null,
-      orderClosureFilter, orderDistributionPage, DASHBOARD_ORDER_PAGE_SIZE,
-    ],
-    queryFn: ({signal}) => loadDashboardOrderSelectionPage({
+  const orderSelectionKey = [
+    "dashboard", "orders-selection-progressive", activeOrganizationId, user?.id, periodDays,
+    orderDistributionSelection?.kind || "none",
+    orderDistributionSelection?.id ?? null,
+    orderDistributionSelection?.value ?? null,
+    orderDistributionSelection?.slaState ?? null,
+    orderClosureFilter, DASHBOARD_ORDER_PAGE_SIZE,
+  ] as const;
+  const orderGroupPageQuery = useInfiniteQuery({
+    queryKey: orderSelectionKey,
+    initialPageParam: 1,
+    queryFn: ({signal, pageParam}) => loadDashboardOrderSelectionPage({
       organizationId: activeOrganizationId!, kind: orderDistributionSelection!.kind,
       groupId: orderDistributionSelection!.id,
       value: orderDistributionSelection!.value ?? null,
       slaState: orderDistributionSelection!.slaState || null,
-      closureFilter: orderClosureFilter, periodDays, page: orderDistributionPage, pageSize: DASHBOARD_ORDER_PAGE_SIZE, signal,
+      closureFilter: orderClosureFilter, periodDays, page: pageParam, pageSize: DASHBOARD_ORDER_PAGE_SIZE, signal,
     }),
+    getNextPageParam: (lastPage, pages, lastPageParam) => lastPage.rows.length > 0 && lastPageParam * DASHBOARD_ORDER_PAGE_SIZE < (pages[0]?.total ?? 0) ? lastPageParam + 1 : undefined,
     enabled: orderSelectionActive,
     staleTime: 60_000, refetchOnWindowFocus: false, retry: false,
   });
@@ -496,15 +497,16 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
   const convertedQuoteIds = new Set(data.orders.map(order => order.quote_request_id).filter(Boolean));
   const fmtDate = (value?: string | null) => formatDateOnly(value, "—");
   const open = (tab: AdminTab) => onNavigate?.(tab);
-  const selectedOrderTotal = orderGroupPageQuery.data?.total ?? (orderClosureFilter === "all" ? orderDistributionSelection?.total ?? 0 : 0);
-  const selectedOrderTotalPages = Math.max(1, Math.ceil(selectedOrderTotal / DASHBOARD_ORDER_PAGE_SIZE));
-  const safeOrderDistributionPage = Math.min(orderDistributionPage, selectedOrderTotalPages);
-  const closeOrderSelection = () => { setOrderDistributionSelection(null); setOrderClosureFilter("all"); setOrderDistributionPage(1); };
+  const selectedOrderTotal = orderGroupPageQuery.data?.pages[0]?.total ?? (orderClosureFilter === orderDistributionSelection?.closureFilter ? orderDistributionSelection?.total ?? 0 : 0);
+  const selectedOrderRows = useMemo(() => Array.from(new Map(
+    (orderGroupPageQuery.data?.pages ?? []).flatMap(page => page.rows).map(row => [row.row_key || row.id, row] as const)
+  ).values()), [orderGroupPageQuery.data]);
+  const closeOrderSelection = () => { setOrderDistributionSelection(null); setOrderClosureFilter("open"); };
   const selectOrderGroup = (next: OrderDistributionSelection) => {
     setMetricSelection(null);
-    setOrderDistributionSelection(next);
-    setOrderClosureFilter("all");
-    setOrderDistributionPage(1);
+    const filter = next.kind==="metric_completed"?"closed":next.kind.startsWith("metric_")?"open":orderCardFilter(next.kind as DashboardOrderChartKey);
+    setOrderDistributionSelection({...next,closureFilter:filter});
+    setOrderClosureFilter(filter);
   };
   const selectedTitle = orderDistributionSelection
     ? ORDER_SELECTION_LABELS[orderDistributionSelection.kind] + (orderDistributionSelection.kind.startsWith("metric_") ? "" : " · " + orderDistributionSelection.name)
@@ -512,11 +514,8 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
   const selectedSubtitle = orderDistributionSelection
     ? [`${selectedOrderTotal} ${orderDistributionSelection.kind.startsWith("quote_") ? (selectedOrderTotal===1?"orçamento":"orçamentos") : (selectedOrderTotal===1?"ordem":"ordens")}`,
       orderDistributionSelection.slaState ? SLA_STATE_LABELS[orderDistributionSelection.slaState] : null,
-      ["situation","status","metric_active","metric_waiting"].includes(orderDistributionSelection.kind) ? "Todas as OS" : `Últimos ${periodDays} dias`,
+      ["situation","status","metric_active","metric_waiting"].includes(orderDistributionSelection.kind) ? `${ORDER_CLOSURE_LABELS[orderClosureFilter]} · todo o histórico` : `${ORDER_CLOSURE_LABELS[orderClosureFilter]} · Últimos ${periodDays} dias`,
     ].filter(Boolean).join(" · ") : "";
-  useEffect(() => {
-    if (orderGroupPageQuery.data && orderDistributionPage > selectedOrderTotalPages) setOrderDistributionPage(selectedOrderTotalPages);
-  }, [orderDistributionPage, selectedOrderTotalPages, orderGroupPageQuery.data]);
 
   const openOrderFromDashboard = (orderId: string) => {
     if (onOpenOrder) {
@@ -532,9 +531,9 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
         ? {
             ...orderDistributionSelection,
             total: selectedOrderTotal,
+            closureFilter:orderClosureFilter,
           }
         : null,
-      orderDistributionPage: safeOrderDistributionPage,
     });
     open("orders");
   };
@@ -628,12 +627,14 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       return <Suspense fallback={<div aria-label="Preparando painel de atendimentos" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {Array.from({length:6},(_,i)=><div key={i} className="h-28 animate-pulse rounded-xl bg-muted"/>)}
       </div>}>
-        <DashboardAttendances organizationId={activeOrganizationId!}
+        <div className="space-y-5">{canViewAttendanceDashboard && <DashboardAttendances organizationId={activeOrganizationId!}
           periodDays={periodDays}
           visible={key=>widgetVisible(key)}
           onRestore={()=>widgetSettings.restore("attendances")}
           onOpenInbox={onOpenWhatsApp}
-          onConfigureHours={onOpenAttendanceSettings}/>
+          onConfigureHours={onOpenAttendanceSettings}/>}
+        {canViewPbxDashboard && <DashboardPbx organizationId={activeOrganizationId!} userId={user?.id||""} periodDays={periodDays}/>}
+        </div>
       </Suspense>;
     }
     if (activeModule === "orders") {
@@ -647,7 +648,9 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
         {label:"Aguardando",value:summary.waiting_orders,icon:Clock3,tone:summary.waiting_orders?"amber":"green",hint:"cliente ou pendência"},
         {label:"Concluídas",value:summary.completed_in_period,icon:CheckCircle2,tone:"green",hint:`nos últimos ${periodDays} dias`},
       ];
-      const situationData:DashboardSlaChartPoint[]=summary.situations.map(item=>({
+      const situationQuery=summaryFor(orderCardFilter("situation"));
+      const statusQuery=summaryFor(orderCardFilter("status"));
+      const situationData:DashboardSlaChartPoint[]=(situationQuery.data?.situations||[]).map(item=>({
         id:item.id,name:item.name,total:item.total,key:`situation:${item.id||"none"}`,
         sla:{
           success:Number(item.sla?.success||0),
@@ -659,8 +662,7 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       const situationTotals:DashboardChartPoint[]=situationData.map(item=>({
         id:item.id,name:item.name,value:item.total,key:item.key,
       }));
-      const statusData=distributionPoints(summary.statuses,"status");
-      const analytics=orderChartsQuery.data;
+      const statusData=distributionPoints(statusQuery.data?.statuses||[],"status");
       const selectDistribution=(kind:OrderDistributionKind)=>(point:DashboardChartPoint)=>{
         const grouping = kind === "status" || kind === "situation";
         selectOrderGroup({kind,id:grouping?point.id||null:null,value:grouping?null:point.key||point.name,
@@ -672,29 +674,20 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       const charts:ReactNode[]=[];
       const chart=(key:DashboardOrderChartKey,title:string,subtitle:string,values:DashboardChartPoint[],icon:ElementType=BarChart3)=>{
         if(!widgetVisible(key))return;
-        if(orderChartsQuery.isPending && !orderChartsQuery.data){
-          charts.push(<DashboardPanel key={key} title={title} subtitle="Consultando dados..." icon={icon} className="h-[580px] w-full min-w-0"><AdminWorkspaceSkeleton rows={5} columns={3}/></DashboardPanel>);
-          return;
-        }
-        if(orderChartsQuery.isError){
-          charts.push(<DashboardPanel key={key} title={title} subtitle="Consulta indisponível" icon={icon}
-            className="h-[580px] w-full min-w-0">
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-              <DashboardEmpty text="Não foi possível consultar este gráfico. Os demais indicadores continuam disponíveis."/>
-              <AdminButton size="sm" onClick={()=>{void orderChartsQuery.refetch();}}>Tentar novamente</AdminButton>
-            </div>
-          </DashboardPanel>);
-          return;
-        }
+        const orderChartsQuery=chartsFor(key);
         charts.push(<DashboardOrderChartPanel key={key} chartKey={key} title={title} subtitle={subtitle}
           icon={icon} data={values} mode={orderChartMode(key)}
+          closureFilter={orderCardFilter(key)} onClosureFilterChange={filter=>setOrderCardFilter(key,filter)}
+          loading={orderChartsQuery.isPending} error={orderChartsQuery.isError} onRetry={()=>void orderChartsQuery.refetch()}
           onModeChange={mode=>setOrderChartMode(key,mode)}
           selectedKey={orderDistributionSelection?.kind===key ? orderDistributionSelection.value || orderDistributionSelection.name : null}
           onSelect={selectDistribution(key)}/>);
       };
       if(widgetVisible("situation"))charts.push(
         <DashboardOrderChartPanel key="situation" chartKey="situation" title="Situação"
-          subtitle="Situações e SLA · todas as OS" icon={Activity}
+          subtitle="Situações e SLA" icon={Activity}
+          closureFilter={orderCardFilter("situation")} onClosureFilterChange={filter=>setOrderCardFilter("situation",filter)}
+          loading={situationQuery.isPending} error={situationQuery.isError} onRetry={()=>void situationQuery.refetch()}
           data={situationTotals} slaData={situationData} mode={orderChartMode("situation")}
           onModeChange={mode=>setOrderChartMode("situation",mode)}
           selectedKey={orderDistributionSelection?.kind==="situation"
@@ -704,29 +697,32 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
           onSelect={selectDistribution("situation")} onSlaSelect={selectSituationSla}/>);
       if(widgetVisible("status"))charts.push(
         <DashboardOrderChartPanel key="status" chartKey="status" title="Status"
-          subtitle="Distribuição de todas as OS" icon={CheckCircle2}
+          subtitle="Distribuição por status" icon={CheckCircle2}
+          closureFilter={orderCardFilter("status")} onClosureFilterChange={filter=>setOrderCardFilter("status",filter)}
+          loading={statusQuery.isPending} error={statusQuery.isError} onRetry={()=>void statusQuery.refetch()}
           data={statusData} mode={orderChartMode("status")}
           onModeChange={mode=>setOrderChartMode("status",mode)}
           selectedKey={orderDistributionSelection?.kind==="status"
             ?`status:${orderDistributionSelection.id||"none"}`:null}
           onSelect={selectDistribution("status")}/>);
       if(widgetVisible("opened")) {
+        const analytics=chartsFor("opened").data;
         const points=chartTrend(analytics?.opened||[],periodDays);
         chart("opened","Data de abertura da OS",`Aberturas nos últimos ${periodDays} dias · ${summedChart(analytics?.opened||[])} OS`,
           points,CalendarDays);
       }
-      if(widgetVisible("service_type"))chart("service_type","Tipo de atendimento",
-        `OS abertas nos últimos ${periodDays} dias`,analytics?.service_types||[],Wrench);
-      if(widgetVisible("equipment_type"))chart("equipment_type","Tipo de equipamentos",
-        `OS abertas nos últimos ${periodDays} dias`,analytics?.equipment_types||[],Package);
-      if(widgetVisible("equipment_model"))chart("equipment_model","Modelo do equipamento",
-        `OS abertas nos últimos ${periodDays} dias`,analytics?.equipment_models||[],Package);
-      if(widgetVisible("quote_approved"))chart("quote_approved","Orçamento aprovado",
+      if(widgetVisible("service_type")) { const analytics=chartsFor("service_type").data; chart("service_type","Tipo de atendimento",
+        `OS criadas nos últimos ${periodDays} dias`,analytics?.service_types||[],Wrench); }
+      if(widgetVisible("equipment_type")) { const analytics=chartsFor("equipment_type").data; chart("equipment_type","Tipo de equipamentos",
+        `OS criadas nos últimos ${periodDays} dias`,analytics?.equipment_types||[],Package); }
+      if(widgetVisible("equipment_model")) { const analytics=chartsFor("equipment_model").data; chart("equipment_model","Modelo do equipamento",
+        `OS criadas nos últimos ${periodDays} dias`,analytics?.equipment_models||[],Package); }
+      if(widgetVisible("quote_approved")) { const analytics=chartsFor("quote_approved").data; chart("quote_approved","Orçamento aprovado",
         `Aprovações no período · ${summedChart(analytics?.quote_approved||[])}`,
-        chartTrend(analytics?.quote_approved||[],periodDays),CheckCircle2);
-      if(widgetVisible("quote_rejected"))chart("quote_rejected","Orçamento reprovado",
+        chartTrend(analytics?.quote_approved||[],periodDays),CheckCircle2); }
+      if(widgetVisible("quote_rejected")) { const analytics=chartsFor("quote_rejected").data; chart("quote_rejected","Orçamento reprovado",
         `Reprovações atuais no período · ${summedChart(analytics?.quote_rejected||[])}`,
-        chartTrend(analytics?.quote_rejected||[],periodDays),AlertTriangle);
+        chartTrend(analytics?.quote_rejected||[],periodDays),AlertTriangle); }
 
       return <div className="mx-auto w-full min-w-0 space-y-4">
         {widgetVisible("metrics")&&<MetricGrid metrics={metrics} onSelect={showMetric}/>}
@@ -812,31 +808,15 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       return <DashboardArea visibility={{ metrics:widgetVisible("metrics"),left:widgetVisible("finance_trend"),right:widgetVisible("finance_recent"),restore:()=>widgetSettings.restore("finance") }} metrics={metrics} onMetricSelect={showMetric} left={<DashboardPanel title="Faturamento por período" subtitle="Valores das OS concluídas" icon={TrendingUp}><DashboardLineChart data={financeTrend} money color="#16a34a" /></DashboardPanel>} right={<DashboardPanel title="Conclusões recentes" subtitle="Últimas OS faturadas" icon={Banknote} onOpen={() => open("orders")}><OrdersList orders={completedInPeriod.slice(0, 8)} onOpen={openOrderFromDashboard} showValue /></DashboardPanel>} />;
     }
 
-    const overviewMetrics: Metric[] = [
-      ...(access.orders ? [
-        { label: `OS em ${periodDays} dias`, value: ordersInPeriod.length, icon: ClipboardList, tone: "blue" as const, hint: "abertas no período" },
-        { label: "OS em andamento", value: activeOrders.length, icon: Activity, tone: "purple" as const, hint: "ainda não concluídas" },
-        { label: "Faturamento", value: formatCurrency(revenue), icon: Banknote, tone: "green" as const, hint: `últimos ${periodDays} dias` },
-      ] : []),
-      ...(access.registrations ? [{ label: "Novos cadastros", value: registrationsInPeriod.length, icon: Users, tone: "blue" as const, hint: `últimos ${periodDays} dias` }] : []),
-      ...(access.agenda ? [{ label: "Agenda hoje", value: todayAppointments.length, icon: CalendarDays, tone: "amber" as const, hint: "compromissos" }] : []),
-      ...(access.inventory ? [{ label: "Alertas de estoque", value: lowInventory.length + outInventory.length, icon: AlertTriangle, tone: lowInventory.length + outInventory.length ? "red" as const : "green" as const, hint: "baixo ou zerado" }] : []),
-    ];
-    const activityTrend = buildTrend([...ordersInPeriod, ...quotesInPeriod], periodDays, item => item.created_at);
-    const alerts: Array<{ title: string; subtitle: string; tone: string; tab: AdminTab }> = [
-      ...(waitingOrders.length ? [{ title: `${waitingOrders.length} OS aguardando`, subtitle: "Verifique clientes ou pendências", tone: STATUS_TONE_CLASSES.warning.badge, tab: "orders" as AdminTab }] : []),
-      ...(outInventory.length ? [{ title: `${outInventory.length} itens sem estoque`, subtitle: "Reposição necessária", tone: STATUS_TONE_CLASSES.danger.badge, tab: "inventory" as AdminTab }] : []),
-      ...(lowInventory.length ? [{ title: `${lowInventory.length} itens com estoque baixo`, subtitle: "Próximos do mínimo", tone: STATUS_TONE_CLASSES.warning.badge, tab: "inventory" as AdminTab }] : []),
-      ...(todayAppointments.length ? [{ title: `${todayAppointments.length} compromissos hoje`, subtitle: "Confira a agenda do dia", tone: "text-blue-700 bg-blue-50", tab: "agenda" as AdminTab }] : []),
-    ];
-    return <DashboardArea visibility={{ metrics:widgetVisible("metrics"),left:widgetVisible("movement"),right:widgetVisible("alerts"),restore:()=>widgetSettings.restore("overview") }} metrics={overviewMetrics} onMetricSelect={showMetric} left={<DashboardPanel title="Movimentação do período" subtitle="OS e orçamentos recebidos" icon={TrendingUp}><DashboardLineChart data={activityTrend} /></DashboardPanel>} right={<DashboardPanel title="Atenção agora" subtitle="Prioridades operacionais" icon={AlertTriangle}><CompactList>{alerts.slice(0, 8).map(alert => <button key={alert.title} type="button" onClick={() => open(alert.tab)} className="flex w-full cursor-default items-center gap-3 px-1 py-2.5 text-left hover:bg-[#f8fafc]"><span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", alert.tone)}><AlertTriangle size={14} /></span><span className="min-w-0"><strong className="block truncate text-xs text-[#0d1b2e]">{alert.title}</strong><span className="block truncate text-[10px] font-semibold text-[#7a879a]">{alert.subtitle}</span></span></button>)}{!alerts.length && <DashboardEmpty text="Nenhuma prioridade crítica agora." />}</CompactList></DashboardPanel>} />;
+    /* The overview uses aggregated RPCs, not the legacy full-record loader. */
+    return <DashboardOverviewFast organizationId={activeOrganizationId!} userId={user?.id||""} periodDays={periodDays} access={access} visibility={{metrics:widgetVisible("metrics"),movement:widgetVisible("movement"),alerts:widgetVisible("alerts")}} onRestore={()=>widgetSettings.restore("overview")} onNavigate={open} onOpenOrder={openOrderFromDashboard}/>;
   };
 
   const dashboardInitialLoading = authLoading
     || (Boolean(activeOrganizationId && user?.id) && widgetSettings.settings.isPending)
     || (Boolean(activeOrganizationId) && (
-      activeModule === "attendances" ? false : activeModule === "orders"
-        ? (orderSummaryNeeded && ordersSummaryQuery.isPending && !ordersSummaryQuery.data)
+      activeModule === "attendances" || activeModule === "overview" ? false : activeModule === "orders"
+        ? (summaryNeededFor("open") && ordersSummaryQuery.isPending && !ordersSummaryQuery.data)
         : (dashboardQuery.isPending && !dashboardQuery.data)
     ));
   // O cabeçalho e as subseções permanecem disponíveis desde a primeira visita.
@@ -865,23 +845,29 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       {metricSelection && <AdminMetricDetailDialog
         open onClose={() => setMetricSelection(null)} title={metricSelection.title}
         value={metricSelection.value} description={metricSelection.description}
-        rows={metricSelection.rows}
+        rows={metricSelection.rows} continuous
         onViewAll={metricSelection.tab && onNavigate ? () => open(metricSelection.tab!) : undefined}
       />}
 
       {orderSelectionActive && orderDistributionSelection && <DashboardOrderSelectionDialog
         title={selectedTitle} description={selectedSubtitle}
-        closureFilter={orderClosureFilter} onClosureFilterChange={filter=>{setOrderClosureFilter(filter);setOrderDistributionPage(1);}}
-        rows={orderGroupPageQuery.data?.rows || []} total={selectedOrderTotal}
-        page={safeOrderDistributionPage} pageSize={DASHBOARD_ORDER_PAGE_SIZE}
-        loading={orderGroupPageQuery.isPending} error={orderGroupPageQuery.isError ? systemErrorMessage(orderGroupPageQuery.error) : null}
+        closureFilter={orderClosureFilter} onClosureFilterChange={setOrderClosureFilter}
+        rows={selectedOrderRows} scopeKey={JSON.stringify(orderSelectionKey)}
+        progressive={{
+          loadedCount: selectedOrderRows.length, totalCount: selectedOrderTotal,
+          hasMore: orderGroupPageQuery.hasNextPage,
+          loadingMore: orderGroupPageQuery.isFetchingNextPage,
+          loadMoreError: orderGroupPageQuery.isFetchNextPageError,
+          onLoadMore: ()=>{if (!orderGroupPageQuery.isFetching) void orderGroupPageQuery.fetchNextPage({cancelRefetch:false});},
+          onRetry: ()=>{if (!orderGroupPageQuery.isFetching) void orderGroupPageQuery.fetchNextPage({cancelRefetch:false});},
+        }}
+        loading={orderGroupPageQuery.isPending} error={orderGroupPageQuery.isError && !orderGroupPageQuery.data ? systemErrorMessage(orderGroupPageQuery.error) : null}
         canOpen={Boolean(onOpenOrder && hasPermission("orders.details.view"))}
         onClose={closeOrderSelection} onRetry={()=>{void orderGroupPageQuery.refetch();}}
-        onPageChange={nextPage=>setOrderDistributionPage(Math.max(1,Math.min(nextPage,selectedOrderTotalPages)))}
       />}
 
       <div className="min-w-0">
-        {dashboardInitialLoading ? <AdminOverviewPageSkeleton variant="dashboard" contentOnly tabs={modules.length} /> : (activeModule === "attendances" ? null : activeModule === "orders" ? (orderSummaryNeeded ? ordersSummaryQuery.error : null) : dashboardQuery.error) ? (
+        {dashboardInitialLoading ? <AdminOverviewPageSkeleton variant="dashboard" contentOnly tabs={modules.length} /> : (activeModule === "attendances" || activeModule === "overview" ? null : activeModule === "orders" ? (summaryNeededFor("open") && widgetVisible("metrics") ? ordersSummaryQuery.error : null) : dashboardQuery.error) ? (
           <AdminCard className="flex min-h-[280px] flex-col items-center justify-center gap-3 p-6 text-center">
             <AlertTriangle className="text-red-500" size={28} />
             <div><p className="font-black text-[#0d1b2e]">Não foi possível carregar o Dashboard.</p><p className="mt-1 text-xs text-[#5a6a82]">{systemErrorMessage((activeModule === "orders" ? (orderSummaryNeeded ? ordersSummaryQuery.error : null) : dashboardQuery.error)!)}</p></div>

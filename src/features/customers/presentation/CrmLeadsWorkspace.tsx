@@ -1,6 +1,6 @@
 import { DelayedLoadingText } from "@/shared/ui/admin/AdminFeedback";
 import { CrmHelp } from "./CrmUi";
-import { CrmSectionTabs } from "./CrmNavigation";
+import { CrmSectionTabs,useCrmFocus } from "./CrmNavigation";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
@@ -36,7 +36,8 @@ export function CrmLeadsWorkspace({organizationId,onClose,onOpenCustomer,onCreat
   const [stage,setStage]=useState("all");
   const [qualification,setQualification]=useState("all");
   const [ownerFilter,setOwnerFilter]=useState("all");
-  const [priorityOnly,setPriorityOnly]=useState(false);
+  const initialFocus=useCrmFocus();
+  const [priorityOnly,setPriorityOnly]=useState(initialFocus==="priority");
   const [search,setSearch]=useState("");
   const [debouncedSearch,setDebouncedSearch]=useState("");
   useEffect(()=>{const timer=window.setTimeout(()=>setDebouncedSearch(search),350);return ()=>window.clearTimeout(timer);},[search]);
@@ -83,7 +84,7 @@ export function CrmLeadsWorkspace({organizationId,onClose,onOpenCustomer,onCreat
     if(error)throw error;return {items:(data||[]) as Lead[],total:count||0};
   }});
   const wa=useProgressiveItemsQuery({queryKey:[...futureOpportunityQueryKey(organizationId),"crm-leads",uid,debouncedSearch,1],pageSize:SIZE,enabled:enabled&&source==="whatsapp"&&hasPermission("whatsapp.inbox.view"),staleTime:30_000,retry:false,queryFn:page=>listFutureOpportunities(organizationId,{page:page-1,pageSize:SIZE,search:debouncedSearch})});
-  const refresh=()=>{void qc.invalidateQueries({queryKey:base});void qc.invalidateQueries({queryKey:["crm-campaign-crm-summary",organizationId]});};
+  const refresh=()=>{void qc.invalidateQueries({queryKey:base});void qc.invalidateQueries({queryKey:["crm-overview",organizationId]});void qc.invalidateQueries({queryKey:["crm-campaign-crm-summary",organizationId]});};
   const suggestOwner=async()=>{if(!canWrite||busy||suggesting||!adding)return;setSuggesting(true);try{const {data,error}=await supabase.rpc("crm_suggest_lead_owner",{p_org:organizationId});if(error)throw error;const suggestion=data?.[0] as {owner_id:string;owner_name:string;open_leads:number;open_deals:number}|undefined;if(!suggestion){notifyAdmin("Nenhum responsável comercial disponível. Selecione manualmente.","success");return;}setDraft(d=>({...d,owner:suggestion.owner_id}));notifyAdmin("Sugestão: "+suggestion.owner_name+" · "+suggestion.open_leads+" leads e "+suggestion.open_deals+" negócios abertos. Salve para confirmar.","success");}catch{notifyAdmin("Não foi possível sugerir um responsável.","error");}finally{setSuggesting(false);}};
   const save=async()=>{
     if(!canWrite||busy||draft.name.trim().length<2||draft.interest.trim().length<2)return;

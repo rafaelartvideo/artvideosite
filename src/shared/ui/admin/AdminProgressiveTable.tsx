@@ -28,7 +28,8 @@ type Props = {
 
 function findScrollRoot(node: HTMLElement) {
   let root = node.parentElement;
-  while (root && !/auto|scroll/.test(window.getComputedStyle(root).overflowY)) root = root.parentElement;
+  const view = node.ownerDocument.defaultView ?? window;
+  while (root && !/auto|scroll/.test(view.getComputedStyle(root).overflowY)) root = root.parentElement;
   return root;
 }
 
@@ -47,22 +48,23 @@ export function AdminProgressiveTable({
     const node = surface.current;
     if (!node) return;
     const root = findScrollRoot(node);
-    const target = root ?? window;
+    const view = (node.ownerDocument.defaultView ?? window) as typeof window;
+    const target = root ?? view;
     const update = () => {
       const rect = node.getBoundingClientRect();
       const bounds = root?.getBoundingClientRect();
-      const scrolled = (root?.scrollTop ?? window.scrollY) > 120;
-      setShowBackToTop(scrolled && rect.bottom > (bounds?.top ?? 0) && rect.top < (bounds?.bottom ?? window.innerHeight));
+      const scrolled = (root?.scrollTop ?? view.scrollY) > 120;
+      setShowBackToTop(scrolled && rect.bottom > (bounds?.top ?? 0) && rect.top < (bounds?.bottom ?? view.innerHeight));
     };
     update();
     target.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    view.addEventListener("resize", update);
+    const observer = typeof view.ResizeObserver === "undefined" ? null : new view.ResizeObserver(update);
     observer?.observe(node);
     if (root) observer?.observe(root);
     return () => {
       target.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      view.removeEventListener("resize", update);
       observer?.disconnect();
     };
   }, [initialLoading]);
@@ -70,17 +72,20 @@ export function AdminProgressiveTable({
     const node = surface.current;
     if (!node) return;
     const root = findScrollRoot(node);
-    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-    (root ?? window).scrollTo({ top: 0, behavior });
+    const view = node.ownerDocument.defaultView ?? window;
+    const behavior = view.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    (root ?? view).scrollTo({ top: 0, behavior });
   };
   const loadRef = useRef(onLoadMore);
   useEffect(() => { loadRef.current = onLoadMore; }, [onLoadMore]);
   useEffect(() => {
     const node = sentinel.current;
-    if (!node || !hasMore || loadingMore || loadMoreError || typeof IntersectionObserver === "undefined") return;
+    if (!node || !hasMore || loadingMore || loadMoreError) return;
+    const view = (node.ownerDocument.defaultView ?? window) as typeof window;
+    if (typeof view.IntersectionObserver === "undefined") return;
     // O CRM usa um contêiner de conteúdo rolável; não usar um segundo scroll na tabela.
     const root = findScrollRoot(node);
-    const observer = new IntersectionObserver(entries => {
+    const observer = new view.IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) {
         observer.disconnect();
         loadRef.current();

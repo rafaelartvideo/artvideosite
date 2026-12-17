@@ -1901,3 +1901,11 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] [class~="text-p
   border-color: var(--admin-activate-border-hover) !important;
 }
 :is(.admin-crm, html[data-admin-theme]) button[data-admin-state-action] > svg { color: inherit !important; }
+
+/* Shared number-key outline: main dialer, floating dialer and DTMF. */
+button[data-pbx-number-key] {
+  border: 1px solid color-mix(in srgb, var(--foreground) 23%, var(--card)) !important;
+}
+button[data-pbx-number-key]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--primary) 60%, var(--border)) !important;
+}

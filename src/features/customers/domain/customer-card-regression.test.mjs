@@ -369,7 +369,8 @@ test("commercial intelligence uses existing data and preserves financial and ope
  assert.match(leads,/from\("crm_lead_priority"\)/);
  assert.match(leads,/gte\("priority_score",50\)/);
  assert.match(leads,/Mais informações \(opcional\)/);
- assert.match(home,/O que precisa de atenção/);
+ assert.match(home,/<CrmManagementOverview/);
+ assert.match(read("src/features/customers/presentation/CrmManagementOverview.tsx"),/O que precisa de atenção/);
 });
 test("new operational documents are linked only after the existing creation flow confirms the ID",()=>{
  const links=read("src/features/customers/presentation/CrmDealOperationalLinks.tsx");
@@ -652,4 +653,104 @@ test("creative gallery and campaign manager reuse private thumbnails and tenant-
  assert.match(manager,/\.insert\(\{organization_id:organizationId,campaign_id:campaignId,creative_id:a.id\}\)/);
  assert.match(manager,/<CreativeThumbnail/);
  assert.match(manager,/createSignedUrl\(a.storage_path,900\)/);
+});
+
+test("editorial materials preserve same-campaign identity and historical content links",()=>{
+ const sql=read("supabase/migrations/20261216182235_crm_editorial_content_creative_links.sql");
+ const calendar=read("src/features/customers/presentation/CrmCampaignContentCalendar.tsx");
+ const manager=read("src/features/customers/presentation/CrmCampaignCreativeManager.tsx");
+ const campaigns=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
+ assert.match(sql,/alter table public\.crm_content_creative_links enable row level security/);
+ assert.match(sql,/foreign key\(organization_id,campaign_id,content_id\)/);
+ assert.match(sql,/references public\.crm_campaign_creative_links\(organization_id,campaign_id,creative_id\) on delete restrict/);
+ assert.match(sql,/c\.status in \('draft','ready'\)/);
+ assert.match(calendar,/creative_links:crm_content_creative_links\(count\)/);
+ assert.match(calendar,/contentId=\{creativeContent.id\}/);
+ assert.match(manager,/\.eq\("links.content_id",contentId\)/);
+ assert.match(manager,/\.eq\("campaign_links.campaign_id",campaignId\)/);
+ assert.match(manager,/\.from\("crm_content_creative_links"\)\.insert/);
+ assert.match(manager,/req\.ilike\("title"/);
+ assert.match(campaigns,/content_links:crm_campaign_content\(count\)/);
+ assert.match(campaigns,/creative_links:crm_campaign_creative_links\(count\)/);
+ assert.match(campaigns,/aria-label=\{"Criativos de "\+d.name\}/);
+});
+
+test("management overview shows scoped bounded priorities and separates monthly estimated results from receipts",()=>{
+ const ui=read("src/features/customers/presentation/CrmManagementOverview.tsx");
+ assert.match(ui,/activeOrganizationId===organizationId/);
+ assert.match(ui,/\.eq\("is_active",true\)/);
+ assert.match(ui,/\.gte\("priority_score",50\)/);
+ assert.match(ui,/\.lt\("due_at",now\)/);
+ assert.match(ui,/\.lte\("expected_close",day\)/);
+ assert.equal((ui.match(/\.limit\(5\)/g)||[]).length,3);
+ assert.match(ui,/crm_commercial_productivity/);
+ assert.match(ui,/crm_goal_progress/);
+ assert.match(ui,/owner_employee_id===null/);
+ assert.match(ui,/t\.won\/\(t\.won\+t\.lost\)/);
+ assert.match(ui,/não receita ou recebimentos/);
+ assert.match(ui,/refetchInterval:false/);
+ assert.match(ui,/LoadingState/);
+});
+
+test("overview priority shortcuts open the corresponding scoped lists",()=>{
+ const ui=read("src/features/customers/presentation/CrmManagementOverview.tsx");
+ const leads=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
+ const deals=read("src/features/customers/presentation/CrmDealsWorkspace.tsx");
+ const activities=read("src/features/customers/presentation/CrmActivitiesWorkspace.tsx");
+ assert.match(ui,/onPriority\(g.section,g.focus\)/);
+ assert.match(leads,/useState\(initialFocus==="priority"\)/);
+ assert.match(activities,/useState\(initialFocus==="overdue"\?"overdue":"pending"\)/);
+ assert.match(deals,/useState\(initialFocus==="closing"\)/);
+ assert.match(deals,/if\(dueOnly\)req=req.in\("stage",\["qualified","proposal","negotiation"\]\).lte\("expected_close",today\);else/);
+ assert.match(deals,/!dueOnly&&!lostOnly&&<AdminSelect ariaLabel="Alterar etapa"/);
+});
+
+test("post-sale navigation and filters preserve the operational access boundary",()=>{
+ const workspace=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
+ const activities=read("src/features/customers/presentation/CrmActivitiesWorkspace.tsx");
+ const followup=read("src/features/customers/presentation/CrmFollowupWorkspace.tsx");
+ assert.match(workspace,/<CrmActivitiesWorkspace(?:(?!\/>)[\s\S])*?onOpenOrder=\{onOpenOrder\}/);
+ assert.match(activities,/<CrmFollowupWorkspace[^>]*onOpenOrder=\{onOpenOrder\}/);
+ assert.match(followup,/canOpenOrder=enabled&&hasPermission\("orders.details.view"\)&&!!onOpenOrder/);
+ assert.match(followup,/r.source_kind==="os"&&canOpenOrder/);
+ assert.match(followup,/onOpenOrder\?\.\(r.source_id\)/);
+ assert.match(followup,/\.eq\("organization_id",organizationId\)/);
+ assert.match(followup,/if\(source!=="all"\)req=req.eq\("source_kind",source\)/);
+ assert.match(followup,/if\(search\)req=req.ilike\("customer_name"/);
+ assert.match(followup,/\[\.\.\.key,since,filter,source,search,1\]/);
+ assert.match(followup,/window.clearTimeout\(t\)/);
+ assert.match(followup,/fadeBottom countLabel="acompanhamentos"/);
+});
+
+test("post-sale quick filters and upcoming contacts remain read-only and scoped",()=>{
+ const ui=read("src/features/customers/presentation/CrmFollowupWorkspace.tsx");
+ assert.match(ui,/import \{AdminSearchTextField\} from "@\/shared\/ui\/admin\/AdminSearchPanel"/);
+ assert.match(ui,/filter==="upcoming"\)req=req.in\("status",\["pending","no_response"\]\).gt\("due_on",today\(\)\)/);
+ assert.match(ui,/quickFilter=\(value:string\)=>\{setSource\("all"\);setName\(""\);setSearch\(""\);setFilter\(value\);\}/);
+ assert.match(ui,/onClick=\{\(\)=>quickFilter\(x.filter!\)\}/);
+ assert.match(ui,/refresh=\(\)=>\{void qc.invalidateQueries\(\{queryKey:key\}\);void qc.invalidateQueries\(\{queryKey:summaryKey\}\);\}/);
+ assert.match(ui,/id:row.source_kind\+":"\+row.source_id/);
+ assert.match(ui,/indicadores são gerais, independentemente dos filtros da tabela/);
+});
+
+test("commercial recovery lists lost deals across pipelines without changing stages",()=>{
+ const ui=read("src/features/customers/presentation/CrmDealsWorkspace.tsx");
+ assert.match(ui,/else if\(lostOnly\)req=req.eq\("stage","lost"\)/);
+ assert.match(ui,/dueOnly\?today:"all",lostOnly,1/);
+ assert.match(ui,/loss_reason.ilike/);
+ assert.match(ui,/!dueOnly&&!lostOnly&&<AdminSelect ariaLabel="Alterar etapa"/);
+ assert.match(ui,/setLostOnly\(v=>!v\);setDueOnly\(false\)/);
+});
+test("reactivation separates commercial lifecycle from registration status",()=>{
+ const ui=read("src/features/customers/presentation/CrmPortfolioWorkspace.tsx");
+ assert.match(ui,/if\(!finance\)return;setLoyalty\("reactivation"\);setRegistrationStatus\("active"\)/);
+ assert.match(ui,/req.eq\("is_active",registrationStatus==="active"\)/);
+ assert.match(ui,/effectiveLoyalty,registrationStatus,1/);
+});
+test("journey displays current quote status only through authorized order links",()=>{
+ const ui=read("src/features/customers/presentation/CustomerJourney.tsx");
+ assert.match(ui,/from\("service_order_quote_proposals"\).*\.eq\("organization_id",org\)\.in\("service_order_id",orderIds\).*\.limit\(LIMIT\)/);
+ assert.match(ui,/Situação atual · versão/);
+ assert.match(ui,/q.status==="rejected"\?q.rejection_reason:null/);
+ assert.match(ui,/r.source_kind==="os"\?r.source_id:undefined/);
 });

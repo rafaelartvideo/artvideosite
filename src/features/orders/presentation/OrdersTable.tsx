@@ -1,3 +1,4 @@
+import {useLabelDestinationDialog} from "@/features/print-center/presentation/useLabelDestinationDialog";
 import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { OrderLogisticsSection, canUseOrderLogistics } from "@/features/field-tracking/presentation/LogisticsJobsWorkspace";
@@ -22,7 +23,7 @@ import {
 } from "@/shared/ui/primitives/dropdown-menu";
 import { filteredRowNumber } from "../domain/order-list-display.mjs";
 import { openPrintWindow } from "@/features/documents/domain/order-print-document";
-import { renderServiceOrderLabel } from "../domain/order-label-print";
+import { orderLabelHeading } from "../domain/order-label-print";
 import { printServiceOrderA4 } from "../application/printServiceOrderA4";
 import {
   getServiceOrderSituationHistory,
@@ -47,7 +48,8 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   formatDate: (value?: string | null, time?: boolean) => string; equipmentSummary: (order: any) => string;
   pageSize: number; hasMore: boolean; loadingMore: boolean; loadMoreError: boolean; onLoadMore: () => void; onRetryLoadMore: () => void;
 }) {
-  const { profile, activeOrganizationId, hasModule } = useAuth();
+  const { profile, activeOrganizationId, hasModule, user } = useAuth();
+  const labelDestination=useLabelDestinationDialog();
   const [logisticsOrder, setLogisticsOrder] = useState<any | null>(null);
   const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
   const [expandedSituationOrderId, setExpandedSituationOrderId] = useState<string | null>(null);
@@ -106,6 +108,26 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   };
   const rowNumber = (index: number) => filteredRowNumber({ page: 1, pageSize, index });
   const availableSituations = (order: any) => getSituations(order.service_type_id, order.situation_id, order.situation);
+
+  const printLabelDirect = async (order: any,numberMode:"both"|"external-only"="both") => {
+    if(!canPrint||printingOrderId)return;
+    setPrintingOrderId(order.id);
+    const labelOrder={...order,service_type:resolveServiceType(order)};
+    try{
+      if(activeOrganizationId&&user?.id&&hasModule("documents")&&(!order.organization_id||order.organization_id===activeOrganizationId)){
+        const {printOrderLabelDirect}=await import("@/features/print-center/application/print-order-label-direct");
+        const result=await printOrderLabelDirect(activeOrganizationId,user.id,labelOrder,labelDestination.choose,numberMode);
+        if(result==="cancelled")return;
+        if(result){
+          setActionToast({msg:"Etiqueta enviada ao servidor de impressão.",type:"success"});return;
+        }
+      }
+      const popup=openPrintWindow();
+      if(!popup)throw Error("Selecione uma impressora padrão na Central de impressão ou permita pop-ups.");
+      try{const {renderOrderLabelForBrowser}=await import("@/features/print-center/application/print-order-label-direct");renderOrderLabelForBrowser(popup,activeOrganizationId||order.organization_id||"",labelOrder,numberMode);}catch(e){popup.close();throw e;}
+    }catch(error){setActionToast({msg:systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),type:"error"});}
+    finally{setPrintingOrderId(null);}
+  };
 
   const printA4 = async (order: any) => {
     if (!canPrint || printingOrderId || hasPendingEquipment(order)) return;
@@ -169,7 +191,8 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       <DropdownMenuContent align="end" className="w-56" onClick={event => event.stopPropagation()}>
         {!hasAnyAction && <DropdownMenuItem disabled>Nenhuma ação disponível</DropdownMenuItem>}
 
-        {canPrint && hasPendingEquipment(order) && <DropdownMenuItem onSelect={() => { const popup = openPrintWindow(); if (!popup) { setActionToast({msg:"Permita pop-ups para imprimir a etiqueta.",type:"error"}); return; } try { renderServiceOrderLabel(popup,order); } catch(error) { popup.close(); setActionToast({msg:systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),type:"error"}); } }} className="font-semibold"><Printer size={15} /> Etiqueta</DropdownMenuItem>}
+        {canPrint && hasPendingEquipment(order) && <DropdownMenuItem disabled={!!printingOrderId} onSelect={()=>void printLabelDirect(order)} className="font-semibold"><Printer size={15} /> Etiqueta</DropdownMenuItem>}
+        {canPrint && hasPendingEquipment(order) && !orderLabelHeading({...order,service_type:resolveServiceType(order)}) && String(order.external_os_number||"").trim() && <DropdownMenuItem disabled={!!printingOrderId} onSelect={()=>void printLabelDirect(order,"external-only")}><Printer size={15}/> Etiqueta somente OS externa</DropdownMenuItem>}
         {canPrint && !hasPendingEquipment(order) && <DropdownMenuItem
           disabled={printingOrderId === order.id}
           onSelect={() => void printA4(order)}
@@ -229,6 +252,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   };
 
   return <>
+    {labelDestination.dialog}
     {logisticsOrder && <OrderLogisticsSection order={logisticsOrder} menuOpen onMenuClose={()=>setLogisticsOrder(null)}/>}
     {actionToast && <Toast message={actionToast.msg} type={actionToast.type} onClose={() => setActionToast(null)} />}
 
@@ -289,7 +313,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
       loadMoreError={!loading && loadMoreError} onLoadMore={onLoadMore} onRetry={onRetryLoadMore}>
       {loading ? null : filtered.length === 0 ? (
-        <EmptyState icon={ClipboardList} title="Nenhuma OS encontrada" message={hasActiveFilters ? "Tente ajustar os filtros." : "Crie a primeira OS com o botão Nova OS."} />
+        <EmptyState fillViewport icon={ClipboardList} title="Nenhuma OS encontrada" message={hasActiveFilters ? "Tente ajustar os filtros." : "Crie a primeira OS com o botão Nova OS."} />
       ) : (
         <>
           <div className="divide-y divide-[#0d1b2e]/8 md:hidden">

@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { renewOwnedMobileLease } from "../_shared/mobile-session-lease.mjs";
 import { normalizeEmployeeIds, normalizeTechnicalValues, sanitizeMobileOrderPatch } from "./order-mobile-edit-policy.mjs";
 
 const corsHeaders = {
@@ -16,7 +17,7 @@ const SESSION_MINUTES = 20;
 const PAIRING_CODE_DIGITS = 8;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id";
+const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,created_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id";
 
 type AdminClient = ReturnType<typeof createClient>;
 type MobileSession = {
@@ -27,6 +28,7 @@ type MobileSession = {
   pairing_code_hash: string | null;
   status: "active" | "closed" | "expired";
   expires_at: string;
+  created_at: string;
   connected_at: string | null;
   last_seen_at: string | null;
   purpose: "capture" | "order_edit";
@@ -189,7 +191,7 @@ async function sessionByToken(admin: AdminClient, sessionId: unknown, rawToken: 
   const session = data as MobileSession;
   if (session.status !== "active" || !session.service_order_id) return null;
   if (new Date(session.expires_at).getTime() <= Date.now()) {
-    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
     return null;
   }
   return session;
@@ -404,8 +406,13 @@ async function ownerPoll(context: any) {
   if (!user) throw Object.assign(new Error("Usuário não autenticado."), { status: 401 });
   const session = await ownedSession(admin, input.session_id, user.id);
   if (!session) throw Object.assign(new Error("Sessão móvel não encontrada."), { status: 404 });
+  if (session.status === "active") {
+    await requireSessionPermission(admin, session, "orders.edit", "Seu acesso para editar esta OS foi removido.");
+  assertEditableOrder(await orderById(admin, session.organization_id, session.service_order_id!));
+    await renewOwnedMobileLease(admin, session);
+  }
   const expired = new Date(session.expires_at).getTime() <= Date.now();
-  if (expired && session.status === "active") await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+  if (expired && session.status === "active") await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
   const lastSeen = session.last_seen_at ? new Date(session.last_seen_at).getTime() : 0;
   return { success: true, status: expired ? "expired" : session.status, connected: Boolean(session.connected_at) && Date.now() - lastSeen < 35_000 && !expired && session.status === "active", expires_at: session.expires_at, order_updated_at: session.order_updated_at };
 }

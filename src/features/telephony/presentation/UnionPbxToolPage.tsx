@@ -1258,7 +1258,7 @@ setTestFlowError('');
           </button>}
           {(showIdleDialer || (callState === "active" && callKeypadExpanded)) && <div data-pbx-keypad className={isPageOpen?"grid grid-cols-3 gap-1.5 sm:gap-2":"grid grid-cols-3 gap-2"} aria-label="Teclado de discagem">
             {([["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]] as const).map(([digit, letters]) =>
-              <button key={digit} type="button" aria-label={`Tecla ${digit}`}
+              <button key={digit} type="button" data-pbx-number-key aria-label={`Tecla ${digit}`}
                 disabled={showIdleDialer && (digit === "*" || digit === "#") || (!showIdleDialer && callState !== "active") || (callState === "active" && dtmfDisabled)}
                 onClick={() => {
                   if (callState === "active") sendDigit(digit);
@@ -1272,7 +1272,7 @@ setTestFlowError('');
                     }
                   }
                 }}
-                className={`flex ${isPageOpen?"h-12 sm:h-14 xl:h-[60px]":"h-[60px]"} min-w-0 flex-col items-center justify-center rounded-lg border border-border bg-background text-xl font-semibold leading-tight text-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-35`}>
+                className={`flex ${isPageOpen?"h-12 sm:h-14 xl:h-[60px]":"h-[60px]"} min-w-0 flex-col items-center justify-center rounded-lg border bg-background text-xl font-semibold leading-tight text-foreground transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-35`}>
                 {digit}<span className="text-[10px] font-normal tracking-wide text-muted-foreground">{letters || "\u00a0"}</span>
               </button>)}
           </div>}

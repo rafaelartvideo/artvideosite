@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
+import { useScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
+import { closeMobileOrderChecklistSession, type MobileOrderChecklistSession } from "@/features/checklists/infrastructure/order-mobile-checklist.gateway";
 import { OrderChecklistMobileBridge } from "@/features/checklists/presentation/OrderChecklistMobileBridge";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import { AlertTriangle, ArrowRight, Ban, CheckCircle2, CircleHelp, FileSignature, FileText, ImagePlus, LoaderCircle, PackageCheck } from "lucide-react";
@@ -110,6 +112,7 @@ export function OrderTerminalExitDialog({
   const cfg=TERMINAL_CONFIG[outcome];
   const org=String(order.organization_id||"");
   const orderId=String(order.id||"");
+  const mobileSessionOwner=useScopedMobileSessionOwner<MobileOrderChecklistSession>(`${org}:${orderId}:${outcome}`,closeMobileOrderChecklistSession);
   const isReturn=outcome==="returned_unrepaired";
   const customer=order.customer;
   const customerCompany=customer?.customer_type==="PJ";
@@ -469,7 +472,7 @@ export function OrderTerminalExitDialog({
               <h3 className="text-sm font-bold text-foreground">Evidência de {isReturn?"devolução":"descarte"} <span className="text-destructive">*</span></h3>
               {!evidenceId&&<p className="text-xs text-muted-foreground">{isReturn?"Foto ou PDF que comprova a entrega.":"Foto ou PDF que comprova a destinação."}</p>}
             </div>
-            {canCaptureEvidence&&<OrderChecklistMobileBridge orderId={orderId} osNumber={String(order.os_number||"")} scope={isReturn?"terminal-return":"terminal-disposal"} disabled={submitting||uploading||loading||!attachmentTypeId} onDocumentsUpdated={refreshMobileEvidence}/>}
+            {canCaptureEvidence&&<OrderChecklistMobileBridge sessionOwner={mobileSessionOwner} orderId={orderId} osNumber={String(order.os_number||"")} scope={isReturn?"terminal-return":"terminal-disposal"} disabled={submitting||uploading||loading||!attachmentTypeId} onDocumentsUpdated={refreshMobileEvidence}/>}
             <label className={`inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-dashed border-border px-5 py-2 text-sm font-semibold ${submitting||uploading||!attachmentTypeId?"cursor-not-allowed opacity-50":"cursor-pointer hover:bg-muted"}`}>
               {uploading?<LoaderCircle size={16} className="animate-spin"/>:<ImagePlus size={16}/>} {uploading?"Anexando...":evidenceId?"Trocar":"Adicionar"}
               <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,application/pdf"

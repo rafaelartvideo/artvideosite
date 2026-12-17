@@ -637,12 +637,12 @@ export async function operateUnionWhatsAppInbox(
   conversationId: string,
   action: UnionWhatsAppInboxAction,
   extra: { filter?: "in_att"|"finished"|"forwarded"; channel_id?: string; department_filter?: string; text?: string; client_message_id?: string; reply_to_message_id?: string; no_operator_prefix?: boolean; message_ids?: string[]; target_user_id?: string; approve?: boolean; protocol_number?: number;
-    first_message?: string; signature_invite?: boolean; conversation_ids?: string[]; sticker_id?: string; is_favorite?: boolean; media_base64?: string; media_name?: string; media_mime?: string; media_type?: string; message_id?: string; phone?: string; contact_name?: string; media_size?: number; media_path?: string; department_id?: string; name?: string; is_active?: boolean; enabled?: boolean; permissions?: Array<{capability:string;enabled:boolean}>; staff_role?: "manager"|"operator"|"both"; service_order_id?: string; unlink?: boolean; linked_conversation_id?: string; registered_phone_field?: "whatsapp"|"phone"; entity_contact_id?: string; entity_id?: string; customer_id?: string; job_title?: string; contact_owner_only?: boolean; customer_id_only?: boolean; chat_jid?: string; display_name?: string; search?: string; page?: number; contacts?: Array<{name:string;phone:string}>; account_phone?: string; group_command?: "create"|"details"|"leave"|"participants"|"name"|"topic"|"send"|"invite"|"announce"|"locked"|"memberaddmode"|"ephemeral"|"joinapproval"|"join"|"inviteinfo"|"requests"|"requests_update"|"photo"|"photo_remove"|"history"|"send_image"; group_jid?: string; group_name?: string; group_topic?: string; group_phones?: string[]; group_participant_action?: "add"|"remove"|"promote"|"demote"; group_message?: string; group_mode?:boolean|"admin_add"|"all_member_add"; group_duration?:"off"|"24h"|"7d"|"90d"; group_invite_code?:string; group_reset?:boolean; group_photo?:string; group_before?:number; warning_minutes?: number; critical_minutes?: number; show_wait_time?: boolean; show_queue_position?: boolean; show_forward_badges?: boolean; auto_prioritize_unanswered?:boolean; unanswered_priority_minutes?:number } = {},
+    first_message?: string; shortcut_token?: string; signature_invite?: boolean; conversation_ids?: string[]; sticker_id?: string; is_favorite?: boolean; media_base64?: string; media_name?: string; media_mime?: string; media_type?: string; message_id?: string; phone?: string; contact_name?: string; media_size?: number; media_path?: string; department_id?: string; name?: string; is_active?: boolean; enabled?: boolean; permissions?: Array<{capability:string;enabled:boolean}>; staff_role?: "manager"|"operator"|"both"; service_order_id?: string; unlink?: boolean; linked_conversation_id?: string; registered_phone_field?: "whatsapp"|"phone"; entity_contact_id?: string; entity_id?: string; customer_id?: string; job_title?: string; contact_owner_only?: boolean; customer_id_only?: boolean; chat_jid?: string; display_name?: string; search?: string; page?: number; contacts?: Array<{name:string;phone:string}>; account_phone?: string; group_command?: "create"|"details"|"leave"|"participants"|"name"|"topic"|"send"|"invite"|"announce"|"locked"|"memberaddmode"|"ephemeral"|"joinapproval"|"join"|"inviteinfo"|"requests"|"requests_update"|"photo"|"photo_remove"|"history"|"send_image"; group_jid?: string; group_name?: string; group_topic?: string; group_phones?: string[]; group_participant_action?: "add"|"remove"|"promote"|"demote"; group_message?: string; group_mode?:boolean|"admin_add"|"all_member_add"; group_duration?:"off"|"24h"|"7d"|"90d"; group_invite_code?:string; group_reset?:boolean; group_photo?:string; group_before?:number; warning_minutes?: number; critical_minutes?: number; show_wait_time?: boolean; show_queue_position?: boolean; show_forward_badges?: boolean; auto_prioritize_unanswered?:boolean; unanswered_priority_minutes?:number } = {},
   mediaRequestSignal?: AbortSignal,
 ): Promise<{ success: true; already_sent?: boolean; provider_confirmed?: boolean; message_id?: string; provider_message_id?: string; conversation_id?: string; contact_name?: string; name_source?: "agenda"|"agenda_whatsapp"|"conversa"|"whatsapp"|null; avatar_url?: string | null; contacts?: UnionWhatsAppContact[]; groups?: UnionWhatsAppGroup[]; group?: UnionWhatsAppGroupDetails; jid?:string; changed?:number; invite_link?:string; invite_info?:UnionWhatsAppInviteInfo; requests?:UnionWhatsAppGroupJoinRequest[]; history_available?:boolean; messages?:UnionWhatsAppGroupMessage[]; next_before?:number|null; history?: UnionWhatsAppContactChange[]; has_more?: boolean; total?: number; imported?: number; truncated?: boolean; contact?: UnionWhatsAppContact; phone?: string; verified?: boolean; verified_at?: string | null; adjusted?: boolean; distinct_identities?: boolean; verified_name?: string; alternatives?: Array<{phone:string;query?:string;verified_name?:string}>; customer?: {id:string;name:string;customer_type?:string|null;gender?:string|null;document?:string|null;cnpj?:string|null;trade_name?:string|null;legal_name?:string|null;email?:string|null;phone?:string|null;whatsapp?:string|null;state_registration?:string|null;municipal_registration?:string|null;addresses?:Array<{id:string;street:string|null;number:string|null;complement:string|null;neighborhood:string|null;city:string|null;state:string|null;zip_code:string|null;reference:string|null;is_default:boolean|null}>} | null; ambiguous?: boolean; channel_connected?: boolean; channel_id?: string|null; channel_phone?: string|null; staff_role?: "manager"|"operator"|"both"|null; capabilities?: Record<string,boolean>; capability_definitions?: Array<{key:string;label:string;category:"Conversas"|"Administração";sort_order:number;manager:boolean;operator:boolean}>; upload_path?: string; upload_token?: string; url?: string; download_url?: string|null; filename?: string; mime?: string; members?: Array<{id:string;name:string}>; departments?: Array<{id:string;name:string;is_active:boolean;is_default?:boolean}>; member_ids?: string[]; operators?: Array<{id:string;name:string;eligible:boolean;can_attend:boolean;is_active:boolean;staff_role:"manager"|"operator"|"both";is_manager?:boolean}>;
   operator_counts?: Record<string,number>;
   participants?: UnionWhatsAppParticipant[]; participation_status?: "requested" | "active";
-  found?: boolean; can_start?: boolean; first_message_sent?: boolean; signature_next_action?: "assume" | "restart"; participating?: boolean; responsible_name?: string | null;
+  found?: boolean; shortcut_token?: string; can_start?: boolean; first_message_sent?: boolean; signature_next_action?: "assume" | "restart"; participating?: boolean; responsible_name?: string | null;
   queue_settings?: UnionWhatsAppQueueSettings;
   stickers?: UnionWhatsAppSavedSticker[]; saved_message_ids?: string[]; sticker_id?: string; already_saved?: boolean;
   orders?: Array<{id:string;os_number:string;created_at:string;customer_name?:string;same_registered_number?:boolean;already_linked?:boolean}>;
@@ -690,19 +690,19 @@ export async function operateUnionWhatsAppInbox(
  * The regular private-media pipeline starts the protocol after provider confirmation. */
 export async function startUnionWhatsAppWithFirstAttachment(
   organizationId:string,phone:string,contactName:string,message:string,file:File,
-  clientMessageId:string,
+  clientMessageId:string,shortcutToken?:string,
 ):Promise<string>{
   const text=message.trim();
   const kind=file.type==="image/webp"?"sticker":file.type.startsWith("image/")?"image":
     file.type.startsWith("audio/")?"audio":file.type.startsWith("video/")?"video":"file";
   if(text.length>3900 || (kind==="sticker"&&text))throw Error("Legenda inválida para este anexo.");
   const draft=await operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"start",{
-    phone,contact_name:contactName,first_message:"",first_attachment:true,client_message_id:clientMessageId,
+    phone,contact_name:contactName,first_message:"",first_attachment:true,client_message_id:clientMessageId,shortcut_token:shortcutToken,
   });
   const conversationId=draft.conversation_id;
   if(!conversationId)throw Error("Não foi possível preparar o envio inicial.");
   const base={media_name:file.name,media_mime:file.type,media_type:kind,media_size:file.size,
-    client_message_id:clientMessageId,first_media:true};
+    client_message_id:clientMessageId,first_media:true,shortcut_token:draft.shortcut_token||shortcutToken};
   const upload=await operateUnionWhatsAppInbox(organizationId,conversationId,"prepare_media",base);
   if(!upload.upload_path||!upload.upload_token)throw Error("O envio seguro do arquivo não foi autorizado.");
   const {error}=await supabase.storage.from("union-whatsapp-media")
@@ -721,6 +721,7 @@ export async function startUnionWhatsAppWithFirstMessage(
   clientMessageId:string=crypto.randomUUID(),
   onConfirmed?:(conversationId:string,providerMessageId:string)=>void,
   expectedClosedConversationId?:string,
+  shortcutToken?:string,
 ):Promise<string>{
   const text=message.trim();
   if(!text)throw new Error("Digite a primeira mensagem antes de iniciar o atendimento.");
@@ -728,7 +729,7 @@ export async function startUnionWhatsAppWithFirstMessage(
   // start + envio são tratados como uma única intenção no backend.
   // A ponte confirma a mensagem antes da criação/reabertura do protocolo.
   const sent=await operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"start",{
-    phone,contact_name:contactName,first_message:text,client_message_id:clientMessageId,
+    phone,contact_name:contactName,first_message:text,client_message_id:clientMessageId,shortcut_token:shortcutToken,
     ...(expectedClosedConversationId ? {linked_conversation_id:expectedClosedConversationId} : {}),
   });
   if(!sent.conversation_id || !sent.first_message_sent)

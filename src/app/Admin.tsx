@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
-import { Database, List, MapPinned, MessageSquare, Phone, Store, Sparkles, ShieldCheck } from "lucide-react";
+import { Database, List, MapPinned, MessageSquare, Phone, Store, Sparkles, ShieldCheck, Printer } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import type { AdminPageState, AdminTab } from "@/features/admin-shell/domain/admin.types";
@@ -12,6 +12,7 @@ import { PlatformCrmHub } from "@/features/admin-shell/presentation/PlatformCrmH
 import { isAdminModuleEnabled, operationItems, permissionForTab, siteItems } from "@/features/admin-shell/navigation-config";
 import { adminPath, parentAdminTab, resolveAdminRoute } from "@/features/admin-shell/admin-routes";
 import { DelayedLoadingText, LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { WhatsAppInboxLoading } from "@/features/whatsapp-channels/presentation/WhatsAppInboxLoading";
 import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 
 import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader, PageHeader } from "@/shared/ui/admin/AdminLayout";
@@ -22,6 +23,7 @@ import { TermsAcceptanceGate } from "@/features/terms/presentation/TermsAcceptan
 import { CompanySegmentsOnboardingGate } from "@/features/segments/presentation/CompanySegments";
 import type { PendingOrganizationTerm } from "@/features/terms/infrastructure/terms.repository";
 
+const PrintCenterPage = lazy(() => import("@/features/print-center/presentation/PrintCenterPage").then(({ PrintCenterPage }) => ({ default: PrintCenterPage })));
 const TabDocuments = lazy(() => import("@/features/documents/presentation/TabDocuments").then(({ TabDocuments }) => ({ default: TabDocuments })));
 const TabOrders = lazy(() => import("@/features/orders/presentation/TabOrders").then(({ TabOrders }) => ({ default: TabOrders })));
 const TechnicianPanel = lazy(() => import("@/features/technician-panel/presentation/TechnicianPanel").then(({ TechnicianPanel }) => ({ default: TechnicianPanel })));
@@ -91,7 +93,7 @@ type AdminLocationState = {
 };
 
 const ACCESS_FALLBACK_TABS: AdminTab[] = [
-  "home", "dashboard", "management", "crm", "technicianPanel", "orders", "customers", "customerRequests", "agenda", "workItems", "fieldTracking", "inventory", "sales", "pdv", "finance", "siteRequests", "partnerCompanies", "serviceProviders", "audit", "site", "operation", "tools", "roles", "settings", "planUsage", "terms", "contact",
+  "home", "dashboard", "management", "crm", "technicianPanel", "orders", "customers", "customerRequests", "agenda", "workItems", "fieldTracking", "inventory", "sales", "pdv", "finance", "printCenter", "siteRequests", "partnerCompanies", "serviceProviders", "audit", "site", "operation", "tools", "roles", "settings", "planUsage", "terms", "contact",
 ];
 
 function RetainedAdminWorkspace({
@@ -226,12 +228,14 @@ export function AdminDashboard({
     if (tab === "site") return siteItems.some(item => canAccessTab(item.id as AdminTab));
     if (tab === "operation") return !isPlatformOperatorOrganization && hasPermission("operation.view") && operationItems.some(item => hasPermission(item.permissionKey) && isAdminModuleEnabled(item.id as AdminTab, hasModule));
     if (tab === "tools") return (
-      hasPermission("tools.view")
-    || (hasModule("uni") && hasPermission("uni.use"))
+      canAccessTab("printCenter")
+      || hasPermission("tools.view")
+      || (hasModule("uni") && hasPermission("uni.use"))
       || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
       || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
     ) && (
-      (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
+      canAccessTab("printCenter")
+      || (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
       ||       (isPlatformOperatorOrganization && hasPermission("platform.catalog.view"))
       ||       (hasPermission("field_tracking.view")
         && (isPlatformOperatorOrganization || isAdminModuleEnabled("fieldTracking", hasModule)))
@@ -405,6 +409,7 @@ export function AdminDashboard({
   const canManagePbxTool = canAccessPbxTool && hasPermission("pbx.manage");
   const unionQueueUrl = "https://fila.unionworld.com.br";
   const toolItems = [
+    ...(canAccessTab("printCenter") ? [{ id: "printCenter", label: "Central de impressão", icon: Printer, description: "Crie etiquetas, modelos e gerencie os servidores e impressoras da empresa.", href: null }] : []),
     ...(hasPermission("tools.view") && hasPermission("tools.anatel.view") ? [{ id: "anatel", label: "Anatel", icon: ShieldCheck, description: "Consulte restrições de IMEI por roubo, furto ou extravio.", href: "https://www.gov.br/anatel/pt-br/assuntos/celular-legal/consulte-sua-situacao" }] : []),
     ...(canAccessUnionCatalogTool ? [{ id: "catalogo-inteligente", label: "Catálogo Inteligente", icon: Database, description: "Gerencie segmentos, equipamentos e marcas do catálogo oficial da Union.", href: null }] : []),
     ...(hasPermission("field_tracking.view")
@@ -439,6 +444,10 @@ export function AdminDashboard({
     centeredIcons
     actionLabel="Abrir"
     onSelect={id => {
+      if (id === "printCenter" && canAccessTab("printCenter")) {
+        navigateAdmin("printCenter", null, null, { menuTab: "tools" });
+        return;
+      }
       if (id === "catalogo-inteligente" && canAccessUnionCatalogTool) {
         navigateAdmin("tools", "catalogo-inteligente");
         return;
@@ -575,6 +584,7 @@ export function AdminDashboard({
       username={(profile as any)?.username || user?.email?.split("@")[0] || ""}
       roleName={roleName}
       canViewPlanUsage={!isPlatformOperatorOrganization && hasPermission("settings.details.view")}
+      canQuickPrint={Boolean(activeOrganizationId && hasModule("documents") && hasPermission("documents.print"))}
       onOrganizationChange={handleOrganizationChange}
       onSignOut={() => signOut()}
       onToggleSidebar={() => setSidebarOpen(current => !current)}
@@ -588,7 +598,7 @@ export function AdminDashboard({
       >
       <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
-          activeTab === "tools" && route.resourceId === "union-whatsapp" ? <div className="flex min-h-[300px] items-center justify-center"><LoadingState text="Carregando atendimentos..." delayMs={0}/></div> : operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
+          activeTab === "tools" && route.resourceId === "union-whatsapp" ? <WhatsAppInboxLoading/> : operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
             ? <div className="space-y-4"><PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" aria-live="polite"><DelayedLoadingText text="Consultando quantidade de OS..." /></span>} /></div>
             : <div className="min-w-0 space-y-4">{workspaceFallbackTitle && !route.resourceId && <PageHeader title={workspaceFallbackTitle} />}{route.resourceId ? <LoadingState text="Preparando cadastro..." delayMs={0} /> : <div className="text-xs text-muted-foreground"><DelayedLoadingText text="Preparando módulo..." /></div>}</div>
         }>
@@ -655,6 +665,8 @@ export function AdminDashboard({
             <Route path="operation/order-statuses/*" element={<OrderStatusesAdminPanel onBack={() => backToParent("orderStatuses")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("orderStatuses")} />} />
             <Route path="operation/roles/*" element={<TabRoles onBack={() => backToParent("roles")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("roles")} />} />
             <Route path="operation/employees/*" element={<Navigate to="/admin/operation/roles" replace />} />
+            <Route path="print-center/*" element={<Navigate to={adminPath("printCenter") + location.search} replace />} />
+            <Route path="tools/print-center/*" element={<PrintCenterPage key={activeWorkspaceKey} onBack={() => navigateAdmin("tools")} />} />
             <Route path="operation/documents/*" element={<TabDocuments onBack={() => backToParent("documents")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("documents")} />} />
             <Route path="operation/company/*" element={<TabSettings identityOnly={isPlatformOperatorOrganization && !crmMode} onBack={() => crmMode ? navigateAdmin("crm", null, null, { crmMode: true }) : isPlatformOperatorOrganization ? navigateAdmin("dashboard") : backToParent("settings")} />} />
             <Route path="integrations/*" element={isPlatformOperatorOrganization && !crmMode

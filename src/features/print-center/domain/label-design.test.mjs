@@ -1,0 +1,223 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {transformWithEsbuild} from "vite";
+const root="src/features/print-center/";
+const source=readFileSync(root+"domain/label-design.ts","utf8");
+const compiled=await transformWithEsbuild(source,"label-design.ts",{loader:"ts"});
+const m=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+test("Elgin conserva 104 mm e posição inicial preserva etiquetas restantes",()=>{
+ assert.equal(m.paperWidth(m.DEFAULT_PAPER),104);
+ assert.equal(m.validPaper(m.DEFAULT_PAPER),true);
+ assert.deepEqual(m.planRows(5,3,2),[[null,0,1],[2,3,4]]);
+ assert.throws(()=>m.planRows(501,3,1));
+ assert.equal(m.validPaper({...m.DEFAULT_PAPER,width:33}),false);
+});
+test("Code 39 tem margens, início/fim e rejeita caracteres não suportados",()=>{
+ const b=m.barcode39("ABC-123");assert.ok(b);assert.equal(b.bars.length,45);assert.equal(b.bars[0].x,10);
+ assert.ok(b.width>b.bars.at(-1).x+10);assert.equal(m.barcode39("A*B"),null);
+});
+test("CSV aceita aspas, delimitadores e mantém dados como texto",()=>{
+ assert.deepEqual(m.parseBatch('produto;preco\n"TV; 55";0012\n"Placa ""A""";15'),[{produto:"TV; 55",preco:"0012"},{produto:'Placa "A"',preco:"15"}]);
+ assert.throws(()=>m.parseBatch("a;a\n1;2"));
+ assert.throws(()=>m.parseBatch("a;b\n1"));
+ assert.equal(m.resolveVariables("{{produto}} - {{preco}}",{produto:"TV",preco:"10"}),"TV - 10");
+});
+test("valida limites e imagens, sem conteúdo HTML ativo",()=>{
+ const design=m.initialDesign();assert.equal(m.validDesign(design),true);
+ assert.equal(m.validDesign({...design,elements:[{...design.elements[0],w:100}]}),false);
+ assert.equal(m.imageSource("data:image/svg+xml;base64,AAAA"),false);
+ assert.equal(m.imageSource("https://example.com/image.png"),false);
+});
+test("rotas, ACL, editor e impressão usam os componentes do CRM",async()=>{
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const canvas=readFileSync(root+"presentation/LabelCanvas.tsx","utf8");
+ for(const [file,code] of [["PrintCenterPage.tsx",page],["LabelCanvas.tsx",canvas]])assert.ok((await transformWithEsbuild(code,file,{loader:"tsx"})).code);
+ assert.match(page,/AdminSubsectionTabs/);assert.match(page,/AdminProgressiveTable/);
+ assert.match(page,/hasPermission\("documents.print"\)/);
+ assert.match(page,/eq\("organization_id",org\)/);
+ assert.match(canvas,/QRCodeSVG/);assert.match(canvas,/renderToStaticMarkup/);
+ const sql=readFileSync("supabase/migrations/20261216191000_print_center.sql","utf8");
+ for(const table of ["union_label_templates","union_print_jobs","union_printer_profiles"])assert.ok(sql.includes("alter table public."+table+" enable row level security"));
+ assert.match(sql,/user_id=\(select auth.uid\(\)\)/);assert.match(sql,/private.can_manage_own_operation_config/);
+});
+
+test("servidor compartilhado usa fila durável, ACL de empresa e wake sem conteúdo",async()=>{
+ const sql=readFileSync("supabase/migrations/20261216195100_union_print_servers.sql","utf8");
+ const agent=readFileSync("tools/print-agent/RemotePrintWorker.cs","utf8");
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
+ assert.ok((await transformWithEsbuild(panel,"PrintServersPanel.tsx",{loader:"tsx"})).code);
+ assert.match(sql,/alter table private\.union_print_dispatch enable row level security/);
+ assert.match(sql,/x\.organization_id=p_organization_id/);
+ assert.match(sql,/s\.realtime_user_id=auth.uid\(\)/);
+ assert.match(sql,/realtime\.send\('\{\}'::jsonb,'wake'/);
+ assert.match(sql,/for update skip locked/);
+ assert.match(sql,/status='uncertain',pages='\[\]'/);
+ assert.match(agent,/TimeSpan\.FromMinutes\(5\)/);
+ assert.match(agent,/TimeSpan\.FromSeconds\(25\)/);
+ assert.match(agent,/AllowedPrinters/);
+ assert.match(agent,/Channel\.CreateBounded/);
+ assert.match(agent,/claim_union_fila_print_job/);
+ assert.match(page,/queue_union_print_dispatch/);
+ assert.match(page,/get_union_print_dispatch_status/);
+});
+
+test("etiqueta de estoque usa SKU próprio, preserva maiúsculas/minúsculas e suporta variantes",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:[root+"domain/inventory-label.ts"],bundle:true,format:"esm",platform:"node",write:false});
+ const labels=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ const seed=labels.inventoryLabelSeed({name:"Placa",sku:"00012-02",manufacturer_code:"BN94",barcode:"7890001234567"},"Revisão V2");
+ assert.equal(seed.values.sku,"00012-02");assert.equal(seed.values.variante,"Revisão V2");assert.equal(seed.values.codigo_produto,"BN94");assert.equal(seed.values.gtin,"7890001234567");
+ const d=labels.inventoryLabelDesign(m.DEFAULT_PAPER,seed.values);assert.ok(m.validDesign(d,seed.values));assert.ok(d.elements.some(e=>e.kind==="qr"&&e.value==="{{sku}}"));
+ const short=labels.inventoryLabelDesign(m.DEFAULT_PAPER,{sku:"1234",produto:"Placa"});assert.ok(short.elements.some(e=>e.kind==="barcode"));
+ const mixed=labels.inventoryLabelDesign(m.DEFAULT_PAPER,{sku:"Ab12",produto:"Placa"});assert.ok(mixed.elements.some(e=>e.kind==="qr"));
+ const ui=readFileSync(root+"presentation/InventoryLabelDialog.tsx","utf8");assert.match(ui,/listProductVariations/);assert.match(ui,/initialLabel=\{seed\}/);
+ const stock=readFileSync("src/features/products/presentation/TabProducts.tsx","utf8");assert.match(stock,/ariaLabel="Imprimir etiqueta"/);assert.match(stock,/labelProduct.organizationId===activeOrganizationId/);
+});
+
+test("preferência da impressora é isolada por empresa e não redireciona impressora offline",async()=>{
+ const code=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(code,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const storage=new Map();const previous=globalThis.localStorage;
+ globalThis.localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+ try{
+  const server={id:"one",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+  const chosen=JSON.stringify(["one","L42"]);
+  assert.equal(p.defaultSharedPrinter([server],"none"),"none");
+  assert.equal(p.defaultSharedPrinter([{...server,last_seen_at:null}],"none"),"none");
+  assert.equal(p.defaultSharedPrinter([{...server,printers:["L42","A4"]}],"none"),"none");
+  p.savePreferredPrinter("empresa1","user",chosen);
+  assert.equal(p.readPreferredPrinter("empresa1","user"),chosen);
+  assert.equal(p.readPreferredPrinter("empresa2","user"),"none");
+  assert.equal(p.defaultSharedPrinter([],chosen),chosen);
+ }finally{if(previous===undefined)delete globalThis.localStorage;else globalThis.localStorage=previous;}
+ const ui=readFileSync(root+"presentation/InventoryLabelDialog.tsx","utf8");
+ assert.ok((await transformWithEsbuild(ui,"InventoryLabelDialog.tsx",{loader:"tsx"})).code);
+ assert.match(ui,/footer=\{/);assert.match(ui,/dispatchSharedLabel/);
+});
+
+test("histórico de impressão consulta trabalhos por data sem filtro archived",()=>{
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ assert.match(page,/useRows<Job>\("union_print_jobs",org,uid,allowed&&tab==="history",true\)/);
+ assert.match(page,/if\(!history\)q=q\.eq\("archived",false\)/);
+ assert.match(page,/order\(history\?"created_at":"name",\{ascending:!history\}\)/);
+});
+
+test("etiquetas usam navegador quando destino preferencial desativado, offline ou removido",async()=>{
+ const code=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(code,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const server={id:"one",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+ const chosen=JSON.stringify(["one","L42"]);
+ assert.equal(p.resolveLabelDestination([server],chosen),chosen);
+ assert.equal(p.resolveLabelDestination([{...server,enabled:false}],chosen),"browser");
+ assert.equal(p.resolveLabelDestination([{...server,last_seen_at:null}],chosen),"browser");
+ assert.equal(p.resolveLabelDestination([],chosen),"browser");
+ assert.equal(p.resolveLabelDestination([{...server,printers:["A4"]}],chosen),"browser");
+ assert.equal(p.resolveLabelDestination([server],"none"),"browser");
+ assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Printer unavailable"}),true);
+ assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Print server offline"}),true);
+ assert.equal(p.isUnavailableQueueRejection({message:"Failed to fetch"}),false);
+ assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Print queue full"}),false);
+});
+
+test("estação local é priorizada, celular escolhe destino e empresa alheia não interfere",async()=>{
+ const src=readFileSync(root+"domain/printer-preference.ts","utf8");const compiled=await transformWithEsbuild(src,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const a={id:"a",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+ const b={...a,id:"b",name:"Bancada"};
+ const va=JSON.stringify(["a","L42"]),vb=JSON.stringify(["b","L42"]);
+ assert.equal(p.resolveStationDestination([a,b],va,{serverId:"b",printer:"L42"}),vb);
+ assert.equal(p.resolveStationDestination([a,b],"none",null,true),"choose");
+ assert.equal(p.resolveStationDestination([a],"none",null,true),"choose");
+ assert.equal(p.resolveStationDestination([a,b],"none",{serverId:"foreign",printer:"L42"}),"browser");
+ assert.equal(p.resolveStationDestination([a],"none",null),"browser");
+ assert.equal(p.resolveStationDestination([a,b],va,null),"browser");
+ assert.equal(p.resolveStationDestination([a,b],"none",{serverId:"a",printer:"L42"}),va);
+ assert.equal(p.resolveStationDestination([{...a,enabled:false},b],vb,{serverId:"a",printer:"L42"}),"browser");
+ assert.equal(p.resolveStationDestination([{...a,last_seen_at:null},b],vb,{serverId:"a",printer:"L42"}),"browser");
+ assert.equal(p.resolveStationDestination([b],vb,{serverId:"foreign",printer:"L42"}),"browser");
+ assert.equal(p.canRememberStationPrinter(va,null,false),false);
+ assert.equal(p.canRememberStationPrinter(va,{serverId:"b",printer:"L42"},false),false);
+ assert.equal(p.canRememberStationPrinter(va,{serverId:"a",printer:"L42"},false),true);
+ assert.equal(p.canRememberStationPrinter(va,null,true),true);
+ assert.equal(p.resolveStationDestination([{...a,enabled:false}],va,null),"browser");
+ assert.equal(p.resolveStationDestination([a,b],vb,null,true),vb);
+});
+
+
+test("calibração compartilhada é isolada por impressora e não soma deslocamentos",async()=>{
+ const code=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(code,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const d={paper:{offset:4,width:32},elements:[]};
+ const s={id:"a",name:"Recepção",enabled:true,last_seen_at:null,printers:["L42","A4"],printer_offsets:{L42:4}};
+ assert.equal(p.calibratedLabelDesign(d,s,"L42").paper.offset,4);
+ assert.equal(p.calibratedLabelDesign({paper:{offset:0}},s,"L42").paper.offset,4);
+ assert.equal(p.calibratedLabelDesign(d,{...s,printer_offsets:{L42:0}},"L42").paper.offset,0);
+ assert.equal(p.calibratedLabelDesign(d,s,"A4"),d);
+ assert.equal(p.calibratedLabelDesign(d,{...s,id:"b",printer_offsets:{}},"L42"),d);
+ assert.equal(p.calibratedLabelDesign(d,{...s,printer_offsets:{L42:99}},"L42"),d);
+ assert.equal(d.paper.offset,4);
+ const direct=readFileSync(root+"application/shared-label-dispatch.ts","utf8");
+ const editor=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ assert.match(direct,/preparePrinterLabel\(design,server,printer\)/);
+ assert.match(editor,/preparePrinterLabel\(d,server,printer\)/);
+});
+
+test("todas as entradas de etiquetas usam a resolução da estação local",()=>{
+ for(const path of ["application/print-order-label-direct.ts","presentation/InventoryLabelDialog.tsx","presentation/PrintCenterPage.tsx"]){
+  const source=readFileSync(root+path,"utf8");
+  assert.match(source,/resolveStationDestination\(/);
+  assert.match(source,/detectLocalPrintStation/);
+ }
+});
+
+test("mídia adaptativa por impressora, área segura, texto e resolução",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:[root+"domain/adaptive-label.ts"],bundle:true,format:"esm",platform:"node",write:false});
+ const a=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ const base=m.initialDesign(m.DEFAULT_PAPER);
+ const target={width:50,height:30,columns:1,gap:0,margin:1,maxWidth:52,offset:0};
+ const server={id:"a",name:"A",enabled:true,last_seen_at:null,printers:["L42","Zebra"],printer_offsets:{Zebra:4},printer_media:{Zebra:{paper:target,horizontalOffset:-2,dpi:300}}};
+ const prepared=a.preparePrinterLabel(base,server,"Zebra");
+ assert.equal(prepared.paper.width,50);assert.equal(prepared.paper.columns,1);assert.equal(prepared.paper.offset,4);assert.equal(prepared.paper.horizontalOffset,-2);assert.equal(prepared.paper.dpi,300);
+ assert.equal(a.preparePrinterLabel(base,server,"L42").paper.width,32);
+ for(const p of [m.DEFAULT_PAPER,target,m.PAPER_A4,{...m.DEFAULT_PAPER,width:20,height:15,columns:2,maxWidth:45}]){
+  for(const offset of [-5,0,4,5]){
+   const design=a.adaptDesignToPaper(base,{...p,offset,horizontalOffset:offset});
+   const fitted=a.safePrintDesign(design);
+   assert.equal(fitted.paper.offset,0);
+   for(const e of fitted.elements){assert.ok(e.x>=0&&e.y>=0);assert.ok(e.x+e.w<=p.width+.001&&e.y+e.h<=p.height+.001);}
+   const text=a.fitLabelText("Samsung Cabo USB-A para USB Tipo-C 1 Metro",fitted.elements[0]);
+   assert.ok(text.font>0&&text.lines.length>0);
+  }
+ }
+ const ratio=a.printRasterRatio(210,297,300);assert.ok(210*ratio<3000&&297*ratio<3500&&210*297*ratio*ratio<9000000);
+ assert.equal(base.paper.width,32);
+});
+
+test("calibração não corta texto, QR ou código de estoque e preserva papel local por empresa",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:[root+"domain/adaptive-label.ts",root+"domain/inventory-label.ts"],bundle:true,format:"esm",platform:"node",write:false,outdir:"out"});
+ const load=async(name)=>import("data:text/javascript;base64,"+Buffer.from(outputFiles.find(f=>f.path.endsWith(name+".js")).text).toString("base64"));
+ const a=await load("adaptive-label"),inventory=await load("inventory-label");
+ const d=m.initialDesign(m.DEFAULT_PAPER);
+ const before=a.safePrintDesign(d);
+ const after=a.safePrintDesign({...d,paper:{...d.paper,offset:4}});
+ assert.ok(after.elements[0].y>before.elements[0].y);
+ assert.equal(after.paper.offset,0);
+ const values={produto:"Cabo Samsung USB-A para USB Tipo-C de 1 metro",sku:"1234",marca:"Samsung",codigo_produto:"GH39-02028A"};
+ for(const p of [m.DEFAULT_PAPER,{width:40,height:30,columns:1,gap:0,margin:1,maxWidth:42,offset:0},{width:50,height:50,columns:1,gap:0,margin:1,maxWidth:52,offset:0}]){
+  const stock=inventory.inventoryLabelDesign({...p,offset:4},values);
+  assert.ok(m.validDesign(stock,values));
+  const fitted=a.safePrintDesign(stock,values);
+  assert.doesNotThrow(()=>a.assertPrintableCodes(fitted,values));
+  for(const e of fitted.elements){assert.ok(e.x>=0&&e.y>=0&&e.x+e.w<=p.width+.001&&e.y+e.h<=p.height+.001);}
+ }
+ const data=new Map(),prior=globalThis.localStorage;
+ globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ try{a.saveBrowserLabelPaper("a",m.DEFAULT_PAPER);assert.equal(a.readBrowserLabelPaper("a").width,32);assert.equal(a.readBrowserLabelPaper("b"),null);a.saveBrowserLabelPaper("a",null);assert.equal(a.readBrowserLabelPaper("a"),null);}finally{if(prior===undefined)delete globalThis.localStorage;else globalThis.localStorage=prior;}
+});

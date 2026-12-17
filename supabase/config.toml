@@ -94,3 +94,7 @@ verify_jwt = false
 # Internal avatar refresh worker: private scheduler token checked by service-only claim RPC.
 [functions.union-whatsapp-avatar-worker]
 verify_jwt = false
+
+# One-time high entropy device pairing; verified inside the function before creating Auth users.
+[functions.union-print-pairing]
+verify_jwt = false

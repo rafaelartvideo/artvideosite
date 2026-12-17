@@ -103,6 +103,8 @@ export function OrderInformationSection({
     },
   });
   const upF = onFieldChange;
+  const showExternalOrder = rules.fields.external_os_number?.mode !== "hidden" || Boolean(editingOS && form.external_os_number);
+  const showAccessories = rules.fields.accessories?.mode !== "hidden" || Boolean(editingOS && form.accessories);
   const accessoriesPending = !isDisposal && !form.equipment_received_at && form.equipment_provisional_fields?.includes("accessories") && !form.accessories;
   const setSelectedTechnicianIds = onTechniciansChange;
   const setSelectedSellerIds = onSellersChange;
@@ -125,28 +127,30 @@ export function OrderInformationSection({
                 {!editingOS && !needsScheduling && <EmployeeMultiSelect label="Técnicos" employees={employees} loading={employeesLoading} selectedIds={selectedTechnicianIds} onChange={setSelectedTechnicianIds} disabled={!hasPermission("orders.assign")} placeholder="Selecionar técnicos" clearLabel="Limpar Técnicos" />}
                 <EmployeeMultiSelect label="Vendedores" employees={employees} loading={employeesLoading} selectedIds={selectedSellerIds} onChange={setSelectedSellerIds} disabled={!hasPermission("orders.assign")} placeholder="Selecionar vendedores" clearLabel="Limpar Vendedores" />
                 <FSelect label="Prioridade" value={editingOS?.return_root_id ? "urgente" : form.priority} disabled={Boolean(editingOS?.return_root_id)} onChange={(e: any) => upF("priority", e.target.value)} options={[{ value: "baixa", label: "Baixa" }, { value: "normal", label: "Normal" }, { value: "alta", label: "Alta" }, { value: "urgente", label: "Urgente" }]} />
-                {(rules.fields.external_os_number?.mode!=="hidden"||Boolean(editingOS&&form.external_os_number))&&<FInput label="OS Externa" type="text" value={form.external_os_number} onChange={(e: any) => upF("external_os_number", e.target.value)} placeholder="Digite o número da OS externa" required={!editingOS&&rules.fields.external_os_number?.mode==="required"&&rules.fields.external_os_number?.stage==="create"}/>}
-                {(rules.fields.accessories?.mode!=="hidden"||Boolean(editingOS&&form.accessories))&&<div className="col-span-full grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider mb-1.5">Possui acessórios?</label>
-                    <AdminSegmentedControl
-                      value={accessoriesPending ? "pending" : hasAccessories ? "yes" : "no"}
-                      onChange={value => { const nextHasAccessories = value === "yes"; setHasAccessories(nextHasAccessories); if (!nextHasAccessories) upF("accessories", form.equipment_provisional_fields?.includes("accessories") ? "Sem acessórios" : ""); }}
-                      options={[{ value: "yes", label: "Sim" }, { value: "no", label: "Não" }]}
-                      className="grid-cols-2"
-                    />
-                  </div>
-                  {accessoriesPending && !hasAccessories && <p className="text-xs font-semibold text-[var(--admin-warning-text,#92400e)] dark:text-amber-400">Não informado. Selecione Sim ou Não quando receber o aparelho.</p>}
-                  {hasAccessories && (
-                    <FInput
-                      label="Acessórios"
-                      type="text"
-                      required
-                      value={form.accessories}
-                      onChange={(e: any) => upF("accessories", e.target.value)}
-                      placeholder="Descreva os acessórios"
-                    />
-                  )}
+                {(showExternalOrder || showAccessories) && <div className="col-span-full grid min-w-0 items-start gap-4 sm:grid-cols-2">
+                  {showExternalOrder&&<FInput label="OS Externa" type="text" value={form.external_os_number} onChange={(e: any) => upF("external_os_number", e.target.value)} placeholder="Digite o número da OS externa" required={!editingOS&&rules.fields.external_os_number?.mode==="required"&&rules.fields.external_os_number?.stage==="create"}/>}
+                  {showAccessories&&<div className="min-w-0 space-y-4">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider mb-1.5">Possui acessórios?</label>
+                      <AdminSegmentedControl
+                        value={accessoriesPending ? "pending" : hasAccessories ? "yes" : "no"}
+                        onChange={value => { const nextHasAccessories = value === "yes"; setHasAccessories(nextHasAccessories); if (!nextHasAccessories) upF("accessories", form.equipment_provisional_fields?.includes("accessories") ? "Sem acessórios" : ""); }}
+                        options={[{ value: "yes", label: "Sim" }, { value: "no", label: "Não" }]}
+                        className="w-fit grid-cols-2"
+                      />
+                    </div>
+                    {accessoriesPending && !hasAccessories && <p className="text-xs font-semibold text-[var(--admin-warning-text,#92400e)] dark:text-amber-400">Não informado. Selecione Sim ou Não quando receber o aparelho.</p>}
+                    {hasAccessories && (
+                      <FInput
+                        label="Acessórios"
+                        type="text"
+                        required
+                        value={form.accessories}
+                        onChange={(e: any) => upF("accessories", e.target.value)}
+                        placeholder="Descreva os acessórios"
+                      />
+                    )}
+                  </div>}
                 </div>}
                 </>}
               </div>
@@ -188,7 +192,7 @@ export function OrderOnsiteScheduleSection({form,editingOrder,employees,employee
     setScheduleDialogOpen(false);
   };
   if (form.order_type !== "external" || (form.order_intake_mode || (editingOrder ? "onsite" : "")) !== "onsite") return null;
-  return <div className="grid min-w-0 items-center gap-3 border-t border-border pt-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+  return <div className="grid min-w-0 items-center gap-3 border-t border-border pt-4 sm:grid-cols-[max-content_minmax(0,1fr)]">
                   <div>
                     <div className="mb-1.5 flex items-center gap-1"><span className="text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider">Necessita agendamento?</span><CrmHelp label="Necessita agendamento?">Reserve a data e o horário do atendimento e escolha os técnicos disponíveis. A programação de coleta é independente.</CrmHelp></div>
                     <AdminSegmentedControl
@@ -205,7 +209,7 @@ export function OrderOnsiteScheduleSection({form,editingOrder,employees,employee
                         }
                       }}
                       options={[{ value: "yes", label: "Sim" }, { value: "no", label: "Não" }]}
-                      className="grid-cols-2"
+                      className="w-fit grid-cols-2"
                     />
                   </div>
                   {needsScheduling && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-3">

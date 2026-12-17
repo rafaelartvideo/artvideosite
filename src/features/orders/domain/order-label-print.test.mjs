@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 const source=readFileSync("src/features/orders/domain/order-label-print.ts","utf8");
-async function render(order) {
+async function render(order,numberMode) {
   const built=await transformWithEsbuild(source,"order-label-print.ts",{loader:"ts",format:"esm"});
   const module=await import("data:text/javascript;base64,"+Buffer.from(built.code).toString("base64"));
   const original=globalThis.window;
@@ -12,7 +12,7 @@ async function render(order) {
   try {
     module.renderServiceOrderLabel({document:{
       open(){},write(html){writes.push(html);},close(){}
-    }},order);
+    }},order,undefined,numberMode);
   }finally{
     if(original===undefined)delete globalThis.window;
     else globalThis.window=original;
@@ -48,4 +48,50 @@ test("Caracteres do número externo são escapados no HTML",async()=>{
   const html=await render({os_number:"1",external_os_number:"<& EX-39"});
   assert.match(html,/&lt;&amp; EX-39/);
   assert.doesNotMatch(html,/class="external"[^>]*><&/);
+});
+
+test("modo explícito do CRM imprime sem segunda escolha",async()=>{
+ const order={os_number:"00126",external_os_number:"EX-0087"};
+ const both=await render(order,"both"),external=await render(order,"external-only");
+ assert.doesNotMatch(both,/name="number-mode"/);
+ assert.match(both,/class="sheet" id="sheet"/);
+ assert.match(external,/class="sheet external-only" id="sheet"/);
+ for(const html of [both,external])assert.match(html,/window\.addEventListener\("load", function \(\) \{ window\.focus\(\); window\.print\(\); \}\)/);
+ const direct=readFileSync("src/features/print-center/application/print-order-label-direct.ts","utf8");
+ assert.doesNotMatch(direct,/window\.confirm/);
+ const page=readFileSync("src/features/orders/presentation/OrderDetailsPage.tsx","utf8");
+ assert.match(page,/fiscalOrderAccess = Boolean\(detail\?\.completed_at/);
+ assert.match(page,/enabled:Boolean\(visible&&printMenuOpen&&canPrintFiscalFiles&&detail\?\.id\)/);
+});
+
+
+test("descarte, devolução e retorno conservam os dois números em três linhas",async()=>{
+ const examples=[
+  [{service_type:{is_disposal:true}},"DESCARTE"],
+  [{closure_outcome:"disposal_confirmed"},"DESCARTE"],
+  [{situation:{name:"Aguardando retirada sem reparo"}},"DEVOLUÇÃO"],
+  [{situation:{name:"Equipamento Devolvido Sem Reparo"}},"DEVOLUÇÃO"],
+  [{situation:{slug:"equipamento-devolvido-sem-reparo"}},"DEVOLUÇÃO"],
+  [{closure_outcome:"returned_unrepaired",return_root_id:"root"},"DEVOLUÇÃO"],
+  [{closure_outcome:"rejected_quote_return"},"DEVOLUÇÃO"],
+  [{return_root_id:"root",return_sequence:1},"RETORNO"]
+ ];
+ for(const [fields,heading] of examples){
+  const order={os_number:"709R1",external_os_number:"EXT-123",...fields};
+  const html=await render(order,"external-only");
+  assert.match(html,new RegExp('special-line[^>]*>'+heading+'</div>.*special-line[^>]*>OS 709R1</div>.*special-line[^>]*>EXT-123</div>'));
+  assert.doesNotMatch(html,/name="number-mode"/);
+  assert.match(html,/class="sheet" id="sheet"/);
+  const noExternal=await render({...order,external_os_number:null});
+  assert.equal((noExternal.match(/class="special-line"/g)||[]).length,6);
+ }
+ const regular=await render({os_number:"709"});
+ assert.doesNotMatch(regular,/class="label-content special-label"/);
+ const compiled=await transformWithEsbuild(source,"order-label-print.ts",{loader:"ts",format:"esm"});
+ const m=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const lines=m.specialOrderLabelLines({os_number:"709R1",external_os_number:"EXT-123",return_root_id:"root"},32,23);
+ assert.deepEqual(lines.map(l=>l.value),["RETORNO","OS 709R1","EXT-123"]);
+ assert.ok(lines.at(-1).y+lines.at(-1).h+4<=23);
+ const direct=readFileSync("src/features/print-center/application/print-order-label-direct.ts","utf8");
+ assert.match(direct,/specialOrderLabelLines\(order,paper.width,paper.height\)/);
 });

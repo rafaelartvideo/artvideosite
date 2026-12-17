@@ -123,8 +123,8 @@ function EntryDetailContent({
 
   return <div className="space-y-4">
     <section aria-label="Identificação e saldos do extrato" className="overflow-hidden rounded-xl border border-border bg-card">
-      <div className="border-b border-border bg-muted/30 px-5 py-5">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+      <div className="border-b border-border bg-muted/30 px-5 py-4">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <h3 className="min-w-0 break-words text-lg font-bold leading-tight text-foreground">{detail.origin_type === "service_order" ? <FinanceServiceOrderLink orderId={detail.origin_reference} label={detail.description}/> : detail.description}</h3>
@@ -138,7 +138,12 @@ function EntryDetailContent({
             <p className="mt-1 text-sm text-muted-foreground">{detail.counterpart_name_snapshot || (warrantyPending ? "Fabricante / parceiro a definir" : isReceivable ? "Cliente não informado" : "Favorecido não informado")}</p>
             {detail.counterpart_document_snapshot && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{formatFinancialDocument(detail.counterpart_document_snapshot)}</p>}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center text-xs md:col-span-1 md:col-start-2 md:row-start-1">
+          <div><p className="text-muted-foreground">Emissão</p><p className="mt-0.5 font-semibold tabular-nums text-foreground">{formatDate(detail.issue_date)}</p></div>
+          {detail.origin_type !== "service_order" && <div><p className="text-muted-foreground">Origem</p><p className="mt-0.5 font-semibold text-foreground">{originLabel}</p></div>}
+          {detail.installments.length > 0 && <div><p className="text-muted-foreground">Parcelas</p><p className="mt-0.5 font-semibold tabular-nums text-foreground">{detail.installments.length}</p></div>}
+          </div>
+          <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-self-end self-start gap-2 md:col-start-3">
             {editable && <AdminIconButton ariaLabel="Editar lançamento" title="Editar lançamento" onClick={onEdit}>
               <Pencil size={16} />
             </AdminIconButton>}
@@ -149,11 +154,6 @@ function EntryDetailContent({
               <History size={16} />
             </AdminIconButton>
           </div>
-        </div>
-        <div className="mt-5 grid gap-3 border-t border-border/70 pt-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
-          <div><p className="text-muted-foreground">Emissão</p><p className="mt-0.5 font-semibold tabular-nums text-foreground">{formatDate(detail.issue_date)}</p></div>
-          {detail.origin_type !== "service_order" && <div><p className="text-muted-foreground">Origem</p><p className="mt-0.5 font-semibold text-foreground">{originLabel}</p></div>}
-          {detail.installments.length > 0 && <div><p className="text-muted-foreground">Parcelas</p><p className="mt-0.5 font-semibold tabular-nums text-foreground">{detail.installments.length}</p></div>}
         </div>
       </div>
       <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">

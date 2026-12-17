@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CheckCircle2, Clock3, Hash, Loader2, RefreshCw, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useAuth } from "@/lib/auth";
@@ -44,6 +44,33 @@ async function signedUrlToFile(signedUrl: string, fileName: string, mimeType: st
   });
 }
 
+// A capture belongs to the editor draft, not to its transient modal/button.
+export function createDeviceCaptureOwner() {
+  const listeners = new Set<() => void>();
+  const sessionRef = { current: null as DeviceCaptureSession | null };
+  return {
+    sessionRef,
+    disposed: false,
+    creating: false,
+    lastEventIdRef: { current: 0 },
+    lastChecklistEventIdRef: { current: 0 },
+    draftPhotosRef: { current: new Map<number,{file:File;kind:DeviceCapturePhotoKind;acknowledged:boolean}>() },
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    getSession: () => sessionRef.current,
+    setSession: (next: DeviceCaptureSession | null) => {
+      sessionRef.current = next;
+      listeners.forEach(listener => listener());
+    },
+  };
+}
+export type DeviceCaptureOwner = ReturnType<typeof createDeviceCaptureOwner>;
+export function disposeDeviceCaptureOwner(owner: DeviceCaptureOwner) {
+  owner.disposed = true;
+  const current = owner.sessionRef.current;
+  owner.setSession(null);
+  if (current) void closeDeviceCaptureSession(current.id, current.token).catch(() => undefined);
+}
+
 export function DeviceCaptureBridge({
   disabled = false,
   context = "order",
@@ -59,6 +86,7 @@ export function DeviceCaptureBridge({
   onRemoveCapturedPhoto,
   isCapturedPhotoPresent,
   onBeforeStart,
+  captureOwner,
 }: {
   disabled?: boolean;
   context?: "order" | "product" | "registration" | "quote";
@@ -74,10 +102,14 @@ export function DeviceCaptureBridge({
   onRemoveCapturedPhoto?:(file:File,kind:DeviceCapturePhotoKind,eventId:number)=>void|Promise<void>;
   isCapturedPhotoPresent?:(file:File,kind:DeviceCapturePhotoKind,eventId:number)=>boolean;
   onBeforeStart?:()=>Promise<void>;
+  captureOwner?: DeviceCaptureOwner;
 }) {
   const { activeOrganizationId } = useAuth();
   const [open, setOpen] = useState(false);
-  const [session, setSession] = useState<DeviceCaptureSession | null>(null);
+  const localOwner = useMemo(createDeviceCaptureOwner, [activeOrganizationId, context, quoteOrderId]);
+  const owner = captureOwner || localOwner;
+  const session = useSyncExternalStore(owner.subscribe, owner.getSession, owner.getSession);
+  const setSession = owner.setSession;
   const [creating, setCreating] = useState(false);
   const [ending, setEnding] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -86,17 +118,14 @@ export function DeviceCaptureBridge({
   const [receivedPhotos, setReceivedPhotos] = useState(0);
   const [receivedChecklistChanges, setReceivedChecklistChanges] = useState(0);
   const [lastSerial, setLastSerial] = useState("");
-  const lastEventIdRef = useRef(0);
-  const lastChecklistEventIdRef = useRef(0);
+  const { lastEventIdRef, lastChecklistEventIdRef, sessionRef, draftPhotosRef } = owner;
   const pollingRef = useRef(false);
   const refreshQueuedRef = useRef(false);
-  const sessionRef = useRef<DeviceCaptureSession | null>(null);
   const errorRef = useRef("");
   const onSerialRef = useRef(onSerial);
   const onPhotoRef = useRef(onPhoto);
   const onRemoveQuotePhotoRef=useRef(onRemoveQuotePhoto);
   onRemoveQuotePhotoRef.current=onRemoveQuotePhoto;
-  const draftPhotosRef=useRef(new Map<number,{file:File;kind:DeviceCapturePhotoKind;acknowledged:boolean}>());
   const removeCapturedRef=useRef(onRemoveCapturedPhoto);
   const presentCapturedRef=useRef(isCapturedPhotoPresent);
   const disabledRef=useRef(disabled);
@@ -105,7 +134,6 @@ export function DeviceCaptureBridge({
   disabledRef.current=disabled;
   const photoSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-  sessionRef.current = session;
   errorRef.current = error;
   onSerialRef.current = onSerial;
   onPhotoRef.current = onPhoto;
@@ -122,7 +150,8 @@ export function DeviceCaptureBridge({
   const currentEquipmentTypeId = () => context === "product" || standalonePhotos ? null : equipmentTypeId || getNewOrderEntryChecklistDraft()?.equipmentTypeId || null;
 
   const startSession = useCallback(async () => {
-    if (!activeOrganizationId || disabled || creating) return;
+    if (!activeOrganizationId || disabled || creating || owner.creating || owner.disposed) return;
+    owner.creating = true;
     setCreating(true);
     setError("");
     setExpired(false);
@@ -134,15 +163,20 @@ export function DeviceCaptureBridge({
       }
       await onBeforeStart?.();
       const nextSession = await createDeviceCaptureSession(activeOrganizationId, currentEquipmentTypeId(), context,quoteTargets,quoteOrderId);
-      sessionRef.current = nextSession;
+      if (owner.disposed) {
+        await closeDeviceCaptureSession(nextSession.id, nextSession.token).catch(() => undefined);
+        return;
+      }
+      setExpired(false);
       setSession(nextSession);
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "Não foi possível iniciar a conexão com o celular.");
       setSession(null);
     } finally {
+      owner.creating = false;
       setCreating(false);
     }
-  }, [activeOrganizationId, disabled, creating, equipmentTypeId, context, standalonePhotos,quoteTargets,quoteOrderId,onBeforeStart]);
+  }, [activeOrganizationId, disabled, creating, equipmentTypeId, context, standalonePhotos,quoteTargets,quoteOrderId,onBeforeStart,owner]);
 
   const openBridge = () => {
     setOpen(true);
@@ -186,10 +220,11 @@ export function DeviceCaptureBridge({
     });
   }, [context, session?.id, expired, productPhotoCount, productHasCover]);
 
-  useEffect(() => () => {
-    const current = sessionRef.current;
-    if (current) void closeDeviceCaptureSession(current.id, current.token).catch(() => undefined);
-  }, []);
+  useEffect(() => {
+    if (captureOwner) return;
+    owner.disposed = false;
+    return () => disposeDeviceCaptureOwner(owner);
+  }, [captureOwner, owner]);
 
   useEffect(() => {
     const bindCurrentDraft = () => {
@@ -235,17 +270,23 @@ export function DeviceCaptureBridge({
           const [captureResult, checklistEvents] = await Promise.all([
             pollDeviceCaptureSession(session.id, lastEventIdRef.current),
             checklistEnabled
-              ? pollDeviceChecklistEvents(session.id, session.token, lastChecklistEventIdRef.current)
+              ? pollDeviceChecklistEvents(session.id, session.token, lastChecklistEventIdRef.current).catch(error => {
+                  console.warn("[DEVICE CAPTURE] Checklist temporarily unavailable", error);
+                  return [];
+                })
               : Promise.resolve([]),
           ]);
           if (cancelled) return;
 
+          if (captureResult.expiresAt && captureResult.expiresAt !== sessionRef.current?.expiresAt && sessionRef.current?.id === session.id) {
+            setSession({ ...sessionRef.current, expiresAt: captureResult.expiresAt });
+          }
           if (captureResult.status !== "active") {
             setExpired(true);
             setConnected(false);
-          } else if (captureResult.connected && !errorRef.current) {
-            setConnected(true);
-            setOpen(false);
+          } else {
+            setConnected(captureResult.connected);
+            if (captureResult.connected && !errorRef.current) setOpen(false);
           }
 
           // Reconcile only attachments acknowledged in earlier passes, after
@@ -277,6 +318,7 @@ export function DeviceCaptureBridge({
               let draftPhoto=draftPhotosRef.current.get(event.id);
               if(!draftPhoto){
                 const file = await signedUrlToFile(event.signedUrl, event.fileName, event.mimeType, event.id);
+                if (cancelled || sessionRef.current?.id !== session.id) break;
                 await onPhotoRef.current(file, event.kind, event.quoteItemId,event.captureEventId);
                 if(context!=="quote"&&removeCapturedRef.current){
                   draftPhoto={file,kind:event.kind,acknowledged:false};
@@ -367,8 +409,7 @@ export function DeviceCaptureBridge({
     const expiryTimer = Number.isFinite(expiresAtMs)
       ? window.setTimeout(() => {
           if (!cancelled) {
-            setExpired(true);
-            setConnected(false);
+            void refresh();
           }
         }, Math.max(0, expiresAtMs - Date.now()) + 250)
       : null;
@@ -378,7 +419,8 @@ export function DeviceCaptureBridge({
     };
     document.addEventListener("visibilitychange", refreshWhenVisible);
     // Requests update existing rows; reconcile even if Realtime misses an event.
-    const removalFallback = context === "quote" || onRemoveCapturedPhoto ? window.setInterval(refreshWhenVisible, 5000) : null;
+    const removalFallback = window.setInterval(refreshWhenVisible, 5000);
+    void refresh();
 
     return () => {
       cancelled = true;
@@ -388,7 +430,7 @@ export function DeviceCaptureBridge({
       if (removalFallback !== null) window.clearInterval(removalFallback);
       unsubscribe();
     };
-  }, [session?.id, session?.token, expired, equipmentTypeId, context, standalonePhotos]);
+  }, [session?.id, session?.token, expired, equipmentTypeId, context, standalonePhotos, owner]);
 
   const captureUrl = session
     ? `${window.location.origin}/captura?session=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}&context=${context}`

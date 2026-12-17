@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { renewOwnedMobileLease } from "../_shared/mobile-session-lease.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,11 +34,12 @@ type CaptureSession = {
   pairing_code_hash: string | null;
   status: "active" | "closed" | "expired";
   expires_at: string;
+  created_at: string;
   connected_at: string | null;
   last_seen_at: string | null;
 };
 
-const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,capture_context,product_photo_count,product_has_cover,quote_targets,service_order_id";
+const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,created_at,connected_at,last_seen_at,capture_context,product_photo_count,product_has_cover,quote_targets,service_order_id";
 
 function randomToken() {
   const bytes = new Uint8Array(32);
@@ -188,7 +190,7 @@ async function sessionByToken(admin: AdminClient, sessionId: string, token: stri
   const session = data as CaptureSession;
   if (session.status !== "active") return null;
   if (new Date(session.expires_at).getTime() <= Date.now()) {
-    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
     return null;
   }
   return session;
@@ -368,9 +370,10 @@ Deno.serve(async (request) => {
         return json({ success: false, error: "Acesso à empresa não permitido." }, 403);
       }
 
+      await renewOwnedMobileLease(admin, session);
       const isExpired = new Date(session.expires_at).getTime() <= Date.now();
       if (isExpired && session.status === "active") {
-        await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+        await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
       }
 
       const lastEventId = Math.max(0, Number(input.last_event_id || 0) || 0);
@@ -396,7 +399,7 @@ Deno.serve(async (request) => {
             .createSignedUrl(event.storage_path, 300);
           if (signedError || !signed?.signedUrl) {
             console.error("[DEVICE CAPTURE] signed url", signedError);
-            continue;
+            break; // Retry this event before moving the desktop cursor past it.
           }
           outputEvents.push({
             id: event.id,
@@ -448,11 +451,12 @@ Deno.serve(async (request) => {
       const sessionId = String(input.session_id || "").trim();
       const session = await ownedSession(admin, sessionId, user.id);
       if (!session) return json({ success: true });
-      await removeSessionPhotos(admin, session.id);
-      await admin
+      const { error: closeError } = await admin
         .from("device_capture_sessions")
         .update({ status: "closed", updated_at: new Date().toISOString() })
         .eq("id", session.id);
+      if (closeError) throw closeError;
+      await removeSessionPhotos(admin, session.id);
       return json({ success: true });
     }
 
@@ -656,6 +660,26 @@ Deno.serve(async (request) => {
       if (session.capture_context === "product" && kind !== "label") {
         return json({ success: false, error: "No cadastro de produto, envie apenas a foto da capa." });
       }
+      // A retry after a lost HTTP response must not attach the same photo twice.
+      const uploadId = String(input.upload_id || "").trim();
+      if (uploadId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uploadId)) {
+        return json({success:false,error:"Identificador de envio inválido."},400);
+      }
+      const path = `capture/${session.organization_id}/${session.id}/${uploadId || crypto.randomUUID()}.${extensionFor(file)}`;
+      if (uploadId) {
+        const {data:existing,error:existingError} = await admin.from("device_capture_events")
+          .select("id,photo_kind,quote_item_id").eq("session_id",session.id).eq("event_type","photo").eq("storage_path",path).maybeSingle();
+        if (existingError) throw existingError;
+        if (existing) {
+          if (existing.photo_kind !== kind || (existing.quote_item_id || "") !== quoteItemId) {
+            return json({success:false,error:"O envio já está vinculado a outro destino."},409);
+          }
+          const {count:existingCount,error:countError} = await admin.from("device_capture_events")
+            .select("id",{count:"exact",head:true}).eq("session_id",session.id).eq("event_type","photo");
+          if (countError) throw countError;
+          return json({success:true,photo_count:session.capture_context==="product"?Number(session.product_photo_count||0):existingCount||0,has_cover:session.capture_context==="product"});
+        }
+      }
       let count = 0;
       if (session.capture_context === "product") {
         count = Number(session.product_photo_count || 0);
@@ -684,7 +708,6 @@ Deno.serve(async (request) => {
       }
 
       const name = safeFileName(file.name || `foto.${extensionFor(file)}`);
-      const path = `capture/${session.organization_id}/${session.id}/${crypto.randomUUID()}.${extensionFor(file)}`;
       const { error: uploadError } = await admin.storage.from("service-images").upload(path, file, {
         contentType: file.type,
         cacheControl: "3600",
@@ -692,6 +715,11 @@ Deno.serve(async (request) => {
       });
       if (uploadError) throw uploadError;
 
+      // A real close while a file is uploading must not create a new event in the closed draft.
+      if (!(await sessionByToken(admin, sessionId, token))) {
+        await admin.storage.from("service-images").remove([path]);
+        return json({success:false,error:"A conexão expirou ou foi encerrada."});
+      }
       const { error: eventError } = await admin.from("device_capture_events").insert({
         session_id: session.id,
         event_type: "photo",

@@ -21,13 +21,15 @@ test("endereço exibe somente a obrigatoriedade e valida ao salvar; consulta CEP
  assert.match(loc,/<FInput label="CEP" required/);
 });
 
-test("posse do equipamento vem logo após o cliente na criação, edição e detalhes",()=>{
+test("posse segue o cliente na criação e edição e fica ao lado do problema nos detalhes",()=>{
  const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
  assert.match(editor,/<OrderCustomerSection[^\n]*\/>\s*\{!isDisposal&&serviceLocationSection\}\s*\{equipmentSection\}/);
  assert.equal((editor.match(/&&serviceLocationSection\}/g)||[]).length,1);
  const details=read("src/features/orders/presentation/OrderDetailsContent.tsx");
- assert.match(details,/<OrderCustomerDetailsSection detail=\{detail\}[\s\S]*?\/>\s*\{!isReturnOrder && !isDisposal && hasPermission\("orders\.section\.service_location"\) && \(/);
- assert.ok(details.indexOf('<Section title={detail.order_intake_mode') < details.indexOf('<Section title="Dados de endereço">'));
+ assert.match(details,/const showServiceLocation = !isReturnOrder && !isDisposal && hasPermission\("orders\.section\.service_location"\)/);
+ assert.match(details,/const showProblem = !isDisposal && Boolean\(reportedProblem\) && hasPermission\("orders\.section\.problem"\)/);
+ assert.match(details,/\(showProblem \|\| showServiceLocation\) && <div className=\{\x60grid min-w-0 gap-5 \$\{showProblem && showServiceLocation \? "lg:grid-cols-2" : "grid-cols-1"\}/);
+ assert.match(details,/\{showProblem && \([\s\S]*?Descrição do problema[\s\S]*?<\/Section>\s*\)\}\s*\{showServiceLocation && \([\s\S]*?Posse do equipamento/);
 });
 
 
@@ -44,4 +46,17 @@ test("endereço e agendamento ficam no card de posse com ações na mesma linha"
  assert.doesNotMatch(info,/<Section title="Agendamento">/);
  assert.match(info,/<CalendarClock size=\{16\}\/>\{validSchedule \? "Reagendar"/);
  assert.match(info,/flex min-w-0 flex-1 flex-wrap items-center gap-x-3/);
+});
+
+
+test("acessórios ficam ao lado da OS externa e agendamento mantém controle compacto",()=>{
+ const info=read("src/features/orders/presentation/OrderInformationSection.tsx");
+ assert.match(info,/Possui acessórios\?<\/label>[\s\S]*?<AdminSegmentedControl[\s\S]*?className="w-fit grid-cols-2"/);
+ assert.match(info,/Necessita agendamento\?<\/span>[\s\S]*?<AdminSegmentedControl[\s\S]*?className="w-fit grid-cols-2"/);
+ assert.equal((info.match(/sm:grid-cols-\[max-content_minmax\(0,1fr\)\]/g)||[]).length,1);
+ assert.match(info,/\(showExternalOrder \|\| showAccessories\) && <div className="col-span-full grid min-w-0 items-start gap-4 sm:grid-cols-2">/);
+ assert.match(info,/\{showExternalOrder&&<FInput label="OS Externa"[\s\S]*?\{showAccessories&&<div className="min-w-0 space-y-4">/);
+ assert.match(info,/className="w-fit grid-cols-2"\s*\/>\s*<\/div>[\s\S]*?\{hasAccessories && \(/);
+ assert.match(info,/\{hasAccessories && \([\s\S]*?<FInput[\s\S]*?label="Acessórios"/);
+ assert.match(info,/\{needsScheduling && <div/);
 });

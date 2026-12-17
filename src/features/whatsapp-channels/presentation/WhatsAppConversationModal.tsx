@@ -44,8 +44,8 @@ type Recipient={kind:"registered"|"linked";name:string;phone:string;field?:"what
 type State =
   | { status: "loading"; message?: string }
   | { status: "choosing"; recipients:Recipient[] }
-  | { status: "ready"; conversationId: string; participating?: boolean; responsibleName?: string | null }
-  | { status: "empty"; message: string; canStart: boolean;phone?:string;contactName?:string }
+  | { status: "ready"; conversationId: string; participating?: boolean; responsibleName?: string | null; shortcutToken?:string }
+  | { status: "empty"; message: string; canStart: boolean;phone?:string;contactName?:string;shortcutToken?:string }
   | { status: "disconnected" | "unauthorized" | "error"; message: string };
 
 function phoneCandidates(value: string): string[] {
@@ -173,13 +173,13 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       if(found.found&&found.conversation_id){
         if(signatureLink&&found.signature_next_action==="assume")await operateUnionWhatsAppInbox(organizationId,found.conversation_id,"assume");
         setState({status:"ready",conversationId:found.conversation_id,
-          participating:found.participating===true,responsibleName:found.responsible_name});
+          participating:found.participating===true,responsibleName:found.responsible_name,shortcutToken:found.shortcut_token});
       }else{
         setState({status:"empty",canStart:found.can_start===true,
           message:found.can_start
             ?"Este número ainda não possui conversa no WhatsApp da empresa."
             :"Não foi possível iniciar atendimento com este contato.",
-          phone:recipient.phone,contactName:recipient.name});
+          phone:recipient.phone,contactName:recipient.name,shortcutToken:found.shortcut_token});
       }
     }catch(error){
       setState({status:"error",
@@ -264,12 +264,12 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         if (cancelled) return;
         if (found.found && found.conversation_id) {
           set({ status: "ready", conversationId: found.conversation_id,
-            participating: found.participating === true, responsibleName: found.responsible_name });
+            participating: found.participating === true, responsibleName: found.responsible_name,shortcutToken:found.shortcut_token });
         } else {
           set({ status: "empty", message: found.can_start === false
             ? "O cliente não possui um WhatsApp válido para iniciar o atendimento."
             : "Este cliente ainda não possui uma conversa no WhatsApp da empresa.",
-            canStart: found.can_start === true,phone:candidates[0],contactName:customerName });
+            canStart: found.can_start === true,phone:candidates[0],contactName:customerName,shortcutToken:found.shortcut_token });
         }
       } catch (error) {
         set({ status: "error", message: systemErrorMessage(error, "Não foi possível abrir o atendimento WhatsApp.") });
@@ -334,8 +334,8 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       // an attendance/protocol after it confirms the first message delivery.
       const name=(state.contactName||chosenRecipient?.name||customerName).trim();
       const conversationId=attachment
-        ? await startUnionWhatsAppWithFirstAttachment(organizationId,number,name,message,attachment,firstSendIdRef.current.id)
-        : await startUnionWhatsAppWithFirstMessage(organizationId,number,name,message,firstSendIdRef.current.id,confirmNotification);
+        ? await startUnionWhatsAppWithFirstAttachment(organizationId,number,name,message,attachment,firstSendIdRef.current.id,state.shortcutToken)
+        : await startUnionWhatsAppWithFirstMessage(organizationId,number,name,message,firstSendIdRef.current.id,confirmNotification,undefined,state.shortcutToken);
       firstSendIdRef.current=null;
       if(signatureLink)setNotificationSent(true);
       setEmbeddedReady(false);
@@ -435,6 +435,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
             compactSignatureControls={Boolean(signatureLink)}
             detachedWindow={detached}
             initialConversationId={state.conversationId}
+            shortcutToken={state.shortcutToken}
             initialMessage={source.kind==="order"&&!notificationSent?source.initialMessage:undefined}
             onNotificationSent={source.kind==="order"&&(source.onNotificationSent||signatureLink)&&!notificationSent?confirmNotification:undefined}
             onEmbeddedReady={setEmbeddedReady}
@@ -469,6 +470,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
             orderDocumentOptions={documentOptions}
         orderDocumentsLoading={documentsLoading}
         onPrepareOrderDocument={source.kind==="order"?source.prepareDocument:undefined}
+        shortcutToken={state.shortcutToken}
         embeddedDraft={{
           phone:state.phone || chosenRecipient?.phone || phone,
           name:state.contactName || chosenRecipient?.name || customerName,
@@ -483,6 +485,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       />
     </Suspense> : state.status === "empty" && state.canStart ? <WhatsAppDraftConversation
       organizationId={organizationId}
+      shortcutToken={state.shortcutToken}
       phone={state.phone || chosenRecipient?.phone || phone}
       name={state.contactName || chosenRecipient?.name || customerName}
       starting={starting}

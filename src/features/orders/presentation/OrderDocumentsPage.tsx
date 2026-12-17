@@ -36,6 +36,8 @@ import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { OrderImageThumb, downloadOrderImage, ORDER_IMAGE_DOWNLOAD_OPTIONS, type OrderImage, type OrderImageDownloadFormat } from "./OrderImages";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { OrderChecklistDocumentsSection } from "./OrderChecklistDocumentsSection";
+import { useScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
+import { closeMobileOrderChecklistSession, type MobileOrderChecklistSession } from "@/features/checklists/infrastructure/order-mobile-checklist.gateway";
 import { OrderChecklistMobileBridge } from "@/features/checklists/presentation/OrderChecklistMobileBridge";
 import { OrderSignatureRequestsSection } from "./OrderSignatureRequestsSection";
 import type { useOrderSituationDocuments } from "../application/useOrderSituationDocuments";
@@ -346,6 +348,7 @@ export function OrderDocumentsPage({
   onView: (image: OrderImage) => void;
   readOnly?: boolean;
 }) {
+  const mobileSessionOwner=useScopedMobileSessionOwner<MobileOrderChecklistSession>(`${open}:${order?.organization_id||""}:${order?.id||""}:documents`,closeMobileOrderChecklistSession);
   const [activeTab, setActiveTab] = useState<DocumentsTab>("attachments");
   const [newAttachmentOpen, setNewAttachmentOpen] = useState(false);
   const [signatureSendRequestNonce, setSignatureSendRequestNonce] = useState(0);
@@ -473,7 +476,7 @@ export function OrderDocumentsPage({
         <div aria-hidden="true" className="h-[5.5rem] md:hidden" />
         <AdminStickyToolbar className="fixed inset-x-0 z-[70] block px-3 pt-3 md:sticky md:bottom-0 md:z-auto md:px-5 md:py-4" style={{ bottom: browserBottomInset ? `${browserBottomInset}px` : 0, paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}>
           <div className="mx-auto flex w-full max-w-6xl items-center gap-2">
-            {!readOnly && !pendingEquipment && (controller.canUploadAttachment || hasPermission("orders.checklists.manage")) && <div className="order-last ml-auto hidden md:block"><OrderChecklistMobileBridge orderId={order.id} osNumber={order.os_number} scope="documents" /></div>}
+            {!readOnly && !pendingEquipment && (controller.canUploadAttachment || hasPermission("orders.checklists.manage")) && <div className="order-last ml-auto hidden md:block"><OrderChecklistMobileBridge sessionOwner={mobileSessionOwner} orderId={order.id} osNumber={order.os_number} scope="documents" /></div>}
             <BtnSecondary onClick={onClose} className="w-auto shrink-0">Voltar</BtnSecondary>
             {activeTab === "attachments" && !readOnly && controller.canUploadAttachment && <BtnPrimary onClick={() => setNewAttachmentOpen(true)} className="ml-auto md:ml-0">Novo</BtnPrimary>}
             {activeTab === "signatures" && canSendSignature && <BtnPrimary disabled={!hasOnlineSignatureTemplate} onClick={() => setSignatureSendRequestNonce(current => current + 1)} className="ml-auto md:ml-0">{isLegacyRejectedQuoteReturn(order) ? "Termo complementar" : "Enviar"}</BtnPrimary>}

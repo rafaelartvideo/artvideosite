@@ -5,6 +5,7 @@ import { EmojiPicker } from "@/shared/ui/whatsapp/EmojiPicker";
 import { listWhatsAppQuickReplies, type WhatsAppQuickReply } from "../infrastructure/whatsapp-quick-replies.repository";
 import { renderWhatsAppQuickReply } from "../domain/quick-reply-variables.mjs";
 import { formatWhatsAppPhone, WhatsAppContactAvatar } from "./WhatsAppInboxVisuals";
+import { operateUnionWhatsAppInbox } from "../infrastructure/union-whatsapp-inbox.repository";
 
 /**
  * Render a complete conversation surface without creating a conversation or
@@ -12,7 +13,7 @@ import { formatWhatsAppPhone, WhatsAppContactAvatar } from "./WhatsAppInboxVisua
  * start + provider-confirmation flow as the normal WhatsApp inbox.
  */
 export function WhatsAppDraftConversation({
-  organizationId, name, phone, starting, error, onSend, onChangeRecipient, onEditMessage, initialMessage="",
+  organizationId, name, phone, starting, error, onSend, onChangeRecipient, onEditMessage, initialMessage="",shortcutToken,
 }: {
   organizationId: string;
   name: string;
@@ -23,8 +24,19 @@ export function WhatsAppDraftConversation({
   onChangeRecipient?: () => void;
   onEditMessage: () => void;
   initialMessage?:string;
+  shortcutToken?:string;
 }) {
-  const { profile } = useAuth();
+  const { profile,activeOrganizationId } = useAuth();
+  const [avatar,setAvatar]=useState<{scope:string;url:string|null}|null>(null);
+  const avatarScope=JSON.stringify([organizationId,phone]);
+  useEffect(()=>{
+    if(!phone||activeOrganizationId!==organizationId)return;
+    let cancelled=false;
+    void operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"check_number",{phone,shortcut_token:shortcutToken})
+      .then(result=>{if(!cancelled)setAvatar({scope:avatarScope,url:result.avatar_url||null});})
+      .catch(()=>{if(!cancelled)setAvatar({scope:avatarScope,url:null});});
+    return()=>{cancelled=true;};
+  },[activeOrganizationId,organizationId,phone,avatarScope,shortcutToken]);
   const [message, setMessage] = useState(initialMessage);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -87,8 +99,8 @@ export function WhatsAppDraftConversation({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
-      <div className="flex shrink-0 items-center gap-3 border-b border-border bg-muted/25 px-3 py-3 sm:px-4">
-        <WhatsAppContactAvatar name={name || formatWhatsAppPhone(phone)} size="header" />
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 py-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
+        <WhatsAppContactAvatar name={name || formatWhatsAppPhone(phone)} src={avatar?.scope===avatarScope && activeOrganizationId===organizationId ? avatar.url : null} size="header" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-bold text-foreground">{name || "Contato WhatsApp"}</span>
           <span className="block truncate text-xs text-muted-foreground">{formatWhatsAppPhone(phone)}</span>

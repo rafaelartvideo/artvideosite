@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CheckCircle2, Clock3, Hash, Loader2, RefreshCw, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { useScopedMobileSessionOwner, type ScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
 import { AdminUseMobileButton } from "@/shared/ui/admin/AdminUseMobileButton";
 import {
   subscribeMobileSessionRealtime,
@@ -12,6 +13,7 @@ import {
 } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
   closeMobileOrderEditSession,
+  pollMobileOrderEditSession,
   createMobileOrderEditSession,
   type MobileOrderEditSession,
 } from "../infrastructure/order-mobile-edit.gateway";
@@ -25,30 +27,35 @@ export function OrderMobileEditBridge({
   orderId,
   osNumber,
   disabled = false,
+  sessionOwner,
 }: {
   orderId: string;
   osNumber?: string | null;
   disabled?: boolean;
+  sessionOwner?: ScopedMobileSessionOwner<MobileOrderEditSession>;
 }) {
   const { activeOrganizationId } = useAuth();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [session, setSession] = useState<MobileOrderEditSession | null>(null);
+  const localOwner=useScopedMobileSessionOwner<MobileOrderEditSession>(`${activeOrganizationId||""}:${orderId}`,closeMobileOrderEditSession);
+  const owner=sessionOwner||localOwner;
+  const session=useSyncExternalStore(owner.subscribe,owner.getSession,owner.getSession);
+  const setSession=owner.setSession;
+  const sessionRef=owner.sessionRef;
   const [creating, setCreating] = useState(false);
   const [ending, setEnding] = useState(false);
   const [connected, setConnected] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState("");
   const [savedChanges, setSavedChanges] = useState(0);
-  const sessionRef = useRef<MobileOrderEditSession | null>(null);
   const lastOrderUpdateRef = useRef("");
   const errorRef = useRef("");
 
-  sessionRef.current = session;
   errorRef.current = error;
 
   const startSession = useCallback(async () => {
-    if (!activeOrganizationId || disabled || creating || !orderId) return;
+    if (!activeOrganizationId || disabled || creating || !orderId || owner.creating || owner.disposed) return;
+    owner.creating=true;
     setCreating(true);
     setError("");
     setExpired(false);
@@ -58,15 +65,17 @@ export function OrderMobileEditBridge({
     try {
       if (sessionRef.current) await closeMobileOrderEditSession(sessionRef.current.id).catch(() => undefined);
       const next = await createMobileOrderEditSession(activeOrganizationId, orderId);
-      sessionRef.current = next;
+      if(owner.disposed){await closeMobileOrderEditSession(next.id).catch(()=>undefined);return;}
+      setExpired(false);
       setSession(next);
     } catch (nextError) {
       setSession(null);
       setError(nextError instanceof Error ? nextError.message : "Não foi possível iniciar a edição pelo celular.");
     } finally {
+      owner.creating=false;
       setCreating(false);
     }
-  }, [activeOrganizationId, creating, disabled, orderId]);
+  }, [activeOrganizationId, creating, disabled, orderId, owner]);
 
   const openBridge = () => {
     setOpen(true);
@@ -111,6 +120,9 @@ export function OrderMobileEditBridge({
       const status = String(row.status || "active");
       const expiresAt = row.expires_at ? Date.parse(row.expires_at) : NaN;
       const isExpired = status !== "active" || (Number.isFinite(expiresAt) && expiresAt <= Date.now());
+      if (row.expires_at && row.expires_at !== sessionRef.current?.expiresAt && sessionRef.current?.id === session.id) {
+        setSession({ ...sessionRef.current, expiresAt: row.expires_at });
+      }
       if (isExpired) {
         setExpired(true);
         setConnected(false);
@@ -120,6 +132,27 @@ export function OrderMobileEditBridge({
       applyUpdatedAt(String(row.order_updated_at || ""));
     };
 
+    let busy = false;
+    const refresh = async () => {
+      if (busy || cancelled || document.visibilityState !== "visible") return;
+      busy = true;
+      try {
+        const result = await pollMobileOrderEditSession(session.id);
+        if (cancelled) return;
+        applySessionRow({ id: session.id, status: result.status, expires_at: result.expires_at, order_updated_at: result.order_updated_at });
+        if (result.status === "active") {
+          setConnected(Boolean(result.connected));
+          if (result.connected && !errorRef.current) setOpen(false);
+        }
+      } catch {
+        // A temporary network failure must not revoke a valid session.
+      } finally { busy = false; }
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
+    const heartbeat = window.setInterval(onVisible, 15000);
+    void refresh();
     const unsubscribe = subscribeMobileSessionRealtime({
       sessionId: session.id,
       presenceRole: "desktop",
@@ -130,24 +163,27 @@ export function OrderMobileEditBridge({
         }
       },
       onSessionChange: applySessionRow,
+      onReady: () => void refresh(),
     });
 
     const expiresAtMs = Date.parse(session.expiresAt);
     const expiryTimer = Number.isFinite(expiresAtMs)
       ? window.setTimeout(() => {
           if (!cancelled) {
-            setExpired(true);
-            setConnected(false);
+            void refresh();
           }
         }, Math.max(0, expiresAtMs - Date.now()) + 250)
       : null;
 
     return () => {
       cancelled = true;
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
       if (expiryTimer !== null) window.clearTimeout(expiryTimer);
       unsubscribe();
     };
-  }, [session?.id, expired, queryClient]);
+  }, [session?.id, expired, queryClient, owner]);
 
   const editUrl = session
     ? `${window.location.origin}/editar-os-mobile?session=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}`

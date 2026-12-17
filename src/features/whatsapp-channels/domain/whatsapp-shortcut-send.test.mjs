@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {transformWithEsbuild} from "vite";
+const read=p=>readFileSync(p,"utf8");
+const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
+test("contextual first send uses an authenticated recipient grant rather than the inbox new conversation capability",async()=>{
+ const helper=edge.slice(edge.indexOf("type ShortcutGrant="),edge.indexOf("async function signedBridge("));
+ const {code}=await transformWithEsbuild('const encoder=new TextEncoder();const hex=b=>Array.from(new Uint8Array(b)).map(v=>v.toString(16).padStart(2,"0")).join("");'+helper+'\nexport {issueShortcutGrant,readShortcutGrant};',"shortcut.ts",{loader:"ts",format:"esm"});
+ const {issueShortcutGrant,readShortcutGrant}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ const grant={org:"company",actor:"reception",channel:"channel",account:"account",phone:"5579999999999",thread:null};
+ const token=await issueShortcutGrant("test-secret",grant);
+ assert.equal((await readShortcutGrant("test-secret",token,"company","reception")).phone,grant.phone);
+ assert.equal(await readShortcutGrant("test-secret",token,"other","reception"),null);
+ assert.equal(await readShortcutGrant("test-secret",token,"company","other"),null);
+ assert.equal(await readShortcutGrant("other-secret",token,"company","reception"),null);
+ assert.equal(await readShortcutGrant("test-secret","fake."+token.split(".")[1],"company","reception"),null);
+ assert.match(edge,/const shortcutGrant=canSend\?/);
+ assert.match(edge,/shortcutGrant\?\.channel===channel.id/);
+ assert.match(edge,/shortcutGrant.thread===thread.id/);
+ assert.match(edge,/can_start:!selectedLinkedConversation&&canSend/);
+ assert.match(edge,/\(allowed\("start"\) \|\| contextualFirstMedia\) && canSend/);
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ assert.match(inbox,/canAction\("start_new_conversation"\)/);
+ assert.match(inbox,/shortcut_token:shortcutToken/);
+ for(const path of ["src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx","src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx","src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx","src/features/whatsapp-channels/presentation/WhatsAppDraftConversation.tsx"])assert.ok((await transformWithEsbuild(read(path),path,{loader:"tsx"})).code);
+});

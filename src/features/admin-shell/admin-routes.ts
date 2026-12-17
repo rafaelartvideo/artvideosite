@@ -26,6 +26,7 @@ export const ADMIN_TAB_PATHS: Record<AdminTab, string> = {
   fiscal: "/admin/fiscal",
   nfse: "/admin/nfse",
   documents: "/admin/operation/documents",
+  printCenter: "/admin/tools/print-center",
   partnerCompanies: "/admin/partner-companies",
   serviceProviders: "/admin/service-providers",
   audit: "/admin/operation/audit",
@@ -61,6 +62,7 @@ const LEGACY_EMPLOYEES_PATH = "/admin/operation/employees";
 const LEGACY_PRODUCTS_PATH = "/admin/site/products";
 const LEGACY_ROOT_PRODUCTS_PATH = "/admin/products";
 const LEGACY_SETTINGS_PATH = "/admin/settings";
+const LEGACY_PRINT_CENTER_PATH = "/admin/print-center";
 const LEGACY_AUDIT_PATH = "/admin/audit";
 
 const ROUTES_BY_SPECIFICITY = (Object.entries(ADMIN_TAB_PATHS) as Array<[AdminTab, string]>)
@@ -80,6 +82,9 @@ function decodeRouteSegment(segment: string) {
 }
 
 export function resolveAdminRoute(pathname: string): AdminRouteParts {
+  if (pathname === LEGACY_PRINT_CENTER_PATH || matchPath({ path: `${LEGACY_PRINT_CENTER_PATH}/*`, end: false }, pathname)) {
+    return { tab: "printCenter", resourceId: null, subpage: null };
+  }
   if (pathname === LEGACY_AUDIT_PATH || matchPath({ path: `${LEGACY_AUDIT_PATH}/*`, end: false }, pathname)) {
     const remainder = pathname.slice(LEGACY_AUDIT_PATH.length).replace(/^\/+/, "");
     const segments = remainder ? remainder.split("/").map(decodeRouteSegment) : [];
@@ -123,5 +128,6 @@ export function resolveAdminTab(pathname: string): AdminTab {
 export function parentAdminTab(tab: AdminTab): AdminTab | null {
   if (["services", "categories", "brands", "siteSettings", "siteDelivery", "sitePayments", "siteStoreOrders", "siteRequests", "contact"].includes(tab)) return "site";
   if (["audit", "documents", "equipment", "checklists", "generalServices", "serviceTypes", "situations", "orderStatuses", "roles", "settings", "terms"].includes(tab)) return "operation";
+  if (tab === "printCenter") return "tools";
   return null;
 }

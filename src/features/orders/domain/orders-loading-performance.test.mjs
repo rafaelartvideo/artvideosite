@@ -292,3 +292,17 @@ test("quantidade de OS e legenda mantêm altura durante consulta silenciosa", as
   assert.match(table, /loading \? null : filtered\.length === 0/);
   assert.ok((await transformWithEsbuild(header, "OrdersHeader.tsx", { loader: "tsx" })).code.length > 0);
 });
+
+
+test("estado vazio da tabela de OS preenche o espaço restante sem scroll interno",async()=>{
+ const table=read("src/features/orders/presentation/OrdersTable.tsx");
+ const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
+ assert.match(table,/loading \? null : filtered\.length === 0 \? \(\s*<EmptyState fillViewport icon=\{ClipboardList\} title="Nenhuma OS encontrada"/);
+ assert.match(feedback,/fillViewport = false/);
+ assert.match(feedback,/bottom - top - scrollTop - 1/);
+ assert.match(feedback,/root\.clientHeight - \(parseFloat\(window\.getComputedStyle\(root\)\.paddingBottom\)/);
+ assert.match(feedback,/observer\?\.observe\(sibling\)/);
+ assert.match(feedback,/ref=\{ref\} className="flex min-h-\[180px\] w-full flex-col items-center justify-center"/);
+ assert.match(feedback,/return fillViewport \? <ViewportEmptyState>\{content\}<\/ViewportEmptyState> : content/);
+ for(const [name,code] of [["OrdersTable",table],["AdminFeedback",feedback]])assert.ok((await transformWithEsbuild(code,name+".tsx",{loader:"tsx"})).code);
+});

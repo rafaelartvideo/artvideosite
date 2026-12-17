@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { InternalChat } from "@/features/internal-chat/presentation/InternalChat";
 import { useNavigate } from "react-router";
 import {
@@ -15,6 +15,7 @@ import {
   Mail,
   Menu,
   Moon,
+  Printer,
   Settings,
   ScrollText,
   Sun,
@@ -42,6 +43,8 @@ import {
 } from "@/features/notifications/presentation/AdminNotifications";
 import type { AdminNotification } from "@/features/notifications/infrastructure/notifications.repository";
 
+const QuickPrintDialog = lazy(() => import("@/features/print-center/presentation/PrintCenterPage").then(({QuickPrintDialog})=>({default:QuickPrintDialog})));
+
 type AdminHeaderProps = {
   page: AdminPageState;
   sidebarOpen: boolean;
@@ -53,6 +56,7 @@ type AdminHeaderProps = {
   username: string;
   roleName: string;
   canViewPlanUsage: boolean;
+  canQuickPrint?: boolean;
   onOrganizationChange: (organizationId: string) => void | Promise<void>;
   onSignOut: () => void | Promise<void>;
   onToggleSidebar: () => void;
@@ -242,6 +246,7 @@ export function AdminHeader({
   username,
   roleName,
   canViewPlanUsage,
+  canQuickPrint,
   onOrganizationChange,
   onSignOut,
   onToggleSidebar,
@@ -250,6 +255,7 @@ export function AdminHeader({
   const navigate = useNavigate();
   const notifications = useAdminNotifications(activeOrganizationId, userId);
   const workItemsHeader = useWorkItemsHeader(activeOrganizationId, userId);
+  const [quickPrintOrg,setQuickPrintOrg]=useState<string|null>(null);
   const [openMenu, setOpenMenu] = useState<HeaderMenu>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [termsMenuOpen, setTermsMenuOpen] = useState(false);
@@ -533,6 +539,7 @@ export function AdminHeader({
 
             <span id="internal-chat-desktop" className="inline-flex shrink-0" />
             <span id="pbx-connection-desktop" className="inline-flex shrink-0" />
+            {canQuickPrint && activeOrganizationId && <HeaderAction label="Impressão rápida" active={quickPrintOrg===activeOrganizationId} onClick={()=>{setOpenMenu(null);setQuickPrintOrg(activeOrganizationId);}}><Printer size={17}/></HeaderAction>}
             <div className="relative">
               <HeaderAction label="Notificações" active={openMenu === "notifications"} onClick={() => toggleMenu("notifications")}>
                 <Bell size={17} strokeWidth={2} />
@@ -609,6 +616,7 @@ export function AdminHeader({
           <div className="flex shrink-0 items-center gap-0">
             <span id="internal-chat-mobile" className="inline-flex shrink-0" />
             <span id="pbx-connection-mobile" className="inline-flex shrink-0" />
+            {canQuickPrint && activeOrganizationId && <HeaderAction label="Impressão rápida" active={quickPrintOrg===activeOrganizationId} onClick={()=>{setOpenMenu(null);setQuickPrintOrg(activeOrganizationId);}}><Printer size={16}/></HeaderAction>}
             <HeaderAction label="Notificações" active={openMenu === "notifications"} onClick={() => toggleMenu("notifications")}>
               <Bell size={16} />
               <NotificationBadge count={notifications.unreadCount} />
@@ -665,6 +673,7 @@ export function AdminHeader({
 
       <InternalChat />
       <WorkItemsHeaderDialog controller={workItemsHeader} />
+       {canQuickPrint && activeOrganizationId && quickPrintOrg===activeOrganizationId && <Suspense fallback={null}><QuickPrintDialog key={activeOrganizationId} onClose={()=>setQuickPrintOrg(null)}/></Suspense>}
 
       <AdminDialog open={Boolean(viewingTerm)} onClose={() => setViewingTerm(null)}
         title={viewingTerm?.title || "Termos"}

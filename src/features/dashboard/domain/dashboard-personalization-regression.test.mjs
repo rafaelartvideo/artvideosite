@@ -52,7 +52,7 @@ test("agregação protege a empresa, agrupa as decisões e não baixa lista de O
   assert.ok(rpc.includes("private.has_tenant_module_permission"));
   assert.match(rpc,/service_order_quote_proposals/);
   assert.match(rpc,/equipment_models/);
-  assert.match(repository,/load_dashboard_orders_charts_v1/);
+  assert.match(repository,/load_dashboard_orders_charts_scoped_v1/);
   assert.match(prefs,/ENABLE ROW LEVEL SECURITY/);
   assert.ok(prefs.includes("user_id=(select auth.uid())"));
 });
@@ -201,14 +201,21 @@ test("todos os gráficos e indicadores de OS atualizam uma única janela flutuan
   assert.match(tab,/point.key\|\|point.name/);
   assert.match(tab,/const DASHBOARD_ORDER_PAGE_SIZE = 25/);
   assert.match(tab,/enabled: orderSelectionActive/);
-  assert.match(tab,/queryFn: \(\{signal\}\)/);
+  assert.match(tab,/queryFn: \(\{signal, pageParam\}\)/);
+  assert.match(tab,/useInfiniteQuery\(/);
+  assert.match(tab,/getNextPageParam:/);
+  assert.match(tab,/fetchNextPage\(\{cancelRefetch:false\}\)/);
+  assert.match(tab,/isFetchNextPageError/);
+  assert.match(tab,/row\.row_key \|\| row\.id/);
   assert.doesNotMatch(tab,/keepPreviousData/);
   assert.equal((tab.match(/<DashboardOrderSelectionDialog/g)||[]).length,1);
   assert.doesNotMatch(widgets,/id: "selection"/);
   assert.match(dialog,/draggable floating/);
   assert.match(dialog,/if \(detached\) return createPortal/);
   assert.match(dialog,/href=\{new URL\(adminPath\("orders",order.id\),window.location.origin\).href\}/);
-  assert.match(dialog,/totalItems=\{total\}/);
+  assert.match(dialog,/<AdminProgressiveTable key=\{scopeKey\} \{\.\.\.progressive\} fadeBottom/);
+  assert.doesNotMatch(dialog,/PaginationBar|onPageChange/);
+  assert.match(dialog,/scrollRef\.current\.scrollTop = 0/);
   assert.match(dialog,/order.row_key \|\| order.id/);
   assert.match(repo,/request.abortSignal\(signal\)/);
   assert.match(rpc,/security invoker/);
@@ -217,4 +224,48 @@ test("todos os gráficos e indicadores de OS atualizam uma única janela flutuan
   assert.match(rpc,/private.is_current_user_service_order_staff/);
   assert.match(rpc,/q.status='approved' then q.approved_at else q.updated_at/);
   assert.match(rpc,/order by event_at desc,row_key desc limit v_size offset v_offset/);
+});
+
+
+test("detalhes dos indicadores do Dashboard usam lista progressiva e janela destacada usa seu próprio scroll", async()=>{
+  const tab=read("src/features/dashboard/presentation/TabDashboard.tsx");
+  const platform=read("src/features/dashboard/presentation/UnionPlatformDashboard.tsx");
+  const metric=read("src/shared/ui/admin/AdminMetricDetailDialog.tsx");
+  const table=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  await compile("src/shared/ui/admin/AdminMetricDetailDialog.tsx");
+  await compile("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  await compile("src/features/dashboard/presentation/UnionPlatformDashboard.tsx");
+  assert.match(tab,/rows=\{metricSelection.rows\} continuous/);
+  assert.match(platform,/rows=\{detailRows\} continuous/);
+  assert.match(metric,/localContinuous \? 0 :/);
+  assert.match(metric,/!progressive && !localContinuous && !loading/);
+  assert.match(table,/node.ownerDocument.defaultView/);
+  assert.match(table,/new view.IntersectionObserver/);
+});
+
+
+test("gráficos de OS iniciam em abertas e detalhes herdam o filtro, sem consultas por card",async()=>{
+ const tab=read("src/features/dashboard/presentation/TabDashboard.tsx");
+ const panel=read("src/features/dashboard/presentation/DashboardOrderChartPanel.tsx");
+ const dialog=read("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
+ const repository=read("src/features/dashboard/infrastructure/dashboard.repository.ts");
+ const sql=read("supabase/migrations/20261216205227_dashboard_order_chart_closure_filters.sql");
+ assert.match(tab,/orderCardFilters\[key\]\|\|"open"/);
+ assert.match(tab,/setOrderDistributionSelection\(\{\.\.\.next,closureFilter:filter\}\)/);
+ assert.match(tab,/setOrderClosureFilter\(filter\)/);
+ assert.match(tab,/next.kind==="metric_completed"\?"closed"/);
+ assert.match(tab,/orderCardFilter\(key\)===scope/);
+ assert.match(tab,/activeOrganizationId,user\?\.id,periodDays,scope/);
+ assert.match(tab,/closureFilter: orderClosureFilter, periodDays/);
+ assert.match(panel,/<DashboardOrderClosureControl value=\{closureFilter\} onChange=\{onClosureFilterChange\}\/>\{controls\}/);
+ assert.match(dialog,/<DashboardOrderClosureControl value=\{closureFilter\} onChange=\{onClosureFilterChange\}\/>/);
+ assert.match(repository,/load_dashboard_orders_summary_scoped_v1/);
+ assert.match(repository,/load_dashboard_orders_charts_scoped_v1/);
+ assert.equal((sql.match(/p_closure_filter='all'/g)||[]).length,4);
+ assert.match(sql,/private.is_current_user_service_order_staff/);
+ assert.match(sql,/REVOKE ALL ON FUNCTION public.load_dashboard_orders_summary_scoped_v1\(uuid,integer,text\) FROM PUBLIC,anon/);
+ await compile("src/features/dashboard/presentation/TabDashboard.tsx");
+ await compile("src/features/dashboard/presentation/DashboardOrderChartPanel.tsx");
+ await compile("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
+ await compile("src/features/dashboard/infrastructure/dashboard.repository.ts","ts");
 });

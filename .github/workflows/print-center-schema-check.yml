@@ -1,0 +1,35 @@
+name: Print Center Schema Check
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/*print_center.sql'
+      - 'supabase/migrations/*union_print_servers.sql'
+      - 'supabase/migrations/*union_print_pairing.sql'
+      - 'supabase/migrations/*union_print_pairing_auth_fix.sql'
+      - 'supabase/migrations/*union_print_server_pause.sql'
+      - 'supabase/migrations/*union_print_printer_offsets.sql'
+      - 'supabase/migrations/*union_print_adaptive_media.sql'
+      - 'scripts/print-center/**'
+      - '.github/workflows/print-center-schema-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: print-center-schema-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate print schema in disposable native PostgreSQL
+        run: |
+          set -euo pipefail
+          pg_bin="$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -1 | xargs dirname)"
+          test -x "$pg_bin/initdb"
+          work="$(mktemp -d)"
+          "$pg_bin/initdb" -D "$work/data" -A trust -U postgres --no-locale
+          "$pg_bin/pg_ctl" -D "$work/data" -o "-k $work -p 55432 -c listen_addresses=''" -l "$work/postgres.log" -w start
+          trap '"$pg_bin/pg_ctl" -D "$work/data" -m fast -w stop; rm -rf "$work"' EXIT
+          cat scripts/print-center/ci-fixture.sql supabase/migrations/20261216191000_print_center.sql supabase/migrations/20261216195100_union_print_servers.sql scripts/print-center/ci-verify.sql supabase/migrations/20261216204000_union_print_pairing.sql scripts/print-center/ci-pairing.sql supabase/migrations/20261216211800_union_print_pairing_auth_fix.sql scripts/print-center/ci-pairing-auth-fix.sql supabase/migrations/20261216220300_union_print_server_pause.sql scripts/print-center/ci-server-pause.sql supabase/migrations/20261217130335_union_print_printer_offsets.sql scripts/print-center/ci-printer-offsets.sql supabase/migrations/20261217134704_union_print_adaptive_media.sql scripts/print-center/ci-adaptive-media.sql | "$pg_bin/psql" -h "$work" -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1
