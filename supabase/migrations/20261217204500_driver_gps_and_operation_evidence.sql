@@ -38,9 +38,9 @@ returns jsonb language sql stable security definer set search_path='' as $$
  from public.logistics_jobs j
  left join public.service_orders o on o.id=j.order_id and o.organization_id=j.organization_id
  left join public.customer_equipments ce on ce.id=o.customer_equipment_id and ce.organization_id=j.organization_id
- left join public.equipment_types et on et.id=o.equipment_type_id
- left join public.equipment_brands eb on eb.id=o.equipment_brand_id
- left join public.equipment_models em on em.id=o.equipment_model_id
+ left join public.equipment_types et on et.id=coalesce(o.equipment_type_id,j.pickup_equipment_type_id) and et.organization_id=j.organization_id
+ left join public.equipment_brands eb on eb.id=o.equipment_brand_id and eb.organization_id=j.organization_id
+ left join public.equipment_models em on em.id=o.equipment_model_id and em.organization_id=j.organization_id
  where j.organization_id=p_org and j.id=p_job and j.status in ('assigned','loaded','arrived') and private.owns_logistics_shift(j.organization_id,j.shift_id)
 $$;
 revoke all on function private.driver_job_equipment(uuid,uuid) from public,anon,authenticated;
