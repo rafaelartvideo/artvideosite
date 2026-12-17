@@ -95,3 +95,13 @@ export function fitLabelText(value:string,e:LabelElement,measure:Measure=(v,f)=>
 export function printRasterRatio(width:number,height:number,dpi:number=203){
  return Math.min(dpi/25.4,2999/width,3499/height,Math.sqrt(8_990_000/(width*height)));
 }
+
+const browserKey=(org:string)=>"union-browser-label-paper:"+org;
+export function readBrowserLabelPaper(org:string):LabelPaper|null{
+ try{const raw=localStorage.getItem(browserKey(org));if(!raw)return null;const p=JSON.parse(raw);return validPaper(p)?p:null;}catch{return null;}
+}
+export function saveBrowserLabelPaper(org:string,paper:LabelPaper|null){
+ if(paper===null){localStorage.removeItem(browserKey(org));return;}
+ if(!validPaper(paper))throw Error("Medidas de papel inválidas.");
+ localStorage.setItem(browserKey(org),JSON.stringify(paper));
+}
