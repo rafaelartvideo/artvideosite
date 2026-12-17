@@ -3,7 +3,7 @@ import {createElement,DEFAULT_PAPER,type LabelDesign} from "../domain/label-desi
 import {resolveStationDestination,readPreferredPrinter,isUnavailableQueueRejection,detectLocalPrintStation,isMobilePrintClient,type SharedPrinterServer} from "../domain/printer-preference";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
 export async function printOrderLabelDirect(org:string,uid:string,order:ServiceOrderLabelOrder,choose?:(servers:SharedPrinterServer[])=>Promise<string|null>,numberMode:"both"|"external-only"="both"):Promise<boolean|"cancelled">{
- const [servers,local]=await Promise.all([fetchSharedPrinters(org),detectLocalPrintStation()]);
+ const [servers,local]=await Promise.all([fetchSharedPrinters(org).catch(()=>[]),detectLocalPrintStation()]);
  let destination=resolveStationDestination(servers,readPreferredPrinter(org,uid),local,isMobilePrintClient());
  if(destination==="choose"){const selected=choose?await choose(servers):null;if(!selected)return "cancelled";destination=selected;}
  if(destination==="browser")return false;
