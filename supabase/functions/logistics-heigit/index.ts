@@ -1,3 +1,4 @@
+import {googleMapsUrl,resolveGoogleMapsPoint} from "../_shared/google-maps-point.mjs";
 import {createClient} from "npm:@supabase/supabase-js@2.112.3";
 import {searchVariants,classifyCandidate,geoapifyQuery,classifyGeoapifyCandidate,classifyGeoapifyFallback} from "./geocoding.mjs";
 import {tomtomGeocode,tomtomRoute} from "./tomtom-provider.mjs";
@@ -67,7 +68,7 @@ Deno.serve(async req=>{
   const raw=await req.text();if(raw.length>24000)return fail("payload_too_large",413);
   let input;try{input=JSON.parse(raw);}catch{return fail("invalid_json");}
   const org=input?.organization_id,action=input?.action;
-  if(!uuid(org)||!["status","test","geocode","directions","optimization","matrix","snap","journey_directions","map_config"].includes(action))return fail("invalid_request");
+  if(!uuid(org)||!["status","test","geocode","directions","optimization","matrix","snap","journey_directions","map_config","resolve_maps_link"].includes(action))return fail("invalid_request");
   const scoped=createClient(url,pub,{global:{headers:{Authorization:bearer}},auth:{persistSession:false,autoRefreshToken:false}});
   const admin=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}});
   const auth=await scoped.auth.getUser();if(auth.error||!auth.data.user)return fail("unauthorized",401);
@@ -77,6 +78,14 @@ Deno.serve(async req=>{
   if(perms.error||(!manager&&!(action==="journey_directions"&&keys.has("field_tracking.share"))&&!(action==="map_config"&&(keys.has("field_tracking.view")||keys.has("field_tracking.share")))))return fail("forbidden",403);
   const module=await admin.from("organization_modules").select("is_enabled").eq("organization_id",org).eq("module_key","field_tracking").maybeSingle();
   if(module.error||module.data?.is_enabled!==true)return fail("forbidden",403);
+  if(action==="resolve_maps_link"){
+   if(typeof input.link!=="string"||!googleMapsUrl(input.link)?.short)return fail("invalid_maps_link");
+   const reserved=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:"geocode"});
+   if(reserved.error)return fail("quota_unavailable",503);
+   if(reserved.data!==true)return fail("quota_reached",429);
+   try{return json({success:true,point:await resolveGoogleMapsPoint(input.link)});}
+   catch(e){const code=e instanceof Error?e.message:"maps_link_unavailable";return fail(["invalid_maps_link","maps_point_missing","maps_link_unavailable"].includes(code)?code:"maps_link_unavailable",422);}
+  }
   const key=Deno.env.get("ORS_API_KEY")?.trim()??"";
   // Explicit operational approval after checking provider terms/LGPD. Never send
   // actual customer addresses or live GPS merely because a key exists.
