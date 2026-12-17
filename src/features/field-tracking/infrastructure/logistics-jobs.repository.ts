@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 export type JobKind = "pickup" | "delivery";
 export type JobStatus = "requested"|"assigned"|"loaded"|"arrived"|"collected"|"received"|"delivered"|"cancelled";
-export type LogisticsJobEvent={status?:JobStatus;action?:string;at?:string;actor?:string;recipient?:string|null;notes?:string|null;previous_start?:string;previous_end?:string;window_start?:string;window_end?:string};
+export type LogisticsJobEvent={status?:JobStatus;action?:string;at?:string;actor?:string;recipient?:string|null;notes?:string|null;previous_kind?:JobKind;kind?:JobKind;previous_address?:string;address?:string;previous_start?:string;previous_end?:string;window_start?:string;window_end?:string};
 export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string|null;window_end:string|null;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null;events?:LogisticsJobEvent[];loaded_at?:string|null;last_actor?:string|null};
 export type ScheduledLogisticsJob = LogisticsJob & {window_start:string;window_end:string};
 export function hasLogisticsSchedule(job:LogisticsJob):job is ScheduledLogisticsJob {return Boolean(job.window_start && job.window_end);}
@@ -106,4 +106,14 @@ export function canCancelLogisticsJob(job:LogisticsJob){return job.status==="req
 export async function cancelLogisticsJob(org:string,job:LogisticsJob,reason:string){
  if(!canCancelLogisticsJob(job)||!reason.trim()||reason.trim().length>1000)throw Error("Informe um motivo válido. Esta operação precisa estar solicitada ou atribuída.");
  await advanceJob(org,job,"cancelled",{notes:reason.trim(),...(job.recipient?{recipient:job.recipient}:{})});
+}
+
+export function canEditLogisticsRequest(job:LogisticsJob){return job.status==="requested"&&!job.shift_id&&Boolean(job.order_id);}
+export async function editLogisticsRequest(org:string,job:LogisticsJob,input:{kind:JobKind;address:string;window_start:string|null;window_end:string|null}){
+ if(!canEditLogisticsRequest(job))throw Error("A solicitação já foi atribuída ou encerrada.");
+ let query=supabase.from("logistics_jobs").update(input).eq("organization_id",org).eq("id",job.id).eq("order_id",job.order_id!).eq("status","requested").is("shift_id",null).eq("kind",job.kind).eq("address",job.address);
+ query=job.window_start===null?query.is("window_start",null):query.eq("window_start",job.window_start);
+ query=job.window_end===null?query.is("window_end",null):query.eq("window_end",job.window_end);
+ const {data,error}=await query.select("id");
+ if(error)throw error;if(data?.length!==1)throw Error("A solicitação foi alterada por outro usuário. Atualize e tente novamente.");
 }
