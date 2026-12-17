@@ -1,4 +1,4 @@
-import { semanticRerank } from "./uni-semantic.ts";
+import { semanticRerank, embedTexts, persistentIndexEnabled, handleUniIndex } from "./uni-semantic.ts";
 import { createUniThread, findUniKnowledge, handleUniHistory, handleUniManagement, loadUniThread, loadUniTurns, saveUniTurn } from "./uni-storage.ts";
 // Separate agent, no writes to orders and no client-selected model identifiers.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -98,6 +98,10 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  const scope={organizationId,userId,orderId:orderId||null,technicianContext:Boolean(orderId&&body.technician_context===true),guided,
   permissionScope:[...permissions].filter(k=>String(k).startsWith("uni.")||(orderId&&(String(k).startsWith("orders.")||String(k).startsWith("technician_panel.")))).sort().join("|")};
  if(["uni_threads","uni_history","uni_delete"].includes(body.action))return await handleUniHistory(db,scope,body,respond);
+ if(body.action==="uni_knowledge_index"){
+  if(orderId||!permissions.has("uni.knowledge.manage"))return respond({error:"Sem permissão para indexar a base técnica."},403);
+  return await handleUniIndex({db,organizationId,userId,body,global:false,respond});
+ }
  if(["uni_status","uni_usage","uni_knowledge_list","uni_knowledge_create","uni_knowledge_review"].includes(body.action)){
   if(orderId)return respond({error:"Ação administrativa não vinculada à OS."},400);
   return await handleUniManagement(db,scope,body,permissions,entitlement,respond);
@@ -133,6 +137,14 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  // Feature flag defaults off. The existing authorized chat reservation covers the bounded batch.
  if(persistent&&!research&&Deno.env.get("UNI_SEMANTIC_SEARCH_ENABLED")==="true"){
   try{
+   if(persistentIndexEnabled()){
+    const result=await embedTexts(key,[redact(retrievalQuery,2400)]);
+    embeddingTokens=result.tokens;
+    if(result.vectors[0]){
+     const {data:matches,error:vectorError}=await db.rpc("uni_knowledge_vector_search",{p_org:organizationId,p_vector:result.vectors[0],p_private:permissions.has("uni.knowledge.read")||permissions.has("uni.knowledge.manage"),p_equipment:equipment});
+     if(!vectorError&&Array.isArray(matches)&&matches.length)knowledge=[...matches,...knowledge.filter((k:any)=>!matches.some((m:any)=>m.id===k.id))].slice(0,4);
+    }
+   }else{
    const terms=retrievalQuery.normalize("NFKC").match(/[\p{L}\p{N}][\p{L}\p{N}._-]{2,}/gu)||[];
    const lexical=[...new Set(terms.map(t=>t.toLowerCase()))].slice(0,12).join(" OR ").slice(0,500);
    const {data:candidates,error:candidateError}=await db.rpc("uni_knowledge_semantic_candidates",{p_org:organizationId,p_query:lexical,p_private:permissions.has("uni.knowledge.read")||permissions.has("uni.knowledge.manage"),p_equipment:equipment});
@@ -140,10 +152,11 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
     const result=await semanticRerank({key,query:retrievalQuery,candidates,equipment,clean:redact});
     embeddingTokens=result.tokens;
     if(result.entries.length)knowledge=result.entries;
-    if(embeddingTokens>0){
+   }
+   }
+   if(embeddingTokens>0){
      const {error:recordError}=await db.from("uni_agent_usage").update({embedding_tokens:embeddingTokens}).eq("id",reservation.reservation_id).eq("status","reserved");
      if(recordError)return respond({error:"Não foi possível registrar o consumo da busca técnica."},503);
-    }
    }
   }catch{
    // Unknown embedding billing must not release the reservation or start a second paid request.
