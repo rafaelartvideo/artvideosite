@@ -319,8 +319,6 @@ export function AdminDialog({
   hideHeader = false,
   preparing = false,
   preparingKey,
-  transitionKey,
-  disableAnimation = false,
   preparingText = "Preparando informações...",
   preparingError,
   onRetryPreparing,
@@ -358,9 +356,9 @@ export function AdminDialog({
   preparing?: boolean;
   /** Identifica o registro para repetir a preparação apenas ao trocar de entidade. */
   preparingKey?: string | number | null;
-  /** Identifica uma etapa interna: anima o mesmo modal quando o conteúdo muda. */
+  /** Compatibilidade com chamadas existentes; mudanças de etapa são instantâneas. */
   transitionKey?: string | number | null;
-  /** Remove animação de abertura e transições de tamanho apenas nesta janela. */
+  /** Compatibilidade: todos os AdminDialog já são instantâneos. */
   disableAnimation?: boolean;
   preparingText?: string;
   preparingError?: string | null;
@@ -500,80 +498,7 @@ export function AdminDialog({
     if (event.cancelable) event.preventDefault();
     body.scrollTop += event.deltaY;
   };
-  const preparedSizeRef = React.useRef<{ width: number; height: number } | null>(null);
-  const resizeAnimationRef = React.useRef<Animation | null>(null);
-  const previousPanelSizeRef = React.useRef<{key:string|number|null|undefined;width:number;height:number}|null>(null);
-
-  // Uma única instância do DialogContent: enquanto prepara, guarda seu tamanho
-  // real; quando os dados ficam prontos, anima até o tamanho final do conteúdo.
-  React.useLayoutEffect(() => {
-    const node = contentRef.current;
-    if (disableAnimation || !open || !node) {
-      resizeAnimationRef.current?.cancel();
-      resizeAnimationRef.current = null;
-      preparedSizeRef.current = null;
-      return;
-    }
-    if (showPreparation) {
-      resizeAnimationRef.current?.cancel();
-      resizeAnimationRef.current = null;
-      const bounds = node.getBoundingClientRect();
-      preparedSizeRef.current = { width: bounds.width, height: bounds.height };
-      return;
-    }
-    const before = preparedSizeRef.current;
-    if (!before) return;
-    preparedSizeRef.current = null;
-    if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const after = node.getBoundingClientRect();
-    if (!before.width || !before.height || (before.width === after.width && before.height === after.height)) return;
-    resizeAnimationRef.current?.cancel();
-    resizeAnimationRef.current = node.animate([
-      { width: `${before.width}px`, height: `${before.height}px` },
-      { width: `${after.width}px`, height: `${after.height}px` },
-    ], { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-  }, [open, showPreparation, preparingKey, disableAnimation]);
-
-  // Etapas do mesmo modal (formulário, confirmação, QR etc.) não remontam o
-  // Dialog. Interpolamos o tamanho real da mesma janela, sem outro overlay.
-  React.useLayoutEffect(() => {
-    const node=contentRef.current;
-    if (disableAnimation || !open || !node || showPreparation) {
-      previousPanelSizeRef.current=null;
-      return;
-    }
-    const bounds=node.getBoundingClientRect();
-    const previous=previousPanelSizeRef.current;
-    if (previous && previous.key!==transitionKey && transitionKey!=null &&
-        previous.width>0 && previous.height>0 && bounds.width>0 && bounds.height>0 &&
-        (Math.abs(previous.width-bounds.width)>1 || Math.abs(previous.height-bounds.height)>1) &&
-        !(typeof window.matchMedia==="function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
-      resizeAnimationRef.current?.cancel();
-      resizeAnimationRef.current=node.animate([
-        {width:`${previous.width}px`,maxWidth:`${previous.width}px`,height:`${previous.height}px`},
-        {width:`${bounds.width}px`,maxWidth:`${bounds.width}px`,height:`${bounds.height}px`},
-      ],{duration:260,easing:"cubic-bezier(0.22, 1, 0.36, 1)"});
-    }
-    previousPanelSizeRef.current={key:transitionKey,width:bounds.width,height:bounds.height};
-  },[open,showPreparation,transitionKey,disableAnimation]);
-
-  // Cacheia o tamanho real após consultas e carregamentos internos. Assim a
-  // próxima etapa anima a partir da medida atual, e não do skeleton inicial.
-  React.useEffect(() => {
-    const node=contentRef.current;
-    if(!open || !node || typeof ResizeObserver==="undefined")return;
-    const observer=new ResizeObserver(()=>{
-      if(resizeAnimationRef.current?.playState==="running")return;
-      const bounds=node.getBoundingClientRect();
-      if(bounds.width>0 && bounds.height>0){
-        previousPanelSizeRef.current={key:transitionKey,width:bounds.width,height:bounds.height};
-      }
-    });
-    observer.observe(node);
-    return()=>observer.disconnect();
-  },[open,transitionKey]);
-
-  React.useEffect(() => () => resizeAnimationRef.current?.cancel(), []);
+  // O conteúdo mantém a mesma janela, sem interpolação de tamanho entre etapas.
 
   React.useEffect(() => {
     if (!open) return;
@@ -618,7 +543,7 @@ export function AdminDialog({
       minimizable={minimizable}
       minimizedTitle={minimizedTitle}
       minimizedDescription={effectiveMinimizedDescription}
-      overlayClassName={cn("admin-dialog-overlay", disableAnimation && "admin-dialog-no-animation", coverShell && "admin-dialog-cover-shell")}
+      overlayClassName={cn("admin-dialog-overlay", "admin-dialog-no-animation", coverShell && "admin-dialog-cover-shell")}
       onPointerDownOutside={preventAdminDialogOutsideInteraction}
       onInteractOutside={preventAdminDialogOutsideInteraction}
       onEscapeKeyDown={event => {
@@ -638,7 +563,7 @@ export function AdminDialog({
       className={cn(
         "admin-crm z-[150] flex max-h-[calc(100dvh-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl [&:has([data-crm-media-overlay])]:!outline-none [&:has([data-crm-media-overlay])]:!ring-0",
         showPreparation ? "w-[min(32rem,calc(100vw-1.5rem))] max-w-xl" : className,
-        disableAnimation && "admin-dialog-no-animation",
+        "admin-dialog-no-animation",
       )}
     >
       {hideHeader
