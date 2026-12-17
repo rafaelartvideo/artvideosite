@@ -38,7 +38,7 @@ $f$;
 create or replace function private.seed_order_flow_situations() returns trigger
 language plpgsql security definer set search_path='' as $f$
 begin
- if new.automatic_order_situations then perform private.ensure_type_flow_defaults(new.organization_id);end if;
+ if new.automatic_order_situations and (tg_op='INSERT' or not old.automatic_order_situations or private.order_flow_situation(new.organization_id,'completed') is null or private.order_flow_situation(new.organization_id,'cancelled') is null) then perform private.ensure_type_flow_defaults(new.organization_id);end if;
  return new;
 end
 $f$;
@@ -47,6 +47,7 @@ create or replace function private.validate_service_type_flow() returns trigger
 language plpgsql security definer set search_path='' as $f$
 declare e record; sid uuid;
 begin
+ if tg_op='INSERT' and new.situation_flow='{}'::jsonb then return new;end if;
  if tg_op='UPDATE' and new.situation_flow is not distinct from old.situation_flow then return new;end if;
  if jsonb_typeof(new.situation_flow)<>'object' or new.situation_flow-array['enabled','events']<>'{}'::jsonb
   or (new.situation_flow?'enabled' and jsonb_typeof(new.situation_flow->'enabled')<>'boolean')
@@ -287,7 +288,7 @@ begin
  d:=pg_get_functiondef('public.create_service_order_return_v1(uuid,text,text)'::regprocedure);
  a:=' if v_situation is null then raise exception';
  b:=' select coalesce((select s.id from public.service_types st join public.os_situations s
-      on s.organization_id=st.organization_id and s.id=(st.situation_flow->''events''->>''return_started'')::uuid and s.is_active
+      on s.organization_id=st.organization_id and s.is_active and (s.id=(st.situation_flow->''events''->>''return_started'')::uuid or (not coalesce(st.situation_flow->''events''?''return_started'',false) and s.automation_key=''assessment''))
       where st.organization_id=v_root.organization_id and st.id=v_root.service_type_id
         and (st.situation_flow->>''enabled'')::boolean is true),v_situation) into v_situation;
 '||a;
