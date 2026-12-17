@@ -1,3 +1,4 @@
+import { isFlowSituation } from "@/features/service-types/domain/situation-flow.mjs";
 import { formatCurrency, formatDateOnly, formatDateTime } from "@/shared/domain/formatters";
 
 export function formatOrderDate(value?: string | null, time = false) {
@@ -46,12 +47,13 @@ export function slaForOrder(
   relatedSituation: any,
   links: any[],
   situations: any[],
+  serviceType?: any,
 ) {
   const link = links.find(item =>
     item.service_type_id === serviceTypeId && item.situation_id === situationId,
   );
   const situation = situations.find(item => item.id === situationId) || relatedSituation;
-  if (!situation || (!link && !situation.automation_key)) return null;
+  if (!situation || (!link && !situation.automation_key && !isFlowSituation(serviceType,situation,false))) return null;
   const hours = Number(!link || link.use_default_hours ? situation.hours : link.sla_hours);
   return Number.isFinite(hours) && hours > 0
     ? { hours, isDefault: !link || link.use_default_hours !== false }
