@@ -50,16 +50,20 @@ test('conversation list loads progressively, preserves totals and has a bounded 
 
 test('conversation skeleton replaces centered loading on initial open, filter and append',()=>{
   const source=readFileSync('src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx','utf8');
-  const skeleton=source.slice(source.indexOf('function ConversationListSkeleton'),source.indexOf('export function UnionWhatsAppInboxPage'));
-  const boot=source.slice(source.indexOf('{bootLoading ? embedded'),source.indexOf('channelReady === false ?'));
+  const loading=readFileSync('src/features/whatsapp-channels/presentation/WhatsAppInboxLoading.tsx','utf8');
+  const skeleton=loading.slice(loading.indexOf('function ConversationListSkeleton'),loading.indexOf('export function SelectConversationPlaceholder'));
+  const boot=source.slice(source.indexOf('{bootLoading && embedded'),source.indexOf('channelReady === false ?'));
   const list=source.slice(source.indexOf('ref={conversationListRef}'),source.indexOf('</aside>',source.indexOf('ref={conversationListRef}')));
   assert.ok(skeleton.includes('Carregando mais conversas'));
   assert.ok(skeleton.includes('aria-busy="true"'));
   assert.ok(skeleton.includes('rounded-full'));
   assert.ok(skeleton.includes('motion-reduce:animate-none'));
-  assert.ok(boot.includes('<ConversationListSkeleton count={12}/>'));
+  assert.ok(loading.includes('<ConversationListSkeleton count={12}/>'));
+  assert.ok(loading.includes('<SelectConversationPlaceholder/>'));
+  assert.doesNotMatch(boot,/animate-pulse|ConversationListSkeleton/);
+  assert.match(source,/<SelectConversationPlaceholder\/>/);
   assert.ok(boot.includes('embedded'));
-  assert.match(list,/conversationPageLoading && visible.length===0 \?\s*<ConversationListSkeleton count=\{12\}\/>/);
+  assert.match(list,/\(bootLoading \|\| conversationPageLoading\) && visible.length===0 \?\s*<ConversationListSkeleton count=\{12\}\/>/);
   assert.match(list,/visible.length>0 && conversationPageLoading && <ConversationListSkeleton count=\{3\} more\/>/);
   assert.doesNotMatch(list,/LoadingState|animate-spin/);
 });
