@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {transformWithEsbuild} from "vite";
+const read=p=>readFileSync(p,"utf8");
+test("overview uses independently cached aggregate queries and fetches drilldowns only when selected",async()=>{
+ const tab=read("src/features/dashboard/presentation/TabDashboard.tsx"),panel=read("src/features/dashboard/presentation/DashboardOverviewFast.tsx"),sql=read("supabase/migrations/20261217142500_dashboard_overview_aggregates.sql");
+ assert.match(tab,/activeModule !== "overview" && activeModule !== "orders"/);
+ assert.match(tab,/<DashboardOverviewFast/);
+ assert.match(panel,/useQueries\(/);
+ assert.match(panel,/access\[f.section\]&&\(f.metrics\|\|f.movement\|\|f.alerts\)/);
+ assert.match(panel,/enabled:Boolean\(organizationId&&userId&&selection\)/);
+ assert.match(panel,/load_dashboard_overview_detail_v1/);
+ assert.match(panel,/invalidateQueries\(\{queryKey:queryPrefix/);
+ assert.doesNotMatch(panel,/loadDashboardOverview|load_admin_dashboard_overview_v3/);
+ assert.match(sql,/security invoker/);
+ assert.match(sql,/count\(\*\) filter\(where o.completed_at is null\)/);
+ assert.match(sql,/sum\(o.final_total\)/);
+ assert.doesNotMatch(sql,/limit 2000|security definer/i);
+ assert.match(sql,/offset p_offset limit 26/);
+ for(const [source,name] of [[tab,"TabDashboard"],[panel,"DashboardOverviewFast"]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});

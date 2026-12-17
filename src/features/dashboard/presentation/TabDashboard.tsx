@@ -1,6 +1,5 @@
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSkeleton";
-import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
@@ -67,6 +66,7 @@ import {
 import { DashboardOrderChartPanel, DASHBOARD_ORDER_CLOSURE_FILTERS, ORDER_CLOSURE_LABELS, type DashboardOrderClosureFilter, type DashboardOrderChartKey, type DashboardOrderChartMode } from "./DashboardOrderChartPanel";
 import { DashboardWidgetSettings, useDashboardWidgetSettings } from "./DashboardWidgetSettings";
 import { DashboardOrderSelectionDialog } from "./DashboardOrderSelectionDialog";
+import { DashboardOverviewFast } from "./DashboardOverviewFast";
 const DashboardPbx = lazy(() => import("./DashboardPbx").then(({DashboardPbx}) => ({default:DashboardPbx})));
 const DashboardAttendances = lazy(() => import("./DashboardAttendances").then(({DashboardAttendances}) => ({default:DashboardAttendances})));
 
@@ -398,7 +398,7 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
   const dashboardQuery = useQuery({
     queryKey: queryKeys.admin.dashboard(activeOrganizationId || "no-organization", periodDays, accessScope),
     queryFn: () => loadDashboardOverview({ organizationId: activeOrganizationId!, periodDays, access: dashboardAccess }),
-    enabled: Boolean(activeOrganizationId && activeModule !== "orders" && activeModule !== "attendances"),
+    enabled: Boolean(activeOrganizationId && activeModule !== "overview" && activeModule !== "orders" && activeModule !== "attendances"),
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     retry: false, // Evita multiplicar RPCs quando o servidor retorna timeout 57014.
@@ -808,30 +808,14 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       return <DashboardArea visibility={{ metrics:widgetVisible("metrics"),left:widgetVisible("finance_trend"),right:widgetVisible("finance_recent"),restore:()=>widgetSettings.restore("finance") }} metrics={metrics} onMetricSelect={showMetric} left={<DashboardPanel title="Faturamento por período" subtitle="Valores das OS concluídas" icon={TrendingUp}><DashboardLineChart data={financeTrend} money color="#16a34a" /></DashboardPanel>} right={<DashboardPanel title="Conclusões recentes" subtitle="Últimas OS faturadas" icon={Banknote} onOpen={() => open("orders")}><OrdersList orders={completedInPeriod.slice(0, 8)} onOpen={openOrderFromDashboard} showValue /></DashboardPanel>} />;
     }
 
-    const overviewMetrics: Metric[] = [
-      ...(access.orders ? [
-        { label: `OS em ${periodDays} dias`, value: ordersInPeriod.length, icon: ClipboardList, tone: "blue" as const, hint: "abertas no período" },
-        { label: "OS em andamento", value: activeOrders.length, icon: Activity, tone: "purple" as const, hint: "ainda não concluídas" },
-        { label: "Faturamento", value: formatCurrency(revenue), icon: Banknote, tone: "green" as const, hint: `últimos ${periodDays} dias` },
-      ] : []),
-      ...(access.registrations ? [{ label: "Novos cadastros", value: registrationsInPeriod.length, icon: Users, tone: "blue" as const, hint: `últimos ${periodDays} dias` }] : []),
-      ...(access.agenda ? [{ label: "Agenda hoje", value: todayAppointments.length, icon: CalendarDays, tone: "amber" as const, hint: "compromissos" }] : []),
-      ...(access.inventory ? [{ label: "Alertas de estoque", value: lowInventory.length + outInventory.length, icon: AlertTriangle, tone: lowInventory.length + outInventory.length ? "red" as const : "green" as const, hint: "baixo ou zerado" }] : []),
-    ];
-    const activityTrend = buildTrend([...ordersInPeriod, ...quotesInPeriod], periodDays, item => item.created_at);
-    const alerts: Array<{ title: string; subtitle: string; tone: string; tab: AdminTab }> = [
-      ...(waitingOrders.length ? [{ title: `${waitingOrders.length} OS aguardando`, subtitle: "Verifique clientes ou pendências", tone: STATUS_TONE_CLASSES.warning.badge, tab: "orders" as AdminTab }] : []),
-      ...(outInventory.length ? [{ title: `${outInventory.length} itens sem estoque`, subtitle: "Reposição necessária", tone: STATUS_TONE_CLASSES.danger.badge, tab: "inventory" as AdminTab }] : []),
-      ...(lowInventory.length ? [{ title: `${lowInventory.length} itens com estoque baixo`, subtitle: "Próximos do mínimo", tone: STATUS_TONE_CLASSES.warning.badge, tab: "inventory" as AdminTab }] : []),
-      ...(todayAppointments.length ? [{ title: `${todayAppointments.length} compromissos hoje`, subtitle: "Confira a agenda do dia", tone: "text-blue-700 bg-blue-50", tab: "agenda" as AdminTab }] : []),
-    ];
-    return <DashboardArea visibility={{ metrics:widgetVisible("metrics"),left:widgetVisible("movement"),right:widgetVisible("alerts"),restore:()=>widgetSettings.restore("overview") }} metrics={overviewMetrics} onMetricSelect={showMetric} left={<DashboardPanel title="Movimentação do período" subtitle="OS e orçamentos recebidos" icon={TrendingUp}><DashboardLineChart data={activityTrend} /></DashboardPanel>} right={<DashboardPanel title="Atenção agora" subtitle="Prioridades operacionais" icon={AlertTriangle}><CompactList>{alerts.slice(0, 8).map(alert => <button key={alert.title} type="button" onClick={() => open(alert.tab)} className="flex w-full cursor-default items-center gap-3 px-1 py-2.5 text-left hover:bg-[#f8fafc]"><span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", alert.tone)}><AlertTriangle size={14} /></span><span className="min-w-0"><strong className="block truncate text-xs text-[#0d1b2e]">{alert.title}</strong><span className="block truncate text-[10px] font-semibold text-[#7a879a]">{alert.subtitle}</span></span></button>)}{!alerts.length && <DashboardEmpty text="Nenhuma prioridade crítica agora." />}</CompactList></DashboardPanel>} />;
+    /* The overview uses aggregated RPCs, not the legacy full-record loader. */
+    return <DashboardOverviewFast organizationId={activeOrganizationId!} userId={user?.id||""} periodDays={periodDays} access={access} visibility={{metrics:widgetVisible("metrics"),movement:widgetVisible("movement"),alerts:widgetVisible("alerts")}} onRestore={()=>widgetSettings.restore("overview")} onNavigate={open} onOpenOrder={openOrderFromDashboard}/>;
   };
 
   const dashboardInitialLoading = authLoading
     || (Boolean(activeOrganizationId && user?.id) && widgetSettings.settings.isPending)
     || (Boolean(activeOrganizationId) && (
-      activeModule === "attendances" ? false : activeModule === "orders"
+      activeModule === "attendances" || activeModule === "overview" ? false : activeModule === "orders"
         ? (summaryNeededFor("open") && ordersSummaryQuery.isPending && !ordersSummaryQuery.data)
         : (dashboardQuery.isPending && !dashboardQuery.data)
     ));
@@ -883,7 +867,7 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
       />}
 
       <div className="min-w-0">
-        {dashboardInitialLoading ? <AdminOverviewPageSkeleton variant="dashboard" contentOnly tabs={modules.length} /> : (activeModule === "attendances" ? null : activeModule === "orders" ? (summaryNeededFor("open") && widgetVisible("metrics") ? ordersSummaryQuery.error : null) : dashboardQuery.error) ? (
+        {dashboardInitialLoading ? <AdminOverviewPageSkeleton variant="dashboard" contentOnly tabs={modules.length} /> : (activeModule === "attendances" || activeModule === "overview" ? null : activeModule === "orders" ? (summaryNeededFor("open") && widgetVisible("metrics") ? ordersSummaryQuery.error : null) : dashboardQuery.error) ? (
           <AdminCard className="flex min-h-[280px] flex-col items-center justify-center gap-3 p-6 text-center">
             <AlertTriangle className="text-red-500" size={28} />
             <div><p className="font-black text-[#0d1b2e]">Não foi possível carregar o Dashboard.</p><p className="mt-1 text-xs text-[#5a6a82]">{systemErrorMessage((activeModule === "orders" ? (orderSummaryNeeded ? ordersSummaryQuery.error : null) : dashboardQuery.error)!)}</p></div>
