@@ -12,9 +12,9 @@ export function printerMedia(server:SharedPrinterServer|undefined,printer:string
 export function printerPaper(paper:LabelPaper,server:SharedPrinterServer|undefined,printer:string):LabelPaper{
  if(!server)return {...paper};
  const m=printerMedia(server,printer);
- const base=m?.paper?{...m.paper,offset:paper.offset}:paper;
+ const base=m?.paper?{...m.paper,offset:0}:paper;
  const calibrated=calibratedLabelDesign({paper:base},server,printer).paper;
- return {...calibrated,horizontalOffset:m?.horizontalOffset??paper.horizontalOffset??0,dpi:m?.dpi??paper.dpi??203};
+ return {...calibrated,horizontalOffset:m?.horizontalOffset??0,dpi:m?.dpi??203};
 }
 export function adaptDesignToPaper(design:LabelDesign,paper:LabelPaper):LabelDesign{
  const sx=paper.width/design.paper.width,sy=paper.height/design.paper.height;
@@ -59,7 +59,18 @@ export function assertPrintableCodes(design:LabelDesign,values:Record<string,str
  }
 }
 type Measure=(line:string,font:number)=>number;
-export function fitLabelText(value:string,e:LabelElement,measure:Measure=(v,f)=>Array.from(v).reduce((n,c)=>n+(/[ilI1.,:;| ]/.test(c)?.34:/[MW@%]/.test(c)?.92:.64),0)*f){
+let measurementCanvas:CanvasRenderingContext2D|null|undefined;
+function textMeasure(v:string,f:number,bold:boolean){
+ if(measurementCanvas===undefined&&typeof document!=="undefined"){
+  try{measurementCanvas=document.createElement("canvas").getContext("2d");}catch{measurementCanvas=null;}
+ }
+ if(measurementCanvas){
+  measurementCanvas.font=(bold?"700 ":"400 ")+(f*96/25.4)+"px Arial, sans-serif";
+  return measurementCanvas.measureText(v).width*25.4/96*1.04;
+ }
+ return Array.from(v).reduce((n,c)=>n+(/[ilI1.,:;| ]/.test(c)?.34:/[MW@%]/.test(c)?.98:.72),0)*f;
+}
+export function fitLabelText(value:string,e:LabelElement,measure:Measure=(v,f)=>textMeasure(v,f,e.bold)){
  const width=Math.max(.1,e.w-.5),height=Math.max(.1,e.h-.35),maxFont=e.font*25.4/72;
  function wrap(font:number){
   const lines:string[]=[];
