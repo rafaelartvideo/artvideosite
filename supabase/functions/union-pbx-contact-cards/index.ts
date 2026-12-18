@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
-import { phoneMatchKeys } from "../_shared/br-phone.mjs";
+import { pbxPhoneFor, phoneMatchKeys } from "../_shared/br-phone.mjs";
 
 // Read ONLY names and photo files already saved in the CRM/Supabase.
 // Never request a WhatsApp photo, contact lookup, status or presence from WuzAPI.
@@ -152,11 +152,19 @@ Deno.serve(async req => {
       const phone=String(body.phone||"").trim();
       const name=String(body.name||"").trim();
       const notes=String(body.notes||"").trim();
-      const canonical=phoneKey(phone);
-      if(!canonical||!/^[-+()0-9\s]{10,32}$/.test(phone)||name.length<2||name.length>160||notes.length>500)
+      const typed=phoneKey(phone);
+      if(!typed||!/^[-+()0-9\s]{10,32}$/.test(phone)||name.length<2||name.length>160||notes.length>500)
         return respond({success:false,error:"Informe nome e telefone válidos com DDD."},400);
+      // Nono dígito: celular brasileiro comprovado é gravado com 9 dígitos. Contato já salvo com a variante
+      // antiga (sem o 9) é atualizado em vez de duplicado.
+      const normalized=pbxPhoneFor(typed);
+      const variants=phoneMatchKeys(normalized);
+      const {data:sameContact,error:sameError}=await admin.from("pbx_contacts").select("phone_key")
+        .eq("organization_id",organization_id).in("phone_key",variants).limit(1);
+      if(sameError)throw sameError;
+      const canonical=String(sameContact?.[0]?.phone_key||normalized);
       const {data:known,error:knownError}=await admin.rpc("pbx_resolve_cached_contacts_v2",{
-        p_organization_id:organization_id,p_numbers:[canonical],
+        p_organization_id:organization_id,p_numbers:variants,
       });
       if(knownError)throw knownError;
       if(known?.[0]?.source==="crm")

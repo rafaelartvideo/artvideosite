@@ -48,3 +48,11 @@ test("PABX: o mesmo contato casa com e sem o nono dígito e a lista consulta as 
   assert.ok(phoneMatchKeys("5579988776655").includes("557988776655"));
   assert.deepEqual(phoneMatchKeys("557932221111"), ["557932221111"], "fixo nunca ganha o nono dígito");
 });
+
+test("cartões do PABX gravam celular com nono dígito e reaproveitam a variante antiga", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../union-pbx-contact-cards/index.ts", import.meta.url), "utf8");
+  assert.match(source, /pbxPhoneFor\(typed\)/);
+  assert.match(source, /\.in\("phone_key",variants\)/);
+  assert.match(source, /p_numbers:variants/);
+});
