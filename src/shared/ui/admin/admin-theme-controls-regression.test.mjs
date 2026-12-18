@@ -39,3 +39,49 @@ test("shared components and PABX use consistent controls",()=>{
  assert.match(tabs,/admin-subsection-tab/);
  assert.match(pbx,/className="admin-filter-control"/);
 });
+
+test("pause palette stays legible and distinct from delete in light and dark themes",()=>{
+ const css=read("src/styles/index.css");
+ const token=name=>[...css.matchAll(new RegExp("--"+name+": #([0-9a-fA-F]{6})(?:;|\\s)","g"))].map(m=>m[1]);
+ const text=token("admin-deactivate-text"),surface=token("admin-deactivate-surface"),hover=token("admin-deactivate-hover"),border=token("admin-deactivate-border"),hoverBorder=token("admin-deactivate-border-hover");
+ assert.equal(text.length,2);
+ for(let i=0;i<2;i++){
+  assert.ok(contrast(text[i],surface[i])>=4.5);
+  assert.ok(contrast(text[i],hover[i])>=4.5);
+  assert.ok(contrast(border[i],surface[i])>=2);
+  assert.ok(contrast(hoverBorder[i],hover[i])>=2);
+  assert.notEqual(border[i],token("admin-button-red-border")[i]);
+ }
+ const active=read("src/shared/ui/admin/AdminActiveStateButton.tsx");
+ assert.match(active,/variant=\{active \? "warning" : "success"\}/);
+ assert.doesNotMatch(active,/text-red|border-red|bg-red/);
+});
+
+
+test("shared buttons render pause separately from delete, edit and activation",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({stdin:{contents:`import React from "react";
+ import {renderToStaticMarkup} from "react-dom/server";
+ import {AdminButton,AdminIconButton} from "./src/shared/ui/admin/AdminLayout";
+ import {AdminActiveStateButton} from "./src/shared/ui/admin/AdminActiveStateButton";
+ import {Trash2,Pause,Power} from "lucide-react";
+ export const markup={
+  deactivate:renderToStaticMarkup(React.createElement(AdminActiveStateButton,{active:true,entityLabel:"tipo"})),
+  activate:renderToStaticMarkup(React.createElement(AdminActiveStateButton,{active:false})),
+  remove:renderToStaticMarkup(React.createElement(AdminIconButton,{variant:"danger",ariaLabel:"Excluir tipo"},React.createElement(Trash2))),
+  pause:renderToStaticMarkup(React.createElement(AdminIconButton,{ariaLabel:"Pausar gravação"},React.createElement(Pause))),
+  textPause:renderToStaticMarkup(React.createElement(AdminButton,{variant:"secondary"},React.createElement(Power)," Desativar")),
+  toggle:renderToStaticMarkup(React.createElement(AdminButton,{variant:"tertiary","aria-pressed":true,ariaLabel:"Desativar modo sem aparelho"},"Desativar")),
+  edit:renderToStaticMarkup(React.createElement(AdminButton,{variant:"tertiary"},"Editar")),
+  create:renderToStaticMarkup(React.createElement(AdminButton,{},"Novo")),
+ };`,resolveDir:process.cwd(),loader:"tsx"},alias:{"@":process.cwd()+"/src"},bundle:true,format:"esm",platform:"node",jsx:"automatic",write:false,banner:{js:'import {createRequire} from "node:module";const require=createRequire(process.cwd()+"/package.json");'}});
+ const {markup}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ assert.match(markup.deactivate,/data-admin-icon-button-variant="warning"/);assert.match(markup.deactivate,/data-admin-state-action="deactivate"/);
+ assert.match(markup.activate,/data-admin-icon-button-variant="success"/);
+ assert.match(markup.remove,/data-admin-icon-button-variant="danger"/);assert.doesNotMatch(markup.remove,/data-admin-state-action/);
+ assert.match(markup.pause,/data-admin-icon-button-variant="warning"/);assert.match(markup.pause,/aria-label="Pausar gravação"/);
+ assert.match(markup.textPause,/data-admin-button-variant="warning"/);assert.match(markup.textPause,/data-admin-state-action="deactivate"/);
+ assert.match(markup.toggle,/data-admin-button-variant="tertiary"/);assert.doesNotMatch(markup.toggle,/data-admin-state-action/);
+ assert.match(markup.edit,/data-admin-button-variant="tertiary"/);
+ assert.match(markup.create,/data-admin-button-variant="primary"/);
+});

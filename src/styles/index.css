@@ -1713,14 +1713,14 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
 :is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Ativar"],[title^="Ativar"]) {
   border-color: var(--admin-button-green-border) !important;
 }
-:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Inativar"],[title^="Inativar"]) {
-  border-color: var(--admin-button-red-border) !important;
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Inativar"],[title^="Inativar"],[aria-label^="Desativar"],[title^="Desativar"],[aria-label^="Pausar"],[title^="Pausar"]) {
+  border-color: var(--admin-button-warning-border) !important;
 }
 :is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Ativar"],[title^="Ativar"]):hover:not(:disabled) {
   border-color: var(--admin-button-green-border-hover) !important;
 }
-:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Inativar"],[title^="Inativar"]):hover:not(:disabled) {
-  border-color: var(--admin-button-red-border-hover) !important;
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Inativar"],[title^="Inativar"],[aria-label^="Desativar"],[title^="Desativar"],[aria-label^="Pausar"],[title^="Pausar"]):hover:not(:disabled) {
+  border-color: var(--admin-button-warning-border-hover) !important;
 }
 .admin-crm :is(button,a):is(.admin-action-neutral-outline,.admin-action-blue-outline,.admin-action-success):focus-visible {
   outline: 2px solid var(--primary-light);
@@ -1873,11 +1873,11 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] [class~="text-p
 /* Activation actions keep a semantic foreground and subtle surface in the
    shell and every portal, independent of the legacy neutral icon variant. */
 .admin-crm, html[data-admin-theme] {
-  --admin-deactivate-text: #b91c1c;
-  --admin-deactivate-surface: #fff1f2;
-  --admin-deactivate-hover: #ffe4e6;
-  --admin-deactivate-border: #efb7bf;
-  --admin-deactivate-border-hover: #df8795;
+  --admin-deactivate-text: #92400e;
+  --admin-deactivate-surface: #fffbeb;
+  --admin-deactivate-hover: #fef3c7;
+  --admin-deactivate-border: #c59b3d;
+  --admin-deactivate-border-hover: #ad832e;
   --admin-activate-text: #047857;
   --admin-activate-surface: #ecfdf5;
   --admin-activate-hover: #d1fae5;
@@ -1885,22 +1885,24 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] [class~="text-p
   --admin-activate-border-hover: #7ac6a8;
 }
 .admin-crm.dark, .dark .admin-crm, html[data-admin-theme="dark"], html[data-admin-theme="dark"] .admin-crm {
-  --admin-deactivate-text: #fda4af;
-  --admin-deactivate-surface: #241c2a;
-  --admin-deactivate-hover: #35222e;
-  --admin-deactivate-border: #67404b;
-  --admin-deactivate-border-hover: #93515e;
+  --admin-deactivate-text: #fcd34d;
+  --admin-deactivate-surface: #2a251a;
+  --admin-deactivate-hover: #3c3019;
+  --admin-deactivate-border: #8b7044;
+  --admin-deactivate-border-hover: #bd995f;
   --admin-activate-text: #6ee7b7;
   --admin-activate-surface: #142823;
   --admin-activate-hover: #1b372e;
   --admin-activate-border: #325b4d;
   --admin-activate-border-hover: #48816c;
 }
+:is(.admin-crm, html[data-admin-theme]) button[data-admin-state-action="pause"],
 :is(.admin-crm, html[data-admin-theme]) button[data-admin-state-action="deactivate"] {
   color: var(--admin-deactivate-text) !important;
   background-color: var(--admin-deactivate-surface) !important;
   border-color: var(--admin-deactivate-border) !important;
 }
+:is(.admin-crm, html[data-admin-theme]) button[data-admin-state-action="pause"]:hover:not(:disabled),
 :is(.admin-crm, html[data-admin-theme]) button[data-admin-state-action="deactivate"]:hover:not(:disabled) {
   background-color: var(--admin-deactivate-hover) !important;
   border-color: var(--admin-deactivate-border-hover) !important;

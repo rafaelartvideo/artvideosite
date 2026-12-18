@@ -1,6 +1,5 @@
 import type React from "react";
 import { Pause, Play } from "lucide-react";
-import { cn } from "@/shared/domain/formatters";
 import { AdminIconButton } from "./AdminLayout";
 
 type AdminActiveStateButtonProps = {
@@ -28,16 +27,11 @@ export function AdminActiveStateButton({
   return <AdminIconButton
     ariaLabel={label}
     title={label}
-    variant="secondary"
+    variant={active ? "warning" : "success"}
     disabled={disabled}
     loading={loading}
     onClick={onClick}
-    className={cn(
-      active
-        ? "border border-red-500/35 bg-card text-red-500 hover:border-red-500/55 hover:bg-red-500/10 hover:text-red-500"
-        : "border border-emerald-500/35 bg-card text-emerald-500 hover:border-emerald-500/55 hover:bg-emerald-500/10 hover:text-emerald-500",
-      className,
-    )}
+    className={className}
   >
     {active ? <Pause size={iconSize} /> : <Play size={iconSize} />}
   </AdminIconButton>;

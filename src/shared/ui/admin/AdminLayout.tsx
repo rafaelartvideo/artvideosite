@@ -37,6 +37,14 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return Boolean(value && typeof (value as PromiseLike<unknown>).then === "function");
 }
 
+// Pausar/inativar preserva os dados, ao contrário de excluir. Use a cor de
+// atenção nos controles compartilhados, sem interferir em switches de configuração.
+function pauseOrDeactivateAction(label: string): "pause" | "deactivate" | null {
+  if (/^(pausar|pausando)(?:\s|[.…]|$)/i.test(label)) return "pause";
+  if (/^(inativar|desativar)(?:\s|$)/i.test(label)) return "deactivate";
+  return null;
+}
+
 export function AdminButton({
   children,
   variant = "primary",
@@ -64,6 +72,10 @@ export function AdminButton({
     : onClick;
   const [actionLoading, setActionLoading] = React.useState(false);
   const resolvedLoading = loading || actionLoading;
+  const visibleLabel = React.Children.toArray(children).filter(child => typeof child === "string").join(" ");
+  const actionLabel = String(buttonProps["aria-label"] ?? ariaLabel ?? buttonProps.title ?? visibleLabel).trim();
+  const pauseOrDeactivate = buttonProps["aria-pressed"] === undefined && buttonProps.role !== "switch" ? pauseOrDeactivateAction(actionLabel) : null;
+  const effectiveVariant = pauseOrDeactivate ? "warning" : variant;
   const variants: Record<AdminButtonVariant, string> = {
     primary: "admin-primary-gradient border border-primary/30 text-white",
     secondary: "border border-border bg-card text-card-foreground hover:bg-muted",
@@ -101,12 +113,13 @@ export function AdminButton({
     aria-busy={resolvedLoading || buttonProps["aria-busy"] === true ? true : undefined}
     aria-label={buttonProps["aria-label"] ?? ariaLabel ?? (mobileBackOnly ? String(children).trim() : undefined)}
     data-admin-back-action={mobileBackOnly ? "true" : undefined}
-    data-admin-button-variant={variant}
+    data-admin-button-variant={effectiveVariant}
+    data-admin-state-action={pauseOrDeactivate ?? undefined}
     data-admin-loading={resolvedLoading ? "true" : undefined}
     data-admin-has-spinner={resolvedLoading ? "true" : undefined}
     className={cn(
       "inline-flex min-w-0 max-w-full cursor-default items-center justify-center overflow-hidden whitespace-nowrap rounded-lg bg-clip-padding font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-default disabled:opacity-50",
-      variants[variant],
+      variants[effectiveVariant],
       sizes[size],
       mobileBackOnly && "max-sm:!h-10 max-sm:!w-[72px] max-sm:!min-w-[72px] max-sm:!shrink-0 max-sm:!px-0",
       resolvedLoading && "[&_svg]:hidden",
@@ -176,7 +189,8 @@ export function AdminIconButton({
     : normalizedLabel.startsWith("ativar")
       ? "activate"
       : null;
-  const effectiveVariant = activeStateAction === "deactivate" ? "quaternary" : activeStateAction === "activate" ? "success" : editAction ? "tertiary" : variant;
+  const pauseAction = pauseOrDeactivateAction(normalizedLabel) === "pause" ? "pause" : null;
+  const effectiveVariant = activeStateAction === "deactivate" ? "warning" : activeStateAction === "activate" ? "success" : pauseAction ? "warning" : editAction ? "tertiary" : variant;
   const resolvedLabel = activeStateAction === "deactivate"
     ? rawLabel.replace(/^(desativar|inativar)/i, "Inativar")
     : activeStateAction === "activate"
@@ -205,7 +219,7 @@ export function AdminIconButton({
     title={activeStateAction ? resolvedLabel : (title ?? buttonProps["aria-label"] ?? ariaLabel)}
     data-admin-loading={resolvedLoading ? "true" : undefined}
     data-admin-icon-button-variant={effectiveVariant}
-    data-admin-state-action={activeStateAction ?? undefined}
+    data-admin-state-action={activeStateAction ?? pauseAction ?? undefined}
     data-admin-has-spinner={resolvedLoading ? "true" : undefined}
     className={cn(
       "inline-flex h-9 w-9 cursor-default items-center justify-center overflow-hidden rounded-lg bg-clip-padding transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-default disabled:opacity-40",
