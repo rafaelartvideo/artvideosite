@@ -15,7 +15,7 @@ const rowCount = Number(process.env.FIXTURE_ROWS || 10000);
 const payloadBlocks = Number(process.env.FIXTURE_BLOCKS || 32);
 assert.ok(Number.isSafeInteger(rowCount) && rowCount >= 100 && rowCount <= 100000);
 assert.ok(Number.isSafeInteger(payloadBlocks) && payloadBlocks >= 1 && payloadBlocks <= 1024);
-const baseline = read('../migrations/20261108194500_optimize_notification_scope_delivery.sql');
+const baseline = read('../migrations-archive/20261108194500_optimize_notification_scope_delivery.sql');
 const latePayload = baseline
   .replace('select n.*\n  from public.organization_notifications n', 'select n.id, n.module_key, n.recipient_user_id, n.created_at\n  from public.organization_notifications n')
   .replace("'delivery_allowed', n.delivery_allowed", "'delivery_allowed', selected.delivery_allowed")
@@ -31,7 +31,7 @@ const db = new PGlite();
 try {
   const [setup, seed] = read('./notification-payload-materialization-fixture.sql').split('-- FIXTURE SEED');
   await db.exec(setup);
-  const policies = read('../migrations/20261107212000_notifications_meaningful_events_and_permissions.sql');
+  const policies = read('../migrations-archive/20261107212000_notifications_meaningful_events_and_permissions.sql');
   for (const name of ['notification_scope_v1', 'notification_is_relevant_v1']) {
     const start = policies.indexOf(`create or replace function private.${name}`);
     assert.ok(start >= 0);
@@ -40,7 +40,7 @@ try {
   const start = policies.indexOf('create policy organization_notifications_select');
   assert.ok(start >= 0);
   await db.exec(policies.slice(start, policies.indexOf('\n);', start) + 4));
-  const foundation = read('../migrations/20261002230216_organization_notifications_foundation.sql');
+  const foundation = read('../migrations-archive/20261002230216_organization_notifications_foundation.sql');
   const readsStart = foundation.indexOf('create policy organization_notification_reads_select');
   assert.ok(readsStart >= 0);
   await db.exec(foundation.slice(readsStart, foundation.indexOf('\n);', readsStart) + 4));

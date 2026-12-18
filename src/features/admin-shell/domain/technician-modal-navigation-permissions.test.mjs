@@ -42,7 +42,7 @@ test("Navegação é opção visual com dependência de leitura do módulo", () 
 });
 
 test("Migração mantém menu dos demais perfis e não concede por padrão ao Técnico", () => {
-  const sql = read("supabase/migrations/20261028234500_technician_modal_navigation_permissions.sql");
+  const sql = read("supabase/migrations-archive/20261028234500_technician_modal_navigation_permissions.sql");
   assert.match(sql, /'agenda\.menu\.view'/);
   assert.match(sql, /'whatsapp\.inbox\.menu\.view'/);
   assert.match(sql, /not in \('técnico', 'tecnico'\)/i);

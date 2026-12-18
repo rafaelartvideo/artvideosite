@@ -64,8 +64,8 @@ test("PABX reuses CRM query cache for history and customer details without leaki
 });
 
 test("server grants cached-only lookup solely to service role and validates pbx access", () => {
-  const sql=read("supabase/migrations/20261112132333_pbx_cached_contact_cards_by_phone_v1.sql");
-  const auth=read("supabase/migrations/20261112132512_pbx_contact_access_v1.sql");
+  const sql=read("supabase/migrations-archive/20261112132333_pbx_cached_contact_cards_by_phone_v1.sql");
+  const auth=read("supabase/migrations-archive/20261112132512_pbx_contact_access_v1.sql");
   const edge=read("supabase/functions/union-pbx-contact-cards/index.ts");
   assert.match(sql,/revoke all on function public\.pbx_resolve_cached_contacts_v1\(uuid,text\[\]\) from public, anon, authenticated/);
   assert.match(sql,/grant execute on function public\.pbx_resolve_cached_contacts_v1\(uuid,text\[\]\) to service_role/);
@@ -237,7 +237,7 @@ test("Missed queue calls are red and only after-hours calls are amber across his
  });
 
  test("PBX contacts persist from external calls and recordings use exact number permission scope",()=>{
- const sql=read("supabase/migrations/20261214191054_pbx_contact_recordings_and_directory_repair.sql");
+ const sql=read("supabase/migrations-archive/20261214191054_pbx_contact_recordings_and_directory_repair.sql");
  assert.match(sql,/after insert or update of source,destination,direction on public\.pbx_call_logs/);
  assert.match(sql,/on conflict\(organization_id,phone_key\) do nothing/);
  assert.match(sql,/not private\.pbx_is_own_number_v3/);
@@ -305,7 +305,7 @@ test("PBX contact details keep fixed geometry and load paginated CRM lists on ex
 
 
 test("saved phone names share one tenant-scoped resolver and never require WhatsApp provider calls",async()=>{
- const sql=read("supabase/migrations/20261214201805_shared_saved_contact_identity.sql");
+ const sql=read("supabase/migrations-archive/20261214201805_shared_saved_contact_identity.sql");
  assert.match(sql,/private\.pbx_saved_identities_v4\(p_organization_id,null\)/);
  assert.match(sql,/private\.pbx_saved_identities_v4\(p_organization_id,coalesce/);
  assert.match(sql,/r\.audience='inbox'/);

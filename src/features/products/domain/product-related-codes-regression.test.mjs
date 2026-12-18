@@ -73,7 +73,7 @@ test("catalog editor restores individual related codes and their original relati
 });
 
 test("related codes are private to the tenant and searchable in OS and PDV only when verified", () => {
-  const sql = read("../../../../supabase/migrations/20261106160000_product_related_codes.sql");
+  const sql = read("../../../../supabase/migrations-archive/20261106160000_product_related_codes.sql");
   assert.match(sql, /alter table public\.product_related_codes enable row level security/);
   assert.match(sql, /private\.has_tenant_module_permission\(organization_id,'products','products\.view'\)/);
   assert.match(sql, /public\.replace_product_related_codes/);

@@ -173,7 +173,7 @@ test("fotos dos serviços do orçamento ficam nos cards e aparecem na impressão
   const photos = read("src/features/orders/presentation/OrderQuotePhotosSection.tsx");
   const repository = read("src/features/orders/infrastructure/order-quote-photos.repository.ts");
   const printer = read("src/features/documents/domain/order-print-document.ts");
-  const migration = read("supabase/migrations/20261029163040_order_quote_photos.sql");
+  const migration = read("supabase/migrations-archive/20261029163040_order_quote_photos.sql");
   const editor = read("src/features/orders/presentation/OrderQuoteCommercialEditor.tsx");
   assert.doesNotMatch(workspace, /<OrderQuotePhotosSection/);
   assert.match(workspace, /canUploadPhotos=\{editable&&canManagePhotos&&!busy\}/);

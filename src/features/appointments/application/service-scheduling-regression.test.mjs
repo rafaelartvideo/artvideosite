@@ -43,8 +43,8 @@ test("navegação rápida da Agenda acumula movimentos e preserva modos dia/sema
 });
 const read = (path) => readFileSync(path, "utf8");
 
-const migration = read("supabase/migrations/20261014195500_individual_service_schedule.sql");
-const guard = read("supabase/migrations/20261014200500_guard_scheduled_service_team.sql");
+const migration = read("supabase/migrations-archive/20261014195500_individual_service_schedule.sql");
+const guard = read("supabase/migrations-archive/20261014200500_guard_scheduled_service_team.sql");
 const availability = read("src/features/appointments/infrastructure/technician-availability.repository.ts");
 const employee = read("src/features/appointments/infrastructure/employee-agenda.repository.ts");
 const calendar = read("src/features/appointments/presentation/TechnicianAvailabilityCalendar.tsx");
@@ -97,7 +97,7 @@ test("a agenda exibe os serviços como eventos individuais", () => {
   assert.match(card, /task\.item\?\.title_snapshot/);
 });
 
-const technicianNotifications = read("supabase/migrations/20261014234500_technician_assignment_schedule_notifications.sql");
+const technicianNotifications = read("supabase/migrations-archive/20261014234500_technician_assignment_schedule_notifications.sql");
 const notificationRepository = read("src/features/notifications/infrastructure/notifications.repository.ts");
 
 test("serviços atribuídos e agendamentos são auditados e notificados individualmente", () => {

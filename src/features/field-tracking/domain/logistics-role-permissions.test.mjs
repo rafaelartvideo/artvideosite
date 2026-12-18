@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const source=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
-const sql=readFileSync(new URL("../../../../supabase/migrations/20261214193000_logistics_role_permissions.sql",import.meta.url),"utf8");
+const sql=readFileSync(new URL("../../../../supabase/migrations-archive/20261214193000_logistics_role_permissions.sql",import.meta.url),"utf8");
 test("OS dialog separates request kinds and hides management actions",()=>{
  assert.match(source,/if\(!hasPermission\("orders.view"\)\|\|!hasPermission\("field_tracking.jobs.view"\)\)return \[\]/);
  assert.match(source,/\["pickup","field_tracking.jobs.request_pickup"\]/);

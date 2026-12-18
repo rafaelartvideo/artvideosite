@@ -48,7 +48,7 @@ test("tela de conclusão espera dados essenciais e mostra certificação na segu
 
 test("lançamentos financeiros usam snapshots dos nomes reais dos serviços da OS", async () => {
   const ui = read("src/features/finance/presentation/FinanceEntrySourceBlock.tsx");
-  const migration = read("supabase/migrations/20261106200000_finance_order_service_titles_snapshot.sql");
+  const migration = read("supabase/migrations-archive/20261106200000_finance_order_service_titles_snapshot.sql");
   const compiled = await transformWithEsbuild(ui, "FinanceEntrySourceBlock.tsx", { loader: "tsx" });
   assert.ok(compiled.code.length > 0);
   assert.match(ui, /Array\.isArray\(source\.service_names\)/);
