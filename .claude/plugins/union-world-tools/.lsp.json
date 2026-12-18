@@ -1,0 +1,14 @@
+{
+  "typescript": {
+    "command": "cmd",
+    "args": ["/c", "typescript-language-server", "--stdio"],
+    "extensionToLanguage": {
+      ".ts": "typescript",
+      ".tsx": "typescriptreact",
+      ".mts": "typescript",
+      ".mjs": "javascript",
+      ".js": "javascript"
+    },
+    "startupTimeout": 60000
+  }
+}
