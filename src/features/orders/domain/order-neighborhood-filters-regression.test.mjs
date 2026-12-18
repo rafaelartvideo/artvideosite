@@ -44,8 +44,8 @@ test("bairros filtram no Supabase antes da paginação, com estado do filtro em 
 });
 
 test("SQL garante bairros ligados a OS visíveis, normaliza UF e mantém paginação", () => {
-  const filter = read("supabase/migrations/20261103191500_order_neighborhood_multiselect_filter.sql");
-  const aliases = read("supabase/migrations/20261103192500_order_neighborhood_state_aliases.sql");
+  const filter = read("supabase/migrations-archive/20261103191500_order_neighborhood_multiselect_filter.sql");
+  const aliases = read("supabase/migrations-archive/20261103192500_order_neighborhood_state_aliases.sql");
   assert.match(filter, /list_order_neighborhood_options_v1/);
   assert.match(filter, /access\.user_id is not null/);
   assert.match(filter, /access\.module_enabled/);
@@ -63,7 +63,7 @@ test("SQL garante bairros ligados a OS visíveis, normaliza UF e mantém pagina�
 
 test("status multiselect inclui estados derivados sem criar status persistidos",async()=>{
   const panel=read("src/features/orders/presentation/OrdersFilters.tsx");
-  const sql=read("supabase/migrations/20261209155735_order_lifecycle_status_filters.sql");
+  const sql=read("supabase/migrations-archive/20261209155735_order_lifecycle_status_filters.sql");
   const repo=read("src/features/orders/infrastructure/orders-filtered-page.repository.ts");
   const options=[["001","Retorno"],["002","Equipamento pendente"],["003","Solucionada"],["004","Não solucionável"]];
   for(const [suffix,label] of options){

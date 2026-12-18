@@ -37,7 +37,7 @@ test("orçamento organiza problema/diagnóstico e solução/validade em duas col
 });
 
 test("segmentos oferecem documentos editáveis com assinatura online sem sobrescrever modelos anteriores", () => {
-  const migration = read("supabase/migrations/20261105172500_union_segment_document_templates_online_signature.sql");
+  const migration = read("supabase/migrations-archive/20261105172500_union_segment_document_templates_online_signature.sql");
   assert.match(migration, /private\.union_segment_document_blueprints/);
   assert.match(migration, /private\.seed_union_segment_document_templates/);
   assert.match(migration, /after insert on public\.organization_segments/);
@@ -48,7 +48,7 @@ test("segmentos oferecem documentos editáveis com assinatura online sem sobresc
 });
 
 test("documentos padrão por segmento permanecem somente entrada e orçamento", () => {
-  const migration = read("supabase/migrations/20261105174000_limit_union_segment_documents_to_order_and_quote_refresh_test.sql");
+  const migration = read("supabase/migrations-archive/20261105174000_limit_union_segment_documents_to_order_and_quote_refresh_test.sql");
   assert.match(migration, /delete from private\.union_segment_document_blueprints where document_type='ENTRADA'/);
   assert.match(migration, /foreach v_type in array array\['OS','ORCAMENTO'\]/);
   assert.match(migration, /v_source\.settings \|\| jsonb_build_object\('section_columns'/);

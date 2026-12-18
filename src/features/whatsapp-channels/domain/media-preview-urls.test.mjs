@@ -33,7 +33,7 @@ test("Atendimentos distingue figurinhas, autoria interna e coleção privada por
   const picker=read("src/features/whatsapp-channels/presentation/UnionWhatsAppStickerPicker.tsx");
   const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
   const bridge=read("services/union-wuzapi-bridge/server.mjs");
-  const schema=read("supabase/migrations/20261111175500_union_whatsapp_sticker_library.sql");
+  const schema=read("supabase/migrations-archive/20261111175500_union_whatsapp_sticker_library.sql");
 
   assert.match(page,/message\.message_type==="sticker"/);
   assert.match(page,/max-h-\[min\(44dvh,320px\)\]/);

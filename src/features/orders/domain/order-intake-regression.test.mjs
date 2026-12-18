@@ -28,7 +28,7 @@ test("Pré-OS pública é independente da sessão do CRM, sem pedir WhatsApp ou 
 test("conversão usa CPF autenticado, editor existente e IDs de mídias sem novo upload",()=>{
  const staff=read("src/features/orders/intake/OrderIntakeWorkspace.tsx");
  const tab=read("src/features/orders/presentation/TabOrders.tsx");
- const sql=read("supabase/migrations/20261124143550_order_intake_requests.sql");
+ const sql=read("supabase/migrations-archive/20261124143550_order_intake_requests.sql");
  const persist=read("src/features/orders/application/order-submission.ts");
  assert.ok(staff.includes("lookupCpf(item.payload.document,organizationId,null,{checkExisting:false})"));
  assert.ok(staff.includes("findQuickCustomerByTaxId"));
@@ -70,7 +70,7 @@ test("cliente identificado preenche somente equipamento, defeito e revisão",()=
  const page=read("src/features/orders/intake/PublicOrderIntakePage.tsx");
  const api=read("supabase/functions/order-intake/index.ts");
  const staff=read("src/features/orders/intake/OrderIntakeWorkspace.tsx");
- const sql=read("supabase/migrations/20261124143926_order_intake_bound_customer.sql");
+ const sql=read("supabase/migrations-archive/20261124143926_order_intake_bound_customer.sql");
  assert.ok(page.includes("requires_customer_details===false?2:0"));
  assert.ok(page.includes("firstStep===0&&step===0"));
  assert.ok(page.includes("firstStep===0&&step===1"));

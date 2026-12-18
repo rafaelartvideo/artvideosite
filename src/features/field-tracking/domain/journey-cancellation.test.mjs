@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {transformWithEsbuild} from "vite";
 test("cancellation is restricted to pending journeys and returns assigned jobs without cancelling the OS",async()=>{
- const sql=readFileSync("supabase/migrations/20261217200848_cancel_pending_logistics_journey.sql","utf8");
+ const sql=readFileSync("supabase/migrations-archive/20261217200848_cancel_pending_logistics_journey.sql","utf8");
  assert.match(sql,/not s.start_pending/);
  assert.match(sql,/set status='requested',shift_id=null,assigned_at=null/);
  assert.match(sql,/'action','journey_cancelled'/);

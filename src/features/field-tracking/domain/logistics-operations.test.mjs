@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-const migration=readFileSync(new URL("../../../../supabase/migrations/20261130004232_logistics_reschedule_incidents.sql",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../../../../supabase/migrations-archive/20261130004232_logistics_reschedule_incidents.sql",import.meta.url),"utf8");
 const repo=readFileSync(new URL("../infrastructure/logistics-jobs.repository.ts",import.meta.url),"utf8");
 test("rescheduling keeps custody and records previous and new windows",()=>{
  assert.match(migration,/new.status is distinct from old.status or new.shift_id is distinct from old.shift_id/);
@@ -53,7 +53,7 @@ test("operation details use a full modal with inline evidence navigation and foo
 });
 
 test("coleta sem agendamento aparece na logística e não pode ser atribuída antes de informar período",()=>{
- const sql=readFileSync(new URL("../../../../supabase/migrations/20261215170000_order_automatic_situations.sql",import.meta.url),"utf8");
+ const sql=readFileSync(new URL("../../../../supabase/migrations-archive/20261215170000_order_automatic_situations.sql",import.meta.url),"utf8");
  const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
  const editor=readFileSync(new URL("../../orders/application/useOrderEditorWorkflow.ts",import.meta.url),"utf8");
  const location=readFileSync(new URL("../../orders/presentation/OrderServiceLocationSection.tsx",import.meta.url),"utf8");
@@ -109,7 +109,7 @@ test("modal de logística exibe contagem de operações e acompanhamento no roda
 
  test("edição de operação solicitada mantém a mesma OS e estado",()=>{
  const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
- const editMigration=readFileSync(new URL("../../../../supabase/migrations/20261217193000_edit_requested_logistics.sql",import.meta.url),"utf8");
+ const editMigration=readFileSync(new URL("../../../../supabase/migrations-archive/20261217193000_edit_requested_logistics.sql",import.meta.url),"utf8");
  assert.match(editMigration,/old.status<>'requested' or old.shift_id is not null/);
  assert.match(editMigration,/'action','edited'/);
  assert.match(editMigration,/'previous_kind',old.kind,'kind',new.kind/);

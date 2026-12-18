@@ -30,7 +30,7 @@ test("NFS-e roles and subscription selections are hidden but stored definitions 
   assert.match(permissions, /return !key.startsWith\("nfse\."\)/);
   const plans = await source("features/platform-billing/infrastructure/subscription-configuration.repository.ts");
   assert.match(plans, /module.key !== "nfse"/);
-  const migration = await readFile(new URL("../../../../supabase/migrations/20261013220000_pause_nfse_module.sql", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../../../../supabase/migrations-archive/20261013220000_pause_nfse_module.sql", import.meta.url), "utf8");
   assert.match(migration, /set is_active = false/);
   assert.doesNotMatch(migration, /delete\s+from|drop\s+table|truncate/i);
 });

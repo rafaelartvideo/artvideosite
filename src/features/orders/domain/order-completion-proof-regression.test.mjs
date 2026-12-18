@@ -43,7 +43,7 @@ test("fotos do comprovante usam o otimizador existente e PDF fica intacto", () =
 
 test("comprovante aparece nos anexos da OS com tipo por empresa", () => {
   const hook = read("src/features/orders/application/useOrderCompletion.ts");
-  const migration = read("supabase/migrations/20261103173000_ensure_payment_receipt_attachment_types.sql");
+  const migration = read("supabase/migrations-archive/20261103173000_ensure_payment_receipt_attachment_types.sql");
   assert.match(hook, /"comprovante de pagamento"/);
   assert.match(hook, /situation-documents-count/);
   assert.match(migration, /where not exists/);

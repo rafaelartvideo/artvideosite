@@ -27,7 +27,7 @@ test('legado Uniq nao pode fazer chamadas ou aceitar webhook',()=>{
   assert.doesNotMatch(read('public/u/index.php'),/curl_exec|uniq-webhook\?token=/);
 });
 test('migracao apos o legado revoga acesso e remove cron sem apagar dados historicos',()=>{
-  const sql=read('supabase/migrations/20261112005500_retire_uniq_runtime.sql');
+  const sql=read('supabase/migrations-archive/20261112005500_retire_uniq_runtime.sql');
   assert.match(sql,/cron\.unschedule\(v_jobid\)/);
   assert.match(sql,/revoke all on table public\.uniq_calls/);
   assert.doesNotMatch(sql,/drop table|truncate .*uniq_calls|delete from public\.uniq_calls/i);

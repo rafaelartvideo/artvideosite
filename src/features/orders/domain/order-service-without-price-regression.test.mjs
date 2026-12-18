@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const read = path => readFileSync(path, "utf8");
 const section = read("src/features/orders/presentation/OrderProductsServicesSection.tsx");
 const equipment = read("src/features/equipment/presentation/EquipmentAdminPanel.tsx");
-const migration = read("supabase/migrations/20261015094500_accept_services_without_price_in_orders.sql");
+const migration = read("supabase/migrations-archive/20261015094500_accept_services_without_price_in_orders.sql");
 
 test("serviços sem preço não ficam desabilitados na seleção da OS", () => {
   assert.doesNotMatch(section, /isUnavailable=\{option => option.price == null\}/);

@@ -18,7 +18,7 @@ test("driver onboarding selects the fixed least privilege role and preserves exi
  const panel=read("src/features/registrations/presentation/TabRegistrations.tsx");
  const editor=read("src/features/registrations/presentation/RegistrationEditor.tsx");
  const access=read("src/features/access/presentation/UserAccessSection.tsx");
- const sql=read("supabase/migrations/20261217203000_driver_default_access.sql");
+ const sql=read("supabase/migrations-archive/20261217203000_driver_default_access.sql");
  assert.match(panel,/rpc\("ensure_motorista_role"/);
  assert.match(panel,/accessForm\.role_id!==motoristaRole\.data/);
  assert.match(editor,/fixedRoleLabel=\{driverQuickCreate\?"Motorista":undefined\}/);

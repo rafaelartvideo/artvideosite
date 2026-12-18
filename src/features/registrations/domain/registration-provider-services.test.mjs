@@ -26,7 +26,7 @@ test("prestadores são um módulo exclusivo da Union, sem vínculo de usuários 
 test("filtros paginados, cards, seleção alfabética com marcados no topo e novos serviços", () => {
   const ui = read("src/features/platform-providers/presentation/PlatformProvidersPage.tsx");
   const repository = read("src/features/platform-providers/infrastructure/platform-providers.repository.ts");
-  const migration = read("supabase/migrations/20261103152339_union_platform_provider_directory_search.sql");
+  const migration = read("supabase/migrations-archive/20261103152339_union_platform_provider_directory_search.sql");
   assert.match(ui, /grid gap-4 md:grid-cols-2 xl:grid-cols-3/);
   assert.match(ui, /selected.includes\(b.id\)/);
   assert.match(ui, /normalSort\(a.name, b.name\)/);
@@ -51,7 +51,7 @@ test("filtros paginados, cards, seleção alfabética com marcados no topo e nov
 });
 
 test("prestadores, serviços e anexos são isolados por permissão Union e RLS", () => {
-  const sql = read("supabase/migrations/20261103152225_union_platform_service_provider_directory.sql");
+  const sql = read("supabase/migrations-archive/20261103152225_union_platform_service_provider_directory.sql");
   const repository = read("src/features/platform-providers/infrastructure/platform-providers.repository.ts");
   assert.match(sql, /enable row level security/);
   assert.match(sql, /private\.has_organization_permission/);
@@ -64,8 +64,8 @@ test("prestadores, serviços e anexos são isolados por permissão Union e RLS",
 });
 
 test("salvar cliente não insere vínculo de prestador removido da base dos parceiros", () => {
-  const split = read("supabase/migrations/20261103152225_union_platform_service_provider_directory.sql");
-  const fix = read("supabase/migrations/20261105212500_fix_registration_save_after_union_provider_split.sql");
+  const split = read("supabase/migrations-archive/20261103152225_union_platform_service_provider_directory.sql");
+  const fix = read("supabase/migrations-archive/20261105212500_fix_registration_save_after_union_provider_split.sql");
   assert.match(split, /check \(role = any\(array\['customer','employee','supplier'\]/);
   assert.match(fix, /v_old_insert/);
   assert.match(fix, /v_definition := replace\(v_definition, v_old_insert, ''\)/);
@@ -83,7 +83,7 @@ test("agenda semanal de acesso permite vários intervalos sem sobreposição e s
   const registrations = read("src/features/registrations/presentation/TabRegistrations.tsx");
   const auth = read("src/lib/auth.tsx");
   const app = read("src/app/App.tsx");
-  const sql = read("supabase/migrations/20261110210000_employee_crm_access_hours.sql");
+  const sql = read("supabase/migrations-archive/20261110210000_employee_crm_access_hours.sql");
   for (const [path, source] of [
     ["EmployeeAccessHoursDialog.tsx", modal], ["RegistrationEditor.tsx", editor],
     ["RegistrationDetails.tsx", details], ["TabRegistrations.tsx", registrations], ["auth.tsx", auth], ["App.tsx", app],
@@ -127,7 +127,7 @@ test("agenda de acesso usa a entidade de cadastro unificado, inclusive funcioná
   const repo=read("src/features/registrations/infrastructure/employee-access-hours.repository.ts");
   const modal=read("src/features/registrations/presentation/EmployeeAccessHoursDialog.tsx");
   const form=read("src/features/registrations/presentation/TabRegistrations.tsx");
-  const sql=read("supabase/migrations/20261110213000_employee_crm_hours_unified_entities.sql");
+  const sql=read("supabase/migrations-archive/20261110213000_employee_crm_hours_unified_entities.sql");
   assert.match(sql,/entity_crm_access_hours|employee_crm_access_hours/);
   assert.match(sql,/entity_id/);
   assert.match(sql,/entity_employee_details/);
@@ -144,7 +144,7 @@ test("agenda de acesso usa a entidade de cadastro unificado, inclusive funcioná
 });
 
 test("expediente não bloqueia contas sem configuração e falha transitória não revoga acesso irrestrito", () => {
-  const migration=read("supabase/migrations/20261111125500_employee_crm_hours_unrestricted_default.sql");
+  const migration=read("supabase/migrations-archive/20261111125500_employee_crm_hours_unrestricted_default.sql");
   const auth=read("src/lib/auth.tsx");
   assert.match(migration, /member\.status = 'active'/);
   assert.match(migration, /private\.can_access_organization\(p_organization_id\)/);
@@ -157,7 +157,7 @@ test("expediente não bloqueia contas sem configuração e falha transitória n�
 });
 
 test("expediente valida login antes da sessão, avisa dez minutos antes e não faz polling constante", () => {
-  const db=read("supabase/migrations/20261111143000_employee_schedule_fast_auth_boundaries.sql");
+  const db=read("supabase/migrations-archive/20261111143000_employee_schedule_fast_auth_boundaries.sql");
   const edge=read("supabase/functions/username-auth/index.ts");
   const auth=read("src/lib/auth.tsx");
   const repo=read("src/features/auth/infrastructure/auth.repository.ts");

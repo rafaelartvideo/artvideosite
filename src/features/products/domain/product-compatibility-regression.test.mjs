@@ -82,8 +82,8 @@ test("orçamento, OS e solicitações de peças usam o mesmo retorno identificad
 });
 
 test("SQL separa empresas, valida permissões e espelha pais, filhos e códigos", () => {
-  const sql = read("supabase/migrations/20261107123000_product_relations_bidirectional_unified.sql");
-  const inventory = read("supabase/migrations/20261107131000_inventory_search_related_products.sql");
+  const sql = read("supabase/migrations-archive/20261107123000_product_relations_bidirectional_unified.sql");
+  const inventory = read("supabase/migrations-archive/20261107131000_inventory_search_related_products.sql");
   for (const fn of [
     "private.find_product_relations_v2","public.list_product_relations_v2",
     "public.list_pdv_product_relations_v2","public.list_service_order_product_relations_v2",
@@ -102,7 +102,7 @@ test("SQL separa empresas, valida permissões e espelha pais, filhos e códigos"
 });
 
 test("vínculos históricos preservam isolamento de empresa sem permitir inclusão pela interface nova", () => {
-  const sql = read("supabase/migrations/20261106202309_product_compatibility_inventory_permissions_20261106.sql");
+  const sql = read("supabase/migrations-archive/20261106202309_product_compatibility_inventory_permissions_20261106.sql");
   assert.ok(sql.includes("private.has_tenant_module_permission(p_organization_id,'inventory','inventory.details.view')"));
   assert.ok(sql.includes("private.has_tenant_module_permission(p_organization_id,'inventory','inventory.update')"));
   assert.ok(sql.includes("v_product.created_by"));

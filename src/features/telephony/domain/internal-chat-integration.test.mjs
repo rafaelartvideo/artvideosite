@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {transformWithEsbuild} from "vite";
 const read=path=>readFileSync(path,"utf8");
-const root="supabase/migrations/20261127";
+const root="supabase/migrations-archive/20261127";
 const base=read(root+"140000_internal_chat_persistent_calls.sql");
 const presence=read(root+"140100_internal_chat_presence_pbx.sql");
 const groups=read(root+"140200_internal_chat_groups_attachments.sql");
