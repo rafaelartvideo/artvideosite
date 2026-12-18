@@ -10,3 +10,11 @@ export function normalizeLegacyLookup(input) {
   }
   return { ok: true, osNumber, phoneLast4 };
 }
+
+// Endereço do cliente para o limite de tentativas. cf-connecting-ip é definido pela plataforma
+// do Supabase em toda requisição; x-forwarded-for não é usado porque o primeiro item vem do cliente
+// e pode ser trocado a cada tentativa para fugir do limite.
+export function clientAddress(headers) {
+  const read = (name) => String(headers?.get?.(name) ?? "").trim();
+  return read("cf-connecting-ip") || read("x-real-ip") || "unknown";
+}

@@ -6,7 +6,7 @@ import {
   normalizePhoneLast4,
   parseServiceTrackingToken,
 } from "./service-tracking-link.mjs";
-import { normalizeLegacyLookup } from "../../../../supabase/functions/service-order-tracking/lookup.mjs";
+import { clientAddress, normalizeLegacyLookup } from "../../../../supabase/functions/service-order-tracking/lookup.mjs";
 
 const TOKEN = "3f2b8c1e-9a4d-4b7e-8c21-5d6f7a8b9c0d";
 
@@ -52,4 +52,19 @@ test("o site não consulta mais a OS só pelo número", () => {
   const section = readFileSync(new URL("../presentation/ServiceTrackingSection.tsx", import.meta.url), "utf8");
   assert.ok(section.includes("artvideo-os-phone-last4"), "campo do final do telefone");
   assert.ok(section.includes("parseServiceTrackingToken"), "abre links privados de OS");
+});
+
+test("limite de tentativas usa o IP da plataforma e ignora x-forwarded-for forjado", () => {
+  const h = (entries) => new Headers(entries);
+  assert.equal(clientAddress(h({ "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "1.1.1.1" })), "203.0.113.7");
+  assert.equal(clientAddress(h({ "x-real-ip": "198.51.100.2", "x-forwarded-for": "1.1.1.1" })), "198.51.100.2");
+  assert.equal(clientAddress(h({ "x-forwarded-for": "9.9.9.9, 203.0.113.7" })), "unknown");
+  const fn = readFileSync("supabase/functions/service-order-tracking/index.ts", "utf8");
+  assert.ok(fn.includes("const remote = clientAddress(req.headers);"));
+  assert.ok(!fn.includes("x-forwarded-for"));
+});
+
+test("migration não cria índice duplicado para tracking_token", () => {
+  const sql = readFileSync("supabase/migrations/20261218191000_secure_public_service_order_tracking.sql", "utf8");
+  assert.ok(!sql.includes("create index if not exists service_orders_tracking_token_idx"));
 });

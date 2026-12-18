@@ -112,8 +112,7 @@ $fn$;
 revoke all on function public.track_service_order_by_token_v1(uuid) from public;
 grant execute on function public.track_service_order_by_token_v1(uuid) to anon, authenticated, service_role;
 
-create index if not exists service_orders_tracking_token_idx
-  on public.service_orders (tracking_token);
+-- tracking_token já tem índice único (service_orders_tracking_token_key): busca por token não precisa de outro.
 
 create table if not exists private.service_order_tracking_attempts (
   rate_key text primary key check (rate_key ~ '^[a-f0-9]{64}$'),

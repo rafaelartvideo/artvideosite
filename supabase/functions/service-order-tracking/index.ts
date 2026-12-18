@@ -6,7 +6,7 @@
 // (artvideo-store-order-status, artvideo-site-quote-media). Ordem: migration, função, site.
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { CORS } from "../_shared/artvideo-store.ts";
-import { normalizeLegacyLookup } from "./lookup.mjs";
+import { clientAddress, normalizeLegacyLookup } from "./lookup.mjs";
 
 const headers = { ...CORS, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -16,9 +16,7 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 const NOT_FOUND = "Não localizamos a OS com esses dados. Confira o número e os 4 últimos dígitos do telefone cadastrado. Após várias tentativas, aguarde alguns minutos.";
 
 async function rateKey(req: Request): Promise<string> {
-  const remote = req.headers.get("cf-connecting-ip")
-    || req.headers.get("x-real-ip")
-    || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const remote = clientAddress(req.headers);
   const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const digest = await crypto.subtle.digest("SHA-256",
     new TextEncoder().encode("artvideo:os-tracking:" + remote + ":" + secret));
