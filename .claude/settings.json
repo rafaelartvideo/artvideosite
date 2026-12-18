@@ -1,8 +1,9 @@
 {
+  "model": "sonnet",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|mcp__supabase__.*",
+        "matcher": "Bash|PowerShell|Edit|Write|mcp__supabase__.*",
         "hooks": [
           {
             "type": "command",

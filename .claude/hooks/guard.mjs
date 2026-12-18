@@ -13,15 +13,18 @@ function deny(reason) {
   process.exit(2);
 }
 
-// Bash: só a linha de comando. O corpo de heredocs (texto de documentação) é ignorado.
-if (tool === "Bash") {
-  const command = String(args.command ?? "").replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\1[ \t]*(?=\n|$)/g, "");
+// Bash e PowerShell: só a linha de comando. O corpo de heredocs (texto de documentação) é ignorado.
+if (tool === "Bash" || tool === "PowerShell") {
+  // Também ignora o texto de mensagens (-m/--message/--body): não é comando, é conteúdo.
+  const command = String(args.command ?? "")
+    .replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\1[ \t]*(?=\n|$)/g, "")
+    .replace(/((?:^|\s)(?:-m|-am|--message|--body))(\s+|=)("[^"]*"|'[^']*')/g, "$1$2''");
   const rules = [
     [/(^|[;&|(\s])git\s+merge(?![-\w])/, "git merge exige autorização explícita."],
     [/\bgh\s+pr\s+merge\b/, "gh pr merge exige autorização explícita."],
     [/\bgit\s+push\b.*(\s--force(?![-\w])|\s-f\b|--force-with-lease)/, "push forçado não é permitido."],
     // Alvo main/master como refspec exato (origem:destino ou nome isolado), não como parte de outro nome.
-    [/\bgit\s+push\b(?=.*(^|\s)(HEAD:)?(refs\/heads\/)?(main|master)(\s|$|:))/, "push para main exige autorização explícita."],
+    [/\bgit\s+push\b(?=.*(^|[\s"'])(HEAD:)?(refs\/heads\/)?(main|master)([\s"']|$|:))/, "push para main exige autorização explícita."],
     [/\bgit\s+push\b.*(\s--delete\b|\s:[^\s]+)/, "exclusão de branch remota exige autorização explícita (há 454 remotas; ver pendências)."],
     // --no-verify só tem efeito em comandos git (pula hooks). Restringe ao mesmo segmento do git.
     [/\bgit\b[^;&|\n]*--no-verify\b/, "--no-verify em comando git não é permitido."],
