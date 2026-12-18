@@ -77,3 +77,53 @@ test("fluxo usa situações cadastradas com SLA e modal padrão, com ativo no he
  assert.match(panel,/onLinkSla=\{canManageSla\?/);
  assert.match(panel,/headerActions=\{<FToggle label="Ativo"/);
 });
+
+test("uma atribuição usa o prazo herdado e materializa apenas um vínculo por situação",async()=>{
+ const {automaticSituationTargets,mergeAutomaticSlaLinks}=await import("./situation-flow.mjs");
+ const situations=[
+  {id:"assessment",automation_key:"assessment",hours:4,is_active:true},
+  {id:"receipt",automation_key:"receipt",hours:2,is_active:true},
+  {id:"quote",automation_key:"quote_pending",hours:1,is_active:true},
+  {id:"delivery",automation_key:"delivery_capital",hours:12,is_active:true},
+  {id:"custom",hours:3,is_active:true},
+  {id:"no-sla",hours:null,is_active:true},
+  {id:"inactive",automation_key:"visit",hours:8,is_active:false},
+ ];
+ const value={enabled:true,events:{created_store:"custom",created_dropoff:"custom",pickup_capital:"no-sla",received:null,delivery_capital:"custom"}};
+ const targets=automaticSituationTargets(value,situations,false,false,false);
+ assert.equal(targets.filter(s=>s.id==="custom").length,1);
+ assert.ok(targets.some(s=>s.id==="no-sla"));
+ assert.ok(!targets.some(s=>s.id==="quote"||s.id==="inactive"||s.id==="delivery"));
+ const original=[{situation_id:"custom",use_default_hours:false,sla_hours:"7"},{situation_id:"manual",use_default_hours:true,sla_hours:""}];
+ const links=mergeAutomaticSlaLinks(original,targets);
+ assert.deepEqual(links.find(l=>l.situation_id==="custom"),original[0]);
+ assert.ok(links.some(l=>l.situation_id==="manual"));
+ assert.ok(links.some(l=>l.situation_id==="assessment"&&l.use_default_hours));
+ assert.deepEqual(links.find(l=>l.situation_id==="no-sla"),{situation_id:"no-sla",use_default_hours:true,sla_hours:""});
+ assert.deepEqual(mergeAutomaticSlaLinks(links,targets),links);
+ assert.deepEqual(automaticSituationTargets({...value,enabled:false},situations,true,true,false),[]);
+ const disposal=automaticSituationTargets({enabled:false,events:{disposal_started:"custom"}},situations,false,false,true);
+ assert.deepEqual(disposal.map(s=>s.id),["custom"]);
+});
+
+test("modal largo com navegação única, prazo inline e seleção manual direta",()=>{
+ const ui=read("src/features/service-types/presentation/ServiceTypeSituationFlow.tsx");
+ const panel=read("src/features/service-types/presentation/ServiceTypesAdminPanel.tsx");
+ const repo=read("src/features/service-types/infrastructure/service-types.repository.ts");
+ assert.match(panel,/max-w-6xl/);
+ assert.match(panel,/bodyClassName="!flex !flex-col !overflow-hidden !p-0"/);
+ assert.match(panel,/<AdminSubsectionTabs value=\{editorSection\}/);
+ assert.match(panel,/id:"general",label:"Geral"/);
+ assert.match(panel,/id:"situations",label:"Situações"/);
+ assert.match(panel,/editorSection==="situations" && <ServiceTypeSituationFlow/);
+ assert.doesNotMatch(ui+panel,/SLA cadastrado|Vincular prazo ao atendimento|Situações e SLA|<Checkbox/);
+ assert.match(ui,/onValueChange=\{selected=>update\(String\(key\),selected\)\}/);
+ assert.match(ui,/<SituationDeadline key=\{selectedSituation.id\}/);
+ assert.match(ui,/manualLinks=slaLinks.filter\(link=>!targetIds.has\(link.situation_id\)\)/);
+ assert.match(ui,/ariaLabel="Adicionar situação manual"/);
+ assert.match(ui,/next===hours/);
+ assert.match(panel,/mergeAutomaticSlaLinks\(form.selectedSituations, flowTargets\)/);
+ assert.match(panel,/manageSla: canManageSla/);
+ assert.match(repo,/if \(!manageSla\) return serviceTypeId/);
+ assert.match(panel,/setEditorSection\(nextErrors.title \|\| nextErrors.forecast_days \? "general" : "situations"\)/);
+});

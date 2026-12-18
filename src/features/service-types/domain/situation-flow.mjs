@@ -47,3 +47,47 @@ export function isFlowSituation(type,situation,companyAutomatic){
  if(!flowEnabled(type,companyAutomatic))return false;
  return Boolean(situation?.automation_key || Object.values(type?.situation_flow?.events||{}).includes(situation?.id));
 }
+
+export function visibleSituationFlowGroups(quote, disposal) {
+ return situationFlowGroups.map(group=>({...group,events:group.events.filter(event=>disposal
+  ? ["disposal_started","disposal_completed"].includes(event[0])
+  : quote||!quoteEvents.includes(event[0]))})).filter(group=>group.events.length>0);
+}
+
+export const specialSituationSlugs=["descarte","equipamento-devolvido-sem-reparo","aguardando-retirada-sem-reparo","aguardando-descarte"];
+
+export function defaultEventSituation(event,situations) {
+ const [key,,,defaultKey]=event;
+ // Unsolved has a contextual server fallback; do not imply one fixed target.
+ if(key==="unsolved"||defaultKey==null)return undefined;
+ return situations.find(s=>s.is_active!==false&&(specialEvents.includes(key)?s.slug===defaultKey:s.automation_key===defaultKey));
+}
+
+export function eventSituation(event,value,situations) {
+ const current=value?.events?.[event[0]];
+ if(current===null)return undefined;
+ if(typeof current==="string")return situations.find(s=>s.id===current&&s.is_active!==false);
+ return defaultEventSituation(event,situations);
+}
+
+export function automaticSituationTargets(value,situations,companyAutomatic,quote,disposal) {
+ if(!disposal&&!flowEnabled({situation_flow:value},companyAutomatic))return [];
+ const entries=visibleSituationFlowGroups(quote,disposal).flatMap(group=>group.events)
+  .map(event=>eventSituation(event,value,situations)).filter(Boolean);
+ return [...new Map(entries.map(s=>[s.id,s])).values()];
+}
+
+export function positiveSituationHours(hours) {
+ return Number.isFinite(Number(hours))&&Number(hours)>0;
+}
+
+// Each assigned situation must belong to the service type, including those
+// without a default duration (the Kanban and allowed lists use these links).
+// Inherit any registered SLA and materialize once per situation on save;
+// never overwrite custom deadlines or silently remove an existing manual link.
+export function mergeAutomaticSlaLinks(links,targets) {
+ const merged=new Map(links.map(link=>[link.situation_id,link]));
+ for(const situation of targets)if(!merged.has(situation.id))
+  merged.set(situation.id,{situation_id:situation.id,use_default_hours:true,sla_hours:""});
+ return [...merged.values()];
+}

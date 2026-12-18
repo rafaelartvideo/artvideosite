@@ -21,6 +21,7 @@ type SaveServiceTypeInput = {
   payload: Record<string, unknown>;
   sortOrder: number;
   selectedSituations: SelectedSituation[];
+  manageSla?: boolean;
   // Provenientes do mesmo RPC de leitura da tela: sem SELECT extra ao salvar.
   currentType?: Record<string, unknown>;
   currentLinks?: ExistingSituationLink[];
@@ -63,6 +64,7 @@ export async function saveServiceType({
   payload,
   sortOrder,
   selectedSituations,
+  manageSla = true,
   currentType,
   currentLinks,
 }: SaveServiceTypeInput): Promise<string> {
@@ -72,9 +74,9 @@ export async function saveServiceType({
   let existingLinks: ExistingSituationLink[] = [];
 
   if (serviceTypeId) {
-    if (currentLinks) {
+    if (manageSla && currentLinks) {
       existingLinks = currentLinks;
-    } else {
+    } else if (manageSla) {
       const { data, error } = await supabase.from("service_type_situations")
         .select("situation_id,use_default_hours,sla_hours,sort_order")
         .eq("organization_id", organizationId)
@@ -104,6 +106,8 @@ export async function saveServiceType({
     }
     serviceTypeId = data.id;
   }
+
+  if (!manageSla) return serviceTypeId;
 
   const desiredLinks = selectedSituations.map((selected, index) => ({
     organization_id: organizationId,
