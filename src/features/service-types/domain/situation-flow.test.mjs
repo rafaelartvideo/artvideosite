@@ -127,3 +127,18 @@ test("modal largo com navegação única, prazo inline e seleção manual direta
  assert.match(repo,/if \(!manageSla\) return serviceTypeId/);
  assert.match(panel,/setEditorSection\(nextErrors.title \|\| nextErrors.forecast_days \? "general" : "situations"\)/);
 });
+
+test("dropdown de situações mostra a cor cadastrada na opção e no valor selecionado",()=>{
+ const ui=read("src/features/service-types/presentation/ServiceTypeSituationFlow.tsx");
+ const controls=read("src/shared/ui/admin/AdminFormControls.tsx");
+ const primitive=read("src/shared/ui/primitives/select.tsx");
+ assert.match(ui,/situationColor=\(s:Situation\)=>s.color/);
+ assert.match(ui,/colorDot:defaultSituation\?situationColor\(defaultSituation\):undefined/);
+ assert.equal((ui.match(/label:optionLabel\(s\),colorDot:situationColor\(s\)/g)||[]).length,2);
+ assert.match(controls,/colorDot\?: string \| null/);
+ assert.match(controls,/option.colorDot && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full/);
+ assert.match(controls,/backgroundColor: option.colorDot/);
+ // Radix copies the selected item's text subtree to the trigger.
+ assert.match(primitive,/<SelectPrimitive.ItemText>\{children\}<\/SelectPrimitive.ItemText>/);
+ assert.match(controls,/<SelectValue \/>/);
+});

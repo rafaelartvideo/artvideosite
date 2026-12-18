@@ -63,6 +63,7 @@ export function ServiceTypeSituationFlow({value,onChange,situations,companyAutom
  const optionsSituations=situations.filter(s=>s.is_active!==false&&!specialSituationSlugs.includes(s.slug||""));
  const slaLabel=(s:Situation)=>{const link=slaLinks.find(l=>l.situation_id===s.id);const hours=link&&!link.use_default_hours?link.sla_hours:s.hours;return positiveSituationHours(hours)?formatDurationHours(Number(hours)):"Sem prazo";};
  const optionLabel=(s:Situation)=>s.name+" · "+slaLabel(s);
+ const situationColor=(s:Situation)=>s.color||"#2563eb";
  const update=(key:string,selected:string)=>{const events={...value.events};if(selected==="default")delete events[key];else events[key]=selected==="none"?null:selected;onChange({...value,enabled,events});};
  const addManual=(s:Situation)=>{if(!slaLinks.some(l=>l.situation_id===s.id))onLinkSla?.({situation_id:s.id,use_default_hours:positiveSituationHours(s.hours),sla_hours:""});};
  const openCreate=(event:string)=>{setNewEvent(event);setFieldErrors({});setForm({name:"",color:"#2563eb",hours:"",is_active:true,sort_order:Math.max(situations.length,...situations.map(s=>Number(s.sort_order??0)+1))});};
@@ -114,7 +115,7 @@ export function ServiceTypeSituationFlow({value,onChange,situations,companyAutom
      const defaultSituation=defaultEventSituation(event,situations);
      const selectedSituation=eventSituation(event,value,situations) as Situation|undefined;
      const selectedLink=selectedSituation?slaLinks.find(l=>l.situation_id===selectedSituation.id):undefined;
-     const options=[{value:"default",label:(defaultSituation?optionLabel(defaultSituation):String(defaultLabel))+" (padrão)"},...(!initial?[{value:"none",label:"Não alterar situação"}]:[]),...optionsSituations.map(s=>({value:s.id,label:optionLabel(s)}))];
+     const options=[{value:"default",label:(defaultSituation?optionLabel(defaultSituation):String(defaultLabel))+" (padrão)",colorDot:defaultSituation?situationColor(defaultSituation):undefined},...(!initial?[{value:"none",label:"Não alterar situação"}]:[]),...optionsSituations.map(s=>({value:s.id,label:optionLabel(s),colorDot:situationColor(s)}))];
      if(typeof current==="string"&&!options.some(o=>o.value===current))options.push({value:current,label:"Situação indisponível"});
      return <div key={String(key)} className="grid min-w-0 items-center gap-3 px-4 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)_minmax(120px,0.55fr)]">
       <div className="flex min-w-0 items-center gap-1.5"><span className="text-sm font-semibold text-foreground">{String(label)}</span><CrmHelp label={String(label)}>{String(help)}</CrmHelp></div>
@@ -130,7 +131,7 @@ export function ServiceTypeSituationFlow({value,onChange,situations,companyAutom
      <div className="min-w-[180px] flex-1">
       <p className="mb-1 text-xs font-semibold text-muted-foreground">Adicionar situação manual</p>
       <AdminSelect ariaLabel="Adicionar situação manual" value="" disabled={busy||!onLinkSla}
-       options={[{value:"",label:"Selecionar situação..."},...optionsSituations.filter(s=>!targetIds.has(s.id)&&!slaLinks.some(l=>l.situation_id===s.id)).map(s=>({value:s.id,label:optionLabel(s)}))]}
+       options={[{value:"",label:"Selecionar situação..."},...optionsSituations.filter(s=>!targetIds.has(s.id)&&!slaLinks.some(l=>l.situation_id===s.id)).map(s=>({value:s.id,label:optionLabel(s),colorDot:situationColor(s)}))]}
        onValueChange={id=>{const s=optionsSituations.find(s=>s.id===id);if(s)addManual(s);}}/>
      </div>
      {canCreate&&onLinkSla&&<AdminButton variant="secondary" disabled={busy} onClick={()=>openCreate("manual")}><Plus size={16}/> Nova situação</AdminButton>}
