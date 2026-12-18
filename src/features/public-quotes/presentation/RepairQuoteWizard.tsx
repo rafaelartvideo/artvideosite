@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Loader2, MapPin, MonitorCog, Wrench } from "lucide-react";
 import { useBrands } from "@/features/public-catalog/application/usePublicCatalog";
 import { submitPublicQuote } from "@/features/public-quotes/application/submit-public-quote";
+import { buildIntakeGuard } from "@/features/public-quotes/domain/public-intake-guard.mjs";
+import { IntakeHoneypot } from "@/features/public-quotes/presentation/IntakeHoneypot";
 import { EMPTY_PUBLIC_QUOTE_FORM, formatCpf, formatCnpj, formatPublicDate, isValidCpf, isValidPastOrCurrentDate } from "@/features/public-quotes/domain/public-quote";
 import { formatZipCode, emptyAddress } from "@/lib/address";
 import { isValidBrazilianMobile, isValidCnpj, isValidEmail, formatPhoneInput } from "@/shared/domain/formatters";
@@ -27,6 +29,8 @@ export function RepairQuoteWizard() {
   const [location, setLocation] = useState<RepairLocation | "">("");
   const [address, setAddress] = useState({ ...emptyAddress });
   const [form, setForm] = useState({ ...EMPTY_PUBLIC_QUOTE_FORM });
+  const intakeStartedAt = useRef(Date.now());
+  const honeypot = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string,string>>({});
   const [busy, setBusy] = useState(false);
@@ -112,7 +116,7 @@ export function RepairQuoteWizard() {
       const reference = await submitPublicQuote({
         ...form, servico: "", modelo: "",
         descricao: notes,
-      }, address);
+      }, address, buildIntakeGuard(intakeStartedAt.current, honeypot.current?.value));
       setProtocol(reference);
       requestAnimationFrame(scrollToQuoteStep);
     } catch (cause) {
@@ -137,7 +141,8 @@ export function RepairQuoteWizard() {
         className={`h-1.5 flex-1 rounded-full ${index <= stage ? "bg-[var(--art-primary)]" : "bg-slate-200"}`}><span className="sr-only">{item}</span></li>)}</ol>
     </nav>
     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(280px,.75fr)] lg:gap-12">
-      <form id="repair-quote-form" noValidate onChangeCapture={() => setFieldErrors({})} onSubmit={advance} className="min-w-0 space-y-5">
+      <form id="repair-quote-form" noValidate onChangeCapture={() => setFieldErrors({})} onSubmit={advance} className="relative min-w-0 space-y-5">
+        <IntakeHoneypot ref={honeypot} />
         <h2 className="text-[26px] font-semibold tracking-tight sm:text-[30px]">
           {stage === 0 ? "Conte sobre o equipamento" : stage === 1 ? "Como podemos falar com você?" : "Confira antes de enviar"}
         </h2>

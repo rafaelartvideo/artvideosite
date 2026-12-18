@@ -12,10 +12,11 @@ import {
   publicDateToIso,
   type PublicQuoteForm,
 } from "../domain/public-quote";
+import type { PublicIntakeGuard } from "../domain/public-intake-guard.mjs";
 import { createPublicQuote } from "../infrastructure/public-quotes.repository";
 import { reservePublicQuoteProtocol } from "../infrastructure/quote-protocol.repository";
 
-export async function submitPublicQuote(form: PublicQuoteForm, address: Address): Promise<string> {
+export async function submitPublicQuote(form: PublicQuoteForm, address: Address, guard: PublicIntakeGuard): Promise<string> {
   const cpf = normalizeDocument(form.cpf);
   const cnpj = normalizeDocument(form.cnpj);
   const email = form.email.trim();
@@ -39,7 +40,7 @@ export async function submitPublicQuote(form: PublicQuoteForm, address: Address)
   const extraNotes = [brandNote, modelNote].filter(Boolean).join(" | ");
   const customerMessage = [form.descricao, extraNotes].filter(Boolean).join("\n") || null;
 
-  const { data, error } = await createPublicQuote({
+  const result = await createPublicQuote({
     p_customer_type: form.customerType,
     p_full_name: (form.customerType === "PJ" ? form.tradeName : form.nome).trim(),
     p_whatsapp: normalizeDocument(form.whatsapp) || null,
@@ -63,9 +64,8 @@ export async function submitPublicQuote(form: PublicQuoteForm, address: Address)
     p_neighborhood: address.neighborhood || null,
     p_city: address.city || null,
     p_state: address.state || null,
-  });
-  if (error) throw new Error(`Erro ao enviar solicitação: ${error.message}`);
-  const result = data as { success: boolean; error?: string };
+  }, guard);
   if (!result.success) throw new Error(result.error || "Erro ao processar solicitação.");
-  return protocol;
+  // Reenvio idêntico recente devolve o protocolo já criado.
+  return typeof result.protocol === "string" && result.protocol ? result.protocol : protocol;
 }
