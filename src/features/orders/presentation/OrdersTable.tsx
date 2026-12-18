@@ -180,6 +180,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const quickActions = (order: any) => {
     const situations = availableSituations(order);
     const editable = canEdit(order);
+    const pendingEquipment = hasPendingEquipment(order);
     const allowSituationChange = canChangeOrderSituation(order);
     const canReopenOrReturn = hasPermission("orders.create") && Boolean(order.completed_at) && !isCancelled(order);
     const canStartReturn = returnMode(order) === "return";
@@ -243,12 +244,15 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
         {allowSituationChange && editable && <DropdownMenuSeparator />}
 
         {editable && <DropdownMenuItem
+          disabled={pendingEquipment}
           onSelect={() => onEdit(order)}
           className="font-semibold"
         >
           <Edit2 size={15} />
           Editar OS
         </DropdownMenuItem>}
+        {editable && pendingEquipment && <div className="px-2 py-1 text-xs text-muted-foreground">Edição bloqueada. Use Preencher equipamento.</div>}
+        {editable && pendingEquipment && canOpenDetails && !order.completed_at && <DropdownMenuItem onSelect={()=>onOpen(order)} className="font-semibold"><ClipboardList size={15}/> Preencher equipamento</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>;
   };

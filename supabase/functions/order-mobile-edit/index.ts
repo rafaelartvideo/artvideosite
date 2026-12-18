@@ -160,7 +160,7 @@ async function currentEmployeeRelations(admin: AdminClient, session: MobileSessi
 
 async function orderById(admin: AdminClient, organizationId: string, orderId: string) {
   const { data, error } = await admin.from("service_orders").select(
-    "id,organization_id,os_number,customer_id,created_at,updated_at,is_solved,completed_at,cancelled_at,serial_number,general_service_id,service_type_id,status_id,situation_id,equipment_type_id,equipment_brand_id,equipment_model_id,model,accessories,equipment_condition,priority,scheduled_at,started_at,internal_notes,customer_notes,estimated_price,order_type,service_state,service_city,service_street,service_zip_code,service_neighborhood,service_number,service_complement,external_os_number,customer:customers(id,full_name,document,phone,whatsapp,email)"
+    "id,organization_id,os_number,customer_id,created_at,updated_at,is_solved,completed_at,cancelled_at,equipment_provisional_fields,equipment_received_at,serial_number,general_service_id,service_type_id,status_id,situation_id,equipment_type_id,equipment_brand_id,equipment_model_id,model,accessories,equipment_condition,priority,scheduled_at,started_at,internal_notes,customer_notes,estimated_price,order_type,service_state,service_city,service_street,service_zip_code,service_neighborhood,service_number,service_complement,external_os_number,customer:customers(id,full_name,document,phone,whatsapp,email)"
   ).eq("organization_id", organizationId).eq("id", orderId).maybeSingle();
   if (error) throw error;
   if (!data) throw Object.assign(new Error("OS não encontrada."), { status: 404 });
@@ -168,6 +168,9 @@ async function orderById(admin: AdminClient, organizationId: string, orderId: st
 }
 
 function assertEditableOrder(order: any) {
+  if (Array.isArray(order?.equipment_provisional_fields) && order.equipment_provisional_fields.length > 0 && !order.equipment_received_at) {
+    throw Object.assign(new Error("Edição bloqueada. Use Preencher equipamento nos detalhes da OS para registrar o recebimento."), { status: 409 });
+  }
   if (order?.is_solved || order?.completed_at || order?.cancelled_at) {
     throw Object.assign(new Error("Esta OS não pode mais ser editada por esta conexão móvel."), { status: 409 });
   }

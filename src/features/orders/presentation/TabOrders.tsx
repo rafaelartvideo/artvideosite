@@ -286,6 +286,8 @@ export function TabOrders({
     orderId: detail?.id,
     userId: user?.id,
     statusHistory: detailHistory,
+    equipmentReceivedAt: detail?.equipment_received_at,
+    equipmentReceivedBy: detail?.equipment_received_by,
     profiles,
     showToast: setToast,
   });
@@ -472,7 +474,17 @@ export function TabOrders({
 
     if (routeSubpage !== "edit") openingEditRouteRef.current = null;
     if (receivingOrderId && (!onOrderRouteChange || initialOrderId===receivingOrderId) && !routeSubpage && detail?.id===receivingOrderId) return () => { cancelled=true; };
-    if (receivingOrderId) {receivingRequestRef.current=null;setReceivingOrderId(null);}
+    if (receivingOrderId) {
+      receivingRequestRef.current=null;
+      setReceivingOrderId(null);
+      closeOrderForm();
+      // Never re-use the hydrated receipt form as a general editor.
+      if (routeSubpage==="edit" && initialOrderId===receivingOrderId) {
+        setToast({msg:"Edição bloqueada. Use Preencher equipamento nos detalhes da OS.",type:"error"});
+        onOrderRouteChange?.(receivingOrderId,null);
+      }
+      return () => { cancelled=true; };
+    }
 
     // Exibir uma OS existente não depende da carga de marcas, modelos,
     // produtos e permissões de edição. Busca direta da OS pode começar antes
@@ -661,7 +673,7 @@ export function TabOrders({
   const openInlineReceipt = async (order:any) => {
     if(!effectiveHasPermission("orders.edit") || !hasPendingEquipment(order) || receivingOrderId || receivingRequestRef.current || order.completed_at || order.cancelled_at)return;
     receivingRequestRef.current=order.id;setReceivingOrderId(order.id);
-    const opened=await openEdit(order);
+    const opened=await openEdit(order, "receipt");
     if(receivingRequestRef.current!==order.id)return;
     receivingRequestRef.current=null;
     if(!opened)setReceivingOrderId(null);
@@ -669,6 +681,10 @@ export function TabOrders({
   const cancelInlineReceipt=()=>{receivingRequestRef.current=null;setReceivingOrderId(null);closeOrderForm();if(detail?.id)void detailsController.retryDetailLoad();};
   const openRoutedEdit = async (order: any) => {
     if (!effectiveHasPermission("orders.edit") || receivingOrderId) return;
+    if (hasPendingEquipment(order)) {
+      setToast({msg:"Edição bloqueada. Use Preencher equipamento nos detalhes da OS para registrar o recebimento.",type:"error"});
+      return;
+    }
     editOriginRef.current = detail?.id === order.id ? "details" : "list";
     closingRouteRef.current = null;
 

@@ -21,6 +21,7 @@ export type PreparedOrderForm = {
 export function prepareOrderForm({
   form,
   editingOrder,
+  receiptOnly = false,
   userId,
   selectedCustomerId,
   serviceUseCustomerAddress,
@@ -34,6 +35,7 @@ export function prepareOrderForm({
 }: {
   form: OrderForm;
   editingOrder: any;
+  receiptOnly?: boolean;
   userId?: string;
   selectedCustomerId?: string;
   serviceUseCustomerAddress: boolean;
@@ -56,7 +58,7 @@ export function prepareOrderForm({
     return { error: "Selecione o tipo de atendimento da OS." };
   }
 
-  if (!String(form.situation_id || "").trim() && !(!editingOrder && form.automatic_initial_situation === true)) {
+  if (!receiptOnly && !String(form.situation_id || "").trim() && !(!editingOrder && form.automatic_initial_situation === true)) {
     return { error: "Selecione a situação da OS." };
   }
 
@@ -92,7 +94,7 @@ export function prepareOrderForm({
   };
 
   if (
-    orderNeedsServiceAddress(form) &&
+    !receiptOnly && orderNeedsServiceAddress(form) &&
     serviceUseCustomerAddress &&
     !selectedAddress
   ) {
@@ -101,7 +103,7 @@ export function prepareOrderForm({
     };
   }
   if (
-    orderNeedsServiceAddress(form) &&
+    !receiptOnly && orderNeedsServiceAddress(form) &&
     (
       !serviceAddress.zipCode ||
       !serviceAddress.state ||
@@ -244,6 +246,13 @@ export function buildOrderPayload({
         ? prepared.selectedAddress?.id || null
         : null,
   };
+}
+
+// The physical receipt must never overwrite general OS, scheduling or financial data.
+export function buildEquipmentReceiptPayload(payload: Record<string, unknown>) {
+  const equipmentKeys = ["equipment_type_id", "equipment_brand_id", "equipment_model_id",
+    "serial_number", "accessories", "equipment_condition"];
+  return Object.fromEntries(equipmentKeys.filter(key=>key in payload).map(key=>[key,payload[key]]));
 }
 
 export function buildTechnicalValuesPayload({

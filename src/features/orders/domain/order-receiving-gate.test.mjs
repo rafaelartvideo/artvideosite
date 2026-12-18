@@ -67,7 +67,7 @@ test("modo sem aparelho atualiza campos apagados e mantém miniaturas no visuali
 
 test("OS sem equipamento só imprime etiqueta e não abre checklist ou modelos de documentos",()=>{
  const page=read("presentation/OrderDetailsPage.tsx");
- assert.match(page,/pendingEquipment && canPrintDocuments && <div[^>]*><button[^>]*onClick=\{printLabel\}/);
+ assert.match(page,/pendingEquipment && canPrintDocuments && <div[^>]*><button[^>]*onClick=\{\(\)=>void printLabel\(\)\}/);
  assert.match(page,/!pendingEquipment && \(canPrintDocuments\|\|canPrintFiscalFiles\)/);
  assert.match(page,/const checklistsPageOpen = [^\n]*&& !pendingEquipment/);
  assert.match(page,/!pendingEquipment && !isDisposal && hasPermission\("orders.section.checklists"\)/);
@@ -76,4 +76,54 @@ test("OS sem equipamento só imprime etiqueta e não abre checklist ou modelos d
  assert.match(documents,/!pendingEquipment && <button type="button" onClick=\{\(\) => setActiveTab\("checklist"\)\}/);
  assert.match(documents,/const canViewSignatures = [^\n]*&& !pendingEquipment/);
  assert.match(documents,/onClick=\{\(\) => setActiveTab\("attachments"\)\}/);
+});
+
+test("scanner permite aplicar a série lida quando o campo é editável e não ultrapassa permissões",()=>{
+ const equipment=read("presentation/OrderEquipmentSection.tsx");
+ assert.match(equipment,/disabled=\{scanBusy \|\| !scanValue.trim\(\) \|\| \(editingOS && !canFillSerial\)\}/);
+ assert.match(equipment,/if \(scanBusy \|\| !scanValue.trim\(\) \|\| \(editingOS && !canFillSerial\)\) return;/);
+ assert.match(equipment,/upF\("serial_number", scanValue.trim\(\)\)/);
+ assert.match(equipment,/const receiving = Boolean\(editingOS && !disposalMode && inlineReceipt/);
+});
+
+test("edição geral e recebimento são fluxos distintos e o estado é revalidado ao salvar",()=>{
+ const workflow=read("application/useOrderEditorWorkflow.ts");
+ assert.match(workflow,/mode:"general"\|"receipt"="general"/);
+ assert.match(workflow,/if\(mode==="general"&&pending\)/);
+ assert.match(workflow,/if\(pending&&!provisionalEdit\)/);
+ assert.match(workflow,/if\(provisionalEdit&&!pending\)/);
+ assert.match(workflow,/if\(provisionalEdit&&!formState.form.confirm_equipment_receipt\)/);
+ assert.match(read("presentation/TabOrders.tsx"),/openEdit\(order, "receipt"\)/);
+ assert.match(read("presentation/TabOrders.tsx"),/if \(receivingOrderId\) \{[\s\S]*?closeOrderForm\(\);[\s\S]*?onOrderRouteChange\?\.\(receivingOrderId,null\)/);
+ assert.match(read("presentation/OrderDetailsActions.tsx"),/onClick=\{onEdit\} disabled=\{pendingEquipment\}/);
+ assert.match(read("presentation/OrdersTable.tsx"),/disabled=\{pendingEquipment\}/);
+ assert.match(read("presentation/OrdersKanban.tsx"),/hasPendingEquipment\(order\) \? onOpen\(order\) : onEdit\(order\)/);
+ assert.match(readFileSync("supabase/functions/order-mobile-edit/index.ts","utf8"),/order.equipment_provisional_fields.length > 0 && !order.equipment_received_at/);
+});
+
+test("recebimento não altera dados gerais, vínculos, cliente ou situação da OS",async()=>{
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:["src/features/orders/application/order-form.ts"],bundle:true,write:false,platform:"node",format:"esm"});
+ const {buildEquipmentReceiptPayload}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ const real={equipment_type_id:"tv",equipment_brand_id:"lg",equipment_model_id:"model",serial_number:"123",accessories:"Sem acessórios"};
+ assert.deepEqual(buildEquipmentReceiptPayload({...real,customer_id:"other",seller_id:"old",status_id:"closed",situation_id:"old",estimated_price:500,serial_number:"123",scheduled_at:"yesterday",internal_notes:"old"}),real);
+ const submission=read("application/order-submission.ts");
+ assert.match(submission,/const techniciansChanged = !receiptOnly/);
+ assert.match(submission,/const sellersChanged = !receiptOnly/);
+ assert.match(read("application/useOrderEditorWorkflow.ts"),/payload:provisionalEdit\?buildEquipmentReceiptPayload\(payload\):payload/);
+});
+
+test("recebimento é confirmado pelo toggle do cabeçalho e aparece no histórico com autor e data",()=>{
+ const equipment=read("presentation/OrderEquipmentSection.tsx");
+ assert.match(equipment,/title=\{receiving \?[^\n]+<FToggle label="Confirmo o recebimento físico"/);
+ assert.doesNotMatch(equipment,/<input type="checkbox" checked=\{Boolean\(form.confirm_equipment_receipt\)\}/);
+ const history=read("application/useOrderHistory.ts");
+ assert.match(history,/title: "Recebimento físico do equipamento"/);
+ assert.match(history,/authorId: equipmentReceivedBy \|\| null/);
+ assert.match(history,/createdAt: equipmentReceivedAt/);
+ assert.match(read("presentation/TabOrders.tsx"),/equipmentReceivedBy: detail\?\.equipment_received_by/);
+ assert.match(read("infrastructure/orders.repository.ts"),/\.is\("equipment_received_at", null\)\.select\("equipment_received_at,equipment_received_by"\)/);
+ const sql=readFileSync("supabase/migrations/20261209114912_provisional_service_order_equipment.sql","utf8");
+ assert.match(sql,/new.equipment_received_at:=now\(\)/);
+ assert.match(sql,/new.equipment_received_by:=\(select auth.uid\(\)\)/);
 });

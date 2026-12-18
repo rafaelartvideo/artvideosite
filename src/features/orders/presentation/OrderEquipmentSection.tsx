@@ -4,7 +4,7 @@ import { Plus, Tag, ScanLine, ClipboardPen } from "lucide-react";
 import { collectProvisionalFields, fieldIsProvisional, PROVISIONAL_TEXT, readProvisionalFields, type ProvisionalField } from "../domain/order-provisional-equipment";
 import { ProvisionalEquipmentPhoto } from "./OrderProvisionalEquipment";
 import { AdminButton, AdminDialog, BtnPrimary, Section } from "@/shared/ui/admin/AdminLayout";
-import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
+import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { readSerialCodes } from "../domain/read-serial-code";
 import { CatalogCombobox } from "./OrderQuickCreateModals";
 import type { EquipmentTypeTechnicalField, ServiceOrderTechnicalValue } from "@/features/equipment/domain/equipment";
@@ -17,6 +17,7 @@ import type { OrderImageKind } from "../domain/order-image";
 export function OrderEquipmentSection({
   intakeMode = false,
   inlineReceipt = false,
+  saving = false,
   disposalMode = false,
   form,
   rules,
@@ -47,6 +48,7 @@ export function OrderEquipmentSection({
 }: {
   intakeMode?: boolean;
   inlineReceipt?: boolean;
+  saving?: boolean;
   disposalMode?: boolean;
   form: any;
   rules: RuleSet;
@@ -110,7 +112,7 @@ export function OrderEquipmentSection({
   };
 
   const editingOS = editing;
-  const receiving = Boolean(editingOS && !disposalMode && (inlineReceipt || form.equipment_provisional_fields?.length) && !form.equipment_received_at);
+  const receiving = Boolean(editingOS && !disposalMode && inlineReceipt && form.equipment_provisional_fields?.length && !form.equipment_received_at);
   const canFillSerial = canCorrectSerial || (receiving && !form.serial_number_original);
   const hasPermission = (permission: string) => permission === "equipment.create" && canCreate;
   const setQuickEquipment = (open: boolean) => {
@@ -178,7 +180,7 @@ export function OrderEquipmentSection({
 
   return (
     <Section
-      title="Equipamento"
+      title={receiving ? <span className="flex flex-wrap items-center gap-x-5 gap-y-2"><span>Preencher equipamento</span><span className="normal-case tracking-normal"><FToggle label="Confirmo o recebimento físico" checked={Boolean(form.confirm_equipment_receipt)} onChange={value=>onFieldChange("confirm_equipment_receipt",value)} disabled={saving}/></span></span> : "Equipamento"}
       actions={(!editingOS || receiving) && showImages && canAddImages ? (
         <div className="hidden md:block">
           <DeviceCaptureBridge
@@ -244,7 +246,7 @@ export function OrderEquipmentSection({
             </BtnPrimary>
           )}
         </div>
-        {receiving && <div className="sm:col-span-2 rounded-lg border border-border p-3"><p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento</p><p className="mt-1 text-xs text-muted-foreground">Complete os dados e substitua as fotos provisórias. Depois confirme o recebimento e salve a OS.</p><label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(form.confirm_equipment_receipt)} onChange={e=>onFieldChange("confirm_equipment_receipt",e.target.checked)}/> Confirmo o recebimento físico do equipamento</label></div>}
+        {receiving && <div className="sm:col-span-2 rounded-lg border border-border p-3"><p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento</p><p className="mt-1 text-xs text-muted-foreground">Complete os dados e substitua as fotos provisórias. Depois confirme o recebimento e salve a OS.</p></div>}
 
         <div className={(!disposalMode&&rules.fields.equipment_brand_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"flex min-w-0 items-end gap-2"}>
           <div className="min-w-0 flex-1"><CatalogCombobox
@@ -360,8 +362,9 @@ export function OrderEquipmentSection({
               <AdminButton variant="secondary" onClick={closeScanner}>Cancelar</AdminButton>
               <AdminButton variant="secondary" disabled={scanBusy} onClick={() => scannerInput.current?.click()}>Outra foto</AdminButton>
               <AdminButton
-                disabled={scanBusy || !scanValue.trim() || editingOS}
+                disabled={scanBusy || !scanValue.trim() || (editingOS && !canFillSerial)}
                 onClick={() => {
+                  if (scanBusy || !scanValue.trim() || (editingOS && !canFillSerial)) return;
                   upF("serial_number", scanValue.trim());
                   closeScanner();
                 }}
