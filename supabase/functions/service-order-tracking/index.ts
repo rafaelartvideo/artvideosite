@@ -2,6 +2,8 @@
 // Devolve apenas o token privado de acompanhamento; os dados da OS são lidos pelo site com
 // track_service_order_by_token_v1. Limites de tentativa ficam no banco
 // (public.service_order_tracking_lookup_v1); aqui só se gera a chave opaca da origem.
+// Publicação: sem verificação de JWT (--no-verify-jwt), como as demais funções públicas do site
+// (artvideo-store-order-status, artvideo-site-quote-media). Ordem: migration, função, site.
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { CORS } from "../_shared/artvideo-store.ts";
 import { normalizeLegacyLookup } from "./lookup.mjs";
