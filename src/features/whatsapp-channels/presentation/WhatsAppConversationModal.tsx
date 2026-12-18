@@ -10,7 +10,7 @@ import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { operateUnionWhatsAppInbox, startUnionWhatsAppWithFirstAttachment, startUnionWhatsAppWithFirstMessage } from "@/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository";
+import { operateUnionWhatsAppInbox, startUnionWhatsAppWithFirstAttachment, startUnionWhatsAppWithFirstMessage, type WhatsAppOrderAttachment } from "@/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository";
 import { formatWhatsAppPhone, WhatsAppContactAvatar } from "./WhatsAppInboxVisuals";
 import {
   addDetachedReattachListener, detachedWhatsAppOrderUrl, detachedWhatsAppPopupName,
@@ -334,9 +334,10 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     newOrderGateRef.current = false;
   };
 
-  const sendFirstMessage = async (message: string, attachment?:File|null) => {
+  const sendFirstMessage = async (message: string, attachment?:File|null, orderAttachment?:WhatsAppOrderAttachment|null) => {
     // Opening the draft never writes a conversation. Only an explicit send does.
-    if (quoteContactBlocked || source.kind==="conversation" || startGateRef.current || state.status!=="empty" ||
+    // Com o orçamento pendente, só documentos e mídias da própria OS, sem texto ou legenda.
+    if ((quoteContactBlocked && (!attachment || !orderAttachment || message.trim())) || source.kind==="conversation" || startGateRef.current || state.status!=="empty" ||
         !state.canStart || (!message.trim() && !attachment) || message.length>3900 ||
         organizationId!==activeOrganizationId || !canViewInbox)return;
     const number=phoneCandidates(state.phone||chosenRecipient?.phone||phone)[0];
@@ -352,7 +353,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       // an attendance/protocol after it confirms the first message delivery.
       const name=(state.contactName||chosenRecipient?.name||customerName).trim();
       const conversationId=attachment
-        ? await startUnionWhatsAppWithFirstAttachment(organizationId,number,name,message,attachment,firstSendIdRef.current.id,state.shortcutToken,orderId||undefined)
+        ? await startUnionWhatsAppWithFirstAttachment(organizationId,number,name,message,attachment,firstSendIdRef.current.id,state.shortcutToken,orderId||undefined,orderAttachment)
         : await startUnionWhatsAppWithFirstMessage(organizationId,number,name,message,firstSendIdRef.current.id,confirmNotification,undefined,state.shortcutToken,orderId||undefined);
       firstSendIdRef.current=null;
       if(signatureLink)setNotificationSent(true);
