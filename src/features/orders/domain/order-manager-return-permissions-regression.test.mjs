@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
 const read = file => readFileSync(file, "utf8");
-const migration = read("supabase/migrations/20261110164500_fix_return_diagnosis_manager_permissions.sql");
+const migration = read("supabase/migrations-archive/20261110164500_fix_return_diagnosis_manager_permissions.sql");
 
 test("o diagnóstico de retorno usa autorização própria e não exige solucionar a OS", async () => {
   const gate = read("src/features/orders/presentation/OrderReturnDiagnosisGate.tsx");

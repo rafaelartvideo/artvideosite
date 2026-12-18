@@ -386,7 +386,7 @@ export function UnionWhatsAppMediaViewer({
       {isPhoto ? <>
         {navigation}
         <button type="button" onClick={detached?reintegrate:detach} title={detached?"Reintegrar ao CRM":"Abrir arquivo em janela destacada"}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground">
+          className={`${detached?"inline-flex":"hidden md:inline-flex"} shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground`}>
           {detached?<PanelTop size={14}/>:<ExternalLink size={14}/>}
           {detached?"Reintegrar ao CRM":"Destacar janela"}
         </button>

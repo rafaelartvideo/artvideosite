@@ -239,7 +239,7 @@ test("entrada FVX: planejar destino sem acionar Asterisk ou publicar troca autom
   const app=read("src/app/Admin.tsx");
   const phone=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
   const page=read("src/features/telephony/presentation/UnionPbxInboundPage.tsx");
-  const sql=read("supabase/migrations/20261104141218_pbx_inbound_route_plan_inert.sql");
+  const sql=read("supabase/migrations-archive/20261104141218_pbx_inbound_route_plan_inert.sql");
   const agent=read("scripts/union-pbx-agent/agent.py");
   const edge=read("supabase/functions/union-pbx-agent/index.ts");
   assert.match(app,/route.subpage === "entrada"/);

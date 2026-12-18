@@ -37,13 +37,13 @@ test("rotas, ACL, editor e impressão usam os componentes do CRM",async()=>{
  assert.match(page,/documents\.print_center\.manage/);assert.match(page,/documents\.quick_print\.use/);
  assert.match(page,/eq\("organization_id",org\)/);
  assert.match(canvas,/QRCodeSVG/);assert.match(canvas,/renderToStaticMarkup/);
- const sql=readFileSync("supabase/migrations/20261216191000_print_center.sql","utf8");
+ const sql=readFileSync("supabase/migrations-archive/20261216191000_print_center.sql","utf8");
  for(const table of ["union_label_templates","union_print_jobs","union_printer_profiles"])assert.ok(sql.includes("alter table public."+table+" enable row level security"));
  assert.match(sql,/user_id=\(select auth.uid\(\)\)/);assert.match(sql,/private.can_manage_own_operation_config/);
 });
 
 test("servidor compartilhado usa fila durável, ACL de empresa e wake sem conteúdo",async()=>{
- const sql=readFileSync("supabase/migrations/20261216195100_union_print_servers.sql","utf8");
+ const sql=readFileSync("supabase/migrations-archive/20261216195100_union_print_servers.sql","utf8");
  const agent=readFileSync("tools/print-agent/RemotePrintWorker.cs","utf8");
  const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
  const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");

@@ -28,8 +28,8 @@ test("eventos possuem explicações e configuração gravada no atendimento",()=
  assert.doesNotMatch(region,/onAutomaticChange|Automatizar situações da OS/);
 });
 test("banco resolve eventos por atendimento, protege referências e encerra histórico",()=>{
- const sql=read("supabase/migrations/20261217195500_service_type_situation_flow.sql");
- const extended=read("supabase/migrations/20261217213000_service_type_flow_event_separation.sql");
+ const sql=read("supabase/migrations-archive/20261217195500_service_type_situation_flow.sql");
+ const extended=read("supabase/migrations-archive/20261217213000_service_type_flow_event_separation.sql");
  for(const [key] of flowEvents)assert.ok((sql+extended).includes("'"+key+"'"),key);
  assert.match(extended,/private\.special_order_flow_target/);
  assert.match(extended,/private\.active_order_exit_kind/);
@@ -50,7 +50,7 @@ test("banco resolve eventos por atendimento, protege referências e encerra hist
 });
 
 test("conclusão financeira aceita apenas a situação automática prevista no fluxo",()=>{
- const sql=read("supabase/migrations/20261217212000_fix_order_completion_automatic_situation.sql");
+ const sql=read("supabase/migrations-archive/20261217212000_fix_order_completion_automatic_situation.sql");
  const completion=sql.split("if current_setting('app.complete_service_order',true)='true' then")[1].split("\n  if old.cancelled_at is not null then")[0];
  assert.match(completion,/new\.situation_id is distinct from old\.situation_id/);
  assert.match(completion,/new\.completed_at is null/);

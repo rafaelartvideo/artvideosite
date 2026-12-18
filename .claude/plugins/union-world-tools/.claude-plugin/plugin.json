@@ -1,0 +1,6 @@
+{
+  "name": "union-world-tools",
+  "version": "0.1.0",
+  "description": "Ferramentas locais do Union World: navegação semântica TypeScript/TSX via LSP.",
+  "author": { "name": "Union World (local)" }
+}

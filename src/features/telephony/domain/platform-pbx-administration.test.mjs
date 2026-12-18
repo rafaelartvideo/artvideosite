@@ -25,7 +25,7 @@ test('tela da empresa exibe apenas estado e técnico exige opção administrativ
  assert.match(panel,/key|Chave pública/);
 });
 test('servidor separa administração da plataforma de gestão de ramais', () => {
- const sql=read('supabase/migrations/20261125123903_platform_pbx_agent_administration.sql');
+ const sql=read('supabase/migrations-archive/20261125123903_platform_pbx_agent_administration.sql');
  assert.match(sql,/private\.pbx_can_administer_agents/);
  assert.match(sql,/private\.is_platform_organization\(m.organization_id\)/);
  assert.match(sql,/m.status='active'/);

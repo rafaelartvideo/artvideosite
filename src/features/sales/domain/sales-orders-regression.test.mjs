@@ -37,7 +37,7 @@ test("Vendas oferece Vitrine e Pedidos sem perder modo CRM da Union", async () =
 });
 
 test("listas refletem recebimentos no Financeiro e não apenas status gravado na venda",()=>{
-  const sql=read("supabase/migrations/20261108124500_union_sales_orders_management.sql");
+  const sql=read("supabase/migrations-archive/20261108124500_union_sales_orders_management.sql");
   assert.match(sql,/create or replace function public.list_sales_orders_v1/);
   assert.match(sql,/create or replace function public.get_sales_order_detail_v1/);
   assert.match(sql,/sum\(i\.settled_amount\)/);
@@ -47,14 +47,14 @@ test("listas refletem recebimentos no Financeiro e não apenas status gravado na
   assert.match(sql,/sales_order_events/);
   assert.match(sql,/p_organization_id,'sales','sales\.view'/);
   assert.match(sql,/order by created_at desc,order_number desc/);
-  const aliasFix=read("supabase/migrations/20261108130000_union_sales_order_list_payment_alias.sql");
+  const aliasFix=read("supabase/migrations-archive/20261108130000_union_sales_order_list_payment_alias.sql");
   assert.match(aliasFix,/end as payment_status/);
   assert.match(aliasFix,/coalesce\(p_payment,'all'\)='all' or payment_status=p_payment/);
   assert.doesNotMatch(aliasFix,/effective_payment_status/);
 });
 
 test("cancelamento exige permissão própria e não desfaz recebimento existente",()=>{
-  const sql=read("supabase/migrations/20261108124500_union_sales_orders_management.sql");
+  const sql=read("supabase/migrations-archive/20261108124500_union_sales_orders_management.sql");
   const idx=sql.indexOf("create or replace function public.cancel_sales_order_v1");
   assert.ok(idx>0);
   const cancel=sql.slice(idx);
@@ -79,7 +79,7 @@ test("cancelamento exige permissão própria e não desfaz recebimento existente
 });
 
 test("separação avança em sequência e não realiza nova baixa de estoque",()=>{
-  const sql=read("supabase/migrations/20261108124500_union_sales_orders_management.sql");
+  const sql=read("supabase/migrations-archive/20261108124500_union_sales_orders_management.sql");
   const start=sql.indexOf("create or replace function public.update_sales_order_fulfillment_v1");
   const end=sql.indexOf("create or replace function public.cancel_sales_order_v1",start);
   const fulfillment=sql.slice(start,end);
@@ -97,7 +97,7 @@ test("mudanças usam RPCs próprias sem reintroduzir checkout PDV",()=>{
   assert.match(repo,/"update_sales_order_fulfillment_v1"/);
   assert.match(repo,/"cancel_sales_order_v1"/);
   assert.doesNotMatch(repo,/finalize_pdv_sale_v1|finalizePdvSale/);
-  const sql=read("supabase/migrations/20261108124500_union_sales_orders_management.sql");
+  const sql=read("supabase/migrations-archive/20261108124500_union_sales_orders_management.sql");
   assert.match(sql,/sales_orders_tenant_status_date_idx/);
   assert.match(sql,/enable row level security/);
   assert.match(sql,/revoke all on public\.sales_order_events from anon,authenticated/);

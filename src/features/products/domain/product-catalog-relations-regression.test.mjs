@@ -41,7 +41,7 @@ test("cadastro mostra variações e códigos relacionados em uma única seção,
 });
 
 test("similares têm tabela própria, permissão e isolamento entre empresas", () => {
-  const sql = read("supabase/migrations/20261106220000_product_similars_separate.sql");
+  const sql = read("supabase/migrations-archive/20261106220000_product_similars_separate.sql");
   const repo = read("src/features/products/infrastructure/products.repository.ts");
   assert.ok(sql.includes("create table if not exists public.product_similar_links"));
   assert.ok(sql.includes("enable row level security"));
@@ -54,7 +54,7 @@ test("similares têm tabela própria, permissão e isolamento entre empresas", (
 });
 
 test("criação em lote de variantes tem estoque próprio, é atômica e mantém vínculos existentes", () => {
-  const sql = read("supabase/migrations/20261106221000_product_variation_matrix_create.sql");
+  const sql = read("supabase/migrations-archive/20261106221000_product_variation_matrix_create.sql");
   const repo = read("src/features/products/infrastructure/product-variations.repository.ts");
   assert.ok(sql.includes("create_product_variation_combinations_v1"));
   assert.ok(sql.includes("public.save_inventory_item_unified_v6"));
@@ -70,7 +70,7 @@ test("criação em lote de variantes tem estoque próprio, é atômica e mantém
 });
 
 test("PDV, orçamento, OS e pedidos de peças mostram relações bidirecionais identificadas", async () => {
-  const migration = read("supabase/migrations/20261107123000_product_relations_bidirectional_unified.sql");
+  const migration = read("supabase/migrations-archive/20261107123000_product_relations_bidirectional_unified.sql");
   assert.ok(migration.includes("private.find_product_relations_v2"));
   assert.ok(migration.includes("by_family"));
   assert.ok(migration.includes("by_code"));
@@ -92,7 +92,7 @@ test("PDV, orçamento, OS e pedidos de peças mostram relações bidirecionais i
 });
 
 test("relações similares e genéricas por código preservam os vínculos antigos sem misturar compatibilidade técnica", () => {
-  const sql = read("supabase/migrations/20261107080000_product_related_codes_classification.sql");
+  const sql = read("supabase/migrations-archive/20261107080000_product_related_codes_classification.sql");
   assert.ok(sql.includes("'similar','generic'"));
   assert.ok(sql.includes("create or replace function private.find_code_similar_products_v1"));
   assert.ok(sql.includes("create or replace function public.replace_product_related_codes"));

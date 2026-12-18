@@ -84,7 +84,7 @@ test("40 imagens demonstrativas têm fallback restrito a SKUs de homologação",
 });
 
 test("Semente exclusivamente Teste cria categorias, marcas, 40 produtos, relações e modelos",()=>{
-  const migration=read("supabase/migrations/20261108242000_sales_test_40_homologation_products.sql");
+  const migration=read("supabase/migrations-archive/20261108242000_sales_test_40_homologation_products.sql");
   assert.match(migration,/5bcd7ec7-38f0-4dda-a84c-10429bd46b23/);
   assert.match(migration,/is distinct from 'Teste'/);
   assert.match(migration,/public\.product_categories/);
@@ -95,7 +95,7 @@ test("Semente exclusivamente Teste cria categorias, marcas, 40 produtos, relaç�
   assert.match(migration,/public\.product_device_compatible_models/);
   const rows=migration.match(/\(\d+,\d+,'HML26-\d{2}'/g)||[];
   assert.equal(rows.length,40);
-  const stock=read("supabase/migrations/20261108242500_sales_test_stock_locations_after_product_sync.sql");
+  const stock=read("supabase/migrations-archive/20261108242500_sales_test_stock_locations_after_product_sync.sql");
   assert.match(stock,/public\.inventory_items/);
   assert.match(stock,/storage_shelf/);
   assert.match(stock,/storage_level/);
@@ -104,7 +104,7 @@ test("Semente exclusivamente Teste cria categorias, marcas, 40 produtos, relaç�
 });
 
 test("Catálogo pagina e filtra antes de buscar imagens ou listar itens relacionados",()=>{
-  const sql=read("supabase/migrations/20261108241000_sales_catalog_details_categories_locations.sql");
+  const sql=read("supabase/migrations-archive/20261108241000_sales_catalog_details_categories_locations.sql");
   assert.match(sql,/search_sales_catalog_v2/);
   assert.match(sql,/get_sales_catalog_categories_v1/);
   assert.match(sql,/p_category_id is null or p.category_id=p_category_id/);

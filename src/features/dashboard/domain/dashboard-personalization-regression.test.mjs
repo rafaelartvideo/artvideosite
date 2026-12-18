@@ -44,8 +44,8 @@ test("cards e gráficos possuem tamanho fixo inclusive pizza e situação SLA", 
 });
 
 test("agregação protege a empresa, agrupa as decisões e não baixa lista de OS", async () => {
-  const rpc=read("supabase/migrations/20261117160000_dashboard_orders_charts_aggregates.sql");
-  const prefs=read("supabase/migrations/20261117160500_dashboard_widget_preferences_per_user.sql");
+  const rpc=read("supabase/migrations-archive/20261117160000_dashboard_orders_charts_aggregates.sql");
+  const prefs=read("supabase/migrations-archive/20261117160500_dashboard_widget_preferences_per_user.sql");
   const repository=read("src/features/dashboard/infrastructure/dashboard.repository.ts");
   await compile("src/features/dashboard/infrastructure/dashboard.repository.ts","ts");
   assert.match(rpc,/SECURITY INVOKER/);
@@ -142,8 +142,8 @@ test("Dashboard > Atendimentos carrega sob demanda, com cache e isolamento por e
   const ui=read("src/features/dashboard/presentation/DashboardAttendances.tsx");
   const repo=read("src/features/dashboard/infrastructure/dashboard-attendances.repository.ts");
   const widgets=read("src/features/dashboard/domain/dashboard-widgets.ts");
-  const schema=read("supabase/migrations/20261119212000_dashboard_attendances_private_optimized.sql");
-  const latest=read("supabase/migrations/20261119214000_dashboard_attendances_unanswered_filter.sql");
+  const schema=read("supabase/migrations-archive/20261119212000_dashboard_attendances_private_optimized.sql");
+  const latest=read("supabase/migrations-archive/20261119214000_dashboard_attendances_unanswered_filter.sql");
   const admin=read("src/app/Admin.tsx");
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   await compile("src/features/dashboard/presentation/DashboardAttendances.tsx");
@@ -169,7 +169,7 @@ test("Dashboard > Atendimentos carrega sob demanda, com cache e isolamento por e
   assert.match(ui,/value=\{number\(m.closed_total\)\}/);
   assert.match(ui,/value=\{number\(m.finished\)\}/);
   assert.match(repo,/closed_total:number/);
-  assert.match(read("supabase/migrations/20261119221000_dashboard_attendances_finished_snapshot.sql"),/'closed_total',coalesce\(cs.closed_total,0\)/);
+  assert.match(read("supabase/migrations-archive/20261119221000_dashboard_attendances_finished_snapshot.sql"),/'closed_total',coalesce\(cs.closed_total,0\)/);
   assert.match(dashboard,/activeModule==="attendances"\?attendancePeriodOptions:periodOptions/);
   assert.match(ui,/aria-label="Painéis de atendimentos"/);
   assert.match(ui,/role="tab"/);
@@ -180,7 +180,7 @@ test("Dashboard > Atendimentos carrega sob demanda, com cache e isolamento por e
   assert.match(schema,/private.has_tenant_module_permission/);
   assert.match(schema,/REVOKE SELECT ON TABLE/);
   assert.match(latest,/unanswered_priority_minutes/);
-  assert.match(read("supabase/migrations/20261119215000_dashboard_attendances_view_all_acl.sql"),/private.union_whatsapp_allowed\(p_organization_id,'view_all'\)/);
+  assert.match(read("supabase/migrations-archive/20261119215000_dashboard_attendances_view_all_acl.sql"),/private.union_whatsapp_allowed\(p_organization_id,'view_all'\)/);
   assert.match(latest,/make_interval\(mins=>v_unanswered_limit\)/);
   assert.doesNotMatch(latest,/FROM public.union_whatsapp_messages/);
   assert.doesNotMatch(latest,/FROM public.sac_digital_messages/);
@@ -192,7 +192,7 @@ test("todos os gráficos e indicadores de OS atualizam uma única janela flutuan
   const dialog=read("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
   const repo=read("src/features/dashboard/infrastructure/dashboard.repository.ts");
   const widgets=read("src/features/dashboard/domain/dashboard-widgets.ts");
-  const rpc=read("supabase/migrations/20261124122929_dashboard_order_selection_page.sql");
+  const rpc=read("supabase/migrations-archive/20261124122929_dashboard_order_selection_page.sql");
   await compile("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
   await compile("src/features/dashboard/presentation/TabDashboard.tsx");
   await compile("src/features/dashboard/infrastructure/dashboard.repository.ts","ts");
@@ -249,7 +249,7 @@ test("gráficos de OS iniciam em abertas e detalhes herdam o filtro, sem consult
  const panel=read("src/features/dashboard/presentation/DashboardOrderChartPanel.tsx");
  const dialog=read("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
  const repository=read("src/features/dashboard/infrastructure/dashboard.repository.ts");
- const sql=read("supabase/migrations/20261216205227_dashboard_order_chart_closure_filters.sql");
+ const sql=read("supabase/migrations-archive/20261216205227_dashboard_order_chart_closure_filters.sql");
  assert.match(tab,/orderCardFilters\[key\]\|\|"open"/);
  assert.match(tab,/setOrderDistributionSelection\(\{\.\.\.next,closureFilter:filter\}\)/);
  assert.match(tab,/setOrderClosureFilter\(filter\)/);

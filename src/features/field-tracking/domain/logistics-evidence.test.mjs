@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-const sql=readFileSync(new URL("../../../../supabase/migrations/20261130004905_logistics_private_evidence.sql",import.meta.url),"utf8");
-const listing=readFileSync(new URL("../../../../supabase/migrations/20261130004937_logistics_evidence_listing.sql",import.meta.url),"utf8");
+const sql=readFileSync(new URL("../../../../supabase/migrations-archive/20261130004905_logistics_private_evidence.sql",import.meta.url),"utf8");
+const listing=readFileSync(new URL("../../../../supabase/migrations-archive/20261130004937_logistics_evidence_listing.sql",import.meta.url),"utf8");
 const repo=readFileSync(new URL("../infrastructure/logistics-evidence.repository.ts",import.meta.url),"utf8");
 const ui=readFileSync(new URL("../presentation/LogisticsEvidence.tsx",import.meta.url),"utf8");
 test("private evidence uses assigned job RLS and immutable uploader path",()=>{

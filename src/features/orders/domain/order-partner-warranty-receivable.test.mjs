@@ -8,7 +8,7 @@ const read = file => readFileSync(file,"utf8");
 test("Tipo de atendimento controla cobrança ao cliente sem alterar tipos já existentes", async()=>{
   const config = read("src/features/service-types/presentation/ServiceTypesAdminPanel.tsx");
   const repo = read("src/features/orders/infrastructure/orders.repository.ts");
-  const sql = read("supabase/migrations/20261117192000_partner_warranty_receivable_on_completion.sql");
+  const sql = read("supabase/migrations-archive/20261117192000_partner_warranty_receivable_on_completion.sql");
   assert.match(config,/label="Cobrar pagamento do cliente"/);
   assert.match(config,/charge_customer: true/);
   assert.match(config,/charge_customer: item\.charge_customer !== false/);
@@ -26,7 +26,7 @@ test("Garantia conclui OS sem dados financeiros e cria título pendente para dar
   const source=read("src/features/finance/presentation/FinanceEntrySourceBlock.tsx");
   const setup=read("src/features/finance/presentation/FinanceWarrantyReceivableSetup.tsx");
   const repository=read("src/features/finance/infrastructure/finance-warranty-receivables.repository.ts");
-  const sql=read("supabase/migrations/20261117195000_defer_warranty_receivable_details_to_finance.sql");
+  const sql=read("supabase/migrations-archive/20261117195000_defer_warranty_receivable_details_to_finance.sql");
 
   assert.match(hook,/const noCustomerCharge = hasChargeOverride/);
   assert.match(hook,/const openCompletion = async/);
@@ -94,7 +94,7 @@ test("modalidades de garantia e conta financeira automática são isoladas por p
   const settlement=read("src/features/finance/presentation/FinanceSettlementDialog.tsx");
   const listing=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
   const accounts=read("src/features/finance/presentation/FinanceAccountsSection.tsx");
-  const migration=read("supabase/migrations/20261208133904_partner_warranty_accounts.sql");
+  const migration=read("supabase/migrations-archive/20261208133904_partner_warranty_accounts.sql");
   assert.match(form,/partner_modalities/);
   assert.match(editor,/Modalidades de parceria/);
   assert.match(quick,/partner_modalities: role === "partner" && defaultWarranty \? \["warranty"\]/);
@@ -152,7 +152,7 @@ test("garantia usa ajuda no título e carregamento dentro do seletor sem ocultar
 test("garantia sugere valor dos serviços concluídos sem incluir peças ou registrar baixa",async()=>{
  const setup=read("src/features/finance/presentation/FinanceWarrantyReceivableSetup.tsx");
  const repo=read("src/features/finance/infrastructure/finance-warranty-receivables.repository.ts");
- const sql=read("supabase/migrations/20261208173859_warranty_service_amount_suggestion.sql");
+ const sql=read("supabase/migrations-archive/20261208173859_warranty_service_amount_suggestion.sql");
  assert.match(sql,/case when o.service_price>0 then round\(o.service_price,2\) else null end/);
  assert.match(sql,/o.organization_id=e.organization_id/);
  assert.match(sql,/private.can_view_financial_entry\(p_organization_id,p_entry_id\)/);

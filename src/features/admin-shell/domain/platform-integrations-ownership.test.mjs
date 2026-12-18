@@ -33,7 +33,7 @@ test("Integrações fica na Union e Conexões Operacionais não é mais um módu
 test("distribuição reutiliza organization_modules, aplica permissões e não desloca Mercado Pago", () => {
   const platform = read("src/features/integrations/presentation/PlatformIntegrationsPage.tsx");
   const repository = read("src/features/partner-companies/infrastructure/partner-companies.repository.ts");
-  const migration = read("supabase/migrations/20261104090000_union_platform_olx_integration_catalog.sql");
+  const migration = read("supabase/migrations-archive/20261104090000_union_platform_olx_integration_catalog.sql");
   const nav = read("src/features/admin-shell/navigation-config.ts");
   assert.match(platform, /setOrganizationModuleEnabled\(company\.id, selected, enabled, user\?\.id\)/);
   assert.match(platform, /organizations\.modules\.manage/);

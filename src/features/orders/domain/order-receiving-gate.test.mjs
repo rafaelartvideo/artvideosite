@@ -123,7 +123,7 @@ test("recebimento é confirmado pelo toggle do cabeçalho e aparece no históric
  assert.match(history,/createdAt: equipmentReceivedAt/);
  assert.match(read("presentation/TabOrders.tsx"),/equipmentReceivedBy: detail\?\.equipment_received_by/);
  assert.match(read("infrastructure/orders.repository.ts"),/\.is\("equipment_received_at", null\)\.select\("equipment_received_at,equipment_received_by"\)/);
- const sql=readFileSync("supabase/migrations/20261209114912_provisional_service_order_equipment.sql","utf8");
+ const sql=readFileSync("supabase/migrations-archive/20261209114912_provisional_service_order_equipment.sql","utf8");
  assert.match(sql,/new.equipment_received_at:=now\(\)/);
  assert.match(sql,/new.equipment_received_by:=\(select auth.uid\(\)\)/);
 });
