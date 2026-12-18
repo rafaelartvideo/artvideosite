@@ -50,7 +50,7 @@ test("exclusive driver role redirects before any CRM dashboard or detached order
  assert.match(entry,/window\.location\.replace\("https:\/\/motorista\.unionworld\.com\.br\/"\)/);
  assert.ok(entry.indexOf("if (redirectDriver) return")<entry.indexOf("<DetachedWhatsAppOrderPage"));
  assert.ok(entry.indexOf("if (redirectDriver) return")<entry.indexOf("<AdminDashboard"));
- const sql=read("supabase/migrations/20261217203000_driver_default_access.sql");
+ const sql=read("supabase/migrations-archive/20261217203000_driver_default_access.sql");
  assert.match(sql,/driver_portal_only boolean not null default false/);
  assert.match(sql,/true,false,true/);
 });

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const read=path=>readFileSync(new URL("../../../../"+path,import.meta.url),"utf8");
 const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
-const schema=read("supabase/migrations/20261118010000_union_whatsapp_contact_audit_history.sql");
+const schema=read("supabase/migrations-archive/20261118010000_union_whatsapp_contact_audit_history.sql");
 const timeline=read("src/features/whatsapp-channels/presentation/UnionWhatsAppContactHistory.tsx");
 const contacts=read("src/features/whatsapp-channels/presentation/UnionWhatsAppContactsDialog.tsx");
 const repository=read("src/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository.ts");

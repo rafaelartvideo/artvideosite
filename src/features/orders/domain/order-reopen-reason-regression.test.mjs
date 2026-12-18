@@ -5,7 +5,7 @@ import { transformWithEsbuild } from "vite";
 
 const read = filename => readFileSync(filename, "utf8");
 const dialog = read("src/features/orders/presentation/OrderReturnStartDialog.tsx");
-const sql = read("supabase/migrations/20261110210000_reopen_os_requires_reason.sql");
+const sql = read("supabase/migrations-archive/20261110210000_reopen_os_requires_reason.sql");
 
 test("Reabrir OS compartilha o campo Motivo do retorno obrigatório", async () => {
   assert.ok((await transformWithEsbuild(dialog, "OrderReturnStartDialog.tsx", { loader: "tsx" })).code);

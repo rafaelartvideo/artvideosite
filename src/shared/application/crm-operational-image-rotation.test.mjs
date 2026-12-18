@@ -13,7 +13,7 @@ test("rotação de imagens operacionais reutiliza o visualizador, sem editar ava
  const comments=read("src/features/orders/presentation/OrderQuoteComments.tsx");
  const checklist=read("src/features/checklists/presentation/OrderChecklistsPage.tsx");
  const sales=read("src/features/sales/presentation/SalesProductDetailsDialog.tsx");
- const migration=read("supabase/migrations/20261208144244_crm_logistics_image_rotation.sql");
+ const migration=read("supabase/migrations-archive/20261208144244_crm_logistics_image_rotation.sql");
  assert.match(viewer,/useCrmStorageRotation\(image.storageImage\)/);
  assert.match(store,/crm_storage_image_rotations/);
  assert.match(store,/field_tracking.manage/);

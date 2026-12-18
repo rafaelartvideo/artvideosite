@@ -70,7 +70,7 @@ test("número interno permanece exato; externo pesquisa qualquer trecho, preserv
 test("consulta paginada encaminha os filtros separados e a migração aplica busca externa parcial", async () => {
   const hook = read("src/features/orders/application/useOrderFilters.ts");
   const repo = read("src/features/orders/infrastructure/orders-filtered-page.repository.ts");
-  const sql = read("supabase/migrations/20261106141647_os_external_partial_search.sql");
+  const sql = read("supabase/migrations-archive/20261106141647_os_external_partial_search.sql");
   assert.match(hook, /externalOsSearch: debouncedExternalOsSearch/);
   assert.match(hook, /externalOsSearch: debouncedExternalOsSearch,/);
   assert.match(repo, /p_external_os_search: externalOsSearch/);

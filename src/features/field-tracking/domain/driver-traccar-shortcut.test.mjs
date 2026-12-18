@@ -20,7 +20,7 @@ test("driver GPS state expires and returning to the panel refreshes real server 
  assert.ok(portal.includes('if(busy||!canStartGps(context.tracker))return;'));
 });
 
-const sql=readFileSync(new URL("../../../../supabase/migrations/20261217204500_driver_gps_and_operation_evidence.sql",import.meta.url),"utf8");
+const sql=readFileSync(new URL("../../../../supabase/migrations-archive/20261217204500_driver_gps_and_operation_evidence.sql",import.meta.url),"utf8");
 test("driver confirmation requires an uploaded operation photo, and GPS is enforced regardless of origin",()=>{
  assert.match(portal,/requiresProof=status==="collected"\|\|status==="delivered"/);
  assert.match(portal,/await uploadEvidence\(org,job.id,"photo"/);
@@ -33,7 +33,7 @@ test("driver confirmation requires an uploaded operation photo, and GPS is enfor
 });
 
 test("driver uses two visible actions and records internal arrival only during confirmation",()=>{
- const migration=readFileSync(new URL("../../../../supabase/migrations/20261217210000_driver_two_step_operation.sql",import.meta.url),"utf8");
+ const migration=readFileSync(new URL("../../../../supabase/migrations-archive/20261217210000_driver_two_step_operation.sql",import.meta.url),"utf8");
  assert.doesNotMatch(portal,/Confirmar chegada|Já estou no cliente|Iniciar entrega/);
  assert.match(portal,/const canStart=Boolean\(action&&job.status!=="arrived"&&!started\)/);
  assert.match(portal,/await advanceJob\(org,job,"arrived"/);

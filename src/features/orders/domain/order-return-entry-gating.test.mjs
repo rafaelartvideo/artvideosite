@@ -49,9 +49,9 @@ test("diagnóstico obriga definir mesma ou outra peça antes de liberar o atendi
 });
 
 test("banco valida garantia, clona contexto e exige aprovação para peça diferente", () => {
-  const guards = read("supabase/migrations/20261110153000_return_warranty_quote_guards.sql");
-  const rpc = read("supabase/migrations/20261110154000_return_eligibility_diagnosis_and_new_os.sql");
-  const permissions = read("supabase/migrations/20261110155000_return_quote_permissions_and_execution_guard.sql");
+  const guards = read("supabase/migrations-archive/20261110153000_return_warranty_quote_guards.sql");
+  const rpc = read("supabase/migrations-archive/20261110154000_return_eligibility_diagnosis_and_new_os.sql");
+  const permissions = read("supabase/migrations-archive/20261110155000_return_quote_permissions_and_execution_guard.sql");
   assert.match(guards, /service_order_warranty_certificates/);
   assert.match(guards, /return_classification in \('unrelated','not_covered'\)/);
   assert.match(guards, /orcamento da nova peca precisa ser aprovado/);

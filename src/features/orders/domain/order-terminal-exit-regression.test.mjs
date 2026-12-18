@@ -44,12 +44,12 @@ test("Encerramentos especiais exigem evidência e destino de peças, com assinat
 });
 
 test("Migrações originais protegem termo, evidência, decisão física e situação",()=>{
-  const setup=read("supabase/migrations/20261117214500_order_exit_terms_situations_custody.sql");
-  const rpc=read("supabase/migrations/20261117215500_service_order_terminal_exit_secure_rpc.sql");
-  const guards=read("supabase/migrations/20261117215800_guard_special_terminal_situations.sql");
-  const unified=read("supabase/migrations/20261123095700_unify_signed_unrepaired_returns.sql");
-  const noWarranty=read("supabase/migrations/20261123104000_unrepaired_returns_no_warranty.sql");
-  const losses=read("supabase/migrations/20261117215900_financial_losses_signed_terminal_outcomes.sql");
+  const setup=read("supabase/migrations-archive/20261117214500_order_exit_terms_situations_custody.sql");
+  const rpc=read("supabase/migrations-archive/20261117215500_service_order_terminal_exit_secure_rpc.sql");
+  const guards=read("supabase/migrations-archive/20261117215800_guard_special_terminal_situations.sql");
+  const unified=read("supabase/migrations-archive/20261123095700_unify_signed_unrepaired_returns.sql");
+  const noWarranty=read("supabase/migrations-archive/20261123104000_unrepaired_returns_no_warranty.sql");
+  const losses=read("supabase/migrations-archive/20261117215900_financial_losses_signed_terminal_outcomes.sql");
   const finance=read("src/features/finance/presentation/FinanceLossesSection.tsx");
   assert.match(setup,/TERMO_DESCARTE/);
   assert.match(setup,/TERMO_DEVOLUCAO_SEM_REPARO/);
@@ -113,7 +113,7 @@ test("devolução e descarte usam um só AdminDialog com assinatura, QR e atuali
   assert.match(whatsapp,/order_recipients/);
   assert.match(whatsapp,/os_join/);
   assert.match(whatsapp,/startUnionWhatsAppWithFirstMessage/);
-  const realtimeMigration=read("supabase/migrations/20261120151014_enable_document_signature_realtime_for_terminal_exit.sql");
+  const realtimeMigration=read("supabase/migrations-archive/20261120151014_enable_document_signature_realtime_for_terminal_exit.sql");
   assert.match(realtimeMigration,/ALTER PUBLICATION supabase_realtime ADD TABLE public\.document_signature_requests/);
   assert.match(page,/templatesLoading=\{printTemplates\.loading\}/);
 });
@@ -122,7 +122,7 @@ test("devolução e descarte usam um só AdminDialog com assinatura, QR e atuali
 test("devolução pendente permanece aberta e retoma o mesmo modal",async()=>{
   const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
   const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
-  const migration=read("supabase/migrations/20261127111200_order_unrepaired_return_stages.sql");
+  const migration=read("supabase/migrations-archive/20261127111200_order_unrepaired_return_stages.sql");
   assert.match(dialog,/startUnrepairedReturn/);
   assert.match(dialog,/getUnrepairedReturn/);
   assert.match(dialog,/cancelUnrepairedReturn/);
@@ -145,7 +145,7 @@ test("notificação abre conversa com rascunho e registra somente envio confirma
   const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const draft=read("src/features/whatsapp-channels/presentation/WhatsAppDraftConversation.tsx");
-  const sql=read("supabase/migrations/20261127111200_order_unrepaired_return_stages.sql");
+  const sql=read("supabase/migrations-archive/20261127111200_order_unrepaired_return_stages.sql");
   assert.match(dialog,/Cliente notificado/);
   assert.match(dialog,/markUnrepairedReturnNotified/);
   assert.match(dialog,/open=\{!notificationConversationOpen&&!creatingPartner\}/);
@@ -237,7 +237,7 @@ test("rejeição com devolução usa operação única e abre a segunda etapa",a
   const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const quote=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
   const repo=read("src/features/orders/infrastructure/order-quote.repository.ts");
-  const sql=read("supabase/migrations/20261127130707_atomic_quote_rejection_and_return.sql");
+  const sql=read("supabase/migrations-archive/20261127130707_atomic_quote_rejection_and_return.sql");
   assert.match(quote,/if\(action==="reject"\)\{setReason\(""\);setStartReturnOnReject\(false\);setStartDisposalOnReject\(false\);\}/);
   assert.doesNotMatch(quote,/setStartReturnOnReject\(canStartReturn\)/);
   assert.match(quote,/role="switch" aria-checked=\{startReturnOnReject\}/);
@@ -266,7 +266,7 @@ test("reprovação com devolução abre confirmação diretamente com tentativa 
 test("devolução e descarte permitem ausência de assinatura sem relaxar evidência",()=>{
   const dialog=read("src/features/orders/presentation/OrderTerminalExitDialog.tsx");
   const repo=read("src/features/orders/infrastructure/order-terminal-exit.repository.ts");
-  const sql=read("supabase/migrations/20261202184216_optional_unrepaired_return_signature.sql");
+  const sql=read("supabase/migrations-archive/20261202184216_optional_unrepaired_return_signature.sql");
   assert.ok(dialog.includes("&&attempt&&evidenceId"));
   assert.ok(dialog.includes("evidenceOptions.some(a=>a.media_id===evidenceId)"));
   assert.doesNotMatch(dialog,/acknowledged|setAcknowledged/);
@@ -308,7 +308,7 @@ test("reprovação permite iniciar descarte ou devolução, sem selecionar os do
   assert.ok(quote.indexOf("onDisposalStarted?.(startedDisposal)")>quote.indexOf("onStatusChange?.(result.status)"));
   assert.ok(page.includes("onDisposalStarted={attempt=>{"));
   const repo=read("src/features/orders/infrastructure/order-quote.repository.ts");
-  const atomic=read("supabase/migrations/20261208182328_atomic_quote_rejection_and_disposal.sql");
+  const atomic=read("supabase/migrations-archive/20261208182328_atomic_quote_rejection_and_disposal.sql");
   assert.ok(repo.includes('rpc("reject_quote_and_start_disposal_v1"'));
   assert.ok(atomic.includes("public.manage_service_order_quote_v1"));
   assert.ok(atomic.includes("public.start_order_disposal_v1"));
@@ -353,7 +353,7 @@ test("descarte em duas etapas persiste tentativa, valida evidência atual e acei
   const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
   const repo=read("src/features/orders/infrastructure/order-terminal-exit.repository.ts");
   const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
-  const sql=read("supabase/migrations/20261208182020_order_disposal_stages_optional_signature_partner.sql");
+  const sql=read("supabase/migrations-archive/20261208182020_order_disposal_stages_optional_signature_partner.sql");
   assert.ok(dialog.includes("const initiating=!attempt"));
   assert.ok(dialog.includes("await startDisposal(org,orderId,reason)"));
   assert.ok(dialog.includes("getDisposal(org,orderId)"));
@@ -459,7 +459,7 @@ test("atendimento de assinatura mantém somente ações necessárias, documentos
 });
 
 test("workspace da OS sincroniza ciclo de vida confirmado sem recarregar a página",async()=>{
- const migration=read("supabase/migrations/20261208210638_order_workspace_authoritative_lifecycle.sql");
+ const migration=read("supabase/migrations-archive/20261208210638_order_workspace_authoritative_lifecycle.sql");
  const details=read("src/features/orders/application/useOrderDetails.ts");
  const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
  const tab=read("src/features/orders/presentation/TabOrders.tsx");

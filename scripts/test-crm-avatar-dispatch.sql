@@ -26,7 +26,7 @@ do $$begin
   if (select count(*) from net.requests) <> 1 then raise exception 'baseline should dispatch while idle'; end if;
 end$$;
 
-\ir ../supabase/migrations/20261208215520_crm_avatar_dispatch_skip_idle.sql
+\ir ../supabase/migrations-archive/20261208215520_crm_avatar_dispatch_skip_idle.sql
 select private.dispatch_crm_avatar_sync();
 insert into private.crm_avatar_sync_queue values(now() + interval '1 minute', null), (now(), now() + interval '1 minute');
 select private.dispatch_crm_avatar_sync();
