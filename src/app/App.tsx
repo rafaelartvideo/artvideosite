@@ -231,7 +231,7 @@ export default function App() {
     <AuthProvider key={scope} scope={scope}>
       <ScrollToTop />
       <LocalPerformanceObserver />
-      {scope === "crm" && pathname === "/admin" && <AdminCodeWarmup />}
+      {scope === "crm" && pathname.startsWith("/admin") && <AdminCodeWarmup />}
       {scope === "crm" && <LocalPerformancePanel />}
       <AuthenticatedAdminRealtimeSync />
       {APP_TARGET === "site" ? (

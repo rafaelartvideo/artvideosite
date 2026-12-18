@@ -7,6 +7,11 @@ const loaders: Record<string, () => Promise<unknown>> = {
   home: () => import("@/features/admin-home/presentation/AdminHomePage"),
   dashboard: () => import("@/features/dashboard/presentation/TabDashboard"),
   orders: () => import("@/features/orders/presentation/TabOrders"),
+  whatsapp: () => import("@/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage"),
+  pbx: () => import("@/features/telephony/presentation/UnionPbxToolPage"),
+  technicianPanel: () => import("@/features/technician-panel/presentation/TechnicianPanel"),
+  fiscal: () => import("@/features/fiscal/presentation/FiscalPage"),
+  fieldTracking: () => import("@/features/field-tracking/presentation/TabFieldTracking"),
   customers: () => import("@/features/customers/presentation/TabCustomers"),
   customerRequests: () => import("@/features/customer-requests/presentation/TabCustomerRequests"),
   agenda: () => import("@/features/appointments/presentation/TabAgenda"),
@@ -38,10 +43,13 @@ const pending = new Map<string, Promise<unknown>>();
 export function prefetchAdminModule(moduleKey: string) {
   if(typeof window==='undefined'||!canPrefetchCode(window))return;
   const loader = loaders[moduleKey];
-  if (!loader || pending.has(moduleKey)) return;
+  if (!loader) return;
+  const existing = pending.get(moduleKey);
+  if (existing) return existing;
   // Em caso de falha de rede, permitir nova tentativa no próximo hover.
   const task = loader().catch(() => {
     pending.delete(moduleKey);
   });
   pending.set(moduleKey, task);
+  return task;
 }
