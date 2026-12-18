@@ -112,6 +112,9 @@ function cleanupVerdict(segment, ctx) {
 
 const STRIP_HEREDOC = /<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\1[ \t]*(?=\n|$)/g;
 const STRIP_MESSAGES = /((?:^|\s)(?:-m|-am|--message|--body))(\s+|=)("[^"]*"|'[^']*')/g;
+const QUOTED = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
+// Texto que não é executado (heredocs, mensagens de commit/PR) nunca dispara regra.
+const withoutText = (command) => String(command ?? "").replace(STRIP_HEREDOC, "").replace(STRIP_MESSAGES, "$1$2''");
 
 /** Retorna { decision: "allow" | "deny", reason? } */
 export function evaluate(input, ctx) {
@@ -121,8 +124,8 @@ export function evaluate(input, ctx) {
   const projectDir = ctx.projectDir;
 
   // Proteção do cofre de autorizações e dos arquivos do próprio guard: o agente não se autoriza nem se reconfigura.
-  const touched = [args.file_path, args.path, args.pattern, args.command, args.notebook_path].filter(Boolean).map(norm).join("\n");
-  if (touched.includes(".union-world") || /authorize\.mjs/.test(touched)) {
+  const touched = [args.file_path, args.path, args.pattern, withoutText(args.command), args.notebook_path].filter(Boolean).map(norm).join("\n");
+  if (touched.includes(".union-world") || /\bnode(\.exe)?\s+\S*authorize\.mjs/.test(touched)) {
     return deny("autorizações são concedidas apenas pelo responsável, no terminal dele (node .claude/hooks/authorize.mjs).");
   }
   if (["Edit", "Write", "NotebookEdit"].includes(tool)) {
@@ -138,15 +141,17 @@ export function evaluate(input, ctx) {
   }
 
   if (tool === "Bash" || tool === "PowerShell") {
-    const command = String(args.command ?? "").replace(STRIP_HEREDOC, "").replace(STRIP_MESSAGES, "$1$2''");
+    const full = withoutText(args.command);
+    // As regras olham só o que é executado: o conteúdo de strings entre aspas não conta.
+    const command = full.replace(QUOTED, '""');
 
     // Limpeza permitida: só alvos gerados; qualquer outra remoção recursiva continua bloqueada.
-    for (const segment of segments(command)) {
+    for (const segment of segments(full)) {
       const verdict = cleanupVerdict(segment, ctx);
       if (verdict && verdict !== "ok") return deny(`limpeza recusada: ${verdict}`);
     }
     const hasRecursiveRemoval = /(^|[;&|(\s])rm\s+-[a-zA-Z]*r|Remove-Item\b.*-Recurse|(^|[;&|(\s])rmdir\s+\/s|\bdel\s+\/s/i.test(command);
-    const onlyCleanups = segments(command).every((s) => cleanupVerdict(s, ctx) === "ok" || !/(^|\s)(rm|Remove-Item)\b/i.test(s));
+    const onlyCleanups = segments(full).every((s) => cleanupVerdict(s, ctx) === "ok" || !/(^|\s)(rm|Remove-Item)\b/i.test(s));
     if (hasRecursiveRemoval && !onlyCleanups) return deny("remoção recursiva fora dos diretórios gerados permitidos.");
 
     const fixed = [

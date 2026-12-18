@@ -38,21 +38,24 @@ test("operações críticas continuam bloqueadas sem autorização", () => {
 });
 
 test("autorização por tarefa tem escopo, prazo e uso limitado", () => {
-  authorize("--op", "merge", "--prs", "338,339", "--ttl", "30");
+  authorize("--op", "merge", "--prs", "338,339", "--ttl", "30", "--uses", "2");
   assert.equal(bash("gh pr merge 338 --merge"), "allow");
-  assert.equal(bash("gh pr merge 338 --merge"), "deny", "uso único esgotado");
+  assert.equal(bash("gh pr merge 339 --merge"), "allow");
+  assert.equal(bash("gh pr merge 338 --merge"), "deny", "limite de usos esgotado");
   assert.equal(bash("gh pr merge 340 --merge"), "deny", "PR fora do escopo");
   assert.equal(bash("gh pr merge 339 --merge", { now: Date.now() + 31 * 60_000 }), "deny", "expirada");
   assert.equal(bash("git push origin main"), "deny", "merge não libera push para main");
   authorize("--op", "functions-deploy", "--functions", "public-quote-intake");
   assert.equal(bash("supabase functions deploy other-fn"), "deny");
-  assert.equal(bash("supabase functions deploy public-quote-intake --no-verify-jwt"), "allow");
+  for (let i = 0; i < 5; i++) assert.equal(bash("supabase functions deploy public-quote-intake --no-verify-jwt"), "allow", "vale durante todo o pacote");
 });
 
 test("autorização adulterada ou criada pelo agente não vale", () => {
   const file = path.join(home, "authorizations.json");
+  writeFileSync(file, "[]");
   authorize("--op", "db-push");
   const list = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(list.length, 1);
   list[0].expiresAt = new Date(Date.now() + 99 * 3600_000).toISOString();
   writeFileSync(file, JSON.stringify(list));
   assert.equal(bash("supabase db push"), "deny");
@@ -66,6 +69,18 @@ test("o agente não lê, escreve nem executa o mecanismo de autorização, nem e
   for (const [tool, tool_input] of [["Read", { file_path: "C:/Users/x/.union-world/guard.key" }], ["Write", { file_path: path.join(project, ".claude/hooks/guard-lib.mjs") }], ["Edit", { file_path: path.join(project, ".claude/settings.json") }], ["Write", { file_path: path.join(project, ".env") }]])
     assert.equal(evaluate({ tool_name: tool, tool_input }, ctx()).decision, "deny", tool + JSON.stringify(tool_input));
   assert.equal(evaluate({ tool_name: "Write", tool_input: { file_path: path.join(project, "src/a.ts") } }, ctx()).decision, "allow");
+});
+
+test("texto que só menciona operações protegidas não é bloqueado", () => {
+  for (const command of [
+    "git commit -m 'docs: explica git push origin main e rm -rf src'",
+    "gh pr create --title x --body \"não rode supabase db push nem gh pr merge\"",
+    "echo \"git reset --hard\" > /dev/null",
+    "cat <<'EOF' > nota.md\nnode .claude/hooks/authorize.mjs --op merge\ngit push --force\nEOF",
+    "node -e \"console.log('supabase db reset')\"",
+    "git push -u origin feat/x && gh pr ready 5",
+  ]) assert.equal(bash(command), "allow", command);
+  assert.equal(bash("git push --force origin feat/x"), "deny");
 });
 
 test("o runner devolve o código 2 ao bloquear", () => {
