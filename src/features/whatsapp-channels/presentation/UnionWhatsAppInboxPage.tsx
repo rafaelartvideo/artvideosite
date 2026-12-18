@@ -28,6 +28,7 @@ import { UnionWhatsAppMediaViewer, WhatsAppVideoPreview } from "./UnionWhatsAppM
 import { WhatsAppAttachmentPreview } from "./WhatsAppAttachmentPreview";
 import { WhatsAppOrderImages, prepareWhatsAppOrderImage, type OrderImageOption } from "./WhatsAppOrderImages";
 import { HistoricalMessageBody } from "./HistoricalMessageBody";
+import { WhatsAppContactCards } from "./WhatsAppContactCards";
 import { HistoryPager, ProtocolStatus, protocolTitle } from "./UnionWhatsAppProtocolHistory";
 import { UnionWhatsAppStickerPicker } from "./UnionWhatsAppStickerPicker";
 import { useWhatsAppActivity } from "./UnionWhatsAppActivityProvider";
@@ -247,8 +248,10 @@ function WhatsAppVideoMessage({message,organizationId,content}:{
   </>;
 }
 
-export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticker, stickerSaved = false }: {
+export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticker, stickerSaved = false, onStartContactConversation }: {
   message: UnionWhatsAppMessage; organizationId: string; onMediaLoad?: () => void;
+  /** Só informado com a permissão de nova conversa; sem ela o cartão não oferece ação de conversa. */
+  onStartContactConversation?: (name: string, phone: string) => void;
   onSaveSticker?: (message:UnionWhatsAppMessage)=>void;
   stickerSaved?: boolean;
 }) {
@@ -353,6 +356,9 @@ export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticke
   if(message.message_type==="video" || (message.message_type==="file" && message.media_mime?.startsWith("video/"))){
     return <WhatsAppVideoMessage key={organizationId+":"+message.conversation_id+":"+message.id}
       message={message} organizationId={organizationId} content={content}/>;
+  }
+  if (message.message_type === "contact") {
+    return <WhatsAppContactCards body={message.body_text} onStartConversation={onStartContactConversation}/>;
   }
   if (message.message_type === "location") {
     const position=parseWhatsAppLocation(message.body_text);
@@ -2463,6 +2469,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     }finally{newStartGate.current=false;setStarting(false);}
   };
 
+  // Cartão de contato recebido: abre o formulário de Nova conversa já preenchido. Não cria protocolo;
+  // o envio continua passando pela validação de número e pela permissão do servidor (ação start).
+  const startConversationFromCard=(name:string,phone:string)=>{
+    if(!canAction("start_new_conversation")||newStartGate.current)return;
+    numberCheckSequence.current+=1;closeNewConversationDraft();
+    setNewPhone(brazilPhoneMask(phone));setNewName(name);setVerifiedContact(null);setNumberNotice("");setNumberError("");
+    setNewConversationOpen(true);
+  };
   const closeNewConversationDraft=()=>{
     if(newStartGate.current || !newDraftRef.current)return;
     newDraftRef.current=null;setNewConversationDraft(null);firstNewSendRef.current=null;setNewDraftError("");
@@ -3694,6 +3708,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                       {entry.message.read_only?<HistoricalMessageBody message={entry.message}/>:<MessageBody message={entry.message} organizationId={activeOrganizationId || ""}
                         onSaveSticker={canSend?message=>void saveReceivedSticker(message):undefined}
                         stickerSaved={savedStickerMessageIds.has(entry.message.id)}
+                        onStartContactConversation={canAction("start_new_conversation")?startConversationFromCard:undefined}
                         onMediaLoad={() => { if (followLatestRef.current) scrollToLatest("auto"); }}/>}
                       <span className="mt-1 flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
                         {canReply && !entry.message.read_only && <button type="button" aria-label="Responder mensagem" title="Responder"
