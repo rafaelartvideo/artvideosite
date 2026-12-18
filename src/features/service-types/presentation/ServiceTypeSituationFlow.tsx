@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { RotateCcw, Plus, Trash2 } from "lucide-react";
 import { AdminButton, AdminDialog, AdminIconButton, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
-import { AdminSelect, AdminFieldLabel, FHoursInput, FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { FHoursInput, FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { CatalogSearchSelect } from "@/shared/ui/admin/CatalogCombobox";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
 import { visibleSituationFlowGroups, flowEnabled, defaultEventSituation, eventSituation, automaticSituationTargets, positiveSituationHours, specialSituationSlugs } from "../domain/situation-flow.mjs";
@@ -102,6 +103,14 @@ export function ServiceTypeSituationFlow({value,onChange,situations,companyAutom
      <CrmHelp label="Fluxo de situação">A situação será aplicada quando o evento acontecer. Tags especiais (OS concluída, Cancelada, Retorno e Descarte) são independentes. O prazo cadastrado é utilizado automaticamente; você pode ajustá-lo neste atendimento.</CrmHelp>
     </div>
     {tabs.length>1&&<div className="min-w-0 flex-1"><AdminSubsectionTabs value={sectionId} items={tabs} onChange={setSection} ariaLabel="Etapas das situações"/></div>}
+    {!automatic&&<div className="min-w-0 flex-1"><div className="flex flex-wrap items-end gap-2">
+     <div className="min-w-[180px] flex-1">
+      <CatalogSearchSelect label="Adicionar situação manual" value="" disabled={busy||!onLinkSla}
+       options={[{value:"",label:"Selecionar situação..."},...optionsSituations.filter(s=>!targetIds.has(s.id)&&!slaLinks.some(l=>l.situation_id===s.id)).map(s=>({value:s.id,label:optionLabel(s),colorDot:situationColor(s)}))]}
+       onValueChange={id=>{const s=optionsSituations.find(s=>s.id===id);if(s)addManual(s);}}/>
+     </div>
+     {canCreate&&onLinkSla&&<AdminButton variant="tertiary" disabled={busy} onClick={()=>openCreate("manual")}><Plus size={16}/> Nova situação</AdminButton>}
+    </div></div>}
    </div>
    {!onLinkSla&&<p className="text-xs text-muted-foreground">Seu perfil pode consultar, mas não alterar os prazos.</p>}
    {situationsError&&<p role="alert" className="text-xs font-semibold text-destructive">{situationsError}</p>}
@@ -119,22 +128,21 @@ export function ServiceTypeSituationFlow({value,onChange,situations,companyAutom
      return <div key={String(key)} className="grid min-w-0 items-center gap-3 px-4 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)_minmax(120px,0.55fr)]">
       <div className="flex min-w-0 items-center gap-1.5"><span className="text-sm font-semibold text-foreground">{String(label)}</span><CrmHelp label={String(label)}>{String(help)}</CrmHelp></div>
       <div className="flex min-w-0 items-center gap-2">
-       <div className="min-w-0 flex-1"><AdminSelect ariaLabel={String(label)} disabled={busy} value={current===null?"none":current||"default"} options={options} onValueChange={selected=>update(String(key),selected)}/></div>
+       <div className="min-w-0 flex-1"><CatalogSearchSelect ariaLabel={String(label)} disabled={busy} value={current===null?"none":current||"default"} options={options} onValueChange={selected=>update(String(key),selected)}/></div>
        {canCreate&&<AdminIconButton variant="tertiary" ariaLabel={"Nova situação para "+label} title="Nova situação" disabled={busy} onClick={()=>openCreate(String(key))}><Plus size={17}/></AdminIconButton>}
       </div>
       {selectedSituation?<div className="min-w-0"><span className="mb-1 block text-xs text-muted-foreground md:hidden">Prazo (hh:mm)</span><SituationDeadline key={selectedSituation.id} situation={selectedSituation} link={selectedLink} label={String(label)} disabled={busy} onChange={onLinkSla} onClear={onRemoveSla?()=>onRemoveSla(selectedSituation.id):undefined} error={slaErrors?.[selectedSituation.id]}/></div>:<span className="text-center text-sm text-muted-foreground">—</span>}
      </div>;
     })}</div>
    </div>:<div className="space-y-3">
-    <div className="flex flex-wrap items-end gap-2">
+    {automatic&&<div className="flex flex-wrap items-end gap-2">
      <div className="min-w-[180px] flex-1">
-      <AdminFieldLabel label="Adicionar situação manual"/>
-      <AdminSelect ariaLabel="Adicionar situação manual" value="" disabled={busy||!onLinkSla}
+      <CatalogSearchSelect label="Adicionar situação manual" value="" disabled={busy||!onLinkSla}
        options={[{value:"",label:"Selecionar situação..."},...optionsSituations.filter(s=>!targetIds.has(s.id)&&!slaLinks.some(l=>l.situation_id===s.id)).map(s=>({value:s.id,label:optionLabel(s),colorDot:situationColor(s)}))]}
        onValueChange={id=>{const s=optionsSituations.find(s=>s.id===id);if(s)addManual(s);}}/>
      </div>
      {canCreate&&onLinkSla&&<AdminButton variant="tertiary" disabled={busy} onClick={()=>openCreate("manual")}><Plus size={16}/> Nova situação</AdminButton>}
-    </div>
+    </div>}
     {manualLinks.length?<div className="rounded-xl border border-border overflow-hidden">
      <div className="hidden grid-cols-[minmax(0,1fr)_minmax(125px,0.36fr)_auto] gap-3 bg-muted/40 px-4 py-3 text-xs font-semibold text-muted-foreground sm:grid"><span>Situação</span><span>Prazo (hh:mm)</span><span className="w-9"/></div>
      <div className="divide-y divide-border">{manualLinks.map(link=>{
