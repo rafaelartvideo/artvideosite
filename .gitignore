@@ -3,8 +3,12 @@ node_modules
 # Local implementation coordination
 .superpowers/
 
+/dist/
 /dist-crm/
 /dist-site/
+coverage/
+test-results/
+playwright-report/
 
 # ambiente local Claude Code
 .claude/metrics/
