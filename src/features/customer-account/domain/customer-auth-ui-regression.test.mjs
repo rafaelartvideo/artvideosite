@@ -79,7 +79,7 @@ test("cadastro mostra asteriscos obrigatórios, e erros de validação abaixo de
 test("e-mail opcional é verificado por WhatsApp antes de criar conta com senha", () => {
   const page = read("src/features/customer-account/presentation/CustomerAccountPage.tsx");
   const edge = read("supabase/functions/artvideo-customer-access/index.ts");
-  const migration = read("supabase/migrations/20261028144905_artvideo_site_registration_otp.sql");
+  const migration = read("supabase/migrations-archive/20261028144905_artvideo_site_registration_otp.sql");
   assert.match(page, /E-mail <span.*\(opcional\)/);
   assert.match(page, /"registration_send"/);
   assert.match(page, /"registration_verify"/);
@@ -189,7 +189,7 @@ test("cadastro verifica nome completo e CPF no servidor antes dos dois fluxos", 
 
 test("consulta de CPF não vaza nome do provedor e prova de cadastro tem consumo único", () => {
   const edge=read("supabase/functions/artvideo-customer-access/index.ts");
-  const sql=read("supabase/migrations/20261030143000_artvideo_site_cpf_full_name_verification.sql");
+  const sql=read("supabase/migrations-archive/20261030143000_artvideo_site_cpf_full_name_verification.sql");
   assert.match(edge, /O nome completo informado não corresponde ao CPF consultado/);
   assert.match(edge, /return response\(request,\{success:true,required:true,ticket:data\.ticket\}\)/);
   assert.match(sql, /artvideo_site_cpf_tickets/);
@@ -203,7 +203,7 @@ test("consulta de CPF não vaza nome do provedor e prova de cadastro tem consumo
 
 test("cache de CPF de 7 dias funciona por CPF, sem repetir consulta com nomes diferentes", () => {
   const edge=read("supabase/functions/artvideo-customer-access/index.ts");
-  const sql=read("supabase/migrations/20261030151500_artvideo_site_cpf_cache_7_days.sql");
+  const sql=read("supabase/migrations-archive/20261030151500_artvideo_site_cpf_cache_7_days.sql");
   const start=edge.indexOf("async function verifySiteCpfWithCache");
   const end=edge.indexOf("async function bridge",start);
   assert.ok(start>0 && end>start);

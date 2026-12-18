@@ -13,7 +13,7 @@ test("operator filters use server pagination and preserve pending calls after a 
  assert.match(ui,/recentFilter!=="sem_cadastro"&&recentFilter!=="nao_retornadas"/);
 });
 test("database groups normalized inbound missed calls only until answered outbound and excludes saved registrations",()=>{
- const sql=read("supabase/migrations/20261216120641_pbx_operator_filtered_calls.sql");
+ const sql=read("supabase/migrations-archive/20261216120641_pbx_operator_filtered_calls.sql");
  assert.match(sql,/security invoker/i);
  assert.match(sql,/private\.pbx_has_permission\(p_org,'pbx.view'\)/);
  assert.match(sql,/c\.organization_id=p_org/);
@@ -28,7 +28,7 @@ test("database groups normalized inbound missed calls only until answered outbou
 });
 test("outgoing calls and repeat groups use server-side pagination and preserve raw dashboard totals",async()=>{
  const ui=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
- const sql=read("supabase/migrations/20261217110000_pbx_grouped_calls_dashboard.sql");
+ const sql=read("supabase/migrations-archive/20261217110000_pbx_grouped_calls_dashboard.sql");
  const dashboard=read("src/features/dashboard/presentation/TabDashboard.tsx");
  const panel=read("src/features/dashboard/presentation/DashboardPbx.tsx");
  assert.match(ui,/\["realizadas","Realizadas"\]/);

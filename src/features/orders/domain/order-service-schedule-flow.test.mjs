@@ -7,8 +7,8 @@ const read = path => readFileSync(path, "utf8");
 const section = read("src/features/orders/presentation/OrderProductsServicesSection.tsx");
 const calendar = read("src/features/orders/presentation/OrderServiceScheduleDraftDialog.tsx");
 const repository = read("src/features/orders/infrastructure/order-commercial-items.repository.ts");
-const migration = read("supabase/migrations/20261014172500_service_item_scheduled_creation_v1.sql");
-const teamGuard = read("supabase/migrations/20261014174500_lock_scheduled_service_technician.sql");
+const migration = read("supabase/migrations-archive/20261014172500_service_item_scheduled_creation_v1.sql");
+const teamGuard = read("supabase/migrations-archive/20261014174500_lock_scheduled_service_technician.sql");
 
 test("a seção de incluir serviço pergunta agendamento e abre calendário de disponibilidade", () => {
   assert.match(section, /Necessita agendamento/);

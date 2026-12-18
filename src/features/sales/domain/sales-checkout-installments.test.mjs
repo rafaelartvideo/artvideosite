@@ -60,7 +60,7 @@ test("checkout comercial deixa a entrada fácil, sem duplicar controle do PDV", 
 });
 
 test("motor v2 valida no servidor totais, parcelas, idempotência e conta financeira",()=>{
-  const sql=read("supabase/migrations/20261108180000_sales_checkout_mixed_payments_installments.sql");
+  const sql=read("supabase/migrations-archive/20261108180000_sales_checkout_mixed_payments_installments.sql");
   for (const statement of [
     "create or replace function public.create_sales_order_v2",
     "sales_orders_payment_status_check",
@@ -84,7 +84,7 @@ test("motor v2 valida no servidor totais, parcelas, idempotência e conta financ
 });
 
 test("pedido comercial mostra parcelas reais e abre o lançamento financeiro certo",async()=>{
-  const sql=read("supabase/migrations/20261108181000_sales_order_installments_detail.sql");
+  const sql=read("supabase/migrations-archive/20261108181000_sales_order_installments_detail.sql");
   assert.match(sql,/financial_installments/);
   assert.match(sql,/'installments',v_installments/);
   assert.match(sql,/when i\.due_date<current_date then 'overdue'/);

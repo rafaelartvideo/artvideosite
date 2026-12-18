@@ -50,7 +50,7 @@ test("conclusão valida e envia dois anexos distintos, exibidos lado a lado", as
 });
 
 test("tipos ativos são resolvidos pela configuração da OS e não pelo cache de Documentos", () => {
-  const migration = read("supabase/migrations/20261113123500_fix_os_evidence_type_resolution.sql");
+  const migration = read("supabase/migrations-archive/20261113123500_fix_os_evidence_type_resolution.sql");
   assert.match(migration, /private\.can_access_shared_organization_resource\(p_organization_id,'orders','read'\)/);
   assert.match(migration, /private\.has_effective_organization_permission\(p_organization_id,'orders.complete'\)/);
   assert.match(migration, /'payment_attachment_type_id',v_payment_type_id/);
@@ -73,7 +73,7 @@ test("um único QR de conclusão recebe apenas tipos autorizados", async () => {
 });
 
 test("migração protege exigência e classificação com banco de dados por empresa", () => {
-  const migration = read("supabase/migrations/20261113114500_order_completion_evidence_by_type.sql");
+  const migration = read("supabase/migrations-archive/20261113114500_order_completion_evidence_by_type.sql");
   assert.match(migration, /ADD COLUMN IF NOT EXISTS require_delivery_evidence_on_completion/);
   assert.match(migration, /get_order_completion_evidence_config_v1/);
   assert.match(migration, /new\.service_type_id/);

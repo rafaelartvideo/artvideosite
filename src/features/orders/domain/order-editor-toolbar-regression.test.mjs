@@ -60,7 +60,7 @@ test("retorno e reabertura ficam apenas na lista, navegação junto ao número e
   const controls = read("src/features/orders/presentation/OrderReturnsPanel.tsx");
   const details = read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const editor = read("src/features/orders/presentation/OrderInformationSection.tsx");
-  const migration = read("supabase/migrations/20261110123500_force_return_urgent_priority.sql");
+  const migration = read("supabase/migrations-archive/20261110123500_force_return_urgent_priority.sql");
 
   assert.ok((await transformWithEsbuild(controls, "OrderReturnsPanel.tsx", { loader: "tsx" })).code);
   assert.ok((await transformWithEsbuild(details, "OrderDetailsPage.tsx", { loader: "tsx" })).code);
@@ -369,7 +369,7 @@ test("série obrigatória segue o vínculo do equipamento e valida o valor canô
  assert.match(prepareOrderForm({...args,technicalFields:[extra]}).error,/Potência/);
  assert.ok(prepareOrderForm({...args,technicalFields:[extra],technicalValues:{extra:"100 W"}}).prepared);
  const admin=read("src/features/equipment/presentation/EquipmentAdminPanel.tsx");
- const migration=read("supabase/migrations/20261217181100_equipment_field_required_default.sql");
+ const migration=read("supabase/migrations-archive/20261217181100_equipment_field_required_default.sql");
  assert.match(admin,/label="Obrigatório" description="Novos vínculos/);
  assert.match(admin,/required: Boolean\(technicalFields.find\(field => field.id === fieldId\)\?\.default_required\)/);
  assert.match(migration,/default_required boolean not null default false/);

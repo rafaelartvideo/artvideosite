@@ -11,7 +11,7 @@ test("does not estimate consumption without completed full-tank cycle or across 
  assert.equal(fuelSummary([row("a",1,100,10,60,true)]).kml,null);
  assert.equal(fuelSummary([row("a",1,1000,40,240,true),row("b",2,20,20,120,true)]).kml,null);
 });
-const sql=readFileSync(new URL("../../../../supabase/migrations/20261130015304_fleet_vehicle_profile_records_files.sql",import.meta.url),"utf8");
+const sql=readFileSync(new URL("../../../../supabase/migrations-archive/20261130015304_fleet_vehicle_profile_records_files.sql",import.meta.url),"utf8");
 test("vehicle records and images are isolated and unavailable vehicles cannot start a shift",()=>{
  assert.match(sql,/alter table public.logistics_vehicle_records enable row level security/);
  assert.match(sql,/foreign key\(organization_id,vehicle_id\)/);

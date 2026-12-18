@@ -20,7 +20,7 @@ test("historico mostra quem alterou com data e valores anteriores/novos", async 
 });
 
 test("banco captura autor e todas alteracoes sem registrar falso update", () => {
-  const sql = read("supabase/migrations/20261117114500_work_item_activity_actor_and_field_changes.sql");
+  const sql = read("supabase/migrations-archive/20261117114500_work_item_activity_actor_and_field_changes.sql");
   assert.match(sql, /work_item_activity_actor_snapshot/);
   assert.match(sql, /new\.actor_name_snapshot/);
   assert.match(sql, /'kind','title','description','status','outcome','priority','category'/);

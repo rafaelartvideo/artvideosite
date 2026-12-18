@@ -61,7 +61,7 @@ test("cada SKU herda fornecedores do principal ou recebe fornecedores próprios 
   const picker = read("src/features/products/presentation/VariantSupplierPicker.tsx");
   const page = read("src/features/products/presentation/TabProducts.tsx");
   const repo = read("src/features/products/infrastructure/product-variations.repository.ts");
-  const sql = read("supabase/migrations/20261107174000_variation_suppliers_per_sku.sql");
+  const sql = read("supabase/migrations-archive/20261107174000_variation_suppliers_per_sku.sql");
   assert.ok((await transformWithEsbuild(picker,"VariantSupplierPicker.tsx",{loader:"tsx"})).code);
   for(const text of ['"inherit"','"custom"','Mesmos do principal','Fornecedores próprios']) assert.ok(matrix.includes(text));
   assert.ok(matrix.includes('<VariantSupplierPicker'));

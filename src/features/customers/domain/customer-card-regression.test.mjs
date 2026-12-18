@@ -50,7 +50,7 @@ test("sales and appointment lookups validate customer within the selected compan
 });
 
 test("customer links and WhatsApp photos reuse existing authorized data without querying the engine",()=>{
-  const sql=read("supabase/migrations/20261207135011_crm_customer_links_and_saved_contact_avatars.sql");
+  const sql=read("supabase/migrations-archive/20261207135011_crm_customer_links_and_saved_contact_avatars.sql");
   const edge=read("supabase/functions/union-crm-customer-avatars/index.ts");
   const photos=read("src/features/registrations/infrastructure/registration-photo.repository.ts");
   assert.match(sql,/'legacy_customer_id', entity\.legacy_customer_id/);
@@ -75,7 +75,7 @@ test("journey includes equipment, appointments and only explicitly linked WhatsA
 });
 
 test("relationship metadata and manual tasks are scoped to the active company and existing customer",()=>{
-  const sql=read("supabase/migrations/20261207135608_crm_customer_relationship_and_manual_activities.sql");
+  const sql=read("supabase/migrations-archive/20261207135608_crm_customer_relationship_and_manual_activities.sql");
   const ui=read("src/features/customers/presentation/CustomerRelationshipSection.tsx");
   const details=read("src/features/registrations/presentation/RegistrationDetails.tsx");
   assert.match(sql,/alter table public\.crm_customer_relationships enable row level security/);
@@ -88,7 +88,7 @@ test("relationship metadata and manual tasks are scoped to the active company an
   assert.match(details,/<CustomerRegistrationActions item=\{selected\}/);
 });
 test("manual leads preserve existing WhatsApp opportunities and require a reason for loss",()=>{
-  const sql=read("supabase/migrations/20261207135801_crm_manual_leads_pipeline.sql");
+  const sql=read("supabase/migrations-archive/20261207135801_crm_manual_leads_pipeline.sql");
   const ui=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
   assert.match(sql,/enable row level security/);
   assert.match(sql,/stage<>'lost' or char_length\(btrim\(loss_reason\)\)>=2/);
@@ -108,7 +108,7 @@ test("manual lead edits preserve the existing record and reject stale updates",(
 });
 
 test("lead conversion links the same company customer, preserves lead history and prevents reassignment",()=>{
-  const sql=read("supabase/migrations/20261207141136_crm_manual_lead_customer_conversion.sql");
+  const sql=read("supabase/migrations-archive/20261207141136_crm_manual_lead_customer_conversion.sql");
   const ui=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
   const journey=read("src/features/customers/presentation/CustomerJourney.tsx");
   assert.match(sql,/private\.crm_customer_relationship_allowed\(new\.organization_id,new\.customer_entity_id,true\)/);
@@ -149,14 +149,14 @@ test("manual registration photos are only editable for employee roles",()=>{
 });
 
 test("manual employee photo uploads are enforced by the existing storage write gate",()=>{
-  const sql=read("supabase/migrations/20261207141951_registration_manual_photos_employee_only.sql");
+  const sql=read("supabase/migrations-archive/20261207141951_registration_manual_photos_employee_only.sql");
   assert.match(sql,/r\.role='employee' and r\.is_active/);
   assert.match(sql,/private\.can_write_registration_photo\(e\.organization_id,e\.id\)/);
   assert.match(sql,/storage\.foldername\(objects\.name\)/);
 });
 test("dynamic segments include active unclassified customers and enforce finance permission for recency",()=>{
   const ui=read("src/features/customers/presentation/CrmSegmentsWorkspace.tsx");
-  const sql=read("supabase/migrations/20261214181153_crm_saved_segments_dynamic_audiences.sql");
+  const sql=read("supabase/migrations-archive/20261214181153_crm_saved_segments_dynamic_audiences.sql");
   assert.match(list,/<CrmSegmentsWorkspace/);
   assert.match(ui,/activeOrganizationId===organizationId/);
   assert.match(ui,/rpc\("crm_segment_audience",\{p_org:organizationId,p_lifecycle:lifecycle,p_origin:origin,p_tag:filters.tag,p_search:filters.search,p_recency:effectiveRecency\}/);
@@ -173,7 +173,7 @@ test("dynamic segments include active unclassified customers and enforce finance
 });
 
 test("persisted contact photos reuse verified number checks without guessing LID or crossing companies",()=>{
-  const sql=read("supabase/migrations/20261207143841_crm_saved_avatars_verified_number_aliases.sql");
+  const sql=read("supabase/migrations-archive/20261207143841_crm_saved_avatars_verified_number_aliases.sql");
   assert.match(sql,/union_whatsapp_number_check_cache/);
   assert.match(sql,/provider_result->>'status'='verified'/);
   assert.match(sql,/customer_whatsapp_canonical_v1\(m->>'query'\)/);
@@ -191,7 +191,7 @@ test("persisted contact photos reuse verified number checks without guessing LID
 });
 
 test("confirmed phone aliases share a saved avatar only for the same tenant, channel, account and JID",()=>{
- const sql=read("supabase/migrations/20261207144645_crm_avatar_confirmed_ninth_digit_aliases.sql");
+ const sql=read("supabase/migrations-archive/20261207144645_crm_avatar_confirmed_ninth_digit_aliases.sql");
  assert.match(sql,/provider_result->>'status'='verified'/);
  assert.match(sql,/verified_unique as materialized/);
  assert.match(sql,/x.phone=v.phone and x.chat_jid<>v.chat_jid/);
@@ -202,7 +202,7 @@ test("confirmed phone aliases share a saved avatar only for the same tenant, cha
 });
 
 test("central photo refresh is private, durable and limited to known connected WhatsApp identities",()=>{
- const sql=read("supabase/migrations/20261207145135_crm_avatar_background_sync_queue.sql");
+ const sql=read("supabase/migrations-archive/20261207145135_crm_avatar_background_sync_queue.sql");
  const worker=read("supabase/functions/union-whatsapp-avatar-worker/index.ts");
  assert.match(sql,/private\.crm_avatar_sync_queue/);
  assert.match(sql,/ch\.phone=d\.account_phone/);
@@ -220,7 +220,7 @@ test("central photo refresh is private, durable and limited to known connected W
 });
 
 test("commercial portfolio includes unassigned customers and preserves company scope",()=>{
- const sql=read("supabase/migrations/20261207150403_crm_portfolio_and_independent_deals.sql");
+ const sql=read("supabase/migrations-archive/20261207150403_crm_portfolio_and_independent_deals.sql");
  const ui=read("src/features/customers/presentation/CrmPortfolioWorkspace.tsx");
  assert.match(sql,/with \(security_invoker=true\)/);
  assert.match(sql,/left join public\.crm_customer_relationships/);
@@ -229,7 +229,7 @@ test("commercial portfolio includes unassigned customers and preserves company s
  assert.match(ui,/req\.is\("owner_employee_id",null\)/);
 });
 test("independent deals have tenant policies, audited changes and aggregate indicators",()=>{
- const sql=read("supabase/migrations/20261207150403_crm_portfolio_and_independent_deals.sql");
+ const sql=read("supabase/migrations-archive/20261207150403_crm_portfolio_and_independent_deals.sql");
  const ui=read("src/features/customers/presentation/CrmDealsWorkspace.tsx");
  const journey=read("src/features/customers/presentation/CustomerJourney.tsx");
  assert.match(sql,/alter table public\.crm_deals enable row level security/);
@@ -266,7 +266,7 @@ test("tenant CRM has separate navigation and registration filters reset to all r
  assert.match(workspace,/<CrmActivitiesWorkspace/);
 });
 test("recording history requires customer and PBX permissions and uses private playback",()=>{
- const sql=read("supabase/migrations/20261207151134_crm_customer_recordings_exact_scope.sql");
+ const sql=read("supabase/migrations-archive/20261207151134_crm_customer_recordings_exact_scope.sql");
  const ui=read("src/features/customers/presentation/CustomerRecordings.tsx");
  const os=read("src/features/orders/presentation/OrderDetailsContent.tsx");
  const details=read("src/features/registrations/presentation/RegistrationDetails.tsx");
@@ -303,7 +303,7 @@ test("customer photos reuse the existing media viewer without changing conversat
 });
 
 test("custom pipelines preserve commercial categories, tenant scope and audited custom-stage moves",()=>{
- const sql=read("supabase/migrations/20261207152044_crm_configurable_pipelines_and_lead_qualification.sql");
+ const sql=read("supabase/migrations-archive/20261207152044_crm_configurable_pipelines_and_lead_qualification.sql");
  const ui=read("src/features/customers/presentation/CrmDealsWorkspace.tsx");
  const config=read("src/features/customers/presentation/CrmPipelineSettings.tsx");
  const journey=read("src/features/customers/presentation/CustomerJourney.tsx");
@@ -320,7 +320,7 @@ test("custom pipelines preserve commercial categories, tenant scope and audited 
  assert.match(journey,/r\.stage_label\|\|/);
 });
 test("qualified leads create at most one linked deal for the same customer",()=>{
- const sql=read("supabase/migrations/20261207152044_crm_configurable_pipelines_and_lead_qualification.sql");
+ const sql=read("supabase/migrations-archive/20261207152044_crm_configurable_pipelines_and_lead_qualification.sql");
  const ui=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
  assert.match(sql,/create unique index crm_deal_origin_lead_idx/);
  assert.match(sql,/l\.organization_id=new\.organization_id and l\.customer_entity_id=new\.entity_id/);
@@ -330,7 +330,7 @@ test("qualified leads create at most one linked deal for the same customer",()=>
  assert.match(ui,/next_contact_at:next\?\.toISOString\(\)/);
 });
 test("operational documents are linked without duplicating or changing their original records",()=>{
- const sql=read("supabase/migrations/20261207152346_crm_deal_operational_links.sql");
+ const sql=read("supabase/migrations-archive/20261207152346_crm_deal_operational_links.sql");
  const ui=read("src/features/customers/presentation/CrmDealOperationalLinks.tsx");
  assert.match(sql,/num_nonnulls\(service_order_id,proposal_id,sale_id\)=1/);
  assert.match(sql,/alter table public\.crm_deal_operational_links enable row level security/);
@@ -342,7 +342,7 @@ test("operational documents are linked without duplicating or changing their ori
 });
 
 test("monthly commercial goals count only won deals in the correct company and month",()=>{
- const sql=read("supabase/migrations/20261207152624_crm_monthly_commercial_goals.sql");
+ const sql=read("supabase/migrations-archive/20261207152624_crm_monthly_commercial_goals.sql");
  const ui=read("src/features/customers/presentation/CrmGoalsWorkspace.tsx");
  const workspace=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
  assert.match(sql,/alter table public\.crm_commercial_goals enable row level security/);
@@ -356,7 +356,7 @@ test("monthly commercial goals count only won deals in the correct company and m
 });
 
 test("commercial intelligence uses existing data and preserves financial and operational permissions",()=>{
- const sql=read("supabase/migrations/20261207153027_crm_customer_consumption_and_action_priority.sql");
+ const sql=read("supabase/migrations-archive/20261207153027_crm_customer_consumption_and_action_priority.sql");
  const summary=read("src/features/customers/presentation/CustomerCommercialSummary.tsx");
  const leads=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
  const home=read("src/features/customers/presentation/CommercialCrmWorkspace.tsx");
@@ -394,7 +394,7 @@ test("commercial proposals use the existing editor with the customer locked and 
 });
 
 test("campaign drafts preserve audience criteria and review only eligible contacts with auditable permission",()=>{
- const sql=read("supabase/migrations/20261214181656_crm_campaign_drafts_and_contact_permission.sql");
+ const sql=read("supabase/migrations-archive/20261214181656_crm_campaign_drafts_and_contact_permission.sql");
  const ui=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
  const consent=read("src/features/customers/presentation/CustomerMarketingPermission.tsx");
  const profile=read("src/features/customers/presentation/CustomerRelationshipSection.tsx");
@@ -421,7 +421,7 @@ test("campaign drafts preserve audience criteria and review only eligible contac
 });
 
 test("multichannel campaigns keep direct-contact checks conditional and store manual metrics per channel",()=>{
- const sql=read("supabase/migrations/20261214182806_crm_campaign_multichannel_planning_results.sql");
+ const sql=read("supabase/migrations-archive/20261214182806_crm_campaign_multichannel_planning_results.sql");
  const ui=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
  assert.match(sql,/alter table public\.crm_campaign_channel_results enable row level security/);
  assert.match(sql,/crm_campaign_channel_results.channel=any\(d.channels\)/);
@@ -437,7 +437,7 @@ test("multichannel campaigns keep direct-contact checks conditional and store ma
 });
 
 test("campaign content calendar preserves channel and tenant scope and reports only explicitly attributed CRM outcomes",()=>{
- const sql=read("supabase/migrations/20261214183151_crm_campaign_content_and_lead_attribution.sql");
+ const sql=read("supabase/migrations-archive/20261214183151_crm_campaign_content_and_lead_attribution.sql");
  const calendar=read("src/features/customers/presentation/CrmCampaignContentCalendar.tsx");
  const campaigns=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
  const leads=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
@@ -457,8 +457,8 @@ test("campaign content calendar preserves channel and tenant scope and reports o
 });
 
 test("aftersales suggestions use eligible operational records, tenant permissions and actual feedback scores",()=>{
- const sql=read("supabase/migrations/20261214184059_crm_followup_satisfaction.sql");
- const retention=read("supabase/migrations/20261214184256_crm_followup_keep_open_cases.sql");
+ const sql=read("supabase/migrations-archive/20261214184059_crm_followup_satisfaction.sql");
+ const retention=read("supabase/migrations-archive/20261214184256_crm_followup_keep_open_cases.sql");
  const ui=read("src/features/customers/presentation/CrmFollowupWorkspace.tsx");
  const activities=read("src/features/customers/presentation/CrmActivitiesWorkspace.tsx");
  const journey=read("src/features/customers/presentation/CustomerJourney.tsx");
@@ -480,8 +480,8 @@ test("aftersales suggestions use eligible operational records, tenant permission
 });
 
 test("loyalty signals use verified posted receipts without changing manual relationship status",()=>{
- const sql=read("supabase/migrations/20261214184713_crm_loyalty_and_campaign_receipts.sql");
- const identity=read("supabase/migrations/20261214185331_crm_receivable_identity_query_pushdown.sql");
+ const sql=read("supabase/migrations-archive/20261214184713_crm_loyalty_and_campaign_receipts.sql");
+ const identity=read("supabase/migrations-archive/20261214185331_crm_receivable_identity_query_pushdown.sql");
  const ui=read("src/features/customers/presentation/CustomerCommercialSummary.tsx");
  const portfolio=read("src/features/customers/presentation/CrmPortfolioWorkspace.tsx");
  assert.match(sql,/with \(security_invoker=true\)/);
@@ -497,7 +497,7 @@ test("loyalty signals use verified posted receipts without changing manual relat
  assert.match(portfolio,/effectiveLoyalty==="all"\?"crm_customer_portfolio":"crm_customer_loyalty"/);
 });
 test("campaign financial attribution excludes ambiguous links and reversed settlements",()=>{
- const sql=read("supabase/migrations/20261214184934_crm_verified_legacy_receivable_identity.sql");
+ const sql=read("supabase/migrations-archive/20261214184934_crm_verified_legacy_receivable_identity.sql");
  const ui=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
  assert.match(sql,/having count\(distinct s\.deal_id\)=1/);
  assert.match(sql,/having count\(distinct deal_id\)=1/);
@@ -511,7 +511,7 @@ test("campaign financial attribution excludes ambiguous links and reversed settl
 });
 
 test("customer purchase history uses scoped operational data and explainable opportunities",()=>{
- const sql=read("supabase/migrations/20261214185745_crm_purchase_profile_and_commercial_productivity.sql");
+ const sql=read("supabase/migrations-archive/20261214185745_crm_purchase_profile_and_commercial_productivity.sql");
  const ui=read("src/features/customers/presentation/CustomerCommercialSummary.tsx");
  assert.match(sql,/security invoker/);
  assert.match(sql,/private\.crm_customer_relationship_allowed\(p_org,p_entity,false\)/);
@@ -525,8 +525,8 @@ test("customer purchase history uses scoped operational data and explainable opp
  assert.match(ui,/não previsão de falha/);
 });
 test("commercial productivity and owner suggestions preserve scope and manual confirmation",()=>{
- const sql=read("supabase/migrations/20261214185745_crm_purchase_profile_and_commercial_productivity.sql");
- const owner=read("supabase/migrations/20261214185918_crm_suggest_existing_commercial_owner.sql");
+ const sql=read("supabase/migrations-archive/20261214185745_crm_purchase_profile_and_commercial_productivity.sql");
+ const owner=read("supabase/migrations-archive/20261214185918_crm_suggest_existing_commercial_owner.sql");
  const goals=read("src/features/customers/presentation/CrmGoalsWorkspace.tsx");
  const leads=read("src/features/customers/presentation/CrmLeadsWorkspace.tsx");
  assert.match(sql,/private\.crm_pipeline_permission\(p_org,false\)/);
@@ -543,7 +543,7 @@ test("commercial productivity and owner suggestions preserve scope and manual co
 });
 
 test("creative library keeps assets private and reuses files through tenant-scoped links",()=>{
- const sql=read("supabase/migrations/20261214190308_crm_private_creative_library.sql");
+ const sql=read("supabase/migrations-archive/20261214190308_crm_private_creative_library.sql");
  const ui=read("src/features/customers/presentation/CrmCreativeLibrary.tsx");
  const campaigns=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
  assert.match(sql,/values\('crm-campaign-creatives','crm-campaign-creatives',false,26214400/);
@@ -559,7 +559,7 @@ test("creative library keeps assets private and reuses files through tenant-scop
  assert.match(campaigns,/Criativos vinculados/);
 });
 test("reviewed suggestions become deduplicated internal activities only after confirmation",()=>{
- const sql=read("supabase/migrations/20261214190446_crm_reviewed_suggestion_to_activity.sql");
+ const sql=read("supabase/migrations-archive/20261214190446_crm_reviewed_suggestion_to_activity.sql");
  const ui=read("src/features/customers/presentation/CustomerCommercialSummary.tsx");
  assert.match(sql,/private\.crm_customer_relationship_allowed\(p_org,p_entity,true\)/);
  assert.match(sql,/public\.crm_customer_purchase_profile\(p_org,p_entity\)/);
@@ -656,7 +656,7 @@ test("creative gallery and campaign manager reuse private thumbnails and tenant-
 });
 
 test("editorial materials preserve same-campaign identity and historical content links",()=>{
- const sql=read("supabase/migrations/20261216182235_crm_editorial_content_creative_links.sql");
+ const sql=read("supabase/migrations-archive/20261216182235_crm_editorial_content_creative_links.sql");
  const calendar=read("src/features/customers/presentation/CrmCampaignContentCalendar.tsx");
  const manager=read("src/features/customers/presentation/CrmCampaignCreativeManager.tsx");
  const campaigns=read("src/features/customers/presentation/CrmCampaignsWorkspace.tsx");
