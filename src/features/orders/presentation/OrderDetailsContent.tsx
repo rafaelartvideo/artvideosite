@@ -64,11 +64,10 @@ export function OrderEquipmentDetailsSection({
               </button>
             </PopoverTrigger>
             <PopoverContent align="start" sideOffset={6} className="z-[280] w-72 max-w-[calc(100vw-2rem)] text-sm font-normal normal-case leading-relaxed tracking-normal text-foreground">
-              Equipamento pendente de recebimento. A edição geral está bloqueada. Use Preencher equipamento para registrar os dados, as fotos e o recebimento físico.
+              Use Preencher equipamento para registrar os dados, as fotos e o recebimento físico.
             </PopoverContent>
           </Popover>
         </span> : "Equipamento"} actions={hasPendingEquipment(detail) && onReceiveEquipment ? <AdminButton variant="tertiary" onClick={onReceiveEquipment} loading={receivingLoading}><PackageCheck size={16}/> Preencher equipamento</AdminButton> : undefined}>
-          {hasPendingEquipment(detail) && <p className="mb-3 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">Edição bloqueada enquanto o equipamento estiver pendente. Use <strong>Preencher equipamento</strong> para registrar o recebimento físico.</p>}
           {detail.equipment_received_at && <p className="mb-3 text-xs text-muted-foreground">Recebimento registrado em {new Date(detail.equipment_received_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>}
           <div className="grid gap-5 lg:grid-cols-2">
             <div className="grid min-w-0 content-start gap-3 sm:grid-cols-2">
