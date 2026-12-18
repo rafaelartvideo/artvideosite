@@ -116,6 +116,101 @@ const QUOTED = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
 // Texto que não é executado (heredocs, mensagens de commit/PR) nunca dispara regra.
 const withoutText = (command) => String(command ?? "").replace(STRIP_HEREDOC, "").replace(STRIP_MESSAGES, "$1$2''");
 
+// ---------- merge rotineiro de PR (autorização permanente do responsável) ----------
+// Um PR validado e pronto entra na main sem autorização individual. O que muda produção
+// (banco, Edge Functions) ou o próprio ambiente (hooks, settings, workflows) continua exigindo
+// autorização do responsável, porque depende de ordem de publicação ou de revisão humana.
+const SENSITIVE_PR_PATHS = [
+  [/^supabase\/migrations\//, "migrations do Supabase"],
+  [/^supabase\/functions\/(?!.*\.test\.mjs$)/, "Edge Functions"],
+  [/^\.claude\/(hooks\/|settings)/, "hooks e configuração do ambiente"],
+  [/^\.github\/workflows\//, "workflows do GitHub Actions"],
+];
+const SECRET_PATH = /(^|\/)(\.env(\.[^/]*)?|credentials\.json|[^/]*\.pem|id_rsa[^/]*)$/i;
+const PASSING = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+
+function readPullRequest(number, ctx) {
+  if (ctx.prInfo) return ctx.prInfo(number);
+  try {
+    const raw = execFileSync("gh", ["pr", "view", String(number), "--json", "state,isDraft,mergeable,statusCheckRollup,files"],
+      { cwd: ctx.projectDir, encoding: "utf8", timeout: 8000 });
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
+/** Devolve { reason, secret } quando o PR não pode entrar por merge rotineiro; null quando pode. */
+export function routineMergeProblem(number, ctx) {
+  const pr = readPullRequest(number, ctx);
+  if (!pr) return { reason: "não foi possível consultar o PR no GitHub" };
+  const files = (pr.files ?? []).map((file) => String(file.path ?? file));
+  const secret = files.find((file) => SECRET_PATH.test(file) && !/\.example$/i.test(file));
+  if (secret) return { reason: `o PR altera arquivo que parece conter segredo (${secret})`, secret: true };
+  if (pr.state !== "OPEN") return { reason: "o PR não está aberto" };
+  if (pr.isDraft) return { reason: "o PR está em rascunho" };
+  if (pr.mergeable !== "MERGEABLE") return { reason: `o PR não está limpo para merge (${pr.mergeable ?? "indefinido"})` };
+  const checks = pr.statusCheckRollup ?? [];
+  if (!checks.length) return { reason: "o PR não tem checks aprovados" };
+  const failing = checks.find((check) => !(check.status === "COMPLETED" && PASSING.has(check.conclusion))
+    && !(check.state && PASSING.has(check.state)));
+  if (failing) return { reason: `check pendente ou reprovado (${failing.name ?? failing.context ?? "sem nome"})` };
+  if (files.length >= 100) return { reason: "o PR tem arquivos demais para verificar o que altera" };
+  const sensitive = SENSITIVE_PR_PATHS.filter(([pattern]) => files.some((file) => pattern.test(file))).map(([, label]) => label);
+  if (sensitive.length) return { reason: `o PR altera ${sensitive.join(", ")} e depende de ordem de publicação ou de revisão` };
+  return null;
+}
+
+// ---------- análise por operação ----------
+/** Avalia uma única operação (segmento) de um comando composto. Retorna o motivo do bloqueio ou "". */
+function segmentVerdict(segment, ctx) {
+  const fixed = [
+    [/\bgit\s+push\b.*(\s--force(?![-\w])|\s-f\b|--force-with-lease)/, "push forçado não é permitido."],
+    [/\bgit\b[^;&|\n]*--no-verify\b/, "--no-verify em comando git não é permitido."],
+    [/\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-[a-zA-Z]*f/, "reset --hard e clean -f podem apagar trabalho não commitado."],
+    [/\bgit\s+checkout\s+--\s/, "checkout -- descarta alterações locais."],
+    [/\bgit\s+stash\s+clear\b/, "stash clear descarta todos os stashes; confira o conteúdo e use drop em um específico."],
+    [/\bgit\s+push\b.*(\s--delete\b|\s:[^\s]+)/, "exclusão de branch remota não é permitida."],
+    [/\bgh\s+repo\s+delete\b/, "exclusão de repositório não é permitida."],
+    [/\bsupabase\s+db\s+reset\b/, "supabase db reset apaga o banco e nunca é autorizável."],
+    [/\b(DROP\s+(TABLE|SCHEMA|DATABASE)|TRUNCATE\s+TABLE)\b/i, "DDL destrutivo exige autorização explícita."],
+    [/(^|[;&|(\s])(npm\s+publish|lftp|ftp)(\s|$)/, "publicação ou FTP manual não é permitido por este ambiente."],
+    [/\bgh\s+api\b.*(-X|--method)\s*(DELETE|PUT|PATCH|POST)\b/i, "escrita via API do GitHub não é permitida; use gh pr create/edit."],
+  ];
+  for (const [pattern, reason] of fixed) if (pattern.test(segment)) return reason;
+
+  // Merge local: sincronizar a main local (fast-forward) é rotina; merge com commit dentro da main exige autorização.
+  if (/\bgit\s+merge(?![-\w])/.test(segment) && PROTECTED_BRANCHES.has(currentBranch(ctx))
+    && !/--ff-only\b|--abort\b/.test(segment) && !authorized(ctx, "merge-local-main")) {
+    return "git merge com commit dentro da main exige autorização do responsável (op merge-local-main); para sincronizar use --ff-only.";
+  }
+
+  if (/\bgh\s+pr\s+merge\b/.test(segment)) {
+    if (/(^|\s)--admin\b/.test(segment)) return "--admin ignora as regras de proteção do GitHub e não é permitido.";
+    const number = segment.split(/\bgh\s+pr\s+merge\b/)[1].split(/\s+/).find((token) => /^#?\d+$/.test(token))?.replace("#", "");
+    if (!number) return "informe o número do PR (gh pr merge <número>).";
+    const problem = routineMergeProblem(number, ctx);
+    if (!problem) return "";
+    if (!problem.secret && authorized(ctx, "merge", "prs", number)) return "";
+    return `merge do PR ${number} não é rotineiro: ${problem.reason}. ${problem.secret ? "Remova o arquivo do PR." : "Resolva o impedimento ou peça ao responsável a autorização (op merge)."}`;
+  }
+
+  if (/\bgit\s+push\b/.test(segment)) {
+    const toMain = /(^|[\s"'])(HEAD:)?(refs\/heads\/)?(main|master)([\s"']|$|:)/.test(segment);
+    const positional = segment.split(/\bgit\s+push\b/)[1].split(/\s+/).filter((token) => token && !token.startsWith("-"));
+    const bareOnProtected = positional.length <= 1 && PROTECTED_BRANCHES.has(currentBranch(ctx));
+    if ((toMain || bareOnProtected) && !authorized(ctx, "push-main")) {
+      return "push direto para a main exige autorização do responsável (op push-main); abra um PR e use gh pr merge.";
+    }
+  }
+  if (/\bsupabase\s+(db\s+push|migration\s+(repair|up))\b/.test(segment) && !/--dry-run/.test(segment) && !authorized(ctx, "db-push")) {
+    return "operação de banco Supabase exige autorização do responsável (op db-push).";
+  }
+  const fn = segment.match(/\bsupabase\s+functions\s+(deploy|delete)\s+([\w-]+)/);
+  if (fn && !authorized(ctx, "functions-" + fn[1], "functions", fn[2])) {
+    return `supabase functions ${fn[1]} ${fn[2]} exige autorização do responsável (op functions-${fn[1]}).`;
+  }
+  return "";
+}
+
 /** Retorna { decision: "allow" | "deny", reason? } */
 export function evaluate(input, ctx) {
   const tool = String(input.tool_name ?? "");
@@ -154,40 +249,11 @@ export function evaluate(input, ctx) {
     const onlyCleanups = segments(full).every((s) => cleanupVerdict(s, ctx) === "ok" || !/(^|\s)(rm|Remove-Item)\b/i.test(s));
     if (hasRecursiveRemoval && !onlyCleanups) return deny("remoção recursiva fora dos diretórios gerados permitidos.");
 
-    const fixed = [
-      [/\bgit\s+push\b.*(\s--force(?![-\w])|\s-f\b|--force-with-lease)/, "push forçado não é permitido."],
-      [/\bgit\b[^;&|\n]*--no-verify\b/, "--no-verify em comando git não é permitido."],
-      [/\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-[a-zA-Z]*f/, "reset --hard e clean -f podem apagar trabalho não commitado."],
-      [/\bgit\s+checkout\s+--\s/, "checkout -- descarta alterações locais."],
-      [/\bgit\s+push\b.*(\s--delete\b|\s:[^\s]+)/, "exclusão de branch remota não é permitida."],
-      [/\bgh\s+repo\s+delete\b/, "exclusão de repositório não é permitida."],
-      [/\bsupabase\s+db\s+reset\b/, "supabase db reset apaga o banco e nunca é autorizável."],
-      [/\b(DROP\s+(TABLE|SCHEMA|DATABASE)|TRUNCATE\s+TABLE)\b/i, "DDL destrutivo exige autorização explícita."],
-      [/(^|[;&|(\s])(npm\s+publish|lftp|ftp)(\s|$)/, "publicação ou FTP manual não é permitido por este ambiente."],
-      [/\bgh\s+api\b.*(-X|--method)\s*(DELETE|PUT|PATCH|POST)\b/i, "escrita via API do GitHub não é permitida; use gh pr create/edit."],
-    ];
-    for (const [pattern, reason] of fixed) if (pattern.test(command)) return deny(reason);
-
-    // Merge local: liberado em branch de desenvolvimento (sincronizar com a main); nunca dentro da main.
-    if (/(^|[;&|(\s])git\s+merge(?![-\w])/.test(command) && PROTECTED_BRANCHES.has(currentBranch(ctx))) {
-      if (!authorized(ctx, "merge-local-main")) return deny("git merge dentro da main exige autorização do responsável (op merge-local-main).");
-    }
-
-    const merge = command.match(/\bgh\s+pr\s+merge\s+(?:[^\s;&|]*\s+)*?#?(\d+)/);
-    if (/\bgh\s+pr\s+merge\b/.test(command)) {
-      if (!merge || !authorized(ctx, "merge", "prs", merge[1])) {
-        return deny(`gh pr merge exige autorização do responsável para o PR indicado (op merge${merge ? ", PR " + merge[1] : ""}).`);
-      }
-    }
-    if (/\bgit\s+push\b(?=.*(^|[\s"'])(HEAD:)?(refs\/heads\/)?(main|master)([\s"']|$|:))/.test(command) && !authorized(ctx, "push-main")) {
-      return deny("push para main exige autorização do responsável (op push-main).");
-    }
-    if (/\bsupabase\s+(db\s+push|migration\s+(repair|up))\b/.test(command) && !/--dry-run/.test(command) && !authorized(ctx, "db-push")) {
-      return deny("operação de banco Supabase exige autorização do responsável (op db-push).");
-    }
-    const fn = command.match(/\bsupabase\s+functions\s+(deploy|delete)\s+([\w-]+)/);
-    if (fn && !authorized(ctx, "functions-" + fn[1], "functions", fn[2])) {
-      return deny(`supabase functions ${fn[1]} ${fn[2]} exige autorização do responsável (op functions-${fn[1]}).`);
+    // Cada operação de um comando composto é analisada isoladamente (a consulta posterior à main
+    // em "git push origin feat/x; gh run list --branch main" não contamina o push).
+    for (const segment of segments(command)) {
+      const verdict = segmentVerdict(segment, ctx);
+      if (verdict) return deny(verdict);
     }
   }
 

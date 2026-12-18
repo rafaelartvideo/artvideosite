@@ -9,7 +9,7 @@ import { evaluate } from "./guard-lib.mjs";
 const project = mkdtempSync(path.join(tmpdir(), "uw-project-"));
 for (const dir of ["dist", "dist-crm", "node_modules/.vite", "src"]) mkdirSync(path.join(project, dir), { recursive: true });
 const home = mkdtempSync(path.join(tmpdir(), "uw-home-"));
-const ctx = (extra = {}) => ({ projectDir: project, home, now: Date.now(), branch: "feat/x", tracked: (rel) => rel.startsWith("src"), ...extra });
+const ctx = (extra = {}) => ({ projectDir: project, home, now: Date.now(), branch: "feat/x", prInfo: () => null, tracked: (rel) => rel.startsWith("src"), ...extra });
 const bash = (command, extra) => evaluate({ tool_name: "Bash", tool_input: { command } }, ctx(extra)).decision;
 
 function authorize(...cli) {
@@ -87,4 +87,55 @@ test("o runner devolve o código 2 ao bloquear", () => {
   const run = (command) => spawnSync(process.execPath, [path.resolve(".claude/hooks/guard.mjs")], { input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }), env: { ...process.env, CLAUDE_PROJECT_DIR: project, UNION_GUARD_HOME: home }, encoding: "utf8" });
   assert.equal(run("git reset --hard").status, 2);
   assert.equal(run("npm run build:crm").status, 0);
+});
+
+const okPr = (over = {}) => ({ state: "OPEN", isDraft: false, mergeable: "MERGEABLE", statusCheckRollup: [{ name: "Validate release", status: "COMPLETED", conclusion: "SUCCESS" }], files: [{ path: "src/a.ts" }], ...over });
+
+test("merge rotineiro de PR validado é automático; o que não é rotineiro exige autorização", () => {
+  const merge = (pr, command = "gh pr merge 77 --squash") => bash(command, { prInfo: () => pr });
+  assert.equal(merge(okPr()), "allow");
+  assert.equal(merge(okPr(), "gh pr merge #77 --squash --delete-branch"), "allow");
+  for (const pr of [
+    okPr({ isDraft: true }), okPr({ mergeable: "CONFLICTING" }), okPr({ mergeable: "UNKNOWN" }), okPr({ state: "MERGED" }),
+    okPr({ statusCheckRollup: [] }),
+    okPr({ statusCheckRollup: [{ name: "x", status: "COMPLETED", conclusion: "FAILURE" }] }),
+    okPr({ statusCheckRollup: [{ name: "x", status: "IN_PROGRESS", conclusion: "" }] }),
+    okPr({ files: [{ path: "supabase/migrations/20261218200000_x.sql" }] }),
+    okPr({ files: [{ path: "supabase/functions/device-capture/index.ts" }] }),
+    okPr({ files: [{ path: ".claude/hooks/guard-lib.mjs" }] }), okPr({ files: [{ path: ".claude/settings.json" }] }),
+    okPr({ files: [{ path: ".github/workflows/deploy-hostgator.yml" }] }),
+    okPr({ files: [{ path: "config/.env.production" }] }),
+  ]) assert.equal(merge(pr), "deny", JSON.stringify(pr).slice(0, 90));
+  assert.equal(merge(okPr(), "gh pr merge 77 --squash --admin"), "deny", "--admin ignora a proteção do GitHub");
+  assert.equal(merge(okPr(), "gh pr merge --squash"), "deny", "sem número do PR");
+  assert.equal(bash("gh pr merge 77 --squash"), "deny", "sem conseguir consultar o PR");
+  assert.equal(merge(okPr({ files: Array.from({ length: 100 }, (_, i) => ({ path: "src/f" + i + ".ts" })) })), "deny");
+  assert.equal(merge(okPr({ files: [{ path: "supabase/functions/_shared/br-phone.test.mjs" }] })), "allow", "testes de função não publicam nada");
+});
+
+test("PR com banco, função ou ambiente segue o caminho autorizado; segredo nunca passa", () => {
+  authorize("--op", "merge", "--prs", "88");
+  const withFiles = (path) => bash("gh pr merge 88 --squash", { prInfo: () => okPr({ files: [{ path }] }) });
+  assert.equal(withFiles("supabase/migrations/x.sql"), "allow");
+  assert.equal(withFiles("src/.env"), "deny", "autorização não libera segredo");
+});
+
+test("cada operação de um comando composto é analisada isoladamente", () => {
+  for (const command of [
+    "git push origin feat/pacote-melhorias-20261218 2>&1 | tail -2; gh run list --branch main --limit 4",
+    "git push -u origin feat/x && gh run list --branch main",
+    "gh run list --branch main --json status; gh run view 123 --log-failed; gh run watch 5; gh run rerun 9 --failed",
+    "gh pr checks 346 && git push origin feat/x",
+    "git fetch origin main && git merge --ff-only origin/main",
+    "git stash push -m x; git stash drop stash@{0}",
+    "git pull --ff-only origin main", "git rebase origin/main", "git worktree add ../w -b feat/y origin/main",
+  ]) assert.equal(bash(command), "allow", command);
+  assert.equal(bash("git fetch origin main && git merge --ff-only origin/main", { branch: "main" }), "allow", "sincronizar a main local");
+  assert.equal(bash("git pull --ff-only", { branch: "main" }), "allow");
+  assert.equal(bash("git merge origin/feat/y", { branch: "main" }), "deny", "merge com commit dentro da main");
+  assert.equal(bash("git push origin feat/x; git push origin main"), "deny", "a segunda operação continua bloqueada");
+  assert.equal(bash("gh run list --branch main && git push origin HEAD:main"), "deny");
+  assert.equal(bash("git push", { branch: "main" }), "deny", "push sem destino dentro da main");
+  assert.equal(bash("git push", { branch: "feat/x" }), "allow");
+  assert.equal(bash("git stash clear"), "deny");
 });
