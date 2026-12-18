@@ -20,7 +20,7 @@ test("eventos possuem explicações e configuração gravada no atendimento",()=
  const panel=read("src/features/service-types/presentation/ServiceTypesAdminPanel.tsx");
  assert.match(ui,/<CrmHelp label=\{String\(label\)\}/);
  assert.match(ui,/Não alterar situação/);
- assert.match(ui,/Restaurar padrão/);
+ assert.match(panel,/headerActions=.*Restaurar padrão/);
  assert.match(panel,/situation_flow:\{\.\.\.situationFlow,enabled:flowEnabled/);
  assert.match(panel,/<ServiceTypeSituationFlow/);
  assert.match(panel,/queryKeys\.orders\.all/);
@@ -75,7 +75,7 @@ test("fluxo usa situações cadastradas com SLA e modal padrão, com ativo no he
  for(const source of [ui,standard]){assert.match(source,/<OrderSituationFields/);assert.match(source,/headerActions=\{<FToggle label="Ativa"/);}
  assert.match(fields,/<FHoursInput label="Prazo SLA \(horas\)"/);
  assert.match(panel,/onLinkSla=\{canManageSla\?/);
- assert.match(panel,/headerActions=\{<FToggle label="Ativo"/);
+ assert.match(panel,/headerActions=\{<><FToggle label="Ativo"/);
 });
 
 test("uma atribuição usa o prazo herdado e materializa apenas um vínculo por situação",async()=>{
@@ -120,7 +120,7 @@ test("modal largo com navegação única, prazo inline e seleção manual direta
  assert.match(ui,/onValueChange=\{selected=>update\(String\(key\),selected\)\}/);
  assert.match(ui,/<SituationDeadline key=\{selectedSituation.id\}/);
  assert.match(ui,/manualLinks=slaLinks.filter\(link=>!targetIds.has\(link.situation_id\)\)/);
- assert.match(ui,/ariaLabel="Adicionar situação manual"/);
+ assert.match(ui,/<CatalogSearchSelect label="Adicionar situação manual"/);
  assert.match(ui,/next===hours/);
  assert.match(panel,/mergeAutomaticSlaLinks\(form.selectedSituations, flowTargets\)/);
  assert.match(panel,/manageSla: canManageSla/);
@@ -130,15 +130,13 @@ test("modal largo com navegação única, prazo inline e seleção manual direta
 
 test("dropdown de situações mostra a cor cadastrada na opção e no valor selecionado",()=>{
  const ui=read("src/features/service-types/presentation/ServiceTypeSituationFlow.tsx");
- const controls=read("src/shared/ui/admin/AdminFormControls.tsx");
- const primitive=read("src/shared/ui/primitives/select.tsx");
+ const catalog=read("src/shared/ui/admin/CatalogCombobox.tsx");
  assert.match(ui,/situationColor=\(s:Situation\)=>s.color/);
  assert.match(ui,/colorDot:defaultSituation\?situationColor\(defaultSituation\):undefined/);
- assert.equal((ui.match(/label:optionLabel\(s\),colorDot:situationColor\(s\)/g)||[]).length,2);
- assert.match(controls,/colorDot\?: string \| null/);
- assert.match(controls,/option.colorDot && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full/);
- assert.match(controls,/backgroundColor: option.colorDot/);
- // Radix copies the selected item's text subtree to the trigger.
- assert.match(primitive,/<SelectPrimitive.ItemText>\{children\}<\/SelectPrimitive.ItemText>/);
- assert.match(controls,/<SelectValue \/>/);
+ assert.match(ui,/<CatalogSearchSelect ariaLabel=\{String\(label\)\}/);
+ assert.equal((ui.match(/label:optionLabel\(s\),colorDot:situationColor\(s\)/g)||[]).length,3);
+ assert.match(catalog,/colorDot:option.colorDot/);
+ assert.match(catalog,/backgroundColor:option.colorDot/);
+ assert.match(catalog,/backgroundColor:selectedOption.colorDot/);
+ assert.match(catalog,/selectionOnly allowCreate=\{false\}/);
 });

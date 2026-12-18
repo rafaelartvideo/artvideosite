@@ -8,6 +8,7 @@ export type CatalogOption = {
   id: string;
   name: string;
   meta?: string;
+  colorDot?: string | null;
 };
 
 export function normalizeCatalogValue(value: unknown) {
@@ -149,6 +150,7 @@ export function CatalogCombobox({
             className={cn(
               inputClassName || INPUT,
               "pr-9",
+              selectedOption?.colorDot && searchDraft === null && "pl-8",
               !inputClassName && "h-[42px]",
               error && "border-red-500 focus:border-red-500 focus:ring-red-500/40",
               disabled && "disabled:cursor-default disabled:bg-muted/60 disabled:text-muted-foreground disabled:opacity-70 disabled:focus:ring-0",
@@ -156,6 +158,7 @@ export function CatalogCombobox({
               selectedId && !selectionOnly && !freeText && "border-emerald-500/40 bg-emerald-500/5",
             )}
           />
+          {selectedOption?.colorDot && searchDraft === null && <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-2.5 -translate-y-1/2 rounded-full" style={{backgroundColor:selectedOption.colorDot}}/>}
           <ChevronDown size={15} className={cn("pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-transform", open && "rotate-180")} />
         </div>
       </PopoverAnchor>
@@ -197,6 +200,7 @@ export function CatalogCombobox({
               )}
             >
               <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", selected ? "border-primary bg-primary text-white" : "border-border text-transparent")}><Check size={11} /></span>
+              {option.colorDot && <span aria-hidden="true" className="mt-1 size-2.5 shrink-0 rounded-full" style={{backgroundColor:option.colorDot}}/>}
               <span className="min-w-0 flex-1">
                 <span className={cn("block truncate text-xs font-bold", selected ? "text-[var(--admin-link-text,var(--primary))]" : "text-popover-foreground")}>{option.name}</span>
                 {option.meta && <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{option.meta}</span>}
@@ -240,12 +244,12 @@ export function CatalogCombobox({
 /** Select an existing record with the same local search as Nova OS. */
 export function CatalogSearchSelect({label,ariaLabel,value,options,onValueChange,disabled,required,error,placeholder}:{
   label?:string; ariaLabel?:string; value:string|number;
-  options:ReadonlyArray<{value:string|number;label:string}>;
+  options:ReadonlyArray<{value:string|number;label:string;colorDot?:string|null}>;
   onValueChange:(value:string)=>void; disabled?:boolean; required?:boolean;error?:string;placeholder?:string;
 }){
   const selectedId=String(value??"");
   const empty=options.find(option=>String(option.value)==="");
-  const records=options.filter(option=>String(option.value)!=="").map(option=>({id:String(option.value),name:option.label}));
+  const records=options.filter(option=>String(option.value)!=="").map(option=>({id:String(option.value),name:option.label,colorDot:option.colorDot}));
   const selected=records.find(option=>option.id===selectedId);
   return <CatalogCombobox label={label||ariaLabel||"Selecionar cadastro"} showLabel={Boolean(label)}
     selectionOnly allowCreate={false} allowClear={Boolean(empty)&&!required}
