@@ -1,8 +1,8 @@
 import { flowEnabled } from "@/features/service-types/domain/situation-flow.mjs";
 import { completeServiceAddress, orderNeedsServiceAddress, pickupPeriod } from "../domain/order-automatic-flow.mjs";
 import { useRef, type Dispatch, type SetStateAction } from "react";
-import { collectProvisionalFields, hasPendingEquipment } from "../domain/order-provisional-equipment";
-import { confirmOrderEquipmentReceipt } from "../infrastructure/orders.repository";
+import { collectProvisionalFields, hasPendingEquipment, receiptHistoryNote } from "../domain/order-provisional-equipment";
+import { confirmOrderEquipmentReceipt, createServiceOrderHistoryNote } from "../infrastructure/orders.repository";
 import { buildOrderPayload, buildEquipmentReceiptPayload, buildTechnicalValuesPayload, prepareOrderForm } from "./order-form";
 import { getOrderEditState, getOrderSubmissionStatus } from "./order-management";
 import { findActiveEquipmentWarranty,identifiableSerial } from "../infrastructure/order-active-warranty.repository";
@@ -119,6 +119,8 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
   if(provisionalEdit){
     const received=await confirmOrderEquipmentReceipt(organizationId,submission.orderId);
     if(received.error){showToast({msg:"Dados salvos. Recebimento ainda pendente: "+formatError(received.error),type:"error"});void workspace.reloadWorkspace().catch(()=>{});return false;}
+    // Responsável e data/hora vêm de equipment_received_by/at (histórico da OS); a nota lista o que foi preenchido.
+    if(userId)void createServiceOrderHistoryNote({serviceOrderId:submission.orderId,authorId:userId,content:receiptHistoryNote(editingOrder?.equipment_provisional_fields)}).then(({error})=>{if(error)console.warn("[ORDERS] receipt history note failed:",error);});
   }
   if(!editingOrder && !isDisposal && !provisionalCreate){try{await persistNewOrderEntryChecklist(submission.orderId,organizationId);}catch(error){formState.setPendingCreatedOrderId(submission.orderId);showToast({msg:`A OS foi criada, mas o checklist de entrada precisa ser finalizado: ${formatError(error)}`,type:"error"});return false;}}
   creationRequestIdRef.current=null;formState.setPendingCreatedOrderId(null);if(editingOrder)showToast({msg:provisionalEdit?"Recebimento físico registrado com sucesso!":"OS atualizada com sucesso!",type:"success"});void workspace.reloadWorkspace().catch(error=>{console.warn("[OS] Falha ao atualizar cache após salvar:",error);});return submission.orderId;

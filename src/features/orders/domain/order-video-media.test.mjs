@@ -62,3 +62,14 @@ test("Usar celular envia e reproduz vídeo pelo mesmo canal das fotos, sem novo 
   assert.ok(mobile.includes("sendOrderVideo"));
   assert.ok(mobile.includes("<video src={viewQuotePhoto.url} controls"));
 });
+
+test("recebimento físico registra no histórico os campos preenchidos e o Salvar não fica travado", async () => {
+  const m = await compile("src/features/orders/domain/order-provisional-equipment.ts");
+  assert.equal(m.receiptHistoryNote(["receipt"]), "Recebimento físico confirmado.");
+  assert.equal(
+    m.receiptHistoryNote(["receipt", "serial_number", "photo_label", "technical:123e4567-e89b-12d3-a456-426614174000", "serial_number"]),
+    "Recebimento físico confirmado. Equipamento preenchido: número de série, foto da etiqueta, dados técnicos.",
+  );
+  assert.ok(read("src/features/orders/application/useOrderEditorWorkflow.ts").includes("createServiceOrderHistoryNote"));
+  assert.ok(!read("src/features/orders/presentation/OrderEditorPage.tsx").includes("disabled={!form.confirm_equipment_receipt"));
+});
