@@ -5,3 +5,10 @@ node_modules
 
 /dist-crm/
 /dist-site/
+
+# ambiente local Claude Code
+.claude/metrics/
+.claude/settings.local.json
+
+# navegador do Playwright (snapshots do MCP)
+.playwright-mcp/
