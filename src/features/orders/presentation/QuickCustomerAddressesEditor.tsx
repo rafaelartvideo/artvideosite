@@ -3,7 +3,7 @@ import { AddressFields } from "@/shared/ui/address/AddressFields";
 import { AddressMapLink } from "@/shared/ui/address/AddressMapLink";
 import { emptyAddress, validateCustomerAddress, type Address } from "@/lib/address";
 import { BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
-import { FInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 
 export function newQuickCustomerAddress(isDefault = false): Address {
   return {
@@ -70,10 +70,7 @@ export function QuickCustomerAddressesEditor({
           {!disabled && <button type="button" onClick={() => remove(index)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50" aria-label={`Remover endereço ${index + 1}`} title="Remover endereço"><Trash2 size={15} /></button>}
         </div>
 
-        <AddressFields value={address} onChange={next => update(index, { ...address, ...next })} inputClassName={INPUT} required={required} errors={errorsVisible ? validateCustomerAddress(address) : undefined} />
-        <div className="mt-4">
-          <FInput label="Link de localização" disabled={disabled} type="url" placeholder="Google Maps, Waze, Apple Maps..." value={address.shared_map_url || ""} onChange={(event: any) => update(index, { ...address, shared_map_url: event.target.value })} />
-        </div>
+        <AddressFields value={address} onChange={next => update(index, { ...address, ...next })} inputClassName={INPUT} required={required} disabled={disabled} lookupInitialZip={false} showMapLink errors={errorsVisible ? validateCustomerAddress(address) : undefined} />
       </div>)}
     </div>}
   </Section>;

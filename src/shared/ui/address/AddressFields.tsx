@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AddressLocationFields } from "./AddressLocationFields";
 import { LoaderCircle } from "lucide-react";
 import {
   emptyAddress, fetchAddressByZipCode, formatZipCode,
@@ -10,7 +11,8 @@ export function AddressFields({
   onChange,
   inputClassName,
   labelClassName = "text-xs font-bold text-[#5a6a82] uppercase tracking-wide",
-  twoColumns = false,
+  showMapLink = false,
+  showReference = false,
   required = false,
   errors = {},
   disabled = false,
@@ -21,6 +23,8 @@ export function AddressFields({
   inputClassName: string;
   labelClassName?: string;
   twoColumns?: boolean;
+  showMapLink?: boolean;
+  showReference?: boolean;
   required?: boolean;
   errors?: CustomerAddressFieldErrors;
   disabled?: boolean;
@@ -50,6 +54,7 @@ export function AddressFields({
         // can fill city/UF even when no street or neighborhood is returned.
         const current=latest.current.value;
         const next={...current};
+        if (current.state !== value.state || current.city !== value.city) return;
         for(const key of ["street","neighborhood","city","state"] as const){
           if(current[key]===value[key] && address[key]) next[key]=address[key]!;
         }
@@ -62,7 +67,7 @@ export function AddressFields({
 
   const update = (key: keyof Address, nextValue: string) => onChange({ ...value, [key]: nextValue });
   const label = (title: string, key: keyof Address) => <label className={`${labelClassName} mb-1.5 block`}>
-    {title}{required && key !== "complement" && <span className="ml-0.5 text-red-600 dark:text-red-400" aria-hidden="true">*</span>}
+    {title}{required && key !== "complement" && key !== "shared_map_url" && key !== "reference" && <span className="ml-0.5 text-red-600 dark:text-red-400" aria-hidden="true">*</span>}
   </label>;
   const errorText = (key: keyof Address) => {
     const message = errors[key as CustomerAddressField];
@@ -77,7 +82,10 @@ export function AddressFields({
         aria-invalid={Boolean(errors[key as CustomerAddressField]) || undefined}
         onChange={(event) => update(key, event.target.value)}
         disabled={disabled}
-        required={required && key !== "complement"}
+        required={required && key !== "complement" && key !== "shared_map_url" && key !== "reference"}
+        aria-label={title}
+        type={key === "shared_map_url" ? "url" : "text"}
+        placeholder={key === "shared_map_url" ? "Google Maps, Waze, Apple Maps..." : undefined}
         autoComplete="off"
       />
       {errorText(key)}
@@ -88,6 +96,7 @@ export function AddressFields({
     <div className="relative min-w-0">
     <input
       className={`${inputClassName}${loadingZip ? " pr-10" : ""}`}
+      aria-label="CEP"
       aria-busy={loadingZip}
       value={value.zip_code}
       aria-invalid={Boolean(errors.zip_code) || undefined}
@@ -105,28 +114,15 @@ export function AddressFields({
     {errorText("zip_code")}
   </div>;
 
-  if (twoColumns) return <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+  return <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
     {zipField}
-    {field("street", "Rua / Logradouro", "min-w-0")}
-    {field("number", "Número", "min-w-0")}
-    {field("complement", "Complemento", "min-w-0")}
-    {field("neighborhood", "Bairro", "min-w-0")}
-    {field("city", "Cidade", "min-w-0")}
-    {field("state", "Estado (UF)", "min-w-0 sm:col-span-2")}
-  </div>;
-
-  return <div className="space-y-4">
-    <div className="grid gap-4 sm:grid-cols-2">
-      {zipField}
-      {field("number", "Número")}
-    </div>
+    {field("number", "Número")}
+    <AddressLocationFields value={value} onChange={location => onChange({...value,...location})}
+      disabled={disabled} required={required} errors={errors} inputClassName={inputClassName}/>
     {field("street", "Rua / Logradouro")}
-    <div className="grid gap-4 sm:grid-cols-2">
-      {field("complement", "Complemento")}
-      {field("neighborhood", "Bairro")}
-      {field("city", "Cidade")}
-      {field("state", "Estado (UF)")}
-    </div>
+    {showReference && field("reference", "Referência", "min-w-0 sm:col-span-2")}
+    {field("complement", "Complemento", showMapLink ? "min-w-0" : "min-w-0 sm:col-span-2")}
+    {showMapLink && field("shared_map_url", "Link de localização")}
   </div>;
 }
 

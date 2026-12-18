@@ -171,7 +171,7 @@ export type QuickSalesCustomerInput = {
   type:"PF"|"PJ";name:string;document:string;whatsapp:string;email?:string;
   address:{
     zip_code:string;street:string;number:string;neighborhood:string;
-    city:string;state:string;complement?:string;reference?:string;
+    city:string;state:string;complement?:string;reference?:string;shared_map_url?:string;
   };
 };
 export async function createSalesQuickCustomer(organizationId:string,input:QuickSalesCustomerInput):Promise<QuickSalesCustomer> {

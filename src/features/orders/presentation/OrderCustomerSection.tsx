@@ -142,7 +142,7 @@ export function OrderCustomerSection({
                 <div className="sm:col-span-2"><FInput label="E-mail" type="email" disabled={saving} error={customerFieldErrors.email} value={customerDraft.email} onChange={(e: any) => { clearCustomerFieldError("email"); setCustomerDraft({ ...customerDraft, email: e.target.value }); }} /></div>
               </div>
               {!hideAddress && <Section title="Endereço do cliente">
-                <AddressFields value={customerAddressDraft} onChange={setCustomerAddressDraft} inputClassName={INPUT} />
+                <AddressFields value={customerAddressDraft} onChange={setCustomerAddressDraft} inputClassName={INPUT} showMapLink disabled={saving} lookupInitialZip={false} />
               </Section>}
               {hasPermission("customers.edit") && <BtnPrimary onClick={saveCustomer} loading={saving} loadingText="Salvando...">Salvar dados</BtnPrimary>}
             </div>

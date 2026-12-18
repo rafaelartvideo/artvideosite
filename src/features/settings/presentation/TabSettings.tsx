@@ -5,7 +5,8 @@ import { CircleHelp } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useCompanySettingsQuery, useSaveCompanySettingsMutation } from "./useCompanySettingsQuery";
 import { AdminSegmentedControl, BtnPrimary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
-import { FInput, FPhoneInput } from "@/shared/ui/admin/AdminFormControls";
+import { AddressFields } from "@/shared/ui/address/AddressFields";
+import { FInput, FPhoneInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { Toast } from "@/shared/ui/admin/AdminFeedback";
 import { ImageUpload } from "@/shared/ui/admin/AdminMedia";
 import { formatCnpj, formatCpf, formatPhone, isValidBrazilianPhone, isValidCnpj, isValidCpf, isValidEmail, normalizeDigits } from "@/shared/domain/formatters";
@@ -193,15 +194,17 @@ export function TabSettings({ onBack, identityOnly = false }: {
           <div className="min-w-0 w-full"><FPhoneInput label="Telefone" error={fieldErrors.company_phone} value={form.company_phone} disabled={!canEditContacts || busy} onChange={(event: any) => update("company_phone", event.target.value)} /></div>
           <div className="min-w-0 w-full"><FInput label="E-mail" type="email" autoComplete="email" error={fieldErrors.company_email} value={form.company_email} disabled={!canEditContacts || busy} onChange={(event: any) => update("company_email", event.target.value.trimStart())} /></div>
         </div></Section>
-        <Section title="Endereço"><div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="min-w-0 w-full"><FInput label="CEP" inputMode="numeric" maxLength={9} placeholder="00000-000" error={fieldErrors.company_zip_code} value={form.company_zip_code} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_zip_code", formatZipCode(event.target.value))} /></div>
-          <div className="min-w-0 w-full"><FInput label="Rua / Logradouro" value={form.company_street} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_street", event.target.value)} /></div>
-          <div className="min-w-0 w-full"><FInput label="Número" inputMode="numeric" value={form.company_number} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_number", event.target.value.replace(/[^0-9A-Za-z/-]/g, ""))} /></div>
-          <div className="min-w-0 w-full"><FInput label="Complemento" value={form.company_complement} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_complement", event.target.value)} /></div>
-          <div className="min-w-0 w-full"><FInput label="Bairro" value={form.company_neighborhood} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_neighborhood", event.target.value)} /></div>
-          <div className="min-w-0 w-full"><FInput label="Cidade" value={form.company_city} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_city", event.target.value)} /></div>
-          <div className="min-w-0 w-full"><FInput label="Estado / UF" maxLength={2} value={form.company_state} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_state", event.target.value.replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 2))} /></div>
-        </div></Section>
+        <Section title="Endereço">
+          <AddressFields inputClassName={INPUT} lookupInitialZip={false} disabled={!canEditOfficialData || busy}
+            errors={{zip_code:fieldErrors.company_zip_code}}
+            value={{zip_code:form.company_zip_code,number:form.company_number,state:form.company_state,city:form.company_city,neighborhood:form.company_neighborhood,street:form.company_street,complement:form.company_complement}}
+            onChange={address=>{
+              update("company_zip_code",address.zip_code);update("company_number",address.number.replace(/[^0-9A-Za-z/-]/g,""));
+              update("company_state",address.state);update("company_city",address.city);
+              update("company_neighborhood",address.neighborhood);update("company_street",address.street);
+              update("company_complement",address.complement);
+            }}/>
+        </Section>
 
         </>}
         {(identityOnly || section === "branding") && <Section title="Identidade visual"><p className="mb-3 text-xs text-muted-foreground">As logos são opcionais. Para deixar os documentos ou o menu sem logo, remova a imagem e clique em Salvar.</p><div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">

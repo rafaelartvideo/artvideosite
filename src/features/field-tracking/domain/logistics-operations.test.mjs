@@ -65,13 +65,14 @@ test("coleta sem agendamento aparece na logística e não pode ser atribuída an
  assert.match(workspace,/period\(job\)/);
  assert.match(repo,/status==="assigned"&&!hasLogisticsSchedule\(job\)/);
  assert.match(location,/<FToggle label="Usar endereço cadastrado do cliente"/);
- assert.match(location,/sm:grid-cols-3/);
- assert.match(location,/sm:col-span-3/);
- const labels=["CEP","Número","Estado","Cidade","Bairro","Rua","Complemento"];
- const addressStart=location.indexOf('{!previewAddress && <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">');
- assert.ok(addressStart>=0,"campos manuais aparecem apenas sem endereço cadastrado selecionado");
+ assert.match(location,/sm:col-span-2/);
+ const addressStart=location.indexOf('{!previewAddress && <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">');
+ assert.ok(addressStart>=0,"campos manuais em duas colunas aparecem apenas sem endereço cadastrado selecionado");
  const address=location.slice(addressStart,location.indexOf("{children}",addressStart));
- assert.ok(labels.every((label,i)=>address.indexOf('label="'+label+'"')>=0&&(i===0||address.indexOf('label="'+label+'"')>address.indexOf('label="'+labels[i-1]+'"'))));
+ const fields=['label="CEP"','label="Número"','<AddressLocationFields','label="Rua"','label="Complemento"'];
+ assert.ok(fields.every((field,i)=>address.indexOf(field)>=0&&(i===0||address.indexOf(field)>address.indexOf(fields[i-1]))));
+ const shared=readFileSync(new URL("../../../shared/ui/address/AddressLocationFields.tsx",import.meta.url),"utf8");
+ assert.match(shared,/label="Estado \(UF\)"[\s\S]*?label="Cidade"[\s\S]*?label="Bairro"/);
  assert.doesNotMatch(location,/AdminActiveStateButton|OrderAddressSelect/);
 });
 

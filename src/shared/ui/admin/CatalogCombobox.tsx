@@ -50,6 +50,8 @@ export function CatalogCombobox({
   onSearchTextChange,
   showLabel = true,
   error,
+  freeText = false,
+  inputClassName,
 }: {
   label: string;
   value: string;
@@ -73,6 +75,9 @@ export function CatalogCombobox({
   onSearchTextChange?: (value: string) => void;
   showLabel?: boolean;
   error?: string;
+  /** Plain searchable text with suggestions, without catalog-create warnings. */
+  freeText?: boolean;
+  inputClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState<string | null>(null);
@@ -81,7 +86,7 @@ export function CatalogCombobox({
   const query = normalizeCatalogValue(selectionOnly ? searchDraft ?? "" : value);
   const selectedOption = options.find(option => option.id === selectedId) || null;
   const exactOption = findExactCatalogOption(options, inputValue);
-  const duplicateOption = !selectionOnly && exactOption && exactOption.id !== selectedId ? exactOption : null;
+  const duplicateOption = !freeText && !selectionOnly && exactOption && exactOption.id !== selectedId ? exactOption : null;
 
   React.useEffect(() => {
     if (disabled) { setOpen(false); setSearchDraft(null); }
@@ -142,12 +147,13 @@ export function CatalogCombobox({
               setOpen(true);
             }}
             className={cn(
-              INPUT,
-              "h-[42px] pr-9",
+              inputClassName || INPUT,
+              "pr-9",
+              !inputClassName && "h-[42px]",
               error && "border-red-500 focus:border-red-500 focus:ring-red-500/40",
               disabled && "disabled:cursor-default disabled:bg-muted/60 disabled:text-muted-foreground disabled:opacity-70 disabled:focus:ring-0",
               duplicateOption && "border-amber-400 focus:border-amber-500 focus:ring-amber-400/30",
-              selectedId && !selectionOnly && "border-emerald-500/40 bg-emerald-500/5",
+              selectedId && !selectionOnly && !freeText && "border-emerald-500/40 bg-emerald-500/5",
             )}
           />
           <ChevronDown size={15} className={cn("pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-transform", open && "rotate-180")} />
@@ -168,7 +174,7 @@ export function CatalogCombobox({
       >
         <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
           <Search size={13} className="shrink-0" />
-          <span>{query ? "Resultados encontrados" : selectionOnly ? "Selecionar cadastro" : "Cadastros recentes"}</span>
+          <span>{query ? "Resultados encontrados" : freeText ? "Sugestões" : selectionOnly ? "Selecionar cadastro" : "Cadastros recentes"}</span>
         </div>
         <div
           className="max-h-40 overflow-y-auto overscroll-contain p-1.5 [scrollbar-gutter:stable]"
@@ -222,7 +228,7 @@ export function CatalogCombobox({
           Usar cadastro
         </button>
       </div>
-    ) : !selectionOnly && selectedId && selectedOption ? (
+    ) : !freeText && !selectionOnly && selectedId && selectedOption ? (
       <p className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-[var(--admin-success-text,#065f46)]"><Check size={11} /> Cadastro existente selecionado.</p>
     ) : helperText ? (
       <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{helperText}</p>

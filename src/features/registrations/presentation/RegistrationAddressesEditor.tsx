@@ -70,17 +70,19 @@ export function RegistrationAddressesEditor({
           {!disabled && <button type="button" onClick={() => remove(index)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50" aria-label={`Remover endereço ${index + 1}`} title="Remover endereço"><Trash2 size={15} /></button>}
         </div>
 
+        <div className="mb-4">
+          <FInput label="Tipo / Apelido" required={required} disabled={disabled} value={address.type || ""} onChange={(event: any) => update(index, { ...address, type: event.target.value })} />
+        </div>
         <AddressFields
           value={address}
           required={required}
+          disabled={disabled}
+          lookupInitialZip={false}
+          showMapLink
           errors={errorsVisible ? validateCustomerAddress(address) : undefined}
           onChange={next => update(index, { ...address, ...next })}
-          inputClassName={`${INPUT} ${disabled ? "pointer-events-none opacity-70" : ""}`}
+          inputClassName={INPUT}
         />
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <FInput label="Tipo / Apelido" required={required} disabled={disabled} value={address.type || ""} onChange={(event: any) => update(index, { ...address, type: event.target.value })} />
-          <FInput label="Link de localização" disabled={disabled} type="url" placeholder="Google Maps, Waze, Apple Maps..." value={address.shared_map_url || ""} onChange={(event: any) => update(index, { ...address, shared_map_url: event.target.value })} />
-        </div>
       </div>)}
     </div>}
   </Section>;

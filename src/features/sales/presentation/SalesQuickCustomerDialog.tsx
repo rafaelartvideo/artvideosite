@@ -1,8 +1,9 @@
-import { INPUT, FInput, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
+import { INPUT, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
+import { AddressFields } from "@/shared/ui/address/AddressFields";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { MapPin, Search, UserPlus } from "lucide-react";
-import { fetchAddressByZipCode, formatZipCode, validateCustomerAddress, type Address } from "@/lib/address";
+import { MapPin, UserPlus } from "lucide-react";
+import { emptyAddress, normalizeSharedMapUrl, validateCustomerAddress, type Address } from "@/lib/address";
 import { isValidCnpj, isValidCpf, isValidEmail } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
@@ -18,10 +19,7 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
   const [document,setDocument]=useState("");
   const [whatsapp,setWhatsapp]=useState("");
   const [email,setEmail]=useState("");
-  const [address,setAddress]=useState<Partial<Address>>({
-    zip_code:"",street:"",number:"",neighborhood:"",city:"",state:"",
-  });
-  const [cepLoading,setCepLoading]=useState(false);
+  const [address,setAddress]=useState<Address>({...emptyAddress});
   const [error,setError]=useState<string|null>(null);
   const validation=validateCustomerAddress(address);
   const invalid=Boolean(name.trim().length<3 ||
@@ -29,20 +27,6 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
     whatsapp.replace(/\D/g,"").length<10||
     (email.trim()&&!isValidEmail(email))||
     Object.keys(validation).length>0);
-  const changeAddress=(key:keyof Address,value:string)=>
-    setAddress(previous=>({...previous,[key]:value}));
-
-  const lookupCep=async()=>{
-    setError(null);
-    setCepLoading(true);
-    try{
-      const result=await fetchAddressByZipCode(address.zip_code||"");
-      if(!result)throw new Error("CEP não encontrado.");
-      setAddress(previous=>formatZipCode(previous.zip_code||"")===formatZipCode(address.zip_code||"")?({...previous,...result}):previous);
-    }catch(e){
-      setError(systemErrorMessage(e,"Não foi possível consultar o CEP."));
-    }finally{setCepLoading(false);}
-  };
   const mutation=useMutation({
     mutationFn:()=>createSalesQuickCustomer(organizationId,{
       type,name:name.trim(),document,whatsapp,email:email.trim(),
@@ -55,6 +39,7 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
         state:address.state||"",
         complement:address.complement||"",
         reference:address.reference||"",
+        shared_map_url:normalizeSharedMapUrl(address.shared_map_url),
       },
     }),
     onSuccess:onSaved,
@@ -68,7 +53,7 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
     bodyClassName="max-h-[min(74dvh,690px)] overflow-y-auto"
     footer={<div className="flex w-full justify-end gap-2">
       <AdminButton variant="secondary" size="sm" disabled={mutation.isPending} onClick={onClose}>Fechar</AdminButton>
-      <AdminButton size="sm" disabled={invalid||mutation.isPending||cepLoading}
+      <AdminButton size="sm" disabled={invalid||mutation.isPending}
         loading={mutation.isPending} onClick={()=>{setError(null);mutation.mutate();}}>
         <UserPlus size={15}/> Cadastrar e selecionar
       </AdminButton>
@@ -109,51 +94,8 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
       </div>
       <div className="space-y-3 border-t border-border pt-4">
         <h3 className="flex items-center gap-2 text-sm font-semibold"><MapPin size={15}/> Endereço</h3>
-        <div className="grid gap-3 sm:grid-cols-[170px_minmax(0,1fr)]">
-          <label className="space-y-1 text-xs font-semibold"><span><RequiredFieldLabel label="CEP" required/></span>
-            <div className="flex gap-1">
-              <div className="min-w-0 flex-1"><FInput value={address.zip_code||""} loading={cepLoading} aria-label="CEP" inputMode="numeric" maxLength={9}
-                onChange={e=>changeAddress("zip_code",formatZipCode(e.target.value))}
-                onBlur={()=>{if((address.zip_code||"").replace(/\D/g,"").length===8)void lookupCep();}}
-                className="h-[42px] px-2 md:h-9 md:py-1.5 md:text-xs"/></div>
-              <button type="button" onClick={()=>void lookupCep()} disabled={cepLoading}
-                aria-label="Consultar CEP" className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-border">
-                <Search size={16}/>
-              </button>
-            </div>
-          </label>
-          <label className="space-y-1 text-xs font-semibold"><span><RequiredFieldLabel label="Rua / logradouro" required/></span>
-            <input value={address.street||""} onChange={e=>changeAddress("street",e.target.value)}
-              className={INPUT+" h-[42px] md:h-9 md:py-1.5 md:text-xs"}/>
-          </label>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="space-y-1 text-xs font-semibold"><span><RequiredFieldLabel label="Número" required/></span>
-            <input value={address.number||""} onChange={e=>changeAddress("number",e.target.value)}
-              className={INPUT+" h-[42px] md:h-9 md:py-1.5 md:text-xs"}/>
-          </label>
-          <label className="space-y-1 text-xs font-semibold"><span>Complemento</span>
-            <input value={address.complement||""} onChange={e=>changeAddress("complement",e.target.value)}
-              className={INPUT+" h-[42px] md:h-9 md:py-1.5 md:text-xs"}/>
-          </label>
-          <label className="space-y-1 text-xs font-semibold"><span><RequiredFieldLabel label="Bairro" required/></span>
-            <input value={address.neighborhood||""} onChange={e=>changeAddress("neighborhood",e.target.value)}
-              className={INPUT+" h-[42px] md:h-9 md:py-1.5 md:text-xs"}/>
-          </label>
-          <label className="space-y-1 text-xs font-semibold"><span><RequiredFieldLabel label="Cidade" required/></span>
-            <input value={address.city||""} onChange={e=>changeAddress("city",e.target.value)}
-              className={INPUT+" h-[42px] md:h-9 md:py-1.5 md:text-xs"}/>
-          </label>
-          <label className="space-y-1 text-xs font-semibold"><span><RequiredFieldLabel label="Estado (UF)" required/></span>
-            <input value={address.state||""} maxLength={2}
-              onChange={e=>changeAddress("state",e.target.value.toUpperCase())}
-              className={INPUT+" h-[42px] md:h-9 md:py-1.5 md:text-xs"}/>
-          </label>
-          <label className="space-y-1 text-xs font-semibold"><span>Referência</span>
-            <input value={address.reference||""} onChange={e=>changeAddress("reference",e.target.value)}
-              className={INPUT+" h-[42px] md:h-9 md:py-1.5 md:text-xs"}/>
-          </label>
-        </div>
+        <AddressFields value={address} onChange={setAddress} required disabled={mutation.isPending} inputClassName={INPUT} showMapLink showReference/>
+
       </div>
       
       {error&&<p role="alert" className="rounded-lg border border-destructive/20 p-3 text-xs text-destructive">

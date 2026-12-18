@@ -1,6 +1,6 @@
-import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { type Dispatch, type RefObject, type SetStateAction } from "react";
 import { VerifiedWhatsAppPhoneInput } from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
-import { Link2, LoaderCircle, Search } from "lucide-react";
+import { LoaderCircle, Search } from "lucide-react";
 import { validateCustomerAddress, type Address } from "@/lib/address";
 import type { CustomerFieldErrors, CustomerForm } from "../domain/customer-form";
 import { AddressFields } from "@/shared/ui/address/AddressFields";
@@ -34,7 +34,6 @@ type Props = {
 };
 
 export function CreateCustomerPage(props: Props) {
-  const [sharedAddressOpen, setSharedAddressOpen] = useState(false);
   const {
     open: createOpen, form: createForm, setForm: setCreateForm,
     address: createAddress, setAddress: setCreateAddress, addressValidationAttempted, fieldErrors, setFieldErrors, saving, canCreate,
@@ -76,30 +75,9 @@ export function CreateCustomerPage(props: Props) {
             </Section>
             <Section
               title="Dados de endereço"
-              actions={
-                <AdminButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setSharedAddressOpen(value => !value)}
-                  disabled={saving}
-                  className="border-[#0057e7]/30 text-[#0057e7] hover:bg-[#0057e7]/5"
-                >
-                  <Link2 size={13} /> Endereço enviado pelo cliente
-                </AdminButton>
-              }
             >
               <div className="space-y-4">
-                {(sharedAddressOpen || createAddress.shared_map_url) && (
-                  <FInput
-                    label="Link compartilhado do endereço"
-                    type="url"
-                    placeholder="Cole o link do Google Maps, Waze, Apple Maps..."
-                    value={createAddress.shared_map_url || ""}
-                    onChange={(e: any) => setCreateAddress({ ...createAddress, shared_map_url: e.target.value })}
-                    hint="O link ficará vinculado ao endereço principal do cliente."
-                  />
-                )}
-                <AddressFields value={createAddress} onChange={setCreateAddress} inputClassName={INPUT} required errors={addressValidationAttempted ? validateCustomerAddress(createAddress) : undefined} />
+                <AddressFields value={createAddress} onChange={setCreateAddress} inputClassName={INPUT} disabled={saving} required showMapLink errors={addressValidationAttempted ? validateCustomerAddress(createAddress) : undefined} />
               </div>
             </Section>
           </div>
