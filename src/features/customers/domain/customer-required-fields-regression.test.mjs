@@ -98,7 +98,7 @@ test("lista de Cadastros mantém cache e volta à posição anterior", () => {
 test("cadastros usam a mesma ordem em duas colunas e localização opcional na última linha", () => {
   const fields = read("src/shared/ui/address/AddressFields.tsx");
   const options = read("src/shared/ui/address/AddressLocationFields.tsx");
-  assert.match(fields, /sm:grid-cols-2[\s\S]*?\{zipField\}[\s\S]*?field\("number", "Número"\)[\s\S]*?<AddressLocationFields[\s\S]*?field\("street", "Rua \/ Logradouro"\)[\s\S]*?field\("complement", "Complemento"[\s\S]*?field\("shared_map_url", "Link de localização"\)/);
+  assert.match(fields, /sm:grid-cols-2[\s\S]*?\{zipField\}[\s\S]*?field\("number", "Número"\)[\s\S]*?<AddressLocationFields[\s\S]*?field\("street", "Rua \/ Logradouro"\)[\s\S]*?field\("complement", "Complemento"[\s\S]*?field\("shared_map_url", "Link de localização", "min-w-0 sm:col-span-2"\)/);
   assert.match(options, /label="Estado \(UF\)"[\s\S]*?label="Cidade"[\s\S]*?label="Bairro"/);
   assert.match(options, /servicodados\.ibge\.gov\.br/);
   assert.match(options, /"Zona rural"/);
