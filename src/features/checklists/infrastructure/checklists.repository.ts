@@ -164,7 +164,7 @@ async function loadOrderChecklistById(checklistId: string): Promise<OrderCheckli
   const itemsBase = (itemsResult.data ?? []) as Omit<OrderChecklistItem, "media">[];
   const itemIds = itemsBase.map(item => item.id);
   const mediaResult = itemIds.length
-    ? await supabase.from("service_order_checklist_item_media").select("id,item_id,media_id,media:media(id,bucket_id,storage_path,file_name)").in("item_id", itemIds).order("created_at")
+    ? await supabase.from("service_order_checklist_item_media").select("id,item_id,media_id,media:media(id,bucket_id,storage_path,file_name,mime_type)").in("item_id", itemIds).order("created_at")
     : { data: [], error: null };
   if (mediaResult.error) throw mediaResult.error;
   const mediaRows = (mediaResult.data ?? []) as Array<OrderChecklistMedia & { item_id: string }>;

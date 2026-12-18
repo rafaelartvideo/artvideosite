@@ -82,7 +82,7 @@ export type ChecklistAdminData = {
 export type OrderChecklistMedia = {
   id: string;
   media_id: string;
-  media?: { id: string; bucket_id: string; storage_path: string; file_name: string } | null;
+  media?: { id: string; bucket_id: string; storage_path: string; file_name: string; mime_type?: string | null } | null;
 };
 
 export type OrderChecklistItem = {
