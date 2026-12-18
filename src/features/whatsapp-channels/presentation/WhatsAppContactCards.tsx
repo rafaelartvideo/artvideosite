@@ -1,4 +1,4 @@
-import { MessageCircle, UserRound } from "lucide-react";
+import { Link2, MessageCircle, UserRound } from "lucide-react";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 
 export const CONTACT_CARD_PREFIX = "UNION_CONTACTS_V1\n";
@@ -25,9 +25,10 @@ export function contactPhoneForConversation(phone: SharedContactPhone) {
  * Cartão de contato recebido no WhatsApp. Receber ou exibir o cartão não cria protocolo nem conversa:
  * a ação só aparece com a permissão de nova conversa e abre o formulário já preenchido.
  */
-export function WhatsAppContactCards({ body, onStartConversation }: {
+export function WhatsAppContactCards({ body, onStartConversation, onLinkToOrder }: {
   body: string | null | undefined;
   onStartConversation?: (name: string, phone: string) => void;
+  onLinkToOrder?: (name: string, phone: string) => void;
 }) {
   const contacts = parseContactCards(body);
   if (!contacts?.length) {
@@ -40,10 +41,14 @@ export function WhatsAppContactCards({ body, onStartConversation }: {
         <p className="min-w-0 truncate text-sm font-semibold">{contact.name || "Contato sem nome"}</p>
       </div>
       {contact.phones.length === 0 && <p className="mt-2 text-xs text-muted-foreground">Sem telefone no cartão.</p>}
-      {contact.phones.map(phone => <div key={phone.digits} className="mt-2 flex items-center justify-between gap-2">
+      {contact.phones.map(phone => <div key={phone.digits} className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">{phone.display || phone.digits}</span>
+        <span className="flex shrink-0 items-center gap-1">
+        {onLinkToOrder && <AdminButton variant="tertiary" size="sm" aria-label={`Vincular ${contact.name || phone.digits} a uma OS`}
+          onClick={() => onLinkToOrder(contact.name, contactPhoneForConversation(phone))}><Link2 size={14}/> Vincular a uma OS</AdminButton>}
         {onStartConversation && <AdminButton variant="tertiary" size="sm" aria-label={`Nova conversa com ${contact.name || phone.digits}`}
           onClick={() => onStartConversation(contact.name, contactPhoneForConversation(phone))}><MessageCircle size={14}/> Conversar</AdminButton>}
+        </span>
       </div>)}
     </div>)}
   </div>;
