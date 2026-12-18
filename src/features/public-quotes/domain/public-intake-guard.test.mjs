@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { PUBLIC_INTAKE_HONEYPOT, buildIntakeGuard } from "./public-intake-guard.mjs";
 import {
   HONEYPOT_FIELD, MIN_FILL_MS, checkHumanSignals, contactDigits, guardMessage,
-  sanitizeRepairParams, sanitizeServicePayload,
+  sanitizeRepairParams, sanitizeServicePayload, clientAddress, submissionFingerprintSource,
 } from "../../../../supabase/functions/public-quote-intake/intake.mjs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -78,4 +78,40 @@ test("os dois assistentes enviam o campo oculto e o horário de abertura", () =>
   assert.ok(honeypot.includes('aria-hidden="true"'));
   assert.ok(honeypot.includes("tabIndex={-1}"));
   assert.ok(honeypot.includes('autoComplete="off"'));
+});
+
+test("limite por origem usa o IP da plataforma e ignora x-forwarded-for forjado", () => {
+  const h = (entries) => new Headers(entries);
+  assert.equal(clientAddress(h({ "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "1.1.1.1" })), "203.0.113.7");
+  assert.equal(clientAddress(h({ "x-real-ip": "198.51.100.2" })), "198.51.100.2");
+  assert.equal(clientAddress(h({ "x-forwarded-for": "9.9.9.9" })), "unknown");
+});
+
+test("reenvio idêntico é reconhecido; pedido diferente do mesmo cliente não", () => {
+  const repair = { p_service_id: "s1", p_brand_id: "b1", p_customer_message: "TV  sem imagem" };
+  const base = submissionFingerprintSource("submit_repair", "11988887777", repair, null);
+  assert.equal(submissionFingerprintSource("submit_repair", "11988887777", { ...repair, p_customer_message: " tv sem imagem " }, null), base);
+  assert.notEqual(submissionFingerprintSource("submit_repair", "11988887777", { ...repair, p_brand_id: "b2" }, null), base);
+  assert.notEqual(submissionFingerprintSource("submit_repair", "11988887777", { ...repair, p_customer_message: "Som falhando" }, null), base);
+
+  const selection = { variant_id: "v1", quantity: 1, date: "2026-12-20", slot: "manha", attendance_mode: "onsite", brand_name: "X" };
+  const service = (sel, descricao = "") => submissionFingerprintSource("submit_service", "11988887777", null, { p_selection: sel, p_form: { descricao } });
+  assert.equal(service({ ...selection, media_token_hash: "a".repeat(64) }), service({ ...selection, media_token_hash: "b".repeat(64) }));
+  assert.equal(service({ slot: "manha", ...selection }), service(selection));
+  assert.notEqual(service({ ...selection, date: "2026-12-21" }), service(selection));
+  assert.notEqual(service(selection, "outro local"), service(selection));
+});
+
+test("envio simultâneo recebe aviso de aguardar; falha libera a reserva", () => {
+  assert.match(guardMessage("in_progress"), /Aguarde alguns segundos/);
+  const fn = read("../../../../supabase/functions/public-quote-intake/index.ts");
+  assert.ok(fn.includes("clientAddress(req.headers)"));
+  assert.ok(!fn.includes("x-forwarded-for"));
+  assert.ok(fn.includes("p_fingerprint: fingerprint, p_protocol: protocol"));
+  assert.ok(fn.includes('if (guard?.reason === "in_progress") return reply({ success: false, error: guardMessage("in_progress") }, 409);'));
+  assert.equal(fn.split("await release();").length - 1, 3, "release no erro da RPC, na recusa e na exceção");
+  const sql = read("../../../../supabase/migrations/20261218192000_public_quote_intake_rate_limits.sql");
+  assert.ok(sql.includes("on conflict (bucket) do update"));
+  assert.ok(sql.includes("returning true into v_claimed;"));
+  assert.ok(sql.includes("create or replace function public.public_quote_intake_release_v1(p_fingerprint text, p_contact_key text)"));
 });

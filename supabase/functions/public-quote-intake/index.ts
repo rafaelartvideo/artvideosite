@@ -6,7 +6,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { CORS } from "../_shared/artvideo-store.ts";
 import {
-  checkHumanSignals, contactDigits, guardMessage, sanitizeRepairParams, sanitizeServicePayload,
+  checkHumanSignals, clientAddress, contactDigits, guardMessage, sanitizeRepairParams, sanitizeServicePayload,
+  submissionFingerprintSource,
 } from "./intake.mjs";
 
 const headers = { ...CORS, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
@@ -19,9 +20,6 @@ async function opaqueKey(scope: string, value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`artvideo:quote:${scope}:${value}:${secret}`));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
-const remoteAddress = (req: Request) => req.headers.get("cf-connecting-ip")
-  || req.headers.get("x-real-ip")
-  || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers });
@@ -33,8 +31,16 @@ Deno.serve(async (req: Request) => {
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { persistSession: false },
   });
-  const ipKey = await opaqueKey("ip", remoteAddress(req));
+  const ipKey = await opaqueKey("ip", clientAddress(req.headers));
   const action = String(body.action || "");
+  // Reserva do envio idêntico, liberada se o envio falhar (o cliente corrige e reenvia).
+  let claim: { fingerprint: string; contactKey: string } | null = null;
+  const release = async () => {
+    if (!claim) return;
+    const current = claim;
+    claim = null;
+    await admin.rpc("public_quote_intake_release_v1", { p_fingerprint: current.fingerprint, p_contact_key: current.contactKey });
+  };
 
   try {
     if (action === "reserve_protocol") {
@@ -63,27 +69,36 @@ Deno.serve(async (req: Request) => {
       : contactDigits(form.whatsapp, form.phone);
     if (!contact) return reply({ success: false, error: "Informe um telefone ou WhatsApp válido." }, 400);
     const protocol = String(repair?.p_protocol ?? service?.p_protocol);
-    const serviceRef = repair ? String(repair.p_service_id ?? "") : String((service?.p_selection as Params)?.variant_id ?? "");
     const contactKey = await opaqueKey("contact", contact);
-    const fingerprint = await opaqueKey("fingerprint", `${action}:${contact}:${serviceRef}`);
+    const fingerprint = await opaqueKey("fingerprint", submissionFingerprintSource(action, contact, repair, service));
 
     const { data: guard, error: guardError } = await admin.rpc("public_quote_intake_guard_v1", {
-      p_action: "submit", p_ip_key: ipKey, p_contact_key: contactKey, p_fingerprint: fingerprint,
+      p_action: "submit", p_ip_key: ipKey, p_contact_key: contactKey, p_fingerprint: fingerprint, p_protocol: protocol,
     });
     if (guardError) return reply({ success: false, error: guardMessage("unavailable") }, 503);
     if (guard?.reason === "duplicate" && guard.duplicate_protocol) {
       return reply({ success: true, protocol: guard.duplicate_protocol, duplicate: true });
     }
+    if (guard?.reason === "in_progress") return reply({ success: false, error: guardMessage("in_progress") }, 409);
     if (!guard?.allowed) return reply({ success: false, error: guardMessage(guard?.reason) }, 429);
+    claim = { fingerprint, contactKey };
 
     const { data, error } = repair
       ? await admin.rpc("submit_public_quote_request", repair)
       : await admin.rpc("submit_public_service_quote_v1", service!);
-    if (error) return reply({ success: false, error: "Não foi possível enviar o orçamento. Tente novamente." }, 503);
-    if (!data?.success) return reply({ success: false, error: data?.error || "Não foi possível enviar o orçamento." }, 422);
+    if (error) {
+      await release();
+      return reply({ success: false, error: "Não foi possível enviar o orçamento. Tente novamente." }, 503);
+    }
+    if (!data?.success) {
+      await release();
+      return reply({ success: false, error: data?.error || "Não foi possível enviar o orçamento." }, 422);
+    }
+    claim = null;
     await admin.rpc("public_quote_intake_remember_v1", { p_fingerprint: fingerprint, p_protocol: protocol });
     return reply({ ...data, success: true, protocol });
   } catch {
+    try { await release(); } catch { /* a reserva expira sozinha em 2 minutos */ }
     return reply({ success: false, error: guardMessage("unavailable") }, 503);
   }
 });

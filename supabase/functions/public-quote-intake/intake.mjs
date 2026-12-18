@@ -54,11 +54,37 @@ export function sanitizeServicePayload(body) {
   return { p_form, p_address, p_selection, p_protocol };
 }
 
+/** Endereço da origem para os limites. cf-connecting-ip é definido pela plataforma do Supabase em
+ * toda requisição; x-forwarded-for não é usado porque o primeiro item vem do cliente e pode ser
+ * trocado a cada envio para fugir do limite. */
+export function clientAddress(headers) {
+  const read = (name) => String(headers?.get?.(name) ?? "").trim();
+  return read("cf-connecting-ip") || read("x-real-ip") || "unknown";
+}
+
+const normalizeText = (value) => String(value ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+const stableJson = (value) => Array.isArray(value) ? "[" + value.map(stableJson).join(",") + "]"
+  : value && typeof value === "object"
+    ? "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + stableJson(value[key])).join(",") + "}"
+    : JSON.stringify(value ?? null);
+
+/** Conteúdo que identifica um envio repetido (duplo clique, rede lenta). Inclui marca, mensagem
+ * e seleção para que dois pedidos diferentes do mesmo cliente não sejam tratados como repetidos. */
+export function submissionFingerprintSource(action, contact, repair, service) {
+  if (repair) {
+    return [action, contact, repair.p_service_id ?? "", repair.p_brand_id ?? "", normalizeText(repair.p_customer_message)].join("|");
+  }
+  // media_token_hash fica de fora: é o segredo das fotos, não o conteúdo do pedido.
+  const { media_token_hash: _media, ...selection } = service?.p_selection ?? {};
+  return [action, contact, stableJson(selection), normalizeText(service?.p_form?.descricao)].join("|");
+}
+
 /** Mensagens ao cliente: nunca revelam qual regra bloqueou além do necessário. */
 export function guardMessage(reason) {
   switch (reason) {
     case "too_fast": return "Confira os dados e envie novamente em alguns segundos.";
     case "rate_contact": return "Já recebemos solicitações recentes deste contato. Aguarde nosso retorno pelo WhatsApp ou tente mais tarde.";
+    case "in_progress": return "Estamos registrando a sua solicitação. Aguarde alguns segundos antes de enviar de novo.";
     case "rate_ip": return "Muitas solicitações em pouco tempo. Tente novamente mais tarde ou fale conosco pelo WhatsApp.";
     default: return "Não foi possível enviar a solicitação. Atualize a página e tente novamente.";
   }

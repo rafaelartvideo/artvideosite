@@ -4,8 +4,9 @@ do $test$
 declare
   fn text;
   private_fns text[] := array[
-    'public.public_quote_intake_guard_v1(text,text,text,text)',
-    'public.public_quote_intake_remember_v1(text,text)'
+    'public.public_quote_intake_guard_v1(text,text,text,text,text)',
+    'public.public_quote_intake_remember_v1(text,text)',
+    'public.public_quote_intake_release_v1(text,text)'
   ];
 begin
   foreach fn in array private_fns loop
