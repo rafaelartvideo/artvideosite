@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { useEffect, useState, useRef } from "react";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronDown, ClipboardList, Cpu, LoaderCircle, RotateCcw, UserRound } from "lucide-react";
@@ -28,7 +29,7 @@ function Field({ label, value }: { label: string; value?: string | null }) {
 function date(value: string | null | undefined) {
   if (!value) return "";
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? "" : parsed.toLocaleDateString("pt-BR");
+  return Number.isNaN(parsed.getTime()) ? "" : formatDateTime(parsed);
 }
 function document(value: string | null | undefined) {
   const digits=String(value || "").replace(/\D/g,"");

@@ -73,3 +73,13 @@ test("recebimento físico registra no histórico os campos preenchidos e o Salva
   assert.ok(read("src/features/orders/application/useOrderEditorWorkflow.ts").includes("createServiceOrderHistoryNote"));
   assert.ok(!read("src/features/orders/presentation/OrderEditorPage.tsx").includes("disabled={!form.confirm_equipment_receipt"));
 });
+
+test("eventos reais exibem data e hora completas pelo formatador compartilhado", () => {
+  for (const [file, text] of [
+    ["src/features/nfse/presentation/NfsePage.tsx", "formatDateTime(draft.created_at)"],
+    ["src/features/inventory/presentation/InventorySaleWindowStatus.tsx", "formatDateTime(batch.received_at)"],
+    ["src/features/platform-billing/presentation/UnionPlatformFinance.tsx", "formatDateTime(charge.paid_at)"],
+    ["src/features/marketplace/presentation/MarketplaceRequestsPanel.tsx", "formatDateTime(item.created_at)"],
+    ["src/features/telephony/presentation/PbxCrmContactPanel.tsx", "formatDateTime(parsed)"],
+  ]) assert.ok(read(file).includes(text), file);
+});
