@@ -1417,7 +1417,7 @@ test("Nova OS can minimize and detach without remounting the order controller",a
   const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
   const detached=read("src/features/orders/presentation/useDetachedOrderEditor.ts");
   assert.match(editor,/minimizable=\{!saving\}/);
-  assert.match(editor,/ariaLabel="Destacar janela"/);
+  assert.match(editor,/<AdminButton[^>]*aria-label="Destacar janela"[^>]*className="hidden md:inline-flex"[^>]*>[\s\S]*?Destacar janela<\/AdminButton>/);
   assert.match(editor,/ariaLabel="Reintegrar janela"/);
   assert.match(tab,/createPortal\(<PortalContainerProvider/);
   assert.match(tab,/customerLookupScope\.current\.open && !customerLookupScope\.current\.customerId/);

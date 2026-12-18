@@ -86,7 +86,7 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
   if (embeddedDialog) return <AdminDialog
     open onClose={closePage} title="Nova OS" description="Cadastre os dados do atendimento"
     draggable floating modal showOverlay={false} minimizable={!saving} minimizedTitle="Nova OS" minimizedDescription={selectedCustomer?.full_name || selectedCustomer?.trade_name || "Cadastro em andamento"} nestedScrollAssist
-    headerActions={onDetach && <AdminIconButton ariaLabel="Destacar janela" title="Destacar janela" className="hidden md:inline-flex" onClick={onDetach} disabled={saving || preparingEmbedded}><ExternalLink size={15}/></AdminIconButton>}
+    headerActions={onDetach && <AdminButton variant="secondary" size="sm" aria-label="Destacar janela" title="Destacar janela" className="hidden md:inline-flex" onClick={onDetach} disabled={saving || preparingEmbedded}><ExternalLink size={15}/> Destacar janela</AdminButton>}
     preparing={preparingEmbedded} preparingText="Carregando Nova OS..."
     className="!h-[min(78dvh,760px)] !w-[calc(100vw-1rem)] !max-w-[930px] sm:!w-[calc(100vw-2rem)] max-md:!h-[calc(100dvh-var(--admin-shell-header-height,4rem)-0.5rem)]"
     bodyClassName="!min-h-0 !min-w-0 !flex-1 !overflow-y-auto !overscroll-contain !p-0 [scrollbar-gutter:stable] [touch-action:pan-y]"
