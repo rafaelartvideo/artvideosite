@@ -7,7 +7,9 @@ Complementa `2026-12-18-publication-plan.md`. Estado verificado em produção (c
 - `service-order-tracking` e `public-quote-intake` ainda não existem em produção.
 - Estado dos PRs na `main`: #338, #339, #340, #341, #345 e #347 já entraram. Pendentes: #342 (migration 190000), #343 (191000 + função de rastreio + site), #344 (192000 + função de orçamentos + site) e #346 (migration 200000 + funções `device-capture` e `union-whatsapp-webhook` + site).
 
-Regra: **banco → função → site**. O que o agente faz sozinho está marcado com 🤖. O que exige a autorização do responsável está marcado com 🔐; os comandos de autorização rodam no terminal do responsável (prefixo `!` no Claude Code).
+Regra: **banco → função → site**. Não há mais hook nem comando de autorização: o controle é o das permissões nativas do Claude Code (`.claude/settings.json`).
+
+**Andamento em 18/12/2026:** backup gerenciado do Supabase conferido (físico diário, último às 09:02 UTC, sem PITR); baseline adotado (histórico 1079 → 1, cópia em `supabase_migrations.schema_migrations_pre_baseline`); migrations 190000, 191000, 192000 e 200000 aplicadas por `supabase db push` a partir da pasta de publicação; `union-whatsapp-inbox` publicada (#348).
 
 ## Etapa 0 — preparação 🔐 (responsável)
 
@@ -18,7 +20,6 @@ Regra: **banco → função → site**. O que o agente faz sozinho está marcado
 ## Etapa 1 — PR sem efeito no banco 🔐
 
 ```bash
-! node .claude/hooks/authorize.mjs --op merge --prs 342
 ```
 Depois o agente roda `gh pr merge 342 --squash` (a migration 190000 passa a existir na `main`, sem ser aplicada).
 
@@ -43,7 +44,6 @@ supabase db push --dry-run     # deve listar só 190000, 191000, 192000 e 200000
 Autorizações:
 
 ```bash
-! node .claude/hooks/authorize.mjs --op db-push
 supabase db push                # aplica 190000, 191000, 192000 e 200000, em ordem
 ```
 
@@ -52,7 +52,6 @@ supabase db push                # aplica 190000, 191000, 192000 e 200000, em ord
 Funções (autorizar e rodar da mesma pasta):
 
 ```bash
-! node .claude/hooks/authorize.mjs --op functions-deploy --functions service-order-tracking,public-quote-intake,device-capture,union-whatsapp-webhook
 supabase functions deploy service-order-tracking --no-verify-jwt
 supabase functions deploy public-quote-intake --no-verify-jwt
 supabase functions deploy device-capture --no-verify-jwt
@@ -68,7 +67,6 @@ Rollback das funções: republicar a versão anterior de `device-capture` e do w
 Só depois das etapas 2 e 3:
 
 ```bash
-! node .claude/hooks/authorize.mjs --op merge --prs 343,344,346
 ```
 Ordem: #343 (rastreio), #344 (orçamentos; o segundo a entrar precisa de `git merge origin/main` por causa da linha de testes do `package.json`), #346 (pacote de melhorias; tirar do rascunho com `gh pr ready 346` depois da revisão final). Cada merge dispara o deploy no HostGator (`deploy-hostgator.yml`).
 
@@ -76,6 +74,6 @@ Ordem: #343 (rastreio), #344 (orçamentos; o segundo a entrar precisa de `git me
 
 Logs das funções, taxa de 429, orçamentos por dia e 404 do rastreio legado. Só depois: migrations de revogação das RPCs antigas e exclusão das 4 funções de diagnóstico (plano, etapas 8 e 9). Nada disso é feito antes do fim da observação.
 
-## O que o agente não faz
+## Proteções que continuam
 
-`supabase db push`, `adopt.sql`, deploy ou exclusão de função e merge de PR com migration/função/hook. Todos continuam bloqueados pelo hook sem autorização criada pelo responsável.
+Push forçado, `reset --hard`, `clean`, `db reset`, exclusão de função/branch remota e `--no-verify` seguem negados em `permissions.deny`. A fase 2 (revogar RPCs antigas e excluir as quatro funções de diagnóstico) só depois da observação de 24 a 72 h.
