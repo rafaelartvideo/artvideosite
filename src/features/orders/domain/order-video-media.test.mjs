@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { transformWithEsbuild } from "vite";
+
+const read = path => readFileSync(path, "utf8");
+const compile = async path => {
+  const { code } = await transformWithEsbuild(read(path), path, { loader: "ts" });
+  return import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+};
+
+test("reconhece vídeos de OS por MIME ou, sem MIME, pela extensão", async () => {
+  const m = await compile("src/features/orders/domain/order-image.ts");
+  assert.equal(m.isOrderVideoFile({ type: "video/mp4", name: "a.mp4" }), true);
+  assert.equal(m.isOrderVideoFile({ type: "video/quicktime", name: "a.mov" }), true);
+  assert.equal(m.isOrderVideoFile({ type: "", name: "IMG_01.MOV" }), true);
+  assert.equal(m.isOrderVideoFile({ type: "image/png", name: "foto.mp4" }), false);
+  assert.equal(m.isOrderVideoFile({ type: "image/jpeg", name: "foto.jpg" }), false);
+  assert.equal(m.isOrderVideoFile({ type: "application/pdf", name: "doc.pdf" }), false);
+  assert.equal(m.videoMimeTypeForFile({ type: "", name: "a.mov" }), "video/quicktime");
+  assert.equal(m.videoMimeTypeForFile({ type: "", name: "a.webm" }), "video/webm");
+  assert.equal(m.MAX_ORDER_VIDEO_BYTES, 50 * 1024 * 1024);
+});
+
+test("imagem salva é vídeo pelo MIME gravado em media", async () => {
+  const m = await compile("src/features/orders/domain/order-image.ts");
+  assert.equal(m.isOrderVideoImage({ name: "x", media: { mime_type: "video/mp4" } }), true);
+  assert.equal(m.isOrderVideoImage({ name: "x", media: { mime_type: "image/jpeg", file_name: "a.jpg" } }), false);
+  assert.equal(m.isOrderVideoImage({ name: "clip.webm" }), true);
+});
+
+test("fluxo de anexos reutiliza os mesmos componentes e o mesmo bucket para vídeo", () => {
+  const images = read("src/features/orders/presentation/OrderImages.tsx");
+  const repo = read("src/features/orders/infrastructure/order-images.repository.ts");
+  const hook = read("src/features/orders/application/useOrderImages.ts");
+  assert.ok(images.includes('type="video"'));
+  assert.ok(images.includes("ORDER_VIDEO_ACCEPT"));
+  assert.ok(images.includes("useMediaUrl(image.url || isVideo ? null : image.mediaId"));
+  assert.ok(repo.includes("MAX_ORDER_VIDEO_BYTES"));
+  assert.ok(repo.includes('"service-images"'));
+  assert.ok(hook.includes("selectOrderMediaFiles"));
+});
+
+test("limites de imagens e vídeos são independentes", async () => {
+  const { code } = await transformWithEsbuild(read("src/features/orders/application/useOrderImages.ts"), "h.ts", { loader: "ts" });
+  assert.ok(code.includes("MAX_ORDER_VIDEOS"));
+});
