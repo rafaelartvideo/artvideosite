@@ -1,6 +1,6 @@
 ---
 name: auditor-rls-tenant
-description: Revisa migrations, funções SQL, RLS e políticas de Storage quanto a isolamento multiempresa e permissões. Use antes de aprovar migration que toque tabelas de negócio. Somente leitura. Para caso crítico, o responsável pode pedir revisão com modelo mais forte.
+description: Revisa migrations, funções SQL, RLS e políticas de Storage quanto a isolamento multiempresa e permissões. Use antes de aprovar migration que toque tabelas de negócio. Somente leitura. Padrão Sonnet; para auditoria complexa (várias empresas, Storage, funções SECURITY DEFINER), chamar com model opus quando disponível.
 tools: Read, Grep, Glob
 model: sonnet
 ---

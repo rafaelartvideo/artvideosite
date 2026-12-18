@@ -9,33 +9,33 @@ deploy executavam conjuntos de testes diferentes (por exemplo, o PR não
 executava finance). Alguns testes antigos comparavam strings ou regexes
 ultrapassadas após modificações legítimas da interface.
 
-## Fluxo recomendado (obrigatório depois de ativar a proteção da main)
+## Estado real da proteção da `main` (verificado em 18/12/2026)
 
-1. Criar uma branch curta para cada alteração, sem enviar commits diretamente
-   para a `main`.
-2. Abrir um pull request com destino `main`.
-3. O check **PR Build Check / Validate release** instala dependências usando
-   `npm ci`, roda qualidade, finanças, regressões, SAC Digital, testes PBX e
-   os builds do CRM e site público.
-4. Só mesclar quando o check estiver verde, sem usar `[skip ci]`.
-5. Na `main`, o workflow Deploy HostGator executa a mesma bateria antes de
-   publicar por FTPS. Caso o teste ou build falhe, **não ocorre publicação**.
+Verificado com o GitHub CLI autenticado no repositório:
 
-## Configuração de proteção necessária no GitHub
+- `GET repos/{repo}/branches/main/protection` retorna **404 — Branch not protected**.
+- `GET repos/{repo}/rulesets` retorna **lista vazia**.
 
-A alteração dos arquivos YAML **não ativa proteção de branch por si só**.
-Um administrador precisa configurar em
-**Settings → Rules → Rulesets** (ou **Settings → Branches**) para a `main`:
+Consequência: **não existe** check obrigatório, bloqueio de push direto nem exigência de pull request para a `main`. Não há proteção existente a preservar. As seções anteriores deste documento, que pressupunham proteção ativa, foram substituídas por esta.
 
-- **Require a pull request before merging**.
-- **Require status checks to pass before merging**, selecionando o check
-  `Validate release` do workflow `PR Build Check`.
-- **Require branches to be up to date before merging** (recomendado).
-- Impedir bypass e push direto dos colaboradores que devem seguir esse fluxo.
-- Evitar exigir o check de deploy de produção como requisito do PR.
+## Fluxo vigente
 
-Se o check ainda não aparece na lista de checks exigíveis, rode primeiro o
-workflow com um PR e volte à configuração após ele existir.
+Conforme `AGENTS.md`, a entrega padrão é direta na `main`, desde que o responsável autorize a alteração. A validação acontece em duas camadas:
+
+1. **PR Build Check / Validate release** (`pr-build-check.yml`) roda em pull requests para `main`. Instala com `npm ci`, executa `npm run test:ci`, os testes do agente PBX, os testes Postgres descartáveis e os builds. **Não publica.** Não é obrigatório por nenhuma regra do GitHub.
+2. **Deploy HostGator** (`deploy-hostgator.yml`) roda em cada push para `main`. Executa a mesma bateria de testes e os builds antes do FTPS. Se qualquer etapa falhar, **não ocorre publicação**. Só publica se o build mudou e se o commit ainda for o mais recente da `main`.
+
+Verificar o resultado de cada publicação com `gh run list --branch main`. Um commit verde no PR não prova que o FTPS foi concluído.
+
+## Proteção recomendada (não aplicada)
+
+Proposta para decisão do responsável; **não foi aplicada**:
+
+- Exigir o check **Validate release** (workflow `PR Build Check`) apenas para pull requests, sem exigi-lo para o deploy de produção.
+- Bloquear force-push e exclusão da `main`.
+- Não exigir pull request para a `main` enquanto a entrega direta for o fluxo adotado, para não contrariar o `AGENTS.md`.
+
+Se o check ainda não aparecer na lista de checks exigíveis, executar primeiro um PR para que o GitHub o registre.
 
 ## Comandos de verificação local
 
@@ -58,7 +58,7 @@ O teste PBX fica separado por depender do Python 3.
   mas devem ser pequenos e não exigir detalhes incidentais de código.
 - Regex em testes deve ser validada com uma amostra que **deve passar** e
   outra que **deve falhar**. Sempre preferir `includes` para texto literal.
-- Ao editar UI, revisar a regressão relacionada **na mesma branch**.
+- Ao editar UI, revisar a regressão relacionada **na mesma alteração**.
   Nunca remover teste só para tornar o deploy verde sem confirmar a regra
   de negócio preservada.
 - Usar `npm run test:quality` para impedir que os próprios checks de

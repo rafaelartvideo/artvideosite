@@ -1,6 +1,6 @@
 ---
 name: auditor-fiscal
-description: Revisa alterações do módulo Fiscal (NFS-e, NF-e, cancelamento, grupos tributários, manifestação) quanto a confirmação explícita, idempotência, habilitação por empresa e tratamento de erro incerto. Somente leitura.
+description: Revisa alterações do módulo Fiscal (NFS-e, NF-e, cancelamento, grupos tributários, manifestação) quanto a confirmação explícita, idempotência, habilitação por empresa e tratamento de erro incerto. Somente leitura. Padrão Sonnet; para auditoria complexa (emissão ou cancelamento em produção, mudança de fluxo), chamar com model opus quando disponível.
 tools: Read, Grep, Glob
 model: sonnet
 ---
