@@ -1,3 +1,4 @@
+import { UniPlatformCompanyPanel } from "@/features/union-ai/presentation/UniPlatformCompanyPanel";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -336,6 +337,8 @@ export function PartnerCompanyPermissionsSection({ organizationId }: { organizat
         )}
       </AdminCardContent>
     </AdminCard>
+
+    {systemModuleKeys.has("uni") && <UniPlatformCompanyPanel key={organizationId} organizationId={organizationId}/>}
 
     <AdminCard>
       <AdminCardHeader>

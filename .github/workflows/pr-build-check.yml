@@ -47,5 +47,8 @@ jobs:
           pg_virtualenv bash scripts/union-pbx-agent/test_managed_reception_pg.sh --disposable-cluster
           pg_virtualenv bash scripts/union-pbx-agent/test_test_employee_pg.sh --disposable-cluster
 
+      - name: Disposable Uni database checks
+        run: pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-agent-fixture.sql
+
       - name: Build CRM and public site
         run: npm run build
