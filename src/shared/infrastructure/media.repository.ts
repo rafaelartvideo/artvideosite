@@ -1,7 +1,7 @@
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { getActiveOrganizationId } from "@/lib/active-organization";
 import { supabase } from "@/lib/supabase";
-import { extensionForUploadFile, prepareFileForUpload } from "@/shared/application/upload-file-optimizer";
+import { extensionForUploadFile, isVideoUploadFile, prepareFileForUpload, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 import type { QueryClient } from "@tanstack/react-query";
 import { getStoragePreviewUrl } from "@/infrastructure/query/storage-preview-cache";
 import { privateMediaCache, privateMediaKey, signedUrlSafeMs } from "@/shared/application/private-media-cache";
@@ -73,7 +73,7 @@ export async function uploadServiceOrderMediaFile(
   file: File,
   organizationId?: string | null,
 ) {
-  const preparedFile = await prepareFileForUpload(file, "service-photo");
+  const preparedFile = isVideoUploadFile(file) ? prepareVideoForUpload(file) : await prepareFileForUpload(file, "service-photo");
   const extension = extensionForUploadFile(preparedFile);
   const safeScope = scope.replace(/[^a-z0-9/_-]/gi, "-").replace(/^\/+|\/+$/g, "") || "files";
   const path = `orders/${serviceOrderId}/${safeScope}/${Date.now()}-${crypto.randomUUID()}.${extension}`;

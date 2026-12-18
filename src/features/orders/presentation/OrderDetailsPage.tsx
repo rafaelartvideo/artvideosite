@@ -591,7 +591,7 @@ export function OrderDetailsPage(props: Props) {
           queryKey: ["orders", "quote-photos", detail.organization_id, detail.id],
           queryFn: () => listOrderQuotePhotos(detail.organization_id, detail.id),
           staleTime: 120_000,
-        }) : [];
+        }).then(photos => photos.filter(photo => !photo.isVideo)) : []; // vídeos não entram no documento impresso
 
     const quoteRotations=await readCrmMediaRotations(detail.organization_id,originalQuotePhotos.map(photo=>photo.mediaId));
     const quotePhotos=await Promise.all(originalQuotePhotos.map(async photo=>{

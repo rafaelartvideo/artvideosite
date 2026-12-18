@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { requiredAt, type RuleSet } from "../domain/order-rules";
+import { isOrderVideoImage, MAX_ORDER_VIDEOS, ORDER_VIDEO_ACCEPT } from "../domain/order-image";
 import { Camera, Upload } from "lucide-react";
 import { AdminSectionEmpty,
   AdminButton,
@@ -58,6 +59,8 @@ export function OrderResolutionPage({
   const diagnosis = String(solveDraft.diagnosis || "");
   const solution = String(solveDraft.solution || "");
   const looseParts = String(solveDraft.looseParts || "");
+  const solutionVideoCount = solutionImages.filter(image => isOrderVideoImage(image)).length;
+  const solutionPhotoCount = solutionImages.length - solutionVideoCount;
 
   return (
 <AdminPage open={true} onClose={onClose} breadcrumb="Ordens de Serviço" title="Solucionar OS" subtitle="Diagnóstico, solução e produtos utilizados" maxW="max-w-5xl">
@@ -149,22 +152,22 @@ export function OrderResolutionPage({
 
           <Section title="Imagens da solução">
             <div className="flex items-center justify-between gap-3 mb-3">
-              <p className="text-xs text-[#5a6a82]">{solutionImages.length}/5 imagens</p>
+              <p className="text-xs text-[#5a6a82]">{solutionPhotoCount}/5 imagens · {solutionVideoCount}/{MAX_ORDER_VIDEOS} vídeos</p>
               <div className="flex items-center gap-2 flex-wrap">
-                <AdminButton variant="secondary" size="sm" disabled={saving || solutionImages.length >= 5} onClick={() => {
+                <AdminButton variant="secondary" size="sm" disabled={saving || (solutionPhotoCount >= 5 && solutionVideoCount >= MAX_ORDER_VIDEOS)} onClick={() => {
                   const input = document.createElement("input");
                   input.type = "file";
-                  input.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
+                  input.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp," + ORDER_VIDEO_ACCEPT;
                   input.multiple = true;
                   input.onchange = (event: any) => {
                     onAddSolutionImages(event.target.files as FileList | null, "solution");
                   };
                   input.click();
-                }} className="border-[#0057e7]/30 text-[#0057e7] hover:bg-[#0057e7]/5"><Upload size={13} /> Adicionar imagens</AdminButton>
-                <AdminButton variant="secondary" size="sm" disabled={saving || solutionImages.length >= 5} onClick={() => {
+                }} className="border-[#0057e7]/30 text-[#0057e7] hover:bg-[#0057e7]/5"><Upload size={13} /> Adicionar imagens ou vídeos</AdminButton>
+                <AdminButton variant="secondary" size="sm" disabled={saving || (solutionPhotoCount >= 5 && solutionVideoCount >= MAX_ORDER_VIDEOS)} onClick={() => {
                   const input = document.createElement("input");
                   input.type = "file";
-                  input.accept = "image/*";
+                  input.accept = "image/*,video/*";
                   input.capture = "environment";
                   input.onchange = (event: any) => {
                     onAddSolutionImages(event.target.files as FileList | null, "solution-cam");

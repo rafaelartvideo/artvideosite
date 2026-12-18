@@ -132,9 +132,8 @@ export function useOrderImages() {
 
   const addSolutionImages = useCallback((files: FileList | null, keyPrefix = "solution") => {
     setSolutionImages(current => {
-      const selected = Array.from(files || [])
-        .filter(file => ACCEPTED_IMAGE_TYPES.has(file.type))
-        .slice(0, Math.max(0, MAX_IMAGES - current.length));
+      // Fotos e vídeos da solução têm limites independentes, como nas imagens da OS.
+      const selected = selectOrderMediaFiles(current, files);
       return [...current, ...selected.map(file => ({
         key: `${keyPrefix}-${Date.now()}-${Math.random()}`,
         file,

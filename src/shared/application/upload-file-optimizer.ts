@@ -302,6 +302,24 @@ async function optimizeImageForUpload(
   }
 }
 
+export const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024;
+const VIDEO_TYPES: Record<string, string> = { mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime" };
+
+/** Vídeo (MP4, WebM ou MOV), inclusive quando o celular envia o MIME vazio. */
+export function isVideoUploadFile(file: File) {
+  if (file.type.startsWith("video/")) return true;
+  if (file.type) return false;
+  return Boolean(VIDEO_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""]);
+}
+
+/** Vídeos não passam pelo otimizador de imagens: seguem originais, com limite próprio e MIME correto. */
+export function prepareVideoForUpload(file: File): File {
+  if (file.size > MAX_VIDEO_UPLOAD_BYTES) throw new Error("O vídeo deve ter no máximo 50 MB.");
+  if (file.type) return file;
+  const type = VIDEO_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""] ?? "video/mp4";
+  return new File([file], file.name, { type, lastModified: file.lastModified });
+}
+
 export async function prepareFileForUpload(
   file: File,
   preset: UploadImagePreset = "document-image",

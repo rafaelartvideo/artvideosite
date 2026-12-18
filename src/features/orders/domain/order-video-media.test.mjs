@@ -83,3 +83,18 @@ test("eventos reais exibem data e hora completas pelo formatador compartilhado",
     ["src/features/telephony/presentation/PbxCrmContactPanel.tsx", "formatDateTime(parsed)"],
   ]) assert.ok(read(file).includes(text), file);
 });
+
+test("vídeos nas fotos da solução e do orçamento: limites próprios, sem otimizador de imagem e fora do documento impresso", () => {
+  const media = readFileSync("src/shared/infrastructure/media.repository.ts", "utf8");
+  assert.ok(media.includes("isVideoUploadFile(file) ? prepareVideoForUpload(file)"));
+  const optimizer = readFileSync("src/shared/application/upload-file-optimizer.ts", "utf8");
+  assert.ok(optimizer.includes("MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024"));
+  const hook = readFileSync("src/features/orders/application/useOrderImages.ts", "utf8");
+  assert.ok(hook.includes("const selected = selectOrderMediaFiles(current, files);"));
+  const resolution = readFileSync("src/features/orders/presentation/OrderResolutionPage.tsx", "utf8");
+  assert.ok(resolution.includes("ORDER_VIDEO_ACCEPT") && resolution.includes("{solutionVideoCount}/{MAX_ORDER_VIDEOS} vídeos"));
+  const quote = readFileSync("src/features/orders/infrastructure/order-quote-photos.repository.ts", "utf8");
+  assert.ok(quote.includes("isOrderVideoFile(file)") && quote.includes("excede 50 MB"));
+  const details = readFileSync("src/features/orders/presentation/OrderDetailsPage.tsx", "utf8");
+  assert.ok(details.includes("photos.filter(photo => !photo.isVideo)"), "o orçamento impresso não recebe vídeo");
+});
