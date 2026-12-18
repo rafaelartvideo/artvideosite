@@ -45,3 +45,20 @@ test("limites de imagens e vídeos são independentes", async () => {
   const { code } = await transformWithEsbuild(read("src/features/orders/application/useOrderImages.ts"), "h.ts", { loader: "ts" });
   assert.ok(code.includes("MAX_ORDER_VIDEOS"));
 });
+
+test("Usar celular envia e reproduz vídeo pelo mesmo canal das fotos, sem novo fluxo", () => {
+  const edge = read("supabase/functions/device-capture/index.ts");
+  const gateway = read("src/features/orders/infrastructure/device-capture.gateway.ts");
+  const mobile = read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
+  assert.ok(edge.includes('ACCEPTED_VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"])'));
+  assert.ok(edge.includes("MAX_VIDEO_BYTES = 50 * 1024 * 1024"));
+  // vídeo só na captura da OS: orçamento, cadastro e produto continuam só com imagem
+  assert.ok(edge.includes('session.capture_context === "quote" || session.capture_context === "registration" || session.capture_context === "product"'));
+  assert.ok(edge.includes("Vídeos só podem ser enviados na captura da OS."));
+  assert.ok(edge.includes('countQuery.like("mime_type", "video/%")'));
+  assert.ok(gateway.includes("isOrderVideoFile(file)"));
+  assert.ok(gateway.includes("const preparedFile = isVideo ? file : await prepareImageForUpload"));
+  assert.ok(mobile.includes('accept="video/*"'));
+  assert.ok(mobile.includes("sendOrderVideo"));
+  assert.ok(mobile.includes("<video src={viewQuotePhoto.url} controls"));
+});

@@ -18,6 +18,10 @@ const PAIRING_CODE_DIGITS = 8;
 const MAX_PHOTOS = 5;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+// Vídeos só na captura de OS (equipamento): 50 MB cada e até 3 por sessão.
+const ACCEPTED_VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_VIDEOS = 3;
 
 type AdminClient = ReturnType<typeof createClient>;
 
@@ -88,6 +92,9 @@ function safeFileName(value: string) {
 function extensionFor(file: File) {
   if (file.type === "image/png") return "png";
   if (file.type === "image/webp") return "webp";
+  if (file.type === "video/mp4") return "mp4";
+  if (file.type === "video/webm") return "webm";
+  if (file.type === "video/quicktime") return "mov";
   return "jpg";
 }
 
@@ -566,7 +573,8 @@ Deno.serve(async (request) => {
       if (session.capture_context !== "product") {
         const { count, error } = await admin.from("device_capture_events")
           .select("id", { count: "exact", head: true })
-          .eq("session_id", session.id).eq("event_type", "photo");
+          .eq("session_id", session.id).eq("event_type", "photo")
+          .or("mime_type.is.null,mime_type.not.like.video/%");
         if (error) throw error;
         photoCount = count || 0;
       }
@@ -600,18 +608,20 @@ Deno.serve(async (request) => {
       // Session-scoped gallery for the other standard capture contexts. These
       // events are not durable media links; never expose unrelated record photos.
       let capturePhotos:Record<string,unknown>[]=[];
+      let videoCount=0;
       if(session.capture_context!=="quote"){
-        const {data:events,error}=await admin.from("device_capture_events").select("id,photo_kind,storage_path,file_name,quote_received_at,quote_remove_requested,quote_remove_error").eq("session_id",session.id).eq("event_type","photo").order("id");
+        const {data:events,error}=await admin.from("device_capture_events").select("id,photo_kind,storage_path,file_name,mime_type,quote_received_at,quote_remove_requested,quote_remove_error").eq("session_id",session.id).eq("event_type","photo").order("id");
         if(error)throw error;
         const visible=(events||[]).filter(event=>event.storage_path);
         if(visible.length){
           const {data:signed,error:signError}=await admin.storage.from("service-images").createSignedUrls(visible.map(event=>event.storage_path),300);
           if(signError)throw signError;
           const urls=new Map((signed||[]).map(row=>[row.path,row.signedUrl]));
-          capturePhotos=visible.map(event=>({id:event.id,quote_item_id:"",file_name:event.file_name,url:urls.get(event.storage_path)||"",state:event.quote_remove_requested?"removing":event.quote_received_at?"received":"pending",remove_error:event.quote_remove_error,kind:event.photo_kind}));
+          capturePhotos=visible.map(event=>({id:event.id,quote_item_id:"",file_name:event.file_name,url:urls.get(event.storage_path)||"",state:event.quote_remove_requested?"removing":event.quote_received_at?"received":"pending",remove_error:event.quote_remove_error,kind:event.photo_kind,mime_type:event.mime_type||""}));
+          videoCount=visible.filter(event=>String(event.mime_type||"").startsWith("video/")).length;
         }
       }
-      return json({ success: true, expires_at: session.expires_at, photo_count: photoCount, quote_photos:quotePhotos,quote_can_remove:quoteCanRemove,capture_photos:capturePhotos,capture_can_remove:session.capture_context!=="quote",
+      return json({ success: true, expires_at: session.expires_at, photo_count: photoCount, video_count: videoCount, quote_photos:quotePhotos,quote_can_remove:quoteCanRemove,capture_photos:capturePhotos,capture_can_remove:session.capture_context!=="quote",
         has_cover: Boolean(session.product_has_cover), capture_context: session.capture_context, quote_targets:session.capture_context==="quote"?session.quote_targets:[] });
     }
 
@@ -646,11 +656,15 @@ Deno.serve(async (request) => {
         return json({ success: false, error: "Tipo de foto inválido." });
       }
       if (!(file instanceof File)) return json({ success: false, error: "Nenhuma foto recebida." });
-      if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
-        return json({ success: false, error: "Formato não suportado. Use JPG, PNG ou WebP." });
+      const isVideo = ACCEPTED_VIDEO_TYPES.has(file.type);
+      if (isVideo && (session.capture_context === "quote" || session.capture_context === "registration" || session.capture_context === "product")) {
+        return json({ success: false, error: "Vídeos só podem ser enviados na captura da OS." });
       }
-      if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
-        return json({ success: false, error: "A foto deve ter no máximo 10 MB." });
+      if (!isVideo && !ACCEPTED_IMAGE_TYPES.has(file.type)) {
+        return json({ success: false, error: "Formato não suportado. Use JPG, PNG, WebP, MP4, MOV ou WebM." });
+      }
+      if (file.size <= 0 || file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
+        return json({ success: false, error: isVideo ? "O vídeo deve ter no máximo 50 MB." : "A foto deve ter no máximo 10 MB." });
       }
 
       const quoteItemId=String(input.quote_item_id||"").trim();
@@ -677,7 +691,7 @@ Deno.serve(async (request) => {
           const {count:existingCount,error:countError} = await admin.from("device_capture_events")
             .select("id",{count:"exact",head:true}).eq("session_id",session.id).eq("event_type","photo");
           if (countError) throw countError;
-          return json({success:true,photo_count:session.capture_context==="product"?Number(session.product_photo_count||0):existingCount||0,has_cover:session.capture_context==="product"});
+          return json({success:true,is_video:isVideo,photo_count:session.capture_context==="product"?Number(session.product_photo_count||0):existingCount||0,has_cover:session.capture_context==="product"});
         }
       }
       let count = 0;
@@ -687,11 +701,17 @@ Deno.serve(async (request) => {
           return json({ success: false, error: "Limite de 4 fotos do produto atingido. Remova uma foto no computador." });
         }
       } else {
-        const result = await admin.from("device_capture_events")
+        // Fotos e vídeos têm limites independentes.
+        let countQuery = admin.from("device_capture_events")
           .select("id", { count: "exact", head: true })
           .eq("session_id", session.id).eq("event_type", "photo");
+        countQuery = isVideo ? countQuery.like("mime_type", "video/%") : countQuery.or("mime_type.is.null,mime_type.not.like.video/%");
+        const result = await countQuery;
         if (result.error) throw result.error;
         count = result.count || 0;
+        if (isVideo && count >= MAX_VIDEOS) {
+          return json({ success: false, error: `Limite de ${MAX_VIDEOS} vídeos atingido nesta captura.` });
+        }
         if(session.capture_context==="quote"&&session.service_order_id){
           const {data:received,error}=await admin.from("device_capture_events").select("id").eq("session_id",session.id).not("quote_received_at","is",null);
           if(error)throw error;
@@ -702,7 +722,7 @@ Deno.serve(async (request) => {
           }
         }
         const limit=session.capture_context==="quote"?20:MAX_PHOTOS;
-        if (count >= limit) {
+        if (!isVideo && count >= limit) {
           return json({ success: false, error: `Limite de ${limit} fotos atingido nesta captura.` });
         }
       }
@@ -746,6 +766,7 @@ Deno.serve(async (request) => {
       const { error: updateError } = await admin.from("device_capture_sessions")
         .update(sessionUpdate).eq("id", session.id).eq("status", "active");
       if (updateError) throw updateError;
+      if (isVideo) return json({ success: true, is_video: true, video_count: nextCount, photo_count: 0, has_cover: false });
       return json({ success: true, photo_count: nextCount, has_cover: session.capture_context === "product" ? true : false });
     }
 
