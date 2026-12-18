@@ -1,5 +1,3 @@
-> **Aviso de revisão (18/12/2026):** documento de uma etapa anterior, não é fonte definitiva. O código atual tem emissão de NFS-e de produção com ciclo de cancelamento, grupos tributários e manifestação do destinatário (`supabase/migrations/202612*_fiscal_*` e `src/features/fiscal`). Os controles atuais são as flags `production_enabled` e `emission_enabled` e as variáveis `FISCAL_*_ENABLED` das Edge Functions. Ver a nota "Fiscal" no cofre Obsidian e confirmar sempre no código e no banco.
-
 # Pilot NF-e — homologação
 This is a staged pilot for the platform administration, not the final tenant issuance UI. It does not change the existing NFS-e draft tables or any commercial/financial/stock entries.
 
