@@ -386,11 +386,11 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
   };
   const headerActions=<>
     {signatureLink&&<><AdminButton variant="secondary" size="sm" onClick={()=>setShowSignatureQr(value=>!value)}><QrCode size={15}/> {showSignatureQr?"Ocultar QR":"Mostrar QR"}</AdminButton><AdminButton variant="secondary" size="sm" onClick={()=>void navigator.clipboard.writeText(signatureLink).then(()=>notifyAdmin("Link copiado.","success")).catch(()=>notifyAdmin("Não foi possível copiar o link.","error"))}><ClipboardCopy size={15}/> Copiar link</AdminButton></>}
-    {canDetach && <AdminButton variant="secondary" size="sm" aria-label="Destacar janela"
+    {canDetach && <AdminButton variant="secondary" size="sm" className="hidden md:inline-flex" aria-label="Destacar janela"
       title="Abrir o Atendimento WhatsApp em uma janela independente"
       disabled={documentsLoading}
       onClick={detachOrder}>
-      <ExternalLink size={15}/> <span className="hidden sm:inline">Destacar janela</span>
+      <ExternalLink size={15}/> <span>Destacar janela</span>
     </AdminButton>}
     {detached && onReintegrate && <AdminButton variant="secondary" size="sm"
       title="Reintegrar o atendimento ao modal na OS"
