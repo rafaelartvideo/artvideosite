@@ -1,5 +1,18 @@
 {
   "model": "sonnet",
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git fetch:*)", "Bash(git pull --ff-only:*)",
+      "Bash(git branch:*)", "Bash(git switch:*)", "Bash(git checkout:*)", "Bash(git worktree:*)", "Bash(git add:*)", "Bash(git commit:*)",
+      "Bash(git push:*)", "Bash(git rebase:*)", "Bash(git merge:*)", "Bash(git stash:*)", "Bash(git cherry-pick:*)",
+      "Bash(gh pr:*)", "Bash(gh run:*)", "Bash(gh issue view:*)", "Bash(gh release view:*)",
+      "Bash(npm run:*)", "Bash(npm ci)", "Bash(node --test:*)", "Bash(supabase db push --dry-run:*)"
+    ],
+    "deny": [
+      "Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(git reset --hard:*)", "Bash(git clean:*)",
+      "Bash(supabase db reset:*)", "Bash(gh repo delete:*)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {
