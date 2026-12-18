@@ -95,6 +95,27 @@ function segments(command) {
   return command.split(/&&|\|\||;|\n|\|/).map((part) => part.trim()).filter(Boolean);
 }
 
+// Parâmetros do Remove-Item que recebem um valor (o valor não é alvo de exclusão).
+const VALUE_PARAMS = /^-(ErrorAction|EA|WarningAction|WA|InformationAction|IA|ErrorVariable|EV|WarningVariable|WV|InformationVariable|IV|OutVariable|OV|OutBuffer|OB|PipelineVariable|PV|Stream|Credential)$/i;
+// Parâmetros que ampliam o alcance da exclusão com padrões: nunca permitidos na limpeza.
+const SCOPE_PARAMS = /^-(Include|Exclude|Filter)$/i;
+const PATH_PARAMS = /^-(Path|LiteralPath|PSPath|LP)$/i;
+
+/** Extrai os alvos de um Remove-Item sem confundir valores de parâmetros (-ErrorAction SilentlyContinue) com caminhos. */
+export function removeItemTargets(argText) {
+  const tokens = argText.trim().split(/\s+/).filter(Boolean);
+  const targets = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (SCOPE_PARAMS.test(token)) return { targets, error: `limpeza recusada: ${token} amplia o alcance da exclusão.` };
+    if (VALUE_PARAMS.test(token)) { i++; continue; }
+    if (PATH_PARAMS.test(token)) { if (tokens[i + 1]) targets.push(tokens[++i].replace(/^["']|["']$/g, "")); continue; }
+    if (token.startsWith("-")) continue; // -Recurse, -Force, -Confirm:$false, -ErrorAction:Stop...
+    targets.push(token.replace(/^["']|["']$/g, ""));
+  }
+  return { targets };
+}
+
 function cleanupVerdict(segment, ctx) {
   const rm = segment.match(/^rm\s+((?:-[a-zA-Z]+\s+)*)(.+)$/);
   if (rm) {
@@ -103,9 +124,9 @@ function cleanupVerdict(segment, ctx) {
   }
   const ps = segment.match(/^Remove-Item\b(.*)$/i);
   if (ps) {
-    const parts = ps[1].trim().split(/\s+/).filter(Boolean);
-    const targets = parts.filter((p) => !p.startsWith("-")).map((t) => t.replace(/^["']|["']$/g, ""));
-    return checkCleanTargets(targets, ctx) || "ok";
+    const parsed = removeItemTargets(ps[1]);
+    if (parsed.error) return parsed.error;
+    return checkCleanTargets(parsed.targets, ctx) || "ok";
   }
   return null;
 }

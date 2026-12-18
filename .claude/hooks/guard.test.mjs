@@ -139,3 +139,21 @@ test("cada operação de um comando composto é analisada isoladamente", () => {
   assert.equal(bash("git push", { branch: "feat/x" }), "allow");
   assert.equal(bash("git stash clear"), "deny");
 });
+
+test("Remove-Item: valor de parâmetro não é alvo, e a segurança da exclusão continua", () => {
+  const ps = (command, extra) => evaluate({ tool_name: "PowerShell", tool_input: { command } }, ctx(extra)).decision;
+  for (const command of [
+    "Remove-Item -Recurse -Force dist-crm -ErrorAction SilentlyContinue",
+    "Remove-Item -Path dist-crm -Recurse -Force -ErrorAction:SilentlyContinue",
+    "Remove-Item -LiteralPath dist-crm -Recurse -Confirm:$false",
+    "Remove-Item dist -Recurse -EA Ignore",
+  ]) assert.equal(ps(command), "allow", command);
+  for (const command of [
+    "Remove-Item -Recurse -Force src -ErrorAction SilentlyContinue",
+    "Remove-Item -Path src -Recurse",
+    "Remove-Item -Recurse dist-crm -Include *.js",
+    "Remove-Item -Recurse -Filter * dist",
+    "Remove-Item -Recurse -Force C:/Users/x -ErrorAction SilentlyContinue",
+    "Remove-Item -Recurse -Force dist-crm; Remove-Item -Recurse -Force docs",
+  ]) assert.equal(ps(command), "deny", command);
+});
