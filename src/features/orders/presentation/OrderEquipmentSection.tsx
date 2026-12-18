@@ -246,7 +246,6 @@ export function OrderEquipmentSection({
             </BtnPrimary>
           )}
         </div>
-        {receiving && <div className="sm:col-span-2 rounded-lg border border-border p-3"><p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento</p><p className="mt-1 text-xs text-muted-foreground">Complete os dados e substitua as fotos provisórias. Depois confirme o recebimento e salve a OS.</p></div>}
 
         <div className={(!disposalMode&&rules.fields.equipment_brand_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"flex min-w-0 items-end gap-2"}>
           <div className="min-w-0 flex-1"><CatalogCombobox
