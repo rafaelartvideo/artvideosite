@@ -40,7 +40,7 @@ test("cadastro inclui botão Usar celular na toolbar com destino do código e fo
 test("sessão de produto verifica permissões separadas da OS e nunca dá acesso ao checklist da OS", () => {
   const gateway = read("src/features/orders/infrastructure/device-capture.gateway.ts");
   const edge = read("supabase/functions/device-capture/index.ts");
-  const migration = read("supabase/migrations/20261107171000_product_mobile_capture_context.sql");
+  const migration = read("supabase/migrations-archive/20261107171000_product_mobile_capture_context.sql");
   // Registration and quote are independent capture contexts; only OS may attach a checklist.
   assert.ok(gateway.includes('context: "order" | "product" | "registration" | "quote" = "order"'));
   assert.ok(gateway.includes('context !== "order" ? null : equipmentTypeId'));
@@ -49,7 +49,7 @@ test("sessão de produto verifica permissões separadas da OS e nunca dá acesso
   assert.ok(edge.includes('canUseCapture(admin, session, session.created_by)'));
   assert.ok(edge.includes('capture_context: captureContext'));
   assert.ok(migration.includes("capture_context in ('order','product')"));
-  const registration = read("supabase/migrations/20261130141912_registration_photo_capture_context.sql");
+  const registration = read("supabase/migrations-archive/20261130141912_registration_photo_capture_context.sql");
   assert.ok(registration.includes("capture_context in ('order','product','registration')"));
   assert.match(edge, /session\.capture_context === "registration"\)return canCaptureRegistration/);
   assert.match(edge, /session\.capture_context === "product"\s*\? canEditProducts/);
@@ -65,7 +65,7 @@ test("condição é independente por produto e variação, persiste no banco e a
   const editor = read("src/features/products/presentation/TabProducts.tsx");
   const matrix = read("src/features/products/presentation/ProductVariationMatrix.tsx");
   const condition = read("src/features/products/domain/product-condition.ts");
-  const migration = read("supabase/migrations/20261107170000_product_commercial_condition.sql");
+  const migration = read("supabase/migrations-archive/20261107170000_product_commercial_condition.sql");
   const repo = read("src/features/public-catalog/infrastructure/public-catalog.repository.ts");
   const cards = read("src/features/public-catalog/presentation/PublicCatalogCards.tsx");
   const detail = read("src/features/public-store/presentation/ProductDetailPage.tsx");

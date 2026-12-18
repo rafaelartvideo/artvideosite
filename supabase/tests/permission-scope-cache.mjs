@@ -2,7 +2,7 @@
 // Install @electric-sql/pglite@0.5.16 outside this repo and set PGLITE_MODULE.
 // PERMISSION_SCOPE_CANDIDATE_FILE may point at a migration under development.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 assert.ok(process.env.PGLITE_MODULE, 'Set PGLITE_MODULE to the external PGlite index.js');
@@ -17,15 +17,20 @@ function definition(sql, name) {
   assert.ok(body, `Missing function body ${name}`);
   return 'create or replace ' + tail.slice(0, body.index + body[0].length).replace(/;?\s*$/, ';');
 }
-const migrations = readdirSync(new URL('../migrations/', import.meta.url)).filter(name => name.endsWith('.sql')).sort();
+// Migrations antigas ficam em migrations-archive; o baseline consolidado não conta como definição nova.
+const migrations = ['../migrations-archive/', '../migrations/']
+  .filter(dir => existsSync(new URL(dir, import.meta.url)))
+  .flatMap(dir => readdirSync(new URL(dir, import.meta.url)).map(name => dir + name))
+  .filter(path => path.endsWith('.sql') && !path.endsWith('_production_baseline.sql'))
+  .sort((a, b) => a.split('/').pop().localeCompare(b.split('/').pop()));
 function latestDefinition(name) {
   for (const file of [...migrations].reverse()) {
-    const sql = read('../migrations/' + file);
+    const sql = read(file);
     if (sql.toLowerCase().includes('create or replace function ' + name + '(')) return definition(sql, name);
   }
   throw new Error(`No migration defines ${name}`);
 }
-const baseline = definition(read('../migrations/20261020090000_individual_permission_denials.sql'), 'public.my_organization_permissions');
+const baseline = definition(read('../migrations-archive/20261020090000_individual_permission_denials.sql'), 'public.my_organization_permissions');
 const candidate = process.env.PERMISSION_SCOPE_CANDIDATE_FILE
   ? definition(readFileSync(process.env.PERMISSION_SCOPE_CANDIDATE_FILE, 'utf8'), 'public.my_organization_permissions')
   : latestDefinition('public.my_organization_permissions');

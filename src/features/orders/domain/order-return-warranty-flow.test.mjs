@@ -20,7 +20,7 @@ test("classificação obrigatória antes da conclusão, na toolbar, lista e hook
 });
 
 test("garantia procedente ou cortesia: abatimento integral sem pagamento e com bloqueio no banco", async () => {
-  const sql = read("supabase/migrations/20261110143000_service_order_returns_warranty_completion.sql");
+  const sql = read("supabase/migrations-archive/20261110143000_service_order_returns_warranty_completion.sql");
   const hook = read("src/features/orders/application/useOrderCompletion.ts");
   const modal = read("src/features/orders/presentation/OrderCompletionModal.tsx");
   assert.ok((await transformWithEsbuild(modal, "OrderCompletionModal.tsx", { loader: "tsx" })).code);

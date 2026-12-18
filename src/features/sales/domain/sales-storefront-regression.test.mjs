@@ -49,7 +49,7 @@ test("vitrine e modal não usam bootstrap, caixa ou RPC do PDV", () => {
 });
 
 test("motor comercial registra pedido próprio com estoque, financeiro e idempotência", () => {
-  const sql = read("supabase/migrations/20261107223000_union_sales_commercial_checkout.sql");
+  const sql = read("supabase/migrations-archive/20261107223000_union_sales_commercial_checkout.sql");
   for (const token of [
     "create table if not exists public.sales_orders",
     "create table if not exists public.sales_order_items",

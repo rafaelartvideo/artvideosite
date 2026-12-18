@@ -54,7 +54,7 @@ test("ordens de serviço aparecem em cards no mobile e tabela no desktop com sit
   assert.match(detail,/Baixar certificado/);
 });
 test("consultas privadas exigem identidade verificada e isolam dados por OS/cliente",()=>{
-  const sql=read("supabase/migrations/20261028151952_artvideo_customer_orders_signatures_center.sql");
+  const sql=read("supabase/migrations-archive/20261028151952_artvideo_customer_orders_signatures_center.sql");
   const edge=read("supabase/functions/artvideo-customer-access/index.ts");
   assert.match(sql,/private\.artvideo_verified_portal_customer_v1\(\)/);
   assert.match(sql,/o\.customer_id=v_customer/);
@@ -77,7 +77,7 @@ test("assinaturas pendentes, concluídas e expiradas preservam regras de validad
 });
 
 test("a consulta autenticada entrega situações vinculadas ao tipo e passagens reais, separadas do status",()=>{
-  const sql=read("supabase/migrations/20261028170000_customer_order_situations_timeline.sql");
+  const sql=read("supabase/migrations-archive/20261028170000_customer_order_situations_timeline.sql");
   assert.match(sql,/service_type_situations/);
   assert.match(sql,/service_order_situation_visits/);
   assert.match(sql,/current_only/);
@@ -88,7 +88,7 @@ test("a consulta autenticada entrega situações vinculadas ao tipo e passagens 
 });
 
 test("portal verificado entrega situação da OS sem confundir com status e sem nome do serviço",()=>{
-  const sql=read("supabase/migrations/20261028224000_customer_account_orders_situation_equipment.sql");
+  const sql=read("supabase/migrations-archive/20261028224000_customer_account_orders_situation_equipment.sql");
   const types=read("src/features/customer-account/infrastructure/customer-account.repository.ts");
   assert.match(sql,/private\.artvideo_verified_portal_customer_v1\(\)/);
   assert.match(sql,/so\.customer_id=v_customer_id/);
@@ -143,7 +143,7 @@ test("visão geral mostra card de assinaturas usando consulta verificada em cach
 });
 
 test("nota fiscal anexada no CRM aparece em documentos da OS sem misturar anexos internos",()=>{
-  const sql=read("supabase/migrations/20261028230000_customer_os_invoice_documents.sql");
+  const sql=read("supabase/migrations-archive/20261028230000_customer_os_invoice_documents.sql");
   const ui=read("src/features/customer-account/presentation/CustomerOrderDetailsModal.tsx");
   const types=read("src/features/customer-account/infrastructure/customer-account.repository.ts");
   assert.match(sql,/private\.artvideo_verified_portal_customer_v1\(\)/);

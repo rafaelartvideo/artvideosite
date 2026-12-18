@@ -88,7 +88,7 @@ test("rodapés administrativos alinham ações à direita, inclusive Fechar isol
 test("contas a receber usam criação e garantias sugerem vencimento a partir da conclusão da OS",async()=>{
  const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
  const setup=read("src/features/finance/presentation/FinanceWarrantyReceivableSetup.tsx");
- const migration=read("supabase/migrations/20261208172406_finance_receivables_creation_date.sql");
+ const migration=read("supabase/migrations-archive/20261208172406_finance_receivables_creation_date.sql");
  assert.match(entries,/completionDate=\{finance.detailQuery.data.issue_date\}/);
  assert.match(setup,/useState\(\(\)=>completionDate \|\| todayDate\(\)\)/);
  assert.match(entries,/isReceivable \? "Criação" : "Vencimento"/);

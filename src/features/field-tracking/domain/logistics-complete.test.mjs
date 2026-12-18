@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-const sql=readFileSync(new URL("../../../../supabase/migrations/20261130005930_logistics_preorder_finance.sql",import.meta.url),"utf8");
-const metrics=readFileSync(new URL("../../../../supabase/migrations/20261130010123_logistics_individual_performance.sql",import.meta.url),"utf8");
+const sql=readFileSync(new URL("../../../../supabase/migrations-archive/20261130005930_logistics_preorder_finance.sql",import.meta.url),"utf8");
+const metrics=readFileSync(new URL("../../../../supabase/migrations-archive/20261130010123_logistics_individual_performance.sql",import.meta.url),"utf8");
 test("pre-OS pickup can link only after receipt, keeps original reference and audit",()=>{
  assert.match(sql,/alter column order_id drop not null/);
  assert.match(sql,/kind='pickup' and pickup_contact is not null/);

@@ -6,7 +6,7 @@ import { transformWithEsbuild } from "vite";
 const read = path => readFileSync(path, "utf8");
 
 test("evidência da OS é referenciada no A receber sem copiar mídia nem misturar comprovante", () => {
-  const migration = read("supabase/migrations/20261113121000_link_order_delivery_evidence_to_finance.sql");
+  const migration = read("supabase/migrations-archive/20261113121000_link_order_delivery_evidence_to_finance.sql");
   assert.match(migration, /ADD COLUMN IF NOT EXISTS source_document_kind/);
   assert.match(migration, /'delivery_evidence'/);
   assert.match(migration, /'payment_proof'/);

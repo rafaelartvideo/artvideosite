@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
 const read = path => readFileSync(path,"utf8");
-const migration = read("supabase/migrations/20261110171000_service_type_warranty_and_reopen_os.sql");
+const migration = read("supabase/migrations-archive/20261110171000_service_type_warranty_and_reopen_os.sql");
 
 test("configuração da garantia somente em tipos com orçamento: banco e formulário", async () => {
   const screen = read("src/features/service-types/presentation/ServiceTypesAdminPanel.tsx");

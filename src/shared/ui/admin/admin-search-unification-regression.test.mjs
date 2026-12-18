@@ -315,7 +315,7 @@ test("table legend selection is accessible, remains visible while loading and fo
  const repository=read("src/features/orders/infrastructure/union-order-monitor.repository.ts");
  const fleet=read("src/features/field-tracking/presentation/FleetWorkspace.tsx");
  const jobs=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx");
- const sql=read("supabase/migrations/20261214211000_monitor_multi_status_legend.sql");
+ const sql=read("supabase/migrations-archive/20261214211000_monitor_multi_status_legend.sql");
  assert.match(legend,/aria-pressed=\{selected\}/);
  assert.match(legend,/border-primary bg-primary-soft text-/);
  assert.match(table,/legend=\{<div/);

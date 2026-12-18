@@ -152,7 +152,7 @@ test("statement search filters by dates before pagination and exposes settlement
   const movements = source("FinanceMovementsSection.tsx");
   const hook = readFileSync(new URL("../application/useFinanceMovements.ts", import.meta.url), "utf8");
   const repo = readFileSync(new URL("../infrastructure/finance-movements.repository.ts", import.meta.url), "utf8");
-  const migration = readFileSync(new URL("../../../../supabase/migrations/20261106140000_finance_movement_period_search.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../../../supabase/migrations-archive/20261106140000_finance_movement_period_search.sql", import.meta.url), "utf8");
   assert.match(movements, /AdminSearchPanel title="Buscar movimentações"/);
   assert.match(movements, /label="Data inicial"/);
   assert.match(movements, /label="Data final"/);
@@ -169,7 +169,7 @@ test("statement search filters by dates before pagination and exposes settlement
 test("receivables can settle all installments with one atomic request", () => {
   const dialog = source("FinanceSettlementDialog.tsx");
   const repository = readFileSync(new URL("../infrastructure/finance-movements.repository.ts", import.meta.url), "utf8");
-  const migration = readFileSync(new URL("../../../../supabase/migrations/20261106151000_finance_bulk_settlement_and_amount_adjustment.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../../../supabase/migrations-archive/20261106151000_finance_bulk_settlement_and_amount_adjustment.sql", import.meta.url), "utf8");
   assert.match(dialog, /Quitar todo o saldo em aberto/);
   assert.match(dialog, /settle_all: settlementScope === "all"/);
   assert.match(dialog, /label=\{detail.entry_type === "payable" \? "Valor a pagar" : "Valor a receber"\} required/);
@@ -189,7 +189,7 @@ test("receivables can settle all installments with one atomic request", () => {
 test("forecast adjustments change only payable installments with a recorded reason", () => {
   const detail = source("FinanceEntryDetail.tsx");
   const repository = readFileSync(new URL("../infrastructure/finance-movements.repository.ts", import.meta.url), "utf8");
-  const migration = readFileSync(new URL("../../../../supabase/migrations/20261106151000_finance_bulk_settlement_and_amount_adjustment.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../../../supabase/migrations-archive/20261106151000_finance_bulk_settlement_and_amount_adjustment.sql", import.meta.url), "utf8");
   assert.match(detail, /forecastEdit\?\.id === item\.id/);
   assert.doesNotMatch(detail, /<h4[^>]*>Ajustar previsão da parcela<\/h4>/);
   assert.doesNotMatch(detail, /Motivo da alteração/);
@@ -506,7 +506,7 @@ test("extrato omite informações vazias e permite corrigir o pagamento sem cria
  const dialog=source("FinanceSettlementDialog.tsx");
  const hook=readFileSync(new URL("../application/useFinanceEntries.ts",import.meta.url),"utf8");
  const entries=source("FinanceEntriesSection.tsx");
- const sql=readFileSync(new URL("../../../../supabase/migrations/20261216134132_finance_correct_payment_plan.sql",import.meta.url),"utf8");
+ const sql=readFileSync(new URL("../../../../supabase/migrations-archive/20261216134132_finance_correct_payment_plan.sql",import.meta.url),"utf8");
  assert.match(detail,/detail.installments.length > 0 && <AdminCard>/);
  assert.match(detail,/detail.competence_date !== detail.issue_date/);
  assert.match(detail,/categories && <Info label="Categoria"/);

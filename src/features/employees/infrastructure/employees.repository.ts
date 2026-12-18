@@ -45,5 +45,3 @@ export const setEmployeeActive = (organizationId: string, employeeId: string, is
     p_employee_id: employeeId,
     p_is_active: isActive,
   });
-
-export const invokeEmployeeCommand = (body: Record<string, unknown>) => supabase.functions.invoke("server", { body });

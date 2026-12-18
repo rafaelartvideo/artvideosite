@@ -6,7 +6,7 @@ import {assessOrderFiscalOperation,planOrderDocuments} from "../../../../supabas
 const read=p=>readFileSync(p,"utf8");
 
 test("garantia adicional exige valor e autorização, e não modifica a garantia padrão",async()=>{
- const sql=read("supabase/migrations/20261214205000_paid_equipment_warranty_completion.sql");
+ const sql=read("supabase/migrations-archive/20261214205000_paid_equipment_warranty_completion.sql");
  const ui=read("src/features/equipment/presentation/EquipmentAdminPanel.tsx");
  const hook=read("src/features/orders/application/useOrderCompletion.ts");
  const modal=read("src/features/orders/presentation/OrderCompletionModal.tsx");
@@ -24,7 +24,7 @@ test("garantia adicional exige valor e autorização, e não modifica a garantia
 });
 
 test("valor da garantia entra somente uma vez na conclusão e certificado, separado do desconto",async()=>{
- const sql=read("supabase/migrations/20261214205000_paid_equipment_warranty_completion.sql");
+ const sql=read("supabase/migrations-archive/20261214205000_paid_equipment_warranty_completion.sql");
  assert.equal((sql.match(/CREATE OR REPLACE FUNCTION public\.complete_service_order_v2\(/g)||[]).length,1);
  assert.equal((sql.match(/v_subtotal:=round\(v_subtotal\+v_warranty_amount,2\)/g)||[]).length,1);
  assert.ok(sql.indexOf("v_subtotal:=round(v_subtotal+v_warranty_amount,2)")<sql.indexOf("v_final_total:=greatest"));
