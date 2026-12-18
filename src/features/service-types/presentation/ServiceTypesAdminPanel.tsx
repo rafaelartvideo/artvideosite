@@ -17,7 +17,8 @@ import { AdminButton, AdminCard, AdminIconButton, AdminDialog, BtnPrimary, BtnSe
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { EmptyState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { LinkedOrdersDeleteDialog } from "@/shared/ui/admin/LinkedOrdersDeleteDialog";
-import { FInput, FIntegerInput, FSelect, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { CatalogSearchSelect } from "@/shared/ui/admin/CatalogCombobox";
+import { FInput, FIntegerInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { formatDurationHours, formatNumber } from "@/shared/domain/formatters";
 import { SupplierQuickCreateDialog } from "@/features/registrations/presentation/SupplierQuickCreateDialog";
 import { listFinanceWarrantyPartners } from "@/features/finance/infrastructure/finance-warranty-receivables.repository";
@@ -287,9 +288,9 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
           </>}
           <div className="min-w-0 lg:col-span-2">
             <div className="flex items-end gap-2">
-              <div className="min-w-0 flex-1"><FSelect label="Parceiro padrão (opcional)" value={form.default_partner_id} loading={partnersQuery.isFetching} disabled={saving||creatingPartner}
+              <div className="min-w-0 flex-1"><CatalogSearchSelect label="Parceiro padrão (opcional)" value={form.default_partner_id} disabled={saving||creatingPartner||partnersQuery.isFetching}
                 options={[{value:"",label:"Sem parceiro padrão"},...(form.default_partner_id&&!partnersQuery.data?.some(p=>p.id===form.default_partner_id)?[{value:form.default_partner_id,label:"Parceiro vinculado (indisponível)"}]:[]),...(partnersQuery.data||[]).map(p=>({value:p.id,label:p.name}))]}
-                onChange={(e:any)=>setForm(current=>({...current,default_partner_id:e.target.value}))}/></div>
+                onValueChange={default_partner_id=>setForm(current=>({...current,default_partner_id}))}/></div>
               {hasPermission("customers.create")&&activeOrganizationId&&<AdminButton variant="tertiary" type="button" ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0 !p-0" disabled={saving||creatingPartner} onClick={()=>setCreatingPartner(true)}><Plus size={18}/></AdminButton>}
             </div>
             {partnersQuery.isError&&<p className="mt-1 text-xs text-destructive">Não foi possível consultar parceiros. <button type="button" className="underline" onClick={()=>void partnersQuery.refetch()}>Tentar novamente</button></p>}
