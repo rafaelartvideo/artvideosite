@@ -38,3 +38,13 @@ test("mensagem com um ou vários contatos vira cartões e volta do corpo gravado
   assert.equal(decodeContactCards(encodeContactCards(many)).length, 2);
   assert.equal(decodeContactCards("texto comum"), null);
 });
+
+test("PABX: o mesmo contato casa com e sem o nono dígito e a lista consulta as duas variantes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync("supabase/functions/union-pbx-contact-cards/index.ts", "utf8");
+  assert.ok(source.includes('from "../_shared/br-phone.mjs"'));
+  assert.ok(source.includes("phoneMatchKeys(key)"), "consulta todas as variantes");
+  assert.ok(source.includes("phoneMatchKeys(keyFor(row)).map(key=>identities.get(key))"), "resolve o nome por qualquer variante");
+  assert.ok(phoneMatchKeys("5579988776655").includes("557988776655"));
+  assert.deepEqual(phoneMatchKeys("557932221111"), ["557932221111"], "fixo nunca ganha o nono dígito");
+});

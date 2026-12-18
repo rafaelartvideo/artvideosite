@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { phoneMatchKeys } from "../_shared/br-phone.mjs";
 
 // Read ONLY names and photo files already saved in the CRM/Supabase.
 // Never request a WhatsApp photo, contact lookup, status or presence from WuzAPI.
@@ -78,16 +79,18 @@ Deno.serve(async req => {
       // Resolve each unique external number once per page. Reuse saved identities;
       // never sign or fetch an image in this list request.
       const keyFor=(row:{direction:string;source:string;destination:string})=>row.direction==="internal"?"":phoneKey(row.direction==="inbound"?row.source:row.destination);
-      const keys=[...new Set((rows||[]).map(keyFor).filter(Boolean))];
+      // O WhatsApp pode guardar o celular com ou sem o nono dígito; o PABX discou de uma das formas.
+      // Consulta as duas variantes (só celular comprovado) para casar o mesmo contato sem duplicar.
+      const keys=[...new Set((rows||[]).flatMap(row=>{const key=keyFor(row);return key?phoneMatchKeys(key):[];}))];
       const batches=Array.from({length:Math.ceil(keys.length/12)},(_,i)=>keys.slice(i*12,(i+1)*12));
       const resolved=await Promise.all(batches.map(batch=>admin.rpc("pbx_resolve_cached_contacts_v2",{p_organization_id:organization_id,p_numbers:batch})));
       const identities=new Map<string,IdentityRow>();
       for(const result of resolved){
         if(result.error)continue;
-        for(const row of (result.data||[]) as IdentityRow[])identities.set(phoneKey(row.number),row);
+        for(const row of (result.data||[]) as IdentityRow[])for(const key of phoneMatchKeys(phoneKey(row.number)))if(!identities.has(key))identities.set(key,row);
       }
       return respond({success:true,total:count??0,rows:(rows||[]).map(row=>{
-        const identity=identities.get(keyFor(row));
+        const identity=phoneMatchKeys(keyFor(row)).map(key=>identities.get(key)).find(Boolean);
         return {...row,contact_name:identity?.display_name||null,contact_source:identity?.source||null};
       })});
     }
