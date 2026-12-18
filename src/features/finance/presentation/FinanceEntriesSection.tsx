@@ -37,7 +37,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 
 function formatCreationDate(entry: FinancialEntry) {
-  return entry.created_at ? new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Maceio" }).format(new Date(entry.created_at)) : formatDate(entry.issue_date);
+  return entry.created_at ? new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Maceio", dateStyle: "short", timeStyle: "short" }).format(new Date(entry.created_at)) : formatDate(entry.issue_date);
 }
 
 function formatDate(value?: string | null) {
