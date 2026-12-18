@@ -1,10 +1,11 @@
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
+import { formatDateTime } from "@/shared/domain/formatters";
 import { useState } from "react";
 import { ClipboardList } from "lucide-react";
 import type { CustomerPortal, CustomerServiceOrder } from "../infrastructure/customer-account.repository";
 import { CustomerOrderDetailsModal } from "./CustomerOrderDetailsModal";
 
-const date=(value?:string|null)=>value?new Date(value).toLocaleDateString("pt-BR"):"—";
+const date=(value?:string|null)=>formatDateTime(value);
 
 /** O status de conclusão/cancelamento define somente a faixa lateral, não a situação mostrada. */
 export function customerOrderStatusTone(item:CustomerServiceOrder){
