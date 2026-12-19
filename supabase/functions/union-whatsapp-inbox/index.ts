@@ -354,6 +354,95 @@ Deno.serve(async request => {
       if(result.state==="unavailable")return json({success:false,error:result.error},403);
       return json({success:true,quote_contact_state:result.state});
     }
+    // Exceção do bloqueio de orçamento: somente documentos e mídias da própria OS,
+    // sem texto livre, legenda, áudio, figurinha ou arquivo avulso. Retorna a mensagem
+    // de recusa ou null quando o envio declarado pertence mesmo a esta OS.
+    const orderAttachmentRefusal=async(orderId:string):Promise<string|null>=>{
+      const fail="Enquanto o orçamento não for encaminhado, só é possível enviar documentos e mídias desta OS.";
+      if(!["start","prepare_media","send_media"].includes(action))return fail;
+      if(action==="start"&&!(body.first_attachment===true&&!String(body.first_message||"").trim()))return fail;
+      if(String(body.text||"").trim()||String(body.first_message||"").trim()||body.reply_to_message_id!==undefined)
+        return "Mensagens livres e legendas ficam bloqueadas até o orçamento. Envie apenas o documento ou a mídia da OS.";
+      const declared=body.order_attachment;
+      if(!declared||typeof declared!=="object")return fail;
+      const attachment=declared as Record<string,unknown>;
+      const mediaType=String(body.media_type||"");
+      const mediaMime=String(body.media_mime||"");
+      if(action!=="start"){
+        if(!["file","image","video"].includes(mediaType)||mediaType==="file"&&mediaMime!=="application/pdf")return fail;
+        if(body.first_media!==undefined&&body.first_media!==true)return fail;
+      }
+      if(attachment.kind==="document"){
+        if(action!=="start"&&mediaType!=="file")return fail;
+        const templateId=String(attachment.template_id||"");
+        if(templateId==="warranty-certificate")return null;
+        if(templateId.startsWith("fiscal:")){
+          const fiscalId=templateId.slice(7);
+          if(!uuid(fiscalId))return fail;
+          const {data:fiscal,error:fiscalError}=await admin.from("fiscal_documents").select("id")
+            .eq("organization_id",org).eq("id",fiscalId).eq("source_order_id",orderId).maybeSingle();
+          if(fiscalError)throw fiscalError;
+          return fiscal?null:"Este documento fiscal não pertence a esta OS.";
+        }
+        if(!uuid(templateId))return fail;
+        const {data:template,error:templateError}=await admin.from("print_templates").select("id,document_type,is_active")
+          .eq("organization_id",org).eq("id",templateId).maybeSingle();
+        if(templateError)throw templateError;
+        if(!template||template.is_active!==true||template.document_type==="ORCAMENTO")return "Documento da OS indisponível para envio neste momento.";
+        return null;
+      }
+      if(attachment.kind==="media"){
+        const mediaId=String(attachment.media_id||"");
+        if(!uuid(mediaId))return fail;
+        const {data:media,error:mediaError}=await admin.from("media").select("id,bucket_id,storage_path,mime_type,file_size")
+          .eq("organization_id",org).eq("id",mediaId).maybeSingle();
+        if(mediaError)throw mediaError;
+        if(!media||media.bucket_id!=="service-images")return "Esta mídia não pertence a esta OS.";
+        const path=String(media.storage_path||"");
+        let belongs=path.startsWith("orders/"+orderId+"/")||path.startsWith("orders/"+org+"/"+orderId+"/");
+        for(const table of belongs?[]:["service_order_media","service_order_situation_media","service_order_quote_photos"]){
+          const {data:link,error:linkError}=await admin.from(table).select("media_id")
+            .eq("organization_id",org).eq("service_order_id",orderId).eq("media_id",mediaId).limit(1);
+          if(linkError)throw linkError;
+          if(link?.length){belongs=true;break;}
+        }
+        if(!belongs){
+          const {data:checklists,error:checklistError}=await admin.from("service_order_checklists").select("id")
+            .eq("organization_id",org).eq("service_order_id",orderId);
+          if(checklistError)throw checklistError;
+          const ids=(checklists||[]).map((row:{id:string})=>row.id);
+          if(ids.length){
+            const {data:stages,error:stageError}=await admin.from("service_order_checklist_stages").select("id")
+              .eq("organization_id",org).in("checklist_id",ids);
+            if(stageError)throw stageError;
+            const stageIds=(stages||[]).map((row:{id:string})=>row.id);
+            const {data:items,error:itemError}=stageIds.length?await admin.from("service_order_checklist_items").select("id")
+              .eq("organization_id",org).in("stage_id",stageIds):{data:[],error:null};
+            if(itemError)throw itemError;
+            const itemIds=(items||[]).map((row:{id:string})=>row.id);
+            if(itemIds.length){
+              const {data:link,error:linkError}=await admin.from("service_order_checklist_item_media").select("media_id")
+                .eq("organization_id",org).eq("media_id",mediaId).in("item_id",itemIds).limit(1);
+              if(linkError)throw linkError;
+              belongs=Boolean(link?.length);
+            }
+          }
+        }
+        if(!belongs)return "Esta mídia não pertence a esta OS.";
+        const storedMime=String(media.mime_type||"").toLowerCase();
+        if(action!=="start"){
+          const isVideo=storedMime.startsWith("video/");
+          if(isVideo&&(mediaType!=="video"||mediaMime!=="video/mp4"))return "Somente vídeos MP4 da OS podem ser enviados.";
+          if(!isVideo&&mediaType!=="image")return fail;
+          const size=Number(body.media_size);
+          const original=Number(media.file_size||0);
+          if(original>0&&Number.isFinite(size)&&(isVideo?size!==original:size>original*1.5+262144))
+            return "O arquivo enviado não confere com a mídia da OS.";
+        }
+        return null;
+      }
+      return fail;
+    };
     // Every contextual send is rechecked, including first attachment preparation.
     // The signed shortcut retains the order ID even when the composer is reopened.
     if(["start","prepare_media","send_media","send_text","sticker_send"].includes(action)){
@@ -363,7 +452,10 @@ Deno.serve(async request => {
       const orderId=signedOrder||explicitOrder;
       if(orderId){
         const result=await orderContactGate(orderId);
-        if(result.state!=="allowed")return json({success:false,error:result.error||"Preencha e encaminhe o orçamento desta OS antes de enviar mensagens."},403);
+        if(result.state!=="allowed"){
+          const refusal=result.state==="unavailable"?(result.error||"OS indisponível."):await orderAttachmentRefusal(orderId);
+          if(refusal)return json({success:false,error:refusal},403);
+        }
       }
     }
 

@@ -33,7 +33,7 @@ import { WhatsAppContactCards } from "./WhatsAppContactCards";
 import { HistoryPager, ProtocolStatus, protocolTitle } from "./UnionWhatsAppProtocolHistory";
 import { UnionWhatsAppStickerPicker } from "./UnionWhatsAppStickerPicker";
 import { useWhatsAppActivity } from "./UnionWhatsAppActivityProvider";
-import type { UnionWhatsAppSavedSticker } from "../infrastructure/union-whatsapp-inbox.repository";
+import type { UnionWhatsAppSavedSticker, WhatsAppOrderAttachment } from "../infrastructure/union-whatsapp-inbox.repository";
 import { prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
@@ -475,7 +475,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   initialMessage?:string;
   /** Read-only recipient resolved by the OS modal; the parent owns first send. */
   shortcutToken?:string;
-  embeddedDraft?: {phone:string;name:string;starting:boolean;error:string;avatarIdentity?:{organizationId:string;accountPhone:string;chatJid:string;conversationId:null}|null;onSend:(message:string,attachment?:File|null)=>Promise<void>;onEditMessage:()=>void};
+  embeddedDraft?: {phone:string;name:string;starting:boolean;error:string;avatarIdentity?:{organizationId:string;accountPhone:string;chatJid:string;conversationId:null}|null;onSend:(message:string,attachment?:File|null,orderAttachment?:WhatsAppOrderAttachment|null)=>Promise<void>;onEditMessage:()=>void};
   onNotificationSent?:(conversationId:string,providerMessageId:string)=>void;
   /** The detached browser window uses a desktop composer at tablet widths. */
   detachedWindow?: boolean;
@@ -638,6 +638,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [documentPreparing,setDocumentPreparing] = useState<string|null>(null);
   const [orderImagePreparing,setOrderImagePreparing]=useState(false);
   const orderImageGate=useRef<object|null>(null);
+  const orderAttachmentRef=useRef<WhatsAppOrderAttachment|null>(null);
   const actionPanelRef=useRef<HTMLDivElement|null>(null);
   const [stickerOpen,setStickerOpen]=useState(false);
   const [stickers,setStickers]=useState<UnionWhatsAppSavedSticker[]>([]);
@@ -2054,18 +2055,20 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   },[embedded,onEmbeddedReady,channelReady,initialConversationId,selectedId,readyAccount,
      accountIdentity,selected?.id,conversationOpening,conversationOpeningError]);
   const canReply = Boolean(selected && !conversationOpening && !protocolFilter && canSend && selected.status === "in_att" &&
-    (isMine || canManage || isActiveCollaborator) && !orderContactBlocked);
+    (isMine || canManage || isActiveCollaborator));
+  // Bloqueio de orçamento: a conversa continua visível e só documentos/mídias da OS podem ser enviados.
+  useEffect(()=>{if(orderContactBlocked)setReplyTarget(null);},[orderContactBlocked,replyTarget]);
   const canStartFinished = Boolean(selected && !conversationOpening && !conversationOpeningError && !protocolFilter && canSend &&
     selected.status==="finished" && selected.contact_phone && (canAction("start") || (embedded && Boolean(shortcutToken))) &&
-    (embedded || canAction("reopen")) && activeOrganizationId && activeChannelId && activeChannelPhone && !orderContactBlocked);
+    (embedded || canAction("reopen")) && activeOrganizationId && activeChannelId && activeChannelPhone);
   useEffect(()=>{
-    if(!embedded||!initialMessage||notificationDraftLoaded.current||!selected||selected.id!==initialConversationId||conversationOpening)return;
+    if(!embedded||!initialMessage||orderContactBlocked||notificationDraftLoaded.current||!selected||selected.id!==initialConversationId||conversationOpening)return;
     if(canStartFinished){
       notificationDraftLoaded.current=true;setFinishedFirstMessage(initialMessage);
     }else if(canReply){
       notificationDraftLoaded.current=true;setDraft(current=>current||initialMessage);
     }
-  },[embedded,initialMessage,initialConversationId,selected,conversationOpening,canReply,canStartFinished]);
+  },[embedded,initialMessage,orderContactBlocked,initialConversationId,selected,conversationOpening,canReply,canStartFinished]);
   // Resolve the actual provider identity for a new recipient. The directory
   // avatar endpoint only knows saved contacts/threads; a brand-new number
   // needs the same verification used by the inbox's New conversation flow.
@@ -2292,9 +2295,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     if(!selected || selected.status!=="finished" || !canStartFinished ||
        !selected.contact_phone || !activeOrganizationId || !activeChannelId ||
        !activeChannelPhone || sendingFinishedMessage || finishedSendGate.current ||
-       imageOptimizing || recording || (!finishedFirstMessage.trim() && !attachment))return;
+       imageOptimizing || recording || (orderContactBlocked && (!attachment || !orderAttachmentRef.current)) || (!finishedFirstMessage.trim() && !attachment))return;
     const org=activeOrganizationId, channel=activeChannelId, account=activeChannelPhone, threadId=selected.id;
-    const message=finishedFirstMessage.trim();
+    const message=orderContactBlocked ? "" : finishedFirstMessage.trim();
+    const orderAttachment=attachment?orderAttachmentRef.current:null;
     const file=attachment;
     if(file?.type==="image/webp" && message){setFinishedStartError("Figurinhas não aceitam legenda.");return;}
     const key=JSON.stringify([org,channel,account,threadId,message,file?.name,file?.size,file?.type,file?.lastModified]);
@@ -2312,7 +2316,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         const fileType=file.type==="image/webp"?"sticker":file.type.startsWith("image/")?"image":
           file.type.startsWith("audio/")?"audio":file.type.startsWith("video/")?"video":"file";
         const base={media_name:file.name,media_mime:file.type,media_type:fileType,media_size:file.size,
-          client_message_id:requestId,first_media:true,shortcut_token:shortcutToken,service_order_id:sourceOrderId};
+          client_message_id:requestId,first_media:true,shortcut_token:shortcutToken,service_order_id:sourceOrderId,
+          ...(orderAttachment?{order_attachment:orderAttachment}:{})};
         const upload=await operateUnionWhatsAppInbox(org,threadId,"prepare_media",base);
         if(!upload.upload_path || !upload.upload_token)throw Error("O envio seguro do arquivo não foi autorizado.");
         if(!currentScope())return;
@@ -2643,8 +2648,12 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     micStreamRef.current?.getTracks().forEach(track=>track.stop());
   },[selectedId,activeOrganizationId]);
 
-  const onChooseMedia = async (file: File | null) => {
+  const onChooseMedia = async (file: File | null, orderAttachment?: WhatsAppOrderAttachment | null) => {
     if(!file) return;
+    if(orderContactBlocked && !orderAttachment) {
+      reportError("Até o orçamento ser encaminhado, só é possível enviar documentos e mídias desta OS.");
+      return;
+    }
     const seq=++optimizeSeq.current;
     const type=file.type;
     const sticker=type==="image/webp";
@@ -2674,6 +2683,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       }
       if(mediaPreview && !pendingMediaPreviewUrlsRef.current.has(mediaPreview)) previewUrls.release(mediaPreview);
       setMediaPreview(previewUrls.create(prepared));
+      orderAttachmentRef.current=orderAttachment||null;
       setAttachment(prepared);
       inputRef.current?.focus({preventScroll:true});
     } catch(reason) {
@@ -2705,7 +2715,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       const file=await onPrepareOrderDocument(templateId);
       if(organizationRef.current!==org || selectedIdRef.current!==threadId || accountRef.current!==account)return;
       // Reuse the same attachment/preview checks and safe send_media pipeline.
-      await onChooseMedia(file);
+      await onChooseMedia(file,{kind:"document",template_id:templateId});
       setActionPanel(null);
     }catch(reason){
       reportError(systemErrorMessage(reason,"Não foi possível gerar o documento da OS."));
@@ -2721,7 +2731,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     try{
       const file=await prepareWhatsAppOrderImage(image);
       if(!isCurrent())return;
-      await onChooseMedia(file);
+      await onChooseMedia(file,{kind:"media",media_id:image.id});
       if(isCurrent())setActionPanel(null);
     }catch(reason){
       if(isCurrent())reportError(systemErrorMessage(reason,"Não foi possível anexar a imagem da OS."));
@@ -2731,7 +2741,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   };
 
   const sendText = () => {
-    if (!selected || !activeOrganizationId || !canReply || submitGateRef.current || imageOptimizing || (!draft.trim() && !attachment)) return;
+    if (!selected || !activeOrganizationId || !canReply || submitGateRef.current || imageOptimizing || (orderContactBlocked && (!attachment || !orderAttachmentRef.current)) || (!draft.trim() && !attachment)) return;
     if(replyTarget && attachment){
       reportError("Remova o anexo para enviar uma resposta vinculada.");
       return;
@@ -2741,7 +2751,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     }
     submitGateRef.current = true;
     queueMicrotask(() => { submitGateRef.current = false; });
-    const text = renderWhatsAppQuickReply(draft.trim(),{
+    const text = orderContactBlocked ? "" : renderWhatsAppQuickReply(draft.trim(),{
       operatorName:profile?.full_name||"", customerName:selected.contact_name,
       protocol:selected.last_protocol_number ? unionWhatsAppProtocolLabel(selected.last_protocol_number) : "",
     }).trim();
@@ -2749,6 +2759,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     const quoted=replyTarget;
     const optimisticText=text;
     const file = attachment;
+    const orderAttachment = file ? orderAttachmentRef.current : null;
     const preview = mediaPreview;
     const fileType = file ? file.type==="image/webp" ? "sticker" : file.type.startsWith("image/") ? "image" :
       file.type.startsWith("audio/") ? "audio" : file.type.startsWith("video/") ? "video" : "file" : null;
@@ -2788,7 +2799,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             ...(quoted ? {reply_to_message_id:quoted.id} : {}) };
         if (file && fileType) {
           const base={media_name:file.name,media_mime:file.type,
-            media_type:fileType,media_size:file.size,client_message_id:requestId,service_order_id:sourceOrderId};
+            media_type:fileType,media_size:file.size,client_message_id:requestId,service_order_id:sourceOrderId,
+            ...(orderAttachment?{order_attachment:orderAttachment}:{})};
           const upload=await operateUnionWhatsAppInbox(organizationId,threadId,"prepare_media",base);
           if(!upload.upload_path || !upload.upload_token)
             throw Error("O envio seguro do arquivo não foi autorizado.");
@@ -2991,7 +3003,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
 
   // Shared conversation composer, including the first message.
   const renderConversationComposer=(first:boolean,finished=false)=>{
-    if(orderContactBlocked)return orderContactFeedback;
+    const restricted=Boolean(orderContactBlocked);
     const value=finished?finishedFirstMessage:draft;
     const osDraft=first&&!finished&&embedded?embeddedDraft:undefined;
     const busy=orderImagePreparing || (first&&(finished?sendingFinishedMessage:osDraft?osDraft.starting:starting));
@@ -3007,12 +3019,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       // The OS draft keeps its own authorized first-send flow. Preserve the
       // normal inbox and finished-conversation dispatch paths unchanged.
       if(osDraft){
-        if(!osDraft.starting&&!imageOptimizing&&!recording&&(value.trim()||attachment))void osDraft.onSend(value.trim(),attachment);
+        if(!osDraft.starting&&!imageOptimizing&&!recording&&(restricted?attachment:(value.trim()||attachment)))void osDraft.onSend(value.trim(),attachment,restricted?orderAttachmentRef.current:null);
         return;
       }
       if(first){if(finished)void sendFinishedFirstMessage();else if(!imageOptimizing&&!recording)void sendNewConversationFirstMessage(value,attachment);}else sendText();
     };
-    return <div className="mx-auto max-w-4xl">{firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}
+    return <div className="mx-auto max-w-4xl">{restricted && <div className="mb-2 space-y-1.5">{orderContactFeedback}
+                  <p role="status" className="px-1 text-xs text-muted-foreground">Envio de mensagens bloqueado até o orçamento. Você pode enviar documentos e mídias desta OS.</p></div>}
+                {firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}
                 {mediaEnabled && (imageOptimizing || orderImagePreparing) && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
                   <LoaderCircle size={14} className="animate-spin"/> Otimizando imagem antes do envio...
                 </div>}
@@ -3046,14 +3060,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                   <input ref={mediaInputRef} type="file" className="hidden"
                     accept="image/jpeg,image/png,image/webp,audio/ogg,audio/opus,audio/mp4,audio/mpeg,audio/webm,video/mp4,video/3gpp,application/pdf,text/plain,application/zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
                     aria-label="Selecionar anexo" onChange={event => { void onChooseMedia(event.target.files?.[0] || null); }}/>
-                  <button type="button" disabled={!mediaEnabled || busy || Boolean(replyTarget)} aria-label="Anexar imagem, áudio, vídeo ou arquivo"
+                  <button type="button" disabled={!mediaEnabled || busy || restricted || Boolean(replyTarget)} aria-label="Anexar imagem, áudio, vídeo ou arquivo"
                     title="Anexar (figurinhas WebP até 1 MB; imagens 10 MB; áudio 16 MB; vídeo/documentos 25 MB)"
                     onClick={() => mediaInputRef.current?.click()}
                     className={`order-1 flex h-10 w-11 shrink-0 items-center justify-center border-r border-border text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 xl:order-none xl:h-12 xl:w-12 xl:rounded-l-[11px] ${detachedWindow ? "md:order-none md:h-12 md:w-12 md:rounded-l-[11px]" : ""}`}>
                     <Paperclip size={22}/>
                   </button>
                   <div className={`relative order-1 flex h-10 shrink-0 xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""}`}>
-                    <button type="button" disabled={first || Boolean(replyTarget)} aria-label="Selecionar figurinha" aria-expanded={stickerOpen}
+                    <button type="button" disabled={first || restricted || Boolean(replyTarget)} aria-label="Selecionar figurinha" aria-expanded={stickerOpen}
                       title="Figurinhas da empresa" onClick={()=>{setEmojiOpen(false);setStickerOpen(open=>!open);}}
                       className={`flex h-10 w-11 items-center justify-center border-r border-border text-foreground hover:bg-muted xl:h-12 ${detachedWindow ? "md:h-12" : ""} ${stickerOpen?"bg-primary-soft text-primary":""}`}>
                       <Sticker size={21}/>
@@ -3066,7 +3080,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                       onUpload={()=>stickerFileInputRef.current?.click()}
                       onClose={()=>setStickerOpen(false)}/>}
                     <button type="button" aria-label="Selecionar emoji" aria-expanded={emojiOpen}
-                      disabled={busy} onClick={() => setEmojiOpen(v => !v)}
+                      disabled={busy || restricted} onClick={() => setEmojiOpen(v => !v)}
                       className={`flex h-10 w-11 items-center justify-center border-r border-border text-foreground hover:bg-muted xl:h-12 xl:w-12 ${detachedWindow ? "md:h-12 md:w-12" : ""} ${emojiOpen ? "bg-primary-soft text-primary" : ""}`}>
                       <Smile size={22}/>
                     </button>
@@ -3083,10 +3097,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                       className={`absolute inset-x-0 bottom-[calc(100%+8px)] z-[60] flex w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card p-3 text-foreground shadow-xl ${actionPanel==="actions"?"max-h-[min(44dvh,320px)]":"h-[min(44dvh,320px)]"}`}>
                       {actionPanel==="actions" ? <div className="space-y-1">
                         <p className="px-2 pb-1 text-xs font-bold text-muted-foreground">Opções da conversa</p>
-                        <button type="button" role="menuitem" onClick={()=>void openQuickReplies()}
+                        {!restricted && <button type="button" role="menuitem" onClick={()=>void openQuickReplies()}
                           className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
                           <MessageSquareText size={17}/> Mensagens rápidas
-                        </button>
+                        </button>}
                         {mediaEnabled && onPrepareOrderDocument && <button type="button" role="menuitem"
                           onClick={()=>setActionPanel("documents")}
                           className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted">
@@ -3151,9 +3165,9 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                     </div>}
                   </div>
                   <span aria-hidden="true" className={`order-1 block h-0 basis-full xl:hidden ${detachedWindow ? "md:hidden" : ""}`}/>
-                  <textarea ref={inputRef} rows={1} aria-label="Mensagem" value={value} maxLength={first?3900:4000} disabled={busy}
+                  <textarea ref={inputRef} rows={1} aria-label="Mensagem" value={restricted?"":value} maxLength={first?3900:4000} disabled={busy || restricted}
                     lang="pt-BR" spellCheck={true} autoCapitalize="sentences"
-                    placeholder={mediaEnabled && attachment ? "Legenda (opcional)" : "Digite uma mensagem"}
+                    placeholder={restricted ? "Envio de mensagens bloqueado até o orçamento" : mediaEnabled && attachment ? "Legenda (opcional)" : "Digite uma mensagem"}
                     onChange={event => setValue(event.target.value)}
                     onFocus={()=>setActionPanel(null)}
                     onKeyDown={event => {
@@ -3163,7 +3177,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                     }}
                     className={`order-2 min-h-12 max-h-[132px] min-w-0 flex-1 self-end resize-none overflow-y-auto bg-transparent px-3 py-3 text-base leading-6 text-foreground outline-none placeholder:text-muted-foreground/65 xl:order-none xl:text-sm ${detachedWindow ? "md:order-none md:text-sm" : ""}`}
                   />
-                  {!value.trim() && (!replyTarget && !attachment) && <button type="button" aria-label={recording?"Parar gravação":"Gravar áudio"}
+                  {!restricted && !value.trim() && (!replyTarget && !attachment) && <button type="button" aria-label={recording?"Parar gravação":"Gravar áudio"}
                     disabled={!mediaEnabled || busy} title={!mediaEnabled?"Áudio disponível após a primeira mensagem":"Gravar áudio"} onClick={()=>recording ? stopRecording(false) : void startRecording()}
                     className={`order-2 flex h-12 w-11 shrink-0 self-end items-center justify-center border-l border-border hover:bg-muted xl:order-none xl:w-12 ${detachedWindow ? "md:order-none md:w-12" : ""} ${recording?"text-red-600":"text-foreground"}`}>
                     {recording ? <Square size={20}/> : <Mic size={21}/>}
@@ -3795,7 +3809,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             <footer className="relative z-30 shrink-0 border-t border-border bg-card px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-3 sm:pt-3 sm:pb-3">
               {conversationOpening ? <div role="status" className="mx-auto max-w-4xl py-2 text-center text-xs text-muted-foreground">
                 {conversationOpeningError ? "Aguardando recuperação das informações da conversa." : "Preparando atendimento..."}
-              </div> : orderContactBlocked ? orderContactFeedback : newConversationDraft?.existingId===selected.id ? renderConversationComposer(true) : canReply ? renderConversationComposer(false) : canStartFinished ? renderConversationComposer(true,true) : <p className="py-2 text-center text-xs text-muted-foreground">
+              </div> : newConversationDraft?.existingId===selected.id ? renderConversationComposer(true) : canReply ? renderConversationComposer(false) : canStartFinished ? renderConversationComposer(true,true) : <p className="py-2 text-center text-xs text-muted-foreground">
                 {selected.status === "waiting" ? "Assuma o atendimento para responder." :
                   selected.status === "finished" ? "Atendimento finalizado. Não é possível iniciar um novo atendimento." :
                   "Esta conversa está atribuída a outro atendente."}

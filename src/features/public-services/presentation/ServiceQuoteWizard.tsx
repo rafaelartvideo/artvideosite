@@ -16,6 +16,8 @@ import { ServiceCepLookup } from './ServiceCepLookup';
 import { useBrands } from '@/features/public-catalog/application/usePublicCatalog';
 import { submitServiceBooking, type SiteQuotePhotos } from '../infrastructure/service-booking.repository';
 import { reservePublicQuoteProtocol } from '@/features/public-quotes/infrastructure/quote-protocol.repository';
+import { buildIntakeGuard } from '@/features/public-quotes/domain/public-intake-guard.mjs';
+import { IntakeHoneypot } from '@/features/public-quotes/presentation/IntakeHoneypot';
 
 const steps=['Atendimento','Equipamento e local','Seus dados','Revisão'];
 function Field({label,required=false,error,children}:{label:string;required?:boolean;error?:string;children:React.ReactNode}) {return <label className="block text-sm font-medium">{label}{required&&<span className="text-red-600"> *</span>}<span className="mt-2 block">{children}</span>{error&&<span role="alert" className="mt-1.5 block text-xs font-medium text-red-600">{error}</span>}</label>;}
@@ -76,6 +78,7 @@ export function ServiceQuoteWizard({detail,initialCep='',initialVariant='',backT
  const [fieldErrors,setFieldErrors]=useState<Record<string,string>>({});
  const sending=useRef(false); const requestProtocol=useRef("");
  const mediaSecret=useRef(crypto.randomUUID());
+ const intakeStartedAt=useRef(Date.now()); const honeypot=useRef<HTMLInputElement>(null);
  const heading=useRef<HTMLHeadingElement>(null);
  const selected=variants.find((v:any)=>v.id===variant); const dates=bookingDates(c).filter((d:string)=>slotsForDate(c,d).length>0);
  const times=slotsForDate(c,date); const up=(key:string,value:string)=>setForm(f=>({...f,[key]:value}));
@@ -153,7 +156,7 @@ export function ServiceQuoteWizard({detail,initialCep='',initialVariant='',backT
   if(sending.current)return;
   for(let i=0;i<3;i++){const message=validate(i);if(message){go(i);setError('');return;}}
   sending.current=true;setBusy(true);setError('');
-  try {if(!requestProtocol.current)requestProtocol.current=await reservePublicQuoteProtocol();setProtocol(await submitServiceBooking(form,address,{variant_id:variant,quantity,date:onsite?date:'',slot:onsite?slot:'',attendance_mode:attendance,brand_name:brandName},requestProtocol.current,photos,mediaSecret.current));requestAnimationFrame(scrollToQuoteStep);}
+  try {if(!requestProtocol.current)requestProtocol.current=await reservePublicQuoteProtocol();setProtocol(await submitServiceBooking(form,address,{variant_id:variant,quantity,date:onsite?date:'',slot:onsite?slot:'',attendance_mode:attendance,brand_name:brandName},requestProtocol.current,buildIntakeGuard(intakeStartedAt.current,honeypot.current?.value),photos,mediaSecret.current));requestAnimationFrame(scrollToQuoteStep);}
   catch(e){setError(e instanceof Error?e.message:'Não foi possível enviar. Tente novamente.');}
   finally{sending.current=false;setBusy(false);}
  }
@@ -163,7 +166,8 @@ export function ServiceQuoteWizard({detail,initialCep='',initialVariant='',backT
   <button type="button" onClick={()=>step?go(step-1):navigate(backTo || `/servicos/${service.slug}`)} className="mb-8 inline-flex items-center gap-2 text-sm font-semibold text-[var(--art-primary)]"><ArrowLeft size={18}/> Voltar</button>
   <nav aria-label="Etapas da solicitação" className="mb-10"><div className="mb-3 flex justify-between gap-4 text-sm"><p><strong>{step+1} de {steps.length}</strong> — {steps[step]}</p><p className="hidden text-slate-500 sm:block">{step<3?`Próximo passo: ${steps[step+1]}`:'Confira antes de enviar'}</p></div><ol className="flex gap-2">{steps.map((label,i)=><li key={label} aria-current={step===i?'step':undefined} className={`h-1.5 flex-1 rounded-full ${i<=step?'bg-[var(--art-primary)]':'bg-slate-200'}`}><span className="sr-only">{label}</span></li>)}</ol></nav>
   <div className="grid items-start gap-10 lg:grid-cols-[1.2fr_1fr] lg:gap-14">
-   <form id="service-quote-step" noValidate onChangeCapture={()=>setFieldErrors({})} onSubmit={next} className="min-w-0 space-y-6">
+   <form id="service-quote-step" noValidate onChangeCapture={()=>setFieldErrors({})} onSubmit={next} className="relative min-w-0 space-y-6">
+    <IntakeHoneypot ref={honeypot}/>
     <h1 ref={heading} tabIndex={-1} className="text-[26px] font-semibold leading-tight tracking-tight outline-none">{['Escolha seu atendimento','Sobre o equipamento e o local','Como podemos falar com você?','Confira sua solicitação'][step]}</h1>
     {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
     {step===0&&<>

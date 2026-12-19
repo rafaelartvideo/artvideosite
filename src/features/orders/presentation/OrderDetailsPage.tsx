@@ -25,7 +25,7 @@ import { getOrderChecklist } from "@/features/checklists/infrastructure/checklis
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ChevronDown, Download, FileText, Mail, PackagePlus, Phone, Printer, Tag } from "lucide-react";
+import { ChevronDown, Download, FileText, Link2, Mail, PackagePlus, Phone, Printer, Tag } from "lucide-react";
 import { AdminButton, AdminDialog, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
@@ -67,6 +67,8 @@ import { notifyPhoneCallIntegration, phoneContactLinks } from "../domain/order-c
 import { PRINT_TEMPLATE_TYPE_LABELS, type PrintTemplate } from "@/features/documents/domain/print-template";
 import { buildOrderPrintDocumentHtml, openPrintWindow, renderOrderPrintDocument } from "@/features/documents/domain/order-print-document";
 import { freezeOrderPrintPdf } from "@/features/documents/domain/order-print-pdf-freeze";
+import { loadPublicTrackingPrint } from "@/features/service-tracking/application/public-tracking-print";
+import { buildServiceTrackingUrl } from "@/features/service-tracking/domain/service-tracking-link.mjs";
 import { orderLabelHeading } from "../domain/order-label-print";
 import { createWarrantyCertificatePdfFile, issueWarrantyCertificate, loadWarrantyCertificate, printWarrantyCertificate } from "../application/order-warranty";
 import { loadPrintTemplateEditorValue } from "@/features/documents/infrastructure/documents.repository";
@@ -141,7 +143,7 @@ export function OrderDetailsPage(props: Props) {
     onEdit: openEdit, onClose, monitorView = false, monitorContact = null,
   } = props;
   const queryClient = useQueryClient();
-  const { activeOrganizationId, hasModule, user } = useAuth();
+  const { activeOrganization, activeOrganizationId, hasModule, user } = useAuth();
   const labelDestination=useLabelDestinationDialog();
   const [labelPrinting,setLabelPrinting]=useState(false);
   const [printMenuOpen,setPrintMenuOpen]=useState(false);
@@ -617,10 +619,12 @@ export function OrderDetailsPage(props: Props) {
       ] as const),
     ));
 
+    const publicTracking = await loadPublicTrackingPrint(detail, configuredTemplate.selectedFields);
     return {
       configuredTemplate,
       context: {
         order: detail,
+        publicTracking,
         quote,
         quotePhotos,
         checklist,
@@ -734,6 +738,15 @@ export function OrderDetailsPage(props: Props) {
     } finally { setPrintingWarranty(false); }
   };
 
+  // Link privado do site (token aleatório): só OS da Artvideo, aberta na própria empresa.
+  const publicTrackingUrl = activeOrganization?.is_artvideo_tenant === true && detail?.organization_id === activeOrganizationId
+    ? buildServiceTrackingUrl(detail?.tracking_token || "") : "";
+  const copyPublicTrackingUrl = async () => {
+    if (!publicTrackingUrl) return;
+    try { await navigator.clipboard.writeText(publicTrackingUrl); notifyAdmin("Link de acompanhamento copiado. Envie ao cliente pelo WhatsApp.", "success"); }
+    catch (error) { notifyAdmin(systemErrorMessage(error, "Não foi possível copiar o link de acompanhamento."), "error"); }
+  };
+
   const printLabel = async (numberMode:"both"|"external-only"="both") => {
     if(labelPrinting||!detail?.os_number||!canPrintDocuments)return;
     setLabelPrinting(true);
@@ -780,7 +793,7 @@ export function OrderDetailsPage(props: Props) {
           await resolveMediaStorageUrl(link.media!.bucket_id, link.media!.storage_path, 3600, queryClient),
         ] as const),
       ));
-      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, detail), hidePrintedBy: true, company });
+      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, publicTracking: await loadPublicTrackingPrint(detail, configuredTemplate.selectedFields), checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, detail), hidePrintedBy: true, company });
       const result = await sendOrderDocumentEmail({ orderId: detail.id, documentName: template.name, documentHtml: html });
       setEmailMessage({ text: `Documento enviado para ${result.recipient}.`, type: "success" });
     } catch (error) { setEmailMessage({ text: systemErrorMessage(error, "Não foi possível enviar o documento."), type: "error" }); }
@@ -910,7 +923,7 @@ export function OrderDetailsPage(props: Props) {
           <div className="flex w-full min-w-0 flex-col gap-2 border-t border-border pt-3 md:w-auto md:border-l md:border-t-0 md:pl-3 md:pt-0 md:flex-row md:flex-wrap md:items-center">
             <div className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2 max-md:[&>div>button]:h-full max-md:[&>div>button]:min-h-11 max-md:[&>div>button]:w-full max-md:[&>div>button]:flex-wrap max-md:[&>div>button]:whitespace-normal max-md:[&>div>button]:px-2 max-md:[&>div>button]:text-center max-md:[&>div>button]:text-xs md:flex md:w-auto md:flex-wrap">
               {pendingEquipment && canPrintDocuments && <div className="min-w-0 flex-1 md:flex-none"><button type="button" disabled={labelPrinting} onClick={()=>void printLabel()} aria-label="Imprimir etiqueta" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Tag size={14} /> Etiqueta</button></div>}
-              {!pendingEquipment && (canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu open={printMenuOpen} onOpenChange={setPrintMenuOpen}><DropdownMenuTrigger asChild><button type="button" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem disabled={labelPrinting} onSelect={()=>void printLabel()} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintDocuments&&!orderLabelHeading({...detail,service_type:{is_disposal:isDisposal}})&&String(detail.external_os_number||"").trim()&&<DropdownMenuItem disabled={labelPrinting} onSelect={()=>void printLabel("external-only")} className="flex min-w-0 items-center gap-3"><Tag size={15}/><span className="font-semibold">Etiqueta somente OS externa</span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><div key={"fiscal:"+d.id} className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-sm text-popover-foreground outline-none transition-colors hover:bg-muted/75 focus-within:bg-muted/60 dark:hover:bg-accent dark:focus-within:bg-accent">
+              {!pendingEquipment && (canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu open={printMenuOpen} onOpenChange={setPrintMenuOpen}><DropdownMenuTrigger asChild><button type="button" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem disabled={labelPrinting} onSelect={()=>void printLabel()} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintDocuments&&publicTrackingUrl&&<DropdownMenuItem onSelect={()=>void copyPublicTrackingUrl()} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Link2 size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Copiar link de acompanhamento</span><span className="block truncate text-[10px] text-[#5a6a82]">Link privado do site para enviar ao cliente</span></span></DropdownMenuItem>}{canPrintDocuments&&!orderLabelHeading({...detail,service_type:{is_disposal:isDisposal}})&&String(detail.external_os_number||"").trim()&&<DropdownMenuItem disabled={labelPrinting} onSelect={()=>void printLabel("external-only")} className="flex min-w-0 items-center gap-3"><Tag size={15}/><span className="font-semibold">Etiqueta somente OS externa</span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><div key={"fiscal:"+d.id} className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-sm text-popover-foreground outline-none transition-colors hover:bg-muted/75 focus-within:bg-muted/60 dark:hover:bg-accent dark:focus-within:bg-accent">
                 <div className="min-w-0 flex-1 overflow-hidden px-1">
                   <span className="block break-words text-xs font-semibold leading-5">Nota fiscal · {d.model==="NFSE"?"Serviço":"Produto"}</span>
                   <span className="block break-all text-[10px] text-muted-foreground">Nº {d.number}</span>

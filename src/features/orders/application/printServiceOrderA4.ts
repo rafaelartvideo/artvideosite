@@ -1,3 +1,4 @@
+import { loadPublicTrackingPrint } from "@/features/service-tracking/application/public-tracking-print";
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
 import { isOrderVideoMimeType } from "@/features/orders/domain/order-image";
@@ -84,8 +85,10 @@ export async function printServiceOrderA4({
       ...(fullOrderResult.data || {}),
       technical_values: technicalValuesResult.data || [],
     };
+    const publicTracking = await loadPublicTrackingPrint(printOrder, configuredTemplate.selectedFields);
     renderOrderPrintDocument(popup, configuredTemplate, {
       order: printOrder,
+      publicTracking,
       employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, printOrder),
       checklist,
       checklistPhotoUrls,
