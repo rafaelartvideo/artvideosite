@@ -13,7 +13,9 @@ import { UnionWhatsAppMediaViewer } from "./UnionWhatsAppMediaViewer";
 
 type OrderChoice = {id:string;os_number:string;model?:string|null};
 type Media = {id:string;file_name?:string|null;bucket_id?:string|null;storage_path?:string|null;mime_type?:string|null};
-export type OrderImageOption = {id:string;name:string;category:string;url:string;degrees:number};
+export type OrderImageOption = {id:string;name:string;category:string;url:string;degrees:number;kind?:"image"|"video"};
+const MAX_WHATSAPP_VIDEO_BYTES=25*1024*1024;
+const isMp4Video=(media:Media)=>(media.mime_type||"").toLowerCase()==="video/mp4"||(!media.mime_type&&/\.mp4$/i.test(media.file_name||media.storage_path||""));
 
 async function loadOrderImages(org:string, orderId:string) {
   const {data:order,error:orderError}=await supabase.from("service_orders").select("id").eq("organization_id",org).eq("id",orderId).maybeSingle();
@@ -34,11 +36,13 @@ async function loadOrderImages(org:string, orderId:string) {
     getOrderChecklist(orderId),
     listServiceOrderSolutionAttempts(org,orderId),
   ] as const);
-  const found=new Map<string,{media:Media;category:string}>();
+  const found=new Map<string,{media:Media;category:string;video?:boolean}>();
   const add=(raw:Media|Media[]|null|undefined,category:string)=>{
     const media=Array.isArray(raw)?raw[0]:raw;
     if(!media?.id||media.bucket_id!=="service-images"||!media.storage_path)return;
     const mime=media.mime_type?.toLowerCase()||"";
+    // Vídeos MP4 da OS também podem seguir pelo WhatsApp (limite de 25 MB conferido ao anexar).
+    if(isMp4Video(media)){if(!found.has(media.id))found.set(media.id,{media,category:"Vídeo · "+category,video:true});return;}
     if(!mime.startsWith("image/") && !((!mime || mime==="application/octet-stream" || mime==="binary/octet-stream") && /\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i.test(media.file_name||media.storage_path)))return;
     if(!found.has(media.id))found.set(media.id,{media,category});
   };
@@ -57,14 +61,22 @@ async function loadOrderImages(org:string, orderId:string) {
   ]);
   if(signed.error)throw signed.error;
   const urls=new Map((signed.data||[]).filter(link=>link.signedUrl).map(link=>[link.path,link.signedUrl] as const));
-  const images=entries.flatMap(({media,category})=>{
+  const images=entries.flatMap(({media,category,video})=>{
     const url=urls.get(media.storage_path!);
-    return url?[{id:media.id,name:media.file_name||"Imagem da OS",category,url,degrees:rotations[media.id]||0}]:[];
+    return url?[{id:media.id,name:media.file_name||(video?"Vídeo da OS":"Imagem da OS"),category,url,degrees:video?0:rotations[media.id]||0,kind:video?"video" as const:"image" as const}]:[];
   });
   return {images,incomplete:incomplete||images.length!==entries.length};
 }
 
 export async function prepareWhatsAppOrderImage(image:OrderImageOption):Promise<File>{
+  if(image.kind==="video"){
+    const response=await fetch(image.url,{credentials:"omit"});
+    if(!response.ok)throw Error("Não foi possível acessar o vídeo da OS.");
+    const blob=await response.blob();
+    if(!blob.size)throw Error("Vídeo vazio.");
+    if(blob.size>MAX_WHATSAPP_VIDEO_BYTES)throw Error("O WhatsApp aceita vídeos de até 25 MB. Este vídeo é maior que o limite.");
+    return new File([blob],/\.mp4$/i.test(image.name)?image.name:image.name.replace(/\.[^.]+$/,"")+".mp4",{type:"video/mp4"});
+  }
   const response=await fetch(image.url,{credentials:"omit"});
   if(!response.ok)throw Error("Não foi possível acessar a imagem da OS.");
   const blob=await response.blob();
@@ -100,7 +112,7 @@ export async function prepareWhatsAppOrderImage(image:OrderImageOption):Promise<
 
 function ImageViewer({image,onClose,onRotation}:{image:OrderImageOption;onClose:()=>void;onRotation:(degrees:number)=>void}){
   const rotation=useCrmMediaRotation(image.id);
-  return <UnionWhatsAppMediaViewer url={image.url} name={image.name} type="image" onClose={onClose}
+  return <UnionWhatsAppMediaViewer url={image.url} name={image.name} type={image.kind==="video"?"video":"image"} onClose={onClose}
     initialRotation={rotation.degrees||image.degrees}
     onSaveRotation={rotation.canSave?async degrees=>{await rotation.save(degrees);onRotation(degrees);}:undefined}/>;
 }
@@ -113,16 +125,18 @@ function OrderGallery({org,orderId,busy,onPick}:{org:string;orderId:string;busy:
   if(query.isError)return <div className="space-y-2 p-2 text-xs"><p role="alert" className="text-destructive">{systemErrorMessage(query.error,"Não foi possível consultar as imagens.")}</p><button type="button" onClick={()=>void query.refetch()} className="text-primary underline">Tentar novamente</button></div>;
   return <div className="space-y-1">
     {query.data.incomplete&&<p role="alert" className="px-2 py-1 text-xs text-muted-foreground">Algumas imagens não puderam ser consultadas. <button type="button" onClick={()=>void query.refetch()} className="text-primary underline">Atualizar</button></p>}
-    {!query.data.images.length&&<p className="py-4 text-center text-xs text-muted-foreground">Nenhuma imagem disponível nesta OS.</p>}
+    {!query.data.images.length&&<p className="py-4 text-center text-xs text-muted-foreground">Nenhuma imagem ou vídeo disponível nesta OS.</p>}
     {query.data.images.map(original=>{
       const image={...original,degrees:rotations[original.id]??original.degrees};
       return <div key={image.id} className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted">
         <button type="button" title="Visualizar imagem" aria-label={"Visualizar "+image.name} onClick={()=>setViewer(image)}
           className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md border border-border bg-muted [container-type:size]">
-          <img src={image.url} alt={image.name} loading="lazy" style={rotatedThumbnailStyle(image.degrees)} className="object-cover"/>
+          {image.kind==="video"
+            ? <video src={image.url} muted playsInline preload="metadata" aria-label={image.name} className="h-full w-full object-cover"/>
+            : <img src={image.url} alt={image.name} loading="lazy" style={rotatedThumbnailStyle(image.degrees)} className="object-cover"/>}
         </button>
         <div className="min-w-0 flex-1"><p className="truncate text-xs font-medium" title={image.name}>{image.name}</p><p className="text-[10px] text-muted-foreground">{image.category}</p></div>
-        <button type="button" disabled={busy} title="Anexar imagem" aria-label={"Anexar "+image.name} onClick={()=>onPick(image)}
+        <button type="button" disabled={busy} title={image.kind==="video"?"Anexar vídeo":"Anexar imagem"} aria-label={"Anexar "+image.name} onClick={()=>onPick(image)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border hover:bg-background disabled:opacity-40"><ChevronRight size={17}/></button>
       </div>;
     })}

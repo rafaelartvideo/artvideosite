@@ -1330,7 +1330,7 @@ test("Atendimento finalizado nao volta para Aguardando sem primeira mensagem",()
   assert.match(inbox,/finishedSendGate\.current/);
   assert.match(inbox,/finishedSendRef\.current\?\.key!==key/);
   assert.match(repository,/linked_conversation_id:expectedClosedConversationId/);
-  const composer=inbox.slice(inbox.indexOf("const renderConversationComposer="),inbox.indexOf("const renderConversationComposer=")+18000);
+  const composer=inbox.slice(inbox.indexOf("const renderConversationComposer="),inbox.indexOf("const renderConversationComposer=")+19500);
   assert.match(composer,/const value=finished\?finishedFirstMessage:draft/);
   assert.match(composer,/if\(first\)\{if\(finished\)void sendFinishedFirstMessage\(\);else if\(!imageOptimizing&&!recording\)void sendNewConversationFirstMessage\(value,attachment\);\}else sendText\(\)/);
   assert.match(composer,/<form[\s\S]*?onSubmit=\{event => \{ event\.preventDefault\(\); submit\(\); \}\}/);
@@ -1830,7 +1830,7 @@ test("nova conversa da OS oferece documento, anexo e avatar sem abrir protocolo 
   assert.match(draft,/onPrepareOrderDocument=\{source.kind==="order"\?source.prepareDocument:undefined\}/);
   assert.match(draft,/avatarIdentity:/);
   assert.match(inbox,/const mediaEnabled=!first \|\| finished \|\| Boolean/);
-  assert.match(inbox,/osDraft.onSend\(value.trim\(\),attachment\)/);
+  assert.match(inbox,/osDraft.onSend\(value.trim\(\),attachment[,)]/);
   assert.match(inbox,/embeddedDraft && canSend && \(canAction\("start"\)/);
   const firstAttachment=repository.slice(repository.indexOf("export async function startUnionWhatsAppWithFirstAttachment"),repository.indexOf("export async function startUnionWhatsAppWithFirstMessage"));
   assert.ok(firstAttachment.indexOf("first_attachment:true")<firstAttachment.indexOf('"prepare_media"'));
@@ -1867,7 +1867,7 @@ test("Imagens da OS compartilham o compositor, com visualização e envio explí
   assert.equal((modal.match(/sourceOrderId=\{source.kind==="order"\?source.orderId:undefined\}/g)||[]).length,2);
   assert.match(inbox,/Enviar imagem da OS/);
   assert.match(inbox,/orderId=\{sourceOrderId\}/);
-  assert.match(inbox,/await onChooseMedia\(file\)/);
+  assert.match(inbox,/await onChooseMedia\(file[,)]/);
   assert.match(inbox,/orderImageGate.current===gate&&organizationRef.current===org&&selectedIdRef.current===threadId&&accountRef.current===account/);
   assert.match(gallery,/aria-expanded=\{expanded===order.id\}/);
   assert.match(gallery,/onClick=\{\(\)=>setViewer\(image\)\}/);
