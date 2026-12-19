@@ -27,6 +27,8 @@ export type PrintOrderContext = {
   printedBy?: string | null;
   hidePrintedBy?: boolean;
   employeeCpf?: string | null;
+  /** Link privado e QR de acompanhamento (só OS da Artvideo); ver loadPublicTrackingPrint. */
+  publicTracking?: { url: string; qrSvg?: string | null } | null;
   company?: {
     name?: string | null;
     subtitle?: string | null;
@@ -63,6 +65,11 @@ const formatForecastDays = (value: unknown) => {
   if (!Number.isFinite(days) || days < 0) return "—";
   const rounded = Math.trunc(days);
   return `${formatNumber(rounded, { maximumFractionDigits: 0 })} ${rounded === 1 ? "dia" : "dias"}`;
+};
+/** Aceita só o SVG gerado localmente pelo QR Code (sem script, eventos ou links). */
+const safeQrSvg = (value: unknown) => {
+  const svg = typeof value === "string" ? value.trim() : "";
+  return /^<svg[\s>][\s\S]*<\/svg>$/.test(svg) && !/<script|<foreignObject|\son[a-z]+\s*=|javascript:|href\s*=/i.test(svg) ? svg : "";
 };
 const nameOf = (value: any) => value?.full_name || value?.name || value?.title || "—";
 
@@ -132,6 +139,8 @@ function resolveField(key: string, context: PrintOrderContext): string {
     "order.customer_notes": order.customer_notes,
     "order.created_at": date(order.created_at),
     "order.updated_at": date(order.updated_at),
+    "order.tracking_url": context.publicTracking?.url,
+    "order.tracking_qr": context.publicTracking?.url,
     "service.name": nameOf(order.general_service || order.service),
     "service.type": nameOf(order.service_type),
     "service.scheduled_at": date(order.scheduled_at),
@@ -247,6 +256,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
 
   const fullWidthFields = new Set([
     "address.full",
+    "order.tracking_url",
     // Os campos de Informações da OS obedecem ao número de colunas do modelo.
     // Forçar as observações à largura total transforma uma grade de 3 colunas
     // em 3 linhas quando são os campos selecionados.
@@ -405,7 +415,9 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
       ).join("") + "</tr></thead><tbody>" + (rows || "<tr><td colspan='" + section.fields.length + "'>Nenhum produto utilizado.</td></tr>") + "</tbody></table></section>";
     }
     const fields = section.fields.map((field) => {
-      const value = escapeHtml(resolveField(field.key, context)).replaceAll("\\n", "<br>");
+      const qr = field.key === "order.tracking_qr" ? safeQrSvg(context.publicTracking?.qrSvg) : "";
+      const value = qr ? "<span class='tracking-qr' style='display:inline-block;width:28mm;height:28mm'>" + qr.replace(/ (width|height)="\d+"/g, ' $1="100%"') + "</span>"
+        : escapeHtml(field.key === "order.tracking_qr" ? null : resolveField(field.key, context)).replaceAll("\\n", "<br>");
       const widthClass = (fullWidthFields.has(field.key) ? " field-wide" : "") + (field.key === "financial.final_total" ? " field-total" : "");
       return "<div class='field" + widthClass + "'><span>" + escapeHtml(field.label) + "</span><strong>" + value + "</strong></div>";
     }).join("");

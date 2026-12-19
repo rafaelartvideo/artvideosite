@@ -169,6 +169,7 @@ function resolveSnapshotField(key: string, context: PrintOrderContext): string {
     "order.customer_notes": order.customer_notes,
     "order.created_at": date(order.created_at),
     "order.updated_at": date(order.updated_at),
+    "order.tracking_url": context.publicTracking?.url,
     "service.name": nameOf(order.general_service || order.service),
     "service.type": nameOf(order.service_type),
     "service.scheduled_at": date(order.scheduled_at),
