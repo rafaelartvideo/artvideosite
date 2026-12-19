@@ -159,19 +159,22 @@ Deno.serve(async req => {
       // antiga (sem o 9) é atualizado em vez de duplicado.
       const normalized=pbxPhoneFor(typed);
       const variants=phoneMatchKeys(normalized);
-      const {data:sameContact,error:sameError}=await admin.from("pbx_contacts").select("phone_key")
-        .eq("organization_id",organization_id).in("phone_key",variants).limit(1);
+      const {data:sameContact,error:sameError}=await admin.from("pbx_contacts").select("id,phone_key")
+        .eq("organization_id",organization_id).in("phone_key",variants);
       if(sameError)throw sameError;
-      const canonical=String(sameContact?.[0]?.phone_key||normalized);
+      // Prefira o cadastro canônico; se só existir a variante antiga, atualize a mesma linha.
+      const existing=(sameContact||[]).find(row=>row.phone_key===normalized)||(sameContact||[])[0];
       const {data:known,error:knownError}=await admin.rpc("pbx_resolve_cached_contacts_v2",{
         p_organization_id:organization_id,p_numbers:variants,
       });
       if(knownError)throw knownError;
-      if(known?.[0]?.source==="crm")
+      if(known?.some((row:IdentityRow)=>row.source==="crm"))
         return respond({success:false,error:"Número já cadastrado no CRM. Edite o cadastro do cliente para manter os dados unificados.",code:"already_crm"},409);
-      const {data:saved,error:writeError}=await admin.from("pbx_contacts").upsert({
-        organization_id,phone:canonical,display_name:name,notes:notes||null,updated_at:new Date().toISOString(),
-      },{onConflict:"organization_id,phone_key"}).select("id,phone,display_name,notes").single();
+      const contactValues={phone:normalized,display_name:name,notes:notes||null,updated_at:new Date().toISOString()};
+      const write=existing
+        ? admin.from("pbx_contacts").update(contactValues).eq("organization_id",organization_id).eq("id",existing.id)
+        : admin.from("pbx_contacts").upsert({organization_id,...contactValues},{onConflict:"organization_id,phone_key"});
+      const {data:saved,error:writeError}=await write.select("id,phone,display_name,notes").single();
       if(writeError)throw writeError;
       return respond({success:true,contact:saved});
     }

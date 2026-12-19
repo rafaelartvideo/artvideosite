@@ -55,4 +55,7 @@ test("cartões do PABX gravam celular com nono dígito e reaproveitam a variante
   assert.match(source, /pbxPhoneFor\(typed\)/);
   assert.match(source, /\.in\("phone_key",variants\)/);
   assert.match(source, /p_numbers:variants/);
+  assert.match(source, /find\(row=>row.phone_key===normalized\)/);
+  assert.match(source, /contactValues=\{phone:normalized/);
+  assert.match(source, /\.update\(contactValues\)\.eq\("organization_id",organization_id\)\.eq\("id",existing.id\)/);
 });
