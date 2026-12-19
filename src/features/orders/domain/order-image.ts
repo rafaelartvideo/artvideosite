@@ -4,7 +4,7 @@ export type OrderImage = {
   key: string;
   mediaId?: string;
   storageImage?: {bucket:"logistics-evidence"|"logistics-vehicle-files"|"quote-images";path:string};
-  media?: { id: string; bucket_id?: string | null; storage_path: string; mime_type?: string | null; file_name?: string | null } | null;
+  media?: { id: string; bucket_id?: string | null; storage_path: string; mime_type?: string | null; file_name?: string | null; uploaded_by_name?: string | null; created_at?: string | null } | null;
   url?: string;
   file?: File;
   name: string;

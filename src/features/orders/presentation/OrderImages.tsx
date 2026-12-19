@@ -413,7 +413,7 @@ export function OrderImageThumb({ image, onRemove, onView }: { image: OrderImage
   const storageRotation = useCrmStorageRotation(image.storageImage);
 
   return (
-    <div className="relative group w-24 h-20 rounded-lg overflow-hidden border border-[#0d1b2e]/12 bg-[#f5f7fa]">
+    <div className="relative group w-24 h-20 rounded-lg overflow-hidden border border-[#0d1b2e]/12 bg-[#f5f7fa]" title={image.media?.created_at ? `Anexado por: ${image.media.uploaded_by_name || "Usuário não identificado"} · ${new Date(image.media.created_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}` : image.name}>
       {isVideo ? (
         <button type="button" aria-label={`Reproduzir vídeo: ${image.name}`} className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-900 text-white" onClick={onView}>
           <Video size={44} strokeWidth={1} aria-hidden="true" className="absolute text-white/10" />

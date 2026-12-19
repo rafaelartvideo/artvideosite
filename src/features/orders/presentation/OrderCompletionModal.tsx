@@ -500,6 +500,7 @@ export function OrderCompletionModal({
       </span>} actions={<OrderCompletionPaymentActions completion={completion} saving={saving}/>}>
         <OrderCompletionPaymentSection completion={completion} saving={saving} formatCurrency={formatCurrency} />
       </Section>}
+      {completion.paymentProofRequirementError && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{completion.paymentProofRequirementError}</p>}
       {(completion.paymentProofEnabled || completion.deliveryEvidenceEnabled) && (
         <Section title="Evidências de conclusão" actions={
           completion.canAttachPaymentProof && completion.paymentProofOrderId ? (

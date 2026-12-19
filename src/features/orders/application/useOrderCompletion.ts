@@ -149,6 +149,7 @@ export function useOrderCompletion({
   const [paymentProofEnabled, setPaymentProofEnabled] = useState(true);
   const [paymentProofRequired, setPaymentProofRequired] = useState(false);
   const [deliveryEvidenceEnabled, setDeliveryEvidenceEnabled] = useState(false);
+  const [deliveryFromLogistics, setDeliveryFromLogistics] = useState(false);
   const [deliveryEvidenceRequired, setDeliveryEvidenceRequired] = useState(false);
   const [removingEvidenceId,setRemovingEvidenceId]=useState<string|null>(null);
   const removingEvidenceRef=useRef(false);
@@ -367,6 +368,8 @@ export function useOrderCompletion({
     try {
       const config = await getOrderCompletionEvidenceConfig(organizationId, serviceOrderId);
       if (paymentProofRequirementRequestRef.current !== requestId) return;
+      if (config.logistics_block_reason) throw new Error(config.logistics_block_reason);
+      setDeliveryFromLogistics(config.delivery_from_logistics === true);
       setPaymentProofEnabled(config.payment_enabled && !freeCoverage);
       setPaymentProofRequired(config.payment_required && !freeCoverage);
       setDeliveryEvidenceEnabled(config.delivery_enabled);
@@ -397,7 +400,8 @@ export function useOrderCompletion({
     try { config = await getOrderCompletionEvidenceConfig(organizationId, String(detail.id)); }
     catch(error){if(requestId===paymentProofRequirementRequestRef.current)setPaymentProofRequirementError(formatError(error));throw error;}
     if (requestId !== paymentProofRequirementRequestRef.current) return;
-    setPaymentProofRequirementError("");
+    setPaymentProofRequirementError(config.logistics_block_reason || "");
+    setDeliveryFromLogistics(config.delivery_from_logistics === true);
     setPaymentProofAttachmentTypeId(config.payment_attachment_type_id || "");
     setDeliveryEvidenceAttachmentTypeId(config.delivery_attachment_type_id || "");
     // Preserve unsaved local selections, but clear saved flags when the last evidence is removed.
@@ -853,7 +857,7 @@ export function useOrderCompletion({
     financeEnabled, installments, applyInstallmentCount, addInstallment, removeInstallment, updateInstallment,
     paymentProofFile, choosePaymentProof, paymentProofTypeLoading, paymentProofTypeError, paymentProofAttached,
     paymentProofEnabled, paymentProofRequired, paymentProofRequirementLoading, paymentProofRequirementError, paymentProofAlreadyOnOrder,
-    deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryEvidenceFiles, chooseDeliveryEvidence, removeDeliveryEvidence,
+    deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryFromLogistics, deliveryEvidenceFiles, chooseDeliveryEvidence, removeDeliveryEvidence,
     deliveryEvidenceAlreadyOnOrder, deliveryEvidenceAttached,
     paymentProofAttachmentTypeId, deliveryEvidenceAttachmentTypeId,
     paymentProofOrganizationId: detail?.organization_id ? String(detail.organization_id) : null,

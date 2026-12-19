@@ -284,7 +284,7 @@ export function OrderDetailsContent({
       )}
 
       {detail.internal_notes && hasPermission("orders.section.internal_notes") && (
-        <Section title="Observações internas"><p className="text-sm text-[#0d1b2e] whitespace-pre-line break-words">{detail.internal_notes}</p></Section>
+        <Section title="Observações internas"><p className="text-sm text-[#0d1b2e] whitespace-pre-line break-words">{detail.internal_notes}</p><p className="mt-2 text-xs text-muted-foreground">{detail.internal_notes_saved_at ? `Salvo por: ${detail.internal_notes_saved_by_name || "Usuário não identificado"} · ${fmtDate(detail.internal_notes_saved_at,true)}` : "Autor e data do registro anterior não identificados."}</p></Section>
       )}
 
       {(showProblem || showServiceLocation) && <div className={`grid min-w-0 gap-5 ${showProblem && showServiceLocation ? "lg:grid-cols-2" : "grid-cols-1"}`}>

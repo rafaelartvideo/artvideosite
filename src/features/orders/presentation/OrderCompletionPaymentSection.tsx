@@ -144,6 +144,7 @@ function DeliveryEvidencePicker({completion,saving,documents,documentsLoading,do
   const files=completion.deliveryEvidenceFiles;
   const add=(list:FileList|null)=>{for(const file of Array.from(list||[]))completion.chooseDeliveryEvidence(file);};
   const props={completion,saving,documents,documentsLoading,documentsError};
+  if (completion.deliveryFromLogistics) return <div className="rounded-lg border border-border p-3 text-sm"><p className="font-semibold">Evidência de entrega</p><p className="mt-1 text-xs text-muted-foreground">Foto registrada pelo motorista. Disponível nos documentos da OS.</p></div>;
   return <div className="min-w-0 space-y-3 rounded-xl border border-dashed border-border bg-muted/20 p-3 sm:p-4">
     <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-bold text-foreground">Evidência de entrega</p><span className={completion.deliveryEvidenceRequired?"text-[10px] font-semibold text-red-600 dark:text-red-400":"text-[10px] font-semibold text-muted-foreground"}>{completion.deliveryEvidenceRequired?"(obrigatório)":"(opcional)"}</span><span className="ml-auto text-xs tabular-nums text-muted-foreground">{files.length+saved.length} arquivo(s)</span></div>
     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{completion.deliveryEvidenceRequired?"Registre uma foto ou PDF que comprove a entrega antes de concluir a OS.":"Você pode registrar uma foto ou PDF da entrega do equipamento."} O arquivo ficará em Documentos → Anexos da OS.</p>

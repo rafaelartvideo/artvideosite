@@ -148,6 +148,8 @@ function AttachmentCard({
         <div className="min-w-0">
           <p className="truncate text-xs font-black text-[#0d1b2e]" title={name}>{name}</p>
           <p className="mt-1 truncate text-[10px] font-bold uppercase tracking-wide text-[#0057e7]">{classification}</p>
+          <p className="mt-2 text-xs text-muted-foreground">Anexado por: {(Array.isArray(document.uploaded_by_profile) ? document.uploaded_by_profile[0] : document.uploaded_by_profile)?.full_name || "Usuário não identificado"}</p>
+          <p className="text-xs text-muted-foreground">{new Date(document.created_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>
         </div>
         <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-[#0d1b2e]/7 pt-2">
           {url ? isImage ? (
@@ -167,7 +169,7 @@ function AttachmentCard({
               </DropdownMenuContent>
             </DropdownMenu>
           ) : <button type="button" onClick={() => void downloadAttachment()} disabled={downloading} aria-label={`Baixar ${name}`} title="Baixar" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-[#0057e7] disabled:opacity-50">{downloading ? <LoadingSpinner size="sm" /> : <Download size={12} className="shrink-0" />}<span className="hidden sm:inline">Baixar</span></button> : <span />}
-          {canRemove && <button type="button" disabled={removing} onClick={() => onRemove(document)} aria-label={`Remover ${name}`} title="Remover" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-red-600 disabled:opacity-50"><X size={12} className="shrink-0" /><span className="hidden sm:inline">Remover</span></button>}
+          {canRemove && media?.bucket_id !== "logistics-evidence" && <button type="button" disabled={removing} onClick={() => onRemove(document)} aria-label={`Remover ${name}`} title="Remover" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-red-600 disabled:opacity-50"><X size={12} className="shrink-0" /><span className="hidden sm:inline">Remover</span></button>}
         </div>
       </div>
     </AdminCard>

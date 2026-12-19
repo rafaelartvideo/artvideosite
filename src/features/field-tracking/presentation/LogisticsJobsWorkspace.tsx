@@ -1,3 +1,6 @@
+import {supabase} from "@/lib/supabase";
+import {listOrderSituationDocuments} from "@/features/orders/infrastructure/order-documents.repository";
+import {situationDocumentMedia,situationDocumentType} from "@/features/orders/domain/order-situation-document";
 import {JobDistances} from "./JourneyDistances";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/shared/ui/primitives/table";
 import {LogisticsEquipmentDetails,useLogisticsEquipment} from "./LogisticsEquipmentDetails";
@@ -107,11 +110,13 @@ function OrderLogisticsHistoryCard({job,manager,names,onAction}:{job:LogisticsJo
 export function OrderLogisticsSection({order,menuOpen,onMenuClose}:{order:any;menuOpen?:boolean;onMenuClose?:()=>void}) {
  const {activeOrganizationId,hasPermission,hasModule}=useAuth();
  if(!activeOrganizationId||!canUseOrderLogistics(order,activeOrganizationId,hasModule,hasPermission))return null;
- const manager=canManageOrderLogistics(hasPermission),allowedKinds=allowedOrderLogisticsKinds(hasPermission);
+ const manager=canManageOrderLogistics(hasPermission),allowedKinds=order.completed_at?[]:allowedOrderLogisticsKinds(hasPermission).filter(kind=>kind!=="pickup"||!order.is_solved);
  return <OrderLogisticsDialog key={activeOrganizationId+":"+order.id+":"+manager+":"+allowedKinds.join(",")} org={activeOrganizationId} order={order} manager={manager} allowedKinds={allowedKinds} menuOpen={menuOpen} onMenuClose={onMenuClose}/>;
 }
 function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClose}:{org:string;order:any;manager:boolean;allowedKinds:JobKind[];menuOpen?:boolean;onMenuClose?:()=>void}){
  const canRequest=allowedKinds.length>0;
+ const {hasPermission}=useAuth();
+ const [counterOpen,setCounterOpen]=useState(false),[counterRecipient,setCounterRecipient]=useState(""),[counterReason,setCounterReason]=useState(""),[counterEvidence,setCounterEvidence]=useState(""),[counterConfirmed,setCounterConfirmed]=useState(false);
  const initialStep=canRequest?"request":"history";
  const initialKind=allowedKinds[0]??"pickup";
  const [localOpen,setLocalOpen]=useState(false);
@@ -140,6 +145,15 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  const jobs=useQuery({queryKey:["logistics-jobs",org,order.id],queryFn:()=>listJobs(org,order.id),enabled:menuOpen===undefined||open,retry:false,refetchOnWindowFocus:false,staleTime:30000});
  const rows=[...(jobs.data??[])].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
  const active=rows.find(j=>!terminal(j));
+ const lastDelivery=rows.find(j=>j.kind==="delivery");
+ const canCounter=!counterConfirmed&&!order.logistics_counter_confirmed&&manager&&hasPermission("orders.complete")&&!order.completed_at&&!order.cancelled_at&&!active&&lastDelivery?.status==="cancelled"&&(order.is_solved||order.terminal_pending_kind==="unrepaired");
+ const counterDocs=useQuery({queryKey:["logistics-counter-evidence",org,order.id],queryFn:async()=>{const {data,error}=await listOrderSituationDocuments(order.id,org);if(error)throw error;return data??[];},enabled:open&&counterOpen&&Boolean(canCounter),retry:false});
+ const counterOptions=(counterDocs.data??[]).filter(doc=>!doc.situation_id&&Date.parse(doc.created_at)>=Date.parse(lastDelivery?.finished_at||"")&&["evidência de entrega","evidencia de entrega","evidência de devolução"].includes(situationDocumentType(doc)?.name?.toLowerCase()||"")&&situationDocumentMedia(doc)?.mime_type?.startsWith("image/"));
+ const confirmCounter=async()=>{if(!lastDelivery||!canCounter||busy||!counterEvidence||!counterRecipient.trim()||!counterReason.trim())return;setBusy(true);setError("");try{
+ const {error}=await (supabase as any).rpc("confirm_order_counter_receipt_v1",{p_org:org,p_order:order.id,p_job:lastDelivery.id,p_evidence:counterEvidence,p_recipient:counterRecipient.trim(),p_reason:counterReason.trim()});if(error)throw error;
+ notifyAdmin("Retirada confirmada. A conclusão da OS foi liberada.","success");setCounterConfirmed(true);setCounterOpen(false);await qc.invalidateQueries({queryKey:["orders"]});
+ }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
+
  // Cancelled requests belong exclusively to history. Do not resurrect an older terminal request.
  const latest=active??(rows[0]?.status==="cancelled"?undefined:rows[0]);
  const actionJob=rows.find(j=>j.id===actionJobId);
@@ -186,6 +200,14 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  {jobs.isError?<p role="alert" className="py-6 text-center text-sm text-muted-foreground">Não foi possível consultar o histórico.</p>:jobs.isPending?<LoadingState text="Consultando histórico..." delayMs={700} />:!rows.length?<div className="py-10 text-center text-sm text-muted-foreground">Nenhum histórico logístico.</div>:rows.map(job=><OrderLogisticsHistoryCard key={job.id} job={job} manager={manager} names={actorNames.data??{}} onAction={action=>goAction(job,action)}/>)}</div>:
  <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
  {latest&&<section className="min-w-0 space-y-4" aria-label="Status logístico"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">{latest.kind==="pickup"?<PackagePlus size={19}/>:<Truck size={19}/>}</span><h3 className="text-sm font-bold text-foreground">{title(latest.kind)}</h3><LogisticsHelp active={Boolean(active)}/></div><LogisticsStatusBadge job={latest}/></div><div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2"><div className="flex min-w-0 items-start gap-2"><CalendarClock size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Agendamento de</p><p className="break-words text-sm font-medium text-foreground">{date(latest.window_start)}</p></div></div><div className="flex min-w-0 items-start gap-2"><CalendarClock size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Agendamento até</p><p className="break-words text-sm font-medium text-foreground">{hasLogisticsSchedule(latest)?date(latest.window_end):"—"}</p></div></div><div className="flex min-w-0 items-start gap-2 sm:col-span-2"><MapPin size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Endereço</p><p className="break-words text-sm leading-relaxed text-foreground">{latest.address||"—"}</p></div></div></div>{!active&&<div className="border-t border-border pt-1"/>}</section>}
+ {canCounter&&<div className="space-y-2 rounded-lg border border-border p-3">
+ <AdminButton type="button" variant="secondary" disabled={busy} onClick={()=>setCounterOpen(!counterOpen)}>Confirmar retirada na assistência</AdminButton>
+ {counterOpen&&<><p className="text-xs text-muted-foreground">Anexe a foto da retirada em Documentos da OS antes de confirmar.</p>
+ <FInput label="Nome de quem retirou" value={counterRecipient} onChange={(e:any)=>setCounterRecipient(e.target.value)}/>
+ <FTextarea label="Motivo da mudança para retirada" value={counterReason} onChange={(e:any)=>setCounterReason(e.target.value)}/>
+ <FSelect label="Evidência da retirada" value={counterEvidence} onChange={(e:any)=>setCounterEvidence(e.target.value)} options={[{value:"",label:counterDocs.isLoading?"Consultando documentos...":"Selecione a foto"},...counterOptions.map(doc=>({value:doc.id,label:situationDocumentMedia(doc)?.file_name||"Foto de evidência"}))]}/>
+ <AdminButton type="button" loading={busy} disabled={!counterEvidence||!counterRecipient.trim()||!counterReason.trim()||busy} onClick={()=>void confirmCounter()}>Confirmar retirada</AdminButton></>}
+ </div>}
  {!active&&<>
  <FSelect label="Operação" required value={kind} disabled={Boolean(active)||busy}
    onChange={(e:any)=>setKind(e.target.value as JobKind)}
