@@ -34,6 +34,7 @@ function isoToLocalOrderTime(value: string): string {
 export function OrderInformationSection({
   isDisposal = false,
   intakeMode = false,
+  equipmentLocked = false,
   form,
   editingOrder,
   rules,
@@ -56,6 +57,7 @@ export function OrderInformationSection({
 }: {
   isDisposal?: boolean;
   intakeMode?: boolean;
+  equipmentLocked?: boolean;
   form: any;
   editingOrder: any;
   rules: RuleSet;
@@ -106,7 +108,7 @@ export function OrderInformationSection({
   });
   const upF = onFieldChange;
   const showExternalOrder = rules.fields.external_os_number?.mode !== "hidden" || Boolean(editingOS && form.external_os_number);
-  const showAccessories = rules.fields.accessories?.mode !== "hidden" || Boolean(editingOS && form.accessories);
+  const showAccessories = !equipmentLocked && (rules.fields.accessories?.mode !== "hidden" || Boolean(editingOS && form.accessories));
   const accessoriesPending = !isDisposal && !form.equipment_received_at && form.equipment_provisional_fields?.includes("accessories") && !form.accessories;
   const setSelectedTechnicianIds = onTechniciansChange;
   const setSelectedSellerIds = onSellersChange;
@@ -117,7 +119,7 @@ export function OrderInformationSection({
   return (
 <Section title="Informações da OS">
               <div className="grid sm:grid-cols-2 gap-4">
-                <FSelect label="Tipo de atendimento" required={!editingOS} value={form.service_type_id} onChange={(e: any) => { const serviceTypeId = e.target.value; upF("service_type_id", serviceTypeId); const selectedType=serviceTypes.find(type=>type.id===serviceTypeId); upF("disposal_partner_id",selectedType?.is_disposal===true ? selectedType.default_partner_id || "" : ""); const links = serviceTypeSituations.filter(link => link.service_type_id === serviceTypeId); if (form.situation_id && links.length > 0 && !links.some(link => link.situation_id === form.situation_id)) upF("situation_id", ""); }} options={[{ value: "", label: "Selecionar tipo..." }, ...serviceTypes.map(type => ({ value: type.id, label: type.title }))]} />
+                <FSelect label="Tipo de atendimento" required={!editingOS} value={form.service_type_id} onChange={(e: any) => { const serviceTypeId = e.target.value; upF("service_type_id", serviceTypeId); const selectedType=serviceTypes.find(type=>type.id===serviceTypeId); upF("disposal_partner_id",selectedType?.is_disposal===true ? selectedType.default_partner_id || "" : ""); const links = serviceTypeSituations.filter(link => link.service_type_id === serviceTypeId); if (form.situation_id && links.length > 0 && !links.some(link => link.situation_id === form.situation_id)) upF("situation_id", ""); }} options={[{ value: "", label: "Selecionar tipo..." }, ...serviceTypes.filter(type=>!equipmentLocked || !type.is_disposal).map(type => ({ value: type.id, label: type.title }))]} />
                 {!autoInitial && <div><FSelect label="Situação" required value={form.situation_id} onChange={(e: any) => upF("situation_id", e.target.value)} options={[{ value: "", label: "Selecionar situação..." }, ...getSituationsForType(form.service_type_id, editingOS?.situation_id, editingOS?.situation).filter(s=>!editingOS?.order_intake_mode || !isFlowSituation(currentServiceType,s,flowSettings.data?.automatic_order_situations) || s.id===editingOS.situation_id).map(s => ({ value: s.id, label: s.name }))]} />{editingOS && (() => { const sla = getSlaForOrder(form.service_type_id, form.situation_id); return !isDisposal && sla ? <p className="mt-1 text-xs font-semibold text-[#5a6a82]">SLA desta situação: {sla.hours} horas ({sla.isDefault ? "padrão" : "personalizado"})</p> : null; })()}</div>}
                 {isDisposal && <div className="sm:col-span-2">
                   <FSelect label="Instituição destinada ao descarte" loading={disposalPartners.isFetching} value={form.disposal_partner_id || ""}

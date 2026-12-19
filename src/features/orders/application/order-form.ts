@@ -255,6 +255,16 @@ export function buildEquipmentReceiptPayload(payload: Record<string, unknown>) {
   return Object.fromEntries(equipmentKeys.filter(key=>key in payload).map(key=>[key,payload[key]]));
 }
 
+// Durante a pendência, salvar somente campos gerais explicitamente permitidos.
+export function buildPendingGeneralOrderPayload(payload: Record<string, unknown>) {
+  const generalKeys = ["service_id", "general_service_id", "service_type_id", "seller_id", "estimated_price",
+    "situation_id", "customer_id", "technician_id", "external_os_number", "priority",
+    "scheduled_at", "scheduled_end_at", "internal_notes", "customer_notes", "custom_field_values", "order_type",
+    "service_zip_code", "service_state", "service_city", "service_neighborhood", "service_street",
+    "service_number", "service_complement", "service_address_source", "service_customer_address_id"];
+  return Object.fromEntries(generalKeys.filter(key=>key in payload).map(key=>[key,payload[key]]));
+}
+
 export function buildTechnicalValuesPayload({
   serviceOrderId,
   technicalFields,
