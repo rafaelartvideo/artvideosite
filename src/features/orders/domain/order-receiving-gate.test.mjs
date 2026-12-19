@@ -89,28 +89,32 @@ test("scanner permite aplicar a série lida quando o campo é editável e não u
 test("edição geral e recebimento são fluxos distintos e o estado é revalidado ao salvar",()=>{
  const workflow=read("application/useOrderEditorWorkflow.ts");
  assert.match(workflow,/mode:"general"\|"receipt"="general"/);
- assert.match(workflow,/if\(mode==="general"&&pending\)/);
- assert.match(workflow,/if\(pending&&!provisionalEdit\)/);
+ assert.doesNotMatch(workflow,/if\(mode==="general"&&pending\)/);
+ assert.match(workflow,/pendingGeneral=pending&&!provisionalEdit/);
+ assert.match(workflow,/technicalValues:pendingGeneral\?\[\]:technicalValues/);
+ assert.match(workflow,/orderImages:isDisposal \|\| pendingGeneral \? \[\] : images.orderImages/);
  assert.match(workflow,/if\(provisionalEdit&&!pending\)/);
  assert.match(workflow,/if\(provisionalEdit&&!formState.form.confirm_equipment_receipt\)/);
  assert.match(read("presentation/TabOrders.tsx"),/openEdit\(order, "receipt"\)/);
  assert.match(read("presentation/TabOrders.tsx"),/if \(receivingOrderId\) \{[\s\S]*?closeOrderForm\(\);[\s\S]*?onOrderRouteChange\?\.\(receivingOrderId,null\)/);
- assert.match(read("presentation/OrderDetailsActions.tsx"),/onClick=\{onEdit\} disabled=\{pendingEquipment\}/);
- assert.match(read("presentation/OrdersTable.tsx"),/disabled=\{pendingEquipment\}/);
- assert.match(read("presentation/OrdersKanban.tsx"),/hasPendingEquipment\(order\) \? onOpen\(order\) : onEdit\(order\)/);
+ assert.doesNotMatch(read("presentation/OrderDetailsActions.tsx"),/onClick=\{onEdit\} disabled=\{pendingEquipment\}/);
+ assert.doesNotMatch(read("presentation/OrdersTable.tsx"),/disabled=\{pendingEquipment\}\s+onSelect=\{\(\) => onEdit\(order\)\}/);
+ assert.match(read("presentation/OrdersKanban.tsx"),/onClick=\{\(\) => onEdit\(order\)\}/);
+ assert.match(read("presentation/OrderEditorPage.tsx"),/equipmentLocked \? <Section title="Equipamento"/);
  assert.match(readFileSync("supabase/functions/order-mobile-edit/index.ts","utf8"),/order.equipment_provisional_fields.length > 0 && !order.equipment_received_at/);
 });
 
 test("recebimento não altera dados gerais, vínculos, cliente ou situação da OS",async()=>{
  const {build}=await import("esbuild");
  const {outputFiles}=await build({entryPoints:["src/features/orders/application/order-form.ts"],bundle:true,write:false,platform:"node",format:"esm"});
- const {buildEquipmentReceiptPayload}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ const {buildEquipmentReceiptPayload,buildPendingGeneralOrderPayload}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
  const real={equipment_type_id:"tv",equipment_brand_id:"lg",equipment_model_id:"model",serial_number:"123",accessories:"Sem acessórios"};
  assert.deepEqual(buildEquipmentReceiptPayload({...real,customer_id:"other",seller_id:"old",status_id:"closed",situation_id:"old",estimated_price:500,serial_number:"123",scheduled_at:"yesterday",internal_notes:"old"}),real);
+ assert.deepEqual(buildPendingGeneralOrderPayload({...real, equipment_received_at:"today", equipment_received_by:"user", equipment_provisional_fields:[], brand_id:"legacy", model:"old", customer_notes:"Novo sintoma", internal_notes:"Nota", priority:"alta", completed_at:"today", status_id:"closed"}),{customer_notes:"Novo sintoma",internal_notes:"Nota",priority:"alta"});
  const submission=read("application/order-submission.ts");
  assert.match(submission,/const techniciansChanged = !receiptOnly/);
  assert.match(submission,/const sellersChanged = !receiptOnly/);
- assert.match(read("application/useOrderEditorWorkflow.ts"),/payload:provisionalEdit\?buildEquipmentReceiptPayload\(payload\):payload/);
+ assert.match(read("application/useOrderEditorWorkflow.ts"),/payload:provisionalEdit\?buildEquipmentReceiptPayload\(payload\):pendingGeneral\?buildPendingGeneralOrderPayload\(payload\):payload/);
 });
 
 test("recebimento é confirmado pelo toggle do cabeçalho e aparece no histórico com autor e data",()=>{

@@ -244,14 +244,13 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
         {allowSituationChange && editable && <DropdownMenuSeparator />}
 
         {editable && <DropdownMenuItem
-          disabled={pendingEquipment}
           onSelect={() => onEdit(order)}
           className="font-semibold"
         >
           <Edit2 size={15} />
           Editar OS
         </DropdownMenuItem>}
-        {editable && pendingEquipment && <div className="px-2 py-1 text-xs text-muted-foreground">Edição bloqueada. Use Preencher equipamento.</div>}
+        {editable && pendingEquipment && <div className="px-2 py-1 text-xs text-muted-foreground">Para editar o equipamento, use Preencher equipamento.</div>}
         {editable && pendingEquipment && canOpenDetails && !order.completed_at && <DropdownMenuItem onSelect={()=>onOpen(order)} className="font-semibold"><ClipboardList size={15}/> Preencher equipamento</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>;

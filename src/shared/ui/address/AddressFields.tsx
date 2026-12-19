@@ -121,8 +121,8 @@ export function AddressFields({
       disabled={disabled} required={required} errors={errors} inputClassName={inputClassName}/>
     {field("street", "Rua / Logradouro")}
     {showReference && field("reference", "Referência", "min-w-0 sm:col-span-2")}
-    {field("complement", "Complemento", "min-w-0 sm:col-span-2")}
-    {showMapLink && field("shared_map_url", "Link de localização", "min-w-0 sm:col-span-2")}
+    {field("complement", "Complemento", showMapLink ? "min-w-0" : "min-w-0 sm:col-span-2")}
+    {showMapLink && field("shared_map_url", "Link de localização")}
   </div>;
 }
 

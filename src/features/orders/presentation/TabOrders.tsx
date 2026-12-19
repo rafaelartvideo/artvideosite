@@ -681,10 +681,6 @@ export function TabOrders({
   const cancelInlineReceipt=()=>{receivingRequestRef.current=null;setReceivingOrderId(null);closeOrderForm();if(detail?.id)void detailsController.retryDetailLoad();};
   const openRoutedEdit = async (order: any) => {
     if (!effectiveHasPermission("orders.edit") || receivingOrderId) return;
-    if (hasPendingEquipment(order)) {
-      setToast({msg:"Edição bloqueada. Use Preencher equipamento nos detalhes da OS para registrar o recebimento.",type:"error"});
-      return;
-    }
     editOriginRef.current = detail?.id === order.id ? "details" : "list";
     closingRouteRef.current = null;
 
