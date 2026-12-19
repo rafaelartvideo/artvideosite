@@ -1,11 +1,12 @@
 import { supabase } from "@/lib/supabase";
 import { createMediaRecord } from "@/shared/infrastructure/media.repository";
 import { extensionForUploadFile, prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
+import { isOrderVideoFile, MAX_ORDER_VIDEO_BYTES, videoMimeTypeForFile } from "../domain/order-image";
 
 const ORDER_IMAGE_BUCKET = "service-images";
 
 export const uploadOrderImageFile = (path: string, file: File) =>
-  supabase.storage.from(ORDER_IMAGE_BUCKET).upload(path, file, { upsert: false });
+  supabase.storage.from(ORDER_IMAGE_BUCKET).upload(path, file, { upsert: false, contentType: file.type || undefined });
 
 export const removeOrderImageFile = (path: string) =>
   supabase.storage.from(ORDER_IMAGE_BUCKET).remove([path]);
@@ -15,7 +16,14 @@ export async function uploadOrderImage(file: File, organizationId?: string | nul
     throw new Error("Não foi possível identificar a empresa para enviar a imagem da OS.");
   }
 
-  const preparedFile = await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo");
+  // Vídeos seguem o mesmo caminho e bucket das fotos, sem recompressão no navegador.
+  const isVideo = isOrderVideoFile(file);
+  if (isVideo && file.size > MAX_ORDER_VIDEO_BYTES) {
+    throw new Error("O vídeo deve ter no máximo 50 MB.");
+  }
+  const preparedFile = isVideo
+    ? (file.type ? file : new File([file], file.name, { type: videoMimeTypeForFile(file), lastModified: file.lastModified }))
+    : await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo");
   const extension = extensionForUploadFile(preparedFile);
 
   // Fotos de uma nova OS usam um rascunho da empresa (orders.create).

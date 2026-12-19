@@ -98,3 +98,8 @@ verify_jwt = false
 # One-time high entropy device pairing; verified inside the function before creating Auth users.
 [functions.union-print-pairing]
 verify_jwt = false
+
+# O WuzAPI chama este webhook sem JWT do Supabase; a produção já roda com verify_jwt desligado.
+# Sem esta entrada, um deploy sem --no-verify-jwt passaria a exigir JWT e derrubaria o recebimento de mensagens.
+[functions.union-whatsapp-webhook]
+verify_jwt = false

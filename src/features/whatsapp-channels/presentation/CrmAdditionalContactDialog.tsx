@@ -12,16 +12,18 @@ import { brazilianWhatsAppNumber, VerifiedWhatsAppPhoneInput } from "./WhatsAppN
 type Owner = { id: string; name: string };
 
 /** Verifies and saves CRM contact plus WhatsApp address-book identity atomically. */
-export function CrmAdditionalContactDialog({ organizationId, owner, ownerLoading, ownerError, previewName, onRetryOwner, onClose, onSaved }: {
+export function CrmAdditionalContactDialog({ organizationId, owner, ownerLoading, ownerError, previewName, initialName, initialPhone, onRetryOwner, onClose, onSaved }: {
   organizationId: string; owner: Owner | null; ownerLoading: boolean; ownerError: string; previewName?: string;
+  /** Preenchimento vindo de um cartão de contato do WhatsApp (o número ainda passa pela verificação). */
+  initialName?: string; initialPhone?: string;
   onRetryOwner: () => void; onClose: () => void; onSaved: () => void;
 }) {
   const { activeOrganizationId, hasPermission } = useAuth();
   const queryClient = useQueryClient();
-  const [manualName, setManualName] = useState<string | null>(null);
+  const [manualName, setManualName] = useState<string | null>(initialName?.trim() || null);
   const [suggestedName, setSuggestedName] = useState("");
   const name = manualName ?? suggestedName;
-  const [whatsapp, setWhatsapp] = useState("");
+  const [whatsapp, setWhatsapp] = useState(initialPhone ?? "");
   const [jobTitle, setJobTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");

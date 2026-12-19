@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useState } from "react";
 import { Download, FileSignature, LoaderCircle } from "lucide-react";
@@ -10,6 +11,7 @@ import { CustomerSectionLoading } from "./CustomerSectionLoading";
 type Filter = "all" | "pending" | "signed" | "expired";
 type SignatureState = CustomerSignatureRequest["customer_status"] | "expiring";
 const date = (value?: string | null) => value ? new Date(value).toLocaleDateString("pt-BR") : "—";
+const dateTime = (value?: string | null) => formatDateTime(value);
 const statusName: Record<SignatureState,string> = {
   pending: "Pendente", expiring: "Expirando", signed: "Concluída",
   expired: "Expirada", cancelled: "Cancelada",
@@ -121,9 +123,9 @@ export function CustomerSignatures({userId}:{userId:string}) {
               <div><p className="text-[10px] font-bold uppercase tracking-wide text-[#6b809a]">Ordem de serviço</p>
                 <p className="mt-1 text-[12px] font-medium text-[#263f5c]">OS {item.os_number}</p></div>
               <div><p className="text-[10px] font-bold uppercase tracking-wide text-[#6b809a]">Enviado em</p>
-                <p className="mt-1 text-[12px] font-medium text-[#263f5c]">{date(item.created_at)}</p></div>
+                <p className="mt-1 text-[12px] font-medium text-[#263f5c]">{dateTime(item.created_at)}</p></div>
               <div className="col-span-2"><p className="text-[10px] font-bold uppercase tracking-wide text-[#6b809a]">{state==="signed"?"Assinado em":"Validade do convite"}</p>
-                <p className="mt-1 text-[12px] text-[#263f5c]">{date(state==="signed"?item.signed_at:item.expires_at)}</p></div>
+                <p className="mt-1 text-[12px] text-[#263f5c]">{state==="signed"?dateTime(item.signed_at):date(item.expires_at)}</p></div>
             </div>
             <div className="mt-3 flex justify-end border-t border-[#eef1f6] pt-3">{actions(item)}</div>
           </article>;
@@ -143,11 +145,11 @@ export function CustomerSignatures({userId}:{userId:string}) {
                 <td className="relative max-w-[260px] py-3 pl-6 pr-4">
                   <span aria-hidden="true" className={"absolute bottom-1 left-0 top-1 w-1.5 rounded-r "+edgeTone[state]}/>
                   <p className="truncate font-bold text-[#193756]" title={item.title}>{item.title||"Documento para assinatura"}</p>
-                  <p className="mt-1 text-[11px] text-[#72849b]">{state==="signed"?"Assinado em "+date(item.signed_at):"Validade: "+date(item.expires_at)}</p>
+                  <p className="mt-1 text-[11px] text-[#72849b]">{state==="signed"?"Assinado em "+dateTime(item.signed_at):"Validade: "+date(item.expires_at)}</p>
                 </td>
                 <td className="px-4 py-3 font-medium text-[#263f5c]">OS {item.os_number}</td>
                 <td className={"px-4 py-3 text-xs font-semibold "+textTone[state]}>{statusName[state]}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-[#657b95]">{date(item.created_at)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-[#657b95]">{dateTime(item.created_at)}</td>
                 <td className="px-4 py-3 text-right">{actions(item)}</td>
               </tr>;
             })}

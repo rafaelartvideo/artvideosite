@@ -56,7 +56,7 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
       <div className="grid items-end gap-3 sm:grid-cols-2"><AdminSegmentedControl value={!form.accessories && form.equipment_provisional_fields.includes("accessories") && !hasAccessories ? "pending" : hasAccessories ? "yes" : "no"} onChange={value => {setHasAccessories(value==="yes");if(value==="no")updateField("accessories","Sem acessórios");else if(form.accessories==="Sem acessórios")updateField("accessories","");}} options={[{value:"yes",label:"Sim"},{value:"no",label:"Não"}]} className="w-fit grid-cols-2"/>
       {hasAccessories && <div><FInput label="Acessórios recebidos" value={form.accessories} onChange={(event:any)=>updateField("accessories",event.target.value)}/></div>}</div>
     </Section>
-    <div className="flex flex-wrap items-center justify-end gap-2"><AdminButton variant="secondary" onClick={closePage} disabled={saving}>Cancelar</AdminButton><AdminButton onClick={()=>void onSave()} loading={saving} disabled={!form.confirm_equipment_receipt || !hasPermission("orders.edit")}>Confirmar recebimento</AdminButton></div>
+    <div className="flex flex-wrap items-center justify-end gap-2"><AdminButton variant="secondary" onClick={closePage} disabled={saving}>Cancelar</AdminButton><AdminButton onClick={()=>void onSave()} loading={saving} disabled={!hasPermission("orders.edit")}>Confirmar recebimento</AdminButton></div>
   </div>;
   const editorBody = preparingEmbedded ? null : <>
     <div className="p-5 space-y-5" onChangeCapture={onDraftInteraction} onClickCapture={event=>{const target=event.target as Element; if(target.closest?.("button, [role=option], [role=combobox], [role=checkbox]"))onDraftInteraction?.();}}>

@@ -20,6 +20,7 @@ import { useDetachedOrderEditor } from "@/features/orders/presentation/useDetach
 import { countActiveIntakes, type IntakePrefill } from "@/features/orders/intake/order-intake.repository";
 const OrderIntakeWorkspace = lazy(() => import("@/features/orders/intake/OrderIntakeWorkspace").then(m=>({default:m.OrderIntakeWorkspace})));
 import { CrmAdditionalContactDialog } from "./CrmAdditionalContactDialog";
+import { ContactCardOrderLinkDialog } from "./ContactCardOrderLinkDialog";
 import { UnionWhatsAppContactEditDialog } from "./UnionWhatsAppContactEditDialog";
 import { UnionWhatsAppContactDetails } from "./UnionWhatsAppContactDetails";
 import { FutureOpportunityEditor,FutureOpportunitiesWorkspace } from "./FutureOpportunities";
@@ -28,6 +29,7 @@ import { UnionWhatsAppMediaViewer, WhatsAppVideoPreview } from "./UnionWhatsAppM
 import { WhatsAppAttachmentPreview } from "./WhatsAppAttachmentPreview";
 import { WhatsAppOrderImages, prepareWhatsAppOrderImage, type OrderImageOption } from "./WhatsAppOrderImages";
 import { HistoricalMessageBody } from "./HistoricalMessageBody";
+import { WhatsAppContactCards } from "./WhatsAppContactCards";
 import { HistoryPager, ProtocolStatus, protocolTitle } from "./UnionWhatsAppProtocolHistory";
 import { UnionWhatsAppStickerPicker } from "./UnionWhatsAppStickerPicker";
 import { useWhatsAppActivity } from "./UnionWhatsAppActivityProvider";
@@ -247,8 +249,12 @@ function WhatsAppVideoMessage({message,organizationId,content}:{
   </>;
 }
 
-export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticker, stickerSaved = false }: {
+export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticker, stickerSaved = false, onStartContactConversation, onLinkContactToOrder }: {
   message: UnionWhatsAppMessage; organizationId: string; onMediaLoad?: () => void;
+  /** Só informado com a permissão de nova conversa; sem ela o cartão não oferece ação de conversa. */
+  onStartContactConversation?: (name: string, phone: string) => void;
+  /** Só informado com permissão para criar contatos no cadastro; não cria conversa nem protocolo. */
+  onLinkContactToOrder?: (name: string, phone: string) => void;
   onSaveSticker?: (message:UnionWhatsAppMessage)=>void;
   stickerSaved?: boolean;
 }) {
@@ -353,6 +359,9 @@ export function MessageBody({ message, organizationId, onMediaLoad, onSaveSticke
   if(message.message_type==="video" || (message.message_type==="file" && message.media_mime?.startsWith("video/"))){
     return <WhatsAppVideoMessage key={organizationId+":"+message.conversation_id+":"+message.id}
       message={message} organizationId={organizationId} content={content}/>;
+  }
+  if (message.message_type === "contact") {
+    return <WhatsAppContactCards body={message.body_text} onStartConversation={onStartContactConversation} onLinkToOrder={onLinkContactToOrder}/>;
   }
   if (message.message_type === "location") {
     const position=parseWhatsAppLocation(message.body_text);
@@ -796,7 +805,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const [linkedCustomers,setLinkedCustomers] = useState<Record<string,CrmConversationContext>>({});
   const [crmDetailsOpen,setCrmDetailsOpen]=useState(false);
   const [crmRefreshId,setCrmRefreshId]=useState<string|null>(null);
-  const [newContact,setNewContact]=useState<{owner:{id:string;name:string}|null;organizationId:string;conversationId:string;loading:boolean;error:string;previewName?:string;launch:number}|null>(null);
+  const [newContact,setNewContact]=useState<{owner:{id:string;name:string}|null;organizationId:string;conversationId:string;loading:boolean;error:string;previewName?:string;launch:number;initialName?:string;initialPhone?:string}|null>(null);
+  const [cardOrderLink,setCardOrderLink]=useState<{organizationId:string;name:string;phone:string}|null>(null);
   const contactLaunch=useRef(0);
   const contactOpenRef=useRef(false);
   useEffect(()=>{contactLaunch.current++;contactOpenRef.current=false;setNewContact(null);},[selectedId,activeOrganizationId,activeChannelId,activeChannelPhone]);
@@ -2468,6 +2478,21 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
     }finally{newStartGate.current=false;setStarting(false);}
   };
 
+  // Cartão de contato recebido: abre o formulário de Nova conversa já preenchido. Não cria protocolo;
+  // o envio continua passando pela validação de número e pela permissão do servidor (ação start).
+  const startConversationFromCard=(name:string,phone:string)=>{
+    if(!canAction("start_new_conversation")||newStartGate.current)return;
+    numberCheckSequence.current+=1;closeNewConversationDraft();
+    setNewPhone(brazilPhoneMask(phone));setNewName(name);setVerifiedContact(null);setNumberNotice("");setNumberError("");
+    setNewConversationOpen(true);
+  };
+  // Cartão de contato: vincular a uma OS adiciona o número ao cadastro do cliente da OS (ação crm_contact_save,
+  // validada de novo no servidor). Não abre conversa nem cria protocolo.
+  const canLinkContactCard=hasPermission("registrations.contacts.manage")&&hasPermission("customers.view")&&hasPermission("orders.details.view")&&canAction("create_contacts");
+  const linkContactCardToOrder=(name:string,phone:string)=>{
+    if(!canLinkContactCard||!activeOrganizationId)return;
+    setCardOrderLink({organizationId:activeOrganizationId,name,phone:brazilPhoneMask(phone)});
+  };
   const closeNewConversationDraft=()=>{
     if(newStartGate.current || !newDraftRef.current)return;
     newDraftRef.current=null;setNewConversationDraft(null);firstNewSendRef.current=null;setNewDraftError("");
@@ -3708,6 +3733,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                       {entry.message.read_only?<HistoricalMessageBody message={entry.message}/>:<MessageBody message={entry.message} organizationId={activeOrganizationId || ""}
                         onSaveSticker={canSend?message=>void saveReceivedSticker(message):undefined}
                         stickerSaved={savedStickerMessageIds.has(entry.message.id)}
+                        onStartContactConversation={canAction("start_new_conversation")?startConversationFromCard:undefined}
+                        onLinkContactToOrder={canLinkContactCard?linkContactCardToOrder:undefined}
                         onMediaLoad={() => { if (followLatestRef.current) scrollToLatest("auto"); }}/>}
                       <span className="mt-1 flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
                         {canReply && !entry.message.read_only && <button type="button" aria-label="Responder mensagem" title="Responder"
@@ -4116,7 +4143,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             onNext={()=>protocolsVisiblePage<protocolsPage?setProtocolsVisiblePage(v=>v+1):void loadMoreProtocols()}/>
         </div> : <p className="py-6 text-center text-sm text-muted-foreground">Nenhum protocolo encontrado.</p>}
     </AdminDialog>
-    {newContact && <CrmAdditionalContactDialog key={newContact.launch}
+    {cardOrderLink && cardOrderLink.organizationId===activeOrganizationId && <ContactCardOrderLinkDialog organizationId={cardOrderLink.organizationId} contactName={cardOrderLink.name}
+      onClose={()=>setCardOrderLink(null)}
+      onFound={(owner)=>{
+        const card=cardOrderLink;setCardOrderLink(null);
+        const launch=++contactLaunch.current;contactOpenRef.current=true;
+        setNewContact({owner,organizationId:card.organizationId,conversationId:selectedId||"",loading:false,error:"",launch,initialName:card.name,initialPhone:card.phone});
+      }}/>}
+    {newContact && <CrmAdditionalContactDialog key={newContact.launch} initialName={newContact.initialName} initialPhone={newContact.initialPhone}
       organizationId={newContact.organizationId} owner={newContact.owner}
       ownerLoading={newContact.loading} ownerError={newContact.error} previewName={newContact.previewName}
       onClose={closeNewContact}

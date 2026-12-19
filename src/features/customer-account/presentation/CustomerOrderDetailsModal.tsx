@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Download, FileText, Image as ImageIcon, LoaderCircle, ShieldCheck, X } from "lucide-react";
@@ -223,8 +224,8 @@ export function CustomerOrderDetailsModal({ order, onClose }: Props) {
             </div>
             <OrderProgress order={data} situations={detail.situations || []}/>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-3 border-t border-[#e6ebf3] pt-3 sm:grid-cols-3">
-              {isFilled(data.created_at) && <Field title="Aberta em">{date(data.created_at)}</Field>}
-              {isFilled(data.scheduled_at) && <Field title="Agendada para">{date(data.scheduled_at)}</Field>}
+              {isFilled(data.created_at) && <Field title="Aberta em">{formatDateTime(data.created_at)}</Field>}
+              {isFilled(data.scheduled_at) && <Field title="Agendada para">{formatDateTime(data.scheduled_at)}</Field>}
               {isFilled(data.completed_at || data.cancelled_at) &&
                 <Field title="Encerramento">{date(data.completed_at || data.cancelled_at)}</Field>}
             </dl>

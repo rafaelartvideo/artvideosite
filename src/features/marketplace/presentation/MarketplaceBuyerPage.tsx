@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
@@ -383,7 +384,7 @@ export function MarketplaceBuyerPage({ mode, categories }: Props) {
                 <p className="line-clamp-3 whitespace-pre-wrap text-sm text-[#64738a]">{item.description}</p>
                 <div className="flex flex-wrap items-center gap-4 text-xs text-[#748198]">
                   <span className="flex items-center gap-1"><MapPin size={13} /> {item.city} · {item.state}</span>
-                  <span className="flex items-center gap-1"><CalendarDays size={13} /> {new Date(item.created_at).toLocaleDateString("pt-BR")}</span>
+                  <span className="flex items-center gap-1"><CalendarDays size={13} /> {formatDateTime(item.created_at)}</span>
                 </div>
                 {(item.status === "open" || item.status === "pending_union") && <button className="text-xs font-bold text-red-600 hover:underline" type="button" disabled={busy}
                   onClick={() => void cancelRequest(item.id)}>Cancelar solicitação</button>}

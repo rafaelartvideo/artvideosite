@@ -64,7 +64,7 @@ export const createServiceOrderHistoryNote = ({
 export const listServiceOrderMedia = (serviceOrderId: string) =>
   supabase
     .from("service_order_media")
-    .select("id,media_id,sort_order,media:media(id,file_name,bucket_id,storage_path)")
+    .select("id,media_id,sort_order,media:media(id,file_name,bucket_id,storage_path,mime_type)")
     .eq("service_order_id", serviceOrderId)
     .order("sort_order");
 

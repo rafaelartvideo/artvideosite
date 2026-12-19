@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
-import { Camera, Download, MoreVertical, Upload, X } from "lucide-react";
+import { Camera, Download, MoreVertical, Play, Upload, Video, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { getMediaById, resolveMediaStorageUrl } from "@/shared/infrastructure/media.repository";
@@ -11,7 +11,7 @@ import { AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { useCrmMediaRotation, useCrmStorageRotation, readCrmMediaRotations, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
-import type { OrderImage } from "../domain/order-image";
+import { isOrderVideoImage, ORDER_VIDEO_ACCEPT, MAX_ORDER_VIDEOS, type OrderImage } from "../domain/order-image";
 export type { OrderImage } from "../domain/order-image";
 
 export type OrderImageDownloadFormat = "original" | "png" | "jpeg" | "pdf";
@@ -260,6 +260,14 @@ async function buildImagesPdf(images: OrderImage[], fileName: string) {
   triggerImageDownload(pdfBlob, fileName);
 }
 export async function downloadOrderImage(image: OrderImage, format: OrderImageDownloadFormat, index: number, degrees = 0) {
+  // Vídeos não são convertidos nem rotacionados: o download é sempre o arquivo original.
+  if (isOrderVideoImage(image)) {
+    const source = await loadOrderImageBlob(image);
+    const baseName = safeFileBaseName(source.fileName || image.name, `video-${index + 1}`);
+    const extension = extensionFromFileName(source.fileName) || (source.blob.type.includes("webm") ? "webm" : source.blob.type.includes("quicktime") ? "mov" : "mp4");
+    triggerImageDownload(source.blob, `${baseName}.${extension}`);
+    return;
+  }
   if (degrees) {
     const source = await loadOrderImageBlob(image);
     const file = await rotatePhotoFile(new File([source.blob], source.fileName, { type: source.blob.type }), degrees);
@@ -298,8 +306,9 @@ export function OrderImageDownloadMenu({
 
   if (!images.length) return null;
 
-  const downloadAll = async (format: OrderImageDownloadFormat) => {
+  const downloadAll = async (requestedFormat: OrderImageDownloadFormat) => {
     if (busyFormat) return;
+    const format = requestedFormat;
     setBusyFormat(format);
     setError("");
 
@@ -312,7 +321,9 @@ export function OrderImageDownloadMenu({
           const source=await loadOrderImageBlob(image);
           return {...image,file:await rotatePhotoFile(new File([source.blob],source.fileName,{type:source.blob.type}),degrees)};
         }));
-        await buildImagesPdf(corrected, generatedFileName(label || "Imagens"));
+        const stillImages = corrected.filter(image => !isOrderVideoImage(image));
+        if (stillImages.length) await buildImagesPdf(stillImages, generatedFileName(label || "Imagens"));
+        for (const [index, video] of corrected.filter(isOrderVideoImage).entries()) await downloadOrderImage(video, "original", index);
         return;
       }
 
@@ -394,14 +405,22 @@ export function OrderImageDownloadMenu({
 }
 
 export function OrderImageThumb({ image, onRemove, onView }: { image: OrderImage; onRemove?: () => void; onView?: () => void }) {
-  const { url: mediaUrl, loading, error } = useMediaUrl(image.url ? null : image.mediaId, image.media);
+  const isVideo = isOrderVideoImage(image);
+  // Vídeo salvo só pede a URL privada ao abrir o visualizador (sem baixar bytes na listagem).
+  const { url: mediaUrl, loading, error } = useMediaUrl(image.url || isVideo ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
   const savedRotation = useCrmMediaRotation(image.mediaId);
   const storageRotation = useCrmStorageRotation(image.storageImage);
 
   return (
     <div className="relative group w-24 h-20 rounded-lg overflow-hidden border border-[#0d1b2e]/12 bg-[#f5f7fa]">
-      {loading ? (
+      {isVideo ? (
+        <button type="button" aria-label={`Reproduzir vídeo: ${image.name}`} className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-900 text-white" onClick={onView}>
+          <Video size={44} strokeWidth={1} aria-hidden="true" className="absolute text-white/10" />
+          <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-black/60 ring-1 ring-white/25"><Play size={16} fill="currentColor" className="ml-0.5" /></span>
+          <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1 pt-3 text-left text-[10px] font-medium">{image.name}</span>
+        </button>
+      ) : loading ? (
         <div className="flex h-full w-full items-center justify-center"><LoadingSpinner size="sm" /></div>
       ) : url ? (
         <button type="button" className="relative w-full h-full overflow-hidden" style={{containerType:"size"}} onClick={onView}><img src={url} alt={image.name} style={rotatedThumbnailStyle(image.storageImage ? storageRotation.degrees : savedRotation.degrees)} className="object-cover" /></button>
@@ -443,22 +462,24 @@ export function OrderImagesField({
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const allowAdd = canAdd ?? canEdit;
-  const count = totalCount ?? images.length;
+  const videoCount = images.filter(isOrderVideoImage).length;
+  const count = totalCount ?? images.length - videoCount;
+  const mediaFull = count >= maxImages && videoCount >= MAX_ORDER_VIDEOS;
   const canRemoveImage = (image: OrderImage) => typeof canRemove === "function" ? canRemove(image) : (canRemove ?? canEdit);
 
   const content = (
     <>
       <div className="mb-3 flex min-w-0 flex-col gap-2">
-        <p className="min-w-0 text-xs text-[#5a6a82]">{count}/{maxImages} imagens</p>
+        <p className="min-w-0 text-xs text-[#5a6a82]">{count}/{maxImages} imagens · {videoCount}/{MAX_ORDER_VIDEOS} vídeos</p>
         {allowAdd && (
           <div className={`grid w-full min-w-0 grid-cols-2 gap-2 ${equipmentLayout ? "lg:grid-cols-1" : ""}`}>
             <AdminButton
               variant="secondary"
               size="sm"
-              disabled={count >= maxImages}
+              disabled={mediaFull}
               onClick={() => inputRef.current?.click()}
-              aria-label="Adicionar imagens"
-              title="Adicionar imagens"
+              aria-label="Adicionar imagens ou vídeos"
+              title="Adicionar imagens ou vídeos"
               className={`h-[42px] w-full min-w-0 justify-center gap-1.5 border-[#0057e7]/30 px-2 py-0 text-[#0057e7] hover:bg-[#0057e7]/5 md:px-3 ${equipmentLayout ? "lg:!border-dashed lg:!border-border" : ""}`}
             >
               <Upload size={18} className="shrink-0" />
@@ -467,10 +488,10 @@ export function OrderImagesField({
             <AdminButton
               variant="secondary"
               size="sm"
-              disabled={count >= maxImages}
+              disabled={mediaFull}
               onClick={() => cameraInputRef.current?.click()}
               aria-label="Abrir câmera"
-              title="Abrir câmera"
+              title="Abrir câmera (foto ou vídeo)"
               className={`h-[42px] w-full min-w-0 justify-center gap-1.5 border-[#0057e7]/30 px-2 py-0 text-[#0057e7] hover:bg-[#0057e7]/5 md:px-3 ${equipmentLayout ? "lg:!hidden" : ""}`}
             >
               <Camera size={18} className="shrink-0" />
@@ -479,8 +500,8 @@ export function OrderImagesField({
           </div>
         )}
       </div>
-      <input ref={inputRef} type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple className="hidden" onChange={event => { onAdd(event.target.files); event.currentTarget.value = ""; }} />
-      <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => { onAdd(event.target.files); event.currentTarget.value = ""; }} />
+      <input ref={inputRef} type="file" accept={`.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,${ORDER_VIDEO_ACCEPT}`} multiple className="hidden" onChange={event => { onAdd(event.target.files); event.currentTarget.value = ""; }} />
+      <input ref={cameraInputRef} type="file" accept="image/*,video/*" capture="environment" className="hidden" onChange={event => { onAdd(event.target.files); event.currentTarget.value = ""; }} />
       {images.length > 0 && <div className="flex flex-wrap gap-3">{images.map(image => <OrderImageThumb key={image.key} image={image} onRemove={canRemoveImage(image) ? () => onRemove(image.key) : undefined} onView={() => onView?.(image)} />)}</div>}
     </>
   );
@@ -493,6 +514,7 @@ export function OrderImagesField({
 export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrientation, initialRotation, navigation, description = "Imagem vinculada à ordem de serviço." }: {
   image: OrderImage; onClose: () => void; onSaveRotation?: (file: File) => Promise<void> | void; onSaveOrientation?: (degrees: number) => Promise<void>; initialRotation?: number; navigation?: ReactNode; description?: string;
 }) {
+  const isVideo = isOrderVideoImage(image);
   const { url: mediaUrl, loading } = useMediaUrl(image.url ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
   const stored = useCrmMediaRotation(onSaveOrientation ? null : image.mediaId);
@@ -533,7 +555,9 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
     {downloadError&&<p role="alert" className="absolute bottom-full right-0 mb-2 w-52 rounded-md bg-card p-2 text-xs text-destructive">{downloadError}</p>}
   </div>;
   return createPortal(<div className="pointer-events-auto" onClick={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()}>
-    {url?<UnionWhatsAppMediaViewer url={url} type="image" name={image.name||"Imagem"} onClose={onClose}
+    {url&&isVideo?<UnionWhatsAppMediaViewer url={url} type="video" name={image.name||"Vídeo"} onClose={onClose}
+      navigation={navigation} onDocumentAction={async()=>{ await downloadOrderImage(image,"original",0); }}/>
+      :url?<UnionWhatsAppMediaViewer url={url} type="image" name={image.name||"Imagem"} onClose={onClose}
       initialRotation={baseRotation} onSaveRotation={saveRotation} navigation={navigation} imageDownloads={downloadActions}/>
       :<div role="dialog" aria-label={description} className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-3 bg-black/55 text-white">
         {loading?<LoadingSpinner size="sm"/>:<p>Imagem indisponível.</p>}

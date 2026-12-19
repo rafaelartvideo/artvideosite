@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { prepareFileForUpload, prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
+import { isVideoUploadFile, prepareFileForUpload, prepareImageForUpload, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 
 export type MobileOrderChecklistSession = {
   id: string;
@@ -173,7 +173,10 @@ export async function uploadMobileOrderChecklistPhoto(
   itemId: string,
   file: File,
 ) {
-  const preparedFile = await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024);
+  // Vídeos seguem originais (sem recompressão), com limite próprio de 50 MB.
+  const preparedFile = isVideoUploadFile(file)
+    ? prepareVideoForUpload(file)
+    : await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024);
   const body = new FormData();
   body.append("action", "upload_photo");
   body.append("session_id", sessionId);

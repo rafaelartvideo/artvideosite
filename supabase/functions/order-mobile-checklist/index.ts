@@ -16,6 +16,9 @@ const SESSION_MINUTES = 20;
 const PAIRING_CODE_DIGITS = 8;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ACCEPTED_VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_VIDEOS_PER_ITEM = 3;
 const ACCEPTED_ATTACHMENT_TYPES = new Set([
   ...ACCEPTED_IMAGE_TYPES, "application/pdf", "text/plain",
   "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -92,6 +95,9 @@ function safeFileName(value: string) {
 }
 
 function extensionFor(file: File) {
+  if (file.type === "video/mp4") return "mp4";
+  if (file.type === "video/webm") return "webm";
+  if (file.type === "video/quicktime") return "mov";
   if (file.type === "image/png") return "png";
   if (file.type === "image/webp") return "webp";
   return "jpg";
@@ -1009,8 +1015,23 @@ async function uploadPhoto(context: any) {
 
   const file = input.file;
   if (!(file instanceof File)) throw Object.assign(new Error("Nenhuma foto recebida."), { status: 400 });
-  if (!ACCEPTED_IMAGE_TYPES.has(file.type) || file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
-    throw Object.assign(new Error("Use JPG, PNG ou WebP com até 10 MB."), { status: 400 });
+  const isVideo = ACCEPTED_VIDEO_TYPES.has(file.type);
+  if (!isVideo && (!ACCEPTED_IMAGE_TYPES.has(file.type) || file.size <= 0 || file.size > MAX_IMAGE_BYTES)) {
+    throw Object.assign(new Error("Use JPG, PNG ou WebP com até 10 MB, ou um vídeo MP4, MOV ou WebM com até 50 MB."), { status: 400 });
+  }
+  if (isVideo) {
+    if (file.size <= 0 || file.size > MAX_VIDEO_BYTES) {
+      throw Object.assign(new Error("O vídeo deve ter no máximo 50 MB."), { status: 400 });
+    }
+    const { data: linked, error: linkedError } = await admin.from("service_order_checklist_item_media")
+      .select("media:media_id(mime_type)")
+      .eq("item_id", item.id)
+      .eq("organization_id", session.organization_id);
+    if (linkedError) throw linkedError;
+    const videos = (linked || []).filter((row: any) => String(row.media?.mime_type || "").startsWith("video/")).length;
+    if (videos >= MAX_VIDEOS_PER_ITEM) {
+      throw Object.assign(new Error(`Limite de ${MAX_VIDEOS_PER_ITEM} vídeos por item atingido.`), { status: 409 });
+    }
   }
 
   const extension = extensionFor(file);
@@ -1025,7 +1046,7 @@ async function uploadPhoto(context: any) {
       organization_id: session.organization_id,
       bucket_id: "service-images",
       storage_path: storagePath,
-      file_name: safeFileName(file.name || `foto.${extension}`),
+      file_name: safeFileName(file.name || `${isVideo ? "video" : "foto"}.${extension}`),
       mime_type: file.type,
       file_size: file.size,
       uploaded_by: session.created_by,
@@ -1049,7 +1070,7 @@ async function uploadPhoto(context: any) {
     }, { onConflict: "service_order_id,media_id", ignoreDuplicates: true });
     if (orderMediaError) throw orderMediaError;
 
-    if (stage.situation_id_snapshot) {
+    if (stage.situation_id_snapshot && !isVideo) {
       const { error: situationMediaError } = await admin.from("service_order_situation_media").upsert({
         organization_id: session.organization_id,
         service_order_id: session.service_order_id,

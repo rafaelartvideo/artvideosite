@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { fetchAddressByZipCode, formatZipCode } from "@/lib/address";
+import { formatZipCode, type Address } from "@/lib/address";
+import { AddressFields } from "@/shared/ui/address/AddressFields";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminStickyToolbar, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
-import { FInput, FTextarea } from "@/shared/ui/admin/AdminFormControls";
+import { FInput, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 
 type PickupSettings = {
@@ -66,8 +67,6 @@ export function SitePickupSettings({ canUpdate, onBack }: { canUpdate: boolean; 
   const [original, setOriginal] = useState<PickupSettings>({ ...initial });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [lookupZip, setLookupZip] = useState("");
-  const [lookupLoading, setLookupLoading] = useState(false);
 
   useEffect(() => {
     if (!organizationId) {
@@ -99,47 +98,22 @@ export function SitePickupSettings({ canUpdate, onBack }: { canUpdate: boolean; 
     return () => { cancelled = true; };
   }, [organizationId]);
 
-  useEffect(() => {
-    if (!/^\d{8}$/.test(lookupZip)) {setLookupLoading(false);return;}
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      setLookupLoading(true);
-      void fetchAddressByZipCode(lookupZip).then(address => {
-        if (cancelled) return;
-        if (!address) {
-          notifyAdmin("CEP não encontrado. Confira o número ou informe o endereço manualmente.", "warning");
-          return;
-        }
-        setForm(current => current.postal_code !== lookupZip ? current : {
-          ...current,
-          street: address.street || current.street,
-          district: address.neighborhood || current.district,
-          city: address.city || current.city,
-          state: address.state || current.state,
-        });
-      }).catch(error => {
-        if (!cancelled) notifyAdmin(systemErrorMessage(error, "Não foi possível consultar o CEP. Preencha o endereço manualmente."), "warning");
-      }).finally(() => {
-        if (!cancelled) setLookupLoading(false);
-      });
-    }, 300);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [lookupZip]);
-
   const dirty = JSON.stringify(form) !== JSON.stringify(original);
   const patch = (key: keyof PickupSettings, value: string | boolean) => {
     if (!canUpdate || saving) return;
     setForm(current => ({ ...current, [key]: value }));
   };
-  const changeZip = (value: string) => {
+  // Endereço no componente compartilhado: CEP com consulta, UF/cidade/bairro pesquisáveis, digitação manual e zona rural.
+  const pickupAddress: Address = {
+    zip_code: formatZipCode(form.postal_code), number: form.number, state: form.state, city: form.city,
+    neighborhood: form.district, street: form.street, complement: form.complement,
+  };
+  const changeAddress = (next: Address) => {
     if (!canUpdate || saving) return;
-    const digits = value.replace(/\D/g, "").slice(0, 8);
-    patch("postal_code", digits);
-    setLookupZip(digits);
-    if (digits.length !== 8) setLookupLoading(false);
+    setForm(current => ({
+      ...current, postal_code: next.zip_code.replace(/\D/g, "").slice(0, 8), state: next.state, city: next.city,
+      district: next.neighborhood, street: next.street, number: next.number, complement: next.complement,
+    }));
   };
 
   const persist = async (candidate: PickupSettings, mode: "form" | "toggle" = "form") => {
@@ -193,7 +167,7 @@ export function SitePickupSettings({ canUpdate, onBack }: { canUpdate: boolean; 
         actions={canUpdate ? <AdminActiveStateButton
           active={form.enabled}
           entityLabel="retirada na loja"
-          disabled={saving || lookupLoading}
+          disabled={saving}
           loading={saving}
           onClick={() => void persist({ ...form, enabled: !form.enabled }, "toggle")}
         /> : undefined}>
@@ -203,26 +177,10 @@ export function SitePickupSettings({ canUpdate, onBack }: { canUpdate: boolean; 
               maxLength={100} disabled={fieldDisabled} placeholder="Eletrônica Artvideo"
               onChange={(event: any) => patch("location_name", event.target.value)} />
           </div>
-          <FInput label="CEP" required inputMode="numeric" placeholder="00000-000"
-            maxLength={9} disabled={fieldDisabled} value={formatZipCode(form.postal_code)}
-            loading={lookupLoading}
-            hint="Rua, bairro, cidade e UF são preenchidos automaticamente."
-            onChange={(event: any) => changeZip(event.target.value)} />
-          <FInput label="UF" required value={form.state} maxLength={2} disabled={fieldDisabled}
-            onChange={(event: any) => patch("state", event.target.value.replace(/[^a-z]/ig, "").toUpperCase())}
-            placeholder="SE" />
           <div className="sm:col-span-2">
-            <FInput label="Rua / avenida" required maxLength={180} disabled={fieldDisabled}
-              value={form.street} onChange={(event: any) => patch("street", event.target.value)} />
+            <AddressFields value={pickupAddress} onChange={changeAddress} inputClassName={INPUT} required
+              disabled={fieldDisabled} lookupInitialZip={false} />
           </div>
-          <FInput label="Número" required maxLength={20} disabled={fieldDisabled}
-            value={form.number} onChange={(event: any) => patch("number", event.target.value)} />
-          <FInput label="Complemento" maxLength={160} disabled={fieldDisabled}
-            value={form.complement} onChange={(event: any) => patch("complement", event.target.value)} />
-          <FInput label="Bairro" required maxLength={100} disabled={fieldDisabled}
-            value={form.district} onChange={(event: any) => patch("district", event.target.value)} />
-          <FInput label="Cidade" required maxLength={100} disabled={fieldDisabled}
-            value={form.city} onChange={(event: any) => patch("city", event.target.value)} />
         </div>
       </Section>
 

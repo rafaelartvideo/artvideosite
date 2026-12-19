@@ -15,6 +15,22 @@ export function readProvisionalFields(value: unknown): ProvisionalField[] {
     typeof field === "string" && (PROVISIONAL_FIELDS.includes(field as typeof PROVISIONAL_FIELDS[number]) ||
       /^technical:[0-9a-f-]{36}$/i.test(field))))];
 }
+const FIELD_LABELS: Record<string, string> = {
+  equipment_type_id: "tipo", equipment_brand_id: "marca", equipment_model_id: "modelo", serial_number: "número de série",
+  accessories: "acessórios", equipment_condition: "condição", photo_label: "foto da etiqueta", photo_equipment: "foto do equipamento",
+};
+
+/** Texto do histórico da OS quando o recebimento físico é confirmado pelo fluxo Preencher equipamento. */
+export function receiptHistoryNote(pendingFields: unknown): string {
+  const labels = readProvisionalFields(pendingFields)
+    .filter(field => field !== "receipt")
+    .map(field => field.startsWith("technical:") ? "dados técnicos" : FIELD_LABELS[field])
+    .filter((label, index, all): label is string => Boolean(label) && all.indexOf(label) === index);
+  return labels.length
+    ? `Recebimento físico confirmado. Equipamento preenchido: ${labels.join(", ")}.`
+    : "Recebimento físico confirmado.";
+}
+
 export function isMissing(value: unknown) { return value == null || String(value).trim() === ""; }
 export function hasRealPhoto(images: Photo[], kind: "label" | "equipment") {
   return images.some(image => kind === "label" ? image.kind === "label" :

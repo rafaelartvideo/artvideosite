@@ -10,6 +10,7 @@ import { CatalogCombobox } from "./OrderQuickCreateModals";
 import type { EquipmentTypeTechnicalField, ServiceOrderTechnicalValue } from "@/features/equipment/domain/equipment";
 import { NewOrderEntryChecklist } from "@/features/checklists/presentation/NewOrderEntryChecklist";
 import { DeviceCaptureBridge, type DeviceCaptureOwner } from "./DeviceCaptureBridge";
+import { isOrderVideoFile, isOrderVideoImage, MAX_ORDER_VIDEOS } from "../domain/order-image";
 import { isMobileDeviceType, OrderDeviceUnlockEditor } from "./OrderDeviceUnlockField";
 import { OrderImageDownloadMenu, OrderImagesField, type OrderImage } from "./OrderImages";
 import type { OrderImageKind } from "../domain/order-image";
@@ -190,7 +191,9 @@ export function OrderEquipmentSection({
             onSerial={value => { if (showSerial && (!editingOS || canFillSerial)) upF("serial_number", value); }}
             onPhoto={(file, kind, _itemId, eventId) => {
               if(eventId!==undefined&&images.some(item=>item.key===`capture-${eventId}`))return;
-              if(!canAddImages||images.length>=5||!["image/jpeg","image/png","image/webp"].includes(file.type))throw Error("Não é possível adicionar mais fotos nesta OS.");
+              const incomingVideo=isOrderVideoFile(file);
+              const mediaFull=incomingVideo?images.filter(isOrderVideoImage).length>=MAX_ORDER_VIDEOS:images.filter(item=>!isOrderVideoImage(item)).length>=5;
+              if(!canAddImages||mediaFull||(!incomingVideo&&!["image/jpeg","image/png","image/webp"].includes(file.type)))throw Error(incomingVideo?"Não é possível adicionar mais vídeos nesta OS.":"Não é possível adicionar mais fotos nesta OS.");
               onAddImages([file], kind, eventId);
             }}
             onRemoveCapturedPhoto={(_file,_kind,eventId)=>{
@@ -246,7 +249,6 @@ export function OrderEquipmentSection({
             </BtnPrimary>
           )}
         </div>
-        {receiving && <div className="sm:col-span-2 rounded-lg border border-border p-3"><p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Equipamento pendente de recebimento</p><p className="mt-1 text-xs text-muted-foreground">Complete os dados e substitua as fotos provisórias. Depois confirme o recebimento e salve a OS.</p></div>}
 
         <div className={(!disposalMode&&rules.fields.equipment_brand_id?.mode==="hidden"&&!editingOS?"hidden ":"")+"flex min-w-0 items-end gap-2"}>
           <div className="min-w-0 flex-1"><CatalogCombobox

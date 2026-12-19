@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Camera, ClipboardCheck, ImagePlus, X } from "lucide-react";
+import { isVideoUploadFile, MAX_VIDEO_UPLOAD_BYTES } from "@/shared/application/upload-file-optimizer";
+import { MAX_ORDER_VIDEOS, ORDER_VIDEO_ACCEPT } from "@/features/orders/domain/order-image";
 import { FInput, FTextarea } from "@/shared/ui/admin/AdminFormControls";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import {
@@ -50,6 +52,15 @@ export function NewOrderEntryChecklist({ equipmentTypeId }: { equipmentTypeId?: 
       cancelled = true;
     };
   }, [equipmentTypeId]);
+
+  const addMedia = (index: number, current: File[], file: File) => {
+    if (isVideoUploadFile(file)) {
+      if (file.size > MAX_VIDEO_UPLOAD_BYTES) { setError("O vídeo deve ter no máximo 50 MB."); return; }
+      if (current.filter(isVideoUploadFile).length >= MAX_ORDER_VIDEOS) { setError(`Limite de ${MAX_ORDER_VIDEOS} vídeos por item.`); return; }
+    }
+    setError("");
+    update(index, { photos: [...current, file] });
+  };
 
   const update = (index: number, patch: Partial<EntryChecklistDraft["items"][number]>) => {
     setDraft(current => {
@@ -153,13 +164,13 @@ export function NewOrderEntryChecklist({ equipmentTypeId }: { equipmentTypeId?: 
                       <div className="flex items-center justify-end gap-2 self-center">
                         <label className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#0057e7]/25 bg-primary-soft/70 text-[#0057e7] transition hover:bg-primary-soft-strong sm:hidden" title="Tirar foto" aria-label="Tirar foto">
                           <Camera size={16} />
-                          <input type="file" accept="image/*" capture="environment" className="hidden" onChange={event => { const file = event.target.files?.[0]; if (file) update(index, { photos: [...item.photos, file] }); event.currentTarget.value = ""; }} />
+                          <input type="file" accept="image/*" capture="environment" className="hidden" onChange={event => { const file = event.target.files?.[0]; if (file) addMedia(index, item.photos, file); event.currentTarget.value = ""; }} />
                         </label>
 
-                        <label className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#0057e7]/25 bg-white text-[#0057e7] transition hover:bg-primary-soft sm:w-auto sm:gap-1.5 sm:px-3" title="Selecionar imagem" aria-label="Selecionar imagem">
+                        <label className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#0057e7]/25 bg-white text-[#0057e7] transition hover:bg-primary-soft sm:w-auto sm:gap-1.5 sm:px-3" title="Selecionar imagem ou vídeo" aria-label="Selecionar imagem ou vídeo">
                           <ImagePlus size={16} />
-                          <span className="hidden text-xs font-bold sm:inline">Selecionar imagem</span>
-                          <input type="file" accept="image/*" className="hidden" onChange={event => { const file = event.target.files?.[0]; if (file) update(index, { photos: [...item.photos, file] }); event.currentTarget.value = ""; }} />
+                          <span className="hidden text-xs font-bold sm:inline">Imagem ou vídeo</span>
+                          <input type="file" accept={`image/*,${ORDER_VIDEO_ACCEPT}`} className="hidden" onChange={event => { const file = event.target.files?.[0]; if (file) addMedia(index, item.photos, file); event.currentTarget.value = ""; }} />
                         </label>
                       </div>
                     )}
@@ -207,7 +218,9 @@ function LocalPhotoThumb({ file, onRemove }: { file: File; onRemove: () => void 
 
   return (
     <div className="group relative h-16 w-16 overflow-hidden rounded-lg border border-border bg-muted">
-      {src && <img src={src} alt={file.name || "Foto do checklist"} className="h-full w-full object-cover" />}
+      {src && (isVideoUploadFile(file)
+        ? <video src={src} muted playsInline preload="metadata" aria-label={file.name || "Vídeo do checklist"} className="h-full w-full object-cover" />
+        : <img src={src} alt={file.name || "Foto do checklist"} className="h-full w-full object-cover" />)}
       <button type="button" onClick={onRemove} className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/65 text-white shadow-sm transition hover:bg-black" title="Remover foto" aria-label="Remover foto">
         <X size={12} />
       </button>

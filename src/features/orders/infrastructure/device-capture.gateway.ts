@@ -1,10 +1,11 @@
 import { supabase } from "@/lib/supabase";
 import { getNewOrderEntryChecklistDraft } from "@/features/checklists/application/new-order-entry-checklist";
 import { prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
+import { isOrderVideoFile, MAX_ORDER_VIDEO_BYTES } from "@/features/orders/domain/order-image";
 
 export type DeviceCapturePhotoKind = "label" | "equipment";
 export type QuoteCaptureTarget = {id:string;label:string};
-export type QuoteCapturePhoto = {id:number;quote_item_id:string;url:string;file_name:string;state:"pending"|"received"|"removing";remove_error?:string};
+export type QuoteCapturePhoto = {id:number;quote_item_id:string;url:string;file_name:string;state:"pending"|"received"|"removing";remove_error?:string;mime_type?:string};
 
 export type DeviceCaptureSession = {
   id: string;
@@ -188,7 +189,10 @@ export async function uploadDeviceCapturePhoto(
   quoteItemId?:string,
   uploadId?:string,
 ) {
-  const preparedFile = await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
+  const isVideo = isOrderVideoFile(file);
+  if (isVideo && file.size > MAX_ORDER_VIDEO_BYTES) throw new Error("O vídeo deve ter no máximo 50 MB.");
+  // Vídeos seguem direto para o servidor, sem recompressão; fotos continuam otimizadas.
+  const preparedFile = isVideo ? file : await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
   const body = new FormData();
   body.append("action", "upload_photo");
   body.append("session_id", sessionId);
@@ -198,9 +202,9 @@ export async function uploadDeviceCapturePhoto(
   if(uploadId)body.append("upload_id",uploadId);
   body.append("file", preparedFile, preparedFile.name);
   const { data, error } = await supabase.functions.invoke("device-capture", { body });
-  if (error) throw new Error("Não foi possível enviar a foto.");
-  if (!data?.success) throw new Error(data?.error || "Não foi possível enviar a foto.");
-  return { photoCount: Number(data.photo_count || 0), hasCover: Boolean(data.has_cover) };
+  if (error) throw new Error(isVideo ? "Não foi possível enviar o vídeo." : "Não foi possível enviar a foto.");
+  if (!data?.success) throw new Error(data?.error || (isVideo ? "Não foi possível enviar o vídeo." : "Não foi possível enviar a foto."));
+  return { photoCount: Number(data.photo_count || 0), hasCover: Boolean(data.has_cover), isVideo: Boolean(data.is_video), videoCount: Number(data.video_count || 0) };
 }
 
 export async function getDeviceEntryChecklist(sessionId: string, token: string): Promise<DeviceEntryChecklist | null> {
