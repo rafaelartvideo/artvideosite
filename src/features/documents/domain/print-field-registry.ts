@@ -74,6 +74,8 @@ export const PRINT_FIELD_REGISTRY: PrintSectionDefinition[] = [
       { key: "order.customer_notes", label: "Descrição do problema" },
       { key: "order.created_at", label: "Data de abertura", kind: "datetime" },
       { key: "order.updated_at", label: "Última atualização", kind: "datetime" },
+      { key: "order.tracking_url", label: "Link de acompanhamento (site Artvideo)", description: "Link privado para o cliente acompanhar a OS no site. Preenchido só nas OS da Artvideo." },
+      { key: "order.tracking_qr", label: "QR Code de acompanhamento (site Artvideo)", description: "QR Code do mesmo link privado, gerado no navegador. Preenchido só nas OS da Artvideo.", kind: "image" },
     ],
   },
   {

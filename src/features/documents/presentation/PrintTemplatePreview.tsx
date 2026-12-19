@@ -7,6 +7,7 @@ import type { ChecklistStageType, OrderChecklistStage } from "@/features/checkli
 import type { PrintTemplateEditorValue } from "../domain/print-template";
 
 const PREVIEW_CONTEXT: PrintOrderContext = {
+  publicTracking: { url: "https://eletronicaartvideo.com.br/#acompanhar-servico&os=00000000-0000-4000-8000-000000000000", qrSvg: null },
   printedBy: "Maria Souza",
   employeeCpf: "11111111111",
   quote: {
