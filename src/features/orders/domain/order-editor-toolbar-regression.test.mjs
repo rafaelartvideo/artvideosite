@@ -116,8 +116,8 @@ test("solucionar OS não duplica os títulos dos campos de diagnóstico e soluç
   assert.ok((await transformWithEsbuild(resolution, "OrderResolutionPage.tsx", { loader: "tsx" })).code);
   assert.match(resolution, /<Section title="Diagnóstico">/);
   assert.match(resolution, /<Section title="Solução">/);
-  assert.match(resolution, /<FTextarea aria-label="Diagnóstico" required=\{diagnosisRequired\}/);
-  assert.match(resolution, /<FTextarea aria-label="Solução" required=\{solutionRequired\}/);
+  assert.match(resolution, /<OrderTechnicalCatalogField order=\{detail\} kind="diagnosis" label="Diagnóstico" required=\{diagnosisRequired\} showLabel=\{false\}/);
+  assert.match(resolution, /<OrderTechnicalCatalogField order=\{detail\} kind="solution" label="Solução" required=\{solutionRequired\} showLabel=\{false\}/);
   assert.doesNotMatch(resolution, /<FTextarea label="Diagnóstico"/);
   assert.doesNotMatch(resolution, /<FTextarea label="Solução"/);
 });

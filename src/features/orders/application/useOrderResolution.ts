@@ -1,3 +1,4 @@
+import {hasTechnicalContent} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import {
   useEffect,
   useState,
@@ -325,14 +326,14 @@ export function useOrderResolution({
     const diagnosis = solveDraft.diagnosis.trim();
     const solution = solveDraft.solution.trim();
     const resolutionFields = (detail?.order_rules_snapshot as RuleSet | null)?.fields;
-    if (!diagnosis && (!resolutionFields?.diagnosis || requiredAt(resolutionFields.diagnosis,"finish"))) {
+    if (!hasTechnicalContent(diagnosis) && (!resolutionFields?.diagnosis || requiredAt(resolutionFields.diagnosis,"finish"))) {
       showToast({
         msg: "Informe o diagnóstico antes de concluir a solução.",
         type: "error",
       });
       return;
     }
-    if (!solution && (!resolutionFields?.solution || requiredAt(resolutionFields.solution,"finish"))) {
+    if (!hasTechnicalContent(solution) && (!resolutionFields?.solution || requiredAt(resolutionFields.solution,"finish"))) {
       showToast({
         msg: "Informe a solução antes de concluir a OS.",
         type: "error",

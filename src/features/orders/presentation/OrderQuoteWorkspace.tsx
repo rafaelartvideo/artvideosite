@@ -1,3 +1,5 @@
+import { OrderTechnicalCatalogField } from "./OrderTechnicalCatalogField";
+import { appendTechnicalNote,hasTechnicalContent } from "@/features/equipment/domain/technical-catalog-text.mjs";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -231,8 +233,8 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
       modalFeedback?.type==="success")return;
     if(action==="submit"){
       const missing: string[] = [];
-      if(!draft.diagnosis.trim()) missing.push("preencha o diagnóstico");
-      if(!draft.proposed_solution.trim()) missing.push("preencha a solução");
+      if(!hasTechnicalContent(draft.diagnosis)) missing.push("preencha o diagnóstico");
+      if(!hasTechnicalContent(draft.proposed_solution)) missing.push("preencha a solução");
       if(!draft.items.length) missing.push("adicione pelo menos um item");
       if(missing.length){
         const instructions=missing.join(", ").replace(/, ([^,]*)$/, " e $1");
@@ -326,26 +328,18 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
           value={capitalizeSentenceStarts(String(order.customer_notes || ""))}
           readOnly aria-readonly="true" placeholder="Não informada na OS" />
         <div className="space-y-1">
-          <FTextarea rows={4} label="Diagnóstico" required autoCapitalize="sentences"
-            maxLength={MAX_TECHNICAL_CHARS} value={draft.diagnosis} disabled={!editable}
-            onChange={(e:any)=>{ const value=capitalizeSentenceStarts(String(e?.target?.value??"")).slice(0,MAX_TECHNICAL_CHARS); setDraft(current=>({...current,diagnosis:value})); }}/>
-          <p className="text-right text-[11px] tabular-nums text-muted-foreground" aria-live="off">
-            {draft.diagnosis.length}/{MAX_TECHNICAL_CHARS} caracteres
-          </p>
+          <OrderTechnicalCatalogField order={order} kind="diagnosis" label="Diagnóstico" required maxLength={MAX_TECHNICAL_CHARS} value={draft.diagnosis} disabled={!editable}
+            onChange={value=>setDraft(current=>({...current,diagnosis:value}))}/>
           {editable && <UnionQuoteAiActions organizationId={org} orderId={orderId} field="diagnosis"
             currentText={draft.diagnosis} diagnosisText={draft.diagnosis}
-            onApply={text=>setDraft(current=>({...current,diagnosis:text}))}/>}
+            onApply={text=>{const value=appendTechnicalNote(draft.diagnosis,text,MAX_TECHNICAL_CHARS);setDraft(current=>({...current,diagnosis:value}));}}/>}
         </div>
         <div className="space-y-1">
-          <FTextarea rows={4} label="Solução proposta" required autoCapitalize="sentences"
-            maxLength={MAX_TECHNICAL_CHARS} value={draft.proposed_solution} disabled={!editable}
-            onChange={(e:any)=>{ const value=capitalizeSentenceStarts(String(e?.target?.value??"")).slice(0,MAX_TECHNICAL_CHARS); setDraft(current=>({...current,proposed_solution:value})); }}/>
-          <p className="text-right text-[11px] tabular-nums text-muted-foreground" aria-live="off">
-            {draft.proposed_solution.length}/{MAX_TECHNICAL_CHARS} caracteres
-          </p>
+          <OrderTechnicalCatalogField order={order} kind="solution" label="Solução proposta" required maxLength={MAX_TECHNICAL_CHARS} value={draft.proposed_solution} disabled={!editable}
+            onChange={value=>setDraft(current=>({...current,proposed_solution:value}))}/>
           {editable && <UnionQuoteAiActions organizationId={org} orderId={orderId} field="proposed_solution"
             currentText={draft.proposed_solution} diagnosisText={draft.diagnosis}
-            onApply={text=>setDraft(current=>({...current,proposed_solution:text}))}/>}
+            onApply={text=>{const value=appendTechnicalNote(draft.proposed_solution,text,MAX_TECHNICAL_CHARS);setDraft(current=>({...current,proposed_solution:value}));}}/>}
         </div>
       </div>
     </Section>

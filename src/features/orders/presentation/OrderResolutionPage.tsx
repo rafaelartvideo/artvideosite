@@ -1,3 +1,5 @@
+import {OrderTechnicalCatalogField} from "./OrderTechnicalCatalogField";
+import {appendTechnicalNote} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import type { Dispatch, SetStateAction } from "react";
 import { requiredAt, type RuleSet } from "../domain/order-rules";
 import { isOrderVideoImage, MAX_ORDER_VIDEOS, ORDER_VIDEO_ACCEPT } from "../domain/order-image";
@@ -11,7 +13,6 @@ import { AdminSectionEmpty,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
 import { FTextarea } from "@/shared/ui/admin/AdminFormControls";
-import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
 import { UnionQuoteAiActions, UnionQuoteAiUsage } from "./UnionQuoteAiActions";
 import { InfoRow } from "./OrderDetailsContent";
 import { OrderResolutionCommercialItems } from "./OrderResolutionCommercialItems";
@@ -82,25 +83,21 @@ export function OrderResolutionPage({
 
           {diagnosisVisible && <Section title="Diagnóstico">
             <div className="space-y-1">
-              <FTextarea aria-label="Diagnóstico" required={diagnosisRequired} autoCapitalize="sentences"
-                value={diagnosis} onChange={(e: any) => { const value = capitalizeSentenceStarts(String(e?.target?.value ?? "")); setSolveDraft(current => ({ ...current, diagnosis: value })); }} rows={5} />
-              <p className="text-right text-[11px] tabular-nums text-muted-foreground">{diagnosis.length} caracteres</p>
+              <OrderTechnicalCatalogField order={detail} kind="diagnosis" label="Diagnóstico" required={diagnosisRequired} showLabel={false} value={diagnosis} onChange={value=>setSolveDraft(current=>({...current,diagnosis:value}))}/>
               {detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
                 organizationId={detail.organization_id} orderId={detail.id} field="diagnosis"
                 currentText={diagnosis} diagnosisText={diagnosis}
-                onApply={text => setSolveDraft(current => ({ ...current, diagnosis: text }))} />}
+                onApply={text => {const value=appendTechnicalNote(diagnosis,text);setSolveDraft(current=>({...current,diagnosis:value}));}} />}
             </div>
           </Section>}
 
           {solutionVisible && <Section title="Solução">
             <div className="space-y-1">
-              <FTextarea aria-label="Solução" required={solutionRequired} autoCapitalize="sentences"
-                value={solution} onChange={(e: any) => { const value = capitalizeSentenceStarts(String(e?.target?.value ?? "")); setSolveDraft(current => ({ ...current, solution: value })); }} rows={5} />
-              <p className="text-right text-[11px] tabular-nums text-muted-foreground">{solution.length} caracteres</p>
+              <OrderTechnicalCatalogField order={detail} kind="solution" label="Solução" required={solutionRequired} showLabel={false} value={solution} onChange={value=>setSolveDraft(current=>({...current,solution:value}))}/>
               {detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
                 organizationId={detail.organization_id} orderId={detail.id} field="proposed_solution"
                 currentText={solution} diagnosisText={diagnosis}
-                onApply={text => setSolveDraft(current => ({ ...current, solution: text }))} />}
+                onApply={text => {const value=appendTechnicalNote(solution,text);setSolveDraft(current=>({...current,solution:value}));}} />}
             </div>
           </Section>}
           {detail.organization_id && <UnionQuoteAiUsage organizationId={detail.organization_id} />}
