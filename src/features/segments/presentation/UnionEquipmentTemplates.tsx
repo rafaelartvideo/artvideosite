@@ -1,3 +1,4 @@
+import {EquipmentTechnicalCatalog} from "@/features/equipment/presentation/EquipmentTechnicalCatalog";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
@@ -170,5 +171,6 @@ export function UnionEquipmentTemplates({
         </label>
       </div>
     </div></AdminDialog>}
+  <EquipmentTechnicalCatalog key={equipmentId} scope={{officialEquipmentId:equipmentId}} canManage={canManage}/>
   </section>;
 }
