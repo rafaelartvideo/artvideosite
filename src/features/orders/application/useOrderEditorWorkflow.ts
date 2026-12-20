@@ -5,7 +5,7 @@ import { collectProvisionalFields, hasPendingEquipment, receiptHistoryNote } fro
 import { confirmOrderEquipmentReceipt, createServiceOrderHistoryNote } from "../infrastructure/orders.repository";
 import { buildOrderPayload, buildEquipmentReceiptPayload, buildPendingGeneralOrderPayload, buildTechnicalValuesPayload, prepareOrderForm } from "./order-form";
 import { getOrderEditState, getOrderSubmissionStatus } from "./order-management";
-import { findActiveEquipmentWarranty,identifiableSerial } from "../infrastructure/order-active-warranty.repository";
+import { findActiveEquipmentOrder,findActiveEquipmentWarranty,identifiableSerial } from "../infrastructure/order-active-warranty.repository";
 import { persistServiceOrder } from "./order-submission";
 import { uploadOrderImage } from "../infrastructure/order-images.repository";
 import { listServiceOrderTechnicalValues, saveServiceOrderTechnicalValues } from "../infrastructure/orders.repository";
@@ -80,7 +80,13 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
   const createPickup = !editingOrder && !isDisposal && formState.form.order_intake_mode === "pickup";
   if(createPickup && !hasPermission("field_tracking.manage") && !(hasPermission("field_tracking.jobs.view") && hasPermission("field_tracking.jobs.request_pickup"))){showToast({msg:"Sem permissão para solicitar coleta.",type:"error"});return false;}
   if(createPickup && pickupRequested && (!pickupStart || !pickupEnd || !Number.isFinite(new Date(pickupStart+"-03:00").getTime()) || !Number.isFinite(new Date(pickupEnd+"-03:00").getTime()) || pickupEnd<=pickupStart || new Date(pickupEnd+"-03:00").getTime()<=Date.now() || !hasPermission("field_tracking.manage"))){showToast({msg:"Confira o período futuro da coleta e a permissão de logística.",type:"error"});return false;}
-  if(!editingOrder && !isDisposal && !provisionalCreate && !formState.pendingCreatedOrderId && identifiableSerial(normalizedOrderForm.serial_number) && normalizedOrderForm.customer_id){
+  if(!editingOrder && !formState.pendingCreatedOrderId && identifiableSerial(normalizedOrderForm.serial_number) && normalizedOrderForm.customer_id){
+    try{
+      const active=await findActiveEquipmentOrder(organizationId,normalizedOrderForm.customer_id,normalizedOrderForm.serial_number);
+      if(active){showToast({msg:"Equipamento já possui atendimento aberto: OS "+active.os_number+". Acesse a OS existente.",type:"error"});return false;}
+    }catch(error){showToast({msg:"Não foi possível verificar o equipamento: "+formatError(error),type:"error"});return false;}
+  }
+  if(!editingOrder && !isDisposal && !formState.pendingCreatedOrderId && identifiableSerial(normalizedOrderForm.serial_number) && normalizedOrderForm.customer_id){
     try {
       const warranty=await findActiveEquipmentWarranty(organizationId,normalizedOrderForm.customer_id,normalizedOrderForm.serial_number);
       if(warranty){showToast({msg:"Equipamento dentro da garantia da OS "+warranty.os_number+". Utilize Iniciar retorno na seção do equipamento.",type:"error"});return false;}
