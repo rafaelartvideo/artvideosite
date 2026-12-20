@@ -271,9 +271,9 @@ export async function listServiceOrderTechnicalValues(serviceOrderId: string) {
   return result.data ?? [];
 }
 
-export async function saveTechnicalField(field: { id?: string; label: string; field_key?: string; default_required?: boolean; is_active: boolean; sort_order: number; }) {
+export async function saveTechnicalField(field: { id?: string; label: string; field_key?: string; default_required?: boolean; is_identifier?: boolean; is_active: boolean; sort_order: number; }) {
   const organizationId = await getActiveOrganizationId();
-  const payload = { ...(field.id ? {} : { field_key: field.field_key, organization_id: organizationId }), label: field.label.trim(), field_type: "text", ...(field.default_required === undefined ? {} : { default_required: field.default_required }), is_active: field.is_active, sort_order: field.sort_order };
+  const payload = { ...(field.id ? {} : { field_key: field.field_key, organization_id: organizationId }), label: field.label.trim(), field_type: "text", ...(field.default_required === undefined ? {} : { default_required: field.default_required }), ...(field.is_identifier === undefined ? {} : { is_identifier: field.is_identifier }), is_active: field.is_active, sort_order: field.sort_order };
   const query = field.id ? supabase.from("technical_fields").update(payload).eq("id", field.id).eq("organization_id", organizationId) : supabase.from("technical_fields").insert(payload);
   const result = await query.select("*").single();
   if (result.error) throw result.error;
@@ -296,8 +296,8 @@ export async function setEquipmentTypeActive(equipmentTypeId: string, isActive: 
 
 export async function saveEquipmentTypeTechnicalFields(
   equipmentTypeId: string,
-  links: Array<{ technical_field_id: string; required: boolean; sort_order: number }>,
-  previousLinks?: Array<{ technical_field_id: string; required: boolean; sort_order: number }>,
+  links: Array<{ technical_field_id: string; required: boolean; is_identifier?: boolean; sort_order: number }>,
+  previousLinks?: Array<{ technical_field_id: string; required: boolean; is_identifier?: boolean; sort_order: number }>,
   organizationIdOverride?: string,
 ) {
   const organizationId = organizationIdOverride ?? await getActiveOrganizationId();
@@ -306,7 +306,7 @@ export async function saveEquipmentTypeTechnicalFields(
   let existing = previousLinks;
   if (!existing) {
     const current = await supabase.from("equipment_type_technical_fields")
-      .select("technical_field_id,required,sort_order")
+      .select("technical_field_id,required,is_identifier,sort_order")
       .eq("organization_id", organizationId)
       .eq("equipment_type_id", equipmentTypeId);
     if (current.error) throw current.error;
@@ -318,7 +318,7 @@ export async function saveEquipmentTypeTechnicalFields(
   const removedIds = existing.map(link => link.technical_field_id).filter(fieldId => !nextIds.has(fieldId));
   const changedLinks = links.filter(link => {
     const previous = existingById.get(link.technical_field_id);
-    return !previous || previous.required !== link.required || Number(previous.sort_order) !== Number(link.sort_order);
+    return !previous || previous.required !== link.required || Boolean(previous.is_identifier) !== Boolean(link.is_identifier) || Number(previous.sort_order) !== Number(link.sort_order);
   });
 
   if (removedIds.length) {
@@ -399,7 +399,7 @@ export async function saveEquipmentHierarchy(drafts: EquipmentDraft[], catalog: 
     const previousLinksById = new Map(previousLinks.map(link => [link.technical_field_id, link]));
     const technicalFieldsChanged = previousLinks.length !== type.technicalFields.length || type.technicalFields.some(link => {
       const original = previousLinksById.get(link.technical_field_id);
-      return !original || original.required !== link.required || Number(original.sort_order) !== Number(link.sort_order);
+      return !original || original.required !== link.required || Boolean(original.is_identifier) !== Boolean(link.is_identifier) || Number(original.sort_order) !== Number(link.sort_order);
     });
     if (technicalFieldsChanged) {
       await saveEquipmentTypeTechnicalFields(typeId, type.technicalFields, previousLinks, organizationId);
