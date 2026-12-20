@@ -55,3 +55,12 @@ test("seletor da OS lista vídeos MP4 da própria OS com limite de 25 MB", () =>
   assert.ok(gallery.includes('type:"video/mp4"'));
   assert.ok(gallery.includes('type={image.kind==="video"?"video":"image"}'));
 });
+
+test("compositor compartilhado exibe ação do orçamento no lugar de enviar, sem esconder os anexos permitidos",()=>{
+  assert.ok(inbox.includes('restricted && !authorizedAttachment ?'));
+  assert.ok(inbox.includes('placeholder={restricted ? "Orçamento pendente"'));
+  assert.ok(inbox.includes('!embedded && finalizedBadge(selected)'));
+  assert.ok(!inbox.includes('Sem protocolo ativo'));
+  assert.ok(modal.includes('orderContactFeedback={quoteContactAction}'));
+  assert.ok(inbox.includes('osDraft.onSend(restricted?"":value.trim()'));
+});
