@@ -148,12 +148,12 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     },staleTime:0,refetchOnWindowFocus:"always",refetchInterval:15000,refetchIntervalInBackground:false,retry:false,
   });
   const quoteContactBlocked=Boolean(orderId&&(quoteContact.isError||quoteContact.data!=="allowed"));
-  const quoteContactFeedback=quoteContactBlocked?<div className="flex flex-wrap items-center gap-2 p-2" role="status">
-    <LockKeyhole size={18} className="shrink-0 text-amber-500"/>
-    <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{quoteContact.isError?"Não foi possível verificar o orçamento":quoteContact.isPending?"Verificando orçamento...":"Orçamento pendente"}</p>
-    <p className="text-xs text-muted-foreground">{quoteContact.isError?"Tente consultar novamente antes de enviar mensagens.":quoteContact.isPending?"Aguarde a consulta da OS.":quoteContact.data==="resend"?"Reencaminhe a versão atual para liberar o envio de mensagens.":quoteContact.data==="forward"?"Encaminhe o orçamento para liberar o envio de mensagens.":"Preencha e encaminhe o orçamento para liberar o envio de mensagens."}</p></div>
-    {quoteContact.isError?<AdminButton size="sm" variant="secondary" onClick={()=>void quoteContact.refetch()}>Tentar novamente</AdminButton>:!quoteContact.isPending&&<AdminButton size="sm" onClick={()=>{if(source.kind!=="order")return;if(source.onOpenQuote){onClose();source.onOpenQuote();}else{window.open(adminPath("orders",orderId),"_blank","noopener,noreferrer");}}}>{quoteContact.data==="resend"?"Reencaminhar orçamento":quoteContact.data==="forward"?"Encaminhar orçamento":"Preencher orçamento"}</AdminButton>}
-  </div>:null;
+  const quoteContactAction=quoteContactBlocked?<AdminButton type="button" size="sm" className="!h-10 shrink-0" disabled={quoteContact.isPending} onClick={()=>{
+    if(quoteContact.isError){void quoteContact.refetch();return;}
+    if(source.kind!=="order")return;
+    if(source.onOpenQuote){onClose();source.onOpenQuote();}else window.open(adminPath("orders",orderId),"_blank","noopener,noreferrer");
+  }}>{quoteContact.isError?"Tentar novamente":quoteContact.isPending?"Verificando…":quoteContact.data==="resend"?"Reencaminhar orçamento":quoteContact.data==="forward"?"Encaminhar orçamento":"Preencher orçamento"}</AdminButton>:null;
+  const quoteContactFeedback=quoteContactBlocked?<div className="flex items-center gap-2" role="status"><div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground"><LockKeyhole size={15}/> Orçamento pendente</div>{quoteContactAction}</div>:null;
   const [state, setState] = useState<State>({ status: "loading" });
   const [orderRecipients,setOrderRecipients] = useState<Recipient[]>([]);
   const [chosenRecipient,setChosenRecipient] = useState<Recipient|null>(null);
@@ -464,7 +464,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
             onEmbeddedNewOrder={!signatureLink && canCreateOrder && organizationId===activeOrganizationId && canViewInbox ? openNewOrder : undefined}
             embeddedNewOrderDisabled={Boolean(newOrder)}
             sourceOrderId={source.kind==="order"?source.orderId:undefined}
-            orderContactBlocked={quoteContactBlocked} orderContactFeedback={quoteContactFeedback}
+            orderContactBlocked={quoteContactBlocked} orderContactFeedback={quoteContactAction}
             orderDocumentOptions={documentOptions}
             orderDocumentsLoading={documentsLoading}
             onPrepareOrderDocument={source.kind==="order" ? source.prepareDocument : undefined}
@@ -487,7 +487,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         onEmbeddedNewOrder={!signatureLink && canCreateOrder && organizationId===activeOrganizationId && canViewInbox ? openNewOrder : undefined}
             embeddedNewOrderDisabled={Boolean(newOrder)}
             sourceOrderId={source.kind==="order"?source.orderId:undefined}
-            orderContactBlocked={quoteContactBlocked} orderContactFeedback={quoteContactFeedback}
+            orderContactBlocked={quoteContactBlocked} orderContactFeedback={quoteContactAction}
             orderDocumentOptions={documentOptions}
         orderDocumentsLoading={documentsLoading}
         onPrepareOrderDocument={source.kind==="order"?source.prepareDocument:undefined}
