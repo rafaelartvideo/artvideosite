@@ -145,6 +145,24 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  const jobs=useQuery({queryKey:["logistics-jobs",org,order.id],queryFn:()=>listJobs(org,order.id),enabled:menuOpen===undefined||open,retry:false,refetchOnWindowFocus:false,staleTime:30000});
  const rows=[...(jobs.data??[])].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
  const active=rows.find(j=>!terminal(j));
+ const nextStatus=active&&manager?next(active):null;
+ const [operationOpen,setOperationOpen]=useState(false),[operationPerson,setOperationPerson]=useState(""),[operationReason,setOperationReason]=useState(""),[operationShift,setOperationShift]=useState("");
+ const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),enabled:Boolean(open&&manager&&operationOpen&&nextStatus==="assigned"),staleTime:0,retry:false});
+ const operationLabels:Partial<Record<JobStatus,string>>={assigned:"Atribuir jornada",loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",received:"Confirmar recebimento",delivered:"Confirmar entrega"};
+ const needsRecipient=Boolean(nextStatus&&["loaded","collected","received","delivered"].includes(nextStatus));
+ const needsReason=Boolean(nextStatus&&["arrived","collected","delivered"].includes(nextStatus));
+ const confirmOperation=async()=>{
+  if(!manager||!active||!nextStatus||busy||(nextStatus==="assigned"&&!operationShift)||(needsRecipient&&!operationPerson.trim())||(needsReason&&!operationReason.trim()))return;
+  setBusy(true);setError("");
+  try{
+   await advanceJob(org,active,nextStatus,{...(nextStatus==="assigned"?{shift_id:operationShift}:{}),...(needsRecipient?{recipient:operationPerson.trim()}:{}),...(operationReason.trim()?{notes:operationReason.trim()}: {})});
+   setOperationOpen(false);setOperationPerson("");setOperationReason("");setOperationShift("");
+   await Promise.all([qc.invalidateQueries({queryKey:["logistics-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-route-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-my-jobs",org]}),qc.invalidateQueries({queryKey:["orders"]})]);
+   notifyAdmin("Operação atualizada com sucesso.","success");
+  }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}
+ };
+ useLayoutEffect(()=>{setOperationOpen(false);setOperationPerson("");setOperationReason("");setOperationShift("");},[active?.id,active?.status,open]);
+
  const lastDelivery=rows.find(j=>j.kind==="delivery");
  const canCounter=!counterConfirmed&&!order.logistics_counter_confirmed&&manager&&hasPermission("orders.complete")&&!order.completed_at&&!order.cancelled_at&&!active&&lastDelivery?.status==="cancelled"&&(order.is_solved||order.terminal_pending_kind==="unrepaired");
  const counterDocs=useQuery({queryKey:["logistics-counter-evidence",org,order.id],queryFn:async()=>{const {data,error}=await listOrderSituationDocuments(order.id,org);if(error)throw error;return data??[];},enabled:open&&counterOpen&&Boolean(canCounter),retry:false});
@@ -200,6 +218,21 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  {jobs.isError?<p role="alert" className="py-6 text-center text-sm text-muted-foreground">Não foi possível consultar o histórico.</p>:jobs.isPending?<LoadingState text="Consultando histórico..." delayMs={700} />:!rows.length?<div className="py-10 text-center text-sm text-muted-foreground">Nenhum histórico logístico.</div>:rows.map(job=><OrderLogisticsHistoryCard key={job.id} job={job} manager={manager} names={actorNames.data??{}} onAction={action=>goAction(job,action)}/>)}</div>:
  <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
  {latest&&<section className="min-w-0 space-y-4" aria-label="Status logístico"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">{latest.kind==="pickup"?<PackagePlus size={19}/>:<Truck size={19}/>}</span><h3 className="text-sm font-bold text-foreground">{title(latest.kind)}</h3><LogisticsHelp active={Boolean(active)}/></div><LogisticsStatusBadge job={latest}/></div><div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2"><div className="flex min-w-0 items-start gap-2"><CalendarClock size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Agendamento de</p><p className="break-words text-sm font-medium text-foreground">{date(latest.window_start)}</p></div></div><div className="flex min-w-0 items-start gap-2"><CalendarClock size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Agendamento até</p><p className="break-words text-sm font-medium text-foreground">{hasLogisticsSchedule(latest)?date(latest.window_end):"—"}</p></div></div><div className="flex min-w-0 items-start gap-2 sm:col-span-2"><MapPin size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Endereço</p><p className="break-words text-sm leading-relaxed text-foreground">{latest.address||"—"}</p></div></div></div>{!active&&<div className="border-t border-border pt-1"/>}</section>}
+ {active&&manager&&<div className="space-y-3 rounded-lg border border-border p-3">
+  <div className="flex flex-wrap items-center gap-2">
+   {nextStatus&&<AdminButton type="button" variant="primary" disabled={busy} onClick={()=>{setOperationOpen(!operationOpen);setError("");}}>{operationLabels[nextStatus]}</AdminButton>}
+   <AdminButton type="button" variant="secondary" disabled={busy} onClick={()=>goAction(active,"evidence")}><Images size={15}/> Evidências</AdminButton>
+   <AdminButton type="button" variant="secondary" disabled={busy} onClick={()=>goAction(active,"incident")}>Ocorrências</AdminButton>
+   {["requested","assigned","arrived","loaded"].includes(active.status)&&<AdminButton type="button" variant="secondary" disabled={busy} onClick={()=>goAction(active,"schedule")}>Reagendar</AdminButton>}
+   {canCancelLogisticsJob(active)&&<AdminButton type="button" variant="secondary" disabled={busy} onClick={()=>goAction(active,"cancel")}>Cancelar operação</AdminButton>}
+  </div>
+  {operationOpen&&nextStatus&&<div className="space-y-3 border-t border-border pt-3">
+   {nextStatus==="assigned"&&<><FSelect label="Jornada" required value={operationShift} onChange={(e:any)=>setOperationShift(e.target.value)} options={[{value:"",label:fleet.isPending?"Consultando jornadas...":"Selecione uma jornada"},...(fleet.data?.activeShifts??[]).map(shift=>({value:shift.id,label:(fleet.data?.employees.find(e=>e.id===fleet.data?.drivers.find(d=>d.id===shift.driver_id)?.employee_id)?.full_name||"Motorista")+" · "+(fleet.data?.vehicles.find(v=>v.id===shift.vehicle_id)?.name||"Veículo")}))]}/>{fleet.isError&&<p role="alert" className="text-xs text-destructive">Não foi possível consultar as jornadas.</p>}</>}
+   {needsRecipient&&<FInput label="Quem entregou ou recebeu o equipamento" required value={operationPerson} onChange={(e:any)=>setOperationPerson(e.target.value)}/>}
+   {needsReason&&<><p className="text-xs text-muted-foreground">Confirmação administrativa. A etapa exige deslocamento registrado; coleta e entrega exigem a foto do motorista responsável.</p><FTextarea label="Motivo da confirmação" required value={operationReason} onChange={(e:any)=>setOperationReason(e.target.value)}/></>}
+   <AdminButton type="button" loading={busy} disabled={busy||(nextStatus==="assigned"&&!operationShift)||(needsRecipient&&!operationPerson.trim())||(needsReason&&!operationReason.trim())} onClick={()=>void confirmOperation()}>Confirmar</AdminButton>
+  </div>}
+ </div>}
  {canCounter&&<div className="space-y-2 rounded-lg border border-border p-3">
  <AdminButton type="button" variant="secondary" disabled={busy} onClick={()=>setCounterOpen(!counterOpen)}>Confirmar retirada na assistência</AdminButton>
  {counterOpen&&<><p className="text-xs text-muted-foreground">Anexe a foto da retirada em Documentos da OS antes de confirmar.</p>
