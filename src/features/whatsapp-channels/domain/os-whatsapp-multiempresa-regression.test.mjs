@@ -1830,7 +1830,7 @@ test("nova conversa da OS oferece documento, anexo e avatar sem abrir protocolo 
   assert.match(draft,/onPrepareOrderDocument=\{source.kind==="order"\?source.prepareDocument:undefined\}/);
   assert.match(draft,/avatarIdentity:/);
   assert.match(inbox,/const mediaEnabled=!first \|\| finished \|\| Boolean/);
-  assert.match(inbox,/osDraft.onSend\(value.trim\(\),attachment[,)]/);
+  assert.match(inbox,/osDraft.onSend\(restricted\?"":value.trim\(\),attachment[,)]/);
   assert.match(inbox,/embeddedDraft && canSend && \(canAction\("start"\)/);
   const firstAttachment=repository.slice(repository.indexOf("export async function startUnionWhatsAppWithFirstAttachment"),repository.indexOf("export async function startUnionWhatsAppWithFirstMessage"));
   assert.ok(firstAttachment.indexOf("first_attachment:true")<firstAttachment.indexOf('"prepare_media"'));
