@@ -1,5 +1,5 @@
-import { OrderTechnicalCatalogField } from "./OrderTechnicalCatalogField";
-import { appendTechnicalNote,hasTechnicalContent } from "@/features/equipment/domain/technical-catalog-text.mjs";
+import { OrderTechnicalPairEditor } from "./OrderTechnicalCatalogField";
+import { appendTechnicalNote,hasTechnicalContent,hasCompleteTechnicalPairs } from "@/features/equipment/domain/technical-catalog-text.mjs";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -235,6 +235,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
       const missing: string[] = [];
       if(!hasTechnicalContent(draft.diagnosis)) missing.push("preencha o diagnóstico");
       if(!hasTechnicalContent(draft.proposed_solution)) missing.push("preencha a solução");
+      if(!hasCompleteTechnicalPairs(draft.diagnosis,draft.proposed_solution)) missing.push("vincule uma solução a cada diagnóstico");
       if(!draft.items.length) missing.push("adicione pelo menos um item");
       if(missing.length){
         const instructions=missing.join(", ").replace(/, ([^,]*)$/, " e $1");
@@ -328,15 +329,13 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
           value={capitalizeSentenceStarts(String(order.customer_notes || ""))}
           readOnly aria-readonly="true" placeholder="Não informada na OS" />
         <div className="space-y-1">
-          <OrderTechnicalCatalogField order={order} kind="diagnosis" label="Diagnóstico" required maxLength={MAX_TECHNICAL_CHARS} value={draft.diagnosis} disabled={!editable}
-            onChange={value=>setDraft(current=>({...current,diagnosis:value}))}/>
+          <OrderTechnicalPairEditor order={order} diagnosis={draft.diagnosis} solution={draft.proposed_solution} maxLength={MAX_TECHNICAL_CHARS} disabled={!editable}
+            onChange={(diagnosis,proposed_solution)=>setDraft(current=>({...current,diagnosis,proposed_solution}))}/>
           {editable && <UnionQuoteAiActions organizationId={org} orderId={orderId} field="diagnosis"
             currentText={draft.diagnosis} diagnosisText={draft.diagnosis}
             onApply={text=>{const value=appendTechnicalNote(draft.diagnosis,text,MAX_TECHNICAL_CHARS);setDraft(current=>({...current,diagnosis:value}));}}/>}
         </div>
         <div className="space-y-1">
-          <OrderTechnicalCatalogField order={order} kind="solution" label="Solução proposta" required maxLength={MAX_TECHNICAL_CHARS} value={draft.proposed_solution} disabled={!editable}
-            onChange={value=>setDraft(current=>({...current,proposed_solution:value}))}/>
           {editable && <UnionQuoteAiActions organizationId={org} orderId={orderId} field="proposed_solution"
             currentText={draft.proposed_solution} diagnosisText={draft.diagnosis}
             onApply={text=>{const value=appendTechnicalNote(draft.proposed_solution,text,MAX_TECHNICAL_CHARS);setDraft(current=>({...current,proposed_solution:value}));}}/>}
