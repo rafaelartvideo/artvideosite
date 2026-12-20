@@ -86,7 +86,7 @@ export function hasCompleteTechnicalPairs(diagnosis,solution){
 }
 export function technicalReplacementComponents(solution){
  const components=splitSnapshot(solution).lines.map(line=>(line.startsWith(ACTION_PREFIX)?line.slice(ACTION_PREFIX.length):line).split(COMPONENT_SEPARATOR))
- .filter(([action,component])=>action.toLocaleLowerCase("pt-BR").startsWith("substituição")&&component)
+ .filter(([action,component])=>/^(substitui|troca|troquei)/.test(action.replace(/^Outro: /,"").toLocaleLowerCase("pt-BR"))&&component)
  .map(([,component])=>component.toLocaleLowerCase("pt-BR"));
  return [...new Set(components)].sort();
 }
@@ -99,4 +99,18 @@ export function compatibleTechnicalOptions(entries,relations,component="",defect
  const unique=(rows,key)=>[...new Set(rows.map(r=>indexed.get(r[key]).label))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
  const byComponent=valid.filter(r=>indexed.get(r.component_id).label===component);
  return {components:unique(valid,"component_id"),defects:unique(byComponent,"diagnosis_id"),actions:unique(byComponent.filter(r=>indexed.get(r.diagnosis_id).label===defect),"solution_id")};
+}
+
+export const OTHER_TECHNICAL_OPTION="__other_technical__";
+export const CUSTOM_TECHNICAL_PREFIX="Outro: ";
+const otherLabels=new Set(["outro","outros","outra","outras","outro componente","outro diagnóstico","outra solução"]);
+export function isCustomTechnicalLabel(value){return String(value||"").startsWith(CUSTOM_TECHNICAL_PREFIX);}
+export function isValidCustomTechnicalLabel(value){
+ const label=String(value||"").trim();
+ return label.length>=2&&label.length<=120&&!/[\r\n]/.test(label)&&!label.includes(COMPONENT_SEPARATOR)&&!/^observação:|^outro:/i.test(label)&&!otherLabels.has(label.toLocaleLowerCase("pt-BR"));
+}
+export function technicalDropdownOptions(values,current=""){
+ const labels=[...new Set(values)].filter(label=>!otherLabels.has(label.toLocaleLowerCase("pt-BR")));
+ if(current&&!labels.includes(current))labels.unshift(current);
+ return [...labels.map(value=>({value,label:isCustomTechnicalLabel(value)?value.slice(CUSTOM_TECHNICAL_PREFIX.length):value})),{value:OTHER_TECHNICAL_OPTION,label:"Outros",alwaysLast:true}];
 }
