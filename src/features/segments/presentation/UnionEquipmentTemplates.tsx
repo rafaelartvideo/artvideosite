@@ -3,6 +3,7 @@ import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 
+import { FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import {
   loadUnionCatalogTemplates, saveUnionCatalogTemplate,
@@ -11,7 +12,7 @@ import {
 
 type Kind = "technical" | "checklist";
 type TemplateForm = {
-  field_key: string; label: string; required: boolean;
+  field_key: string; label: string; required: boolean; is_identifier: boolean;
   stage_code: string; title: string; description: string;
   response_type: CatalogChecklistTemplate["response_type"];
   allow_na: boolean; is_required: boolean;
@@ -20,7 +21,7 @@ type TemplateForm = {
   sort_order: number; is_active: boolean;
 };
 const EMPTY_FORM: TemplateForm = {
-  field_key: "", label: "", required: false,
+  field_key: "", label: "", required: false, is_identifier: false,
   stage_code: "entrada", title: "", description: "",
   response_type: "conformity", allow_na: false, is_required: true,
   photo_requirement: "none", observation_requirement: "none",
@@ -72,7 +73,7 @@ export function UnionEquipmentTemplates({
     try {
       const payload: Record<string, string | number | boolean | null> = kind === "technical"
         ? { field_key: form.field_key.trim(), label: form.label.trim(),
-            field_type: "text", required: form.required,
+            field_type: "text", required: form.required, is_identifier: form.is_identifier,
             is_active: form.is_active, sort_order: form.sort_order }
         : { stage_code: form.stage_code.trim(), title: form.title.trim(),
             description: form.description.trim(), response_type: form.response_type,
@@ -118,6 +119,7 @@ export function UnionEquipmentTemplates({
         <label className="flex items-center gap-2 pt-5 text-sm text-[#30445f]">
           <input type="checkbox" checked={form.required} onChange={e => setForm(x => ({ ...x,required:e.target.checked }))}/>Obrigatório
         </label>
+        <FToggle label="Identificador único" checked={Boolean(form.is_identifier)} onChange={is_identifier=>setForm(x=>({...x,is_identifier}))}/>
       </div> : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className={labelClass}>Etapa (código)
           <input className={fieldClass} value={form.stage_code}
