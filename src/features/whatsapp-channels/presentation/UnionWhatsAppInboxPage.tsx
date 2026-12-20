@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, FileText, Image as ImageIcon, LoaderCircle, MessageCircle, Paperclip, Sticker, Star, Settings, Settings2, MoreVertical, Search, Send, Smile, Mic, Square, Play, Pause, RotateCcw, RefreshCw, Reply, CheckCircle2, UserCheck, Volume2, X, Check, CheckCheck, ArrowRightLeft, Plus, History, Clock3, MapPin, BookmarkPlus, Users, ContactRound, Instagram, Facebook , ShieldCheck, Pencil, MessageSquareText, UserRound, ClipboardList } from "lucide-react";
+import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, FileText, Image as ImageIcon, LoaderCircle, MessageCircle, Paperclip, Sticker, Star, Settings, Settings2, MoreVertical, Search, Send, Smile, Mic, Square, Play, Pause, RotateCcw, RefreshCw, Reply, CheckCircle2, UserCheck, Volume2, X, Check, CheckCheck, ArrowRightLeft, Plus, History, Clock3, MapPin, BookmarkPlus, Users, ContactRound, Instagram, Facebook , ShieldCheck, Pencil, MessageSquareText, UserRound, ClipboardList, LockKeyhole } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { createMediaPreviewUrls } from "../application/media-preview-urls.mjs";
@@ -3005,6 +3005,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   const renderConversationComposer=(first:boolean,finished=false)=>{
     const restricted=Boolean(orderContactBlocked);
     const value=finished?finishedFirstMessage:draft;
+    const authorizedAttachment=Boolean(attachment && orderAttachmentRef.current);
     const osDraft=first&&!finished&&embedded?embeddedDraft:undefined;
     const busy=orderImagePreparing || (first&&(finished?sendingFinishedMessage:osDraft?osDraft.starting:starting));
     const mediaEnabled=!first || finished || Boolean(canSend && ((osDraft && (canAction("start") || shortcutToken)) || (newConversationDraft && canAction("start"))));
@@ -3015,17 +3016,16 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
       else{setDraft(next);if(first){if(osDraft)osDraft.onEditMessage();else setNewDraftError("");}}
     };
     const submit=()=>{
-      if(orderImagePreparing)return;
+      if(orderImagePreparing || (restricted && !authorizedAttachment))return;
       // The OS draft keeps its own authorized first-send flow. Preserve the
       // normal inbox and finished-conversation dispatch paths unchanged.
       if(osDraft){
-        if(!osDraft.starting&&!imageOptimizing&&!recording&&(restricted?attachment:(value.trim()||attachment)))void osDraft.onSend(value.trim(),attachment,restricted?orderAttachmentRef.current:null);
+        if(!osDraft.starting&&!imageOptimizing&&!recording&&(restricted?attachment:(value.trim()||attachment)))void osDraft.onSend(restricted?"":value.trim(),attachment,restricted?orderAttachmentRef.current:null);
         return;
       }
       if(first){if(finished)void sendFinishedFirstMessage();else if(!imageOptimizing&&!recording)void sendNewConversationFirstMessage(value,attachment);}else sendText();
     };
-    return <div className="mx-auto max-w-4xl">{restricted && <div className="mb-2 space-y-1.5">{orderContactFeedback}
-                  <p role="status" className="px-1 text-xs text-muted-foreground">Envio de mensagens bloqueado até o orçamento. Você pode enviar documentos e mídias desta OS.</p></div>}
+    return <div className="mx-auto max-w-4xl">
                 {firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}
                 {mediaEnabled && (imageOptimizing || orderImagePreparing) && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
                   <LoaderCircle size={14} className="animate-spin"/> Otimizando imagem antes do envio...
@@ -3165,9 +3165,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                     </div>}
                   </div>
                   <span aria-hidden="true" className={`order-1 block h-0 basis-full xl:hidden ${detachedWindow ? "md:hidden" : ""}`}/>
+                  {restricted && <span title="Envio de mensagens bloqueado até o orçamento. Você pode enviar documentos e mídias desta OS." className="order-2 flex h-12 shrink-0 items-center pl-3 text-muted-foreground xl:order-none"><LockKeyhole size={17}/></span>}
                   <textarea ref={inputRef} rows={1} aria-label="Mensagem" value={restricted?"":value} maxLength={first?3900:4000} disabled={busy || restricted}
                     lang="pt-BR" spellCheck={true} autoCapitalize="sentences"
-                    placeholder={restricted ? "Envio de mensagens bloqueado até o orçamento" : mediaEnabled && attachment ? "Legenda (opcional)" : "Digite uma mensagem"}
+                    placeholder={restricted ? "Orçamento pendente" : mediaEnabled && attachment ? "Legenda (opcional)" : "Digite uma mensagem"}
                     onChange={event => setValue(event.target.value)}
                     onFocus={()=>setActionPanel(null)}
                     onKeyDown={event => {
@@ -3182,10 +3183,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                     className={`order-2 flex h-12 w-11 shrink-0 self-end items-center justify-center border-l border-border hover:bg-muted xl:order-none xl:w-12 ${detachedWindow ? "md:order-none md:w-12" : ""} ${recording?"text-red-600":"text-foreground"}`}>
                     {recording ? <Square size={20}/> : <Mic size={21}/>}
                   </button>}
-                  <button type="submit" disabled={busy || (mediaEnabled && (recording || imageOptimizing)) || (!value.trim() && (!mediaEnabled || !attachment))} aria-label="Enviar mensagem" title="Enviar mensagem"
+                  {restricted && !authorizedAttachment ? <div className="order-2 shrink-0 self-end p-1 xl:order-none">{orderContactFeedback}</div> : <button type="submit" disabled={busy || (mediaEnabled && (recording || imageOptimizing)) || (!value.trim() && (!mediaEnabled || !attachment))} aria-label="Enviar mensagem" title="Enviar mensagem"
                     className={`order-2 flex h-12 w-12 shrink-0 self-end items-center justify-center rounded-r-[11px] border-l border-primary/20 bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45 xl:order-none ${detachedWindow ? "md:order-none" : ""}`}>
                     {busy ? <LoaderCircle size={20} className="animate-spin"/> : <Send size={22}/>}
-                  </button>
+                  </button>}
                 </form>
               </div>;
   };
@@ -3544,18 +3545,18 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
                      className="text-xs font-medium leading-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:underline"
                      title="Ver detalhes do contato">{formatWhatsAppPhone(selected.contact_phone)}</button>{embedded && selected.status==="finished" ? " · Histórico completo" : selected.last_protocol_number ? ` · ${unionWhatsAppProtocolLabel(selected.last_protocol_number)}` : ""}
                    <span className="ml-2 inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
-                   <span className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-[10px] font-bold ${hasForwarding(selected)?"bg-violet-500/15 text-violet-700 dark:text-violet-300":selected.status==="in_att"?"bg-emerald-500/15 text-emerald-700 dark:text-emerald-300":selected.status==="waiting"?"bg-amber-500/15 text-amber-700 dark:text-amber-300":selected.status==="finished"?"bg-blue-500/15 text-blue-700 dark:text-blue-300":"bg-red-500/15 text-red-700 dark:text-red-300"}`}>
-                     {embedded && selected.status==="finished" ? "Sem protocolo ativo" : hasForwarding(selected)?"Encaminhada":filters.find(item=>item.value===selected.status)?.label}
-                   </span>
+                   {!(embedded && selected.status==="finished") && <span className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-[10px] font-bold ${hasForwarding(selected)?"bg-violet-500/15 text-violet-700 dark:text-violet-300":selected.status==="in_att"?"bg-emerald-500/15 text-emerald-700 dark:text-emerald-300":selected.status==="waiting"?"bg-amber-500/15 text-amber-700 dark:text-amber-300":selected.status==="finished"?"bg-blue-500/15 text-blue-700 dark:text-blue-300":"bg-red-500/15 text-red-700 dark:text-red-300"}`}>
+                     {hasForwarding(selected)?"Encaminhada":filters.find(item=>item.value===selected.status)?.label}
+                   </span>}
                    {isActiveCollaborator && !isMine && selected.status==="in_att" &&
                      <span className="inline-flex shrink-0 items-center rounded-md bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">Participando</span>}
                    {hasForwarding(selected) && <span className="shrink-0 text-muted-foreground">›</span>}
                    {forwardedBadge(selected)}
-                   {finalizedBadge(selected)}
+                   {!embedded && finalizedBadge(selected)}
                    </span>
 
                  </p>
-                {showOperatorForConversation && <p
+                {showOperatorForConversation && !(embedded && selected.status==="finished") && <p
                   className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"
                   title={assignedOperatorId
                     ? (assignedOperatorName ? (selected.status==="finished" ? "Atendido por: " : "Responsável: ")+assignedOperatorName : "Responsável pelo atendimento")
