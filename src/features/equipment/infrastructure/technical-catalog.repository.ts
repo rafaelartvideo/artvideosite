@@ -21,3 +21,10 @@ export async function saveTechnicalRelation(scope:TechnicalCatalogScope,relation
  const {data,error}=await (supabase as any).rpc("save_equipment_technical_relation_v1",{p_organization_id:scope.organizationId||null,p_equipment_type_id:scope.equipmentTypeId||null,p_catalog_equipment_type_id:scope.officialEquipmentId||null,p_component_id:relation.component_id,p_diagnosis_id:relation.diagnosis_id,p_solution_id:relation.solution_id,p_is_active:relation.is_active});
  if(error)throw error;return data;
 }
+
+export async function saveCustomTechnicalOption(scope:TechnicalCatalogScope,kind:TechnicalCatalogKind,label:string,component:string,defect:string):Promise<string>{
+ const {data,error}=await (supabase as any).rpc("save_custom_equipment_technical_option_v1",{p_organization_id:scope.organizationId||null,p_equipment_type_id:scope.equipmentTypeId||null,p_kind:kind,p_label:label.trim(),p_component:component||null,p_defect:defect||null});
+ if(error)throw error;
+ if(typeof data!=="string"||!data)throw new Error("Não foi possível cadastrar a opção técnica.");
+ return data;
+}
