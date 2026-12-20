@@ -10,8 +10,8 @@ test("envio do orçamento confirma de forma simples e informa apenas o que falta
   assert.ok((await transformWithEsbuild(file, "OrderQuoteWorkspace.tsx", { loader: "tsx" })).code);
   assert.match(file, /submit: "Confirmar"/);
   assert.match(file, /!modalFeedback && <BtnPrimary/);
-  assert.match(file, /if\(!draft\.diagnosis\.trim\(\)\)/);
-  assert.match(file, /if\(!draft\.proposed_solution\.trim\(\)\)/);
+  assert.match(file, /if\(!hasTechnicalContent\(draft\.diagnosis\)\)/);
+  assert.match(file, /if\(!hasTechnicalContent\(draft\.proposed_solution\)\)/);
   assert.match(file, /if\(!draft\.items\.length\)/);
   assert.match(file, /setModalFeedback\(\{type:"error",message:"Para encaminhar o orçamento, "/);
 });
@@ -96,4 +96,29 @@ test("confirmação de envio apresenta diagnóstico e solução proposta do rasc
   assert.match(summary, /Valor total/);
   assert.match(summary, /versionPricing\(draft as Record<string,any>\)\.total/);
   assert.doesNotMatch(quote, /Enviar para aprovação não aprova o orçamento automaticamente/);
+});
+
+
+test("catálogo técnico mantém seleções múltiplas, componente e texto legado",async()=>{
+ const {parseTechnicalCatalogText,formatTechnicalCatalogText,uniqueCatalogEntries,hasTechnicalContent,appendTechnicalNote}=await import("../../equipment/domain/technical-catalog-text.mjs");
+ const catalog=[
+  {id:"a",kind:"diagnosis",label:"Falha no backlight",is_active:true,source:"official"},
+  {id:"b",kind:"diagnosis",label:"Falha na fonte",is_active:true,source:"company"},
+  {id:"c",kind:"solution",label:"Substituição de peça",is_active:true,source:"generic",requires_component:true},
+  {id:"d",kind:"component",label:"Barramento de LED",is_active:true,source:"official"},
+ ];
+ const value=formatTechnicalCatalogText(["Falha no backlight","Falha na fonte"],"Teste em bancada");
+ assert.deepEqual(parseTechnicalCatalogText(value,catalog,"diagnosis"),{selected:["Falha no backlight","Falha na fonte"],note:"Teste em bancada"});
+ assert.deepEqual(parseTechnicalCatalogText("Substituição de peça — Barramento de LED",catalog,"solution"),{selected:["Substituição de peça — Barramento de LED"],note:""});
+ assert.deepEqual(parseTechnicalCatalogText("Substituição de peça",catalog,"solution"),{selected:[],note:"Substituição de peça"});
+ assert.equal(parseTechnicalCatalogText("Relato antigo preservado",catalog,"diagnosis").note,"Relato antigo preservado");
+ assert.equal(hasTechnicalContent(appendTechnicalNote("","Sugestão de IA")),false);
+ assert.equal(hasTechnicalContent(value),true);
+ assert.equal(uniqueCatalogEntries([...catalog,{...catalog[0],id:"override",source:"company"}],"diagnosis").find(x=>x.label==="Falha no backlight").id,"override");
+ const field=source("src/features/orders/presentation/OrderTechnicalCatalogField.tsx");
+ assert.ok((await transformWithEsbuild(field,"OrderTechnicalCatalogField.tsx",{loader:"tsx"})).code);
+ assert.match(field,/<CatalogSearchSelect/);
+ assert.match(field,/currentAction\.requires_component/);
+ assert.match(source("src/features/orders/presentation/OrderReturnDiagnosisGate.tsx"),/<OrderTechnicalCatalogField/);
+ assert.match(source("src/features/equipment/presentation/EquipmentAdminPanel.tsx"),/<EquipmentTechnicalCatalog/);
 });
