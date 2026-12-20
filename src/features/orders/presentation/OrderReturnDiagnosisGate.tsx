@@ -4,11 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CircleHelp } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { supabase } from "@/lib/supabase";
-import { FTextarea } from "@/shared/ui/admin/AdminFormControls";
+import {OrderTechnicalCatalogField} from "./OrderTechnicalCatalogField";
+import {hasTechnicalContent} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import { AdminDialog, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
 
 type DamageKind = "same_part" | "different_part";
 
@@ -57,11 +57,11 @@ export function OrderReturnDiagnosisGate({
   }, [footerHostId]);
 
   const canConfirm = canClassify && !busy && Boolean(damageKind)
-    && diagnosis.trim().length >= 5 && solution.trim().length >= 5;
+    && hasTechnicalContent(diagnosis) && hasTechnicalContent(solution) && diagnosis.trim().length >= 5 && solution.trim().length >= 5;
 
   const confirm = async () => {
     if (busy || !confirmationOpen || !canClassify) return;
-    if (!damageKind || diagnosis.trim().length < 5 || solution.trim().length < 5) {
+    if (!damageKind || !hasTechnicalContent(diagnosis) || !hasTechnicalContent(solution) || diagnosis.trim().length < 5 || solution.trim().length < 5) {
       setError("Informe diagnóstico, solução proposta e se o defeito é na mesma peça ou em outra.");
       return;
     }
@@ -101,12 +101,8 @@ export function OrderReturnDiagnosisGate({
           Motivo do retorno: <span className="font-semibold text-foreground">{order.return_reason || "Não informado"}</span>
         </p>
         <div className="grid gap-4 md:grid-cols-2">
-          <FTextarea label="Diagnóstico" required value={diagnosis} rows={4} maxLength={400}
-            disabled={busy || !canClassify}
-            onChange={(event: any) => setDiagnosis(capitalizeSentenceStarts(event.target.value).slice(0, 400))} />
-          <FTextarea label="Solução proposta" required value={solution} rows={4} maxLength={400}
-            disabled={busy || !canClassify}
-            onChange={(event: any) => setSolution(capitalizeSentenceStarts(event.target.value).slice(0, 400))} />
+          <OrderTechnicalCatalogField order={order} kind="diagnosis" label="Diagnóstico" required value={diagnosis} maxLength={400} disabled={busy || !canClassify} onChange={setDiagnosis}/>
+          <OrderTechnicalCatalogField order={order} kind="solution" label="Solução proposta" required value={solution} maxLength={400} disabled={busy || !canClassify} onChange={setSolution}/>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border pt-4">
           <span id="return-damage-question" className="shrink-0 text-sm font-bold text-foreground">
