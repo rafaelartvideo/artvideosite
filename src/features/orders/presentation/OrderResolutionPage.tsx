@@ -1,5 +1,5 @@
-import {OrderTechnicalCatalogField} from "./OrderTechnicalCatalogField";
-import {appendTechnicalNote} from "@/features/equipment/domain/technical-catalog-text.mjs";
+import {OrderTechnicalPairEditor} from "./OrderTechnicalCatalogField";
+import {appendTechnicalNote,hasReplacementChange} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import type { Dispatch, SetStateAction } from "react";
 import { requiredAt, type RuleSet } from "../domain/order-rules";
 import { isOrderVideoImage, MAX_ORDER_VIDEOS, ORDER_VIDEO_ACCEPT } from "../domain/order-image";
@@ -55,7 +55,6 @@ export function OrderResolutionPage({
   const diagnosisVisible = ruleFields?.diagnosis?.mode !== "hidden";
   const solutionVisible = ruleFields?.solution?.mode !== "hidden";
   const diagnosisRequired = ruleFields?.diagnosis ? requiredAt(ruleFields.diagnosis,"finish") : true;
-  const solutionRequired = ruleFields?.solution ? requiredAt(ruleFields.solution,"finish") : true;
   const technicalValues = Array.isArray(detail.technical_values) ? detail.technical_values : [];
   const diagnosis = String(solveDraft.diagnosis || "");
   const solution = String(solveDraft.solution || "");
@@ -81,24 +80,17 @@ export function OrderResolutionPage({
             {detail.customer_notes ? <p className="text-sm text-[#0d1b2e] whitespace-pre-line">{detail.customer_notes}</p> : <AdminSectionEmpty>Nenhuma descrição do problema registrada.</AdminSectionEmpty>}
           </Section>
 
-          {diagnosisVisible && <Section title="Diagnóstico">
-            <div className="space-y-1">
-              <OrderTechnicalCatalogField order={detail} kind="diagnosis" label="Diagnóstico" required={diagnosisRequired} showLabel={false} value={diagnosis} onChange={value=>setSolveDraft(current=>({...current,diagnosis:value}))}/>
-              {detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
-                organizationId={detail.organization_id} orderId={detail.id} field="diagnosis"
-                currentText={diagnosis} diagnosisText={diagnosis}
-                onApply={text => {const value=appendTechnicalNote(diagnosis,text);setSolveDraft(current=>({...current,diagnosis:value}));}} />}
-            </div>
-          </Section>}
-
-          {solutionVisible && <Section title="Solução">
-            <div className="space-y-1">
-              <OrderTechnicalCatalogField order={detail} kind="solution" label="Solução" required={solutionRequired} showLabel={false} value={solution} onChange={value=>setSolveDraft(current=>({...current,solution:value}))}/>
-              {detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
-                organizationId={detail.organization_id} orderId={detail.id} field="proposed_solution"
-                currentText={solution} diagnosisText={diagnosis}
-                onApply={text => {const value=appendTechnicalNote(solution,text);setSolveDraft(current=>({...current,solution:value}));}} />}
-            </div>
+          {(diagnosisVisible||solutionVisible) && <Section title="Diagnóstico e solução">
+            <OrderTechnicalPairEditor order={detail} diagnosis={diagnosis} solution={solution} diagnosisRequired={diagnosisRequired} solutionVisible={solutionVisible} solutionLabel="Solução executada" onChange={(diagnosis,solution)=>setSolveDraft(current=>({...current,diagnosis,solution}))}/>
+            {hasReplacementChange(solveDraft.approvedSolution,solution)&&<p role="alert" className="text-sm text-destructive">A substituição difere do orçamento aprovado. Revise e aprove o orçamento antes de solucionar.</p>}
+            {diagnosisVisible && detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
+              organizationId={detail.organization_id} orderId={detail.id} field="diagnosis"
+              currentText={diagnosis} diagnosisText={diagnosis}
+              onApply={text => {const value=appendTechnicalNote(diagnosis,text);setSolveDraft(current=>({...current,diagnosis:value}));}} />}
+            {solutionVisible && detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
+              organizationId={detail.organization_id} orderId={detail.id} field="proposed_solution"
+              currentText={solution} diagnosisText={diagnosis}
+              onApply={text => {const value=appendTechnicalNote(solution,text);setSolveDraft(current=>({...current,solution:value}));}} />}
           </Section>}
           {detail.organization_id && <UnionQuoteAiUsage organizationId={detail.organization_id} />}
 
