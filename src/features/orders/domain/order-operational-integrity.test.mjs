@@ -36,7 +36,7 @@ test('existing internal notes retain single field, author comes from authenticat
 });
 
 test("uma identidade de equipamento possui uma única OS ativa; confirmação administrativa mantém evidência do motorista",()=>{
- const sql=read('supabase/migrations/20261220153500_order_identity_and_logistics_confirmation.sql');
+ const sql=read('supabase/migrations/20261220153924_order_identity_and_logistics_confirmation.sql');
  assert.match(sql,/create unique index if not exists service_orders_one_active_equipment/);
  assert.match(sql,/customer_equipment_id is not null and completed_at is null and cancelled_at is null/);
  assert.match(sql,/security invoker/);
