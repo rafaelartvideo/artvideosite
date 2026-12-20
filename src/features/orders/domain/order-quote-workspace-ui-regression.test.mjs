@@ -118,7 +118,24 @@ test("catálogo técnico mantém seleções múltiplas, componente e texto legad
  const field=source("src/features/orders/presentation/OrderTechnicalCatalogField.tsx");
  assert.ok((await transformWithEsbuild(field,"OrderTechnicalCatalogField.tsx",{loader:"tsx"})).code);
  assert.match(field,/<CatalogSearchSelect/);
- assert.match(field,/currentAction\.requires_component/);
- assert.match(source("src/features/orders/presentation/OrderReturnDiagnosisGate.tsx"),/<OrderTechnicalCatalogField/);
+ assert.match(field,/compatibleTechnicalOptions\(entries,links,component,defect\)/);
+ assert.match(source("src/features/orders/presentation/OrderReturnDiagnosisGate.tsx"),/<OrderTechnicalPairEditor/);
  assert.match(source("src/features/equipment/presentation/EquipmentAdminPanel.tsx"),/<EquipmentTechnicalCatalog/);
+});
+
+test("catálogo relacional restringe ações e preserva registros anteriores",async()=>{
+ const {formatTechnicalPairs,parseTechnicalPairs,compatibleTechnicalOptions,hasCompleteTechnicalPairs,hasReplacementChange}=await import("../../equipment/domain/technical-catalog-text.mjs");
+ const entries=[{id:"c",kind:"component",label:"Placa",is_active:true},{id:"d",kind:"diagnosis",label:"Firmware corrompido",is_active:true},{id:"s",kind:"solution",label:"Atualização de firmware",is_active:true},{id:"x",kind:"solution",label:"Substituição de peça",is_active:true}];
+ const links=[{component_id:"c",diagnosis_id:"d",solution_id:"s",is_active:true}];
+ assert.deepEqual(compatibleTechnicalOptions(entries,links,"Placa","Firmware corrompido").actions,["Atualização de firmware"]);
+ const pair={component:"Placa",defect:"Firmware corrompido",action:"Atualização de firmware"};
+ const {diagnosis,solution}=formatTechnicalPairs([pair],"Texto anterior","anotação");
+ assert.deepEqual(parseTechnicalPairs(diagnosis,solution).pairs,[pair]);
+ assert.equal(parseTechnicalPairs(diagnosis,solution).diagnosisNote,"Texto anterior");
+ assert.equal(hasCompleteTechnicalPairs(diagnosis,solution),true);
+ assert.equal(hasCompleteTechnicalPairs(diagnosis,""),false);
+ assert.equal(hasCompleteTechnicalPairs(diagnosis,solution.replace("\nObservação:", "\nAção: Substituição de peça — Outro — Outro\nObservação:")),false);
+ assert.equal(hasReplacementChange("Substituição de peça — Placa",solution),true);
+ assert.equal(hasReplacementChange("Substituição de peça — Placa","Ação: Substituição de peça — Placa — Falha"),false);
+ assert.equal(hasCompleteTechnicalPairs("Diagnóstico antigo","Solução antiga"),true);
 });

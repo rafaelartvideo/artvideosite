@@ -114,10 +114,9 @@ test("endereço reaparece nas OS normais e retorno continua com motivo informado
 test("solucionar OS não duplica os títulos dos campos de diagnóstico e solução", async () => {
   const resolution = read("src/features/orders/presentation/OrderResolutionPage.tsx");
   assert.ok((await transformWithEsbuild(resolution, "OrderResolutionPage.tsx", { loader: "tsx" })).code);
-  assert.match(resolution, /<Section title="Diagnóstico">/);
-  assert.match(resolution, /<Section title="Solução">/);
-  assert.match(resolution, /<OrderTechnicalCatalogField order=\{detail\} kind="diagnosis" label="Diagnóstico" required=\{diagnosisRequired\} showLabel=\{false\}/);
-  assert.match(resolution, /<OrderTechnicalCatalogField order=\{detail\} kind="solution" label="Solução" required=\{solutionRequired\} showLabel=\{false\}/);
+  assert.match(resolution, /<Section title="Diagnóstico e solução">/);
+  assert.match(resolution, /<OrderTechnicalPairEditor order=\{detail\} diagnosis=\{diagnosis\} solution=\{solution\}/);
+  assert.match(resolution, /solutionLabel="Solução executada"/);
   assert.doesNotMatch(resolution, /<FTextarea label="Diagnóstico"/);
   assert.doesNotMatch(resolution, /<FTextarea label="Solução"/);
 });

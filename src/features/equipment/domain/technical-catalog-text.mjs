@@ -45,3 +45,58 @@ export function appendTechnicalNote(value,note,maxLength=Infinity){
 export function hasTechnicalContent(value){
  return String(value||"").split(NOTE_PREFIX)[0].trim().length>0;
 }
+
+export const DIAGNOSIS_PREFIX="Componente: ";
+export const ACTION_PREFIX="Ação: ";
+function splitSnapshot(value){
+ const lines=String(value||"").split("\n");
+ const marker=lines.findIndex(line=>line.startsWith(NOTE_PREFIX));
+ return {lines:(marker<0?lines:lines.slice(0,marker)).filter(line=>line.trim()),
+ note:marker<0?"":[lines[marker].slice(NOTE_PREFIX.length),...lines.slice(marker+1)].join("\n")};
+}
+export function parseTechnicalPairs(diagnosis,solution){
+ const d=splitSnapshot(diagnosis),s=splitSnapshot(solution);
+ const pairs=[],oldD=[],oldS=[];
+ let invalid=false;
+ for(const line of d.lines){
+  const [component,defect,...extra]=line.slice(DIAGNOSIS_PREFIX.length).split(COMPONENT_SEPARATOR);
+  if(!line.startsWith(DIAGNOSIS_PREFIX)||!component||!defect||extra.length){oldD.push(line);continue;}
+  if(pairs.some(p=>p.component===component&&p.defect===defect)){invalid=true;continue;}
+  pairs.push({component,defect,action:""});
+ }
+ for(const line of s.lines){
+  const [action,component,defect,...extra]=line.slice(ACTION_PREFIX.length).split(COMPONENT_SEPARATOR);
+  const row=line.startsWith(ACTION_PREFIX)&&!extra.length&&pairs.find(p=>p.component===component&&p.defect===defect);
+  if(!row||!action||row.action){oldS.push(line);if(line.startsWith(ACTION_PREFIX))invalid=true;continue;}
+  row.action=action;
+ }
+ const relational=d.lines.some(x=>x.startsWith(DIAGNOSIS_PREFIX))||s.lines.some(x=>x.startsWith(ACTION_PREFIX));
+ return {pairs,relational,invalid:invalid||(relational&&(oldD.length>0||oldS.length>0)),
+ diagnosisNote:[...oldD,d.note].filter(Boolean).join("\n"),solutionNote:[...oldS,s.note].filter(Boolean).join("\n")};
+}
+export function formatTechnicalPairs(pairs,diagnosisNote="",solutionNote=""){
+ return {
+ diagnosis:formatTechnicalCatalogText(pairs.map(p=>DIAGNOSIS_PREFIX+p.component+COMPONENT_SEPARATOR+p.defect),diagnosisNote),
+ solution:formatTechnicalCatalogText(pairs.filter(p=>p.action).map(p=>ACTION_PREFIX+[p.action,p.component,p.defect].join(COMPONENT_SEPARATOR)),solutionNote)
+ };
+}
+export function hasCompleteTechnicalPairs(diagnosis,solution){
+ const parsed=parseTechnicalPairs(diagnosis,solution);
+ return !parsed.relational||(!parsed.invalid&&parsed.pairs.length>0&&parsed.pairs.every(p=>p.action));
+}
+export function technicalReplacementComponents(solution){
+ const components=splitSnapshot(solution).lines.map(line=>(line.startsWith(ACTION_PREFIX)?line.slice(ACTION_PREFIX.length):line).split(COMPONENT_SEPARATOR))
+ .filter(([action,component])=>action.toLocaleLowerCase("pt-BR").startsWith("substituição")&&component)
+ .map(([,component])=>component.toLocaleLowerCase("pt-BR"));
+ return [...new Set(components)].sort();
+}
+export function hasReplacementChange(approved,executed){
+ return typeof approved==="string"&&splitSnapshot(executed).lines.some(x=>x.startsWith(ACTION_PREFIX))&&JSON.stringify(technicalReplacementComponents(approved))!==JSON.stringify(technicalReplacementComponents(executed));
+}
+export function compatibleTechnicalOptions(entries,relations,component="",defect=""){
+ const indexed=new Map(entries.filter(e=>e.is_active).map(e=>[e.id,e]));
+ const valid=relations.filter(r=>r.is_active&&indexed.has(r.component_id)&&indexed.has(r.diagnosis_id)&&indexed.has(r.solution_id));
+ const unique=(rows,key)=>[...new Set(rows.map(r=>indexed.get(r[key]).label))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+ const byComponent=valid.filter(r=>indexed.get(r.component_id).label===component);
+ return {components:unique(valid,"component_id"),defects:unique(byComponent,"diagnosis_id"),actions:unique(byComponent.filter(r=>indexed.get(r.diagnosis_id).label===defect),"solution_id")};
+}

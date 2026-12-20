@@ -4,48 +4,58 @@ import {X} from "lucide-react";
 import {CatalogSearchSelect} from "@/shared/ui/admin/CatalogCombobox";
 import {AdminButton} from "@/shared/ui/admin/AdminLayout";
 import {FTextarea} from "@/shared/ui/admin/AdminFormControls";
-import {loadTechnicalCatalog,technicalCatalogKey} from "@/features/equipment/infrastructure/technical-catalog.repository";
-import {COMPONENT_SEPARATOR,formatTechnicalCatalogText,parseTechnicalCatalogText,uniqueCatalogEntries} from "@/features/equipment/domain/technical-catalog-text.mjs";
+import {loadTechnicalCatalog,technicalCatalogKey,loadTechnicalRelations,technicalRelationsKey} from "@/features/equipment/infrastructure/technical-catalog.repository";
+import {parseTechnicalPairs,formatTechnicalPairs,compatibleTechnicalOptions} from "@/features/equipment/domain/technical-catalog-text.mjs";
 
-export function OrderTechnicalCatalogField({order,kind,label,value,onChange,required,disabled=false,maxLength=Infinity,showLabel=true}:{
- order:any;kind:"diagnosis"|"solution";label:string;value:string;onChange:(value:string)=>void;required?:boolean;disabled?:boolean;maxLength?:number;showLabel?:boolean;
+export function OrderTechnicalPairEditor({order,diagnosis,solution,onChange,disabled=false,maxLength=Infinity,solutionLabel="Solução proposta",solutionVisible=true,diagnosisRequired=true}:{
+ order:any;diagnosis:string;solution:string;onChange:(diagnosis:string,solution:string)=>void;disabled?:boolean;maxLength?:number;solutionLabel?:string;solutionVisible?:boolean;diagnosisRequired?:boolean;
 }){
  const scope={organizationId:order?.organization_id,equipmentTypeId:order?.equipment_type_id};
  const catalog=useQuery({queryKey:technicalCatalogKey(scope),queryFn:()=>loadTechnicalCatalog(scope),enabled:Boolean(scope.organizationId),staleTime:60_000,retry:false});
- const entries=catalog.data||[];
- const {selected,note}=parseTechnicalCatalogText(value,entries,kind);
- const [action,setAction]=useState("");
+ const relations=useQuery({queryKey:technicalRelationsKey(scope),queryFn:()=>loadTechnicalRelations(scope),enabled:Boolean(scope.organizationId),staleTime:60_000,retry:false});
+ const parsed=parseTechnicalPairs(diagnosis,solution);
  const [component,setComponent]=useState("");
+ const [defect,setDefect]=useState("");
+ const [action,setAction]=useState("");
  const [message,setMessage]=useState("");
- const actions=uniqueCatalogEntries(entries,kind);
- const components=uniqueCatalogEntries(entries,"component");
- const currentAction=actions.find(x=>x.id===action);
- const currentComponent=components.find(x=>x.id===component);
- const locked=disabled||catalog.isPending||catalog.isError;
- const commit=(next:string[],nextNote:string)=>{
-  const formatted=formatTechnicalCatalogText(next,nextNote);
-  if(formatted.length>maxLength){setMessage("Limite de caracteres atingido. Remova uma opção ou reduza a observação.");return false;}
-  setMessage("");onChange(formatted);return true;
+ const entries=catalog.data||[], links=relations.data||[];
+ const options=compatibleTechnicalOptions(entries,links,component,defect);
+ const opts=(values:string[])=>values.map(label=>({value:label,label}));
+ const loading=catalog.isPending||relations.isPending,failed=catalog.isError||relations.isError;
+ const locked=disabled||loading||failed;
+ const commit=(pairs:typeof parsed.pairs,dNote=parsed.diagnosisNote,sNote=parsed.solutionNote)=>{
+  const next=formatTechnicalPairs(pairs,dNote,sNote);
+  if(next.diagnosis.length>maxLength||next.solution.length>maxLength){setMessage("Limite de caracteres atingido. Reduza as observações ou remova um diagnóstico.");return false;}
+  setMessage("");onChange(next.diagnosis,next.solution);return true;
  };
- const addSolution=()=>{
-  if(!currentAction||currentAction.requires_component&&!currentComponent)return;
-  const line=currentAction.label+(currentComponent?COMPONENT_SEPARATOR+currentComponent.label:"");
-  if(commit([...selected,line],note)){setAction("");setComponent("");}
+ const add=()=>{
+  if(!component||!defect||(solutionVisible&&!action)||parsed.pairs.some(p=>p.component===component&&p.defect===defect))return;
+  if(commit([...parsed.pairs,{component,defect,action:solutionVisible?action:""}])){setComponent("");setDefect("");setAction("");}
  };
- if(disabled)return <div className="space-y-1">{showLabel&&<p className="text-xs font-semibold text-muted-foreground">{label}</p>}<p className="whitespace-pre-wrap break-words text-sm text-foreground">{value||"Não informado"}</p></div>;
- return <div className="space-y-2">
-  {showLabel&&<p className="text-xs font-bold text-muted-foreground">{label}{required&&<span className="text-destructive"> *</span>}</p>}
-  {catalog.isError?<div role="alert" className="flex items-center justify-between gap-2 text-xs text-destructive">Não foi possível carregar o catálogo técnico.<AdminButton size="sm" variant="secondary" onClick={()=>void catalog.refetch()}>Tentar novamente</AdminButton></div>:catalog.isPending?<p role="status" className="text-xs text-muted-foreground">Consultando catálogo técnico...</p>:kind==="diagnosis"?
-   <CatalogSearchSelect ariaLabel={label} value="" disabled={locked} required={required&&!selected.length} placeholder="Pesquisar e adicionar diagnóstico" options={actions.filter(x=>!selected.includes(x.label)).map(x=>({value:x.id,label:x.label}))} onValueChange={id=>{const entry=actions.find(x=>x.id===id);if(entry)commit([...selected,entry.label],note);}}/>:
-   <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
-    <CatalogSearchSelect ariaLabel={label} value={action} disabled={locked} required={required&&!selected.length} placeholder="Pesquisar solução" options={actions.map(x=>({value:x.id,label:x.label}))} onValueChange={id=>{setAction(id);setComponent("");}}/>
-    <CatalogSearchSelect ariaLabel="Componente" value={component} disabled={locked||!action} required={Boolean(currentAction?.requires_component)} placeholder={currentAction?.requires_component?"Pesquisar componente *":"Componente (opcional)"} options={[{value:"",label:"Sem componente"},...components.map(x=>({value:x.id,label:x.label}))]} onValueChange={setComponent}/>
-    <AdminButton variant="tertiary" disabled={locked||!currentAction||Boolean(currentAction.requires_component&&!currentComponent)} onClick={addSolution}>Adicionar</AdminButton>
-   </div>}
-  {selected.length>0&&<div className="flex flex-wrap gap-1.5">{selected.map(line=><span key={line} className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-xs font-medium text-foreground"><span className="break-words">{line}</span><button type="button" className="shrink-0 rounded p-0.5 hover:bg-muted" disabled={locked} aria-label={"Remover "+line} onClick={()=>commit(selected.filter(x=>x!==line),note)}><X size={13}/></button></span>)}</div>}
-  {(!catalog.isPending&&!catalog.isError&&(selected.length>0||Boolean(value)))&&<FTextarea label={selected.length?"Observação complementar (opcional)":"Registro anterior / observação"} rows={2} value={note} disabled={locked} onChange={(e:any)=>commit(selected,String(e.target.value||""))}/>}
-  {(catalog.isPending||catalog.isError)&&Boolean(value)&&<p className="whitespace-pre-wrap text-sm">{value}</p>}
-  {Number.isFinite(maxLength)&&<p className="text-right text-[11px] tabular-nums text-muted-foreground">{value.length}/{maxLength} caracteres</p>}
+ if(disabled||loading||failed)return <div className="space-y-2">
+  {!disabled&&(failed?<div role="alert" className="flex items-center gap-2 text-xs text-destructive">Não foi possível carregar as relações técnicas.<AdminButton size="sm" variant="secondary" onClick={()=>{void catalog.refetch();void relations.refetch();}}>Tentar novamente</AdminButton></div>:<p role="status" className="text-xs text-muted-foreground">Consultando catálogo técnico...</p>)}
+  <p className="text-xs font-semibold text-muted-foreground">Diagnóstico</p><p className="whitespace-pre-wrap break-words text-sm">{diagnosis||"Não informado"}</p>
+  {solutionVisible&&<><p className="text-xs font-semibold text-muted-foreground">{solutionLabel}</p><p className="whitespace-pre-wrap break-words text-sm">{solution||"Não informada"}</p></>}
+ </div>;
+ return <div className="space-y-3">
+  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+   <div><p className="mb-1 text-xs font-semibold">Componente {diagnosisRequired&&<span className="text-destructive">*</span>}</p><CatalogSearchSelect ariaLabel="Componente" value={component} placeholder="Pesquisar componente" options={opts(options.components)} onValueChange={v=>{setComponent(v);setDefect("");setAction("");}}/></div>
+   <div><p className="mb-1 text-xs font-semibold">Defeito constatado</p><CatalogSearchSelect ariaLabel="Defeito constatado" value={defect} disabled={!component} placeholder="Pesquisar defeito" options={opts(options.defects.filter(d=>!parsed.pairs.some(p=>p.component===component&&p.defect===d)))} onValueChange={v=>{setDefect(v);setAction("");}}/></div>
+   {solutionVisible&&<div><p className="mb-1 text-xs font-semibold">{solutionLabel}</p><CatalogSearchSelect ariaLabel={solutionLabel} value={action} disabled={!defect} placeholder="Pesquisar ação compatível" options={opts(options.actions)} onValueChange={setAction}/></div>}
+   <AdminButton variant="tertiary" disabled={locked||!component||!defect||(solutionVisible&&!action)} onClick={add}>Adicionar</AdminButton>
+  </div>
+  {parsed.pairs.map((pair,index)=>{
+   const actions=compatibleTechnicalOptions(entries,links,pair.component,pair.defect).actions;
+   return <div key={pair.component+" — "+pair.defect} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
+    <div className="min-w-0"><p className="text-xs text-muted-foreground">{pair.component}</p><p className="break-words text-sm font-medium">{pair.defect}</p></div>
+    {solutionVisible&&<CatalogSearchSelect ariaLabel={solutionLabel+" — "+pair.defect} value={pair.action} placeholder="Selecionar ação compatível" options={opts(pair.action&&!actions.includes(pair.action)?[pair.action,...actions]:actions)} onValueChange={v=>commit(parsed.pairs.map((p,i)=>i===index?{...p,action:v}:p))}/>}
+    <button type="button" className="justify-self-end rounded p-1 hover:bg-muted" aria-label={"Remover "+pair.defect} onClick={()=>commit(parsed.pairs.filter((_,i)=>i!==index))}><X size={16}/></button>
+   </div>;
+  })}
+  {!parsed.relational&&(diagnosis||solution)&&<div className="space-y-1 rounded-md border border-border p-2 text-xs text-muted-foreground"><p className="font-semibold">Registro anterior (preservado ao adicionar um diagnóstico)</p><p className="whitespace-pre-wrap">{diagnosis}</p>{solutionVisible&&<p className="whitespace-pre-wrap">{solution}</p>}</div>}
+  {parsed.pairs.length>0&&<><FTextarea label="Observação do diagnóstico (opcional)" rows={2} value={parsed.diagnosisNote} onChange={(e:any)=>commit(parsed.pairs,String(e.target.value||""))}/>
+    {solutionVisible&&<FTextarea label="Observação da solução (opcional)" rows={2} value={parsed.solutionNote} onChange={(e:any)=>commit(parsed.pairs,parsed.diagnosisNote,String(e.target.value||""))}/>}</>}
+  {Number.isFinite(maxLength)&&<p className="text-right text-[11px] text-muted-foreground">Diagnóstico: {diagnosis.length}/{maxLength} · Solução: {solution.length}/{maxLength}</p>}
   {message&&<p role="alert" className="text-xs text-destructive">{message}</p>}
  </div>;
 }

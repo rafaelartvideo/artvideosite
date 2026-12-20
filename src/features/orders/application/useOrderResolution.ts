@@ -1,4 +1,4 @@
-import {hasTechnicalContent} from "@/features/equipment/domain/technical-catalog-text.mjs";
+import {hasTechnicalContent,hasCompleteTechnicalPairs,hasReplacementChange} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import {
   useEffect,
   useState,
@@ -41,6 +41,7 @@ type SolveDraft = {
   looseParts: string;
   usedItems: any[];
   directStock?: boolean;
+  approvedSolution?: string | null;
 };
 
 const emptySolveDraft: SolveDraft = {
@@ -292,6 +293,7 @@ export function useOrderResolution({
       solution: currentOrder?.solution || order.solution || approvedQuote?.proposed_solution || "",
       looseParts,
       directStock: execution.direct,
+      approvedSolution: approvedQuote?.proposed_solution ?? null,
       usedItems: approvedItems.map((item: any) => ({
         id: item.id,
         inventory_item_id: item.inventory_item_id,
@@ -339,6 +341,12 @@ export function useOrderResolution({
         type: "error",
       });
       return;
+    }
+    if (resolutionFields?.solution?.mode !== "hidden" && !hasCompleteTechnicalPairs(diagnosis,solution)) {
+      showToast({msg:"Vincule uma solução executada a cada diagnóstico.",type:"error"});return;
+    }
+    if (hasReplacementChange(solveDraft.approvedSolution,solution)) {
+      showToast({msg:"Revise e aprove o orçamento antes de solucionar: a substituição foi alterada.",type:"error"});return;
     }
     if (hasPendingTestParts()) {
       showToast({
