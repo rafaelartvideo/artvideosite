@@ -46,3 +46,15 @@ test("uma identidade de equipamento possui uma única OS ativa; confirmação ad
  assert.match(read('src/features/orders/presentation/OrderActiveWarrantyNotice.tsx'),/Acessar OS existente/);
  assert.match(read('src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx'),/await advanceJob\(org,active,nextStatus/);
 });
+
+test("campos identificadores configuráveis são consistentes no cadastro, na OS e no banco",()=>{
+  const migration=readFileSync(new URL("../../../../supabase/migrations/20261220163637_configurable_equipment_identifiers_and_segment_models.sql",import.meta.url),"utf8");
+  const repository=readFileSync(new URL("../infrastructure/order-active-warranty.repository.ts",import.meta.url),"utf8");
+  const editor=readFileSync(new URL("../application/useOrderEditorWorkflow.ts",import.meta.url),"utf8");
+  assert.match(migration,/create unique index order_equipment_identifiers_one_active[\s\S]*where active/);
+  assert.match(migration,/after insert or update or delete on public\.service_order_technical_values/);
+  assert.match(migration,/check_service_order_return_eligibility_v1\(c\.id\)/);
+  assert.match(migration,/'is_identifier',link\.is_identifier/);
+  assert.match(repository,/link\.is_identifier/);
+  assert.match(editor,/configuredIdentifiers\.length>0/);
+});

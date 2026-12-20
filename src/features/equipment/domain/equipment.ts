@@ -19,7 +19,7 @@ export type EquipmentDraft = {
   is_active: boolean;
   checklist_profile_id: string | null;
   checklistItems: EquipmentChecklistItem[];
-  technicalFields: Array<{ technical_field_id: string; required: boolean; sort_order: number }>;
+  technicalFields: Array<{ technical_field_id: string; required: boolean; is_identifier?: boolean; sort_order: number }>;
   /** Undefined means links were not edited or loaded; never overwrite them. */
   serviceIds?: string[];
   warrantyOptions?: Array<{ label: string; warranty_days: number; is_default: boolean; price?: number | string | null }>;
@@ -59,6 +59,7 @@ export type TechnicalField = {
   label: string;
   field_type: TechnicalFieldType;
   default_required?: boolean;
+  is_identifier?: boolean;
   is_active: boolean;
   sort_order: number;
   created_at?: string;
@@ -70,6 +71,7 @@ export type EquipmentTypeTechnicalField = {
   equipment_type_id: string;
   technical_field_id: string;
   required: boolean;
+  is_identifier?: boolean;
   sort_order: number;
   technical_field?: TechnicalField;
 };

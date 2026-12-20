@@ -108,7 +108,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const [serviceFormErrors, setServiceFormErrors] = useState<{ name?: string; price?: string; maxDiscountPercentage?: string; maxDiscountAmount?: string }>({});
   const [savingService, setSavingService] = useState(false);
   const [editingField, setEditingField] = useState<TechnicalField | null>(null);
-  const [fieldForm, setFieldForm] = useState({ label: "", is_active: true, default_required: false });
+  const [fieldForm, setFieldForm] = useState({ label: "", is_active: true, default_required: false, is_identifier: false });
   const [quickFieldNames, setQuickFieldNames] = useState<Record<number, string>>({});
   const [quickFieldErrors, setQuickFieldErrors] = useState<Record<number, string>>({});
   const [quickFieldBusy, setQuickFieldBusy] = useState<number | null>(null);
@@ -168,7 +168,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       : [{ label: "Garantia do serviço", warranty_days: 90, is_default: true, price: null }],
     warrantyEdited: !type,
     checklistItems: (catalog?.equipmentChecklistItems ?? []).filter(item => item.equipment_type_id === type?.id).map(item => ({ ...item })),
-    technicalFields: (catalog?.technicalFieldLinks ?? []).filter(link => link.equipment_type_id === type?.id).map(link => ({ technical_field_id: link.technical_field_id, required: link.required, sort_order: link.sort_order })),
+    technicalFields: (catalog?.technicalFieldLinks ?? []).filter(link => link.equipment_type_id === type?.id).map(link => ({ technical_field_id: link.technical_field_id, required: link.required, is_identifier: Boolean(link.is_identifier), sort_order: link.sort_order })),
     // A seleção usa os vínculos carregados, sem regravá-los até o usuário editar.
     brands: brands.filter(brand => brand.equipment_type_id === type?.id).map(brand => ({ id: brand.id, name: brand.name, is_active: brand.is_active, models: models.filter(model => model.equipment_brand_id === brand.id).map(model => ({ id: model.id, name: model.name, is_active: model.is_active })) })),
   });
@@ -204,7 +204,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       return { ...brand, models: brand.models.filter((_, k) => k !== mi) };
     }) };
   }));
-  const updateTechnicalField = (ti: number, fieldId: string, checked: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => { if (i !== ti) return type; const existing = type.technicalFields.find(field => field.technical_field_id === fieldId); return { ...type, technicalFields: checked ? existing ? type.technicalFields : [...type.technicalFields, { technical_field_id: fieldId, required: Boolean(technicalFields.find(field => field.id === fieldId)?.default_required), sort_order: type.technicalFields.length * 10 }] : type.technicalFields.filter(field => field.technical_field_id !== fieldId) }; })); };
+  const updateTechnicalField = (ti: number, fieldId: string, checked: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => { if (i !== ti) return type; const existing = type.technicalFields.find(field => field.technical_field_id === fieldId); return { ...type, technicalFields: checked ? existing ? type.technicalFields : [...type.technicalFields, { technical_field_id: fieldId, required: Boolean(technicalFields.find(field => field.id === fieldId)?.default_required), is_identifier: Boolean(technicalFields.find(field => field.id === fieldId)?.is_identifier), sort_order: type.technicalFields.length * 10 }] : type.technicalFields.filter(field => field.technical_field_id !== fieldId) }; })); };
   const addQuickField = async (ti: number) => {
     if (!canManageFields || !(drafts[ti]?.id ? canEdit : canCreate) || quickFieldBusy !== null || saving) return;
     const label = (quickFieldNames[ti] || "").trim().replace(/\s+/g, " ");
@@ -230,8 +230,9 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     finally { setQuickFieldBusy(null); }
   };
   const updateTechnicalFieldRequired = (ti: number, fieldId: string, required: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => i === ti ? { ...type, technicalFields: type.technicalFields.map(field => field.technical_field_id === fieldId ? { ...field, required } : field) } : type)); };
-  const openNewField = () => { if (!canManageFields) return; setEditingField(null); setFieldForm({ label: "", is_active: true, default_required: false }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
-  const openEditField = (field: TechnicalField) => { if (!canManageFields) return; setEditingField(field); setFieldForm({ label: field.label, is_active: field.is_active, default_required: Boolean(field.default_required) }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
+  const updateTechnicalFieldIdentifier = (ti:number,fieldId:string,is_identifier:boolean) => { if (!canManageFields) return; setDrafts(current=>current.map((type,i)=>i===ti?{...type,technicalFields:type.technicalFields.map(field=>field.technical_field_id===fieldId?{...field,is_identifier}:field)}:type)); };
+  const openNewField = () => { if (!canManageFields) return; setEditingField(null); setFieldForm({ label: "", is_active: true, default_required: false, is_identifier: false }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
+  const openEditField = (field: TechnicalField) => { if (!canManageFields) return; setEditingField(field); setFieldForm({ label: field.label, is_active: field.is_active, default_required: Boolean(field.default_required), is_identifier: Boolean(field.is_identifier) }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
   const closeEditor = () => { if (saving || quickFieldBusy !== null) return; setServiceDraftIndex(null); setQuickFieldNames({}); setQuickFieldErrors({}); setFormOpen(false); setFieldFormOpen(false); if (routeResourceId && routeResourceId !== "fields" && routeResourceId !== "brands") onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
   const openNewPage = () => canCreate && openNew();
   const openEditPage = (type: EquipmentTypeRow) => canViewDetails && canEdit && openEdit(type);
@@ -413,14 +414,14 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     if (editingField
       && editingField.label === fieldForm.label.trim()
       && editingField.is_active === fieldForm.is_active
-      && Boolean(editingField.default_required) === fieldForm.default_required) {
+      && Boolean(editingField.default_required) === fieldForm.default_required && Boolean(editingField.is_identifier) === fieldForm.is_identifier) {
       closeEditor();
       setToast({ msg: "Nenhuma alteração necessária.", type: "success" });
       return;
     }
     setSaving(true);
     try {
-      await saveTechnicalField({ id: editingField?.id, label: fieldForm.label, field_key: editingField?.field_key || slugify(fieldForm.label).replace(/-/g, "_"), is_active: fieldForm.is_active, default_required: fieldForm.default_required, sort_order: editingField?.sort_order ?? technicalFields.length * 10 });
+      await saveTechnicalField({ id: editingField?.id, label: fieldForm.label, field_key: editingField?.field_key || slugify(fieldForm.label).replace(/-/g, "_"), is_active: fieldForm.is_active, default_required: fieldForm.default_required, is_identifier: fieldForm.is_identifier, sort_order: editingField?.sort_order ?? technicalFields.length * 10 });
       setToast({ msg: editingField ? "Campo atualizado." : "Campo cadastrado.", type: "success" });
       refresh();
       closeEditor();
@@ -696,6 +697,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
                             onCheckedChange={checked => updateTechnicalFieldRequired(ti, field.id, checked === true)} />
                           Obrigatório
                         </label>}
+                        {link && <div className="mt-2"><FToggle label="Identificador único" checked={Boolean(link.is_identifier)} disabled={!canManageFields} onChange={checked=>updateTechnicalFieldIdentifier(ti,field.id,checked)}/></div>}
                       </span>
                     </div>
                   </div>;
@@ -891,6 +893,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           }} />
         <FToggle label="Obrigatório" description="Novos vínculos com equipamentos já virão marcados como obrigatórios. Os vínculos existentes podem ser ajustados individualmente." checked={fieldForm.default_required}
           onChange={default_required => setFieldForm(current => ({ ...current, default_required }))} />
+        <FToggle label="Identificador único" checked={fieldForm.is_identifier} onChange={is_identifier=>setFieldForm(current=>({...current,is_identifier}))}/>
         <FToggle label="Ativo" checked={fieldForm.is_active}
           onChange={is_active => setFieldForm(current => ({ ...current, is_active }))} />
       </div>
