@@ -15,6 +15,7 @@ import { createGeneralService } from "@/features/general-services/infrastructure
 import { listWarrantyOptions } from "@/features/orders/application/order-warranty";
 import { EquipmentServiceCreate, EquipmentServiceSelector } from "./EquipmentServiceSelector";
 import { brandKey, buildEquipmentBrandChoices, EquipmentBrandCreate, EquipmentBrandSelector, EquipmentBrandsDirectory, EquipmentModelCreate, EquipmentModelsSelector } from "./EquipmentBrands";
+import {EquipmentTechnicalCatalog} from "./EquipmentTechnicalCatalog";
 import { EquipmentChecklistSection } from "./EquipmentChecklistSection";
 import { AdminButton, AdminCard, AdminDialog, AdminIconButton, BtnPrimary, BtnSecondary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
@@ -704,6 +705,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
                 })}
             </div>
           </Section>}
+          {type.id && canViewFields && <EquipmentTechnicalCatalog key={type.id} scope={{organizationId:activeOrganizationId,equipmentTypeId:type.id}} canManage={canManageFields&&canEdit}/>}
 
           </>}
 
