@@ -9,6 +9,7 @@ export type CatalogOption = {
   name: string;
   meta?: string;
   colorDot?: string | null;
+  alwaysLast?: boolean;
 };
 
 export function normalizeCatalogValue(value: unknown) {
@@ -94,9 +95,9 @@ export function CatalogCombobox({
   }, [disabled]);
 
   const filteredOptions = useMemo(() => {
-    const sorted = [...options].sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }));
+    const sorted = [...options].sort((a, b) => Number(Boolean(a.alwaysLast))-Number(Boolean(b.alwaysLast)) || a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }));
     if (!query) return sorted;
-    return sorted.filter(option => normalizeCatalogValue(option.name).includes(query) || normalizeCatalogValue(option.meta).includes(query));
+    return sorted.filter(option => option.alwaysLast || normalizeCatalogValue(option.name).includes(query) || normalizeCatalogValue(option.meta).includes(query));
   }, [options, query]);
 
   const closeOptions = () => { setOpen(false); setSearchDraft(null); };
@@ -244,12 +245,12 @@ export function CatalogCombobox({
 /** Select an existing record with the same local search as Nova OS. */
 export function CatalogSearchSelect({label,ariaLabel,value,options,onValueChange,disabled,required,error,placeholder}:{
   label?:string; ariaLabel?:string; value:string|number;
-  options:ReadonlyArray<{value:string|number;label:string;colorDot?:string|null}>;
+  options:ReadonlyArray<{value:string|number;label:string;colorDot?:string|null;alwaysLast?:boolean}>;
   onValueChange:(value:string)=>void; disabled?:boolean; required?:boolean;error?:string;placeholder?:string;
 }){
   const selectedId=String(value??"");
   const empty=options.find(option=>String(option.value)==="");
-  const records=options.filter(option=>String(option.value)!=="").map(option=>({id:String(option.value),name:option.label,colorDot:option.colorDot}));
+  const records=options.filter(option=>String(option.value)!=="").map(option=>({id:String(option.value),name:option.label,colorDot:option.colorDot,alwaysLast:option.alwaysLast}));
   const selected=records.find(option=>option.id===selectedId);
   return <CatalogCombobox label={label||ariaLabel||"Selecionar cadastro"} showLabel={Boolean(label)}
     selectionOnly allowCreate={false} allowClear={Boolean(empty)&&!required}

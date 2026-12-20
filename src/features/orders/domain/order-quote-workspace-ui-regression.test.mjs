@@ -139,3 +139,26 @@ test("catálogo relacional restringe ações e preserva registros anteriores",as
  assert.equal(hasReplacementChange("Substituição de peça — Placa","Ação: Substituição de peça — Placa — Falha"),false);
  assert.equal(hasCompleteTechnicalPairs("Diagnóstico antigo","Solução antiga"),true);
 });
+
+test("Outros fica ao final, permite descrição avulsa e cadastro explícito",async()=>{
+ const {technicalDropdownOptions,OTHER_TECHNICAL_OPTION,isValidCustomTechnicalLabel,formatTechnicalPairs,parseTechnicalPairs,hasReplacementChange}=await import("../../equipment/domain/technical-catalog-text.mjs");
+ const opts=technicalDropdownOptions(["Capacitor estufado","Outro diagnóstico","Tensão ausente"],"Outro: Falha térmica");
+ assert.equal(opts.at(-1).value,OTHER_TECHNICAL_OPTION);
+ assert.equal(opts.at(-1).alwaysLast,true);
+ assert.equal(opts.some(x=>x.value==="Outro diagnóstico"),false);
+ assert.equal(opts[0].label,"Falha térmica");
+ assert.equal(isValidCustomTechnicalLabel("Trilha corroída"),true);
+ assert.equal(isValidCustomTechnicalLabel("Outros"),false);
+ assert.equal(isValidCustomTechnicalLabel("Texto — outro"),false);
+ const pair={component:"Outro: Adaptador",defect:"Outro: Contato carbonizado",action:"Outro: Troca do adaptador"};
+ const {diagnosis,solution}=formatTechnicalPairs([pair]);
+ assert.deepEqual(parseTechnicalPairs(diagnosis,solution).pairs,[pair]);
+ assert.equal(hasReplacementChange("",solution),true);
+ const editor=source("src/features/orders/presentation/OrderTechnicalCatalogField.tsx");
+ assert.match(editor,/Salvar na lista deste equipamento/);
+ assert.match(editor,/saveToList&&canSaveOther/);
+ assert.match(editor,/saveCustomTechnicalOption\(scope/);
+ assert.doesNotMatch(editor,/\{diagnosis.length\}\/\{maxLength\}/);
+ const combobox=source("src/shared/ui/admin/CatalogCombobox.tsx");
+ assert.match(combobox,/option.alwaysLast \|\| normalizeCatalogValue/);
+});
