@@ -1,3 +1,4 @@
+import { UniOrderEntry } from "@/features/union-ai/presentation/UniToolPage";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -811,6 +812,7 @@ export function TechnicianPanel() {
               : null} />
 
       {detailTab === "details" ? <>
+        {activeOrganizationId && routeOrderId && orderDetails?.id===routeOrderId && <UniOrderEntry key={routeOrderId} organizationId={activeOrganizationId} orderId={routeOrderId} technicianContext />}
         <Section title="Cliente">
           <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {info("Nome", selected.customer_name)}

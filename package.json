@@ -19,11 +19,12 @@
     "test:quality": "node --test scripts/quality/*.test.mjs",
     "test:fiscal": "node --test supabase/functions/_shared/fiscal/*.test.mjs",
     "test:crm-customers": "node --test src/features/customers/domain/customer-card-regression.test.mjs",
-    "test:ci": "npm run test:crm-customers && npm run test:telephony && npm run test:quality && npm run test:finance && npm run test:regressions && npm run test:sac && npm run test:sales && npm run test:fiscal && npm run test:print-center",
+    "test:ci": "npm run test:crm-customers && npm run test:telephony && npm run test:quality && npm run test:finance && npm run test:regressions && npm run test:sac && npm run test:sales && npm run test:fiscal && npm run test:print-center && npm run test:uni",
     "verify:release": "npm run test:ci && npm run build",
     "test:sales": "node --test src/features/sales/domain/*.test.mjs",
     "test:telephony": "node --test src/features/telephony/domain/*.test.mjs",
-    "test:print-center": "node --test src/features/print-center/domain/*.test.mjs"
+    "test:print-center": "node --test src/features/print-center/domain/*.test.mjs",
+    "test:uni": "node --test src/features/union-ai/domain/*.test.mjs"
   },
   "dependencies": {
     "@popperjs/core": "2.11.8",

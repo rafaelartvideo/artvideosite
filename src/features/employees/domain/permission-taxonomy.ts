@@ -26,6 +26,7 @@ const TOOL_MODULE_SECTIONS: Record<string, string> = {
   pbx: "PABX Union",
   marketplace: "Marketplace Union",
   ai: "Union IA",
+  uni: "Uni — Assistente técnico",
   sac_digital: "SAC Digital",
 };
 
@@ -297,6 +298,9 @@ const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
   "pbx.manage": ["pbx.view", "tools.view"],
   "marketplace.view": ["tools.view"],
   "ai.view": ["tools.view"],
+  "uni.knowledge.read": ["uni.use"],
+  "uni.knowledge.manage": ["uni.use", "uni.knowledge.read"],
+  "uni.usage.view": ["uni.use"],
   "sac_digital.view": ["tools.view"],
   "queue.manage": ["queue.view"],
   "sac_digital.messages.view": ["sac_digital.view", "tools.view"],

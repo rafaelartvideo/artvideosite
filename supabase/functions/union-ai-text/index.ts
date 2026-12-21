@@ -1,3 +1,5 @@
+import { handleUniPlatform } from "./uni-platform.ts";
+import { handleUniChat } from "./uni-chat.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 
 const headers={
@@ -52,6 +54,8 @@ Deno.serve(async request=>{
     const {data:member,error:memberError}=await db.from("organization_members")
       .select("role_id,is_owner,status").eq("organization_id",organizationId).eq("user_id",user.id).eq("status","active").maybeSingle();
     if(memberError||!member)return respond({error:"Usuário sem acesso à empresa"},403);
+    if(["uni_platform_status","uni_platform_configure","uni_platform_usage","uni_platform_global_list","uni_platform_global_create","uni_platform_global_review","uni_platform_global_index"].includes(body?.action))return await handleUniPlatform({body,organizationId,userId:user.id,db,userClient,respond});
+    if(["uni_chat","uni_threads","uni_history","uni_delete","uni_status","uni_usage","uni_knowledge_list","uni_knowledge_create","uni_knowledge_review","uni_knowledge_index","uni_repair_draft"].includes(body?.action))return await handleUniChat({body,organizationId,userId:user.id,db,userClient,respond});
     const {data:module}=await db.from("organization_modules").select("is_enabled,settings")
       .eq("organization_id",organizationId).eq("module_key","ai").maybeSingle();
     const {data:system}=await db.from("system_modules").select("is_active").eq("key","ai").maybeSingle();
@@ -96,7 +100,15 @@ Deno.serve(async request=>{
           .eq("role_id",member.role_id).eq("permissions.key","settings.update").limit(1);
         canConfigure=Boolean(access?.length);
       }
-      return respond({success:true,usage:await baseUsage(),settings:module.settings||{},can_configure:canConfigure,recent:recent||[]});
+      // A licença do agente é distinta da Union IA de redação; não concede acesso à OS.
+      const [uniModule,uniSystem]=await Promise.all([
+        db.from("organization_modules").select("is_enabled").eq("organization_id",organizationId).eq("module_key","uni").maybeSingle(),
+        db.from("system_modules").select("is_active").eq("key","uni").maybeSingle(),
+      ]);
+      const uniEntitlement=uniModule.error||uniSystem.error ? "unknown"
+        : uniModule.data?.is_enabled===true&&uniSystem.data?.is_active===true ? "enabled" : "disabled";
+      return respond({success:true,organization_id:organizationId,usage:await baseUsage(),settings:module.settings||{},can_configure:canConfigure,recent:recent||[],
+        agents:[{key:"uni",name:"Uni",entitlement:uniEntitlement,release:"development"}]});
     }
     if(action==="configure"){
       let canConfigure=Boolean(member.is_owner);

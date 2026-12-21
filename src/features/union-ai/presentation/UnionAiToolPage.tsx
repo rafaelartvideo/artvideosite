@@ -1,13 +1,15 @@
+import { UniKnowledgePanel } from "./UniKnowledgePanel";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
-import { ArrowLeft, RefreshCw, Sparkles, Save, Coins } from "lucide-react";
+import { ArrowLeft, RefreshCw, Sparkles, Save, Coins, Bot } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 
 type Usage = {month_requests:number;month_cost_usd:number;month_input_tokens:number;month_output_tokens:number;monthly_budget_usd:number;user_today_requests:number;user_daily_limit:number};
 type RecordItem={created_at:string;status:string;field_key:string;action_key:string;input_tokens:number;output_tokens:number;cost_usd:number};
-type Report={usage:Usage;settings:{monthly_budget_usd?:number;daily_request_limit?:number;per_minute_limit?:number};recent:RecordItem[];can_configure:boolean};
+type AgentStatus={key:"uni";name:string;entitlement:"enabled"|"disabled"|"unknown";release:"development"};
+type Report={organization_id?:string;agents?:AgentStatus[];usage:Usage;settings:{monthly_budget_usd?:number;daily_request_limit?:number;per_minute_limit?:number};recent:RecordItem[];can_configure:boolean};
 async function invoke(body:Record<string,unknown>):Promise<any>{
  const {data,error}=await supabase.functions.invoke("union-ai-text",{body});
  if(error){
@@ -24,7 +26,8 @@ async function invoke(body:Record<string,unknown>):Promise<any>{
 const money=(n:number)=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"USD",minimumFractionDigits:4,maximumFractionDigits:4}).format(n||0);
 
 export function UnionAiToolPage({onBack}:{onBack:()=>void}){
- const {activeOrganizationId,hasModule,hasPermission}=useAuth();
+ const {activeOrganizationId,hasModule,hasPermission,organizations}=useAuth();
+ const platformGlobal=organizations.some(o=>o.organization_id===activeOrganizationId&&o.is_platform_operator&&o.is_direct_member)&&hasPermission("platform.management.manage")&&hasPermission("organizations.modules.manage");
  const [report,setReport]=useState<Report|null>(null);
  const [limits,setLimits]=useState({monthly_budget_usd:2,daily_request_limit:40,per_minute_limit:5});
  const [loading,setLoading]=useState(true);
@@ -72,7 +75,17 @@ export function UnionAiToolPage({onBack}:{onBack:()=>void}){
    {error&&<div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>}
    {feedback&&<div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">{feedback}</div>}
    {!report&&loading?<div className="rounded-lg border border-border p-8 text-center text-sm text-muted-foreground">Carregando consumo da IA...</div>:null}
+   {platformGlobal&&activeOrganizationId&&<UniKnowledgePanel key={activeOrganizationId} organizationId={activeOrganizationId} global/>}
    {report&&<>
+     {report.organization_id===activeOrganizationId&&report.agents?.map(agent=><section key={agent.key} className="rounded-xl border border-border bg-card p-4">
+       <h2 className="mb-3 text-sm font-bold">Agentes Union</h2>
+       <div className="flex flex-wrap items-center gap-3">
+         <Bot size={24} className="shrink-0 text-primary"/>
+         <div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">{agent.name} · Assistente técnico</h3><p className="text-xs text-muted-foreground">Diagnóstico de equipamentos e apoio ao técnico nas ordens de serviço.</p></div>
+         <span className="rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">Em desenvolvimento</span>
+       </div>
+       <p className="mt-3 text-xs text-muted-foreground">{agent.entitlement==="enabled"?"Licença liberada para esta empresa. Consulte o Uni em Ferramentas quando disponível.":agent.entitlement==="disabled"?"Licença independente da Union IA, liberada pela plataforma.":"Não foi possível verificar a licença."}</p>
+     </section>)}
      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
        {[
          ["Gasto no mês",money(report.usage.month_cost_usd)],
