@@ -1,3 +1,5 @@
+export const EQUIPMENT_PRINT_PHOTO_FIELDS = { label: "equipment.label_photo", equipment: "equipment.symptom_photo" } as const;
+
 export type PrintFieldDefinition = {
   key: string;
   label: string;
@@ -99,6 +101,8 @@ export const PRINT_FIELD_REGISTRY: PrintSectionDefinition[] = [
       { key: "equipment.general", label: "Equipamento", description: "Exibe automaticamente tipo, marca, modelo, número de série e os campos extras preenchidos para cada tipo." },
       { key: "equipment.accessories", label: "Acessórios" },
       { key: "equipment.condition", label: "Condição do equipamento" },
+      { key: EQUIPMENT_PRINT_PHOTO_FIELDS.label, label: "Foto da etiqueta", kind: "image" },
+      { key: EQUIPMENT_PRINT_PHOTO_FIELDS.equipment, label: "Foto do sintoma", kind: "image" },
     ],
   },
   {
