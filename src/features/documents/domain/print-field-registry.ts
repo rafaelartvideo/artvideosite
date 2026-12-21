@@ -102,7 +102,7 @@ export const PRINT_FIELD_REGISTRY: PrintSectionDefinition[] = [
       { key: "equipment.accessories", label: "Acessórios" },
       { key: "equipment.condition", label: "Condição do equipamento" },
       { key: EQUIPMENT_PRINT_PHOTO_FIELDS.label, label: "Foto da etiqueta", kind: "image" },
-      { key: EQUIPMENT_PRINT_PHOTO_FIELDS.equipment, label: "Foto do sintoma", kind: "image" },
+      { key: EQUIPMENT_PRINT_PHOTO_FIELDS.equipment, label: "Registros do sintoma (fotos)", kind: "image" },
     ],
   },
   {
