@@ -516,7 +516,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
         {modalFeedback?.type==="success"
           ? <BtnPrimary onClick={closeAction}>Concluir</BtnPrimary>
           : <>
-            <BtnSecondary disabled={busy} onClick={closeAction}>Voltar</BtnSecondary>
+            <BtnSecondary disabled={busy} onClick={closeAction}>Fechar</BtnSecondary>
             {!modalFeedback && <BtnPrimary
               disabled={busy || !confirmationAction || (confirmationAction==="reject" && !reason.trim()) || (confirmationAction==="reopen" && reason.trim().length<5) || (confirmationAction==="approve" && (executionItemsLoading || !executionQuery.data || Boolean(executionItemsError) || (executionItems.length>0 && !revisingApprovedQuote && !canConfirmReuse)))}
               loading={busy}
