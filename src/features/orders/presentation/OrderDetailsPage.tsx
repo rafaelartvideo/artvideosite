@@ -1,3 +1,4 @@
+import { loadOrderPrintEquipmentPhotos } from "../application/loadOrderPrintEquipmentPhotos";
 import { isFlowSituation } from "@/features/service-types/domain/situation-flow.mjs";
 import {probeLocalPrintStation} from "@/features/print-center/domain/printer-preference";
 import {useLabelDestinationDialog} from "@/features/print-center/presentation/useLabelDestinationDialog";
@@ -627,6 +628,7 @@ export function OrderDetailsPage(props: Props) {
         publicTracking,
         quote,
         quotePhotos,
+        equipmentPhotos: await loadOrderPrintEquipmentPhotos(detail, configuredTemplate.selectedFields, queryClient),
         checklist,
         checklistPhotoUrls,
         usedItems: detailUsedItems,
@@ -793,7 +795,7 @@ export function OrderDetailsPage(props: Props) {
           await resolveMediaStorageUrl(link.media!.bucket_id, link.media!.storage_path, 3600, queryClient),
         ] as const),
       ));
-      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, publicTracking: await loadPublicTrackingPrint(detail, configuredTemplate.selectedFields), checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, detail), hidePrintedBy: true, company });
+      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, publicTracking: await loadPublicTrackingPrint(detail, configuredTemplate.selectedFields), equipmentPhotos: await loadOrderPrintEquipmentPhotos(detail, configuredTemplate.selectedFields, queryClient, false), checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, detail), hidePrintedBy: true, company });
       const result = await sendOrderDocumentEmail({ orderId: detail.id, documentName: template.name, documentHtml: html });
       setEmailMessage({ text: `Documento enviado para ${result.recipient}.`, type: "success" });
     } catch (error) { setEmailMessage({ text: systemErrorMessage(error, "Não foi possível enviar o documento."), type: "error" }); }
