@@ -1,6 +1,6 @@
 import { OrderTechnicalPairEditor } from "./OrderTechnicalCatalogField";
 import { OrderTechnicalReadout } from "./OrderTechnicalReadout";
-import { appendTechnicalNote,hasTechnicalContent,hasCompleteTechnicalPairs } from "@/features/equipment/domain/technical-catalog-text.mjs";
+import { appendTechnicalNote,hasTechnicalContent,hasCompleteTechnicalPairs,hasValidTechnicalDefects } from "@/features/equipment/domain/technical-catalog-text.mjs";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -236,7 +236,8 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
       const missing: string[] = [];
       if(!hasTechnicalContent(draft.diagnosis)) missing.push("preencha o diagnóstico");
       if(!hasTechnicalContent(draft.proposed_solution)) missing.push("preencha a solução");
-      if(!hasCompleteTechnicalPairs(draft.diagnosis,draft.proposed_solution)) missing.push("vincule uma solução a cada diagnóstico");
+      if(!hasValidTechnicalDefects(draft.diagnosis,draft.proposed_solution)) missing.push("corrija o defeito constatado (não a ação de reparo)");
+      else if(!hasCompleteTechnicalPairs(draft.diagnosis,draft.proposed_solution)) missing.push("vincule uma solução a cada diagnóstico");
       if(!draft.items.length) missing.push("adicione pelo menos um item");
       if(missing.length){
         const instructions=missing.join(", ").replace(/, ([^,]*)$/, " e $1");

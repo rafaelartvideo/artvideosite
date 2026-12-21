@@ -173,7 +173,7 @@ test("orçamento bloqueado, versões e confirmação usam o mesmo painel técnic
   assert.match(readout, /label="Componente"/);
   assert.match(readout, /label="Defeito constatado"/);
   assert.match(readout, /label=\{solutionLabel\}/);
-  assert.match(readout, /normalized\(pair\.defect\)===normalized\(pair\.action\)/);
+  assert.match(readout, /technicalDisplay\(diagnosis,solution\)/);
   assert.match(readout, /sm:grid-cols-2/);
   const {parseTechnicalPairs}=await import("../../equipment/domain/technical-catalog-text.mjs");
   const parsed=parseTechnicalPairs("Componente: Display — Reparo na Vcon\nComponente: Placa principal — Curto-circuito identificado\nObservação: Defeito na placa principal e painel","Ação: Reparo Na Vcon — Display — Reparo na Vcon\nAção: Substituição de peça — Placa principal — Curto-circuito identificado\nObservação: Reparo no painel e Troca da placa principal");
@@ -182,4 +182,29 @@ test("orçamento bloqueado, versões e confirmação usam o mesmo painel técnic
   assert.equal(parsed.pairs[1].action,"Substituição de peça");
   assert.equal(parsed.diagnosisNote,"Defeito na placa principal e painel");
   assert.equal(parsed.solutionNote,"Reparo no painel e Troca da placa principal");
+});
+
+test("diagnóstico distingue a falha da ação; impressão não repete o defeito na solução", async()=>{
+ const {formatTechnicalPairs,formatTechnicalDisplayText,technicalDisplay,isInvalidTechnicalDefect,hasCompleteTechnicalPairs,hasValidTechnicalDefects}=await import("../../equipment/domain/technical-catalog-text.mjs");
+ const old=formatTechnicalPairs([{component:"Display",defect:"Reparo na Vcon",action:"Reparo Na Vcon"},{component:"Placa principal",defect:"Curto-circuito identificado",action:"Substituição de peça"}],"Defeito constatado em teste","Reparo no painel");
+ assert.equal(technicalDisplay(old.diagnosis,old.solution).pairs[0].defect,"Não informado");
+ assert.equal(hasCompleteTechnicalPairs(old.diagnosis,old.solution),false);
+ assert.equal(hasValidTechnicalDefects(old.diagnosis,old.solution),false);
+ const print=formatTechnicalDisplayText(old.diagnosis,old.solution,{solutionLabel:"Solução proposta"});
+ assert.match(print.diagnosis,/Componente: Display\nDefeito constatado: Não informado/);
+ assert.match(print.diagnosis,/Defeito constatado: Curto-circuito identificado/);
+ assert.doesNotMatch(print.diagnosis,/Reparo na Vcon/i);
+ assert.match(print.solution,/Solução proposta: Reparo Na Vcon/);
+ assert.doesNotMatch(print.solution,/Curto-circuito identificado/);
+ assert.equal(isInvalidTechnicalDefect("Troca térmica insuficiente"),false);
+ assert.equal(isInvalidTechnicalDefect("Outro: Reparo na Vcon"),true);
+ assert.equal(isInvalidTechnicalDefect("Curto-circuito identificado","Substituição de peça"),false);
+ assert.equal(isInvalidTechnicalDefect("Curto-circuito identificado","Curto-circuito identificado"),true);
+ const fixed=formatTechnicalPairs([{component:"Display",defect:"Tensão ausente",action:"Reparo de peça"}],"Nota","Nota");
+ assert.equal(hasCompleteTechnicalPairs(fixed.diagnosis,fixed.solution),true);
+ assert.doesNotMatch(formatTechnicalDisplayText(fixed.diagnosis,fixed.solution).solution,/Observação da solução/);
+ assert.match(formatTechnicalDisplayText(fixed.diagnosis,fixed.solution,{includeDiagnosis:false}).solution,/Observação da solução/);
+ const printer=source("src/features/documents/domain/order-print-document.ts");
+ assert.match(printer,/formatTechnicalDisplayText\(quote\?\.diagnosis,quote\?\.proposed_solution/);
+ assert.match(printer,/formatTechnicalDisplayText\(order\.diagnosis,order\.solution/);
 });

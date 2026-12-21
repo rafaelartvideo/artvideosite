@@ -80,9 +80,42 @@ export function formatTechnicalPairs(pairs,diagnosisNote="",solutionNote=""){
  solution:formatTechnicalCatalogText(pairs.filter(p=>p.action).map(p=>ACTION_PREFIX+[p.action,p.component,p.defect].join(COMPONENT_SEPARATOR)),solutionNote)
  };
 }
+export const displayTechnicalLabel = value => String(value||"").replace(/^Outro: /i,"").trim();
+export const normalizeTechnicalLabel = value => displayTechnicalLabel(value).toLocaleLowerCase("pt-BR").replace(/\s+/g," ");
+// Require a description of the failure, not an intervention. Keep failure modes
+// such as "Troca térmica insuficiente" and "Ajuste incorreto" valid.
+export function isTechnicalRepairDescription(value){
+ return /^(reparo|troca|substituição|ajuste|atualização|limpeza|ressoldagem|recuperação|reconfiguração|conserto|reaperto)(?:\s+(?:de|da|do|das|dos|na|no|nas|nos|em)\b|$)/i.test(displayTechnicalLabel(value));
+}
+export function isInvalidTechnicalDefect(defect,action=""){
+ const value=normalizeTechnicalLabel(defect);
+ return !value||/^(não (especificado|informado|identificado)|sem informação|outros?)$/.test(value)||isTechnicalRepairDescription(defect)||Boolean(action&&value===normalizeTechnicalLabel(action));
+}
+export function hasValidTechnicalDefects(diagnosis,solution){
+ const parsed=parseTechnicalPairs(diagnosis,solution);
+ return !parsed.relational||(!parsed.invalid&&parsed.pairs.length>0&&parsed.pairs.every(p=>!isInvalidTechnicalDefect(p.defect,p.action)));
+}
+/** Read-only presentation; retain the original saved snapshot and notes. */
+export function technicalDisplay(diagnosis,solution){
+ const parsed=parseTechnicalPairs(diagnosis,solution);
+ return {...parsed,pairs:parsed.pairs.map(pair=>({
+  component:displayTechnicalLabel(pair.component),
+  defect:isInvalidTechnicalDefect(pair.defect,pair.action)?"Não informado":displayTechnicalLabel(pair.defect),
+  action:displayTechnicalLabel(pair.action)
+ })),notesEqual:Boolean(parsed.diagnosisNote.trim()&&parsed.solutionNote.trim()&&normalizeTechnicalLabel(parsed.diagnosisNote)===normalizeTechnicalLabel(parsed.solutionNote))};
+}
+export function formatTechnicalDisplayText(diagnosis,solution,{solutionLabel="Solução executada",includeDiagnosis=true}={}){
+ const parsed=technicalDisplay(diagnosis,solution);
+ if(!parsed.relational||parsed.invalid||!parsed.pairs.length)return {diagnosis,solution};
+ const d=parsed.pairs.map(p=>"Componente: "+p.component+"\nDefeito constatado: "+p.defect);
+ const s=parsed.pairs.map(p=>"Componente: "+p.component+"\n"+solutionLabel+": "+(p.action||"Não informada"));
+ if(parsed.diagnosisNote.trim())d.push("Observação do diagnóstico: "+parsed.diagnosisNote);
+ if(parsed.solutionNote.trim()&&(!parsed.notesEqual||!includeDiagnosis))s.push("Observação da solução: "+parsed.solutionNote);
+ return {diagnosis:d.join("\n\n"),solution:s.join("\n\n")};
+}
 export function hasCompleteTechnicalPairs(diagnosis,solution){
  const parsed=parseTechnicalPairs(diagnosis,solution);
- return !parsed.relational||(!parsed.invalid&&parsed.pairs.length>0&&parsed.pairs.every(p=>p.action));
+ return !parsed.relational||(!parsed.invalid&&parsed.pairs.length>0&&parsed.pairs.every(p=>p.action&&!isInvalidTechnicalDefect(p.defect,p.action)));
 }
 export function technicalReplacementComponents(solution){
  const components=splitSnapshot(solution).lines.map(line=>(line.startsWith(ACTION_PREFIX)?line.slice(ACTION_PREFIX.length):line).split(COMPONENT_SEPARATOR))
@@ -98,7 +131,7 @@ export function compatibleTechnicalOptions(entries,relations,component="",defect
  const valid=relations.filter(r=>r.is_active&&indexed.has(r.component_id)&&indexed.has(r.diagnosis_id)&&indexed.has(r.solution_id));
  const unique=(rows,key)=>[...new Set(rows.map(r=>indexed.get(r[key]).label))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
  const byComponent=valid.filter(r=>indexed.get(r.component_id).label===component);
- return {components:unique(valid,"component_id"),defects:unique(byComponent,"diagnosis_id"),actions:unique(byComponent.filter(r=>indexed.get(r.diagnosis_id).label===defect),"solution_id")};
+ return {components:unique(valid,"component_id"),defects:unique(byComponent,"diagnosis_id").filter(d=>!isInvalidTechnicalDefect(d)),actions:unique(byComponent.filter(r=>indexed.get(r.diagnosis_id).label===defect),"solution_id")};
 }
 
 export const OTHER_TECHNICAL_OPTION="__other_technical__";

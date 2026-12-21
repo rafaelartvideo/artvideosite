@@ -75,7 +75,7 @@ test("documento aceita só SVG local no QR Code e escapa o link", () => {
 
   assert.ok(printer.includes('"order.tracking_url": context.publicTracking?.url'));
   assert.ok(printer.includes('field.key === "order.tracking_qr" ? safeQrSvg(context.publicTracking?.qrSvg) : ""'));
-  assert.ok(printer.includes('escapeHtml(field.key === "order.tracking_qr" ? null : infoOrMissing(resolveField(field.key, context)))'));
+  assert.ok(printer.includes('escapeHtml(field.key === "order.tracking_qr" ? null : infoOrMissing(resolveField(field.key, context, template.selectedFields)))'));
   assert.ok(printer.includes('if(key==="order.tracking_qr") return Boolean(safeQrSvg(context.publicTracking?.qrSvg));'));
 });
 
