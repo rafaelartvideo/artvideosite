@@ -16,3 +16,6 @@ playwright-report/
 
 # navegador do Playwright (snapshots do MCP)
 .playwright-mcp/
+
+# Estado local do Supabase CLI
+supabase/.temp/
