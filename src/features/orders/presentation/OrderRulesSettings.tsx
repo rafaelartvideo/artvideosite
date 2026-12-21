@@ -36,7 +36,7 @@ const fieldDescriptions: Record<string, string> = {
 };
 const photoDescriptions: Record<string, string> = {
   label: "Registro da etiqueta do equipamento.",
-  equipment: "Foto que documenta o sintoma ou a parte afetada.",
+  equipment: "Fotos e vídeos que documentam o sintoma ou a parte afetada.",
 };
 
 type DraftEntry = {
@@ -228,7 +228,7 @@ export const OrderRulesSettings = forwardRef<OrderRulesSettingsHandle, {
         </div>
       </Section>
 
-      <Section title={<span className="inline-flex items-center gap-1">Fotos e evidências<CrmHelp label="Fotos e evidências">Configure a etapa, exigência e quantidade mínima de fotos de entrada.</CrmHelp></span>}>
+      <Section title={<span className="inline-flex items-center gap-1">Fotos e evidências<CrmHelp label="Fotos e evidências">Configure a etapa, exigência e quantidade mínima de registros de entrada.</CrmHelp></span>}>
         <div className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
           {Object.entries(photoLabels).map(([key, title]) => <div key={key} className="min-w-0 space-y-2 rounded-lg border border-border p-3">
             <div className="flex min-h-6 items-center gap-1"><h5 className="text-sm font-semibold text-foreground">{title}</h5><CrmHelp label={title}>{photoDescriptions[key]}</CrmHelp></div>
