@@ -1,4 +1,4 @@
-import {hasTechnicalContent,hasCompleteTechnicalPairs,hasReplacementChange} from "@/features/equipment/domain/technical-catalog-text.mjs";
+import {hasTechnicalContent,hasCompleteTechnicalPairs,hasValidTechnicalDefects,hasReplacementChange} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import {
   useEffect,
   useState,
@@ -341,6 +341,9 @@ export function useOrderResolution({
         type: "error",
       });
       return;
+    }
+    if (!hasValidTechnicalDefects(diagnosis,solution)) {
+      showToast({msg:"Corrija o defeito constatado: informe a falha, não a ação de reparo.",type:"error"});return;
     }
     if (resolutionFields?.solution?.mode !== "hidden" && !hasCompleteTechnicalPairs(diagnosis,solution)) {
       showToast({msg:"Vincule uma solução executada a cada diagnóstico.",type:"error"});return;
