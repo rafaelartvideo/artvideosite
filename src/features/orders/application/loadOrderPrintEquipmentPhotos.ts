@@ -25,7 +25,7 @@ function asDataUrl(blob:Blob) {
  * Embed image data so document delivery does not depend on expiring private storage URLs.
  */
 export async function loadOrderPrintEquipmentPhotos(
-  order:{id:string;organization_id:string}, fields:ReadonlySet<string>, client?:QueryClient,
+  order:{id:string;organization_id:string}, fields:ReadonlySet<string>, client?:QueryClient, embed=true,
 ):Promise<NonNullable<PrintOrderContext["equipmentPhotos"]>> {
   if(!fields.has(EQUIPMENT_PRINT_PHOTO_FIELDS.label) && !fields.has(EQUIPMENT_PRINT_PHOTO_FIELDS.equipment))return [];
   if(!order?.id||!order.organization_id)throw Error("OS sem empresa definida.");
@@ -42,9 +42,12 @@ export async function loadOrderPrintEquipmentPhotos(
     return [{kind,media,id:row.media_id}];
   }).sort((a,b)=>Number(b.kind==="label")-Number(a.kind==="label"));
   if(!rows.length)return [];
-  const rotations=await readCrmMediaRotations(order.organization_id,rows.map(row=>row.id));
+  const rotations=embed?await readCrmMediaRotations(order.organization_id,rows.map(row=>row.id)):{};
   return Promise.all(rows.map(async ({kind,media,id})=>{
     const signedUrl=await resolveMediaStorageUrl(media.bucket_id!,media.storage_path,3600,client);
+    // HTML email uses time-limited links, as the existing checklist email does.
+    // Email clients often reject inline data URIs and the email endpoint limits HTML size.
+    if(!embed)return {id,kind,url:signedUrl};
     const response=await fetch(signedUrl);
     if(!response.ok)throw Error("Não foi possível carregar a foto do equipamento para o documento.");
     const blob=await response.blob();
