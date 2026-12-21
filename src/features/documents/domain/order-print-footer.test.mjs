@@ -160,3 +160,37 @@ test("orçamento omite validade e desconto de forma independente, mantendo total
   assert.match(discounted,/Valor total do orçamento<\/span><strong>R\$\s*765,00/);
   assert.doesNotMatch(discounted,/Validade da proposta/);
 });
+
+test("fotos selecionadas são impressas após dados do equipamento com legenda e sem placeholders",()=>{
+  const template={name:"Entrada",document_type:"OS",orientation:"portrait",
+    selectedFields:new Set(["equipment.general","equipment.label_photo","equipment.symptom_photo","signatures.customer"]),
+    layout:{font_family:"Arial",body_font_size:10,label_font_size:8,section_title_font_size:9,line_height:1.2,section_spacing:4,field_spacing:2,section_style:"lines",show_section_borders:true,show_field_borders:true}};
+  const context={order:{os_number:1,equipment_type:{name:"Televisor"}},equipmentPhotos:[
+    {id:"symptom",kind:"equipment",url:"data:image/png;base64,c3ltcHRvbQ=="},
+    {id:"label",kind:"label",url:"data:image/png;base64,bGFiZWw="}
+  ]};
+  const rendered=buildOrderPrintDocumentHtml(template,context);
+  assert.match(rendered,/Televisor[\s\S]*?<div class='equipment-photos'>[\s\S]*?<img[^>]*>[\s\S]*?<figcaption>Foto da etiqueta<\/figcaption>[\s\S]*?<img[^>]*>[\s\S]*?<figcaption>Foto do sintoma<\/figcaption>[\s\S]*?Assinatura do cliente/);
+  const labelsOnly=buildOrderPrintDocumentHtml({...template,selectedFields:new Set(["equipment.label_photo"])},context);
+  assert.match(labelsOnly,/<figcaption>Foto da etiqueta<\/figcaption>/);
+  assert.doesNotMatch(labelsOnly,/<figcaption>Foto do sintoma<\/figcaption>/);
+  const empty=buildOrderPrintDocumentHtml(template,{...context,equipmentPhotos:[]});
+  assert.doesNotMatch(empty,/<div class='equipment-photos'>|<figcaption>Foto da etiqueta<\/figcaption>|<figcaption>Foto do sintoma<\/figcaption>/);
+});
+
+test("entrada usa fotos persistidas selecionadas e prepara todos os caminhos de documentos",async()=>{
+  const loader=await readFile(new URL("../../orders/application/loadOrderPrintEquipmentPhotos.ts",import.meta.url),"utf8");
+  assert.match(loader,/listServiceOrderMedia\(order.id\)/);
+  assert.match(loader,/kind==="solution"/);
+  assert.match(loader,/isOrderVideoFile/);
+  assert.match(loader,/resolveMediaStorageUrl/);
+  assert.match(loader,/readCrmMediaRotations/);
+  assert.match(loader,/readAsDataURL/);
+  for(const file of ["../../orders/application/printServiceOrderA4.ts","../../orders/presentation/OrderDetailsPage.tsx","../../orders/presentation/OrderSignatureRequestDialog.tsx"]){
+    const source=await readFile(new URL(file,import.meta.url),"utf8");
+    assert.match(source,/equipmentPhotos: await loadOrderPrintEquipmentPhotos/);
+  }
+  const migration=await readFile(new URL("../../../../supabase/migrations/20261221222826_enable_equipment_entry_photo_fields.sql",import.meta.url),"utf8");
+  assert.match(migration,/s.organization_id=t.organization_id/);
+  assert.match(migration,/union_segment_document_blueprints/);
+});
