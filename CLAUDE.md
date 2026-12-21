@@ -32,6 +32,26 @@ Configuração compartilhada em `.claude/`, `.claude-plugin/` e `.mcp.json`. Pre
 
 Regras de custo: subagente para buscas amplas e testes; não carregar o cofre inteiro; não repetir comandos de teste sem mudança no código.
 
+## Skills de design, animação e qualidade (roteamento)
+
+Skills de terceiros ficam no escopo de usuário (`~/.claude/skills/`, `~/.claude/plugins/`), não no repositório. Inventário, fontes, commits e como reinstalar: nota `08 Desenvolvimento/Skills e plugins de design e qualidade.md` do cofre.
+
+**Prevalência:** este arquivo, o cofre, `crm-interface` e as skills de módulo vencem qualquer skill genérica. Skill de terceiros não impõe visual, biblioteca nem arquitetura nova, e não justifica instalar dependência no frontend. Carregar só 1 ou 2 skills por tarefa, nunca todas.
+
+| Natureza do pedido | Usar |
+|---|---|
+| Tela ou componente do CRM | `crm-interface` (sempre) + `interface-design` para hierarquia, tokens e estados |
+| Revisão de UI, acessibilidade, UX | `web-design-guidelines`; consulta de estilo, cor, tipografia e gráfico: `python -I ~/.claude/skills/ui-ux-pro-max/scripts/search.py "<consulta>" --domain ux\|style\|color\|typography\|chart` |
+| Site público e loja ArtVideo, layout novo | `frontend-design` + `loja-artvideo`; `/design-taste-frontend` e `/impeccable` só quando o responsável pedir (manuais) |
+| Animação | **CRM sem animação por padrão** (decisão de 17/12/2026, ver `Decisões técnicas`). Antes de propor: `find-animation-opportunities`. Enxugar: `remove-animations`. Revisar: `review-animations`, `interrupt-ui`, `animation-performance`. Implementar só se pedido: `animate` + `motion-framer` (a lib do projeto é `motion`). GSAP, Three.js, R3F e Lottie só por pedido explícito (não estão nas dependências) |
+| Layout que pula, dados extremos | `fix-layout-shift`, `break-ui` |
+| Bug, erro, teste falhando | `systematic-debugging` (causa raiz antes da correção); `test-driven-development` só para regra de domínio; `receiving-code-review` ao tratar comentários de revisão |
+| Antes de declarar concluído | `verification-before-completion` |
+| Performance React | `vercel-react-best-practices` (ignorar regras exclusivas de Next.js/RSC: o projeto é Vite SPA) |
+| Banco, RLS, migration | `supabase-banco` (projeto) primeiro, depois `supabase-postgres-best-practices`; `supabase` só para dúvida de plataforma |
+| Segurança | plugin `security-guidance` (automático) e `/security-review` |
+| Navegador | `playwright` (testes funcionais), `chrome-devtools` (trace de performance, console, rede), `figma` (exige login em `/mcp`); GitHub pelo `gh`, sem MCP próprio |
+
 ## Execução em tarefas longas
 
 - **Commit e push** na branch de desenvolvimento a cada melhoria funcional concluída; configuração do ambiente e funcionalidades do CRM ficam em branches e PRs separados. Nunca enviar credenciais, arquivos privados, artefatos gerados nem trabalho incompleto para a `main`.
