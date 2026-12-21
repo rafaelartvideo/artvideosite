@@ -65,24 +65,15 @@ test("diagnóstico mostra Cliente com ações normais antes da seção completa 
   assert.match(detail, /!returnDiagnosisActive && \(detail\.situation as any\)\?\.name/);
 });
 
-test("cada opção de peça mantém sua descrição somente na interrogação de ajuda", async () => {
+test("classificação do retorno usa toggles exclusivos sem cards e mantém ambas as descrições", async () => {
   const gate = read("src/features/orders/presentation/OrderReturnDiagnosisGate.tsx");
   assert.ok((await transformWithEsbuild(gate, "OrderReturnDiagnosisGate.tsx", { loader: "tsx" })).code);
-  assert.match(gate, /Qual peça apresentou o defeito\?/);
-  assert.match(gate, /role="radiogroup"/);
-  assert.match(gate, /role="radio"/);
-  assert.match(gate, /aria-checked=\{checked\}/);
-  assert.match(gate, /relative inline-flex h-\[22px\] w-10/);
-  assert.match(gate, /Coberto pela garantia. O fluxo de aprovação do orçamento será dispensado./);
-  assert.match(gate, /Novo defeito. Será necessário enviar um orçamento e aguardar aprovação antes de executar./);
-  assert.match(gate, /<PopoverTrigger asChild>/);
-  assert.match(gate, /<CircleHelp size=\{15\} aria-hidden="true" \/>/);
-  assert.match(gate, /aria-label=\{`Ajuda sobre \$\{option\.label\}`\}/);
-  assert.match(gate, /<PopoverContent align="start" side="top" sideOffset=\{6\}/);
+  assert.match(gate, /role="switch" aria-checked=\{checked\}/);
+  assert.match(gate, /setDamageKind\(current => current === option.value \? "" : option.value\)/);
+  assert.match(gate, /useState<DamageKind \| "">\(""\)/);
+  assert.match(gate, /disabled=\{busy \|\| !canClassify\}/);
   assert.match(gate, /\{option\.description\}/);
-  assert.doesNotMatch(gate, /\{checked && <span/);
-  assert.doesNotMatch(gate, /AdminSegmentedControl|<ShieldCheck|<Wrench/);
-  assert.doesNotMatch(gate, /<AdminButton/);
+  assert.doesNotMatch(gate, /type="radio"|role="radiogroup"|bg-primary\/5/);
 });
 
 test("Confirmar aparece somente na toolbar sticky e mantém a validação dos três campos", async () => {
@@ -95,7 +86,7 @@ test("Confirmar aparece somente na toolbar sticky e mantém a validação dos tr
   assert.match(gate, /<AdminDialog/);
   assert.match(gate, /open=\{confirmationOpen\}/);
   assert.match(gate, /<BtnPrimary disabled=\{!canConfirm\} loading=\{busy\}/);
-  assert.match(gate, /<CheckCircle2 size=\{17\} \/> Confirmar/);
+  assert.match(gate, /<CheckCircle2 size=\{17\} \/><span className="sr-only md:not-sr-only">Confirmar<\/span>/);
   assert.match(gate, /diagnosis\.trim\(\)\.length >= 5 && solution\.trim\(\)\.length >= 5/);
   assert.match(gate, /Boolean\(damageKind\)/);
   assert.match(actions, /<AdminStickyToolbar/);
