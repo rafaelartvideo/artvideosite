@@ -91,6 +91,10 @@ function addressOf(order: any) {
   return (order.customer?.addresses || []).find((item: any) => item.is_default) || order.customer?.addresses?.[0] || {};
 }
 
+function quoteDiscountAmount(quote: PrintOrderContext["quote"], subtotal: number) {
+  return quote?.discount_type === "percentage" ? subtotal * Number(quote.discount_value || 0) / 100 : Number(quote?.discount_value || 0);
+}
+
 function resolveField(key: string, context: PrintOrderContext): string {
   const order = context.order || {};
   const customer = order.customer || {};
@@ -103,7 +107,7 @@ function resolveField(key: string, context: PrintOrderContext): string {
   const quoteProductsTotal = quoteItems.filter(item=>item.item_type==="product").reduce((sum,item)=>sum+quotePrintLineTotal(item),0);
   const quoteServicesTotal = quoteItems.filter(item=>item.item_type!=="product").reduce((sum,item)=>sum+quotePrintLineTotal(item),0);
   const quoteSubtotal = quoteProductsTotal+quoteServicesTotal;
-  const quoteDiscount = quote?.discount_type==="percentage" ? quoteSubtotal*Number(quote.discount_value||0)/100 : Number(quote?.discount_value||0);
+  const quoteDiscount = quoteDiscountAmount(quote, quoteSubtotal);
   const formattedZip = address.zip_code ? formatZipCode(String(address.zip_code)) : null;
   const values: Record<string, unknown> = {
     "customer.full_name": customer.full_name,
@@ -238,11 +242,16 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
   const sectionSequence = template.document_type === "ORCAMENTO"
     ? ["customer", "order", "equipment", "quote_items", "quote", "quote_service_photos", "signatures"]
     : null;
+  const quoteSubtotal = (context.quote?.items || []).reduce((sum,item)=>sum+quotePrintLineTotal(item),0);
+  const hasQuoteValidity = Boolean(context.quote?.valid_until?.trim());
+  const hasQuoteDiscount = quoteDiscountAmount(context.quote, quoteSubtotal) >= 0.005;
   const sections = PRINT_FIELD_REGISTRY
     .filter((section) => section.key !== "system" && section.key !== "quote_service_photos")
     .map((section) => ({
       ...section,
-      fields: section.fields.filter((field) => template.selectedFields.has(field.key)),
+      fields: section.fields.filter((field) => template.selectedFields.has(field.key)
+        && (field.key !== "quote.valid_until" || hasQuoteValidity)
+        && (field.key !== "quote.discount_amount" || hasQuoteDiscount)),
     }))
     .filter((section) => section.fields.length > 0)
     .sort((a,b)=> sectionSequence
@@ -364,7 +373,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
         const html=keys.filter(key=>quoteFields.has(key)).map(renderField).join("");
         if(!html)return "";
         const count=keys.filter(key=>quoteFields.has(key)).length;
-        return "<div class='quote-row quote-row-"+kind+" columns-"+Math.min(columns,Math.max(2,count))+"'>"+html+"</div>";
+        return "<div class='quote-row quote-row-"+kind+" columns-"+Math.min(columns,count)+"'>"+html+"</div>";
       };
       const rows=[
         // Standard fields honor the editor's 2/3 column choice. With 2 columns,
@@ -489,7 +498,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     "section{margin:0 0 " + layout.section_spacing + "px;max-width:100%;min-width:0;border:" + (layout.show_section_borders ? "1px solid #cbd5e1" : "0") + ";border-radius:" + (layout.section_style === "boxed" ? "6px" : "0") + ";padding:" + (layout.section_style === "boxed" ? "8px" : "0") + ";break-inside:auto;page-break-inside:auto}section>h2{break-after:avoid-page;page-break-after:avoid;display:block;margin:0;min-height:25px;padding:5px 8px 7px;background:#eef3f9;color:#24364b;border-bottom:" + (layout.show_section_borders ? "1px solid #cbd5e1" : "0") + ";font-size:" + layout.section_title_font_size + "pt;line-height:1.35;font-weight:700;text-transform:uppercase;letter-spacing:.035em;break-after:avoid-page;page-break-after:avoid}" +
     ".grid{display:grid;gap:" + layout.field_spacing + "px;align-items:stretch;min-width:0;border-left:" + (layout.show_field_borders ? "1px solid #cbd5e1" : "0") + ";}.columns-1{grid-template-columns:minmax(0,1fr)}.columns-2{grid-template-columns:repeat(2,minmax(0,1fr))}.columns-3{grid-template-columns:repeat(3,minmax(0,1fr))}.field{min-width:0;padding:6px 8px 9px;break-inside:avoid;border:0;" + (layout.show_field_borders ? "box-shadow:inset -1px -1px #cbd5e1;" : "") + "}.field span{display:block;margin-bottom:1px;color:#526174;font-size:" + layout.label_font_size + "pt;line-height:1.3;font-weight:700;text-transform:uppercase}.field strong{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:" + layout.body_font_size + "pt;font-weight:500;line-height:inherit}.field-wide{grid-column:1/-1}.field-total{background:#eef3f9}.field-total strong{font-size:1.15em;font-weight:800;color:#0057e7}" +
     ".signature-section{border:0;padding:0;margin:12px 0 4px;break-inside:avoid-page;page-break-inside:avoid}.signatures{display:flex;justify-content:space-between;align-items:stretch;gap:24px}.signature{flex:1;min-width:0;text-align:center;font-size:9pt;line-height:1.3;display:flex;flex-direction:column}.signature-line{border-top:1px solid #64748b;margin:22px 0 5px}.signature-label{font-size:8pt;color:#526174}.signature-document{margin-top:4px;font-weight:600;font-size:8.5pt}" +
-    ".quote-row{display:grid;min-width:0;break-inside:avoid-page;page-break-inside:avoid;grid-template-columns:repeat(2,minmax(0,1fr))}.quote-row.columns-3{grid-template-columns:repeat(3,minmax(0,1fr))}.quote-row .field{border-bottom:1px solid #dbe2ea;min-height:41px}.quote-row .field:not(:last-child){border-right:1px solid #dbe2ea}.quote-row-final .field:last-child{background:#f0f4f8}.quote-row-final .field:last-child strong{font-size:1.17em;font-weight:800}.items-table,.checklist-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:inherit}.items-table th,.items-table td,.checklist-table th,.checklist-table td{padding:6px 8px 9px;line-height:1.4;border-bottom:" + (layout.show_field_borders ? "1px solid #cbd5e1" : "0") + ";vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.items-table th,.checklist-table th{text-align:left;font-size:" + layout.label_font_size + "pt;color:#526174;font-weight:700;line-height:1.3}.items-table .numeric{text-align:right;font-variant-numeric:tabular-nums}.quote-item-title{font-weight:600}.quote-item-description{margin-top:3px;font-size:.86em;line-height:1.4;font-weight:400;color:#526174;white-space:pre-line;overflow-wrap:anywhere}.items-table th:not(.numeric){width:47%}.items-table tr,.checklist-table tr{break-inside:avoid-page;page-break-inside:avoid}.items-table tfoot{display:table-row-group;break-inside:avoid-page}.items-table .subtotal-row{background:#f1f5fa;font-weight:800;border-top:1px solid #94a3b8}.items-table .subtotal-row th{text-align:right;color:#24364b;font-size:inherit}.items-table .subtotal-row td{font-weight:800;font-size:1.05em}.items-table thead,.checklist-table thead{display:table-header-group}.footer{position:static;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:8px;border-top:1px solid #cbd5e1;padding-top:5px;color:#526174;font-size:8pt;line-height:1.4;break-inside:avoid}.footer-item{white-space:pre-wrap}" +
+    ".quote-row{display:grid;min-width:0;break-inside:avoid-page;page-break-inside:avoid;grid-template-columns:repeat(2,minmax(0,1fr))}.quote-row.columns-1{grid-template-columns:minmax(0,1fr)}.quote-row.columns-3{grid-template-columns:repeat(3,minmax(0,1fr))}.quote-row.columns-2 .field:last-child:nth-child(2n+1),.quote-row.columns-3 .field:last-child:nth-child(3n+1){grid-column:1/-1}.quote-row .field{border-bottom:1px solid #dbe2ea;min-height:41px}.quote-row .field:not(:last-child){border-right:1px solid #dbe2ea}.quote-row-final .field:last-child{background:#f0f4f8}.quote-row-final .field:last-child strong{font-size:1.17em;font-weight:800}.items-table,.checklist-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:inherit}.items-table th,.items-table td,.checklist-table th,.checklist-table td{padding:6px 8px 9px;line-height:1.4;border-bottom:" + (layout.show_field_borders ? "1px solid #cbd5e1" : "0") + ";vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.items-table th,.checklist-table th{text-align:left;font-size:" + layout.label_font_size + "pt;color:#526174;font-weight:700;line-height:1.3}.items-table .numeric{text-align:right;font-variant-numeric:tabular-nums}.quote-item-title{font-weight:600}.quote-item-description{margin-top:3px;font-size:.86em;line-height:1.4;font-weight:400;color:#526174;white-space:pre-line;overflow-wrap:anywhere}.items-table th:not(.numeric){width:47%}.items-table tr,.checklist-table tr{break-inside:avoid-page;page-break-inside:avoid}.items-table tfoot{display:table-row-group;break-inside:avoid-page}.items-table .subtotal-row{background:#f1f5fa;font-weight:800;border-top:1px solid #94a3b8}.items-table .subtotal-row th{text-align:right;color:#24364b;font-size:inherit}.items-table .subtotal-row td{font-weight:800;font-size:1.05em}.items-table thead,.checklist-table thead{display:table-header-group}.footer{position:static;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:8px;border-top:1px solid #cbd5e1;padding-top:5px;color:#526174;font-size:8pt;line-height:1.4;break-inside:avoid}.footer-item{white-space:pre-wrap}" +
     ".quote-photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px}.quote-photo{margin:0;min-width:0;break-inside:avoid;page-break-inside:avoid}.quote-photo img{display:block;width:100%;height:45mm;object-fit:contain;background:#f8fafc;border:1px solid #e2e8f0}.quote-photo figcaption{margin-top:3px;font-size:7pt;color:#526174;text-align:center}" +
     ".checklist-photos{display:flex;gap:8px;white-space:normal}.checklist-photos figure{margin:0;width:calc((100% - 16px)/3);min-width:0;break-inside:avoid}.checklist-photos img{display:block;width:100%;height:38mm;object-fit:contain;background:#f8fafc}.checklist-photos figcaption{margin-top:3px;font-size:7pt;line-height:1.25;color:#526174}.checklist-photo-row{break-inside:avoid}" +
     "@media print{html{background:#fff}body{width:auto;max-width:none;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.header{break-inside:avoid-page}section>h2{break-after:avoid-page}table thead{display:table-header-group}table tfoot{display:table-row-group}tr{break-inside:avoid-page}p{orphans:3;widows:3}}" +
