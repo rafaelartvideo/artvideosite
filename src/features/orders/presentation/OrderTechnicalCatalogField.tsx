@@ -1,6 +1,7 @@
 import {useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {X} from "lucide-react";
+import {OrderTechnicalReadout} from "./OrderTechnicalReadout";
 import {CatalogSearchSelect} from "@/shared/ui/admin/CatalogCombobox";
 import {AdminButton,AdminDialog,BtnPrimary,BtnSecondary} from "@/shared/ui/admin/AdminLayout";
 import {FTextarea,FInput,FToggle,AdminFieldLabel} from "@/shared/ui/admin/AdminFormControls";
@@ -67,8 +68,7 @@ export function OrderTechnicalPairEditor({order,diagnosis,solution,onChange,disa
  };
  if(disabled||loading||failed)return <div className="space-y-2">
   {!disabled&&(failed?<div role="alert" className="flex items-center gap-2 text-xs text-destructive">Não foi possível carregar as relações técnicas.<AdminButton size="sm" variant="secondary" onClick={()=>{void catalog.refetch();void relations.refetch();}}>Tentar novamente</AdminButton></div>:<p role="status" className="text-xs text-muted-foreground">Consultando catálogo técnico...</p>)}
-  <p className="text-xs font-semibold text-muted-foreground">Diagnóstico</p><p className="whitespace-pre-wrap break-words text-sm">{diagnosis||"Não informado"}</p>
-  {solutionVisible&&<><p className="text-xs font-semibold text-muted-foreground">{solutionLabel}</p><p className="whitespace-pre-wrap break-words text-sm">{solution||"Não informada"}</p></>}
+  <OrderTechnicalReadout diagnosis={diagnosis} solution={solution} solutionLabel={solutionLabel} solutionVisible={solutionVisible} showEmpty/>
  </div>;
  return <div className="min-w-0 space-y-3">
   <div className="grid min-w-0 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
