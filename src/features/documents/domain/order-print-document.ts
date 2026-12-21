@@ -44,6 +44,8 @@ export type PrintOrderContext = {
 };
 
 const text = (value: unknown) => value == null || value === "" ? "—" : String(value);
+const isMissingPrintValue = (value: unknown) => String(value ?? "").split(/\\n|\r?\n/).every(part => !part.trim() || /^[-–—]+$/.test(part.trim()));
+const infoOrMissing = (value: unknown) => isMissingPrintValue(value) ? "Não informado" : text(value);
 const escapeHtml = (value: unknown) => text(value)
   .replaceAll("&", "&amp;")
   .replaceAll("<", "&lt;")
@@ -111,7 +113,7 @@ function resolveField(key: string, context: PrintOrderContext): string {
   const formattedZip = address.zip_code ? formatZipCode(String(address.zip_code)) : null;
   const values: Record<string, unknown> = {
     "customer.full_name": customer.full_name,
-    "customer.customer_type": customer.customer_type === "PJ" ? "Pessoa jurídica" : "Pessoa física",
+    "customer.customer_type": customer.customer_type ? (customer.customer_type === "PJ" ? "Pessoa jurídica" : "Pessoa física") : null,
     "customer.document": formatDocument(customer.cnpj || customer.document),
     "customer.legal_name": customer.legal_name,
     "customer.trade_name": customer.trade_name,
@@ -133,7 +135,7 @@ function resolveField(key: string, context: PrintOrderContext): string {
     "address.source": address.source,
     "order.os_number": order.os_number,
     "order.external_os_number": order.external_os_number,
-    "order.order_type": order.order_type === "external" ? "Externa" : "Interna",
+    "order.order_type": order.order_type ? (order.order_type === "external" ? "Externa" : "Interna") : null,
     "order.service_type": nameOf(order.service_type),
     "order.completed_at": date(order.completed_at),
     "order.origin": order.origin,
@@ -210,6 +212,7 @@ export function getOrderPrintFooterMetadata(template: PrintTemplateEditorValue, 
       ? "Impresso em " + resolveField("system.printed_at", context)
       : "",
     printedBy: !context.hidePrintedBy && template.selectedFields.has("system.printed_by")
+      && !isMissingPrintValue(context.printedBy)
       ? "Impresso por " + resolveField("system.printed_by", context)
       : "",
     pageNumber: template.show_page_number !== false,
@@ -243,15 +246,36 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     ? ["customer", "order", "equipment", "quote_items", "quote", "quote_service_photos", "signatures"]
     : null;
   const quoteSubtotal = (context.quote?.items || []).reduce((sum,item)=>sum+quotePrintLineTotal(item),0);
-  const hasQuoteValidity = Boolean(context.quote?.valid_until?.trim());
+  const hasQuoteValidity = !isMissingPrintValue(resolveField("quote.valid_until",context));
   const hasQuoteDiscount = quoteDiscountAmount(context.quote, quoteSubtotal) >= 0.005;
+  // Retain selected essentials even without data, but never invent values.
+  const essentialFields = new Set([
+    "customer.full_name","customer.document","customer.phone","order.order_type","order.service_type",
+    "order.status","order.created_at","order.customer_notes","quote.problem_description",
+    "quote.diagnosis","quote.proposed_solution","quote.total","financial.final_total",
+  ]);
+  if (context.order?.is_solved || context.order?.solved_at || context.order?.diagnosis || context.order?.solution) {
+    essentialFields.add("resolution.diagnosis"); essentialFields.add("resolution.solution");
+  }
+  const hasField = (key:string,sectionKey:string) => {
+    if(!template.selectedFields.has(key)) return false;
+    if(key==="quote.valid_until") return hasQuoteValidity;
+    if(key==="quote.discount_amount") return hasQuoteDiscount;
+    if(key==="financial.discount_amount") return Number(context.order?.discount_amount || 0) >= 0.005;
+    if(key==="financial.discount_percentage") return Number(context.order?.discount_percentage || 0) > 0;
+    if(key==="order.tracking_qr") return Boolean(safeQrSvg(context.publicTracking?.qrSvg));
+    if(sectionKey==="signatures"||sectionKey==="checklists"||key==="equipment.general") return true;
+    if(sectionKey==="quote_items") return Boolean(context.quote?.items?.length || template.document_type==="ORCAMENTO");
+    if(sectionKey==="used_parts") return Boolean(context.usedItems?.length);
+    if(sectionKey==="part_requests" && !context.partRequests?.length) return false;
+    if(sectionKey==="quote" && !context.quote && template.document_type!=="ORCAMENTO") return false;
+    return essentialFields.has(key) || !isMissingPrintValue(resolveField(key,context));
+  };
   const sections = PRINT_FIELD_REGISTRY
     .filter((section) => section.key !== "system" && section.key !== "quote_service_photos")
     .map((section) => ({
       ...section,
-      fields: section.fields.filter((field) => template.selectedFields.has(field.key)
-        && (field.key !== "quote.valid_until" || hasQuoteValidity)
-        && (field.key !== "quote.discount_amount" || hasQuoteDiscount)),
+      fields: section.fields.filter((field) => hasField(field.key,section.key)),
     }))
     .filter((section) => section.fields.length > 0)
     .sort((a,b)=> sectionSequence
@@ -301,14 +325,13 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
       const extras = Array.isArray(order.technical_values) ? order.technical_values : [];
       const fields: Array<{label:string;value:unknown}> = [];
       if (section.fields.some(field=>field.key==="equipment.general")) {
-        const add = (label:string,value:unknown) => {
-          if (value!==null && value!==undefined && String(value).trim()!=="" && String(value)!=="—")
-            fields.push({label,value});
+        const add = (label:string,value:unknown,essential=false) => {
+          if (essential || !isMissingPrintValue(value)) fields.push({label,value:essential?infoOrMissing(value):value});
         };
-        add("Equipamento",nameOf(order.equipment_type));
-        add("Marca",nameOf(order.equipment_brand));
-        add("Modelo",nameOf(order.equipment_model)!=="—" ? nameOf(order.equipment_model) : order.model);
-        add("Número de série",order.serial_number);
+        add("Equipamento",nameOf(order.equipment_type),true);
+        add("Marca",nameOf(order.equipment_brand),true);
+        add("Modelo",nameOf(order.equipment_model)!=="—" ? nameOf(order.equipment_model) : order.model,true);
+        add("Número de série",order.serial_number,true);
         for (const extra of extras) {
           const label=String(extra.label_snapshot || extra.field_key_snapshot || "").trim();
           const value=extra.value_text ?? extra.value_number;
@@ -320,9 +343,9 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
       for(const field of section.fields) {
         if(field.key==="equipment.general")continue;
         const value=resolveField(field.key,context);
-        if(value && value!=="—")fields.push({label:field.label,value});
+        if(!isMissingPrintValue(value))fields.push({label:field.label,value});
       }
-      if(!fields.length)fields.push({label:"Equipamento",value:"Não informado"});
+      if(!fields.length)return "";
       const equipmentColumns = Math.max(2,Math.min(3,template.layout.section_columns?.equipment ?? section.defaultColumns));
       return "<section class='equipment-section'><h2>"+escapeHtml(section.label)+
         "</h2><div class='grid columns-"+equipmentColumns+"'>" +
@@ -365,7 +388,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
       const renderField=(key:string) => {
         const field=quoteFields.get(key);
         if(!field)return "";
-        const value=resolveField(key,context);
+        const value=infoOrMissing(resolveField(key,context));
         return "<div class='field'><span>"+escapeHtml(field.label)+"</span><strong>"+
           escapeHtml(value)+"</strong></div>";
       };
@@ -418,7 +441,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     if (section.key === "used_parts") {
       const numeric = (key: string) => key !== "used_parts.items" ? " class='numeric'" : "";
       const rows = (context.usedItems || []).map((item) => "<tr>" + section.fields.map((field) =>
-        "<td" + numeric(field.key) + ">" + escapeHtml(resolveField(field.key, { ...context, usedItems: [item] })) + "</td>",
+        "<td" + numeric(field.key) + ">" + escapeHtml(infoOrMissing(resolveField(field.key, { ...context, usedItems: [item] }))) + "</td>",
       ).join("") + "</tr>").join("");
       return "<section class='section-list'><h2>" + escapeHtml(section.label) + "</h2><table class='items-table'><thead><tr>" + section.fields.map((field) =>
         "<th scope='col'" + numeric(field.key) + ">" + escapeHtml(field.label) + "</th>",
@@ -427,7 +450,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     const fields = section.fields.map((field) => {
       const qr = field.key === "order.tracking_qr" ? safeQrSvg(context.publicTracking?.qrSvg) : "";
       const value = qr ? "<span class='tracking-qr' style='display:inline-block;width:28mm;height:28mm'>" + qr.replace(/ (width|height)="\d+"/g, ' $1="100%"') + "</span>"
-        : escapeHtml(field.key === "order.tracking_qr" ? null : resolveField(field.key, context)).replaceAll("\\n", "<br>");
+        : escapeHtml(infoOrMissing(resolveField(field.key, context))).replaceAll("\\n", "<br>");
       const widthClass = (fullWidthFields.has(field.key) ? " field-wide" : "") + (field.key === "financial.final_total" ? " field-total" : "");
       return "<div class='field" + widthClass + "'><span>" + escapeHtml(field.label) + "</span><strong>" + value + "</strong></div>";
     }).join("");
