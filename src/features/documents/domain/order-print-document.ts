@@ -450,7 +450,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     const fields = section.fields.map((field) => {
       const qr = field.key === "order.tracking_qr" ? safeQrSvg(context.publicTracking?.qrSvg) : "";
       const value = qr ? "<span class='tracking-qr' style='display:inline-block;width:28mm;height:28mm'>" + qr.replace(/ (width|height)="\d+"/g, ' $1="100%"') + "</span>"
-        : escapeHtml(infoOrMissing(resolveField(field.key, context))).replaceAll("\\n", "<br>");
+        : escapeHtml(field.key === "order.tracking_qr" ? null : infoOrMissing(resolveField(field.key, context))).replaceAll("\\n", "<br>");
       const widthClass = (fullWidthFields.has(field.key) ? " field-wide" : "") + (field.key === "financial.final_total" ? " field-total" : "");
       return "<div class='field" + widthClass + "'><span>" + escapeHtml(field.label) + "</span><strong>" + value + "</strong></div>";
     }).join("");
