@@ -60,6 +60,10 @@ test("Usar celular envia e reproduz vídeo pelo mesmo canal das fotos, sem novo 
   assert.ok(gateway.includes("const preparedFile = isVideo ? file : await prepareImageForUpload"));
   assert.ok(mobile.includes('accept="video/*"'));
   assert.ok(mobile.includes("sendOrderVideo"));
+  assert.ok(mobile.includes('ref={videoCameraInputRef} type="file" accept="video/*" capture="environment"'));
+  assert.ok(mobile.includes('ref={videoInputRef} type="file" accept="video/*" className="hidden"'));
+  assert.ok(mobile.includes("Gravar vídeo") && mobile.includes("Selecionar vídeo"));
+  assert.ok(mobile.includes("Registros do sintoma"));
   assert.ok(mobile.includes("<video src={viewQuotePhoto.url} controls"));
 });
 
