@@ -6,6 +6,7 @@ import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton
 import { localHistoryDate, historyFilterValues } from "@/features/telephony/application/call-history";
 import { pbxRequest } from "@/features/telephony/application/pbx-request";
 import { DashboardMetricCard } from "./DashboardUi";
+import { PbxConnectionHistory } from "@/features/telephony/presentation/PbxConnectionHistory";
 
 type PbxSummary={total:number;inbound:number;outbound:number;internal:number;answered:number;missed:number;failed:number;after_hours:number;holiday:number;ivr:number;unconfirmed:number;talk_seconds:number};
 export function DashboardPbx({organizationId,userId,periodDays}:{organizationId:string;userId:string;periodDays:number}){
@@ -41,5 +42,6 @@ export function DashboardPbx({organizationId,userId,periodDays}:{organizationId:
    </div>
    <AdminCard className="space-y-3 p-4"><h3 className="text-sm font-semibold">Distribuição das ligações</h3>{([{label:"Recebidas",value:data.inbound},{label:"Realizadas",value:data.outbound},{label:"Internas",value:data.internal}]).map(row=><div key={row.label} className="space-y-1"><div className="flex justify-between gap-2 text-xs"><span>{row.label}</span><span className="tabular-nums">{row.value}</span></div><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{width:(data.total?row.value/data.total*100:0)+"%"}}/></div></div>)}</AdminCard>
   </>}
+  <AdminCard className="p-4"><PbxConnectionHistory organizationId={organizationId} viewerId={userId} periodDays={periodDays}/></AdminCard>
  </section>;
 }

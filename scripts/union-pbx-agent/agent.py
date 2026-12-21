@@ -1423,6 +1423,67 @@ def gather_queue_telemetry():
     return result
 
 
+def parse_extension_presence(raw, endpoints):
+    """Observe only server-assigned endpoints. A malformed snapshot never means offline."""
+    if not isinstance(raw, str):
+        raise AgentError("Snapshot de ramais inválido.")
+    rows = {}
+    count = 0
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line.startswith("Contact:"):
+            continue
+        body = line[len("Contact:"):].strip()
+        if body.startswith("<Aor/"):
+            continue
+        match = re.fullmatch(r"([^/\s]+)/\S+\s+\S+\s+(\S+)\s+\S+", body)
+        if not match:
+            raise AgentError("Estado PJSIP inesperado.")
+        endpoint, status = match.groups()
+        count += 1
+        if endpoint not in endpoints:
+            continue
+        state = {"avail": "online", "unavail": "offline",
+                 "nonqual": "unknown", "unknown": "unknown"}.get(status.lower(), "unknown")
+        # An endpoint with more than one contact is online if any is reachable.
+        previous = rows.get(endpoint, "offline")
+        rank = {"offline": 0, "unknown": 1, "online": 2}
+        rows[endpoint] = max((previous, state), key=rank.__getitem__)
+    summary = re.search(r"(?m)^\s*Objects found:\s*(\d+)\s*$", raw)
+    empty = bool(re.search(r"(?m)^\s*No objects found\.?\s*$", raw))
+    if not ((summary and int(summary.group(1)) == count) or (empty and count == 0)):
+        raise AgentError("Lista de contatos PJSIP incompleta.")
+    return [{"endpoint_name": endpoint, "state": rows.get(endpoint, "offline")}
+            for endpoint in sorted(endpoints)]
+
+
+# Server inventory is from the last authenticated poll, never from other tenants' contacts.
+_PRESENCE_ENDPOINTS = {}
+
+
+def extension_presence_snapshot(config, dry_run):
+    if dry_run:
+        return []
+    endpoints = _PRESENCE_ENDPOINTS.get(config["organization_id"], set())
+    if not endpoints:
+        return []
+    if len(endpoints) > 120:
+        # Fail closed rather than report a truncated inventory as disconnected.
+        return []
+    return parse_extension_presence(strip_ansi(asterisk("pjsip show contacts")), endpoints)
+
+
+def remember_presence_inventory(config, payload):
+    endpoints = payload.get("history_endpoints")
+    if not isinstance(endpoints, list) or len(endpoints) > 1200:
+        _PRESENCE_ENDPOINTS.pop(config["organization_id"], None)
+        return
+    _PRESENCE_ENDPOINTS[config["organization_id"]] = {
+        value for value in endpoints if isinstance(value, str) and
+        (ENDPOINT_RE.fullmatch(value) or value == "union-301")
+    }
+
+
 def availability_capability():
     try:
         from queue_availability import process_jobs
@@ -1641,7 +1702,17 @@ def cycle(dry_run=False):
                 if len(capabilities["features"])<32:capabilities["features"].append("queue-routing-v1")
         except (ImportError,OSError):
             pass  # Incomplete installation must not interrupt existing calls or login.
+    poll = {"action":"poll", "telemetry": telemetry, **capabilities}
+    try:
+        presence = extension_presence_snapshot(config, dry_run)
+        if presence:
+            prospective = {**poll, "extension_presence": presence}
+            if len(json.dumps(prospective, separators=(",", ":"), ensure_ascii=True).encode("utf-8")) <= 15000:
+                capabilities["extension_presence"] = presence
+    except Exception as exc:
+        print("Presença dos ramais indisponível: " + type(exc).__name__, file=sys.stderr)
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
+    remember_presence_inventory(config, payload)
     if "universal_report" in capabilities:_mark_report_sent("universal",universal_report_state(capabilities["universal_report"]))
     for kind, field in (('recording', 'recording_report'), ('call_modes', 'call_modes_report')):
         if field in capabilities:

@@ -237,6 +237,15 @@ Deno.serve(async request=>{
       if(periodicCap.error)console.error("PBX periodic capability unavailable");
       // Telemetria enviada no mesmo ciclo assinado, sem conexao adicional
       // e sem bloquear ramais ou a entrega de credenciais em caso de falha.
+      // Optional signed observations; old agents continue operating unchanged.
+      if (Array.isArray(body.extension_presence) && body.extension_presence.length > 0 && body.extension_presence.length <= 120) {
+        try {
+          const result = await admin.rpc("pbx_record_extension_presence_v1", {
+            p_agent_id: agent.id, p_sequence: seq, p_presence: body.extension_presence
+          });
+          if (result.error) console.error("PBX extension presence unavailable", result.error.code);
+        } catch { console.error("PBX extension presence unavailable"); }
+      }
       const telemetry = Array.isArray(body.telemetry) ? body.telemetry : [];
       if(telemetry.length <= 10 && telemetry.length > 0) {
         const states = new Set(["available","busy","ringing","paused","unavailable","unknown"]);
