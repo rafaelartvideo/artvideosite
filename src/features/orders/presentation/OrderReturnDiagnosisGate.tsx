@@ -105,14 +105,22 @@ export function OrderReturnDiagnosisGate({
         </div>
         <div className="min-w-0 space-y-2 border-t border-border pt-4">
           <AdminFieldLabel label="Qual peça apresentou o defeito?" required />
-          <div className="grid min-w-0 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Qual peça apresentou o defeito?">
-            {DAMAGE_OPTIONS.map(option => <label key={option.value} className={`flex min-w-0 items-start gap-3 rounded-lg border p-3 ${damageKind === option.value ? "border-primary bg-primary/5" : "border-border bg-card"}`}>
-              <input type="radio" name={"return-damage-"+order.id} value={option.value} checked={damageKind === option.value}
-                disabled={busy || !canClassify} onChange={() => { setDamageKind(option.value); setError(""); }}
-                className="mt-1 size-4 shrink-0 accent-primary" />
-              <span className="min-w-0 break-words"><span className="block text-sm font-semibold text-foreground">{option.label}</span>
-                <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{option.description}</span></span>
-            </label>)}
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2" role="group" aria-label="Qual peça apresentou o defeito?">
+            {DAMAGE_OPTIONS.map(option => {
+              const checked = damageKind === option.value;
+              return <div key={option.value} className="flex min-w-0 items-start gap-3">
+                <button type="button" role="switch" aria-checked={checked} aria-label={option.label}
+                  disabled={busy || !canClassify}
+                  onClick={() => { setDamageKind(current => current === option.value ? "" : option.value); setError(""); }}
+                  className={`relative inline-flex h-[22px] w-10 shrink-0 items-center rounded-full border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${checked ? "border-primary bg-primary" : "border-border bg-muted"}`}>
+                  <span aria-hidden="true" className={`absolute size-4 rounded-full bg-white shadow-sm ${checked ? "right-0.5" : "left-0.5"}`} />
+                </button>
+                <div className="min-w-0 break-words">
+                  <span className="block text-sm font-semibold text-foreground">{option.label}</span>
+                  <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{option.description}</span>
+                </div>
+              </div>;
+            })}
           </div>
         </div>
         {error && <p role="alert" className="text-sm font-semibold text-red-600 dark:text-red-400">{error}</p>}
