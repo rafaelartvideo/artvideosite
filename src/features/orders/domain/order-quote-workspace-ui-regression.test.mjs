@@ -91,8 +91,7 @@ test("confirmação de envio apresenta diagnóstico e solução proposta do rasc
   assert.ok((await transformWithEsbuild(quote, "OrderQuoteWorkspace.tsx", { loader: "tsx" })).code);
   const summary = quote.slice(quote.indexOf('<section aria-label="Resumo da proposta"'));
   assert.match(summary, /\(confirmationAction==="submit" \|\| confirmationAction==="approve"\) && <div/);
-  assert.match(summary, /draft\.diagnosis\.trim\(\)/);
-  assert.match(summary, /draft\.proposed_solution\.trim\(\)/);
+  assert.match(summary, /<OrderTechnicalReadout diagnosis=\{draft\.diagnosis\} solution=\{draft\.proposed_solution\} solutionLabel="Solução proposta"/);
   assert.match(summary, /Valor total/);
   assert.match(summary, /versionPricing\(draft as Record<string,any>\)\.total/);
   assert.doesNotMatch(quote, /Enviar para aprovação não aprova o orçamento automaticamente/);
@@ -161,4 +160,26 @@ test("Outros fica ao final, permite descrição avulsa e cadastro explícito",as
  assert.doesNotMatch(editor,/\{diagnosis.length\}\/\{maxLength\}/);
  const combobox=source("src/shared/ui/admin/CatalogCombobox.tsx");
  assert.match(combobox,/option.alwaysLast \|\| normalizeCatalogValue/);
+});
+
+test("orçamento bloqueado, versões e confirmação usam o mesmo painel técnico responsivo", async()=>{
+  const quote=source("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
+  const editor=source("src/features/orders/presentation/OrderTechnicalCatalogField.tsx");
+  const readout=source("src/features/orders/presentation/OrderTechnicalReadout.tsx");
+  assert.ok((await transformWithEsbuild(readout,"OrderTechnicalReadout.tsx",{loader:"tsx"})).code);
+  assert.match(editor, /<OrderTechnicalReadout diagnosis=\{diagnosis\} solution=\{solution\} solutionLabel=\{solutionLabel\}/);
+  assert.match(quote, /<OrderTechnicalReadout diagnosis=\{selectedVersion\.diagnosis\} solution=\{selectedVersion\.proposed_solution\}/);
+  assert.doesNotMatch(quote, /<FTextarea rows=\{4\} label="Descrição do problema"/);
+  assert.match(readout, /label="Componente"/);
+  assert.match(readout, /label="Defeito constatado"/);
+  assert.match(readout, /label=\{solutionLabel\}/);
+  assert.match(readout, /normalized\(pair\.defect\)===normalized\(pair\.action\)/);
+  assert.match(readout, /sm:grid-cols-2/);
+  const {parseTechnicalPairs}=await import("../../equipment/domain/technical-catalog-text.mjs");
+  const parsed=parseTechnicalPairs("Componente: Display — Reparo na Vcon\nComponente: Placa principal — Curto-circuito identificado\nObservação: Defeito na placa principal e painel","Ação: Reparo Na Vcon — Display — Reparo na Vcon\nAção: Substituição de peça — Placa principal — Curto-circuito identificado\nObservação: Reparo no painel e Troca da placa principal");
+  assert.equal(parsed.invalid,false);
+  assert.deepEqual(parsed.pairs.map(p=>p.component),["Display","Placa principal"]);
+  assert.equal(parsed.pairs[1].action,"Substituição de peça");
+  assert.equal(parsed.diagnosisNote,"Defeito na placa principal e painel");
+  assert.equal(parsed.solutionNote,"Reparo no painel e Troca da placa principal");
 });
