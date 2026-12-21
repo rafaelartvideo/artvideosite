@@ -130,7 +130,7 @@ export function printPdvA4Receipt(sale: PdvSaleDetail, fallbackOrganizationName:
       <div class="info">
         <span class="label">${options?.general && options.direction === "paid" ? "Pagamos a" : "Recebemos de"}</span>
         <strong>${html(sale.customer_name || "Consumidor não identificado")}</strong>
-        ${sale.customer_document ? '<div class="muted">' + html(sale.customer_document) + '</div>' : ""}
+        ${sale.customer_document?.trim() ? '<div class="muted">' + html(sale.customer_document) + '</div>' : ""}
       </div>
       <div class="info">
         <span class="label">${options?.general ? "Data do recibo" : "Data da venda"}</span>
@@ -138,11 +138,11 @@ export function printPdvA4Receipt(sale: PdvSaleDetail, fallbackOrganizationName:
       </div>
       <div class="info">
         <span class="label">Responsável</span>
-        <strong>${html(sale.sold_by_name || "—")}</strong>
+        <strong>${html(sale.sold_by_name?.trim() || "Não informado")}</strong>
       </div>
     </div>
   </section>
-  ${options?.general ? '<section class="panel"><h2 class="panel-title">Motivo do recibo</h2><div class="panel-content"><strong>' + html(options.reason || sale.notes || "—") + '</strong>' + (options.detailDescription ? '<p class="pre" style="margin:6px 0 0">' + html(options.detailDescription) + '</p>' : '') + '</div></section>' : ""}
+  ${options?.general ? '<section class="panel"><h2 class="panel-title">Motivo do recibo</h2><div class="panel-content"><strong>' + html(options.reason?.trim() || sale.notes?.trim() || "Não informado") + '</strong>' + (options.detailDescription?.trim() ? '<p class="pre" style="margin:6px 0 0">' + html(options.detailDescription) + '</p>' : '') + '</div></section>' : ""}
   <section class="panel items-panel">
     <h2 class="panel-title">${options?.general ? "Discriminação" : "Itens da venda"}</h2>
     <table class="items-table">
@@ -161,7 +161,7 @@ export function printPdvA4Receipt(sale: PdvSaleDetail, fallbackOrganizationName:
     <h2 class="panel-title">Formas de pagamento</h2>
     <div class="panel-content">${payments}</div>
   </section>
-  ${sale.notes ? '<section class="note"><strong>Observações:</strong> ' + html(sale.notes) + '</section>' : ""}
+  ${sale.notes?.trim() ? '<section class="note"><strong>Observações:</strong> ' + html(sale.notes) + '</section>' : ""}
   <aside class="disclaimer"><strong>Documento não fiscal.</strong> ${options?.general ? "Comprova a quitação do valor e da finalidade informados; não substitui documentação fiscal obrigatória." : "Comprova o recebimento da venda indicada; não substitui nota fiscal. Os direitos legais do consumidor permanecem preservados."}</aside>
   <footer class="footer">Emitido por ${html(companyName)} ${organizationDocument ? " · " + html(organizationDocument) : ""}</footer>
 </main>
