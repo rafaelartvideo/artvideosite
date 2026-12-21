@@ -17,7 +17,7 @@ export function readProvisionalFields(value: unknown): ProvisionalField[] {
 }
 const FIELD_LABELS: Record<string, string> = {
   equipment_type_id: "tipo", equipment_brand_id: "marca", equipment_model_id: "modelo", serial_number: "número de série",
-  accessories: "acessórios", equipment_condition: "condição", photo_label: "foto da etiqueta", photo_equipment: "foto do equipamento",
+  accessories: "acessórios", equipment_condition: "condição", photo_label: "foto da etiqueta", photo_equipment: "registros do sintoma",
 };
 
 /** Texto do histórico da OS quando o recebimento físico é confirmado pelo fluxo Preencher equipamento. */
