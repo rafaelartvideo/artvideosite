@@ -1,3 +1,4 @@
+import {OrderTechnicalReadout} from "@/features/orders/presentation/OrderTechnicalReadout";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -871,7 +872,7 @@ export function TechnicianPanel() {
           actions={orderDetails.can_edit_diagnosis && !orderDetails.closed && !orderDetails.solved
             ? <BtnSecondary onClick={() => { setDiagnosisDraft(orderDetails.diagnosis || ""); setDiagnosisDialogOpen(true); }}><Pencil size={16} className="shrink-0" aria-hidden="true" /><span>Editar</span></BtnSecondary>
             : undefined}>
-          {orderDetails.diagnosis?<p className="whitespace-pre-wrap break-words text-sm text-foreground">{orderDetails.diagnosis}</p>:<AdminSectionEmpty>Ainda não informado.</AdminSectionEmpty>}
+          {orderDetails.diagnosis?<OrderTechnicalReadout diagnosis={orderDetails.diagnosis} solutionVisible={false}/>:<AdminSectionEmpty>Ainda não informado.</AdminSectionEmpty>}
         </Section>}
       </> : <>
       <Section title={<span className="flex flex-wrap items-center gap-2">
