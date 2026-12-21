@@ -47,19 +47,19 @@ export async function downloadSalesProposalPdf(org: string, proposal: SalesPropo
     "<div><h1>"+esc(company.name)+"</h1><div class='muted'>"+issuer+"</div></div></header>"+
     "<div class='meta'><div><span class='muted'>PROPOSTA COMERCIAL</span><strong>Nº "+
     esc(proposal.proposal_number)+"</strong></div><div><span class='muted'>EMISSÃO</span><strong>"+
-    esc(formatSalesDate(proposal.created_at,false))+"</strong></div><div><span class='muted'>VÁLIDA ATÉ</span><strong>"+
-    esc(formatSalesDueDate(proposal.valid_until))+"</strong></div></div>"+
+    esc(formatSalesDate(proposal.created_at,false))+"</strong></div>"+
+    (proposal.valid_until?"<div><span class='muted'>VÁLIDA ATÉ</span><strong>"+esc(formatSalesDueDate(proposal.valid_until))+"</strong></div>":"")+"</div>"+
     "<div class='meta'><div><span class='muted'>CLIENTE</span><strong>"+
-    esc(proposal.customer_name_snapshot)+"</strong><div class='muted'>"+
-    esc(proposal.customer_document_snapshot)+"</div></div></div>"+
+    esc(proposal.customer_name_snapshot?.trim()||"Não informado")+"</strong>"+
+    (proposal.customer_document_snapshot?.trim()?"<div class='muted'>"+esc(proposal.customer_document_snapshot)+"</div>":"")+"</div></div>"+
     "<h2>Itens da proposta</h2><table><thead><tr><th>Item</th><th>Descrição</th>"+
     "<th class='right'>Qtd.</th><th class='right'>Preço un.</th><th class='right'>Total</th>"+
     "</tr></thead><tbody>"+rows+"</tbody></table>"+
     "<section class='total avoid'>"+
     "<div><span>Subtotal</span><strong>"+esc(formatCurrency(proposal.subtotal))+"</strong></div>"+
-    "<div><span>Desconto</span><strong>"+esc(formatCurrency(proposal.discount_amount))+"</strong></div>"+
+    (Number(proposal.discount_amount||0)>0?"<div><span>Desconto</span><strong>"+esc(formatCurrency(proposal.discount_amount))+"</strong></div>":"")+
     "<div class='grand'><span>Total</span><strong>"+esc(formatCurrency(proposal.total_amount))+"</strong></div></section>"+
-    (proposal.notes?"<section class='avoid'><h2>Condições comerciais</h2><p class='notes'>"+
+    (proposal.notes?.trim()?"<section class='avoid'><h2>Condições comerciais</h2><p class='notes'>"+
       esc(proposal.notes)+"</p></section>":"")+
     "<footer>Esta proposta não constitui nota fiscal, comprovante de pagamento nem reserva de estoque. "+
     "A confirmação do cliente e a disponibilidade serão verificadas antes de gerar o pedido.</footer></div>";
