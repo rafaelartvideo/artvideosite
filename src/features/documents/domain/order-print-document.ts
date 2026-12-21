@@ -12,6 +12,7 @@ import {
   normalizeDigits,
 } from "@/shared/domain/formatters";
 import { PRINT_FIELD_REGISTRY, normalizePrintSelectedFields, EQUIPMENT_PRINT_PHOTO_FIELDS } from "./print-field-registry";
+import { formatTechnicalDisplayText } from "@/features/equipment/domain/technical-catalog-text.mjs";
 import { quotePrintLineTotal, quotePrintUnitPrice } from "./quote-print-pricing.mjs";
 import type { OrderChecklist } from "@/features/checklists/domain/checklist";
 import type { PrintTemplateEditorValue } from "./print-template";
@@ -98,7 +99,7 @@ function quoteDiscountAmount(quote: PrintOrderContext["quote"], subtotal: number
   return quote?.discount_type === "percentage" ? subtotal * Number(quote.discount_value || 0) / 100 : Number(quote?.discount_value || 0);
 }
 
-function resolveField(key: string, context: PrintOrderContext): string {
+function resolveField(key: string, context: PrintOrderContext, selectedFields?: Set<string>): string {
   const order = context.order || {};
   const customer = order.customer || {};
   const address = addressOf(order);
@@ -169,8 +170,8 @@ function resolveField(key: string, context: PrintOrderContext): string {
     "quote.version": quote?.version,
     "quote.status": ({draft:"Rascunho",awaiting_approval:"Aguardando aprovação",approved:"Aprovado",rejected:"Reprovado",renegotiation:"Renegociação"} as Record<string,string>)[quote?.status||""] || quote?.status,
     "quote.problem_description": order.customer_notes,
-    "quote.diagnosis": quote?.diagnosis,
-    "quote.proposed_solution": quote?.proposed_solution,
+    "quote.diagnosis": formatTechnicalDisplayText(quote?.diagnosis,quote?.proposed_solution,{solutionLabel:"Solução proposta"}).diagnosis,
+    "quote.proposed_solution": formatTechnicalDisplayText(quote?.diagnosis,quote?.proposed_solution,{solutionLabel:"Solução proposta",includeDiagnosis:selectedFields?.has("quote.diagnosis")??true}).solution,
     "quote.valid_until": quote?.valid_until ? formatDateOnly(quote.valid_until,"—") : null,
     "quote.products_total": quote ? money(quoteProductsTotal) : null,
     "quote.services_total": quote ? money(quoteServicesTotal) : null,
@@ -181,8 +182,8 @@ function resolveField(key: string, context: PrintOrderContext): string {
     "quote_items.quantity": quoteItems.map(item=>text(item.quantity)).join("\\n"),
     "quote_items.unit_price": quoteItems.map(item=>money(quotePrintUnitPrice(item))).join("\\n"),
     "quote_items.total": quoteItems.map(item=>money(quotePrintLineTotal(item))).join("\\n"),
-    "resolution.diagnosis": order.diagnosis,
-    "resolution.solution": order.solution,
+    "resolution.diagnosis": formatTechnicalDisplayText(order.diagnosis,order.solution).diagnosis,
+    "resolution.solution": formatTechnicalDisplayText(order.diagnosis,order.solution,{includeDiagnosis:selectedFields?.has("resolution.diagnosis")??true}).solution,
     "resolution.solved_at": date(order.solved_at),
     "used_parts.items": usedItems.map((item: any) => nameOf(item.inventory_item || item.item)).join("\\n"),
     "used_parts.quantity": usedItems.map((item: any) => formatNumber(item.quantity, { maximumFractionDigits: 2 })).join("\\n"),
@@ -396,7 +397,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
       const renderField=(key:string) => {
         const field=quoteFields.get(key);
         if(!field)return "";
-        const value=infoOrMissing(resolveField(key,context));
+        const value=infoOrMissing(resolveField(key,context,template.selectedFields));
         return "<div class='field'><span>"+escapeHtml(field.label)+"</span><strong>"+
           escapeHtml(value)+"</strong></div>";
       };
@@ -458,7 +459,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     const fields = section.fields.map((field) => {
       const qr = field.key === "order.tracking_qr" ? safeQrSvg(context.publicTracking?.qrSvg) : "";
       const value = qr ? "<span class='tracking-qr' style='display:inline-block;width:28mm;height:28mm'>" + qr.replace(/ (width|height)="\d+"/g, ' $1="100%"') + "</span>"
-        : escapeHtml(field.key === "order.tracking_qr" ? null : infoOrMissing(resolveField(field.key, context))).replaceAll("\\n", "<br>");
+        : escapeHtml(field.key === "order.tracking_qr" ? null : infoOrMissing(resolveField(field.key, context, template.selectedFields))).replaceAll("\\n", "<br>");
       const widthClass = (fullWidthFields.has(field.key) ? " field-wide" : "") + (field.key === "financial.final_total" ? " field-total" : "");
       return "<div class='field" + widthClass + "'><span>" + escapeHtml(field.label) + "</span><strong>" + value + "</strong></div>";
     }).join("");
