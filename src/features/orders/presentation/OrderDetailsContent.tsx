@@ -267,8 +267,9 @@ export function OrderDetailsContent({
             {detail.queue_ticket_number && <InfoRow label="Senha da fila" value={detail.queue_ticket_number} />}
             {detail.queue_override_reason && <InfoRow label="Contingência da fila" value={detail.queue_override_reason} />}
             <InfoRow label="Tipo de atendimento" value={(detail.service_type as any)?.title} />
+            {isReturnOrder && <InfoRow label="Classificação do retorno" value={detail.return_classification === "covered" ? "Mesma peça · Garantia" : detail.return_classification === "unrelated" ? "Outra peça · Novo orçamento" : detail.return_classification === "courtesy" ? "Cortesia" : detail.return_classification === "not_covered" ? "Fora da garantia" : "Em análise"} />}
             {isDisposal && <InfoRow label="Instituição destinatária" value={detail.disposal_partner?.name || "Não definida"} />}
-            {!isDisposal && !hasPendingEquipment(detail) && <InfoRow label="Serviço" value={(detail.general_service as any)?.name || (detail.service as any)?.title} />}
+            {!isDisposal && !hasPendingEquipment(detail) && (!isReturnOrder || !["covered","courtesy"].includes(detail.return_classification)) && <InfoRow label="Serviço" value={(detail.general_service as any)?.name || (detail.service as any)?.title} />}
             {!isDisposal && <InfoRow label="Responsável" value={getResponsibleName(detail as ServiceOrderWithRelations)} />}
             {!isDisposal && <InfoRow label="Vendedores" value={(detail.seller_links || []).length ? (detail.seller_links || []).map((link: any) => link.employee?.full_name).filter(Boolean).join(", ") : (detail.seller as any)?.full_name || "Nenhum vendedor atribuído"} />}
             {!isDisposal && <InfoRow label="Técnicos" value={(detail.technician_links || []).length ? (detail.technician_links || []).map((link: any) => link.employee?.full_name).filter(Boolean).join(", ") : (detail.technician as any)?.full_name || "Nenhum técnico atribuído"} />}

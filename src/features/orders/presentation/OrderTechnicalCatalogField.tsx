@@ -3,7 +3,7 @@ import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {X} from "lucide-react";
 import {CatalogSearchSelect} from "@/shared/ui/admin/CatalogCombobox";
 import {AdminButton,AdminDialog,BtnPrimary,BtnSecondary} from "@/shared/ui/admin/AdminLayout";
-import {FTextarea,FInput,FToggle} from "@/shared/ui/admin/AdminFormControls";
+import {FTextarea,FInput,FToggle,AdminFieldLabel} from "@/shared/ui/admin/AdminFormControls";
 import {loadTechnicalCatalog,technicalCatalogKey,loadTechnicalRelations,technicalRelationsKey,saveCustomTechnicalOption,type TechnicalCatalogKind} from "@/features/equipment/infrastructure/technical-catalog.repository";
 import {parseTechnicalPairs,formatTechnicalPairs,compatibleTechnicalOptions,technicalDropdownOptions,OTHER_TECHNICAL_OPTION,CUSTOM_TECHNICAL_PREFIX,isCustomTechnicalLabel,isValidCustomTechnicalLabel} from "@/features/equipment/domain/technical-catalog-text.mjs";
 
@@ -70,16 +70,16 @@ export function OrderTechnicalPairEditor({order,diagnosis,solution,onChange,disa
   <p className="text-xs font-semibold text-muted-foreground">Diagnóstico</p><p className="whitespace-pre-wrap break-words text-sm">{diagnosis||"Não informado"}</p>
   {solutionVisible&&<><p className="text-xs font-semibold text-muted-foreground">{solutionLabel}</p><p className="whitespace-pre-wrap break-words text-sm">{solution||"Não informada"}</p></>}
  </div>;
- return <div className="space-y-3">
-  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
-   <div><p className="mb-1 text-xs font-semibold">Componente {diagnosisRequired&&<span className="text-destructive">*</span>}</p><CatalogSearchSelect ariaLabel="Componente" value={component} placeholder="Pesquisar componente" options={technicalDropdownOptions(options.components,component)} onValueChange={selectComponent}/></div>
-   <div><p className="mb-1 text-xs font-semibold">Defeito constatado</p><CatalogSearchSelect ariaLabel="Defeito constatado" value={defect} disabled={!component} placeholder="Pesquisar defeito" options={technicalDropdownOptions(options.defects.filter(d=>!parsed.pairs.some(p=>p.component===component&&p.defect===d)),defect)} onValueChange={selectDefect}/></div>
-   {solutionVisible&&<div><p className="mb-1 text-xs font-semibold">{solutionLabel}</p><CatalogSearchSelect ariaLabel={solutionLabel} value={action} disabled={!defect} placeholder="Pesquisar ação compatível" options={technicalDropdownOptions(options.actions,action)} onValueChange={selectAction}/></div>}
+ return <div className="min-w-0 space-y-3">
+  <div className="grid min-w-0 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
+   <div className="min-w-0"><AdminFieldLabel label="Componente" required={diagnosisRequired}/><CatalogSearchSelect ariaLabel="Componente" value={component} placeholder="Pesquisar componente" options={technicalDropdownOptions(options.components,component)} onValueChange={selectComponent}/></div>
+   <div className="min-w-0"><AdminFieldLabel label="Defeito constatado" required={diagnosisRequired}/><CatalogSearchSelect ariaLabel="Defeito constatado" value={defect} disabled={!component} placeholder="Pesquisar defeito" options={technicalDropdownOptions(options.defects.filter(d=>!parsed.pairs.some(p=>p.component===component&&p.defect===d)),defect)} onValueChange={selectDefect}/></div>
+   {solutionVisible&&<div className="min-w-0"><AdminFieldLabel label={solutionLabel} required={diagnosisRequired}/><CatalogSearchSelect ariaLabel={solutionLabel} value={action} disabled={!defect} placeholder="Pesquisar ação compatível" options={technicalDropdownOptions(options.actions,action)} onValueChange={selectAction}/></div>}
    <AdminButton variant="tertiary" disabled={locked||!component||!defect||(solutionVisible&&!action)} onClick={add}>Adicionar</AdminButton>
   </div>
   {parsed.pairs.map((pair,index)=>{
    const actions=compatibleTechnicalOptions(entries,links,pair.component,pair.defect).actions;
-   return <div key={pair.component+" — "+pair.defect} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
+   return <div key={pair.component+" — "+pair.defect} className="grid gap-2 rounded-md border border-border p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center">
     <div className="min-w-0"><p className="text-xs text-muted-foreground">{pair.component}</p><p className="break-words text-sm font-medium">{pair.defect}</p></div>
     {solutionVisible&&<CatalogSearchSelect ariaLabel={solutionLabel+" — "+pair.defect} value={pair.action} placeholder="Selecionar ação compatível" options={technicalDropdownOptions(actions,pair.action)} onValueChange={v=>{if(v===OTHER_TECHNICAL_OPTION)openOther("solution",pair.component,pair.defect,index);else commit(parsed.pairs.map((p,i)=>i===index?{...p,action:v}:p));}}/>}
     <button type="button" className="justify-self-end rounded p-1 hover:bg-muted" aria-label={"Remover "+pair.defect} onClick={()=>commit(parsed.pairs.filter((_,i)=>i!==index))}><X size={16}/></button>
