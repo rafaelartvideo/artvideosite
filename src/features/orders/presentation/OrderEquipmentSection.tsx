@@ -446,10 +446,10 @@ export function OrderEquipmentSection({
               <div className={(rules.photos.equipment?.mode==="hidden"&&!otherImages.length?"hidden ":"")+"h-full min-w-0 overflow-hidden rounded-xl border border-dashed border-border bg-card p-3"}>
                 <div className="mb-3 flex items-start justify-between gap-2 md:min-h-[74px]">
                   <div className="min-w-0">
-                    <p className="text-sm font-black text-[#0d1b2e]">Foto do sintoma</p>
-                    <p className="mt-0.5 text-xs leading-5 text-[#5a6a82]">{intakeMode?"Confira as foto do sintoma ou da parte afetada enviadas pelo cliente.":"Registre o sintoma apresentado ou a parte afetada do equipamento."}</p>
+                    <p className="text-sm font-black text-[#0d1b2e]">Registros do sintoma</p>
+                    <p className="mt-0.5 text-xs leading-5 text-[#5a6a82]">{intakeMode?"Confira os registros do sintoma ou da parte afetada enviados pelo cliente.":"Registre o sintoma ou a parte afetada do equipamento com fotos e vídeos."}</p>
                   </div>
-                  <OrderImageDownloadMenu images={otherImages} label="foto do sintoma" />
+                  <OrderImageDownloadMenu images={otherImages} label="registros do sintoma" />
                 </div>
                 {!otherImages.length && isPending("photo_equipment") && <div className="mb-3"><ProvisionalEquipmentPhoto kind="equipment" onView={onViewImage}/></div>}
                 {(!provisionalActive || !isPending("photo_equipment") || otherImages.length > 0) && <OrderImagesField
