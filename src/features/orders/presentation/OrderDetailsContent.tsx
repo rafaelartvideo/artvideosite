@@ -89,10 +89,10 @@ export function OrderEquipmentDetailsSection({
               </div>
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Foto do sintoma</p>
-                  <OrderImageDownloadMenu images={equipmentImages} label="foto do sintoma" />
+                  <p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Registros do sintoma</p>
+                  <OrderImageDownloadMenu images={equipmentImages} label="registros do sintoma" />
                 </div>
-                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_equipment") ? <ProvisionalEquipmentPhoto kind="equipment" onView={onViewImage}/> : <AdminSectionEmpty compact>Nenhuma foto do sintoma cadastrada.</AdminSectionEmpty>}
+                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_equipment") ? <ProvisionalEquipmentPhoto kind="equipment" onView={onViewImage}/> : <AdminSectionEmpty compact>Nenhum registro do sintoma cadastrado.</AdminSectionEmpty>}
               </div>
             </div>
           )}
