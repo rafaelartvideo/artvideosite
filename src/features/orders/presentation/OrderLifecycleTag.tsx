@@ -3,10 +3,14 @@ import { cn } from "@/shared/domain/formatters";
 type OrderLifecycleStatus = "solved" | "completed";
 
 /** Etiquetas de ciclo de vida distintas das situações configuráveis da OS. */
-export function OrderLifecycleTag({ status, className }: {
+export function OrderLifecycleTag({ status, className, situation }: {
   status: OrderLifecycleStatus;
   className?: string;
+  situation?: string | { name?: string | null; slug?: string | null } | null;
 }) {
+  const name = typeof situation === "string" ? situation : situation?.slug || situation?.name;
+  const ready = String(name || "").trim().toLowerCase().replace(/[-_]+/g, " ") === "produto pronto";
+  if (status === "solved" && ready) return null;
   return <span className={cn(
     "inline-flex max-w-full items-center justify-center whitespace-nowrap border px-2.5 py-1 text-[10px] font-extrabold uppercase leading-none tracking-[0.06em]",
     status === "completed"
