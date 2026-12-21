@@ -1,3 +1,4 @@
+import { loadOrderPrintEquipmentPhotos } from "./loadOrderPrintEquipmentPhotos";
 import { loadPublicTrackingPrint } from "@/features/service-tracking/application/public-tracking-print";
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
@@ -89,6 +90,7 @@ export async function printServiceOrderA4({
     renderOrderPrintDocument(popup, configuredTemplate, {
       order: printOrder,
       publicTracking,
+      equipmentPhotos: await loadOrderPrintEquipmentPhotos(printOrder, configuredTemplate.selectedFields),
       employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, printOrder),
       checklist,
       checklistPhotoUrls,
