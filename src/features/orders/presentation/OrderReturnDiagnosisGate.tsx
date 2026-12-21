@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CircleHelp } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
+import { CheckCircle2 } from "lucide-react";
+import { AdminFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { supabase } from "@/lib/supabase";
 import {OrderTechnicalPairEditor} from "./OrderTechnicalCatalogField";
 import {hasTechnicalContent,hasCompleteTechnicalPairs} from "@/features/equipment/domain/technical-catalog-text.mjs";
@@ -100,45 +100,19 @@ export function OrderReturnDiagnosisGate({
         <p className="text-sm text-muted-foreground">
           Motivo do retorno: <span className="font-semibold text-foreground">{order.return_reason || "Não informado"}</span>
         </p>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="min-w-0">
           <OrderTechnicalPairEditor order={order} diagnosis={diagnosis} solution={solution} maxLength={400} disabled={busy || !canClassify} onChange={(d,s)=>{setDiagnosis(d);setSolution(s);}}/>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border pt-4">
-          <span id="return-damage-question" className="shrink-0 text-sm font-bold text-foreground">
-            Qual peça apresentou o defeito?
-          </span>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-3"
-            role="radiogroup" aria-labelledby="return-damage-question">
-            {DAMAGE_OPTIONS.map(option => {
-              const checked = damageKind === option.value;
-              return <div key={option.value} className="inline-flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={checked}
-                  disabled={busy || !canClassify}
-                  onClick={() => { setDamageKind(option.value); setError(""); }}
-                  className="inline-flex shrink-0 items-center gap-2 rounded-md py-1 text-sm font-semibold text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <span aria-hidden="true" className={"relative inline-flex h-[22px] w-10 shrink-0 items-center rounded-full transition-colors " + (checked ? "bg-primary" : "bg-[#cbd0d7] dark:bg-slate-600")}>
-                    <span className={"absolute left-[3px] h-4 w-4 rounded-full bg-white shadow-sm transition-transform " + (checked ? "translate-x-[18px]" : "translate-x-0")} />
-                  </span>
-                  {option.label}
-                </button>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button type="button" aria-label={`Ajuda sobre ${option.label}`}
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                      <CircleHelp size={15} aria-hidden="true" />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start" side="top" sideOffset={6}
-                    className="z-[350] w-72 max-w-[calc(100vw-2rem)] text-xs leading-relaxed text-popover-foreground">
-                    {option.description}
-                  </PopoverContent>
-                </Popover>
-              </div>;
-            })}
+        <div className="min-w-0 space-y-2 border-t border-border pt-4">
+          <AdminFieldLabel label="Qual peça apresentou o defeito?" required />
+          <div className="grid min-w-0 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Qual peça apresentou o defeito?">
+            {DAMAGE_OPTIONS.map(option => <label key={option.value} className={`flex min-w-0 items-start gap-3 rounded-lg border p-3 ${damageKind === option.value ? "border-primary bg-primary/5" : "border-border bg-card"}`}>
+              <input type="radio" name={"return-damage-"+order.id} value={option.value} checked={damageKind === option.value}
+                disabled={busy || !canClassify} onChange={() => { setDamageKind(option.value); setError(""); }}
+                className="mt-1 size-4 shrink-0 accent-primary" />
+              <span className="min-w-0 break-words"><span className="block text-sm font-semibold text-foreground">{option.label}</span>
+                <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{option.description}</span></span>
+            </label>)}
           </div>
         </div>
         {error && <p role="alert" className="text-sm font-semibold text-red-600 dark:text-red-400">{error}</p>}
@@ -146,8 +120,8 @@ export function OrderReturnDiagnosisGate({
     </Section>
     {footerHost && createPortal(
       <BtnPrimary onClick={() => { setError(""); setConfirmationOpen(true); }} disabled={!canConfirm}
-        className="h-10 min-w-28 gap-2 px-4">
-        <CheckCircle2 size={17} /> Confirmar
+        aria-label="Confirmar classificação" title="Confirmar classificação" className="h-10 w-10 min-w-0 shrink-0 !px-0 md:w-auto md:!px-4">
+        <CheckCircle2 size={17} /><span className="sr-only md:not-sr-only">Confirmar</span>
       </BtnPrimary>,
       footerHost,
     )}
