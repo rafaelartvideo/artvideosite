@@ -12,6 +12,7 @@ import {
   normalizeDigits,
 } from "@/shared/domain/formatters";
 import { PRINT_FIELD_REGISTRY, normalizePrintSelectedFields } from "./print-field-registry";
+import { quotePrintLineTotal, quotePrintUnitPrice } from "./quote-print-pricing.mjs";
 import type { OrderChecklist } from "@/features/checklists/domain/checklist";
 import type { PrintTemplateEditorValue } from "./print-template";
 
@@ -99,8 +100,8 @@ function resolveField(key: string, context: PrintOrderContext): string {
   const history = context.history || [];
   const quote = context.quote;
   const quoteItems: any[] = Array.isArray(quote?.items) ? quote.items : [];
-  const quoteProductsTotal = quoteItems.filter(item=>item.item_type==="product").reduce((sum,item)=>sum+Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0),0);
-  const quoteServicesTotal = quoteItems.filter(item=>item.item_type!=="product").reduce((sum,item)=>sum+Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0),0);
+  const quoteProductsTotal = quoteItems.filter(item=>item.item_type==="product").reduce((sum,item)=>sum+quotePrintLineTotal(item),0);
+  const quoteServicesTotal = quoteItems.filter(item=>item.item_type!=="product").reduce((sum,item)=>sum+quotePrintLineTotal(item),0);
   const quoteSubtotal = quoteProductsTotal+quoteServicesTotal;
   const quoteDiscount = quote?.discount_type==="percentage" ? quoteSubtotal*Number(quote.discount_value||0)/100 : Number(quote?.discount_value||0);
   const formattedZip = address.zip_code ? formatZipCode(String(address.zip_code)) : null;
@@ -171,8 +172,8 @@ function resolveField(key: string, context: PrintOrderContext): string {
     "quote.total": quote ? money(Math.max(0,quoteSubtotal-quoteDiscount)) : null,
     "quote_items.title": quoteItems.map(item=>item.title_snapshot).join("\\n"),
     "quote_items.quantity": quoteItems.map(item=>text(item.quantity)).join("\\n"),
-    "quote_items.unit_price": quoteItems.map(item=>money(item.unit_price)).join("\\n"),
-    "quote_items.total": quoteItems.map(item=>money(Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0))).join("\\n"),
+    "quote_items.unit_price": quoteItems.map(item=>money(quotePrintUnitPrice(item))).join("\\n"),
+    "quote_items.total": quoteItems.map(item=>money(quotePrintLineTotal(item))).join("\\n"),
     "resolution.diagnosis": order.diagnosis,
     "resolution.solution": order.solution,
     "resolution.solved_at": date(order.solved_at),
@@ -390,12 +391,12 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
             "</div>" + descriptionHtml + "</td>";
         }
         const value = field.key === "quote_items.quantity" ? String(item.quantity || 0) :
-          field.key === "quote_items.unit_price" ? money(item.unit_price) :
-          field.key === "quote_items.total" ? money(Number(item.quantity || 0) * Number(item.unit_price || 0) + Number(item.additional_cost || 0)) : "";
+          field.key === "quote_items.unit_price" ? money(quotePrintUnitPrice(item)) :
+          field.key === "quote_items.total" ? money(quotePrintLineTotal(item)) : "";
         return "<td" + numeric(field.key) + ">" + escapeHtml(value) + "</td>";
       }).join("") + "</tr>").join("");
       const subtotalValue = context.quote ? escapeHtml(money((context.quote.items || []).reduce((sum, item) =>
-        sum + Number(item.quantity || 0) * Number(item.unit_price || 0) + Number(item.additional_cost || 0), 0))) : "";
+        sum + quotePrintLineTotal(item), 0))) : "";
       const footer = !context.quote ? "" : columns.length === 1
         ? "<tfoot><tr class='subtotal-row'><th scope='row'>Subtotal: " + subtotalValue + "</th></tr></tfoot>"
         : "<tfoot><tr class='subtotal-row'><th scope='row' colspan='" + (columns.length - 1) +
