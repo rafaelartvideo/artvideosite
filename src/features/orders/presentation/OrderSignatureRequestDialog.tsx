@@ -1,3 +1,4 @@
+import { loadOrderPrintEquipmentPhotos } from "../application/loadOrderPrintEquipmentPhotos";
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
@@ -335,6 +336,7 @@ export function OrderSignatureRequestDialog({
       const printContext = {
         order,
         publicTracking: await loadPublicTrackingPrint(order, configuredTemplate.selectedFields),
+        equipmentPhotos: await loadOrderPrintEquipmentPhotos(order, configuredTemplate.selectedFields),
         checklist,
         checklistPhotoUrls,
         usedItems,
