@@ -19,7 +19,9 @@ test("Retorno exibe classificação, usa labels do CRM e evita sobreposição no
     assert.ok((await transformWithEsbuild(read(name),name+".tsx",{loader:"tsx"})).code);
   }
   assert.match(read("OrderDetailsContent"),/Classificação do retorno/);
-  assert.match(read("OrderReturnDiagnosisGate"),/type="radio"/);
+  assert.match(read("OrderReturnDiagnosisGate"),/role="switch" aria-checked=\{checked\}/);
+  assert.doesNotMatch(read("OrderReturnDiagnosisGate"),/type="radio"/);
+  assert.match(read("OrderReturnDiagnosisGate"),/setDamageKind\(current => current === option.value \? "" : option.value\)/);
   assert.match(read("OrderTechnicalCatalogField"),/AdminFieldLabel label="Defeito constatado"/);
   assert.match(read("OrderDetailsActions"),/ResizeObserver/);
   assert.match(read("OrderDetailsActions"),/aria-label="Iniciar devolução"/);
