@@ -272,6 +272,7 @@ export function MobileDeviceCapturePage() {
   const coverGalleryInputRef = useRef<HTMLInputElement>(null);
   const equipmentInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const videoCameraInputRef = useRef<HTMLInputElement>(null);
 
   const removeCapturePhoto=async(photo:QuoteCapturePhoto)=>{
     if(!pairing||removingQuotePhoto!==null||!(captureContext==="quote"?quoteCanRemove:captureCanRemove)||photo.state!=="received")return;
@@ -633,7 +634,7 @@ export function MobileDeviceCapturePage() {
       try{const state = await connectDeviceCaptureSession(pairing.sessionId,pairing.token); applyQuotePhotoState(state); if(state.expires_at)setExpiresAt(String(state.expires_at)); setConnectionInterrupted(false);}catch{/* Próxima atualização da sessão recupera a galeria. */}
       if (captureContext === "product") setHasCover(result.hasCover);
       setNotice({
-        text: result.isVideo ? "Vídeo enviado para o computador." : captureContext === "quote" ? "Foto enviada. Aguardando confirmação do computador." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do sintoma enviada para o computador.",
+        text: result.isVideo ? "Vídeo adicionado aos registros do sintoma." : captureContext === "quote" ? "Foto enviada. Aguardando confirmação do computador." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto adicionada aos registros do sintoma.",
         type: "success",
       });
       return true;
@@ -879,8 +880,8 @@ export function MobileDeviceCapturePage() {
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eef5ff] text-[#0057e7]"><Camera size={18}/></span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-black text-[#0d1b2e]">{captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Foto da capa" : "Foto do sintoma"}</h2>
-              <p className="text-xs text-[#5a6a82]">{captureContext === "registration" ? "A foto enviada aparece no formulário do computador." : captureContext === "product" ? "Envie ou substitua apenas a foto principal do produto." : "As fotos aparecem automaticamente na OS do computador."}</p>
+              <h2 className="text-sm font-black text-[#0d1b2e]">{captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Foto da capa" : "Registros do sintoma"}</h2>
+              <p className="text-xs text-[#5a6a82]">{captureContext === "registration" ? "A foto enviada aparece no formulário do computador." : captureContext === "product" ? "Envie ou substitua apenas a foto principal do produto." : "As fotos e os vídeos aparecem automaticamente na OS do computador."}</p>
             </div>
           </div>
           {captureContext !== "order" ? <>
@@ -911,15 +912,23 @@ export function MobileDeviceCapturePage() {
               </button>
               <button type="button" disabled={photoCount >= 5 || uploadingKind !== null || pendingPhoto !== null} onClick={() => equipmentInputRef.current?.click()}
                 className="flex min-h-16 items-center justify-between gap-3 rounded-xl border border-[#0d1b2e]/10 bg-white px-4 text-left disabled:opacity-45">
-                <span><span className="block text-sm font-black text-[#0d1b2e]">Foto do sintoma</span><span className="mt-0.5 block text-xs text-[#5a6a82]">Sintoma apresentado ou parte afetada</span></span>
+                <span><span className="block text-sm font-black text-[#0d1b2e]">Fotografar sintoma</span><span className="mt-0.5 block text-xs text-[#5a6a82]">Sintoma apresentado ou parte afetada</span></span>
                 {uploadingKind === "equipment" ? <Loader2 className="shrink-0 animate-spin text-[#0057e7]" size={20}/> : <ImagePlus className="shrink-0 text-[#5a6a82]" size={20}/>}
               </button>
             </div>
-            <button type="button" disabled={videoCount >= MAX_ORDER_VIDEOS || uploadingKind !== null || pendingPhoto !== null} onClick={() => videoInputRef.current?.click()}
-              className="mt-3 flex min-h-16 w-full items-center justify-between gap-3 rounded-xl border border-[#0d1b2e]/10 bg-white px-4 text-left disabled:opacity-45">
-              <span><span className="block text-sm font-black text-[#0d1b2e]">Vídeo do equipamento</span><span className="mt-0.5 block text-xs text-[#5a6a82]">Grave ou escolha um vídeo · {videoCount} de {MAX_ORDER_VIDEOS} · até 50 MB</span></span>
-              {uploadingKind === "equipment" ? <Loader2 className="shrink-0 animate-spin text-[#0057e7]" size={20}/> : <Video className="shrink-0 text-[#5a6a82]" size={20}/>}
-            </button>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button type="button" disabled={videoCount >= MAX_ORDER_VIDEOS || uploadingKind !== null || pendingPhoto !== null} onClick={() => videoCameraInputRef.current?.click()}
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0057e7]/25 bg-[#eef5ff] px-2 text-sm font-black text-[#0057e7] disabled:opacity-45">
+                <Video size={18} className="shrink-0"/> Gravar vídeo
+              </button>
+              <button type="button" disabled={videoCount >= MAX_ORDER_VIDEOS || uploadingKind !== null || pendingPhoto !== null} onClick={() => videoInputRef.current?.click()}
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0d1b2e]/10 bg-white px-2 text-sm font-black text-[#0d1b2e] disabled:opacity-45">
+                <ImagePlus size={18} className="shrink-0"/> Selecionar vídeo
+              </button>
+            </div>
+            <p aria-live="polite" className="mt-2 text-center text-xs text-[#5a6a82]">{videoCount} de {MAX_ORDER_VIDEOS} vídeos · até 50 MB cada</p>
+            <input ref={videoCameraInputRef} type="file" accept="video/*" capture="environment" className="hidden"
+              onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; sendOrderVideo(file); }}/>
             <input ref={videoInputRef} type="file" accept="video/*" className="hidden"
               onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; sendOrderVideo(file); }}/>
             {photoCount >= 5 && <div className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-700"><CheckCircle2 size={16}/> Limite de 5 fotos atingido.</div>}
@@ -929,7 +938,7 @@ export function MobileDeviceCapturePage() {
               onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; previewOrderPhoto("equipment", file); }}/>
             {pendingPhoto && (
               <div ref={photoPreviewRef} className="mt-4 space-y-3 rounded-xl border border-[#0057e7]/20 bg-[#f8fafc] p-3">
-                <h3 className="text-sm font-black text-[#0d1b2e]">Revisar foto {pendingPhoto.kind === "label" ? "da etiqueta" : "do equipamento"}</h3>
+                <h3 className="text-sm font-black text-[#0d1b2e]">Revisar foto {pendingPhoto.kind === "label" ? "da etiqueta" : "do sintoma"}</h3>
                 <div className="mx-auto aspect-square w-full max-w-[320px] overflow-hidden rounded-xl bg-[#0d1b2e]">
                   {previewUrl && <img src={previewUrl} alt="Prévia da foto" className="h-full w-full object-contain" style={{ transform: `rotate(${photoRotation}deg)` }} />}
                 </div>
