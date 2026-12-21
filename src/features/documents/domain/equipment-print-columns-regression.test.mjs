@@ -127,3 +127,19 @@ test("orçamento só está disponível nos documentos da OS quando existe uma pr
   assert.match(detail,/!isPrintableQuoteStatus\(quote\?\.status\)/);
   assert.ok((await transformWithEsbuild(detail,"OrderDetailsPage.tsx",{loader:"tsx"})).code.length>0);
 });
+
+test("preço unitário impresso incorpora custo adicional sem mudar o total do item", async()=>{
+  const {quotePrintLineTotal,quotePrintUnitPrice}=await import("./quote-print-pricing.mjs");
+  const item={item_type:"service",quantity:1,unit_price:590,additional_cost:260};
+  assert.equal(quotePrintUnitPrice(item),850);
+  assert.equal(quotePrintLineTotal(item),850);
+  assert.equal(item.unit_price,590);
+  const multi={quantity:2,unit_price:590,additional_cost:260};
+  assert.equal(quotePrintUnitPrice(multi),720);
+  assert.equal(quotePrintLineTotal(multi),1440);
+  assert.equal(quotePrintUnitPrice({quantity:1,unit_price:90,additional_cost:0}),90);
+  const printer=read("src/features/documents/domain/order-print-document.ts");
+  assert.match(printer, /"quote_items.unit_price": quoteItems.map\(item=>money\(quotePrintUnitPrice\(item\)\)\)/);
+  assert.match(printer, /field.key === "quote_items.unit_price" \? money\(quotePrintUnitPrice\(item\)\)/);
+  assert.match(printer, /field.key === "quote_items.total" \? money\(quotePrintLineTotal\(item\)\)/);
+});
