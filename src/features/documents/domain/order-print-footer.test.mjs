@@ -108,3 +108,20 @@ test("signature CPF is independently configurable; employee is private by defaul
   assert.match(helper,/show_employee_signature_cpf !== true/);
   assert.match(helper,/eq\("organization_id", order.organization_id\)/);
 });
+
+test("PDF customer-facing quote prints R$ 850 for both unit and total with an additional amount", () => {
+  const template = {
+    name: "Orçamento", document_type: "ORCAMENTO", orientation: "portrait",
+    selectedFields: new Set(["quote_items.title","quote_items.quantity","quote_items.unit_price","quote_items.total","quote.total"]),
+    layout: {font_family:"Arial",body_font_size:10,label_font_size:8,section_title_font_size:9,line_height:1.2,
+      section_spacing:4,field_spacing:2,section_style:"lines",show_section_borders:true,show_field_borders:false},
+  };
+  const rendered=buildOrderPrintDocumentHtml(template,{order:{os_number:727},quote:{items:[
+    {item_type:"service",title_snapshot:"Manutenção de TV",quantity:1,unit_price:590,additional_cost:260},
+  ]}});
+  const row=rendered.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] || "";
+  assert.match(row,/Manutenção de TV/);
+  assert.equal((row.match(/R\$\s*850,00/g)||[]).length,2);
+  assert.doesNotMatch(row,/590,00|260,00/);
+  assert.match(rendered,/Subtotal[\s\S]*?R\$\s*850,00/);
+});
