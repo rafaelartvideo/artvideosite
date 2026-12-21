@@ -212,7 +212,7 @@ export function OrdersKanban({ filteredOrders, situations, serviceTypeSituations
 
                 {!isCancelled(order) && (order.completed_at
                   ? <OrderLifecycleTag status="completed" className="mt-2" />
-                  : order.is_solved ? <OrderLifecycleTag status="solved" className="mt-2" /> : null)}
+                  : order.is_solved ? <OrderLifecycleTag status="solved" situation={order.situation} className="mt-2" /> : null)}
                 {order.cannot_be_solved && !isCancelled(order) && <span className="mt-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold uppercase text-amber-700">⚠ OS não solucionável</span>}
 
                 {(canEdit && !order.is_solved && !isCancelled(order) || canCancel(order)) && <div className="mt-3 flex items-center justify-end gap-2 border-t border-border pt-3" onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
