@@ -255,12 +255,13 @@ test("navegação da OS distingue retorno de fechamento de modal", () => {
     "src/features/orders/presentation/OrderDetailsPage.tsx",
     "src/features/registrations/presentation/RegistrationDetails.tsx",
     "src/features/customers/presentation/CustomerDetailsPage.tsx",
-    "src/features/terms/presentation/WarrantyTemplateEditor.tsx",
   ]) {
     const source=read(path);
     assert.match(source, />Voltar<\/BtnSecondary>/, path);
     assert.doesNotMatch(source, />Voltar para a OS<\/BtnSecondary>/, path);
   }
+  const warranty=read("src/features/terms/presentation/WarrantyTemplateEditor.tsx");
+  assert.match(warranty, /<BtnSecondary onClick=\{onClose\} disabled=\{saving\}>Fechar<\/BtnSecondary>/);
   const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
   assert.match(actions,/ariaLabel="Voltar" title="Voltar"/);
   assert.match(actions,/<ArrowLeft size=\{17\}/);

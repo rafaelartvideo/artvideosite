@@ -583,7 +583,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
       onClose={() => { if (!recurring.cancelMutation.isPending) { setCancelRecurringEntry(null); setCancellationReason(""); } }}
       title="Cancelar recorrência" description={cancelRecurringEntry.title} className="max-w-lg"
       footer={<div className="flex flex-wrap justify-end gap-2">
-        <AdminButton variant="secondary" disabled={recurring.cancelMutation.isPending} onClick={() => { setCancelRecurringEntry(null); setCancellationReason(""); }}>Voltar</AdminButton>
+        <AdminButton variant="secondary" disabled={recurring.cancelMutation.isPending} onClick={() => { setCancelRecurringEntry(null); setCancellationReason(""); }}>Fechar</AdminButton>
         <AdminButton variant="danger" loading={recurring.cancelMutation.isPending} onClick={() => void cancelRecurring()}><CircleX size={16} /> Confirmar cancelamento</AdminButton>
       </div>}>
       <div className="space-y-4">

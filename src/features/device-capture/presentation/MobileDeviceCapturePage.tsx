@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { Camera, CheckCircle2, Download, Hash, ImagePlus, Loader2, RotateCcw, RotateCw, ScanLine, Send, Smartphone, Trash2, Unplug, Video, Wifi, WifiOff } from "lucide-react";
+import { X, Camera, CheckCircle2, Download, Hash, ImagePlus, Loader2, RotateCcw, RotateCw, ScanLine, Send, Smartphone, Trash2, Unplug, Video, Wifi, WifiOff } from "lucide-react";
 import { isOrderVideoFile, MAX_ORDER_VIDEO_BYTES, MAX_ORDER_VIDEOS } from "@/features/orders/domain/order-image";
 import { useLocation, useParams } from "react-router";
 const isVideoMime = (mime?: string) => String(mime || "").startsWith("video/");
@@ -962,7 +962,7 @@ export function MobileDeviceCapturePage() {
           {isVideoMime(viewQuotePhoto.mime_type)?<video src={viewQuotePhoto.url} controls playsInline preload="metadata" aria-label={viewQuotePhoto.file_name} className="max-h-[80dvh] max-w-full" onClick={event=>event.stopPropagation()}/>:<img src={viewQuotePhoto.url} alt={viewQuotePhoto.file_name} className="max-h-[80dvh] max-w-full object-contain" onClick={event=>event.stopPropagation()}/>}
           <div className="flex items-center gap-2" onClick={event=>event.stopPropagation()}>
             {(captureContext==="quote"?quoteCanRemove:captureCanRemove)&&(captureContext==="quote"?quotePhotos:capturePhotos).some(photo=>photo.id===viewQuotePhoto.id&&photo.state==="received")&&<button type="button" disabled={removingQuotePhoto!==null} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" onClick={()=>void removeCapturePhoto(viewQuotePhoto)}>{removingQuotePhoto===viewQuotePhoto.id?<Loader2 size={16} className="animate-spin"/>:<Trash2 size={16}/>} Remover</button>}
-            <button type="button" className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#0d1b2e]" onClick={()=>setViewQuotePhoto(null)}>Fechar</button>
+            <button type="button" className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#0d1b2e]" onClick={()=>setViewQuotePhoto(null)}><X size={14} className="inline-block mr-1 align-middle" aria-hidden="true"/>Fechar</button>
           </div>
         </div>}
         {captureContext === "order" && <MobileEntryChecklist sessionId={pairing.sessionId} token={pairing.token} onUnconfirmedFiles={keepUnconfirmedFiles} />}

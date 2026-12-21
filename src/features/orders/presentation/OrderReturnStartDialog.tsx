@@ -148,7 +148,7 @@ export function OrderReturnStartDialog({
     minimizedTitle={dialogTitle}
     className="max-w-lg"
     footer={<div className="flex w-full flex-wrap justify-end gap-2">
-      <BtnSecondary onClick={onClose} disabled={processing}>{isReopening || expired ? "Cancelar" : "Voltar"}</BtnSecondary>
+      <BtnSecondary onClick={onClose} disabled={processing}>Fechar</BtnSecondary>
       {isReopening && <BtnPrimary disabled={processing || loading || reason.trim().length < 5} onClick={() => void process("new")}>
         <RotateCcw size={15} /> {processing ? "Reabrindo..." : "Confirmar"}
       </BtnPrimary>}

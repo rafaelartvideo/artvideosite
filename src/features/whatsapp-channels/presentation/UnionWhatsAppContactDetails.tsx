@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { ArrowLeft, CalendarDays, History, ExternalLink, FileText, Image as ImageIcon, Link as LinkIcon, LoaderCircle, Music2, Pencil, Play, Video } from "lucide-react";
+import { X, ArrowLeft, CalendarDays, History, ExternalLink, FileText, Image as ImageIcon, Link as LinkIcon, LoaderCircle, Music2, Pencil, Play, Video } from "lucide-react";
 import { WhatsAppContactAvatar, formatWhatsAppPhone } from "./WhatsAppInboxVisuals";
 import {
   listUnionWhatsAppSharedItems, listContactOnlyHistoricalSharedItems, getHistoricalWhatsAppMedia,
@@ -320,7 +320,7 @@ function ContactDetailsContent({conversation,archiveContact,organizationId,gende
     {previewError&&<div role="alert" className={inline?"fixed bottom-4 left-4 right-4 z-[80] rounded-lg border border-destructive/30 bg-card p-3 text-xs text-destructive":"pointer-events-auto absolute bottom-4 left-4 right-4 z-50 rounded-lg border border-destructive/30 bg-card p-3 text-xs text-destructive"}>
       {previewError}
       <button type="button" className="ml-3 font-semibold underline"
-        onClick={()=>setPreviewError("")}>Fechar</button>
+        onClick={()=>setPreviewError("")}><X size={14} className="inline-block mr-1 align-middle" aria-hidden="true"/>Fechar</button>
     </div>}
   </div>;
 }

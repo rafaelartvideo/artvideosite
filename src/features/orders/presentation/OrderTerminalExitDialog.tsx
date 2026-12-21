@@ -376,7 +376,7 @@ export function OrderTerminalExitDialog({
     preparingKey={orderId+":"+outcome}
     preparingText={outcome==="disposal_confirmed"?"Preparando descarte...":"Preparando devolução..."}
     footer={step==="form" ? <div className="flex flex-wrap justify-end gap-2">
-      <AdminButton variant="secondary" disabled={submitting||uploading} onClick={onClose}>Voltar</AdminButton>
+      <AdminButton variant="secondary" disabled={submitting||uploading} onClick={onClose}>Fechar</AdminButton>
       {attempt&&<AdminButton variant="quaternary" disabled={submitting||uploading||loading||signedRequests.length>0} onClick={()=>setCancelConfirm(true)}><Ban size={16}/> Cancelar</AdminButton>}
       <AdminButton disabled={initiating?!canStart:!canFinish} loading={submitting} onClick={()=>void (initiating?beginReturn():confirm())}>
         {initiating?<>Confirmar <ArrowRight size={16}/></>:<><CheckCircle2 size={16}/> Confirmar</>}

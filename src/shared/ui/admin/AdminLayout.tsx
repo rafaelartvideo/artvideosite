@@ -18,6 +18,8 @@ export type AdminButtonSize = "sm" | "md" | "lg";
 const AdminPageCloseContext = React.createContext<{ onClose: () => void; requestClose: () => void } | null>(null);
 // Ações de retorno ficam compactas apenas nas toolbars mobile de todos os módulos.
 const AdminStickyToolbarContext = React.createContext(false);
+// Um fechamento de modal não é navegação para a etapa anterior.
+const AdminDialogDismissContext = React.createContext<(() => void) | null>(null);
 
 type AdminButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type"> & {
   variant?: AdminButtonVariant;
@@ -60,11 +62,15 @@ export function AdminButton({
 }: AdminButtonProps) {
   const pageClose = React.useContext(AdminPageCloseContext);
   const inStickyToolbar = React.useContext(AdminStickyToolbarContext);
+  const dialogDismiss = React.useContext(AdminDialogDismissContext);
   // UI centralizada para ações de retorno em todos os módulos do CRM.
   // Botões com ícone próprio já possuem JSX como filhos e não recebem ícone duplicado.
-  const isBackAction = typeof children === "string" && /^voltar(?:\s|$)/i.test(children.trim());
+  const isCloseAction = typeof children === "string" && (/^fechar$/i.test(children.trim()) || (/^voltar$/i.test(children.trim()) && Boolean(dialogDismiss && onClick === dialogDismiss)));
+  const isBackAction = typeof children === "string" && !isCloseAction && /^voltar(?:\s|$)/i.test(children.trim());
   const mobileBackOnly = inStickyToolbar && isBackAction;
-  const renderedChildren = isBackAction
+  const renderedChildren = isCloseAction
+    ? <><X size={17} className="shrink-0" aria-hidden="true" /><span>Fechar</span></>
+    : isBackAction
     ? <><ArrowLeft size={17} className="shrink-0" aria-hidden="true" /><span className={mobileBackOnly ? "hidden sm:inline" : undefined}>{children}</span></>
     : children;
   const resolvedOnClick = pageClose && onClick && onClick === (pageClose.onClose as unknown as typeof onClick)
@@ -111,7 +117,7 @@ export function AdminButton({
     onClick={handleClick}
     disabled={disabled || resolvedLoading}
     aria-busy={resolvedLoading || buttonProps["aria-busy"] === true ? true : undefined}
-    aria-label={buttonProps["aria-label"] ?? ariaLabel ?? (mobileBackOnly ? String(children).trim() : undefined)}
+    aria-label={buttonProps["aria-label"] ?? ariaLabel ?? (isCloseAction ? "Fechar" : mobileBackOnly ? String(children).trim() : undefined)}
     data-admin-back-action={mobileBackOnly ? "true" : undefined}
     data-admin-button-variant={effectiveVariant}
     data-admin-state-action={pauseOrDeactivate ?? undefined}
@@ -637,7 +643,7 @@ export function AdminDialog({
           {children}
         </div>
       </div>
-      {!showPreparation && footer && <div data-admin-dialog-footer="true" className={cn("flex shrink-0 flex-wrap items-center justify-end gap-2 [&>div]:max-w-full [&>div.flex:not(.flex-col):not(.flex-col-reverse)]:justify-end border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}>{footer}</div>}
+      {!showPreparation && footer && <div data-admin-dialog-footer="true" className={cn("flex shrink-0 flex-wrap items-center justify-end gap-2 [&>div]:max-w-full [&>div.flex:not(.flex-col):not(.flex-col-reverse)]:justify-end border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}><AdminDialogDismissContext.Provider value={onClose}>{footer}</AdminDialogDismissContext.Provider></div>}
     </DialogContent>
   </Dialog>;
 }
