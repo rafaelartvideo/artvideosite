@@ -375,3 +375,9 @@ test("série obrigatória segue o vínculo do equipamento e valida o valor canô
  assert.match(migration,/v_field,\(select f.default_required/);
  assert.match(migration,/v_serial,\(select f.default_required/);
 });
+
+test("Editar OS usa ação contornada com contraste e rótulo acessível",()=>{
+ const s=readFileSync("src/features/orders/presentation/OrderDetailsActions.tsx","utf8");
+ assert.match(s,/<AdminButton variant="tertiary" onClick=\{onEdit\} aria-label="Editar OS" title="Editar OS"/);
+ assert.match(s,/<Pencil[^>]*\/><span className="sr-only md:not-sr-only">Editar OS<\/span>/);
+});

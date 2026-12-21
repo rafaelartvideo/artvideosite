@@ -1461,17 +1461,6 @@ def parse_extension_presence(raw, endpoints):
 _PRESENCE_ENDPOINTS = {}
 
 
-def extension_presence_snapshot(config, dry_run):
-    if dry_run:
-        return []
-    endpoints = _PRESENCE_ENDPOINTS.get(config["organization_id"], set())
-    if not endpoints:
-        return []
-    if len(endpoints) > 120:
-        # Fail closed rather than report a truncated inventory as disconnected.
-        return []
-    return parse_extension_presence(strip_ansi(asterisk("pjsip show contacts")), endpoints)
-
 
 def remember_presence_inventory(config, payload):
     endpoints = payload.get("history_endpoints")
@@ -1702,15 +1691,6 @@ def cycle(dry_run=False):
                 if len(capabilities["features"])<32:capabilities["features"].append("queue-routing-v1")
         except (ImportError,OSError):
             pass  # Incomplete installation must not interrupt existing calls or login.
-    poll = {"action":"poll", "telemetry": telemetry, **capabilities}
-    try:
-        presence = extension_presence_snapshot(config, dry_run)
-        if presence:
-            prospective = {**poll, "extension_presence": presence}
-            if len(json.dumps(prospective, separators=(",", ":"), ensure_ascii=True).encode("utf-8")) <= 15000:
-                capabilities["extension_presence"] = presence
-    except Exception as exc:
-        print("Presença dos ramais indisponível: " + type(exc).__name__, file=sys.stderr)
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
     remember_presence_inventory(config, payload)
     if "universal_report" in capabilities:_mark_report_sent("universal",universal_report_state(capabilities["universal_report"]))
@@ -1994,12 +1974,38 @@ def main():
                 elif args.action=="once":
                     cycle(args.dry_run)
                 elif args.action=="run":
-                    while True:
-                        try:
-                            cycle()
-                        except Exception as exc:
-                            print("Agente: " + str(exc),file=sys.stderr,flush=True)
-                        time.sleep(30)
+                    try:
+                        from extension_presence import Watcher
+                        watcher=Watcher()
+                    except Exception:
+                        watcher=None
+                        print('Observador de ramais indisponivel; operacao normal preservada.',file=sys.stderr)
+                    try:
+                        while True:
+                            try:
+                                cycle()
+                            except Exception as exc:
+                                print("Agente: " + str(exc),file=sys.stderr,flush=True)
+                            if watcher is None:
+                                time.sleep(30)
+                                continue
+                            try:
+                                config=json.loads(AGENT_CONFIG.read_text())
+                                watcher.sync_inventory(_PRESENCE_ENDPOINTS.get(config["organization_id"],set()))
+                            except Exception:
+                                time.sleep(30)
+                                continue
+                            until=time.monotonic()+30
+                            def report_presence(items):
+                                if not items:return
+                                reply=signed_request({"action":"report_extension_presence","extension_presence":items})
+                                if reply.get("accepted") is not True:
+                                    raise AgentError("Presença não confirmada.")
+                            while time.monotonic()<until:
+                                watcher.step(lambda endpoints:parse_extension_presence(strip_ansi(asterisk("pjsip show contacts")),endpoints),
+                                             report_presence,min(0.25,until-time.monotonic()))
+                    finally:
+                        if watcher is not None:watcher.close()
     except Exception as exc:
         print("Erro: " + str(exc),file=sys.stderr)
         return 1

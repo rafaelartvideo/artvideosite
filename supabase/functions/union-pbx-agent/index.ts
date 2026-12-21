@@ -555,6 +555,17 @@ Deno.serve(async request=>{
       if(error || data?.accepted!==true) return respond({error:"Disponibilidade não confirmada"},503);
       return respond({accepted:true,acknowledged:data.acknowledged});
     }
+    if(body.action==="report_extension_presence"){
+      const items=body.extension_presence;
+      if(!Array.isArray(items)||items.length<1||items.length>120||
+         !items.every(item=>isRecord(item)&&typeof item.observed_at==="string"&&
+           /^\d{4}-\d\d-\d\dT/.test(item.observed_at))) return respond({error:"Presença inválida"},400);
+      const result=await admin.rpc("pbx_record_extension_presence_v1",{
+        p_agent_id:agent.id,p_sequence:seq,p_presence:items
+      });
+      if(result.error)return respond({error:"Presença não confirmada"},503);
+      return respond({accepted:true,acknowledged:result.data});
+    }
     if(body.action==="report_calls"){
       if(body.records===undefined&&body.recording_transfer&&typeof body.recording_transfer==='object'&&!Array.isArray(body.recording_transfer)){
         return await recordingTransfer(admin,agent,body.recording_transfer as Record<string,unknown>,url,key,isPlatform);

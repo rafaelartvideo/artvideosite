@@ -1,15 +1,22 @@
-# Histórico de conexões dos ramais
+# Presença de ramais por eventos (Asterisk AMI)
+O agente usa uma sessão AMI de leitura, local (127.0.0.1:5038), escutando ContactStatus. O envio assinado ocorre apenas quando muda o estado observado; Updated (renovação do contato) não inicia sessão. Os ramais gerenciados usam um contato por endpoint. O legado union-301 é reconciliado quando recebe um evento, para não presumir desconexão se houver mais de um contato.
+Reconciliação geral na inicialização, reconexão e a cada 600 segundos. Falhas do fluxo ficam como desconhecidas; sessões não são inventadas. O heartbeat de provisionamento continua a cada 30 segundos, sem consultar a presença de todos os ramais. O painel recebe um sinal Realtime restrito à empresa e usa contador local. Os horários indicam a observação pelo Asterisk, que pode detectar perda de rede com atraso de qualificação/expiração.
 
-O histórico é independente do login do CRM, das filas e do registro de chamadas.
-O agente observa os contatos PJSIP em seu ciclo assinado existente (normalmente a cada 30 segundos, além do tempo de processamento). Contatos alcançáveis são contabilizados; contatos sem qualificação ou sem confirmação são exibidos como desconhecidos. Quando a coleta fica interrompida por mais de 120 segundos, a sessão é limitada à última confirmação; o sistema não inventa logout nem contabiliza o intervalo perdido. A conexão inicial é a primeira observação, não necessariamente o instante do REGISTER. Não há reconstrução de sessões anteriores à ativação.
+## Ativação na VPS (necessária)
+1. Conferir que o AMI existente escuta exclusivamente loopback e que o arquivo de configuração não será sobrescrito. Não reutilizar o usuário de recarga de filas nem ampliar suas permissões.
+2. Criar uma conta dedicada em manager.conf (ou include aprovado) com segredo aleatório exclusivo:
+```ini
+[union-presence]
+secret=<segredo aleatório de 64 caracteres>
+deny=0.0.0.0/0.0.0.0
+permit=127.0.0.1/255.255.255.255
+read=system
+write=none
+eventfilter=Event: ContactStatus
+```
+   Proteger /etc/union-pbx-agent/presence-manager.json com proprietário root, modo 0600, conteúdo JSON com username e secret correspondentes. Não registrar segredos. Validar config e recarregar somente o manager em janela segura; não reiniciar Asterisk.
+3. Copiar os arquivos revisados agent.py e extension_presence.py para /opt/union-pbx-agent/ após backup e checagem de divergências locais. Executar py_compile e teste de presença em staging. Reiniciar somente os serviços do agente (incluindo perfis habilitados), não o Asterisk.
+4. Confirmar login AMI com Events: on, assinatura e admissão dos reports, ausência de consultas de contatos a cada poll, conexão/desconexão e reconciliação. Testar interrupção de AMI e rede, e presença de duas empresas. Sem essas credenciais o listener permanece inativo; a UI mostra ausência de confirmação, não inventa sessões.
+5. Reversão: parar os agentes atualizados, restaurar os arquivos anteriores em janela segura, remover somente a conta AMI dedicada se necessário. Não apagar o histórico.
 
-A sessão registra a empresa, ramal, número e funcionário vinculados no momento da observação. Trocas de funcionário encerram a atribuição anterior sem misturar durações. O RPC de leitura respeita o escopo da empresa e as permissões de cadastro ou PABX; o de escrita é exclusivo do service_role após validação da assinatura e sequência do agente. O payload contém apenas identificadores e estado, nunca URI SIP ou credenciais. Há limite de 120 ramais por coleta; se a lista ou o payload exceder o limite, a coleta é omitida sem interromper o provisionamento.
-
-## Publicação
-
-1. Aplicar a migração e publicar a Edge Function union-pbx-agent preservando sua autenticação por assinatura.
-2. Na VPS, conferir a versão instalada de /opt/union-pbx-agent/agent.py e reconciliar mudanças locais com o commit revisado; salvar backup. Executar python3 -m py_compile no arquivo novo e python3 -m unittest test_extension_presence em staging.
-3. Instalar somente o agente revisado; reiniciar os serviços union-pbx-agent habilitados (inclusive perfis por empresa) em janela segura. Não recarregar nem reiniciar o Asterisk para esta funcionalidade.
-4. Verificar se o agente continua assinando os polls, e se a tela passa de Sem confirmação para o estado observado. Testar conexão, ocupação, desconexão e perda de telemetria e conferir a mesma sessão no cadastro e no dashboard.
-5. Em caso de regressão, restaurar o agente anterior; ausência de observações fica marcada como sem confirmação. A migração é aditiva e não exige apagar sessões.
-
+Limitações: máximo de 120 ramais observados por perfil; a fila em memória preserva a ordem durante falhas transitórias, mas uma parada abrupta do agente pode perder eventos; o próximo estado é reconciliado e a janela anterior não é considerada confirmada.
