@@ -6,7 +6,15 @@ import { buildOrderPrintDocumentHtml, type PrintOrderContext } from "../domain/o
 import type { ChecklistStageType, OrderChecklistStage } from "@/features/checklists/domain/checklist";
 import type { PrintTemplateEditorValue } from "../domain/print-template";
 
+// Illustrative placeholders are exclusive to the editor preview, never stored in an OS.
+const previewPhoto = (caption:string) => "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="240" viewBox="0 0 420 240"><rect width="420" height="240" fill="#eef2f6"/><rect x="38" y="38" width="344" height="164" rx="8" fill="#fff" stroke="#9aa9ba"/><text x="210" y="113" text-anchor="middle" font-family="Arial" font-size="20" fill="#526174">Exemplo de imagem</text><text x="210" y="142" text-anchor="middle" font-family="Arial" font-size="15" fill="#526174">'+caption+'</text></svg>'
+);
 const PREVIEW_CONTEXT: PrintOrderContext = {
+  equipmentPhotos: [
+    {id:"preview-label",kind:"label",url:previewPhoto("Etiqueta")},
+    {id:"preview-symptom",kind:"equipment",url:previewPhoto("Sintoma")},
+  ],
   publicTracking: { url: "https://eletronicaartvideo.com.br/#acompanhar-servico&os=00000000-0000-4000-8000-000000000000", qrSvg: null },
   printedBy: "Maria Souza",
   employeeCpf: "11111111111",
