@@ -318,7 +318,7 @@ export function PdvSalesHistory({
       description="Esta ação devolve os produtos ao estoque e estorna todos os recebimentos vinculados à venda."
       className="max-w-lg"
       footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <AdminButton variant="secondary" disabled={cancelMutation.isPending} onClick={() => setCancelOpen(false)}>Voltar</AdminButton>
+        <AdminButton variant="secondary" disabled={cancelMutation.isPending} onClick={() => setCancelOpen(false)}>Fechar</AdminButton>
         <AdminButton
           variant="danger"
           disabled={!cancelReason.trim()}
