@@ -38,6 +38,6 @@ test("outgoing calls and repeat groups use server-side pagination and preserve r
  assert.match(sql,/grouped as materialized \(select \* from ranked where rn=1\)/);
  assert.match(sql,/security invoker/i);
  assert.match(dashboard,/<DashboardPbx organizationId=/);
- assert.match(panel,/pbx_dashboard_calls_v1/);
+ assert.match(panel,/pbx_dashboard_calls_v2/);
  assert.ok((await transformWithEsbuild(panel,"DashboardPbx.tsx",{loader:"tsx"})).code);
 });
