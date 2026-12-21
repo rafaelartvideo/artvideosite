@@ -387,7 +387,7 @@ export function SalesProposalDetailDialog({
       className="max-w-lg"
       footer={<div className="flex w-full justify-end gap-2">
         <AdminButton size="sm" variant="secondary" disabled={changeMutation.isPending}
-          onClick={()=>setAction(null)}>Voltar</AdminButton>
+          onClick={()=>setAction(null)}>Fechar</AdminButton>
         <AdminButton size="sm" disabled={changeMutation.isPending||
           (action==="approved"&&reason.trim().length<3)||
           (action==="draft"&&proposal?.status==="approved"&&reason.trim().length<5)}
