@@ -125,3 +125,38 @@ test("PDF customer-facing quote prints R$ 850 for both unit and total with an ad
   assert.doesNotMatch(row,/590,00|260,00/);
   assert.match(rendered,/Subtotal[\s\S]*?R\$\s*850,00/);
 });
+
+test("documentos de OS omitem opcionais vazios, mantêm essenciais selecionados, assinatura e zeros reais",()=>{
+  const layout={font_family:"Arial",body_font_size:10,label_font_size:8,section_title_font_size:9,line_height:1.2,section_spacing:4,field_spacing:2,section_style:"lines",show_section_borders:true,show_field_borders:true};
+  const template={name:"Documento",document_type:"OS",orientation:"portrait",layout,
+    selectedFields:new Set(["customer.full_name","customer.email","customer.phone","address.complement","order.customer_notes","order.completed_at","equipment.general","equipment.accessories","financial.discount_amount","financial.discount_percentage","financial.final_total","used_parts.items","signatures.customer"])};
+  const ctx={order:{os_number:1,customer:{email:"  "},discount_amount:0,discount_percentage:0,final_total:0}};
+  const rendered=buildOrderPrintDocumentHtml(template,ctx).split("<body>")[1];
+  assert.match(rendered, /Nome \/ Nome completo<\/span><strong>Não informado/);
+  assert.match(rendered, /Número de série<\/span><strong>Não informado/);
+  assert.match(rendered, /Descrição do problema<\/span><strong>Não informado/);
+  assert.match(rendered, /Valor total<\/span><strong>R\$\s*0,00/);
+  assert.match(rendered, /Assinatura do cliente/);
+  assert.doesNotMatch(rendered, /E-mail|Complemento|Data de fechamento|Acessórios|Valor do desconto|Desconto \(%\)|Produtos utilizados|<h2>Endereço/);
+  const filled=buildOrderPrintDocumentHtml(template,{order:{...ctx.order,customer:{email:"contato@example.com"},discount_amount:25,discount_percentage:5}});
+  assert.match(filled,/contato@example.com/);
+  assert.match(filled,/Valor do desconto<\/span><strong>R\$\s*25,00/);
+});
+
+test("orçamento omite validade e desconto de forma independente, mantendo total em toda largura",()=>{
+  const template={name:"Orçamento",document_type:"ORCAMENTO",orientation:"portrait",
+    selectedFields:new Set(["quote.problem_description","quote.diagnosis","quote.proposed_solution","quote.valid_until","quote.discount_amount","quote.total"]),
+    layout:{font_family:"Arial",body_font_size:10,label_font_size:8,section_title_font_size:9,line_height:1.2,section_spacing:4,field_spacing:2,section_style:"lines",show_section_borders:true,show_field_borders:true}};
+  const quote={diagnosis:"Diagnóstico",proposed_solution:"Reparo",items:[{quantity:1,unit_price:850,additional_cost:0}],discount_value:0};
+  const render=(patch)=>buildOrderPrintDocumentHtml(template,{order:{customer_notes:"Sem imagem"},quote:{...quote,...patch}}).split("<body>")[1];
+  const empty=render({});
+  assert.doesNotMatch(empty,/Validade da proposta|<span>Desconto<\/span>/);
+  assert.match(empty,/quote-row-final columns-1/);
+  assert.match(empty,/Valor total do orçamento<\/span><strong>R\$\s*850,00/);
+  assert.match(render({valid_until:"2026-12-31"}),/Validade da proposta<\/span><strong>31\/12\/2026/);
+  assert.doesNotMatch(render({valid_until:"2026-12-31"}),/<span>Desconto<\/span>/);
+  const discounted=render({discount_type:"percentage",discount_value:10});
+  assert.match(discounted,/<span>Desconto<\/span><strong>R\$\s*85,00/);
+  assert.match(discounted,/Valor total do orçamento<\/span><strong>R\$\s*765,00/);
+  assert.doesNotMatch(discounted,/Validade da proposta/);
+});
