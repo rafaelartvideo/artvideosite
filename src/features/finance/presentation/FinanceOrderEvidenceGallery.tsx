@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { FileText, Image as ImageIcon, LoaderCircle } from "lucide-react";
+import { X, FileText, Image as ImageIcon, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { createPortal } from "react-dom";
@@ -76,7 +76,7 @@ export function FinanceEvidenceViewer({ document, organizationId, onClose }: { d
       }:undefined}/>,host)
     : createPortal(<div className="absolute right-4 top-16 z-[60] flex items-center gap-2 rounded-lg border border-border bg-card p-3 text-xs shadow-lg" role="status">
       {query.isError ? <button type="button" onClick={()=>void query.refetch()}>Tentar novamente</button> : <LoaderCircle size={16} className="animate-spin" aria-label="Carregando arquivo"/>}
-      <button type="button" className="text-muted-foreground" onClick={onClose}>Fechar</button>
+      <button type="button" className="text-muted-foreground" onClick={onClose}><X size={14} className="inline-block mr-1 align-middle" aria-hidden="true"/>Fechar</button>
     </div>,host))}</>;
 }
 
