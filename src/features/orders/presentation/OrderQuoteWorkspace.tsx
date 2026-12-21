@@ -1,4 +1,5 @@
 import { OrderTechnicalPairEditor } from "./OrderTechnicalCatalogField";
+import { OrderTechnicalReadout } from "./OrderTechnicalReadout";
 import { appendTechnicalNote,hasTechnicalContent,hasCompleteTechnicalPairs } from "@/features/equipment/domain/technical-catalog-text.mjs";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +9,7 @@ import { createPortal } from "react-dom";
 import { AlertCircle, ArrowRight, CheckCircle2, History, MoreVertical, RotateCcw, XCircle } from "lucide-react";
 import { BtnPrimary, BtnSecondary, Section, AdminButton, AdminDialog, AdminCard, AdminCardHeader } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
-import { FTextarea, FSelect } from "@/shared/ui/admin/AdminFormControls";
+import { FTextarea, FSelect, AdminFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { OrderQuoteSkeleton } from "./OrdersSkeletons";
@@ -325,9 +326,10 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     <div className="space-y-4">
     <Section title="Diagnóstico e solução proposta">
       <div className="space-y-3">
-        <FTextarea rows={4} label="Descrição do problema"
-          value={capitalizeSentenceStarts(String(order.customer_notes || ""))}
-          readOnly aria-readonly="true" placeholder="Não informada na OS" />
+        <div className="min-w-0">
+          <AdminFieldLabel label="Descrição do problema"/>
+          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-sm text-foreground">{capitalizeSentenceStarts(String(order.customer_notes || "")) || "Não informada na OS"}</p>
+        </div>
         <div className="space-y-1">
           <OrderTechnicalPairEditor order={order} diagnosis={draft.diagnosis} solution={draft.proposed_solution} maxLength={MAX_TECHNICAL_CHARS} disabled={!editable}
             onChange={(diagnosis,proposed_solution)=>setDraft(current=>({...current,diagnosis,proposed_solution}))}/>
@@ -451,14 +453,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
           </div>
         </dl>
         <div className="space-y-4 border-t border-border pt-4">
-          <div>
-            <h4 className="text-xs font-semibold text-muted-foreground">Diagnóstico</h4>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedVersion.diagnosis||"—"}</p>
-          </div>
-          <div>
-            <h4 className="text-xs font-semibold text-muted-foreground">Solução proposta</h4>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedVersion.proposed_solution||"—"}</p>
-          </div>
+          <OrderTechnicalReadout diagnosis={selectedVersion.diagnosis} solution={selectedVersion.proposed_solution} solutionLabel="Solução proposta" showEmpty/>
           {selectedVersion.commercial_conditions&&<div>
             <h4 className="text-xs font-semibold text-muted-foreground">Condições comerciais</h4>
             <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedVersion.commercial_conditions}</p>
@@ -646,15 +641,8 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                         <strong className="text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(draft as Record<string,any>).total)}</strong>
                       </div>
                     </div>
-                    {(confirmationAction==="submit" || confirmationAction==="approve") && <div className="divide-y divide-border px-4">
-                      <div className="space-y-1.5 py-3">
-                        <h4 className="text-xs font-semibold text-muted-foreground">Diagnóstico</h4>
-                        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{draft.diagnosis.trim()||"Não informado"}</p>
-                      </div>
-                      <div className="space-y-1.5 py-3">
-                        <h4 className="text-xs font-semibold text-muted-foreground">Solução proposta</h4>
-                        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{draft.proposed_solution.trim()||"Não informada"}</p>
-                      </div>
+                    {(confirmationAction==="submit" || confirmationAction==="approve") && <div className="min-w-0 p-3 sm:p-4">
+                      <OrderTechnicalReadout diagnosis={draft.diagnosis} solution={draft.proposed_solution} solutionLabel="Solução proposta" showEmpty/>
                     </div>}
                   </section>
                   {confirmationAction!=="submit" && <p className="text-xs text-muted-foreground">
