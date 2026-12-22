@@ -126,9 +126,24 @@ test("camada de acabamento do CRM é importada, escopada e sem layout", () => {
   assert.doesNotMatch(polish, /^(button|input|a|table|\.btn)\b/m);
 });
 
-test("botão de conclusão mantém ícone e texto juntos e preserva o gap nos estados", () => {
+test("direção visual sóbria: sem neon, brilho, sombra colorida, sombra interna branca nem elevação no hover", () => {
+  const polish = read("src/styles/crm-polish.css");
+  const rules = polish.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(rules, /color-mix|inset\s+0\s+1px\s+0\s+rgb|rgb\(255 255 255|translateY|translate:|scale\(|backdrop-filter|@keyframes|linear-gradient/, "só sombra neutra e discreta");
+  for (const [, value] of rules.matchAll(/box-shadow:\s*([^;]+);/g)) {
+    assert.ok(["var(--uw-btn-shadow)", "none"].includes(value.trim()), `box-shadow fora do padrão neutro: ${value}`);
+  }
+  assert.match(rules, /--uw-btn-shadow:\s*0 1px 2px rgba\(0, 0, 0, 0\.1\)/);
+  const sidebar = read("src/features/admin-shell/presentation/AdminSidebar.tsx");
+  assert.doesNotMatch(sidebar, /shadow-\[|drop-shadow|glow/, "indicador do menu sem brilho");
+});
+
+test("botão de conclusão mantém a barra separadora entre ícone e texto e preserva o gap nos estados", () => {
   const button = read("src/features/orders/presentation/OrderConclusionButton.tsx");
-  assert.doesNotMatch(button, /border-r|transition-all/);
+  // A barra vertical é parte do desenho do botão (restaurada em 22/12/2026).
+  assert.match(button, /border-r border-white\/30/);
+  assert.match(button, /compact \? "pr-1\.5" : "pr-2"/);
+  assert.doesNotMatch(button, /transition-all/);
   assert.match(button, /<CircleCheck/);
   const layout = read("src/shared/ui/admin/AdminLayout.tsx");
   assert.match(layout, /inline-grid min-w-0 items-center justify-items-center gap-\[inherit\]/);

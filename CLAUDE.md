@@ -62,6 +62,7 @@ Nota completa no cofre: `05 Interface/Design System do Union World.md`. **Uma ú
 - **Toggle:** `Switch`/`FToggle` (com `loading`); checkbox só para seleção. Não trocar um pelo outro.
 - **Modal:** `AdminDialog`/`DialogContent` (classe `admin-dialog-motion`, fade curto 140/100 ms). Overlays são `forwardRef`.
 - **Feedback:** `notifyAdmin`/`ConfirmDialog`/`EmptyState`; inline quando basta, toast para resultado distante, confirmação só para ação irreversível.
+- **Direção visual sóbria (22/12/2026):** CRM profissional, não interface gamer. Sem neon, brilho, sombra colorida, sombra interna branca, gradiente decorativo, elevação no hover nem animação sem função. Botão: só a sombra neutra `--uw-btn-shadow`; hover/foco mudam cor e borda; foco visível obrigatório. Menu lateral com o fundo e o indicador originais. A barra separadora do `OrderConclusionButton` faz parte do botão. Travado em `design-system-contract.test.mjs`.
 - **Catálogo (só dev):** `npm run dev:crm` → `/design-system` e `/design-system/shell`; não entra no build de produção.
 - **Contrato:** `scripts/quality/design-system-contract.test.mjs` (roda em `test:quality`). Alterar tokens, indicador ou estados de botão exige atualizar esse teste no mesmo commit.
 
