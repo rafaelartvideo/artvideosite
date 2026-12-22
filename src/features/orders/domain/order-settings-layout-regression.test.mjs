@@ -43,11 +43,13 @@ test("campos da OS são apresentados em duas colunas com ajuda contextual e sele
   assert.doesNotMatch(rules, /Salvar regras/);
 });
 
-test("salvamento único grava somente alterações de regras e evidências de conclusão", async () => {
+test("salvamento único grava somente os escopos alterados, incluindo as colunas", async () => {
   const dialog = read("src/features/orders/presentation/OrderSettingsDialog.tsx");
   const rules = read("src/features/orders/presentation/OrderRulesSettings.tsx");
   assert.ok((await transformWithEsbuild(dialog, "OrderSettingsDialog.tsx", { loader: "tsx" })).code);
-  assert.match(dialog, /const anyChanges = rulesDirty \|\| proofDirty \|\| deliveryDirty \|\| flowDirty \|\| contactDirty;/);
+  assert.match(dialog, /const settingsDirty = rulesDirty \|\| proofDirty \|\| deliveryDirty \|\| flowDirty \|\| contactDirty;/);
+  assert.match(dialog, /const anyChanges = settingsDirty \|\| columnsDirty;/);
+  assert.match(dialog, /if \(columnsDirty\) await onSaveColumns\(columnDraft\)/);
   assert.match(dialog, /if \(rulesDirty\) await rulesRef\.current\?\.saveChanges\(\)/);
   assert.match(dialog, /if \(proofDirty \|\| deliveryDirty \|\| flowDirty \|\| contactDirty\)/);
   assert.match(dialog, /require_forwarded_quote_before_contact:\s*requireQuoteContact/);
