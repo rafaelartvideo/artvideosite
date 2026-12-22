@@ -104,3 +104,9 @@ O agente apresenta a opção **Iniciar automaticamente com o Windows**, marcada 
 O atualizador mostra uma barra de progresso nativa verde, percentual e etapa. Em caso de interrupção de rede, tenta até três vezes, preservando o download parcial e usando HTTP Range quando aceito; se o servidor enviar o arquivo completo, reinicia sem concatenar. O executável só é usado após validar tamanho e SHA-256. Nenhuma verificação TLS é desativada.
 
 O agente permanece na bandeja do Windows: fechar (X) ou minimizar oculta a janela, mas mantém o servidor em execução. O menu do ícone permite abrir, configurar, atualizar ou sair explicitamente. Ao iniciar com o Windows, abre em segundo plano após o login; ao salvar o pareamento, recarrega os workers automaticamente aguardando o gate de impressão, sem reiniciar o aplicativo. Não é serviço do Windows e não funciona com o computador desligado, suspenso ou sem sessão iniciada.
+
+## Organização da central e destino da impressão rápida
+
+O botão de engrenagem ao lado do título abre as configurações de servidores, impressão pelo navegador, etiquetas da OS, perfis de papel e drivers. Modelos personalizados são criados ou editados em modal e excluídos logicamente. Servidores removidos ficam desativados e arquivados, sem apagar as solicitações anteriores. A barra de formatação aplica o estilo ao elemento de texto inteiro (alinhamento, negrito, itálico e sublinhado), inclusive na rasterização.
+
+A impressão rápida prioriza exclusivamente a estação local identificada pela resposta de loopback e pertencente à empresa. Se houver servidores online, mas nenhum destino automático válido, o operador deve escolher explicitamente a impressora ou o navegador; não se escolhe outro computador automaticamente. Após rejeição do servidor, não se inicia impressão pelo navegador silenciosamente.

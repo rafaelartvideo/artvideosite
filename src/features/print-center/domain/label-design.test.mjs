@@ -250,7 +250,8 @@ test("impressão rápida mantém ações distintas e navegação sem rodapé dup
  assert.match(page,/kinds\.map\(\(\{kind,label,Icon\}\)=> <AdminButton|kinds\.map\(\(\{kind,label,Icon\}\)=><AdminButton key=\{kind\} variant="secondary"/);
  assert.match(page,/design\.elements\.map[\s\S]*?variant="tertiary"[\s\S]*?aria-label=\{"Excluir elemento "\+\(i\+1\)\}[\s\S]*?bg-transparent text-destructive/);
  assert.doesNotMatch(page,/Elemento selecionado|Impressão automática · Windows se não houver agente local/);
- assert.match(page,/<FToggle label="Negrito" checked=\{element\.bold\}/);
+ assert.match(page,/role="toolbar" aria-label="Formatação do conteúdo"/);
+ assert.match(page,/key:"underline",label:"Sublinhado"/);
  assert.match(page,/footer=\{tab==="editor"\?/);
  assert.match(page,/ariaLabel="Inserir variável"/);
  assert.match(page,/aria-expanded=\{sourceOpen\}/);
@@ -258,4 +259,28 @@ test("impressão rápida mantém ações distintas e navegação sem rodapé dup
  assert.match(modal,/Destacar janela/);
  assert.match(modal,/\{footer&&<div/);
  assert.ok((await transformWithEsbuild(modal,"AdminSectionDialog.tsx",{loader:"tsx"})).code);
+});
+
+test("personalização e configurações preservam a impressão direta",()=>{
+ const d=m.initialDesign(), e=d.elements[0];
+ assert.ok(m.validTemplate({...d,elements:[{...e,italic:true,underline:true}]}));
+ assert.equal(m.validTemplate({...d,elements:[{...e,underline:"true"}]}),false);
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const canvas=readFileSync(root+"presentation/LabelCanvas.tsx","utf8");
+ assert.match(canvas,/textDecoration=\{e\.underline/);
+ assert.match(page,/probeLocalPrintStation\(\)/);
+ assert.match(page,/actualPrinter==="browser"&&fresh\.some/);
+ assert.match(page,/Nenhuma impressão pelo navegador foi iniciada/);
+ assert.match(page,/Configurações de impressão/);
+ assert.match(page,/Novo modelo/);
+ assert.match(page,/<table className=/);
+});
+test("exclusão lógica de servidor não remove o histórico",()=>{
+ const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
+ const dispatch=readFileSync(root+"application/shared-label-dispatch.ts","utf8");
+ const sql=readFileSync("supabase/migrations/20261222103000_archive_print_servers.sql","utf8");
+ assert.match(panel,/update\(\{enabled:false,archived:true\}\)\.eq\("organization_id",org\)/);
+ assert.match(dispatch,/eq\("archived",false\)/);
+ assert.match(sql,/check \(not archived or not enabled\)/);
+ assert.doesNotMatch(sql,/delete from/i);
 });
