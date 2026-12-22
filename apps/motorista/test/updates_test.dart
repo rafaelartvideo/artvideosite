@@ -169,6 +169,18 @@ void main() {
       expect(m.history.last.url, endsWith('UnionMotorista-1.1.0-b8.apk'));
     });
 
+    test('o latest.json gerado pelo pipeline (v2 e o antigo v1) é lido pelo aplicativo', () {
+      final v2 = UpdateManifest.parse(jsonDecode(File('test/fixtures/latest_v2.json').readAsStringSync()))!;
+      expect(v2.latest.build, 9);
+      expect(v2.latest.size, 52428800);
+      expect(v2.latest.changes, isNotEmpty);
+      expect(v2.history.map((e) => e.build), [9, 8]);
+      expect(v2.history.last.url, endsWith('UnionMotorista-1.1.0-b8.apk'));
+      expect(v2.mandatory, isFalse);
+      final v1 = UpdateManifest.parse(jsonDecode(File('test/fixtures/latest_v1.json').readAsStringSync()))!;
+      expect(v1.latest.build, 8);
+    });
+
     test('toJson e parse são inversos', () {
       final again = UpdateManifest.parse(manifest(mandatory: true, minBuild: 9).toJson())!;
       expect(again.mandatory, isTrue);

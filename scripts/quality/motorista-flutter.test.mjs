@@ -200,6 +200,18 @@ test('atualizador integrado: SHA-256, pacote e assinatura conferidos; jornada nu
   assert.ok(read(`${app}/lib/shared/widgets/about_page.dart`).includes('Verificar atualizações'));
 });
 
+test('publicação automática: latest.json v2 com histórico, política remota e texto da release', () => {
+  const workflow = read('.github/workflows/build-motorista-apk.yml');
+  assert.ok(workflow.includes('scripts/app-release/build-latest-json.mjs'));
+  assert.ok(workflow.includes('--previous'), 'o histórico vem do latest.json já publicado');
+  assert.ok(workflow.includes('somente_politica') && workflow.includes('--mode policy'));
+  assert.ok(workflow.includes('--notes-file output/release-body.md'));
+  // O latest.json só é enviado depois dos APKs.
+  assert.ok(workflow.indexOf('output/latest.json --clobber') > workflow.indexOf('"${FILES[@]}" --clobber'));
+  assert.ok(existsSync('apps/motorista/CHANGELOG.md') && existsSync('apps/motorista/update-policy.json'));
+  assert.equal(JSON.parse(read('apps/motorista/update-policy.json')).mandatory, false);
+});
+
 function listDart(dir) {
   return readdirSync(dir, {withFileTypes: true}).flatMap((e) =>
     e.isDirectory() ? listDart(`${dir}/${e.name}`) : e.name.endsWith('.dart') ? [`${dir}/${e.name}`] : []);

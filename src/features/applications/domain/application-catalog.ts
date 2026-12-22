@@ -45,7 +45,12 @@ export function applicationReleaseUrl(app: ApplicationDefinition): string {
   return "https://github.com/" + APPLICATION_REPOSITORY + "/releases/tag/" + encodeURIComponent(app.releaseTag);
 }
 export type ApplicationVersion = { version: string; build: number; publishedAt: string; size: number };
-export type ApplicationRelease = { current: ApplicationVersion; history: ApplicationVersion[]; downloadSize: number };
+export type ApplicationRelease = { current: ApplicationVersion; history: ApplicationVersion[]; downloadSize: number; notes: string[] };
+/** Release notes of the current version: the `- item` lines of the release body published by the app pipeline. */
+export function parseReleaseNotes(body: unknown): string[] {
+  if (typeof body !== "string") return [];
+  return body.split(/\r?\n/).map(line => /^\s*[-*]\s+(.*\S)\s*$/.exec(line)?.[1]).filter((item): item is string => !!item).slice(0, 12);
+}
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
@@ -73,7 +78,7 @@ export function parseApplicationRelease(app: ApplicationDefinition, value: unkno
   }
   const history = [...byBuild.values()].sort((a, b) => b.build - a.build);
   if (!stable || !history.length) throw new Error("Arquivos oficiais ainda indisponíveis.");
-  return { current: history[0], history, downloadSize: stable.size };
+  return { current: history[0], history, downloadSize: stable.size, notes: parseReleaseNotes(release.body) };
 }
 export async function fetchApplicationRelease(app: ApplicationDefinition, signal?: AbortSignal): Promise<ApplicationRelease> {
   const response = await fetch("https://api.github.com/repos/" + APPLICATION_REPOSITORY + "/releases/tags/" + encodeURIComponent(app.releaseTag), {
