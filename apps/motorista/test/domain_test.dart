@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motorista_union/domain/journey.dart';
-import 'package:motorista_union/domain/outbox.dart';
-import 'package:motorista_union/domain/stop.dart';
-import 'package:motorista_union/domain/stop_rules.dart';
+import 'package:motorista_union/modules/motorista/domain/journey.dart';
+import 'package:motorista_union/modules/motorista/domain/outbox.dart';
+import 'package:motorista_union/modules/motorista/domain/stop.dart';
+import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 
 import 'support.dart';
 

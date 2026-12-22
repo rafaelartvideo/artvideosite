@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motorista_union/application/tracking.dart';
-import 'package:motorista_union/data/local_store.dart';
-import 'package:motorista_union/domain/journey.dart';
+import 'package:motorista_union/modules/motorista/application/tracking.dart';
+import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/modules/motorista/domain/journey.dart';
 
 import 'support.dart';
 import 'dart:io';

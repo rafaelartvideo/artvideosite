@@ -12,6 +12,9 @@ test("official installer and release history use only the fixed public release",
   assert.deepEqual(parsed.history.map(x=>[x.version,x.build]), [["1.1.0",8],["1.0.0",3]]);
   assert.equal(parsed.current.build,8);
   assert.equal(parsed.downloadSize,60000000);
+  assert.deepEqual(parsed.notes, []);
+  const noted = parseApplicationRelease(app,{...release([asset("UnionMotorista.apk"), asset("UnionMotorista-1.2.0-b9.apk")]), body: "Aplicativo.\n\n## Versão 1.2.0 (build 9)\n- Primeira novidade\n- Segunda novidade\n\nConfira o SHA256SUMS.txt."});
+  assert.deepEqual(noted.notes, ["Primeira novidade", "Segunda novidade"]);
   assert.throws(()=>parseApplicationRelease(app,{...release([]),draft:true}));
   assert.throws(()=>parseApplicationRelease(app,release([asset("UnionMotorista-1.1.0-b8.apk")])));
   assert.throws(()=>parseApplicationRelease(app,release([asset("UnionMotorista.apk")])));
@@ -35,6 +38,7 @@ test("applications route, access permission, guide, QR and fallback are wired to
   assert.ok(page.includes('app.tutorial.map'));
   assert.ok(page.includes('app.videos.length'));
   assert.ok(page.includes('release.data?.history.map'));
+  assert.ok(page.includes('Novidades da versão atual'));
   assert.ok(page.includes('window.location.assign(downloadUrl)'));
   assert.ok(page.includes('release.refetch()'));
   assert.ok(taxonomy.includes('applications: "Aplicativos"'));

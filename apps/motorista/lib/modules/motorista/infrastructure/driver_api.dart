@@ -1,0 +1,209 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide toDouble;
+import 'package:uuid/uuid.dart';
+
+import 'package:motorista_union/core/realtime/realtime_hub.dart';
+import 'package:motorista_union/shared/utils/json.dart';
+import 'package:motorista_union/modules/motorista/domain/outbox.dart';
+
+const _uuid = Uuid();
+
+/// Nome determinístico da foto: o reenvio da mesma operação grava o mesmo arquivo (sem duplicar).
+String evidencePath(String org, String job, String user, String opId, int index) =>
+    '$org/$job/$user/photo-${_uuid.v5(Namespace.url.value, '$opId:$index')}.jpg';
+
+/// Contrato usado pelo aplicativo (permite testar o controlador sem rede).
+abstract class DriverBackend {
+  String? get userId;
+  Future<bool> isLinkedDriver(String org);
+  Future<Json?> snapshot(String org);
+  Future<String?> signedLabelUrl(String path);
+  Future<bool> verifyTracker(String org, String shift, String identifier);
+  Future<String> enrollTracker(String org, String shift);
+  Future<void> beginJourney(String org, String shift);
+  Future<void> finishJourney(String org, String shift, String notes);
+  Future<Json> history(String org, int page);
+  Future<Json> historyDetail(String org, String shift);
+  Future<List<Json>> expenses(String org, String shift);
+  Future<void> run(PendingOp op);
+
+  /// Avisa mudanças nas operações/jornada em tempo real; devolve a função que cancela.
+  VoidCallback listenChanges(String org, String shift, VoidCallback onChange);
+}
+
+/// Acesso ao Supabase do Union World. Toda a segurança (empresa, jornada própria, regras de
+/// OS) é aplicada pelo banco; o aplicativo só chama RPCs e políticas já existentes.
+class DriverApi implements DriverBackend {
+  DriverApi(this.db, this.realtime);
+  final SupabaseClient db;
+  final RealtimeHub realtime;
+
+  static const _timeout = Duration(seconds: 25);
+
+  @override
+  String? get userId => db.auth.currentUser?.id;
+
+  Future<dynamic> _rpc(String name, [Json? params]) async =>
+      await db.rpc(name, params: params).timeout(_timeout);
+
+  /// O motorista precisa estar vinculado à empresa (cadastro de motorista da logística).
+  @override
+  Future<bool> isLinkedDriver(String org) async => await _rpc('is_my_logistics_driver_v1', {'p_organization_id': org}) == true;
+
+  // ── Jornada ───────────────────────────────────────────────────────────────────────────
+  /// Jornada aberta do motorista, com paradas, rota e equipamentos; `null` quando não há.
+  @override
+  Future<Json?> snapshot(String org) async {
+    final value = await _rpc('driver_app_snapshot_v1', {'p_org': org});
+    return value == null ? null : asJson(value);
+  }
+
+  @override
+  Future<String?> signedLabelUrl(String path) async {
+    try {
+      return await db.storage.from('service-images').createSignedUrl(path, 600);
+    } on StorageException {
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> verifyTracker(String org, String shift, String identifier) async =>
+      await _rpc('verify_driver_mobile_tracker_v1', {'p_org': org, 'p_shift': shift, 'p_identifier': identifier}) == true;
+
+  /// Credencial do rastreador da jornada (gerada no servidor, nunca digitada).
+  @override
+  Future<String> enrollTracker(String org, String shift) async {
+    final value = await _rpc('driver_enroll_app_tracker_v1', {'p_org': org, 'p_shift': shift});
+    if (value is! String || value.isEmpty) throw StateError('Não foi possível vincular o GPS do aplicativo.');
+    return value;
+  }
+
+  @override
+  Future<void> beginJourney(String org, String shift) async {
+    await _rpc('driver_begin_journey_v2', {
+      'p_org': org,
+      'p_shift': shift,
+      'p_lat': null,
+      'p_lon': null,
+      'p_accuracy': null,
+      'p_recorded': null,
+    });
+  }
+
+  @override
+  Future<void> finishJourney(String org, String shift, String notes) async {
+    try {
+      await _rpc('driver_finish_own_shift', {
+        'p_org': org,
+        'p_shift': shift,
+        'p_final': null,
+        'p_cargo': true,
+        'p_notes': notes,
+      });
+    } on PostgrestException catch (e) {
+      // Reenvio após resposta perdida: a jornada já foi encerrada.
+      if (!e.message.contains('já encerrada')) rethrow;
+    }
+  }
+
+  @override
+  Future<Json> history(String org, int page) async =>
+      asJson(await _rpc('logistics_closed_history', {'p_org': org, 'p_page': page}));
+
+  @override
+  Future<Json> historyDetail(String org, String shift) async =>
+      asJson(await _rpc('logistics_closed_detail', {'p_org': org, 'p_shift': shift, 'p_driver_only': true}));
+
+  @override
+  Future<List<Json>> expenses(String org, String shift) async => rows(
+    await db
+        .from('logistics_expenses')
+        .select('id,category,amount,description,liters,created_at')
+        .eq('organization_id', org)
+        .eq('shift_id', shift)
+        .order('created_at', ascending: false)
+        .limit(200)
+        .timeout(_timeout),
+  );
+
+  @override
+  VoidCallback listenChanges(String org, String shift, VoidCallback onChange) => realtime.listenMany(
+    channel: 'driver-journey:$shift',
+    sources: [
+      (table: 'logistics_jobs', column: 'shift_id', value: shift),
+      (table: 'logistics_shifts', column: 'id', value: shift),
+    ],
+    onChange: onChange,
+  );
+
+  // ── Execução das operações da fila ────────────────────────────────────────────────────
+  /// Executa uma operação. Idempotente: pode ser repetida após falha de rede em qualquer ponto.
+  @override
+  Future<void> run(PendingOp op) async {
+    final user = userId;
+    if (user == null) throw const AuthException('Sessão indisponível.');
+    if (op.userId != user) throw StateError('Operação pertence a outro usuário.');
+    final org = op.organizationId;
+    switch (op.kind) {
+      case OpKind.displacement:
+        await _advance(op, 'displacement');
+      case OpKind.arrive:
+        await _advance(op, 'arrived');
+      case OpKind.confirm:
+        final photos = op.photoPaths;
+        for (final (index, path) in photos.indexed) {
+          final file = File(path);
+          if (!await file.exists()) continue; // já enviada em uma tentativa anterior
+          await _uploadPhoto(evidencePath(org, op.jobId!, user, op.id, index), await file.readAsBytes());
+        }
+        await _advance(op, str(op.payload['target']));
+      case OpKind.expense:
+        await _rpc('driver_add_expense_v1', {
+          'p_org': org,
+          'p_shift': op.shiftId,
+          'p_op': op.id,
+          'p_category': op.payload['category'],
+          'p_amount': op.payload['amount'],
+          'p_description': op.payload['description'],
+          'p_liters': op.payload['liters'],
+        });
+      case OpKind.syncEvidence:
+        await db.functions
+            .invoke('driver-evidence-sync', body: {'organization_id': org, 'job_id': op.jobId})
+            .timeout(const Duration(seconds: 60));
+    }
+  }
+
+  Future<void> _advance(PendingOp op, String target) async {
+    final p = op.payload;
+    await _rpc('driver_advance_job_v1', {
+      'p_org': op.organizationId,
+      'p_job': op.jobId,
+      'p_target': target,
+      'p_op': op.id,
+      'p_lat': toDouble(p['lat']),
+      'p_lon': toDouble(p['lon']),
+      'p_accuracy': toDouble(p['accuracy']),
+      'p_at': p['at'],
+      'p_recipient': p['recipient'],
+      'p_notes': p['notes'],
+    });
+  }
+
+  Future<void> _uploadPhoto(String path, Uint8List bytes) async {
+    try {
+      await db.storage
+          .from('logistics-evidence')
+          .uploadBinary(path, bytes, fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: false))
+          .timeout(const Duration(seconds: 90));
+    } on StorageException catch (e) {
+      final text = e.message.toLowerCase();
+      if (e.statusCode == '409' || text.contains('already exists') || text.contains('duplicate')) return;
+      rethrow;
+    }
+  }
+}

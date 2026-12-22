@@ -3,10 +3,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:motorista_union/application/device_ports.dart';
-import 'package:motorista_union/core/format.dart';
-import 'package:motorista_union/data/error_class.dart';
-import 'package:motorista_union/data/local_store.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
+import 'package:motorista_union/shared/formatters/format.dart';
+import 'package:motorista_union/core/network/error_class.dart';
+import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide toDouble;
 
 void main() {
@@ -31,24 +31,6 @@ void main() {
       expect(isDuplicate(const PostgrestException(message: 'dup', code: '23505')), isTrue);
       expect(isDuplicate(const StorageException('The resource already exists', statusCode: '409')), isTrue);
       expect(isDuplicate(const PostgrestException(message: 'x', code: 'P0001')), isFalse);
-    });
-  });
-
-  group('atualização do aplicativo', () {
-    test('aceita só link https do repositório de releases', () {
-      final ok = UpdateInfo.parse({
-        'version': '1.2.0',
-        'build': 12,
-        'url': 'https://github.com/rafaelartvideo/artvideosite/releases/download/union-motorista-app/UnionMotorista.apk',
-      });
-      expect(ok?.build, 12);
-      expect(UpdateInfo.parse({'build': 3, 'url': 'http://github.com/rafaelartvideo/artvideosite/x.apk'}), isNull);
-      expect(UpdateInfo.parse({'build': 3, 'url': 'https://exemplo.com/app.apk'}), isNull);
-      expect(UpdateInfo.parse({'version': '1'}), isNull);
-    });
-
-    test('sem url usa o link padrão da release', () {
-      expect(UpdateInfo.parse({'version': '1', 'build': 2})?.url, contains('/releases/download/union-motorista-app/'));
     });
   });
 

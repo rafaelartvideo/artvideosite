@@ -16,8 +16,8 @@ export type ApplicationDefinition = {
 export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
   {
     id: "union-motorista",
-    name: "Union Motorista",
-    description: "Jornadas, coletas, entregas, evidências e rastreamento durante o atendimento em campo.",
+    name: "Union World",
+    description: "Aplicativo corporativo do Union World. Hoje com o módulo Motorista: jornadas, coletas, entregas, evidências e rastreamento durante o atendimento em campo. Novos módulos chegam pelo mesmo aplicativo.",
     platform: "Android",
     releaseTag: "union-motorista-app",
     assetName: "UnionMotorista.apk",
@@ -29,7 +29,7 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
     tutorial: [
       { title: "Configurar o motorista no CRM", text: "Em Ferramentas → Mapa de Campo → Motoristas, abra Configurar e vincule ou gere o rastreador Traccar Client do motorista. O aplicativo usa esse vínculo; o app Traccar separado não é necessário." },
       { title: "Baixar e instalar", text: "No Android, toque em Baixar aplicativo ou leia o QR Code. Abra UnionMotorista.apk. Se o Android solicitar, permita temporariamente a instalação a partir do navegador de confiança e desative essa permissão depois de instalar." },
-      { title: "Entrar no aplicativo", text: "Abra Union Motorista e use as credenciais de acesso do motorista. Se não houver acesso ou vínculo de GPS, solicite a configuração ao gestor." },
+      { title: "Entrar no aplicativo", text: "Abra o Union World e entre com o mesmo usuário e senha do CRM. O módulo Motorista abre direto quando é o único liberado para você. Se não houver acesso ou vínculo de GPS, solicite a configuração ao gestor." },
       { title: "Conceder as permissões", text: "Autorize localização precisa, localização em segundo plano quando solicitada, notificações e câmera para registrar as evidências. Siga as orientações do próprio aplicativo." },
       { title: "Realizar uma jornada", text: "Abra a jornada atribuída, inicie o percurso e siga as paradas de coleta e entrega. Confirme a chegada e depois a operação, registrando a evidência solicitada." },
       { title: "Encerrar e sincronizar", text: "Ao concluir ou cancelar a jornada, confira que o rastreamento foi encerrado e que as evidências foram sincronizadas. Se estiver sem internet, reconecte para enviar as pendências." },
@@ -45,7 +45,12 @@ export function applicationReleaseUrl(app: ApplicationDefinition): string {
   return "https://github.com/" + APPLICATION_REPOSITORY + "/releases/tag/" + encodeURIComponent(app.releaseTag);
 }
 export type ApplicationVersion = { version: string; build: number; publishedAt: string; size: number };
-export type ApplicationRelease = { current: ApplicationVersion; history: ApplicationVersion[]; downloadSize: number };
+export type ApplicationRelease = { current: ApplicationVersion; history: ApplicationVersion[]; downloadSize: number; notes: string[] };
+/** Release notes of the current version: the `- item` lines of the release body published by the app pipeline. */
+export function parseReleaseNotes(body: unknown): string[] {
+  if (typeof body !== "string") return [];
+  return body.split(/\r?\n/).map(line => /^\s*[-*]\s+(.*\S)\s*$/.exec(line)?.[1]).filter((item): item is string => !!item).slice(0, 12);
+}
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
@@ -73,7 +78,7 @@ export function parseApplicationRelease(app: ApplicationDefinition, value: unkno
   }
   const history = [...byBuild.values()].sort((a, b) => b.build - a.build);
   if (!stable || !history.length) throw new Error("Arquivos oficiais ainda indisponíveis.");
-  return { current: history[0], history, downloadSize: stable.size };
+  return { current: history[0], history, downloadSize: stable.size, notes: parseReleaseNotes(release.body) };
 }
 export async function fetchApplicationRelease(app: ApplicationDefinition, signal?: AbortSignal): Promise<ApplicationRelease> {
   const response = await fetch("https://api.github.com/repos/" + APPLICATION_REPOSITORY + "/releases/tags/" + encodeURIComponent(app.releaseTag), {

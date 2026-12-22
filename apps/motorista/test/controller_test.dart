@@ -2,14 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motorista_union/application/device_ports.dart';
-import 'package:motorista_union/application/driver_controller.dart';
-import 'package:motorista_union/application/outbox_store.dart';
-import 'package:motorista_union/application/permissions.dart';
-import 'package:motorista_union/application/sync_engine.dart';
-import 'package:motorista_union/application/tracking.dart';
-import 'package:motorista_union/data/local_store.dart';
-import 'package:motorista_union/domain/stop_rules.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
+import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/application/outbox_store.dart';
+import 'package:motorista_union/modules/motorista/application/permissions.dart';
+import 'package:motorista_union/modules/motorista/application/sync_engine.dart';
+import 'package:motorista_union/modules/motorista/application/tracking.dart';
+import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide toDouble;
 
 import 'support.dart';
@@ -22,11 +22,12 @@ void main() {
   late FakeLocation location;
   late FileLocalStore local;
   late FakeSecrets secrets;
-  late DriverController c;
+  late MotoristaController c;
+  final expired = <String>[];
 
-  DriverController build() {
+  MotoristaController build() {
     final engine = SyncEngine(store: OutboxStore(local), runner: backend.run);
-    return DriverController(
+    return MotoristaController(
       backend: backend,
       local: local,
       engine: engine,
@@ -34,9 +35,10 @@ void main() {
       permissions: permissions,
       location: location,
       photos: FakePhotos(dir),
-      updates: FakeUpdates(),
       labels: LabelCache(Directory('${dir.path}/labels')),
-      installedBuild: 1,
+      userId: 'user-1',
+      org: 'org-1',
+      sessionExpired: (notice) async => expired.add(notice),
     );
   }
 
@@ -77,7 +79,7 @@ void main() {
   }
 
   test('abre na lista de jornadas sem rastrear antes de iniciar', () async {
-    expect(c.phase, AppPhase.ready);
+    expect(c.loaded, isTrue);
     expect(c.journey?.started, isFalse);
     expect(tracker.starts, 0);
     expect(tracker.tracking, isFalse);
@@ -235,48 +237,66 @@ void main() {
     expect(c.journey, isNull);
   });
 
-  test('sair da conta desliga o rastreamento e apaga os dados de clientes em cache', () async {
+  test('encerrar o módulo desliga o rastreamento e apaga os dados de clientes em cache', () async {
     await startJourney();
     expect(await local.read('snapshot_user-1_org-1'), isNotNull);
-    await c.logout();
+    await c.shutdown();
     expect(tracker.tracking, isFalse);
-    expect(c.phase, AppPhase.signedOut);
+    expect(c.loaded, isFalse);
     expect(await local.read('snapshot_user-1_org-1'), isNull);
-    expect(await local.read('access_user-1'), isNull);
   });
 
-  test('resposta que chega depois de sair da conta não grava dados do cliente', () async {
+  test('resposta que chega depois de encerrar o módulo não grava dados do cliente', () async {
     await startJourney();
     backend.snapshotGate = Completer<void>();
     final pending = c.refresh();
     await settle();
-    await c.logout();
+    await c.shutdown();
     backend.snapshotGate!.complete();
     await pending;
     await settle();
     expect(await local.read('snapshot_user-1_org-1'), isNull);
     expect(c.journey, isNull);
-    expect(c.phase, AppPhase.signedOut);
   });
 
-  test('sair funciona mesmo ocupado e sem rede', () async {
+  test('encerrar o módulo funciona mesmo ocupado e sem rede', () async {
     await startJourney();
     backend.offline = true;
-    backend.failLogout = true;
     c.busy = true;
-    await c.logout();
-    expect(c.phase, AppPhase.signedOut);
+    await c.shutdown();
     expect(tracker.tracking, isFalse);
     expect(await local.read('snapshot_user-1_org-1'), isNull);
   });
 
-  test('sair da conta preserva registros ainda não enviados', () async {
+  test('encerrar o módulo preserva registros ainda não enviados', () async {
     await startJourney();
     backend.offline = true;
     await c.confirmArrival([c.journey!.stops.first]);
     await settle();
-    await c.logout();
+    await c.shutdown();
     expect(await local.read('outbox_user-1'), isNotNull);
+  });
+
+  test('troca de empresa e saída ficam bloqueadas/avisam enquanto há jornada ou registros pendentes', () async {
+    expect(c.switchBlocker, isNull);
+    expect(c.logoutWarning, isNull);
+    await startJourney();
+    expect(c.switchBlocker, contains('jornada'));
+    expect(c.logoutWarning, contains('rastreamento'));
+  });
+
+  test('atualização do aplicativo nunca é instalada com a jornada em andamento', () async {
+    expect(c.updateBlocker, isNull);
+    await startJourney();
+    expect(c.updateBlocker, contains('jornada'));
+  });
+
+  test('sessão recusada pelo servidor é repassada à sessão central', () async {
+    await startJourney();
+    backend.runError = const AuthException('jwt expired', statusCode: '401');
+    await c.confirmArrival([c.journey!.stops.first]);
+    await settle();
+    expect(expired, isNotEmpty);
   });
 
   test('sem internet na abertura usa os dados guardados e não derruba o rastreamento', () async {
@@ -286,7 +306,7 @@ void main() {
     backend.offline = true;
     c = build();
     await c.start();
-    expect(c.phase, AppPhase.ready);
+    expect(c.loaded, isTrue);
     expect(c.online, isFalse);
     expect(c.journey?.started, isTrue);
     expect(tracker.tracking, isTrue);

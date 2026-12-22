@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:motorista_union/application/device_ports.dart';
-import 'package:motorista_union/application/permissions.dart';
-import 'package:motorista_union/application/tracking.dart';
-import 'package:motorista_union/core/json.dart';
-import 'package:motorista_union/data/driver_api.dart';
-import 'package:motorista_union/domain/outbox.dart';
+import 'package:motorista_union/core/media/photo_capture.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
+import 'package:motorista_union/modules/motorista/application/permissions.dart';
+import 'package:motorista_union/modules/motorista/application/tracking.dart';
+import 'package:motorista_union/shared/utils/json.dart';
+import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
+import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 
 Json jobJson(
   String id, {
@@ -53,7 +54,6 @@ class FakeBackend implements DriverBackend {
   int enrolled = 0;
   bool trackerValid = true;
   Completer<void>? snapshotGate;
-  final StreamController<bool> auth = StreamController<bool>.broadcast();
 
   void _net() {
     if (offline) throw const SocketException('offline');
@@ -61,32 +61,13 @@ class FakeBackend implements DriverBackend {
 
   @override
   String? get userId => uid;
+  bool linked = true;
   @override
-  bool get signedIn => uid != null;
-  @override
-  Future<void> login(String username, String password) async => uid = 'user-1';
-  @override
-  Future<void> logout() async {
-    if (offline && failLogout) throw const SocketException('offline');
-    uid = null;
-  }
-
-  bool failLogout = false;
-  @override
-  Future<Json> access(String? preferredOrganization) async {
+  Future<bool> isLinkedDriver(String org) async {
     _net();
-    return {
-      'activeOrganization': {'organization_id': 'org-1', 'organization_name': 'Empresa'},
-      'employee': {'full_name': 'João Silva', 'is_active': true},
-      'organizations': [
-        {'organization_id': 'org-1', 'organization_name': 'Empresa'},
-      ],
-      'pendingTerms': [],
-    };
+    return linked;
   }
 
-  @override
-  Future<void> acceptTerm(String org, Json term) async {}
   @override
   Future<Json?> snapshot(String org) async {
     _net();
@@ -157,8 +138,6 @@ class FakeBackend implements DriverBackend {
     if (snap != null) snap = {...snap!, 'jobs': jobs};
   }
 
-  @override
-  Stream<bool> get signedInChanges => auth.stream;
   @override
   VoidCallback listenChanges(String org, String shift, VoidCallback onChange) => () {};
 }
@@ -240,12 +219,6 @@ class FakePhotos implements PhotoPort {
     await file.writeAsBytes(Uint8List.fromList([1, 2, 3]));
     return file.path;
   }
-}
-
-class FakeUpdates implements UpdatePort {
-  UpdateInfo? info;
-  @override
-  Future<UpdateInfo?> latest() async => info;
 }
 
 /// Evita erro de canal em testes que tocam em PlatformException.
