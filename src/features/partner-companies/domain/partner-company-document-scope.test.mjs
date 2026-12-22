@@ -71,3 +71,81 @@ test("empresa com CPF tem nome comercial independente do responsável",async()=>
   assert.match(list,/getPartnerResponsibleName\(company\)/);
   for(const [name,source] of [["editor",editor],["details",details],["list",list]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
 });
+
+
+test("vincular conta existente usa login consultado e função exclusiva da empresa", async()=>{
+  const ui=read("src/features/partner-companies/presentation/PartnerCompanyUsersSection.tsx");
+  const edge=read("supabase/functions/partner-users/index.ts");
+  assert.match(ui,/Vincular existente/);
+  assert.match(ui,/findExistingPartnerUser\(organizationId, username\)/);
+  assert.match(ui,/linkMutation\.mutate\(\{ user_id: linkUser.id, username: linkUser.username, role_id: linkRole \}\)/);
+  assert.match(repository,/action: "find_existing_partner_user"/);
+  assert.match(repository,/action: "link_existing_partner_user"/);
+  assert.ok((await transformWithEsbuild(ui,"PartnerCompanyUsersSection.tsx",{loader:"tsx"})).code);
+  assert.ok((await transformWithEsbuild(repository,"partner-companies.repository.ts",{loader:"ts"})).code);
+  const code=await transformWithEsbuild(edge.replace(/^import .*;\n/,""),"partner-users.ts",{loader:"ts"});
+  const caller="11111111-1111-4111-8111-111111111111";
+  const user="22222222-2222-4222-8222-222222222222";
+  const org="33333333-3333-4333-8333-333333333333";
+  const platform="44444444-4444-4444-8444-444444444444";
+  const role="55555555-5555-4555-8555-555555555555";
+
+  async function scenario({authorized=true, duplicate=false, validRole=true, action="link_existing_partner_user", userId=user}={}) {
+    const writes=[];
+    let handler;
+    function from(table) {
+      const filters={};
+      let write=null;
+      const result=()=>{
+        if(write) {
+          writes.push({table,...write,filters:{...filters}});
+          return {data:{id:table==="employees"?"employee":"member"},error:null};
+        }
+        if(table==="profiles") return {data:filters.id===caller?{id:caller,is_active:true}:{id:user,username:"existing.user",full_name:"Conta existente",is_active:true},error:null};
+        if(table==="organization_members") return {data:filters.organization_id===platform?{role_id:role}:duplicate?{id:"already"}:null,error:null};
+        if(table==="role_permissions") return {data:authorized?{permission_id:"allowed"}:null,error:null};
+        if(table==="organizations") return {data:{id:org,status:"active",organization_type:"partner"},error:null};
+        if(table==="roles") return {data:validRole?{id:role,name:"Atendimento",is_active:true}:null,error:null};
+        if(table==="employees") return {data:[],error:null};
+        throw new Error("Unexpected query: "+table);
+      };
+      const query={
+        select(){return query;}, eq(key,value){filters[key]=value;return query;}, order(){return query;},
+        insert(value){write={method:"insert",value};return query;},
+        update(value){write={method:"update",value};return query;},
+        maybeSingle:async()=>result(), single:async()=>result(),
+        then(resolve,reject){return Promise.resolve().then(result).then(resolve,reject);},
+      };
+      return query;
+    }
+    const admin={from,rpc:async()=>({data:platform,error:null}),auth:{admin:{createUser(){throw new Error("Unexpected auth creation");},updateUserById(){throw new Error("Unexpected auth update");}}}};
+    const auth={auth:{getUser:async()=>({data:{user:{id:caller}},error:null})}};
+    new Function("createClient","Deno",code.code)(
+      (_url,key)=>key==="SUPABASE_SERVICE_ROLE_KEY"?admin:auth,
+      {env:{get:key=>key},serve:fn=>{handler=fn;}},
+    );
+    const response=await handler(new Request("https://example.invalid",{method:"POST",headers:{Authorization:"Bearer test"},body:JSON.stringify({action,organization_id:org,username:"existing.user",user_id:userId,role_id:role})}));
+    return {status:response.status,body:await response.json(),writes};
+  }
+
+  const lookup=await scenario({action:"find_existing_partner_user"});
+  assert.equal(lookup.status,200);
+  assert.deepEqual(lookup.body.user,{id:user,username:"existing.user",full_name:"Conta existente"});
+  assert.equal(lookup.writes.length,0);
+  for(const [opts,status] of [[{authorized:false},403],[{duplicate:true},409],[{validRole:false},400],[{userId:caller},409]]) {
+    const r=await scenario(opts);
+    assert.equal(r.status,status);
+    assert.equal(r.writes.length,0);
+  }
+  const linked=await scenario();
+  assert.equal(linked.status,200);
+  assert.equal(linked.body.reused_existing_login,true);
+  assert.deepEqual(linked.writes.map(w=>[w.table,w.method]),[["organization_members","insert"],["employees","insert"],["organization_members","update"]]);
+  assert.equal(linked.writes[0].value.user_id,user);
+  assert.equal(linked.writes[0].value.organization_id,org);
+  assert.equal(linked.writes[0].value.role_id,role);
+  assert.equal(linked.writes[0].value.is_owner,false);
+  assert.equal(linked.writes[0].value.status,"blocked");
+  assert.equal(linked.writes[2].value.status,"active");
+  assert.equal(linked.writes[2].filters.organization_id,org);
+});

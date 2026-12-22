@@ -198,6 +198,24 @@ export async function listPartnerRoles(organizationId: string) {
   return { data: result.data?.roles ?? [], error: result.error };
 }
 
+export type ExistingPartnerUser = { id: string; username: string; full_name: string | null };
+
+export async function findExistingPartnerUser(organizationId: string, username: string) {
+  const result = await invokePartnerUsers(
+    { action: "find_existing_partner_user", organization_id: organizationId, username },
+    "Não foi possível consultar o usuário.",
+  );
+  return { data: (result.data?.user ?? null) as ExistingPartnerUser | null, error: result.error };
+}
+
+export async function linkExistingPartnerUser(payload: { organization_id: string; user_id: string; username: string; role_id: string }) {
+  const result = await invokePartnerUsers(
+    { action: "link_existing_partner_user", ...payload },
+    "Não foi possível vincular o usuário à empresa.",
+  );
+  return { data: result.data, error: result.error };
+}
+
 export async function createPartnerUser(payload: PartnerUserInput) {
   const result = await invokePartnerUsers(
     { action: "create_partner_user", ...payload },

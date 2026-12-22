@@ -227,7 +227,7 @@ async function getActiveRole(organizationId: string, roleId: string) {
 async function findProfileByUsername(username: string) {
   const { data, error } = await adminClient
     .from("profiles")
-    .select("id,username,is_active,role_id")
+    .select("id,username,is_active,role_id,full_name,email,phone")
     .eq("username", username)
     .maybeSingle();
   if (error) throw error;
@@ -457,6 +457,99 @@ Deno.serve(async (request) => {
     if (action === "list_partner_users") {
       const users = await listPartnerUsers(organizationId);
       return respond(request, { success: true, organization, users });
+    }
+
+
+    if (action === "find_existing_partner_user" || action === "link_existing_partner_user") {
+      if (organization.status !== "active") {
+        return fail(request, "Ative a empresa antes de vincular usuários.", 400, "company_inactive");
+      }
+      const username = normalizeUsername(body?.username);
+      if (!validUsername(username)) return fail(request, "Informe um login válido.", 400, "invalid_username");
+
+      const profile = await findProfileByUsername(username);
+      if (!profile) return fail(request, "Usuário não encontrado. Confira o login.", 404, "user_not_found");
+      if (!profile.is_active) return fail(request, "A conta está inativa.", 409, "inactive_profile");
+      const { data: existingMembership, error: existingMembershipError } = await adminClient
+        .from("organization_members").select("id")
+        .eq("organization_id", organizationId).eq("user_id", profile.id).maybeSingle();
+      if (existingMembershipError) throw existingMembershipError;
+      if (existingMembership) return fail(request, "Este usuário já está vinculado à empresa. Edite o vínculo existente.", 409, "already_linked");
+
+      if (action === "find_existing_partner_user") {
+        return respond(request, { success: true, user: { id: profile.id, username: profile.username, full_name: profile.full_name } });
+      }
+
+      if (body?.user_id !== profile.id) return fail(request, "Consulte o usuário novamente antes de vincular.", 409, "user_changed");
+      const roleId = String(body?.role_id ?? "").trim();
+      if (!isUuid(roleId)) return fail(request, "Selecione uma função.", 400, "invalid_role");
+      const role = await getActiveRole(organizationId, roleId);
+      if (!role) return fail(request, "A função selecionada não está disponível.", 400, "invalid_role");
+
+      // Only copy registration data for this exact profile; never change its
+      // global login, primary role, password or memberships in other companies.
+      const { data: sourceEmployees, error: sourceError } = await adminClient.from("employees")
+        .select("id,organization_id,full_name,cpf,phone")
+        .eq("profile_id", profile.id).order("created_at", { ascending: true });
+      if (sourceError) throw sourceError;
+      if ((sourceEmployees ?? []).some(row => row.organization_id === organizationId)) {
+        return fail(request, "Já existe um cadastro de funcionário para este usuário nesta empresa. Revise o cadastro antes de vincular.", 409, "employee_already_exists");
+      }
+      const source = (sourceEmployees ?? []).find(row => validCpf(normalizeDigits(row.cpf)));
+      const cpf = source ? normalizeDigits(source.cpf) : null;
+      const fullName = profile.full_name?.trim() || source?.full_name || profile.username;
+      const phone = source?.phone || profile.phone || null;
+      let birthDate: string | null = null;
+      if (cpf && source) {
+        const { data: sourceEntity, error: sourceEntityError } = await adminClient.from("entities")
+          .select("birth_date").eq("organization_id", source.organization_id)
+          .eq("legacy_employee_id", source.id).maybeSingle();
+        if (sourceEntityError) throw sourceEntityError;
+        birthDate = sourceEntity?.birth_date ?? null;
+        const [employeeConflict, entityConflict] = await Promise.all([
+          adminClient.from("employees").select("id").eq("organization_id", organizationId).eq("cpf", cpf).limit(1),
+          adminClient.from("entities").select("id").eq("organization_id", organizationId).eq("document", cpf).limit(1),
+        ]);
+        if (employeeConflict.error) throw employeeConflict.error;
+        if (entityConflict.error) throw entityConflict.error;
+        if (employeeConflict.data?.length || entityConflict.data?.length) {
+          return fail(request, "O CPF deste usuário já está cadastrado na empresa. Revise o cadastro existente antes de vincular.", 409, "cpf_already_exists");
+        }
+      }
+      // Reserve the unique membership before creating the employee, without
+      // granting access until its company-specific registration is complete.
+      const { data: membership, error: insertError } = await adminClient.from("organization_members").insert({
+        organization_id: organizationId, user_id: profile.id, role_id: roleId,
+        status: "blocked", is_owner: false, created_by: callerData.user.id,
+      }).select("id").single();
+      if (insertError?.code === "23505") return fail(request, "Este usuário já está vinculado à empresa.", 409, "already_linked");
+      if (insertError || !membership) throw insertError || new Error("Vínculo não retornado.");
+      let employeeId: string | null = null;
+      try {
+        const { data: employee, error: employeeError } = await adminClient.from("employees").insert({
+          organization_id: organizationId, profile_id: profile.id, full_name: fullName,
+          cpf, phone, role_id: roleId, function_name: role.name, is_active: true,
+        }).select("id").single();
+        if (employeeError || !employee) throw employeeError || new Error("Funcionário não retornado.");
+        employeeId = employee.id;
+        if (cpf) await syncPartnerUserRegistrationIdentity({
+          organizationId, employeeId: employee.id, profileId: profile.id, roleId,
+          fullName, cpf, birthDate, phone, email: profile.email || "",
+          functionName: role.name, isActive: true,
+        });
+        const { error: activateError } = await adminClient.from("organization_members")
+          .update({ status: "active", joined_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .eq("organization_id", organizationId).eq("id", membership.id);
+        if (activateError) throw activateError;
+      } catch (error) {
+        // Do not delete registrations or accounts from other organizations.
+        // If the employee was created, retain the blocked member for repair
+        // rather than risk deleting an existing Cadastro attached by a trigger.
+        if (!employeeId) await adminClient.from("organization_members").delete()
+          .eq("organization_id", organizationId).eq("id", membership.id);
+        throw error;
+      }
+      return respond(request, { success: true, user_id: profile.id, username, reused_existing_login: true });
     }
 
     if (action !== "create_partner_user" && action !== "update_partner_user") {
@@ -702,6 +795,12 @@ Deno.serve(async (request) => {
       );
     }
 
+    const { count: membershipCount, error: membershipCountError } = await adminClient
+      .from("organization_members").select("id", { count: "exact", head: true }).eq("user_id", userId);
+    if (membershipCountError) throw membershipCountError;
+    const sharedAccount = (membershipCount ?? 0) > 1;
+    if (sharedAccount && body?.password) return fail(request, "A senha de uma conta compartilhada não pode ser alterada neste cadastro.", 400, "shared_account_password");
+
     const authPayload: Record<string, unknown> = {
       user_metadata: { full_name: fullName },
     };
@@ -713,8 +812,10 @@ Deno.serve(async (request) => {
       authPayload.password = newPassword;
     }
 
-    const { error: authUpdateError } = await adminClient.auth.admin.updateUserById(userId, authPayload);
-    if (authUpdateError) return fail(request, authFailureMessage(authUpdateError), 400, "auth_update_failed");
+    if (!sharedAccount) {
+      const { error: authUpdateError } = await adminClient.auth.admin.updateUserById(userId, authPayload);
+      if (authUpdateError) return fail(request, authFailureMessage(authUpdateError), 400, "auth_update_failed");
+    }
 
     const { error: membershipUpdateError } = await adminClient
       .from("organization_members")
@@ -765,26 +866,12 @@ Deno.serve(async (request) => {
       isActive,
     });
 
-    const { count: membershipCount, error: membershipCountError } = await adminClient
-      .from("organization_members")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", userId);
-    if (membershipCountError) throw membershipCountError;
-
-    const profilePayload: Record<string, unknown> = {
-      email: email || null,
-      updated_at: new Date().toISOString(),
-    };
-    if ((membershipCount ?? 0) <= 1) {
-      profilePayload.full_name = fullName;
-      profilePayload.role_id = roleId;
+    if (!sharedAccount) {
+      const { error: profileUpdateError } = await adminClient.from("profiles")
+        .update({ email: email || null, full_name: fullName, role_id: roleId, updated_at: new Date().toISOString() })
+        .eq("id", userId);
+      if (profileUpdateError) throw profileUpdateError;
     }
-
-    const { error: profileUpdateError } = await adminClient
-      .from("profiles")
-      .update(profilePayload)
-      .eq("id", userId);
-    if (profileUpdateError) throw profileUpdateError;
 
     return respond(request, { success: true, user_id: userId, email: email || null });
   } catch (error) {

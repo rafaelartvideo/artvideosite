@@ -1,14 +1,14 @@
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit2, Plus, Users } from "lucide-react";
+import { Edit2, Plus, Users, UserPlus } from "lucide-react";
 import { isValidUsername, normalizeUsername } from "@/features/auth/domain/username";
 import { isPastOrTodayIsoDate, isValidBrazilianPhone, isValidCpf, isValidEmail, todayDateOnly } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminCard, AdminCardContent, AdminCardHeader, AdminDialog, AdminIconButton, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { EmptyState, LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { FCpfInput, FEmailInput, FInput, FPhoneInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
-import { createPartnerUser, listPartnerRoles, listPartnerUsers, updatePartnerUser } from "../infrastructure/partner-companies.repository";
+import { createPartnerUser, findExistingPartnerUser, linkExistingPartnerUser, listPartnerRoles, listPartnerUsers, updatePartnerUser, type ExistingPartnerUser } from "../infrastructure/partner-companies.repository";
 
 type Form = {
   full_name: string;
@@ -64,6 +64,45 @@ export function PartnerCompanyUsersSection({ organizationId, companyStatus }: { 
   const [form, setForm] = useState<Form>(empty);
   const [errors, setErrors] = useState<FormErrors>({});
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
+
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUsername, setLinkUsername] = useState("");
+  const [linkUser, setLinkUser] = useState<ExistingPartnerUser | null>(null);
+  const [linkRole, setLinkRole] = useState("");
+  const [linkError, setLinkError] = useState("");
+
+  const lookupMutation = useMutation({
+    mutationFn: async (username: string) => {
+      const { data, error } = await findExistingPartnerUser(organizationId, username);
+      if (error) throw error;
+      if (!data) throw new Error("Usuário não encontrado.");
+      return data;
+    },
+    onSuccess: user => { setLinkUser(user); setLinkError(""); },
+    onError: error => { setLinkUser(null); setLinkError(systemErrorMessage(error, "Não foi possível consultar o usuário.")); },
+  });
+
+  const linkMutation = useMutation({
+    mutationFn: async (payload: { user_id: string; username: string; role_id: string }) => {
+      const result = await linkExistingPartnerUser({ organization_id: organizationId, ...payload });
+      if (result.error) throw result.error;
+      return result.data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["partner-companies", "users", organizationId] });
+      setLinkOpen(false);
+      setToast({ msg: "Usuário vinculado com sucesso.", type: "success" });
+    },
+    onError: error => setLinkError(systemErrorMessage(error, "Não foi possível vincular o usuário.")),
+  });
+
+  const openLink = () => {
+    setLinkUsername(""); setLinkUser(null); setLinkRole(""); setLinkError("");
+    lookupMutation.reset(); linkMutation.reset(); setLinkOpen(true);
+  };
+  const closeLink = () => {
+    if (!lookupMutation.isPending && !linkMutation.isPending) setLinkOpen(false);
+  };
 
   const usersQuery = useQuery({
     queryKey: ["partner-companies", "users", organizationId],
@@ -204,6 +243,10 @@ export function PartnerCompanyUsersSection({ organizationId, companyStatus }: { 
           <h3 className="text-sm font-black text-[#0d1b2e]">Usuários da empresa</h3>
           <p className="mt-0.5 text-xs text-[#5a6a82]">Cadastre e gerencie quem pode acessar esta empresa.</p>
         </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+        <BtnSecondary onClick={openLink} disabled={companyStatus !== "active" || rolesQuery.isError} title="Vincular usuário existente" aria-label="Vincular usuário existente">
+          <UserPlus size={15} /> Vincular existente
+        </BtnSecondary>
         <BtnPrimary
           onClick={openNew}
           disabled={companyStatus !== "active" || rolesQuery.isError}
@@ -213,11 +256,48 @@ export function PartnerCompanyUsersSection({ organizationId, companyStatus }: { 
         >
           <Plus size={15} /> <span className="hidden sm:inline">Novo usuário</span>
         </BtnPrimary>
+        </div>
       </AdminCardHeader>
 
       {rolesQuery.isError && <AdminCardContent className="border-b border-red-100 bg-red-50/60">
         <p className="text-sm font-semibold text-red-700">Não foi possível carregar as funções disponíveis para esta empresa.</p>
       </AdminCardContent>}
+
+      {linkOpen && <AdminDialog
+        open
+        onClose={closeLink}
+        title="Vincular usuário existente"
+        className="max-w-md"
+        footer={<div className="flex justify-end gap-2">
+          <BtnSecondary onClick={closeLink} disabled={lookupMutation.isPending || linkMutation.isPending}>Cancelar</BtnSecondary>
+          <BtnPrimary disabled={!linkUser || !linkRole || lookupMutation.isPending || linkMutation.isPending || rolesQuery.isPending || rolesQuery.isError}
+            onClick={() => { if (linkUser && linkRole) linkMutation.mutate({ user_id: linkUser.id, username: linkUser.username, role_id: linkRole }); }}>
+            {linkMutation.isPending ? "Vinculando..." : "Vincular"}
+          </BtnPrimary>
+        </div>}
+      >
+        <div className="space-y-4">
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <FInput label="Usuário" required value={linkUsername} maxLength={32} placeholder="Informe o login existente"
+                disabled={lookupMutation.isPending || linkMutation.isPending}
+                onChange={(e: any) => { setLinkUsername(normalizeUsername(e.target.value)); setLinkUser(null); setLinkRole(""); setLinkError(""); }} />
+            </div>
+            <BtnSecondary disabled={!isValidUsername(linkUsername) || lookupMutation.isPending || linkMutation.isPending}
+              onClick={() => { setLinkUser(null); setLinkRole(""); setLinkError(""); lookupMutation.mutate(linkUsername); }}>
+              {lookupMutation.isPending ? "Consultando..." : "Consultar"}
+            </BtnSecondary>
+          </div>
+          {linkUser && <div className="rounded-lg border p-3 text-sm">
+            <p className="font-semibold">{linkUser.full_name || linkUser.username}</p>
+            <p className="opacity-75">{linkUser.username}</p>
+          </div>}
+          <FSelect label="Função nesta empresa" required value={linkRole} options={roleOptions}
+            disabled={!linkUser || linkMutation.isPending} onChange={(e: any) => setLinkRole(e.target.value)} />
+          {linkError && <p role="alert" className="text-sm font-semibold text-red-600">{linkError}</p>}
+          <p className="text-xs opacity-75">A conta mantém o login, a senha e os acessos às outras empresas.</p>
+        </div>
+      </AdminDialog>}
 
       {formOpen && <AdminDialog
         open
@@ -248,7 +328,7 @@ export function PartnerCompanyUsersSection({ organizationId, companyStatus }: { 
                 spellCheck={false}
                 maxLength={32}
                 placeholder="ex.: rafael.lima"
-                hint={editing ? "O usuário de acesso é global e não é alterado por esta edição." : "O usuário é global e único em todo o sistema. Se já existir, o cadastro será recusado."}
+                hint={editing ? "O usuário de acesso é global e não é alterado por esta edição." : "O usuário é global e único em todo o sistema. Para uma conta existente, use Vincular existente."}
                 value={form.username}
                 onChange={(e: any) => setField("username", normalizeUsername(e.target.value))}
               />
