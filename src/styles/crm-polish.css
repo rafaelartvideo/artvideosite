@@ -1,187 +1,47 @@
 /*
- * Camada de acabamento visual do CRM (Design System do Union World).
+ * Acabamento do CRM (Design System do Union World).
  *
- * Só afeta componentes do CRM: seletores por atributos de componentes
- * compartilhados (`data-admin-*`, `data-slot`) ou escopados em `.admin-crm`.
- * O site público e a loja não carregam esses atributos/escopo.
- * Movimento: sempre pelos tokens de design-tokens.css (zerados em reduced-motion).
- * Nada aqui altera dimensões de layout: só cor, sombra, opacidade e transform.
+ * Direção visual: CRM profissional e sóbrio. Aqui só entram sombras neutras e
+ * sutis. Sem brilho, neon, sombra colorida, gradiente decorativo, sombra branca
+ * interna ou elevação no hover: o botão fica no mesmo lugar.
+ *
+ * Só afeta componentes do CRM (atributos `data-admin-*`). O site público e a loja
+ * não carregam esses atributos. Nada aqui altera dimensões de layout.
  */
 
-/* ─── Botões: profundidade, elevação ao passar o mouse e resposta ao toque ─── */
-[data-admin-button-variant] {
-  --uw-btn-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
-  transition-property: color, background-color, border-color, box-shadow, opacity, transform, scale;
-  transition-duration: var(--motion-duration-hover);
-  transition-timing-function: var(--motion-ease-standard);
+:root {
+  /* Única sombra de botão do CRM: neutra, discreta e igual em todas as variantes. */
+  --uw-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
-[data-admin-button-variant="primary"]:not(:disabled) {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.18),
-    0 1px 2px rgb(0 20 90 / 0.25),
-    0 6px 14px -8px color-mix(in srgb, var(--primary) 70%, transparent);
+.dark,
+html[data-admin-theme="dark"] {
+  --uw-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
-[data-admin-button-variant="primary"]:not(:disabled):hover {
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.22),
-    0 2px 4px rgb(0 20 90 / 0.28),
-    0 12px 20px -10px color-mix(in srgb, var(--primary) 80%, transparent);
-}
-
-[data-admin-button-variant="primary"]:not(:disabled):active {
-  transform: none;
-  box-shadow: inset 0 1px 2px rgb(0 10 60 / 0.35);
-}
-
+/* ─── Botões: sombra neutra constante (hover/foco mudam só cor e borda) ─── */
 :is(
+  [data-admin-button-variant="primary"],
   [data-admin-button-variant="secondary"],
   [data-admin-button-variant="tertiary"],
   [data-admin-button-variant="quaternary"],
   [data-admin-button-variant="success"],
   [data-admin-button-variant="warning"],
-  [data-admin-button-variant="danger"]
+  [data-admin-button-variant="danger"],
+  [data-admin-icon-button-variant]
 ):not(:disabled) {
   box-shadow: var(--uw-btn-shadow);
 }
 
-:is(
-  [data-admin-button-variant="secondary"],
-  [data-admin-button-variant="tertiary"],
-  [data-admin-button-variant="quaternary"],
-  [data-admin-button-variant="success"],
-  [data-admin-button-variant="warning"],
-  [data-admin-button-variant="danger"]
-):not(:disabled):hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px -4px rgb(15 23 42 / 0.18);
-}
-
-[data-admin-button-variant="secondary"]:not(:disabled):hover {
-  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
-}
-
-:is([data-admin-button-variant]):not(:disabled):active {
-  transform: none;
-}
-
-[data-admin-button-variant]:disabled {
+:is([data-admin-button-variant], [data-admin-icon-button-variant]):disabled {
   box-shadow: none;
 }
 
-/* Elevação via `transform` (não `translate`): botões posicionados com -translate-x-1/2 não saem do lugar. */
-
-/* Botão de ícone: realce de borda no hover, mesmo padrão do secundário. */
-[data-admin-icon-button-variant]:not(:disabled):hover {
-  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
-  box-shadow: 0 3px 8px -4px rgb(15 23 42 / 0.2);
-}
-
-/* ─── Menu lateral: hover com ícone vivo e indicador ativo com brilho ─── */
-.admin-crm nav[aria-label="Menu principal"] button svg {
-  transition: transform var(--motion-duration-hover) var(--motion-ease-out), color var(--motion-duration-hover) var(--motion-ease-standard);
-}
-
-.admin-crm nav[aria-label="Menu principal"] button:not([aria-current="page"]):hover svg {
-  transform: scale(1.12);
-}
-
-.admin-crm nav[aria-label="Menu principal"] button[aria-current="page"] svg {
-  color: #ffffff;
-}
-
-[data-sliding-indicator="y"] {
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.04), 0 0 22px -6px var(--primary-light);
-}
-
-/* ─── Abas: hover com realce suave e indicador arredondado ─── */
-.admin-crm [role="tablist"] > [role="tab"]:not([aria-selected="true"]):not(:disabled):hover {
-  color: var(--primary);
-}
-
-/* ─── Tabelas (desktop): acento lateral na linha sob o ponteiro ─── */
-@media (min-width: 768px) {
-  .admin-crm table:not(.mobile-table-preserve) tbody > tr > td:first-child {
-    box-shadow: inset 3px 0 0 transparent;
-    transition: box-shadow var(--motion-duration-hover) var(--motion-ease-standard);
-  }
-
-  .admin-crm table:not(.mobile-table-preserve) tbody > tr:hover > td:first-child {
-    box-shadow: inset 3px 0 0 var(--primary-light);
-  }
-
-  .admin-crm table:not(.mobile-table-preserve) tbody > tr:active {
-    background-color: color-mix(in srgb, var(--primary) 7%, transparent);
-  }
-}
-
-/* ─── Campos: borda reage ao hover; foco com halo suave ─── */
-.admin-crm :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), textarea, select):not(:disabled, [readonly], [aria-invalid="true"], :focus-visible):hover,
-.admin-crm button[role="combobox"]:not(:disabled, [aria-invalid="true"], :focus-visible):hover {
-  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
-}
-
-.admin-crm :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), textarea, select):not([aria-invalid="true"]):focus-visible,
-.admin-crm button[role="combobox"]:not([aria-invalid="true"]):focus-visible {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
-}
-
-/* ─── Modais: fundo com desfoque leve e sombra em camadas ─── */
-html[data-admin-theme] [data-slot="dialog-overlay"].admin-dialog-overlay {
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
-}
-
-html[data-admin-theme] [data-admin-dialog-content="true"] {
-  box-shadow:
-    0 0 0 1px rgb(15 23 42 / 0.06),
-    0 24px 48px -16px rgb(8 20 45 / 0.38),
-    0 8px 16px -8px rgb(8 20 45 / 0.18);
-}
-
-/* ─── Menus e dropdowns: itens com resposta clara ─── */
-html[data-admin-theme] :is([data-slot="dropdown-menu-item"], [data-slot="select-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"]) {
-  transition: background-color var(--motion-duration-hover) var(--motion-ease-standard), color var(--motion-duration-hover) var(--motion-ease-standard);
-}
-
-html[data-admin-theme] :is([data-slot="dropdown-menu-content"], [data-slot="select-content"], [data-slot="popover-content"]) {
-  box-shadow:
-    0 0 0 1px rgb(15 23 42 / 0.06),
-    0 16px 32px -12px rgb(8 20 45 / 0.28);
-}
-
-/* ─── Esqueleto de carregamento: brilho que percorre em vez de pulsar ─── */
-.admin-crm [data-slot="skeleton"] {
-  background-image: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.55) 50%, transparent 80%);
-  background-size: 220% 100%;
-  background-repeat: no-repeat;
-  animation: uw-shimmer 1.4s var(--motion-ease-standard) infinite;
-}
-
-.dark .admin-crm [data-slot="skeleton"],
-.admin-crm.dark [data-slot="skeleton"] {
-  background-image: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.08) 50%, transparent 80%);
-}
-
-@keyframes uw-shimmer {
-  from { background-position: 160% 0; }
-  to { background-position: -60% 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .admin-crm [data-slot="skeleton"] { animation: none; background-image: none; }
-  [data-admin-button-variant]:not(:disabled):hover { transform: none; }
-}
+/* O anel de foco (acessibilidade) continua vindo de focus-visible no componente. */
 
 /* ─── Controle segmentado: a pílula selecionada é o indicador deslizante ─── */
 :root[data-admin-theme]:not(#uw-id) [data-segmented-sliding="true"] > button.admin-segment-control:is([aria-pressed="true"], [aria-selected="true"]) {
   color: var(--admin-selected-text, var(--primary)) !important;
   background-color: transparent !important;
   border-color: transparent !important;
-}
-
-[data-segmented-sliding="true"] > [data-sliding-indicator="box"] {
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--primary) 22%, transparent);
 }

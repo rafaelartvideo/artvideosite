@@ -203,7 +203,7 @@ export default function DesignSystemCatalog() {
         </Block>
 
         <Block title="Regressões de layout" note="Botão com ícone + carregamento (sem separador/gap perdido) e modal com abas (indicador não pode deslizar ao abrir).">
-          <Row label="Concluir"><OrderConclusionButton label="Concluir" compact /><OrderConclusionButton label="Concluir OS" /><AdminButton loadingText="Salvando..." onClick={async () => { await wait(600); }}><Save size={15} /> Salvar com ícone</AdminButton></Row>
+          <Row label="Concluir"><OrderConclusionButton label="Concluir" compact /><OrderConclusionButton label="Concluir OS" /><OrderConclusionButton label="Concluir OS" loading /><OrderConclusionButton compact label="Concluir" loading /><AdminButton loadingText="Salvando..." onClick={async () => { await wait(600); }}><Save size={15} /> Salvar com ícone</AdminButton></Row>
           <Row label="Modal com abas">
             <AdminSubsectionTabs ariaLabel="Abas da página" value={tab} onChange={setTab} items={[{ id: "one", label: "Receber" }, { id: "two", label: "Pagar" }]} />
             <AdminButton variant="secondary" onClick={() => setBaixa(true)}>Abrir baixa</AdminButton>
