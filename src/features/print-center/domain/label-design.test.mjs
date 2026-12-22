@@ -278,7 +278,7 @@ test("personalização e configurações preservam a impressão direta",()=>{
 test("exclusão lógica de servidor não remove o histórico",()=>{
  const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
  const dispatch=readFileSync(root+"application/shared-label-dispatch.ts","utf8");
- const sql=readFileSync("supabase/migrations/20261222103000_archive_print_servers.sql","utf8");
+ const sql=readFileSync("supabase/migrations/20261222132730_archive_print_servers.sql","utf8");
  assert.match(panel,/update\(\{enabled:false,archived:true\}\)\.eq\("organization_id",org\)/);
  assert.match(dispatch,/eq\("archived",false\)/);
  assert.match(sql,/check \(not archived or not enabled\)/);
