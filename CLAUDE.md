@@ -142,3 +142,7 @@ Outside `src/`:
 ## Deployment
 
 Pushing to `main` triggers `.github/workflows/deploy-hostgator.yml`: debounce gate (only the latest `main` commit proceeds), `test:ci` + PBX tests, both builds, content fingerprinting, then FTPS publish of each target only if its build changed. PRs run `pr-build-check.yml` ("Validate release"), which validates without publishing.
+
+## Git worktrees (política de 22/12/2026)
+
+Regras completas em `AGENTS.md`, seção "Git worktrees". Resumo: pasta principal na `main`; worktrees novos só em `C:\Users\Usuario\artvideosite-wt\`; gerenciar por `node scripts/dev/worktrees.mjs audit|new|sync|clean`; remoção só de worktree limpo, enviado e mesclado, **sem `--force`**; não mover nem apagar worktree com sessão ativa. Cofre: `08 Desenvolvimento/Política de worktrees.md`.

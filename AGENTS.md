@@ -30,3 +30,9 @@
 ## Final report
 - Include the `main` commit SHA/URL and distinguish **code committed**, **tests**, **Supabase deployment**, and **HostGator publication**.
 - Identify pending or conflicted changes that are still outside `main`. Do not claim those are live.
+
+## Git worktrees
+- Pasta principal `C:\Users\Usuario\artvideosite`: destino é a `main` atualizada (só fast-forward). Todo trabalho paralelo vive em worktree.
+- Novos worktrees ficam **somente** em `C:\Users\Usuario\artvideosite-wt\<nome>`. Criar com `node scripts/dev/worktrees.mjs new <branch>` (branch nova parte da `origin/main`; rodar `npm ci` no worktree).
+- Antes de iniciar sessão: `node scripts/dev/worktrees.mjs sync` (fetch, main em fast-forward, nunca toca em árvore suja). Ao concluir: `... clean` simula; `... clean --apply` remove apenas worktrees limpos, enviados e mesclados na `main`.
+- **Nunca** `git worktree remove --force`, `rm -rf` de worktree, `prune` de pasta existente nem exclusão de branch para descartar trabalho. Alterações pendentes, commits não enviados, stash ou sessão ativa (lock) preservam o worktree. Worktrees antigos fora do padrão migram só quando ociosos (`git worktree move`).
