@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/shar
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { Home, ClipboardList, Users, Wallet, Settings } from "lucide-react";
+import { STATUS_TONE_CLASSES, type StatusTone } from "@/shared/domain/status-tone";
 import { OrderConclusionButton } from "@/features/orders/presentation/OrderConclusionButton";
 
 /**
@@ -33,6 +34,15 @@ import { OrderConclusionButton } from "@/features/orders/presentation/OrderConcl
  */
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+const CRM_TONES: { tone: StatusTone; nome: string; uso: string }[] = [
+  { tone: "success", nome: "Verde", uso: "sucesso, conclusão, resultado positivo" },
+  { tone: "danger", nome: "Vermelho", uso: "atraso, perda, situação crítica" },
+  { tone: "warning", nome: "Âmbar", uso: "atenção, pendência, prazo próximo" },
+  { tone: "progress", nome: "Azul", uso: "informação, em andamento" },
+  { tone: "review", nome: "Violeta", uso: "prioridade, oportunidade comercial" },
+  { tone: "neutral", nome: "Cinza", uso: "inativo, cancelado, neutro" },
+];
 
 function Block({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return <AdminCard>
@@ -130,6 +140,17 @@ export default function DesignSystemCatalog() {
       <div className="mx-auto max-w-5xl space-y-5">
         <PageHeader title="Design System — Union World" subtitle="Catálogo interno (somente desenvolvimento). Componentes compartilhados, estados e motion."
           actions={<AdminButton variant="secondary" onClick={toggleTheme} aria-pressed={dark}>{dark ? "Tema escuro" : "Tema claro"}</AdminButton>} />
+
+        <Block title="Semântica de cores do CRM" note="STATUS_TONE_CLASSES — fundos suaves, ícones e badges padronizados; sem gradiente, brilho ou sombra colorida.">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-crm-tones="true">
+            {CRM_TONES.map(t => <div key={t.tone} className={cn("min-w-0 rounded-lg border border-border p-3", STATUS_TONE_CLASSES[t.tone].surface)}>
+              <p className={cn("flex items-center gap-2 text-xs font-semibold", STATUS_TONE_CLASSES[t.tone].text)}><span className={cn("size-2 rounded-full", STATUS_TONE_CLASSES[t.tone].dot)} />{t.nome}</p>
+              <p className={cn("mt-1 text-base font-semibold tabular-nums", STATUS_TONE_CLASSES[t.tone].text)}>1.234</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t.uso}</p>
+              <span className={cn("mt-2 inline-block rounded-full border px-2 py-0.5 text-xs font-semibold", STATUS_TONE_CLASSES[t.tone].badge)}>{t.nome}</span>
+            </div>)}
+          </div>
+        </Block>
 
         <Block title="Tokens de motion" note="design-tokens.css — reduzir movimento do sistema zera todas as durações.">
           <div className="grid gap-2 text-xs sm:grid-cols-2">
