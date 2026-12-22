@@ -33,15 +33,13 @@ export function OrderConclusionButton({
     aria-label={props["aria-label"] ?? label}
     title={props.title ?? label}
     className={[
-      "shrink-0 motion-safe:transition-all motion-safe:duration-150 enabled:hover:brightness-110 enabled:active:brightness-95",
+      "shrink-0 enabled:hover:brightness-110 enabled:active:brightness-95",
       compact ? "h-9" : "",
       mobileIconOnly ? "h-10 max-md:!w-10 max-md:!px-0" : "",
       className,
     ].filter(Boolean).join(" ")}
   >
-    <span aria-hidden="true" className={["inline-flex shrink-0 items-center border-r border-white/30", compact ? "pr-1.5" : "pr-2", mobileIconOnly ? "max-md:border-0 max-md:pr-0" : ""].filter(Boolean).join(" ")}>
-      <CircleCheck className={mobileIconOnly ? "h-4 w-4 shrink-0 max-md:h-5 max-md:w-5" : "h-4 w-4 shrink-0"} />
-    </span>
+    <CircleCheck aria-hidden="true" className={mobileIconOnly ? "h-4 w-4 shrink-0 max-md:h-5 max-md:w-5" : "h-4 w-4 shrink-0"} />
     <span className={labelClass}>{label}</span>
   </AdminButton>;
 }

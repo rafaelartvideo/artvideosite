@@ -111,3 +111,30 @@ test("modais do CRM usam transição curta tokenizada e respeitam reduced-motion
   assert.ok(css.includes("var(--motion-duration-overlay-in)") && css.includes("var(--motion-duration-overlay-out)"));
   assert.doesNotMatch(css, /admin-dialog-no-animation/);
 });
+
+test("indicador só desliza quando o item ativo muda (ajuste de layout não anima)", () => {
+  const hook = read("src/shared/ui/motion/sliding-indicator.tsx");
+  assert.ok(hook.includes("lastKeyRef.current !== activeKey"), "animação liberada só por mudança de activeKey");
+  assert.ok(hook.includes("ready: ready && animating"), "ajuste causado por layout (modal, fontes, resize) é aplicado na hora");
+  assert.ok(!hook.includes("React.useLayoutEffect("), "usar o layout effect isomórfico (aviso de SSR travou o CI)");
+});
+
+test("camada de acabamento do CRM é importada, escopada e sem layout", () => {
+  const index = read("src/styles/index.css");
+  const polish = read("src/styles/crm-polish.css");
+  assert.ok(index.includes("@import './crm-polish.css';"));
+  // Nada de transição de dimensões nem seletores globais soltos de elementos do site público.
+  assert.doesNotMatch(polish, /transition(-property)?:[^;]*\b(width|height|margin|padding|top|left)\b/);
+  assert.doesNotMatch(polish, /^(button|input|a|table|\.btn)\b/m);
+});
+
+test("botão de conclusão da OS não tem separador entre ícone e texto", () => {
+  const source = read("src/features/orders/presentation/OrderConclusionButton.tsx");
+  assert.ok(!source.includes("border-r"), "o ícone não pode ter borda lateral");
+  assert.ok(!source.includes("transition-all"), "transição vem do AdminButton (motion-press)");
+});
+
+test("AdminButton com carregamento mantém o espaçamento entre ícone e texto", () => {
+  const layout = read("src/shared/ui/admin/AdminLayout.tsx");
+  assert.ok(layout.includes('className="inline-grid min-w-0 items-center justify-items-center gap-[inherit]"'), "o grid de estados deve herdar o gap do botão");
+});

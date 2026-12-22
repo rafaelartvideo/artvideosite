@@ -12,10 +12,16 @@ import { cn } from "@/shared/domain/formatters";
  *   (ex.: abertura de modal) nem com a rolagem horizontal das abas.
  * - Reposiciona sozinho quando o item ativo muda, o container é redimensionado,
  *   fontes carregam, menus expandem/recolhem ou permissões alteram os itens.
+ * - Só anima quando o item ativo muda (`activeKey`). Reposicionamento causado pelo
+ *   layout (abrir modal, barra de rolagem, fontes, redimensionar, submenu) é aplicado
+ *   na hora, sem deslizar: movimento intencional ≠ ajuste de layout.
  * - A primeira medição não anima (sem "voo" ao montar).
  * - Durações e curva vêm de design-tokens.css (`motion-nav`) e respeitam
  *   prefers-reduced-motion.
  */
+
+// Evita o aviso de SSR (renderToString em testes) sem custo no navegador.
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
 
 export type SlidingIndicatorRect = { x: number; y: number; width: number; height: number };
 
@@ -51,7 +57,10 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLElement>(
   const containerRef = React.useRef<T | null>(null);
   const [rect, setRect] = React.useState<SlidingIndicatorRect | null>(null);
   const [ready, setReady] = React.useState(false);
+  const [animating, setAnimating] = React.useState(false);
   const frameRef = React.useRef(0);
+  const lastKeyRef = React.useRef<unknown>(activeKey);
+  const settleRef = React.useRef(0);
 
   const measure = React.useCallback(() => {
     const container = containerRef.current;
@@ -77,7 +86,17 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLElement>(
   }, [measure]);
 
   // Mede antes da pintura quando o item ativo muda.
-  React.useLayoutEffect(() => { measure(); }, [measure, activeKey]);
+  useIsomorphicLayoutEffect(() => {
+    if (lastKeyRef.current !== activeKey) {
+      // Mudança intencional de item: libera a transição só para este deslize.
+      lastKeyRef.current = activeKey;
+      setAnimating(true);
+      window.clearTimeout(settleRef.current);
+      settleRef.current = window.setTimeout(() => setAnimating(false), 320);
+    }
+    measure();
+  }, [measure, activeKey]);
+  React.useEffect(() => () => window.clearTimeout(settleRef.current), []);
 
   React.useEffect(() => {
     const container = containerRef.current;
@@ -108,14 +127,14 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLElement>(
     return () => window.cancelAnimationFrame(frame);
   }, [rect, ready]);
 
-  return { containerRef, rect, ready };
+  return { containerRef, rect, ready: ready && animating };
 }
 
 type SlidingIndicatorProps = {
   rect: SlidingIndicatorRect | null;
   ready: boolean;
   /** `x`: abas horizontais (largura acompanha o item). `y`: menu vertical (altura acompanha). */
-  axis: "x" | "y";
+  axis: "x" | "y" | "box";
   /** Espessura da barra nas abas horizontais (fica na borda inferior do item). */
   thickness?: number;
   className?: string;
@@ -132,7 +151,13 @@ export function SlidingIndicator({ rect, ready, axis, thickness = 3, className }
       ready && "motion-nav",
       className,
     )}
-    style={rect ? {
+    style={rect ? axis === "box" ? {
+      // Pílula que acompanha o retângulo inteiro do item (controle segmentado).
+      transform: `translate3d(${rect.x}px, ${rect.y}px, 0)`,
+      width: rect.width,
+      height: rect.height,
+      opacity: 1,
+    } : {
       transform: `translate3d(${rect.x}px, ${axis === "y" ? rect.y : rect.y + rect.height - thickness}px, 0)`,
       // Menu vertical ocupa a largura toda do container (acompanha o recolher/expandir sem atraso).
       width: axis === "y" ? "100%" : rect.width,

@@ -171,8 +171,8 @@ test("Dashboard > Atendimentos carrega sob demanda, com cache e isolamento por e
   assert.match(repo,/closed_total:number/);
   assert.match(read("supabase/migrations-archive/20261119221000_dashboard_attendances_finished_snapshot.sql"),/'closed_total',coalesce\(cs.closed_total,0\)/);
   assert.match(dashboard,/activeModule==="attendances"\?attendancePeriodOptions:periodOptions/);
-  assert.match(ui,/aria-label="Painéis de atendimentos"/);
-  assert.match(ui,/role="tab"/);
+  assert.match(ui,/ariaLabel="Painéis de atendimentos"/);
+  assert.match(ui,/<AdminSegmentedControl tabs ariaLabel="Painéis de atendimentos"/);
   assert.match(admin,/params.set\("dashboardFilter",filter\)/);
   assert.match(inbox,/validFilters:Filter\[\]=\["waiting","in_att","unanswered","unread","forwarded","finished"\]/);
   assert.match(schema,/private.load_dashboard_attendances_internal_v1/);
