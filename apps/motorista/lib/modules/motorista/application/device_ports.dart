@@ -3,10 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
-import 'package:image_picker/image_picker.dart';
 
-import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 
 /// Posição obtida no aparelho no momento da confirmação.
@@ -57,72 +54,6 @@ class DeviceLocation implements LocationPort {
         at: position.timestamp,
       );
     } catch (_) {
-      return null;
-    }
-  }
-}
-
-abstract class PhotoPort {
-  /// Abre a câmera e devolve o caminho do arquivo capturado, ou `null` se o motorista cancelar.
-  Future<String?> capture();
-}
-
-class CameraPhotos implements PhotoPort {
-  final ImagePicker _picker = ImagePicker();
-
-  @override
-  Future<String?> capture() async {
-    final file = await _picker.pickImage(
-      source: ImageSource.camera,
-      maxWidth: 1800,
-      maxHeight: 1800,
-      imageQuality: 82,
-    );
-    return file?.path;
-  }
-}
-
-/// Nova versão publicada pelo Union World (arquivo latest.json da release do aplicativo).
-class UpdateInfo {
-  const UpdateInfo({required this.version, required this.build, required this.url, this.notes = '', this.sha256 = ''});
-  final String version;
-  final int build;
-  final String url;
-  final String notes;
-  final String sha256;
-
-  static UpdateInfo? parse(Object? body) {
-    final data = asJson(body);
-    final build = (data['build'] as num?)?.toInt();
-    if (build == null) return null;
-    final url = str(data['url'], apkDownloadUrl);
-    final uri = Uri.tryParse(url);
-    // Só aceita link HTTPS do próprio repositório de releases.
-    if (uri == null || uri.scheme != 'https' || uri.host != 'github.com' || !uri.path.startsWith('/$releaseRepository/')) {
-      return null;
-    }
-    return UpdateInfo(
-      version: str(data['version']),
-      build: build,
-      url: url,
-      notes: str(data['notes']),
-      sha256: str(data['sha256']),
-    );
-  }
-}
-
-abstract class UpdatePort {
-  Future<UpdateInfo?> latest();
-}
-
-class GithubUpdates implements UpdatePort {
-  @override
-  Future<UpdateInfo?> latest() async {
-    try {
-      final response = await http.get(Uri.parse(updateManifestUrl)).timeout(const Duration(seconds: 10));
-      if (response.statusCode != 200) return null;
-      return UpdateInfo.parse(jsonDecode(utf8.decode(response.bodyBytes)));
-    } on Exception {
       return null;
     }
   }

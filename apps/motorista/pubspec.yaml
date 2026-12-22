@@ -1,5 +1,5 @@
 name: motorista_union
-description: Union Motorista — jornadas, coletas e entregas do Union World.
+description: 'Union World: aplicativo corporativo modular (módulo Motorista: jornadas, coletas e entregas).'
 publish_to: none
 # Versão de exibição + número de build. A CI sobrescreve o build com --build-number.
 version: 1.1.0+1

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/core/auth/session_controller.dart';
+import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 
@@ -27,7 +28,7 @@ class Splash extends StatelessWidget {
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.controller});
-  final MotoristaController controller;
+  final SessionController controller;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -64,7 +65,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   children: [
                     Center(child: Image.asset('assets/brand/logo.png', width: 80, height: 80)),
                     const SizedBox(height: 16),
-                    Text('Union Motorista', textAlign: TextAlign.center, style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                    Text(appName, textAlign: TextAlign.center, style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 4),
                     Text('Entre com o usuário do Union World', textAlign: TextAlign.center, style: TextStyle(color: context.uw.muted)),
                     const SizedBox(height: 28),
@@ -116,7 +117,7 @@ class _LoginScreenState extends State<LoginScreen> {
 /// Acesso negado ou sem dados: explica o motivo e permite tentar de novo ou sair.
 class BlockedScreen extends StatelessWidget {
   const BlockedScreen({super.key, required this.controller});
-  final MotoristaController controller;
+  final SessionController controller;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -135,6 +136,13 @@ class BlockedScreen extends StatelessWidget {
               const SizedBox(height: 24),
               FilledButton(onPressed: controller.refresh, child: const Text('Tentar novamente')),
               const SizedBox(height: 8),
+              if (controller.canChooseOrganization) ...[
+                OutlinedButton(
+                  onPressed: () => _chooseOrganization(context),
+                  child: const Text('Trocar de empresa'),
+                ),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton(onPressed: controller.logout, child: const Text('Sair')),
             ],
           ),
@@ -142,11 +150,32 @@ class BlockedScreen extends StatelessWidget {
       ),
     ),
   );
+
+  Future<void> _chooseOrganization(BuildContext context) async {
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final o in controller.organizations)
+              ListTile(
+                leading: const Icon(Icons.business_rounded),
+                title: Text(o.name),
+                selected: o.id == controller.access?.organizationId,
+                onTap: () => Navigator.pop(ctx, o.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (id != null) await controller.switchOrganization(id);
+  }
 }
 
 class TermsScreen extends StatelessWidget {
   const TermsScreen({super.key, required this.controller});
-  final MotoristaController controller;
+  final SessionController controller;
 
   @override
   Widget build(BuildContext context) {

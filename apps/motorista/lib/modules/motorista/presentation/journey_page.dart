@@ -8,7 +8,9 @@ import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/expenses.dart';
+import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/operation_sheet.dart';
+import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart';
 
 class JourneyPage extends StatelessWidget {
   const JourneyPage({super.key, required this.controller});
@@ -16,7 +18,7 @@ class JourneyPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MessageListener(
-    controller: controller,
+    source: controller,
     child: ListenableBuilder(
       listenable: Listenable.merge([controller, controller.engine, controller.tracking]),
       builder: (context, _) {

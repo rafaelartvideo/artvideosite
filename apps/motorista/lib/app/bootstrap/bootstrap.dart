@@ -1,50 +1,34 @@
+import 'dart:async';
 import 'dart:io';
 
-import 'dart:async';
-
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide toDouble;
 
-import 'package:motorista_union/modules/motorista/application/device_ports.dart';
-import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
-import 'package:motorista_union/modules/motorista/application/outbox_store.dart';
-import 'package:motorista_union/modules/motorista/application/permissions.dart';
-import 'package:motorista_union/modules/motorista/application/sync_engine.dart';
-import 'package:motorista_union/modules/motorista/application/tracking.dart';
-import 'package:motorista_union/core/config/app_config.dart';
-import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
-import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/app/routing/module_catalog.dart';
 import 'package:motorista_union/app/shell/app.dart';
 import 'package:motorista_union/app/shell/gate_screens.dart';
+import 'package:motorista_union/core/app_scope.dart';
+import 'package:motorista_union/core/auth/auth_backend.dart';
+import 'package:motorista_union/core/auth/session_controller.dart';
+import 'package:motorista_union/core/config/app_config.dart';
+import 'package:motorista_union/core/media/photo_capture.dart';
+import 'package:motorista_union/core/modules/module_manager.dart';
+import 'package:motorista_union/core/modules/module_registry.dart';
+import 'package:motorista_union/core/realtime/realtime_hub.dart';
+import 'package:motorista_union/core/security/session_storage.dart';
+import 'package:motorista_union/core/storage/app_preferences.dart';
+import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/core/updates/update_controller.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
+import 'package:motorista_union/modules/motorista/application/permissions.dart';
+import 'package:motorista_union/modules/motorista/application/tracking.dart';
+import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
+import 'package:motorista_union/modules/motorista/motorista_module.dart';
 
-/// A sessão do Supabase fica no armazenamento seguro do Android (Keystore), não em texto
-/// aberto: o motorista continua conectado depois de fechar o aplicativo ou reiniciar o aparelho.
-class SecureSessionStorage extends LocalStorage {
-  const SecureSessionStorage();
-  static const _key = 'union-motorista-session';
-  static const _store = FlutterSecureStorage();
-
-  @override
-  Future<void> initialize() async {}
-
-  @override
-  Future<bool> hasAccessToken() async => (await _store.read(key: _key)) != null;
-
-  @override
-  Future<String?> accessToken() => _store.read(key: _key);
-
-  @override
-  Future<void> removePersistedSession() => _store.delete(key: _key);
-
-  @override
-  Future<void> persistSession(String persistSessionString) =>
-      _store.write(key: _key, value: persistSessionString);
-}
 
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -63,33 +47,53 @@ Future<void> bootstrap() async {
 
   final support = await getApplicationSupportDirectory();
   final local = FileLocalStore(Directory('${support.path}/store'));
-  final api = DriverApi(Supabase.instance.client);
-  final engine = SyncEngine(store: OutboxStore(local), runner: api.run);
-  final tracking = TrackingController(port: TraccarTrackerPort(), local: local, secrets: SecureSecretStore());
+  final client = Supabase.instance.client;
+  final realtime = RealtimeHub(client);
   final info = await PackageInfo.fromPlatform();
+  final online = Connectivity().onConnectivityChanged.map((r) => r.any((e) => e != ConnectivityResult.none)).asBroadcastStream();
 
-  final controller = MotoristaController(
-    backend: api,
-    local: local,
-    engine: engine,
-    tracking: tracking,
-    permissions: DevicePermissions(),
-    location: DeviceLocation(),
-    photos: CameraPhotos(),
-    updates: GithubUpdates(),
-    labels: LabelCache(Directory('${support.path}/labels')),
-    installedBuild: int.tryParse(info.buildNumber) ?? 0,
-    installedVersion: info.version,
-    connectivity: Connectivity().onConnectivityChanged.map((r) => r.any((e) => e != ConnectivityResult.none)),
+  // Só o Motorista existe por enquanto. As peças dele (GPS, SDK do Traccar, câmera) são criadas
+  // quando o módulo é aberto para um usuário que tem acesso, nunca na abertura do aplicativo.
+  final registry = buildModuleRegistry(
+    motorista: MotoristaDependencies(
+      backend: DriverApi(client, realtime),
+      trackerPort: TraccarTrackerPort.new,
+      secrets: SecureSecretStore(),
+      permissions: DevicePermissions(),
+      location: DeviceLocation(),
+      photos: CameraPhotos(),
+      labelsDirectory: Directory('${support.path}/labels'),
+    ),
   );
 
-  runApp(_Lifecycle(controller: controller));
-  unawaited(controller.start());
+  final prefs = AppPreferences(local);
+  final session = SessionController(
+    backend: SupabaseAuthBackend(client, realtime),
+    local: local,
+    registry: registry,
+    prefs: prefs,
+    connectivity: online,
+  );
+  // Nenhuma assinatura em tempo real sobrevive à saída da conta.
+  session.addListener(() {
+    if (session.phase == SessionPhase.signedOut) realtime.closeAll();
+  });
+  final manager = ModuleManager(session: session, registry: registry, local: local, connectivity: online);
+  final updates = UpdateController(
+    port: GithubUpdates(),
+    installedBuild: int.tryParse(info.buildNumber) ?? 0,
+    installedVersion: info.version,
+  )..attach(session);
+  final services = AppServices(session: session, manager: manager, prefs: prefs, updates: updates);
+
+  runApp(_Lifecycle(services: services, registry: registry));
+  unawaited(session.start());
 }
 
 class _Lifecycle extends StatefulWidget {
-  const _Lifecycle({required this.controller});
-  final MotoristaController controller;
+  const _Lifecycle({required this.services, required this.registry});
+  final AppServices services;
+  final ModuleRegistry registry;
 
   @override
   State<_Lifecycle> createState() => _LifecycleState();
@@ -110,9 +114,9 @@ class _LifecycleState extends State<_Lifecycle> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    widget.controller.setForeground(state == AppLifecycleState.resumed);
+    widget.services.manager.setForeground(state == AppLifecycleState.resumed);
   }
 
   @override
-  Widget build(BuildContext context) => UnionMotoristaApp(controller: widget.controller);
+  Widget build(BuildContext context) => UnionWorldApp(services: widget.services, registry: widget.registry);
 }

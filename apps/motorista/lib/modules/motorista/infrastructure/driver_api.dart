@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide toDouble;
 import 'package:uuid/uuid.dart';
 
+import 'package:motorista_union/core/realtime/realtime_hub.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 
@@ -17,11 +18,7 @@ String evidencePath(String org, String job, String user, String opId, int index)
 /// Contrato usado pelo aplicativo (permite testar o controlador sem rede).
 abstract class DriverBackend {
   String? get userId;
-  bool get signedIn;
-  Future<void> login(String username, String password);
-  Future<void> logout();
-  Future<Json> access(String? preferredOrganization);
-  Future<void> acceptTerm(String org, Json term);
+  Future<bool> isLinkedDriver(String org);
   Future<Json?> snapshot(String org);
   Future<String?> signedLabelUrl(String path);
   Future<bool> verifyTracker(String org, String shift, String identifier);
@@ -33,9 +30,6 @@ abstract class DriverBackend {
   Future<List<Json>> expenses(String org, String shift);
   Future<void> run(PendingOp op);
 
-  /// Emite `false` quando a sessão deixa de existir (saída ou token inválido).
-  Stream<bool> get signedInChanges;
-
   /// Avisa mudanças nas operações/jornada em tempo real; devolve a função que cancela.
   VoidCallback listenChanges(String org, String shift, VoidCallback onChange);
 }
@@ -43,91 +37,21 @@ abstract class DriverBackend {
 /// Acesso ao Supabase do Union World. Toda a segurança (empresa, jornada própria, regras de
 /// OS) é aplicada pelo banco; o aplicativo só chama RPCs e políticas já existentes.
 class DriverApi implements DriverBackend {
-  DriverApi(this.db);
+  DriverApi(this.db, this.realtime);
   final SupabaseClient db;
+  final RealtimeHub realtime;
 
   static const _timeout = Duration(seconds: 25);
 
   @override
   String? get userId => db.auth.currentUser?.id;
-  @override
-  bool get signedIn => db.auth.currentUser != null;
 
   Future<dynamic> _rpc(String name, [Json? params]) async =>
       await db.rpc(name, params: params).timeout(_timeout);
 
-  // ── Sessão e acesso ───────────────────────────────────────────────────────────────────
+  /// O motorista precisa estar vinculado à empresa (cadastro de motorista da logística).
   @override
-  Future<void> login(String username, String password) async {
-    final result = await db.functions
-        .invoke(
-          'username-auth',
-          body: {'action': 'login', 'username': username.trim().toLowerCase(), 'password': password},
-        )
-        .timeout(_timeout);
-    final data = asJson(result.data);
-    final refresh = data['refresh_token'];
-    if (refresh == null) throw StateError('Usuário ou senha inválidos, ou acesso indisponível.');
-    await db.auth.setSession(refresh as String);
-    unawaited(audit('login'));
-  }
-
-  @override
-  Future<void> logout() async {
-    try {
-      await audit('logout').timeout(const Duration(seconds: 5));
-    } catch (_) {
-      // O registro é um complemento: sem rede, a saída continua.
-    }
-    try {
-      await db.auth.signOut();
-    } catch (_) {
-      // Sem rede ou token já inválido: a sessão local é apagada de qualquer forma.
-      await db.auth.signOut(scope: SignOutScope.local);
-    }
-  }
-
-  Future<void> audit(String action) async {
-    try {
-      await _rpc('record_user_auth_activity', {'p_action': action});
-    } catch (_) {
-      // Auditoria não bloqueia entrada nem saída.
-    }
-  }
-
-  /// Empresa ativa, permissões, termos pendentes e horário de acesso do motorista.
-  @override
-  Future<Json> access(String? preferredOrganization) async {
-    final data = asJson(await _rpc('load_auth_access_v1', {'p_preferred_organization_id': preferredOrganization}));
-    final org = str(asJson(data['activeOrganization'])['organization_id']);
-    final permissions = data['permissions'];
-    final modules = data['modules'];
-    if (org.isEmpty ||
-        asJson(data['employee'])['is_active'] != true ||
-        permissions is! List ||
-        !permissions.contains('field_tracking.share') ||
-        modules is! List ||
-        !modules.contains('field_tracking')) {
-      throw StateError('Acesso ao aplicativo do motorista não habilitado.');
-    }
-    final window = data.containsKey('accessWindow')
-        ? asJson(data['accessWindow'])
-        : asJson(await _rpc('check_my_employee_crm_access_hours_v2', {'p_organization_id': org}));
-    if (await _rpc('is_my_logistics_driver_v1', {'p_organization_id': org}) != true) {
-      throw StateError('Motorista não vinculado a esta empresa.');
-    }
-    if (window['allowed'] != true) throw StateError('Fora do horário de acesso autorizado.');
-    return data;
-  }
-
-  @override
-  Future<void> acceptTerm(String org, Json term) async {
-    await _rpc('accept_organization_term_v1', {
-      'p_organization_id': org,
-      'p_term_id': term['id'],
-      'p_term_version': term['version'],
-    });
-  }
+  Future<bool> isLinkedDriver(String org) async => await _rpc('is_my_logistics_driver_v1', {'p_organization_id': org}) == true;
 
   // ── Jornada ───────────────────────────────────────────────────────────────────────────
   /// Jornada aberta do motorista, com paradas, rota e equipamentos; `null` quando não há.
@@ -207,29 +131,14 @@ class DriverApi implements DriverBackend {
   );
 
   @override
-  Stream<bool> get signedInChanges => db.auth.onAuthStateChange.map((state) => state.session != null);
-
-  @override
-  VoidCallback listenChanges(String org, String shift, VoidCallback onChange) {
-    final channel = db.channel('driver-journey:$shift');
-    channel
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'logistics_jobs',
-          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'shift_id', value: shift),
-          callback: (_) => onChange(),
-        )
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'logistics_shifts',
-          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'id', value: shift),
-          callback: (_) => onChange(),
-        )
-        .subscribe();
-    return () => unawaited(db.removeChannel(channel));
-  }
+  VoidCallback listenChanges(String org, String shift, VoidCallback onChange) => realtime.listenMany(
+    channel: 'driver-journey:$shift',
+    sources: [
+      (table: 'logistics_jobs', column: 'shift_id', value: shift),
+      (table: 'logistics_shifts', column: 'id', value: shift),
+    ],
+    onChange: onChange,
+  );
 
   // ── Execução das operações da fila ────────────────────────────────────────────────────
   /// Executa uma operação. Idempotente: pode ser repetida após falha de rede em qualquer ponto.

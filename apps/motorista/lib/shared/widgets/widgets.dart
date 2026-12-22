@@ -1,11 +1,8 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/core/notifications/message_source.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
-import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 
 /// Etiqueta de situação (cor semântica + texto: nunca só cor).
@@ -55,42 +52,6 @@ class InfoBanner extends StatelessWidget {
   }
 }
 
-/// Faixa que resume conexão e sincronização no topo das telas.
-class SyncBanners extends StatelessWidget {
-  const SyncBanners({super.key, required this.controller});
-  final MotoristaController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final children = <Widget>[
-      if (!c.online)
-        const InfoBanner(
-          icon: Icons.cloud_off_rounded,
-          text: 'Sem internet. Você pode continuar: os registros ficam guardados e são enviados depois.',
-        ),
-      if (c.pendingCount > 0)
-        InfoBanner(
-          icon: Icons.sync_rounded,
-          text: c.pendingCount == 1 ? '1 registro aguardando envio.' : '${c.pendingCount} registros aguardando envio.',
-          action: c.online
-              ? TextButton(onPressed: c.drainOutbox, child: const Text('Enviar agora'))
-              : null,
-        ),
-      if (c.failedOps.isNotEmpty)
-        InfoBanner(
-          icon: Icons.error_outline_rounded,
-          color: context.uw.danger,
-          text: '${c.failedOps.length} registro(s) recusado(s) pelo servidor. Veja em Ajustes.',
-        ),
-    ];
-    if (children.isEmpty) return const SizedBox.shrink();
-    return Column(
-      children: [for (final child in children) Padding(padding: const EdgeInsets.only(bottom: 8), child: child)],
-    );
-  }
-}
-
 class SyncChip extends StatelessWidget {
   const SyncChip({super.key, required this.pending});
   final bool pending;
@@ -101,56 +62,11 @@ class SyncChip extends StatelessWidget {
       : StatusPill('Sincronizado', color: context.uw.success);
 }
 
-/// Foto da etiqueta guardada no aparelho (funciona sem internet).
-class LabelThumb extends StatelessWidget {
-  const LabelThumb({super.key, required this.file, this.size = 56});
-  final File? file;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final f = file;
-    if (f == null) return const SizedBox.shrink();
-    return GestureDetector(
-      onTap: () => showDialog<void>(
-        context: context,
-        builder: (_) => Dialog(
-          child: InteractiveViewer(child: Image.file(f, fit: BoxFit.contain)),
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.file(
-          f,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          cacheWidth: 200,
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-        ),
-      ),
-    );
-  }
-}
-
-Future<void> openMaps(BuildContext context, String address) async {
-  final uri = Uri.https('www.google.com', '/maps/dir/', {
-    'api': '1',
-    'destination': address,
-    'travelmode': 'driving',
-  });
-  final messenger = ScaffoldMessenger.of(context);
-  final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-  if (!ok) messenger.showSnackBar(const SnackBar(content: Text('Não foi possível abrir o Google Maps.')));
-}
-
 Future<void> callPhone(BuildContext context, String phone) async {
   final messenger = ScaffoldMessenger.of(context);
   final ok = await launchUrl(Uri(scheme: 'tel', path: digitsOnly(phone)));
   if (!ok) messenger.showSnackBar(const SnackBar(content: Text('Não foi possível abrir o discador.')));
 }
-
-String stopTitle(Stop stop) => '${stop.operationLabel} · ${stop.orderLabel}';
 
 void showMessage(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
@@ -158,10 +74,10 @@ void showMessage(BuildContext context, String text) {
     ..showSnackBar(SnackBar(content: Text(text)));
 }
 
-/// Mostra a mensagem de erro/aviso do controlador uma única vez.
+/// Mostra a mensagem de erro/aviso da fonte uma única vez.
 class MessageListener extends StatefulWidget {
-  const MessageListener({super.key, required this.controller, required this.child});
-  final MotoristaController controller;
+  const MessageListener({super.key, required this.source, required this.child});
+  final MessageSource source;
   final Widget child;
 
   @override
@@ -174,21 +90,21 @@ class _MessageListenerState extends State<MessageListener> {
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_check);
+    widget.source.addListener(_check);
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_check);
+    widget.source.removeListener(_check);
     super.dispose();
   }
 
   void _check() {
-    final text = widget.controller.message;
+    final text = widget.source.message;
     if (text.isNotEmpty && text != _last && mounted) {
       _last = text;
       showMessage(context, text);
-      widget.controller.clearMessage();
+      widget.source.clearMessage();
     } else if (text.isEmpty) {
       _last = '';
     }

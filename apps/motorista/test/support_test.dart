@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:motorista_union/core/updates/update_controller.dart';
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/core/network/error_class.dart';

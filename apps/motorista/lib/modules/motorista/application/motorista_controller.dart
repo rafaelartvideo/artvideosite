@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:motorista_union/core/config/app_config.dart';
+import 'package:motorista_union/core/media/photo_capture.dart';
+import 'package:motorista_union/core/notifications/message_source.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
 import 'package:motorista_union/core/network/error_class.dart';
@@ -17,8 +19,6 @@ import 'package:motorista_union/modules/motorista/application/permissions.dart';
 import 'package:motorista_union/modules/motorista/application/sync_engine.dart';
 import 'package:motorista_union/modules/motorista/application/tracking.dart';
 
-enum AppPhase { booting, signedOut, loading, blocked, terms, ready }
-
 /// Uma operação dentro da confirmação em grupo.
 class StopConfirmation {
   const StopConfirmation(this.stop, {required this.recipient, this.notes = ''});
@@ -29,7 +29,7 @@ class StopConfirmation {
 
 /// Estado e ações do aplicativo. A tela só lê daqui; toda regra de negócio e toda chamada de
 /// rede passam por este controlador (e pelo servidor, que é a autoridade).
-class MotoristaController extends ChangeNotifier {
+class MotoristaController extends ChangeNotifier implements MessageSource {
   MotoristaController({
     required this.backend,
     required this.local,
@@ -38,10 +38,10 @@ class MotoristaController extends ChangeNotifier {
     required this.permissions,
     required this.location,
     required this.photos,
-    required this.updates,
     required this.labels,
-    required this.installedBuild,
-    this.installedVersion = '',
+    required this.userId,
+    required this.org,
+    required this.sessionExpired,
     this._connectivity,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -53,28 +53,30 @@ class MotoristaController extends ChangeNotifier {
   final PermissionPort permissions;
   final LocationPort location;
   final PhotoPort photos;
-  final UpdatePort updates;
   final LabelCache labels;
-  final int installedBuild;
-  final String installedVersion;
+
+  /// Usuário e empresa deste módulo: fixos durante toda a vida do controlador. Trocar de
+  /// empresa descarta este controlador e cria outro.
+  final String userId;
+  final String org;
+
+  /// Avisa a sessão central que o servidor recusou as credenciais.
+  final Future<void> Function(String notice) sessionExpired;
   final Stream<bool>? _connectivity;
   final DateTime Function() _clock;
 
-  AppPhase phase = AppPhase.booting;
+  /// `true` depois da primeira leitura da jornada (do servidor ou do cache).
+  bool loaded = false;
+  @override
   String message = '';
-  String blockedMessage = '';
   bool busy = false;
   bool online = true;
   bool finishing = false;
   DateTime? lastSyncAt;
-  ThemeMode themeMode = ThemeMode.system;
   PermissionReport permissionReport = const PermissionReport.unknown();
-  UpdateInfo? update;
 
-  Json _access = {};
   Journey? _server;
   bool _confirmed = false;
-  String? _preferredOrg;
   List<Json> history = [];
   int historyTotal = 0;
   bool historyLoading = false;
@@ -89,35 +91,37 @@ class MotoristaController extends ChangeNotifier {
   Timer? _poll;
   Timer? _retry;
   Timer? _debounce;
-  StreamSubscription<bool>? _authSub;
   StreamSubscription<bool>? _netSub;
   VoidCallback? _unlisten;
   String _listeningShift = '';
 
   // ── Leitura ───────────────────────────────────────────────────────────────────────────
-  String get org => str(asJson(_access['activeOrganization'])['organization_id']);
-  String get orgName => str(asJson(_access['activeOrganization'])['organization_name'], 'Union World');
-  String get employeeName => str(asJson(_access['employee'])['full_name'], 'Motorista');
-  List<Json> get organizations => rows(_access['organizations']);
-  List<Json> get pendingTerms => rows(_access['pendingTerms']);
-  String? get userId => backend.userId;
-
   /// Jornada do servidor com as confirmações locais ainda não enviadas por cima.
   Journey? get journey => _server == null ? null : applyPending(_server!, engine.ops);
   bool get hasJourney => _server != null;
   int get pendingCount => engine.pending.length;
   List<PendingOp> get failedOps => engine.failed;
   bool get hasUnsynced => engine.ops.any((o) => !o.failed && o.kind != OpKind.syncEvidence);
-  bool get updateAvailable => update != null && update!.build > installedBuild;
+
+  /// Motivo pelo qual a empresa não pode ser trocada agora; `null` quando pode.
+  String? get switchBlocker {
+    if (journey?.started ?? false) return 'Encerre a jornada em andamento antes de trocar de empresa.';
+    if (hasUnsynced) return 'Aguarde o envio dos registros pendentes antes de trocar de empresa.';
+    return null;
+  }
+
+  /// O que o usuário perde ao sair da conta agora; `null` quando nada.
+  String? get logoutWarning {
+    if (journey?.started ?? false) return 'Há uma jornada em andamento. Ao sair, o rastreamento será interrompido.';
+    if (hasUnsynced) return 'Há registros ainda não enviados. Eles ficam guardados neste aparelho até você entrar de novo.';
+    return null;
+  }
 
   File? labelFile(Stop stop) => stop.labelPath == null ? null : labels.cached(stop.labelPath!);
 
   // ── Ciclo de vida ─────────────────────────────────────────────────────────────────────
   Future<void> start() async {
-    await _loadPrefs();
-    _authSub = backend.signedInChanges.listen((signedIn) {
-      if (!signedIn && phase != AppPhase.signedOut) unawaited(_signedOut());
-    });
+    await engine.load(userId);
     _netSub = _connectivity?.listen((isOnline) {
       final regained = isOnline && !online;
       if (regained) {
@@ -129,97 +133,65 @@ class MotoristaController extends ChangeNotifier {
         notifyListeners();
       }
     });
-    if (!backend.signedIn) {
-      phase = AppPhase.signedOut;
-      notifyListeners();
-      return;
-    }
-    await _enterSession();
-  }
-
-  Future<void> _enterSession() async {
-    final uid = backend.userId;
-    if (uid == null) return;
-    await engine.load(uid);
-    phase = AppPhase.loading;
-    notifyListeners();
     _startTimers();
     await refresh();
-    unawaited(checkForUpdate());
   }
 
   void _startTimers() {
     _poll?.cancel();
     _poll = Timer.periodic(snapshotPollInterval, (_) {
-      if (_foreground && phase == AppPhase.ready) unawaited(refresh(light: true));
+      if (_foreground && loaded) unawaited(refresh(light: true));
     });
     _retry?.cancel();
     _retry = Timer.periodic(outboxRetryInterval, (_) {
       if (engine.hasWork && !engine.draining && online) unawaited(drainOutbox());
     });
     tracking.watch(() async {
-      if (phase == AppPhase.ready) await _reconcileTracking();
+      if (loaded) await _reconcileTracking();
     });
   }
 
   void setForeground(bool value) {
     _foreground = value;
-    if (value && phase == AppPhase.ready) {
+    if (value && loaded) {
       unawaited(refreshPermissions());
       unawaited(refresh());
     }
   }
 
-  Future<void> _loadPrefs() async {
-    final prefs = await local.read('prefs');
-    themeMode = switch (prefs?['theme']) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
-    };
-    final saved = prefs?['organization'];
-    if (saved is String && saved.isNotEmpty) _preferredOrg = saved;
-  }
-
-  Future<void> _savePrefs() => local.write('prefs', {
-    'theme': themeMode.name,
-    'organization': _preferredOrg,
-  });
-
-  Future<void> setThemeMode(ThemeMode mode) async {
-    themeMode = mode;
-    notifyListeners();
-    await _savePrefs();
-  }
-
-  // ── Sessão ────────────────────────────────────────────────────────────────────────────
-  Future<void> login(String username, String password) => _action(() async {
-    if (username.trim().isEmpty || password.isEmpty) throw StateError('Informe usuário e senha.');
-    await backend.login(username, password);
-    await _enterSession();
-  });
-
-  /// Sair nunca depende do estado "ocupado" nem da rede: o rastreamento para e a sessão local é
-  /// apagada mesmo que o servidor não responda.
-  Future<void> logout() async {
+  /// Encerra o módulo (saída da conta, troca de empresa, acesso revogado): o rastreamento para
+  /// por completo, as assinaturas fecham e os dados de clientes em cache são apagados. A fila de
+  /// registros ainda não enviados é preservada no aparelho.
+  Future<void> shutdown() async {
+    if (_disposed) return;
+    _session++;
+    _debounce?.cancel();
+    _poll?.cancel();
+    _retry?.cancel();
+    tracking.unwatch();
+    _unlisten?.call();
+    _unlisten = null;
+    _listeningShift = '';
     try {
       await tracking.stopAll();
     } catch (_) {
       // já parado
     }
-    try {
-      await backend.logout();
-    } catch (_) {
-      // a sessão local é encerrada pela própria implementação
-    }
-    await _signedOut();
+    await engine.unload();
+    await _purgeCaches(userId);
+    _server = null;
+    _confirmed = false;
+    loaded = false;
+    history = [];
+    message = '';
+    notifyListeners();
+    dispose();
   }
 
   /// Apaga do aparelho os dados de cliente em cache desta conta (a fila de envio, que ainda
   /// não foi entregue ao servidor, é preservada).
   Future<void> _purgeCaches(String? uid) async {
     if (uid != null) {
-      await local.deletePrefix('access_$uid');
       await local.deletePrefix('snapshot_${uid}_');
       await local.deletePrefix('history_${uid}_');
       await local.deletePrefix('history_detail_${uid}_');
@@ -229,43 +201,19 @@ class MotoristaController extends ChangeNotifier {
 
   bool _stale(int session, String uid) => _disposed || session != _session || backend.userId != uid;
 
-  Future<void> _signedOut([String? notice]) async {
-    final uid = backend.userId ?? engine.userId;
-    _session++;
-    _debounce?.cancel();
-    _poll?.cancel();
-    _retry?.cancel();
-    tracking.unwatch();
-    _unlisten?.call();
-    _unlisten = null;
-    _listeningShift = '';
-    await tracking.stopAll();
-    await engine.unload();
-    await _purgeCaches(uid);
-    _access = {};
-    _server = null;
-    _confirmed = false;
-    history = [];
-    phase = AppPhase.signedOut;
-    message = notice ?? '';
-    notifyListeners();
-  }
+  Future<void> _expire(String notice) => sessionExpired(notice);
 
   // ── Atualização dos dados ─────────────────────────────────────────────────────────────
-  /// `light`: só a jornada (usado pelo tempo real e pelo intervalo); sem consulta de acesso.
+  /// `light`: só a jornada (usado pelo tempo real e pelo intervalo).
   Future<void> refresh({bool light = false}) async {
     if (_refreshing || backend.userId == null) return;
     _refreshing = true;
-    final uid = backend.userId!;
+    final uid = userId;
     final session = _session;
     try {
-      if (!light || _access.isEmpty) {
-        final ok = await _loadAccess(uid, session);
-        if (!ok || _stale(session, uid)) return;
-      }
       await _loadSnapshot(uid, session);
       if (_stale(session, uid)) return;
-      phase = AppPhase.ready;
+      loaded = true;
       notifyListeners();
       _bindRealtime();
       await _reconcileTracking();
@@ -276,55 +224,10 @@ class MotoristaController extends ChangeNotifier {
       unawaited(_cacheLabels(session, uid).catchError((Object _) {}));
     } finally {
       _refreshing = false;
-      // Saiu da conta durante a consulta: apaga o que essa consulta possa ter gravado.
+      // Encerrou durante a consulta: apaga o que essa consulta possa ter gravado.
       if (session != _session) unawaited(_purgeCaches(uid));
       notifyListeners();
     }
-  }
-
-  /// Consulta empresa, permissões, termos e horário. Devolve `false` quando o fluxo para aqui.
-  Future<bool> _loadAccess(String uid, int session) async {
-    try {
-      final access = await backend.access(_preferredOrg);
-      if (_stale(session, uid)) return false;
-      _access = access;
-      online = true;
-      await local.write('access_$uid', access);
-    } on StateError catch (e) {
-      // Acesso negado de forma definitiva: nada de rastreamento nem de dados em tela.
-      await tracking.stopAll();
-      _server = null;
-      await _purgeCaches(uid);
-      blockedMessage = e.message;
-      phase = AppPhase.blocked;
-      notifyListeners();
-      return false;
-    } catch (e) {
-      final kind = classifyError(e);
-      if (kind == ErrorClass.auth) {
-        await _signedOut('Sessão expirada. Entre novamente.');
-        return false;
-      }
-      online = false;
-      final cached = await local.read('access_$uid');
-      if (cached == null) {
-        blockedMessage = kind == ErrorClass.network
-            ? 'Sem conexão. Conecte-se à internet para carregar seus dados pela primeira vez.'
-            : friendlyMessage(e);
-        phase = AppPhase.blocked;
-        notifyListeners();
-        return false;
-      }
-      _access = cached;
-    }
-    if (online && pendingTerms.isNotEmpty) {
-      await tracking.stopAll();
-      _server = null;
-      phase = AppPhase.terms;
-      notifyListeners();
-      return false;
-    }
-    return true;
   }
 
   Future<void> _loadSnapshot(String uid, int session) async {
@@ -342,7 +245,7 @@ class MotoristaController extends ChangeNotifier {
       } catch (e) {
         final kind = classifyError(e);
         if (kind == ErrorClass.auth) {
-          await _signedOut('Sessão expirada. Entre novamente.');
+          await _expire('Sessão expirada. Entre novamente.');
           return;
         }
         if (kind == ErrorClass.rejected) {
@@ -378,7 +281,7 @@ class MotoristaController extends ChangeNotifier {
 
   Future<void> _reconcileTracking() async {
     final uid = backend.userId;
-    if (uid == null) return;
+    if (uid == null || uid != userId) return;
     await tracking.reconcile(
       journey: _server,
       serverConfirmed: _confirmed,
@@ -435,7 +338,7 @@ class MotoristaController extends ChangeNotifier {
   // ── Fila de envio ─────────────────────────────────────────────────────────────────────
   Future<void> drainOutbox() async {
     final uid = backend.userId;
-    if (uid == null) return;
+    if (uid == null || uid != userId) return;
     final changed = await _drain();
     if (changed) await _loadSnapshot(uid, _session);
     notifyListeners();
@@ -449,7 +352,7 @@ class MotoristaController extends ChangeNotifier {
       case DrainOutcome.offline:
         online = false;
       case DrainOutcome.authRequired:
-        await _signedOut('Sessão expirada. Entre novamente para enviar os registros guardados.');
+        await _expire('Sessão expirada. Entre novamente para enviar os registros guardados.');
         return false;
       case DrainOutcome.completed:
         online = true;
@@ -477,7 +380,7 @@ class MotoristaController extends ChangeNotifier {
     await refreshPermissions();
     if (!permissionReport.canStart) throw StateError(permissionReport.guidance.first);
     await tracking.preflight(
-      user: backend.userId!,
+      user: userId,
       org: org,
       shift: current.id,
       verify: backend.verifyTracker,
@@ -517,7 +420,7 @@ class MotoristaController extends ChangeNotifier {
   PendingOp _op(OpKind kind, Stop? stop, {Json? payload, String? id}) => PendingOp(
     id: id ?? engine.newId(),
     kind: kind,
-    userId: backend.userId!,
+    userId: userId,
     organizationId: org,
     createdAt: _clock(),
     jobId: stop?.id,
@@ -663,7 +566,7 @@ class MotoristaController extends ChangeNotifier {
   // ── Histórico ─────────────────────────────────────────────────────────────────────────
   Future<void> loadHistory({bool reset = false}) async {
     final uid = backend.userId;
-    if (uid == null || historyLoading || org.isEmpty) return;
+    if (uid == null || uid != userId || historyLoading || org.isEmpty) return;
     historyLoading = true;
     notifyListeners();
     final key = 'history_${uid}_$org';
@@ -689,29 +592,6 @@ class MotoristaController extends ChangeNotifier {
     }
   }
 
-  // ── Termos, empresa, atualização ──────────────────────────────────────────────────────
-  Future<void> acceptTerm() => _action(() async {
-    final term = pendingTerms.firstOrNull;
-    if (term == null) return;
-    await backend.acceptTerm(org, term);
-    await refresh();
-  });
-
-  Future<void> switchOrganization(String organizationId) async {
-    if (journey != null && journey!.started) return;
-    if (hasUnsynced) return;
-    _preferredOrg = organizationId;
-    await _savePrefs();
-    _server = null;
-    _access = {};
-    await refresh();
-  }
-
-  Future<void> checkForUpdate() async {
-    update = await updates.latest();
-    notifyListeners();
-  }
-
   // ── Infraestrutura ────────────────────────────────────────────────────────────────────
   Future<void> _action(Future<void> Function() run) async {
     if (busy) return;
@@ -732,6 +612,7 @@ class MotoristaController extends ChangeNotifier {
     }
   }
 
+  @override
   void clearMessage() {
     message = '';
     notifyListeners();
@@ -744,12 +625,12 @@ class MotoristaController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     _poll?.cancel();
     _retry?.cancel();
     _debounce?.cancel();
     _unlisten?.call();
-    unawaited(_authSub?.cancel());
     unawaited(_netSub?.cancel());
     tracking.dispose();
     engine.dispose();

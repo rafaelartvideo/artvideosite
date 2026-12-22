@@ -5,6 +5,9 @@ import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
+import 'package:motorista_union/core/app_scope.dart';
+import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart';
+import 'package:motorista_union/shared/widgets/account_section.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/history_detail.dart';
 import 'package:motorista_union/modules/motorista/presentation/journey_page.dart';
@@ -32,16 +35,19 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
+    final updates = AppScope.of(context).updates;
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: IndexedStack(
-          index: _tab,
-          children: [JourneysTab(controller: c), SettingsTab(controller: c)],
+        child: ListenableBuilder(
+          listenable: c,
+          builder: (_, _) => c.loaded
+              ? IndexedStack(index: _tab, children: [JourneysTab(controller: c), SettingsTab(controller: c)])
+              : const Center(child: CircularProgressIndicator()),
         ),
       ),
       bottomNavigationBar: ListenableBuilder(
-        listenable: c,
+        listenable: Listenable.merge([c, updates]),
         builder: (_, _) => NavigationBar(
           selectedIndex: _tab,
           onDestinationSelected: (i) => setState(() => _tab = i),
@@ -49,7 +55,7 @@ class _HomeShellState extends State<HomeShell> {
             const NavigationDestination(icon: Icon(Icons.route_outlined), selectedIcon: Icon(Icons.route_rounded), label: 'Jornadas'),
             NavigationDestination(
               icon: Badge(
-                isLabelVisible: c.failedOps.isNotEmpty || c.updateAvailable,
+                isLabelVisible: c.failedOps.isNotEmpty || updates.available,
                 child: const Icon(Icons.tune_outlined),
               ),
               selectedIcon: const Icon(Icons.tune_rounded),
@@ -83,15 +89,21 @@ class JourneysTab extends StatelessWidget {
             _Header(controller: c),
             const SizedBox(height: 12),
             SyncBanners(controller: c),
-            if (c.updateAvailable)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: InfoBanner(
-                  icon: Icons.system_update_rounded,
-                  color: context.scheme.primary,
-                  text: 'Nova versão ${c.update!.version} disponível. Veja em Ajustes.',
-                ),
-              ),
+            ListenableBuilder(
+              listenable: AppScope.of(context).updates,
+              builder: (context, _) {
+                final updates = AppScope.of(context).updates;
+                if (!updates.available) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: InfoBanner(
+                    icon: Icons.system_update_rounded,
+                    color: context.scheme.primary,
+                    text: 'Nova versão ${updates.info!.version} disponível. Veja em Ajustes.',
+                  ),
+                );
+              },
+            ),
             Text('Jornada atual', style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
             if (journey == null)
@@ -133,41 +145,33 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
-    final orgs = c.organizations;
-    final canSwitch = orgs.length > 1 && !(c.journey?.started ?? false) && !c.hasUnsynced;
-    return Row(
-      children: [
-        Image.asset('assets/brand/logo.png', width: 36, height: 36),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Olá, ${c.employeeName.split(' ').first}', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-              Text(
-                c.orgName,
-                style: TextStyle(color: context.uw.muted, fontSize: 12),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-        if (canSwitch)
-          PopupMenuButton<String>(
-            tooltip: 'Trocar de empresa',
-            icon: const Icon(Icons.swap_horiz_rounded),
-            onSelected: c.switchOrganization,
-            itemBuilder: (_) => [
-              for (final o in orgs)
-                PopupMenuItem(
-                  value: str(o['organization_id']),
-                  child: Text(str(o['organization_name'], 'Empresa')),
+    final session = AppScope.of(context).session;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) => Row(
+        children: [
+          Image.asset('assets/brand/logo.png', width: 36, height: 36),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Olá, ${session.employeeName.split(' ').first}',
+                  style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                 ),
-            ],
+                Text(
+                  session.organizationName,
+                  style: TextStyle(color: context.uw.muted, fontSize: 12),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
-        _ConnectionDot(online: c.online),
-      ],
+          const OrganizationSwitcher(),
+          _ConnectionDot(online: controller.online),
+        ],
+      ),
     );
   }
 }

@@ -1,11 +1,10 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
-import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
+import 'package:motorista_union/shared/widgets/account_section.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 class SettingsTab extends StatelessWidget {
@@ -14,7 +13,7 @@ class SettingsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MessageListener(
-    controller: controller,
+    source: controller,
     child: ListenableBuilder(
       listenable: Listenable.merge([controller, controller.engine]),
       builder: (context, _) {
@@ -25,29 +24,7 @@ class SettingsTab extends StatelessWidget {
           children: [
             Text('Ajustes', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 12),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.person_outline_rounded),
-                title: Text(c.employeeName, style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(c.orgName),
-              ),
-            ),
-            const SizedBox(height: 12),
-            _Section(
-              title: 'Aparência',
-              child: SegmentedButton<ThemeMode>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: ThemeMode.system, label: Text('Sistema')),
-                  ButtonSegment(value: ThemeMode.light, label: Text('Claro')),
-                  ButtonSegment(value: ThemeMode.dark, label: Text('Escuro')),
-                ],
-                selected: {c.themeMode},
-                onSelectionChanged: (s) => c.setThemeMode(s.first),
-              ),
-            ),
-            const SizedBox(height: 12),
-            _Section(
+            SectionCard(
               title: 'Permissões',
               child: Column(
                 children: [
@@ -68,7 +45,7 @@ class SettingsTab extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            _Section(
+            SectionCard(
               title: 'Envio de registros',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -89,87 +66,10 @@ class SettingsTab extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            _Section(
-              title: 'Aplicativo',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Versão ${c.installedVersion} (${c.installedBuild})'),
-                  const SizedBox(height: 6),
-                  if (c.updateAvailable) ...[
-                    Text('Nova versão ${c.update!.version} disponível.', style: TextStyle(color: context.scheme.primary, fontWeight: FontWeight.w700)),
-                    if (c.update!.notes.isNotEmpty) Text(c.update!.notes, style: TextStyle(color: context.uw.muted, fontSize: 12)),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: () => launchUrl(Uri.parse(c.update!.url), mode: LaunchMode.externalApplication),
-                      icon: const Icon(Icons.download_rounded, size: 18),
-                      label: const Text('Baixar atualização'),
-                    ),
-                    const SizedBox(height: 4),
-                    Text('Após baixar, abra o arquivo para instalar por cima. Seus dados são mantidos.', style: TextStyle(color: context.uw.muted, fontSize: 12)),
-                  ] else
-                    Text('Você está na versão mais recente.', style: TextStyle(color: context.uw.muted, fontSize: 13)),
-                  const SizedBox(height: 8),
-                  OutlinedButton(onPressed: c.checkForUpdate, child: const Text('Verificar atualização')),
-                  const SizedBox(height: 4),
-                  TextButton(
-                    onPressed: () => launchUrl(Uri.parse(apkDownloadUrl), mode: LaunchMode.externalApplication),
-                    child: const Text('Link de instalação'),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(foregroundColor: context.uw.danger),
-              onPressed: () => _logout(context, c),
-              icon: const Icon(Icons.logout_rounded, size: 18),
-              label: const Text('Sair da conta'),
-            ),
+            const AccountSettings(),
           ],
         );
       },
-    ),
-  );
-
-  Future<void> _logout(BuildContext context, MotoristaController c) async {
-    final warn = c.journey?.started == true
-        ? 'Há uma jornada em andamento. Ao sair, o rastreamento será interrompido.'
-        : c.hasUnsynced
-        ? 'Há registros ainda não enviados. Eles ficam guardados neste aparelho até você entrar de novo.'
-        : 'Você precisará entrar novamente.';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Sair da conta?'),
-        content: Text(warn),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(90, 44)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Sair')),
-        ],
-      ),
-    );
-    if (ok == true) await c.logout();
-  }
-}
-
-class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.child});
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
-          child,
-        ],
-      ),
     ),
   );
 }

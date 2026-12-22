@@ -59,7 +59,7 @@ bool isDuplicate(Object error) {
   return false;
 }
 
-/// Mensagem em português para o motorista.
+/// Mensagem em português para o usuário.
 String friendlyMessage(Object error) {
   if (error is PostgrestException && error.message.isNotEmpty) return error.message;
   if (error is StateError) return error.message;
