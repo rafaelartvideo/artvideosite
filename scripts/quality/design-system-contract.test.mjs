@@ -155,3 +155,12 @@ test("indicador não desliza em redimensionamentos da mesma subseção", () => {
   assert.match(indicator, /setReady\(changedItem\)/);
   assert.doesNotMatch(indicator, /setReady\(true\)/);
 });
+
+test("Modal Menu centraliza retorno no título e reinicia rolagem sem remontar a janela",()=>{
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const menu=layout.slice(layout.indexOf("export function AdminModalMenu"),layout.indexOf("export function AdminPage("));
+ assert.match(menu,/ariaLabel="Voltar"/);
+ assert.match(menu,/localBody.current.scrollTop = 0/);
+ assert.match(menu,/<AdminDialog/);
+ assert.match(menu,/open \? current : lastOpenView.current/);
+});

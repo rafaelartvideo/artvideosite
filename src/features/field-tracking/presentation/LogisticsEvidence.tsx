@@ -8,9 +8,11 @@ import {useCrmStorageRotations,rotatedThumbnailStyle} from "@/shared/application
 import {OrderImageLightbox,type OrderImage} from "@/features/orders/presentation/OrderImages";
 import {listEvidence,evidenceUrl,evidenceUrls,uploadEvidence,prepareEvidencePhoto,prepareSignature,type Evidence} from "../infrastructure/logistics-evidence.repository";
 import type {LogisticsJob} from "../infrastructure/logistics-jobs.repository";
+// Evidence only becomes relevant after the physical operation begins.
+export const canShowLogisticsEvidence=(job:LogisticsJob)=>Boolean(job.loaded_at||job.arrived_at||job.collected_at||["loaded","arrived","collected","received","delivered"].includes(job.status)||(job.events??[]).some(e=>e.status&&["loaded","arrived","collected","received","delivered"].includes(e.status)));
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 export function LogisticsEvidence({org,job,controlledOpen,onOpenChange,embedded=false,onBusyChange}:{org:string;job:LogisticsJob;controlledOpen?:boolean;onOpenChange?:(v:boolean)=>void;embedded?:boolean;onBusyChange?:(busy:boolean)=>void}){
- const [localOpen,setLocalOpen]=useState(false);const open=embedded||(controlledOpen??localOpen);const setOpen=(v:boolean)=>{if(controlledOpen===undefined)setLocalOpen(v);else onOpenChange?.(v);};const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
+ const [localOpen,setLocalOpen]=useState(false);const open=canShowLogisticsEvidence(job)&&(embedded||(controlledOpen??localOpen));const setOpen=(v:boolean)=>{if(controlledOpen===undefined)setLocalOpen(v);else onOpenChange?.(v);};const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
  useEffect(()=>{onBusyChange?.(busy);return()=>onBusyChange?.(false);},[busy,onBusyChange]);
  useEffect(()=>{if(open){setError("");setSuccess("");}},[open]);
  const [signing,setSigning]=useState(false);const [signer,setSigner]=useState("");const [accepted,setAccepted]=useState(false);const [ink,setInk]=useState(false);
@@ -39,8 +41,9 @@ export function LogisticsEvidence({org,job,controlledOpen,onOpenChange,embedded=
  {thumbs.data?.[row.path]?<div className="relative h-24 w-full overflow-hidden bg-white" style={{containerType:"size"}}><img src={thumbs.data[row.path]} alt={row.kind==="signature"?"Assinatura":row.kind==="label"?"Foto da etiqueta":"Foto do aparelho"} loading="lazy" style={rotatedThumbnailStyle(rotations.degrees[row.path]||0)} className="object-contain"/></div>:<div className="flex h-24 items-center justify-center bg-muted text-xs">Visualizar</div>}
  <div className="p-2 text-xs"><strong>{row.kind==="signature"?"Assinatura":row.kind==="label"?"Etiqueta":"Foto"}</strong><p className="text-muted-foreground">{new Date(row.created_at).toLocaleString("pt-BR")}</p></div></button>)}</div>{q.data!.length>50&&<p className="text-xs">Exibindo as últimas 50 evidências.</p>}</>}
  </div>);
- return <>{!embedded&&controlledOpen===undefined&&<AdminButton variant="secondary" size="sm" onClick={()=>{setOpen(true);setError("");setSuccess("");}}><Images size={15}/> Evidências</AdminButton>}
+ return <>{canShowLogisticsEvidence(job)&&!embedded&&controlledOpen===undefined&&<AdminButton variant="secondary" size="sm" onClick={()=>{setOpen(true);setError("");setSuccess("");}}><Images size={15}/> Evidências</AdminButton>}
  {embedded?content:<AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={"Evidências · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())} className="max-w-xl">
  {content}</AdminDialog>}
  {preview&&<OrderImageLightbox image={preview} onClose={()=>setPreview(null)}/>}</>;
 }
+
