@@ -8,7 +8,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  supabase_flutter: ^2.12.0
+  supabase_flutter: 2.18.5
   flutter_secure_storage: ^9.2.4
   traccar_client_sdk: 1.1.5
   image_picker: ^1.2.1

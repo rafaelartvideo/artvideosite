@@ -63,7 +63,7 @@ Future<void> main() async {
   }
   await Supabase.initialize(
     url: supabaseUrl,
-    anonKey: anonKey,
+    publishableKey: anonKey,
     authOptions: FlutterAuthClientOptions(
       localStorage: SecureSessionStorage(),
       detectSessionInUri: false,
