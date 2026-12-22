@@ -22,6 +22,9 @@ const AdminStickyToolbarContext = React.createContext(false);
 const AdminDialogDismissContext = React.createContext<(() => void) | null>(null);
 
 /** Estado visual de uma ação assíncrona. `idle` é o padrão; `loading` vem de `loading` ou do retorno de Promise. */
+// Sem aviso de SSR (renderToString nos testes) e sem custo no navegador: layout effect só com DOM.
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
 export type AdminActionStatus = "idle" | "success" | "error";
 /** Tempo em que o "Salvo"/"Erro" permanece antes de voltar ao rótulo normal. */
 export const ADMIN_ACTION_FEEDBACK_MS = 1600;
@@ -111,7 +114,7 @@ export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>
   const resolvedStatus: AdminActionStatus = resolvedLoading ? "idle" : status ?? localStatus;
   const showStatus = resolvedStatus !== "idle";
   // Trava a largura do estado normal enquanto carrega ou confirma, evitando salto de layout.
-  React.useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (resolvedLoading || showStatus) {
       setLockedWidth(current => current ?? innerRef.current?.offsetWidth ?? null);
     } else {

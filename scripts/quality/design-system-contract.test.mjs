@@ -91,6 +91,8 @@ test("AdminButton tem estados: pressionado, carregando sem salto, sucesso e erro
   const button = layout.slice(layout.indexOf("export const AdminButton"), layout.indexOf("export const AdminRowActionsTrigger"));
   assert.ok(button.includes("motion-press"));
   assert.ok(button.includes("lockedWidth"), "carregando/confirmando não pode alterar a largura");
+  // useLayoutEffect direto no AdminButton emite aviso de SSR nos testes com renderToStaticMarkup e travou o CI.
+  assert.ok(button.includes("useIsomorphicLayoutEffect(() =>"), "AdminButton deve usar o layout effect isomórfico");
   assert.ok(button.includes("data-admin-status"));
   assert.ok(button.includes("if (!resolvedOnClick || resolvedLoading) return;"), "bloqueia clique duplo");
   // O sucesso só aparece depois de a Promise resolver, e só quando a tela pediu `feedback`.
