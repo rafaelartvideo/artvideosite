@@ -148,6 +148,7 @@ test('atualização por cima do APK já distribuído: pacote, certificado e vers
   assert.ok(workflow.includes('br.com.unionworld.motorista_union'));
   assert.ok(workflow.includes('Conferir atualização por cima da versão publicada'));
   assert.ok(workflow.includes('certificate SHA-256 digest'));
+  assert.ok(workflow.includes('verify --verbose --print-certs "$1"'), 'sem --verbose o apksigner não imprime o certificado do v2');
   assert.ok(workflow.includes('versionCode'));
   assert.ok(workflow.includes('--build-number='));
   // Distribuição preservada: mesma release e mesmo nome de arquivo do CRM.

@@ -207,7 +207,8 @@ jobs:
             echo "::notice::Nenhuma versão publicada anterior: primeira publicação, nada a comparar."
             exit 0
           fi
-          cert() { "$BT/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -1; }
+          # Com --verbose o apksigner imprime "V2 Signer: certificate SHA-256 digest: <hex>" (sem ele, nada).
+          cert() { "$BT/apksigner" verify --verbose --print-certs "$1" 2>/dev/null | grep -m1 'certificate SHA-256 digest' | sed 's/.*digest: *//'; }
           field() { "$BT/aapt2" dump badging "$1" | sed -n "s/^package:.* $2='\([^']*\)'.*/\1/p" | head -1; }
           NEW_CERT=$(cert "$APK"); OLD_CERT=$(cert "$PREVIOUS")
           NEW_PKG=$(field "$APK" name); OLD_PKG=$(field "$PREVIOUS" name)
