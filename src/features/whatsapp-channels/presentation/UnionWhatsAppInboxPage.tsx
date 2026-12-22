@@ -36,7 +36,7 @@ import { useWhatsAppActivity } from "./UnionWhatsAppActivityProvider";
 import type { UnionWhatsAppSavedSticker, WhatsAppOrderAttachment } from "../infrastructure/union-whatsapp-inbox.repository";
 import { prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
 import { supabase } from "@/lib/supabase";
-import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import {
   readAttendanceDisplayPreferences, saveAttendanceDisplayPreferences,
@@ -3193,9 +3193,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
 
   if (!canView) return <div className="p-5 text-sm text-muted-foreground">Você não possui permissão para visualizar atendimentos WhatsApp nesta empresa.</div>;
 
-  return <div className={embedded ? "flex h-full min-h-0 flex-col" : "min-w-0 space-y-2 md:space-y-3"}>
-    {!embedded && <header data-attendance-notes-header="true" className="flex min-w-0 flex-col gap-2 border-b border-border pb-2 md:flex-row md:items-center md:justify-between md:pb-3">
+  return <div className={embedded ? "flex h-full min-h-0 flex-col" : "flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3"}>
+    {!embedded && <header data-attendance-notes-header="true" className="flex min-w-0 shrink-0 flex-col gap-2 border-b border-border pb-2 md:flex-row md:items-center md:justify-between md:pb-3">
       <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:flex-1 md:flex-nowrap md:gap-3">
+        <AdminIconButton ariaLabel="Voltar" onClick={onBack} className="!size-9 !shrink-0"><ChevronLeft size={20}/></AdminIconButton>
         <h1 className="shrink-0 whitespace-nowrap text-lg font-black leading-tight text-foreground sm:text-2xl">Atendimentos</h1>
         <span aria-hidden="true" className="hidden h-8 w-px shrink-0 bg-border md:block"/>
         <nav aria-label="Canais de atendimento" className="flex max-w-full min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap">
@@ -3290,14 +3291,13 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
         {canAction("collaborate") && canSend && <AdminButton variant="secondary" aria-label="Solicitar participação" title="Solicitar participação" className="!h-[42px] !w-[42px] !shrink-0 !p-0" onClick={()=>setRequestOpen(true)}>
           <Users size={20} className="shrink-0" aria-hidden="true"/>
         </AdminButton>}
-        <AdminButton variant="secondary" className="max-md:!px-3 max-md:!py-2" onClick={onBack}>Voltar</AdminButton>
       </div>
     </header>}
     {bootLoading && embedded
       ? <div className="flex min-h-[300px] flex-1 items-center justify-center"><LoadingState text="Carregando atendimentos..." delayMs={0}/></div>
       : channelReady === false ? <div className={embedded
       ? "flex min-h-0 flex-1 items-center justify-center bg-card px-6 py-8 text-center"
-      : "flex min-h-[440px] items-center justify-center bg-card px-6 py-12 text-center"}>
+      : "flex min-h-0 flex-1 items-center justify-center overflow-y-auto bg-card px-6 py-12 text-center"}>
       <div className="flex w-full max-w-md flex-col items-center gap-3">
         <WhatsAppBrandIcon size={44} className="text-[#25D366]"/>
         <div className="flex w-full flex-col items-center gap-2">
@@ -3311,7 +3311,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
             </AdminButton>
           </div>}
       </div>
-    </div> : <div className={embedded ? "min-h-0 flex-1 overflow-hidden bg-card" : "-mx-2 h-[calc(100dvh-190px)] min-h-[260px] overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:mx-0 lg:h-[calc(100dvh-var(--admin-shell-header-height,4rem)-100px)] lg:min-h-[260px]"}>
+    </div> : <div className={embedded ? "min-h-0 flex-1 overflow-hidden bg-card" : "min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card shadow-sm"}>
       {!bootLoading&&!embedded&&groupConversationsOpen&&canAction("manage_groups")&&activeOrganizationId&&activeChannelPhone
         ? <UnionWhatsAppGroupsInbox organizationId={activeOrganizationId} accountPhone={activeChannelPhone}
           canManage={canAction("manage_groups")} canSend={canSend} onBack={()=>setGroupConversationsOpen(false)}/>

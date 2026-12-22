@@ -1951,3 +1951,18 @@ test("rascunhos de novos clientes mostram a foto confirmada sem criar protocolo 
   for(const [name,source] of [["inbox",inbox],["compact",compact]])
     assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
 });
+
+test("Atendimentos ocupa a área do CRM e mantém o botão voltar à esquerda",async()=>{
+ const inbox=readFileSync("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx","utf8");
+ const fallback=readFileSync("src/features/whatsapp-channels/presentation/WhatsAppInboxLoading.tsx","utf8");
+ const {transform}=await import("esbuild");
+ assert.match(inbox,/AdminIconButton ariaLabel="Voltar" onClick=\{onBack\}/);
+ assert.ok(inbox.indexOf('ariaLabel="Voltar" onClick={onBack}')<inbox.indexOf('>Atendimentos</h1>'));
+ for(const source of [inbox,fallback]){
+  assert.match(source,/flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden/);
+  assert.match(source,/min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl/);
+  assert.doesNotMatch(source,/100dvh-190px/);
+  assert.ok((await transform(source,{loader:"tsx"})).code);
+ }
+ assert.match(inbox,/conversationListRef\} onScroll=\{onConversationListScroll\} className="h-full min-h-0 overflow-y-auto overscroll-contain"/);
+});

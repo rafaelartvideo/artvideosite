@@ -147,6 +147,7 @@ export function AdminDashboard({
   const navigate = useNavigate();
   const route = resolveAdminRoute(location.pathname);
   const activeTab = route.tab;
+  const viewportWorkspace = activeTab === "fieldTracking" || (activeTab === "tools" && route.resourceId === "union-whatsapp");
   const locationState = (location.state as AdminLocationState | null) || null;
   const requestedCrmMode = activeTab === "crm" || new URLSearchParams(location.search).get("mode") === "crm";
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -596,7 +597,7 @@ export function AdminDashboard({
           onOpenConnections={() => navigate(adminPath("tools","union-whatsapp","configuracoes")+"?section=connections")}
         />
       )}
-      <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
+      <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-x-hidden p-4 sm:p-6 ${viewportWorkspace ? "flex flex-col overflow-hidden" : "overflow-y-auto [scrollbar-gutter:stable]"}${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
           activeTab === "tools" && route.resourceId === "union-whatsapp" ? <WhatsAppInboxLoading/> : operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
             ? <div className="space-y-4"><PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" aria-live="polite"><DelayedLoadingText text="Consultando quantidade de OS..." /></span>} /></div>
@@ -696,7 +697,7 @@ export function AdminDashboard({
             <Route path="technician-panel/*" element={<TechnicianPanel />} />
             <Route path="agenda/*" element={<TabAgenda key={activeOrganizationId || "none"} onOpenOrder={id => navigateAdmin("orders", id)} />} />
             <Route path="work-items/*" element={<TabWorkItems />} />
-            <Route path="field-map/*" element={<TabFieldTracking />} />
+            <Route path="field-map/*" element={<TabFieldTracking onBack={() => navigateAdmin("tools")} />} />
             <Route path="customer-requests/*" element={<TabCustomerRequests />} />
             <Route path="customers/*" element={<TabCustomers onOpenOrder={(id, customerId) => navigateAdmin("orders", id, null, { menuTab: "customers", origin: { tab: "customers", resourceId: customerId || route.resourceId || null, subpage: route.subpage === "customer" ? "customer" : null } })} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={(id, subpage) => id || canAccessTab("customers") ? navigateAdmin("customers", id, subpage) : navigateAdmin(fallbackTab || "home", null, null, { replace: true })} />} />
             <Route path="inventory/*" element={<TabInventory routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("inventory")} />} />

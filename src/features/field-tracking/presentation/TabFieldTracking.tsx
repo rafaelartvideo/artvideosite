@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
+  ChevronLeft,
   Truck,
   Route,
   ChartNoAxesCombined,
@@ -29,6 +30,7 @@ import {
   useMap,
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+import { JourneyMapResize } from "./JourneyMapSupport";
 import { LiveVehicleMarker } from "./LiveVehicleMarker";
 import { useLogisticsRealtime } from "./useLogisticsRealtime";
 import { FleetWorkspace } from "./FleetWorkspace";
@@ -39,7 +41,7 @@ import {logisticsMetrics} from "../infrastructure/logistics-pilot.repository";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { cn } from "@/shared/domain/formatters";
-import { AdminButton, AdminCard, AdminDialog, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminDialog, AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs, type AdminSubsectionItem } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminSelect, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { LifecycleStatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
@@ -202,7 +204,7 @@ const WORKSPACES: AdminSubsectionItem<Workspace>[] = [
   {id:"fleet",label:"Frota",Icon:Truck},
   {id:"metrics",label:"Indicadores",Icon:ChartNoAxesCombined},
 ];
-export function TabFieldTracking() {
+export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   const { user, employee, activeOrganizationId, hasPermission, hasModule } = useAuth();
   const queryClient = useQueryClient();
   const locationRequired = hasModule("field_tracking")
@@ -473,13 +475,13 @@ export function TabFieldTracking() {
     ? `<entry key='forward.type'>json</entry>\n<entry key='forward.url'>${TRACCAR_INGEST_URL}</entry>\n<entry key='forward.header'>Authorization: Bearer ${serverToken}</entry>\n<entry key='forward.retry.enable'>true</entry>`
     : "";
 
-  return <div className="min-w-0 space-y-4">
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
     <PageHeader
-      className={canView&&canManage?"border-b-0 pb-0":""}
+      className={canView&&canManage?"shrink-0 border-b-0 !gap-2 pb-0":"shrink-0 !gap-2 !pb-3"}
       title={<span className="flex min-w-0 flex-wrap items-center gap-2.5">
-        <span>Mapa de Campo</span>
+        <AdminIconButton ariaLabel="Voltar" onClick={onBack} className="!size-9 !shrink-0"><ChevronLeft size={20}/></AdminIconButton><span>Mapa de Campo</span>
         {canShare&&workspace==="map"&&<span title="Compartilhamento de localização neste dispositivo"><LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/></span>}
       </span>}
       subtitle="Acompanhe rastreadores, veículos, coletas e entregas."
@@ -489,7 +491,8 @@ export function TabFieldTracking() {
         {workspace==="map"&&canManage&&<AdminButton onClick={openNewTracker}><Plus size={16}/> Novo rastreador</AdminButton>}
       </>}
     />
-    {canView&&canManage&&<AdminSubsectionTabs value={workspace} items={WORKSPACES} onChange={value=>{setWorkspace(value);setDetailOpen(false);setHistoryOpen(false);}} ariaLabel="Seções do Mapa de Campo"/>}
+    {canView&&canManage&&<div className="shrink-0"><AdminSubsectionTabs value={workspace} items={WORKSPACES} onChange={value=>{setWorkspace(value);setDetailOpen(false);setHistoryOpen(false);}} ariaLabel="Seções do Mapa de Campo"/></div>}
+    <div className={workspace==="map"?"contents":"min-h-0 flex-1 overflow-y-auto overscroll-contain"}>
     {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId} since={metricsSince}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations"/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
       <AdminCard className="p-8 text-center">
         <Navigation className="mx-auto text-primary" size={28} />
@@ -501,7 +504,7 @@ export function TabFieldTracking() {
     ) : unitsQuery.isPending ? <div className="min-h-24" aria-busy="true"/> : (
       <>
         {unitsQuery.isError&&<div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">Não foi possível consultar os rastreadores.<AdminButton variant="secondary" onClick={()=>void unitsQuery.refetch()}>Tentar novamente</AdminButton></div>}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div className="grid shrink-0 auto-cols-[minmax(145px,1fr)] grid-flow-col gap-2 overflow-x-auto lg:auto-cols-auto lg:grid-flow-row lg:grid-cols-5 lg:gap-3">
           <Metric label="Ao vivo" value={online} icon={Wifi} />
           <Metric label="Sem sinal" value={lost} icon={WifiOff} />
           <Metric label="Técnicos" value={technicians} icon={UserRound} />
@@ -541,8 +544,8 @@ export function TabFieldTracking() {
           </div>}
           </div>
         </AdminDialog>}
-        <AdminCard className="relative isolate z-0 overflow-hidden p-0">
-          <div className="relative z-20 flex flex-col gap-3 border-b border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+        <AdminCard className="relative isolate z-0 flex min-h-0 flex-1 flex-col overflow-hidden p-0">
+          <div className="relative z-20 flex shrink-0 flex-col gap-2 border-b border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-black text-foreground">Posições em tempo real</p>
             <div className="grid w-full min-w-0 gap-2 sm:w-auto sm:grid-cols-[220px_180px]">
               <div className="min-w-0">
@@ -566,14 +569,15 @@ export function TabFieldTracking() {
             </div>
           </div>
 
-          <div className="relative z-0 grid lg:grid-cols-[minmax(0,1fr)_300px]">
-            <div className="field-tracking-map-shell relative isolate z-0 min-h-[360px] overflow-hidden border-b border-border lg:border-b-0 lg:border-r">
+          <div className="relative z-0 grid min-h-0 flex-1 grid-rows-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-1">
+            <div className="field-tracking-map-shell relative isolate z-0 min-h-0 min-w-0 overflow-hidden border-b border-border lg:border-b-0 lg:border-r">
               <MapContainer
                 center={BRAZIL_CENTER}
                 zoom={4}
                 scrollWheelZoom
-                className="field-tracking-map relative z-0 h-[clamp(360px,62vh,720px)] w-full bg-muted"
+                className="field-tracking-map relative z-0 h-full w-full bg-muted"
               >
+                <JourneyMapResize/>
                 <LogisticsTileLayer org={activeOrganizationId??""}/>
                 <MapViewport units={mappedUnits} selectedId={selectedId} />
                 {historyOpen && selectedUnit && !historyQuery.isError && trip && <Polyline positions={trip.segments as [number, number][][]} pathOptions={{ color: "#059669", weight: 4, opacity: 0.95, dashArray: "8 10" }} />}
@@ -607,7 +611,7 @@ export function TabFieldTracking() {
               </div>}
             </div>
 
-            <aside className="relative z-10 max-h-[320px] overflow-y-auto lg:max-h-[clamp(360px,62vh,720px)] bg-card">
+            <aside className="relative z-10 min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-card">
               <div className="sticky top-0 z-10 border-b border-border bg-card px-4 py-3">
                 <p className="text-xs font-black uppercase tracking-[0.1em] text-muted-foreground">
                   Rastreadores ({visibleUnits.length})
@@ -673,7 +677,7 @@ export function TabFieldTracking() {
           </div>
 
           <div
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-[11px] font-semibold text-muted-foreground md:py-2"
+            className="flex shrink-0 items-center gap-x-4 gap-y-2 overflow-x-auto whitespace-nowrap border-t border-border px-4 py-2 text-[11px] font-semibold text-muted-foreground"
             aria-label="Legenda das posições do mapa de campo"
           >
             <span className="font-bold text-foreground">Legenda:</span>
@@ -695,6 +699,7 @@ export function TabFieldTracking() {
 
       </>
     )}
+    </div>
 
     <AdminDialog open={settingsOpen} onClose={()=>setSettingsOpen(false)} title="Configurações do Mapa de Campo" className="max-w-lg" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}>
       <div className="divide-y divide-border">
