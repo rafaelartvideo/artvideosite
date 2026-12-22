@@ -486,11 +486,7 @@ export function OrderCompletionModal({
           </div>
         </Section>}
       </div>
-      {completion.noCustomerCharge ? null : completion.coverageFree ? (
-        <p className="rounded-lg border border-border bg-muted/30 p-3 text-sm font-semibold text-muted-foreground">
-          Atendimento coberto: valor a pagar R$ 0,00. Não serão gerados recebimentos nem exigido comprovante de pagamento.
-        </p>
-      ) : <Section title={<span className="inline-flex items-center gap-2">Parcelas e formas
+      {completion.noCustomerCharge || completion.coverageFree ? null : <Section title={<span className="inline-flex items-center gap-2">Parcelas e formas
         <Popover>
           <PopoverTrigger asChild><button type="button" aria-label="Ajuda sobre parcelas e formas" className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:text-primary"><CircleHelp size={16}/></button></PopoverTrigger>
           <PopoverContent align="start" sideOffset={8} className="z-[350] w-72 max-w-[85vw] text-sm font-normal normal-case tracking-normal leading-relaxed">
