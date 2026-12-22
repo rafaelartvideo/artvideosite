@@ -222,3 +222,44 @@ test("migration do horário informa intervalos do dia e revoga sessões fora do 
   assert.match(sql, /cron\.schedule\(\s*'revoke-outside-hours-crm-sessions'/);
   assert.doesNotMatch(sql, /drop (table|function|schema)|truncate|delete from public\./i);
 });
+
+test("alteração de escala pelo gestor chega à sessão aberta por Realtime, sem polling extra", () => {
+  const auth=read("src/lib/auth.tsx");
+  const effect=auth.slice(auth.indexOf("// Respeita alterações de expediente"), auth.indexOf("function cancelScheduledAccessLoad"));
+  assert.match(effect, /\.channel\(`access-schedule:\$\{session\.user\.id\}`\)/);
+  assert.match(effect, /table: "employee_crm_access_revision"/);
+  assert.match(effect, /filter: `user_id=eq\.\$\{session\.user\.id\}`/);
+  // Rajadas viram uma única consulta e o canal é removido junto com o efeito.
+  assert.match(effect, /ACCESS_REALTIME_DEBOUNCE_MS/);
+  assert.match(effect, /supabase\.removeChannel\(scheduleChannel\)/);
+  // Mesma função de verificação das demais origens (foco, rede, retomada, 5 min).
+  assert.match(effect, /onScheduleSignal = \(\) => \{[\s\S]*void checkWindow\(\);[\s\S]*ACCESS_REALTIME_DEBOUNCE_MS/);
+});
+
+test("migration da fase 2: permissões respeitam o horário, guarda só para service_role e revogação imediata", () => {
+  const sql=read("supabase/migrations/20261222200000_access_schedule_realtime_and_guard.sql");
+  assert.match(sql, /create or replace function public\.my_organization_permissions\(p_organization_id uuid\)/);
+  assert.match(sql, /private\.employee_crm_access_now\(p_organization_id, \(select auth\.uid\(\)\)\) as allowed/);
+  assert.match(sql, /where gate\.allowed/);
+  assert.match(sql, /grant execute on function public\.employee_crm_access_guard_v1\(uuid, uuid\) to service_role/);
+  assert.match(sql, /create trigger employee_crm_access_hours_changed\s+after insert or update or delete on public\.employee_crm_access_hours/);
+  assert.match(sql, /perform private\.revoke_outside_hours_sessions_for_user_v1\(v_user\)/);
+  assert.match(sql, /policy employee_crm_access_revision_self_read[\s\S]*using \(user_id = \(select auth\.uid\(\)\)\)/);
+  assert.match(sql, /'30 seconds'/);
+  assert.doesNotMatch(sql, /drop (table|function|schema)|truncate|delete from public\./i);
+});
+
+test("Edge Functions de gestão de usuários usam o guarda central depois de validar o token", () => {
+  const employee=read("supabase/functions/employee-access/index.ts");
+  const partner=read("supabase/functions/partner-users/index.ts");
+  for (const source of [employee, partner]) {
+    assert.match(source, /import \{ enforceEmployeeHours \} from "\.\.\/_shared\/access-hours-guard\.ts"/);
+    assert.match(source, /if \(outsideHours\) return outsideHours;/);
+  }
+  assert.ok(employee.indexOf("authenticatedUser(req)") < employee.indexOf("enforceEmployeeHours(caller.id"));
+  assert.ok(partner.indexOf("authClient.auth.getUser(token)") < partner.indexOf("enforceEmployeeHours(callerData.user.id"));
+  // Webhooks, workers e rotinas internas continuam sem o guarda.
+  for (const name of ["union-whatsapp-webhook", "queue-whatsapp-notify", "fiscal-capture-worker", "union-pbx-agent", "sac-digital-webhook"]) {
+    assert.doesNotMatch(read(`supabase/functions/${name}/index.ts`), /enforceEmployeeHours/);
+  }
+});

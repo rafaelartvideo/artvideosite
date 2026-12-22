@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { enforceEmployeeHours } from "../_shared/access-hours-guard.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -419,6 +420,10 @@ Deno.serve(async (request) => {
     if (callerProfileError || !callerProfile?.is_active) {
       return fail(request, "Perfil do usuário não está ativo.", 403, "inactive_profile");
     }
+
+    // Token ainda válido não autoriza operação com service role fora do expediente.
+    const outsideHours = await enforceEmployeeHours(callerData.user.id, null, corsHeaders(request));
+    if (outsideHours) return outsideHours;
 
     if (!(await requirePlatformManager(callerData.user.id))) {
       return fail(request, "Você não possui permissão para gerenciar usuários de empresas parceiras.", 403, "forbidden");
