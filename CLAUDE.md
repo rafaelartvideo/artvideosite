@@ -145,4 +145,4 @@ Pushing to `main` triggers `.github/workflows/deploy-hostgator.yml`: debounce ga
 
 ## Git worktrees (política de 22/12/2026)
 
-Regras completas em `AGENTS.md`, seção "Git worktrees". Resumo: pasta principal na `main`; worktrees novos só em `C:\Users\Usuario\artvideosite-wt\`; gerenciar por `node scripts/dev/worktrees.mjs audit|new|sync|clean`; remoção só de worktree limpo, enviado e mesclado, **sem `--force`**; não mover nem apagar worktree com sessão ativa. Cofre: `08 Desenvolvimento/Política de worktrees.md`.
+Regras completas em `AGENTS.md`, seção "Git worktrees". Resumo: pasta principal na `main`; worktrees novos só em `C:\Users\Usuario\artvideosite-wt\`; gerenciar por `node scripts/dev/worktrees.mjs audit|new|sync|session|clean` (o hook SessionStart roda só `session`; exclusão nunca é automática); remoção só de worktree limpo, enviado e mesclado, **sem `--force`**; não mover nem apagar worktree com sessão ativa. Cofre: `08 Desenvolvimento/Política de worktrees.md`.
