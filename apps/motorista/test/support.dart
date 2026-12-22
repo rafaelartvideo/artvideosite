@@ -52,6 +52,7 @@ class FakeBackend implements DriverBackend {
   int finished = 0;
   int enrolled = 0;
   bool trackerValid = true;
+  Completer<void>? snapshotGate;
   final StreamController<bool> auth = StreamController<bool>.broadcast();
 
   void _net() {
@@ -84,6 +85,7 @@ class FakeBackend implements DriverBackend {
   @override
   Future<Json?> snapshot(String org) async {
     _net();
+    await snapshotGate?.future;
     return snap;
   }
 

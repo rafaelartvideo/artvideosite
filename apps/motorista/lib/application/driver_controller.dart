@@ -82,6 +82,10 @@ class DriverController extends ChangeNotifier {
   bool _refreshing = false;
   bool _foreground = true;
   bool _disposed = false;
+
+  /// Geração da sessão: sobe ao sair da conta. Respostas de rede que chegam depois disso não
+  /// gravam nem exibem dados da conta anterior.
+  int _session = 0;
   Timer? _poll;
   Timer? _retry;
   Timer? _debounce;
@@ -215,8 +219,12 @@ class DriverController extends ChangeNotifier {
     await labels.prune(const {});
   }
 
+  bool _stale(int session, String uid) => _disposed || session != _session || backend.userId != uid;
+
   Future<void> _signedOut([String? notice]) async {
     final uid = backend.userId ?? engine.userId;
+    _session++;
+    _debounce?.cancel();
     _poll?.cancel();
     _retry?.cancel();
     tracking.unwatch();
@@ -241,31 +249,36 @@ class DriverController extends ChangeNotifier {
     if (_refreshing || backend.userId == null) return;
     _refreshing = true;
     final uid = backend.userId!;
+    final session = _session;
     try {
       if (!light || _access.isEmpty) {
-        final ok = await _loadAccess(uid);
-        if (!ok) return;
+        final ok = await _loadAccess(uid, session);
+        if (!ok || _stale(session, uid)) return;
       }
-      await _loadSnapshot(uid);
+      await _loadSnapshot(uid, session);
+      if (_stale(session, uid)) return;
       phase = AppPhase.ready;
       notifyListeners();
       _bindRealtime();
       await _reconcileTracking();
       if (online && engine.hasWork) {
         final changed = await _drain();
-        if (changed) await _loadSnapshot(uid);
+        if (changed) await _loadSnapshot(uid, session);
       }
-      unawaited(_cacheLabels().catchError((Object _) {}));
+      unawaited(_cacheLabels(session, uid).catchError((Object _) {}));
     } finally {
       _refreshing = false;
+      // Saiu da conta durante a consulta: apaga o que essa consulta possa ter gravado.
+      if (session != _session) unawaited(_purgeCaches(uid));
       notifyListeners();
     }
   }
 
   /// Consulta empresa, permissões, termos e horário. Devolve `false` quando o fluxo para aqui.
-  Future<bool> _loadAccess(String uid) async {
+  Future<bool> _loadAccess(String uid, int session) async {
     try {
       final access = await backend.access(_preferredOrg);
+      if (_stale(session, uid)) return false;
       _access = access;
       online = true;
       await local.write('access_$uid', access);
@@ -306,11 +319,12 @@ class DriverController extends ChangeNotifier {
     return true;
   }
 
-  Future<void> _loadSnapshot(String uid) async {
+  Future<void> _loadSnapshot(String uid, int session) async {
     final key = 'snapshot_${uid}_$org';
     if (online) {
       try {
         final snap = await backend.snapshot(org);
+        if (_stale(session, uid)) return;
         _server = snap == null ? null : Journey.fromSnapshot(org, snap);
         _confirmed = true;
         lastSyncAt = _clock();
@@ -372,7 +386,7 @@ class DriverController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _cacheLabels() async {
+  Future<void> _cacheLabels(int session, String uid) async {
     final current = _server;
     if (current == null || !online) return;
     final keep = <String>{};
@@ -381,16 +395,19 @@ class DriverController extends ChangeNotifier {
       if (path == null) continue;
       keep.add(path);
       if (labels.cached(path) != null) continue;
+      if (_stale(session, uid)) return;
       try {
         final url = await backend.signedLabelUrl(path);
-        if (url == null) continue;
+        if (url == null || _stale(session, uid)) continue;
         final client = HttpClient();
         try {
           final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
           final response = await request.close().timeout(const Duration(seconds: 20));
           if (response.statusCode == 200) {
             final bytes = await response.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
-            if (bytes.isNotEmpty && bytes.length < 8 * 1024 * 1024) await labels.save(path, bytes);
+            if (bytes.isNotEmpty && bytes.length < 8 * 1024 * 1024 && !_stale(session, uid)) {
+              await labels.save(path, bytes);
+            }
           }
         } finally {
           client.close();
@@ -398,6 +415,10 @@ class DriverController extends ChangeNotifier {
       } catch (_) {
         // A etiqueta é um apoio; a falha não atrapalha a jornada.
       }
+    }
+    if (_stale(session, uid)) {
+      await labels.prune(const {});
+      return;
     }
     await labels.prune(keep);
     if (!_disposed) notifyListeners();
@@ -408,7 +429,7 @@ class DriverController extends ChangeNotifier {
     final uid = backend.userId;
     if (uid == null) return;
     final changed = await _drain();
-    if (changed) await _loadSnapshot(uid);
+    if (changed) await _loadSnapshot(uid, _session);
     notifyListeners();
   }
 
@@ -638,9 +659,11 @@ class DriverController extends ChangeNotifier {
     historyLoading = true;
     notifyListeners();
     final key = 'history_${uid}_$org';
+    final session = _session;
     try {
       final page = reset ? 0 : history.length ~/ 10;
       final data = await backend.history(org, page);
+      if (_stale(session, uid)) return;
       final items = rows(data['rows']);
       history = reset || page == 0 ? items : [...history, ...items];
       historyTotal = (data['total'] as num?)?.toInt() ?? history.length;
@@ -653,6 +676,7 @@ class DriverController extends ChangeNotifier {
       }
     } finally {
       historyLoading = false;
+      if (session != _session) unawaited(_purgeCaches(uid));
       notifyListeners();
     }
   }

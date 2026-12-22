@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -235,6 +236,20 @@ void main() {
     expect(c.phase, AppPhase.signedOut);
     expect(await local.read('snapshot_user-1_org-1'), isNull);
     expect(await local.read('access_user-1'), isNull);
+  });
+
+  test('resposta que chega depois de sair da conta não grava dados do cliente', () async {
+    await startJourney();
+    backend.snapshotGate = Completer<void>();
+    final pending = c.refresh();
+    await settle();
+    await c.logout();
+    backend.snapshotGate!.complete();
+    await pending;
+    await settle();
+    expect(await local.read('snapshot_user-1_org-1'), isNull);
+    expect(c.journey, isNull);
+    expect(c.phase, AppPhase.signedOut);
   });
 
   test('sair da conta preserva registros ainda não enviados', () async {
