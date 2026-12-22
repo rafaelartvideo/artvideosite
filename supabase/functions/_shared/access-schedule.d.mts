@@ -1,0 +1,10 @@
+export type AccessInterval = { start: string; end: string };
+export const ACCESS_WARNING_LEVELS: readonly [15, 5];
+export const ACCESS_TIMEZONE: "America/Sao_Paulo";
+export function mergeAccessIntervals(value: unknown): AccessInterval[];
+export function formatAccessIntervals(value: unknown): string;
+export function outsideHoursMessage(intervals: unknown, options?: { prefix?: string }): string;
+export function accessWarningLevel(remainingMs: number): 15 | 5 | null;
+export function accessWarningMessage(level: 15 | 5, endLabel: string, remainingMs?: number): string;
+export function accessWarningTone(level: 15 | 5): "warning" | "error";
+export function accessDeadlineLocal(serverNowIso: string, endAtIso: string, receivedAtMs: number): number | null;

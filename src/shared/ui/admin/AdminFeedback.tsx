@@ -26,7 +26,9 @@ type FeedbackType = "success" | "warning" | "error";
 type AdminFeedbackEvent =
   | { kind: "loading-start"; token: string; text: string }
   | { kind: "loading-end"; token: string }
-  | { kind: "toast"; message: string; type: FeedbackType };
+  | { kind: "toast"; message: string; type: FeedbackType }
+  | { kind: "pinned-toast"; id: string; message: string; type: FeedbackType }
+  | { kind: "pinned-dismiss"; id: string };
 
 type LifecycleTone = "active" | "inactive" | "disabled";
 
@@ -89,6 +91,19 @@ function normalizeFeedbackMessage(message: unknown) {
 
 export function notifyAdmin(message: unknown, type: FeedbackType = "success") {
   dispatchAdminFeedback({ kind: "toast", message: normalizeFeedbackMessage(message), type });
+}
+
+/**
+ * Aviso fixo: permanece até o usuário fechar, não some sozinho e ocupa um
+ * espaço próprio, então outros avisos do CRM não o substituem. Chamar de novo
+ * com o mesmo id substitui o aviso anterior (nunca acumula).
+ */
+export function notifyAdminPinned(id: string, message: unknown, type: FeedbackType = "warning") {
+  dispatchAdminFeedback({ kind: "pinned-toast", id, message: normalizeFeedbackMessage(message), type });
+}
+
+export function dismissAdminPinned(id: string) {
+  dispatchAdminFeedback({ kind: "pinned-dismiss", id });
 }
 
 export function isHexColor(value: string) {
@@ -277,16 +292,22 @@ export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLab
   return fillViewport ? <ViewportEmptyState>{content}</ViewportEmptyState> : content;
 }
 
-export function Toast({ message, type = "success", onClose, persistent = false, onRetry }: { message: unknown; type?: FeedbackType; onClose: () => void; persistent?: boolean; onRetry?: () => void }) {
-  const displayMessage = type === "error" ? systemErrorMessage(message) : normalizeFeedbackMessage(message);
+export function Toast({ message, type = "success", onClose, persistent = false, onRetry, pinned = false }: { message: unknown; type?: FeedbackType; onClose: () => void; persistent?: boolean; onRetry?: () => void; pinned?: boolean }) {
+  // Avisos fixos são textos de negócio já prontos: nunca passam pelo tradutor de erros técnicos.
+  const displayMessage = type === "error" && !pinned ? systemErrorMessage(message) : normalizeFeedbackMessage(message);
   useEffect(() => {
     if (persistent) return;
     const timeout = setTimeout(onClose, type === "error" ? 6000 : type === "warning" ? 4500 : 3000);
     return () => clearTimeout(timeout);
   }, [displayMessage, type, persistent, onClose]);
 
-  return <div className={cn(
-    "fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[var(--z-toast)] [animation:uw-feedback-in_var(--motion-duration-overlay-in)_var(--motion-ease-out)_both] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-start gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-semibold shadow-[0_16px_40px_rgba(13,27,46,0.18)] md:bottom-auto md:left-auto md:right-6 md:top-6 md:w-auto md:min-w-[320px] md:max-w-md md:translate-x-0",
+  return <div data-admin-pinned-toast={pinned ? "true" : undefined} className={cn(
+    "fixed left-1/2 z-[var(--z-toast)] [animation:uw-feedback-in_var(--motion-duration-overlay-in)_var(--motion-ease-out)_both] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-start gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-semibold shadow-[0_16px_40px_rgba(13,27,46,0.18)] md:left-auto md:right-6 md:w-auto md:min-w-[320px] md:max-w-md md:translate-x-0",
+    // Aviso comum: rodapé no celular e canto superior no desktop. Aviso fixo usa
+    // o lado oposto, para os dois nunca se sobreporem.
+    pinned
+      ? "top-[calc(1rem+env(safe-area-inset-top,0px))] md:bottom-6 md:top-auto pointer-events-auto"
+      : "bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-auto md:top-6",
     type === "success" ? "admin-semantic-success" : type === "warning" ? "admin-semantic-warning" : "admin-semantic-error",
   )} role={type === "error" ? "alert" : "status"} aria-live={type === "error" ? "assertive" : "polite"}>
     {type === "success" ? <CheckCircle size={18} className="mt-0.5 shrink-0" /> : type === "warning" ? <AlertTriangle size={18} className="mt-0.5 shrink-0" /> : <AlertCircle size={18} className="mt-0.5 shrink-0" />}
@@ -299,6 +320,7 @@ export function Toast({ message, type = "success", onClose, persistent = false, 
 export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: { busy?: boolean; busyText?: string }) {
   const [loaders, setLoaders] = useState<Array<{ token: string; text: string }>>([]);
   const [toast, setToast] = useState<{ message: string; type: FeedbackType; serial: number } | null>(null);
+  const [pinnedToast, setPinnedToast] = useState<{ id: string; message: string; type: FeedbackType; serial: number } | null>(null);
 
   useEffect(() => {
     const listener = (event: Event) => {
@@ -310,6 +332,15 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
       }
       if (detail.kind === "loading-end") {
         setLoaders(current => current.filter(item => item.token !== detail.token));
+        return;
+      }
+      if (detail.kind === "pinned-toast") {
+        // Mesmo id: substitui o aviso anterior, ainda que o usuário já o tenha fechado.
+        setPinnedToast(current => ({ id: detail.id, message: detail.message, type: detail.type, serial: (current?.serial || 0) + 1 }));
+        return;
+      }
+      if (detail.kind === "pinned-dismiss") {
+        setPinnedToast(current => current && current.id === detail.id ? null : current);
         return;
       }
       setToast(current => ({ message: detail.message, type: detail.type, serial: (current?.serial || 0) + 1 }));
@@ -446,6 +477,7 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
     `}</style>
     <LoadingOverlay show={busy || loaders.length > 0} text={activeLoader?.text || busyText} />
     {toast && <Toast key={toast.serial} message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+    {pinnedToast && <Toast key={"pinned-" + pinnedToast.serial} pinned persistent message={pinnedToast.message} type={pinnedToast.type} onClose={() => setPinnedToast(null)} />}
   </>;
 }
 
