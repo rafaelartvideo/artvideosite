@@ -1,16 +1,20 @@
 -- Union Motorista (aplicativo Flutter nativo).
--- Somente aditiva: nenhuma tabela, coluna ou dado existente é removido ou alterado.
+-- Sem remoção de dados: objetos novos, e uma única restrição existente é substituída por outra
+-- mais permissiva (logistics_expenses_check).
 -- Reversão documentada no fim do arquivo.
 --
--- 1. Equipamento liberado para entrega (regra única, usada pela trava e pelo aplicativo).
--- 2. Trava: o motorista não inicia/confirma entrega de equipamento não liberado.
--- 3. Livro de operações do motorista (idempotência, coordenadas e hora do aparelho).
--- 4. RPCs: snapshot da jornada, avanço idempotente, despesa idempotente, GPS e evidências.
+-- 1. Equipamento liberado para entrega (apenas leitura, para o aplicativo mostrar o bloqueio; a
+--    trava em si já existe no banco, no guard de ciclo de vida logístico da OS).
+-- 2. Livro de operações do motorista (idempotência, coordenadas e hora do aparelho).
+-- 3. RPCs: snapshot da jornada, avanço idempotente, despesa idempotente, GPS e evidências.
+-- 4. Correção da restrição de litros das despesas (só combustível tem litros; as demais categorias
+--    eram rejeitadas pela restrição anterior).
 
 ------------------------------------------------------------------------------
 -- 1. Liberação para entrega
 ------------------------------------------------------------------------------
--- Liberado = OS ativa e (solucionada, ou saída sem reparo/devolução de orçamento recusado).
+-- Mesma regra da trava existente ao iniciar a entrega: OS ativa, solucionada ou com devolução sem
+-- reparo / orçamento recusado, equipamento provisório já recebido e fora de descarte.
 CREATE OR REPLACE FUNCTION private.order_released_for_delivery(p_org uuid, p_order uuid)
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
@@ -18,8 +22,12 @@ AS $$
  select coalesce((
   select o.cancelled_at is null and o.completed_at is null
    and (o.is_solved is true
-        or o.closure_outcome in ('returned_unrepaired','rejected_quote_return')
-        or private.active_order_exit_kind(o.organization_id,o.id)='unrepaired')
+        or coalesce(private.active_order_exit_kind(o.organization_id,o.id),'')='unrepaired'
+        or exists(select 1 from public.service_order_quote_proposals q
+                  where q.organization_id=o.organization_id and q.service_order_id=o.id
+                    and q.status='rejected' and q.applied_at is null))
+   and not (cardinality(o.equipment_provisional_fields)>0 and o.equipment_received_at is null)
+   and coalesce(private.active_order_exit_kind(o.organization_id,o.id),'')<>'disposal'
   from public.service_orders o
   where o.organization_id=p_org and o.id=p_order
  ),false)
@@ -27,29 +35,7 @@ $$;
 revoke all on function private.order_released_for_delivery(uuid,uuid) from public,anon,authenticated;
 
 ------------------------------------------------------------------------------
--- 2. Trava de entrega não liberada (gestão logística mantém a prerrogativa de corrigir)
-------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION private.guard_driver_delivery_release()
-RETURNS trigger
-LANGUAGE plpgsql SET search_path TO ''
-AS $$
-begin
- if new.kind='delivery' and new.order_id is not null
-    and new.status is distinct from old.status and new.status in ('loaded','arrived','delivered')
-    and not (private.can_access_field_tracking(old.organization_id,'field_tracking.view')
-             and private.can_access_field_tracking(old.organization_id,'field_tracking.manage'))
-    and not private.order_released_for_delivery(new.organization_id,new.order_id) then
-  raise exception 'Este equipamento ainda não foi liberado para entrega.' using errcode='23514';
- end if;
- return new;
-end $$;
-revoke all on function private.guard_driver_delivery_release() from public,anon,authenticated;
-drop trigger if exists a_driver_delivery_release on public.logistics_jobs;
-create trigger a_driver_delivery_release before update on public.logistics_jobs
- for each row execute function private.guard_driver_delivery_release();
-
-------------------------------------------------------------------------------
--- 3. Livro de operações do motorista
+-- 2. Livro de operações do motorista
 ------------------------------------------------------------------------------
 create table if not exists public.logistics_driver_operations (
  op_id uuid primary key,
@@ -76,6 +62,9 @@ revoke all on table public.logistics_driver_operations from public,anon,authenti
 grant select on table public.logistics_driver_operations to authenticated;
 
 -- Despesas enviadas pelo aplicativo: chave do cliente evita duplicidade em reenvios.
+alter table public.logistics_expenses drop constraint if exists logistics_expenses_check;
+alter table public.logistics_expenses add constraint logistics_expenses_check
+ check (liters is null or (liters > 0 and category = 'fuel'));
 alter table public.logistics_expenses add column if not exists client_op_id uuid;
 create unique index if not exists logistics_expenses_client_op on public.logistics_expenses (organization_id,client_op_id) where client_op_id is not null;
 
@@ -123,7 +112,7 @@ create trigger zz_driver_device_time before update on public.logistics_jobs
  for each row execute function private.apply_driver_device_time();
 
 ------------------------------------------------------------------------------
--- 4a. Avanço idempotente de operação
+-- 3a. Avanço idempotente de operação
 ------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.driver_advance_job_v1(
  p_org uuid, p_job uuid, p_target text, p_op uuid,
@@ -214,7 +203,7 @@ revoke all on function public.driver_advance_job_v1(uuid,uuid,text,uuid,double p
 grant execute on function public.driver_advance_job_v1(uuid,uuid,text,uuid,double precision,double precision,numeric,timestamptz,text,text) to authenticated;
 
 ------------------------------------------------------------------------------
--- 4b. Despesa idempotente
+-- 3b. Despesa idempotente
 ------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.driver_add_expense_v1(
  p_org uuid, p_shift uuid, p_op uuid, p_category text, p_amount numeric, p_description text, p_liters numeric DEFAULT NULL)
@@ -240,7 +229,7 @@ revoke all on function public.driver_add_expense_v1(uuid,uuid,uuid,text,numeric,
 grant execute on function public.driver_add_expense_v1(uuid,uuid,uuid,text,numeric,text,numeric) to authenticated;
 
 ------------------------------------------------------------------------------
--- 4c. Snapshot completo da jornada (uma chamada; base do funcionamento offline)
+-- 3c. Snapshot completo da jornada (uma chamada; base do funcionamento offline)
 ------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.driver_app_snapshot_v1(p_org uuid)
 RETURNS jsonb
@@ -292,7 +281,7 @@ revoke all on function public.driver_app_snapshot_v1(uuid) from public,anon;
 grant execute on function public.driver_app_snapshot_v1(uuid) to authenticated;
 
 ------------------------------------------------------------------------------
--- 4d. GPS do aplicativo: credencial do rastreador da jornada (sem digitação manual)
+-- 3d. GPS do aplicativo: credencial do rastreador da jornada (sem digitação manual)
 ------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.driver_enroll_app_tracker_v1(p_org uuid, p_shift uuid)
 RETURNS text
@@ -322,7 +311,7 @@ revoke all on function public.driver_enroll_app_tracker_v1(uuid,uuid) from publi
 grant execute on function public.driver_enroll_app_tracker_v1(uuid,uuid) to authenticated;
 
 ------------------------------------------------------------------------------
--- 4e. Evidências do motorista aproveitadas na OS (consumido pela Edge Function)
+-- 3e. Evidências do motorista aproveitadas na OS (consumido pela Edge Function)
 ------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.driver_evidence_sources_v1(p_org uuid, p_job uuid)
 RETURNS jsonb
@@ -348,9 +337,9 @@ revoke all on function public.driver_evidence_sources_v1(uuid,uuid) from public,
 grant execute on function public.driver_evidence_sources_v1(uuid,uuid) to authenticated;
 
 -- Reversão (manual, se necessário):
---   drop trigger zz_driver_device_time, a_driver_delivery_release on public.logistics_jobs;
+--   drop trigger zz_driver_device_time on public.logistics_jobs;
 --   drop function public.driver_advance_job_v1, driver_add_expense_v1, driver_app_snapshot_v1,
 --     driver_enroll_app_tracker_v1, driver_evidence_sources_v1;
---   drop function private.apply_driver_device_time, guard_driver_delivery_release, order_released_for_delivery;
+--   drop function private.apply_driver_device_time, order_released_for_delivery;
 --   Tabelas logistics_driver_operations e logistics_evidence_order_links e a coluna
 --   logistics_expenses.client_op_id guardam histórico: remover apenas com autorização expressa.

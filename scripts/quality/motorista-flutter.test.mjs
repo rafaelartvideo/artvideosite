@@ -47,10 +47,11 @@ test('regras de operação: duas etapas, liberação para entrega e idempotênci
   assert.ok(api.includes('driver_advance_job_v1'));
   assert.ok(api.includes('driver_app_snapshot_v1'));
 
-  const migration = read('supabase/migrations/20261222170000_driver_app_native.sql');
+  const migration = read('supabase/migrations/20261222154518_driver_app_native.sql');
   assert.match(migration, /create or replace function public\.driver_advance_job_v1/i);
   assert.ok(migration.includes('logistics_driver_operations'));
-  assert.ok(migration.includes('Este equipamento ainda não foi liberado para entrega.'));
+  assert.ok(migration.includes('order_released_for_delivery'));
+  assert.ok(!migration.includes('a_driver_delivery_release'), 'a trava de entrega já existe no banco; não duplicar');
   assert.match(migration, /revoke all on function public\.driver_advance_job_v1[^;]*from public,\s*anon/i);
   assert.match(migration, /security definer/i);
   assert.ok(!/\bdrop\s+table\b|\btruncate\b|\bdelete\s+from\b/i.test(migration), 'migration deve ser aditiva');
