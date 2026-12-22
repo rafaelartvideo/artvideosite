@@ -10,6 +10,8 @@ import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { formatDateTime } from "@/shared/domain/formatters";
 
+import {STATUS_TONE_CLASSES} from "@/shared/domain/status-tone";
+import {lifecycleTone} from "../domain/crm-tones";
 const lifecycleOptions=[{value:"unclassified",label:"Não classificado"},{value:"new",label:"Novo cliente"},{value:"active",label:"Ativo"},{value:"recurring",label:"Recorrente"},{value:"at_risk",label:"Em risco"},{value:"inactive",label:"Inativo"}];
 const originOptions=[{value:"unknown",label:"Não informada"},{value:"whatsapp",label:"WhatsApp"},{value:"phone",label:"Telefone"},{value:"site",label:"Site"},{value:"referral",label:"Indicação"},{value:"store",label:"Loja física"},{value:"other",label:"Outra"}];
 const kinds=[{value:"task",label:"Tarefa"},{value:"call",label:"Ligação"},{value:"whatsapp",label:"WhatsApp"},{value:"follow_up",label:"Acompanhamento"},{value:"post_sale",label:"Pós-venda"}];
@@ -101,7 +103,7 @@ export function CustomerRelationshipSection({organizationId,entityId,canEdit}:{o
       {rel.isError?<p className="text-xs text-destructive">Não foi possível consultar o relacionamento.</p>:rel.isPending?<p className="text-xs text-muted-foreground">Consultando relacionamento…</p>:editing&&canWrite?
         <RelationshipForm data={data} exists={!!rel.data} org={organizationId} entity={entityId} owners={owners.data||[]} onCancel={()=>setEditing(false)} onSaved={()=>{setEditing(false);void qc.invalidateQueries({queryKey:relKey});void qc.invalidateQueries({queryKey:["crm-portfolio",organizationId]});}}/>:
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><p className="text-xs text-muted-foreground">Classificação</p><p className="text-sm font-bold">{label(lifecycleOptions,data.lifecycle)}</p></div>
+          <div><p className="mb-1 text-xs text-muted-foreground">Classificação</p><span className={"inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold "+STATUS_TONE_CLASSES[lifecycleTone(data.lifecycle)].badge}>{label(lifecycleOptions,data.lifecycle)}</span></div>
           <div><p className="text-xs text-muted-foreground">Origem do cliente</p><p className="text-sm font-bold">{label(originOptions,data.origin)}</p></div>
           <div><p className="text-xs text-muted-foreground">Responsável comercial</p><p className="text-sm font-bold">{data.owner_employee_id?owners.data?.find(o=>o.id===data.owner_employee_id)?.full_name||"Responsável indisponível":"Sem responsável"}</p></div>
           <div><p className="text-xs text-muted-foreground">Canal preferido</p><p className="text-sm font-bold">{label(channels,data.preferred_channel)}</p></div>
