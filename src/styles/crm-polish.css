@@ -11,7 +11,7 @@
 /* ─── Botões: profundidade, elevação ao passar o mouse e resposta ao toque ─── */
 [data-admin-button-variant] {
   --uw-btn-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
-  transition-property: color, background-color, border-color, box-shadow, opacity, translate, scale;
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform, scale;
   transition-duration: var(--motion-duration-hover);
   transition-timing-function: var(--motion-ease-standard);
 }
@@ -24,7 +24,7 @@
 }
 
 [data-admin-button-variant="primary"]:not(:disabled):hover {
-  translate: 0 -1px;
+  transform: translateY(-1px);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.22),
     0 2px 4px rgb(0 20 90 / 0.28),
@@ -32,7 +32,7 @@
 }
 
 [data-admin-button-variant="primary"]:not(:disabled):active {
-  translate: 0 0;
+  transform: none;
   box-shadow: inset 0 1px 2px rgb(0 10 60 / 0.35);
 }
 
@@ -55,7 +55,7 @@
   [data-admin-button-variant="warning"],
   [data-admin-button-variant="danger"]
 ):not(:disabled):hover {
-  translate: 0 -1px;
+  transform: translateY(-1px);
   box-shadow: 0 4px 10px -4px rgb(15 23 42 / 0.18);
 }
 
@@ -64,12 +64,14 @@
 }
 
 :is([data-admin-button-variant]):not(:disabled):active {
-  translate: 0 0;
+  transform: none;
 }
 
 [data-admin-button-variant]:disabled {
   box-shadow: none;
 }
+
+/* Elevação via `transform` (não `translate`): botões posicionados com -translate-x-1/2 não saem do lugar. */
 
 /* Botão de ícone: realce de borda no hover, mesmo padrão do secundário. */
 [data-admin-icon-button-variant]:not(:disabled):hover {
@@ -170,7 +172,7 @@ html[data-admin-theme] :is([data-slot="dropdown-menu-content"], [data-slot="sele
 
 @media (prefers-reduced-motion: reduce) {
   .admin-crm [data-slot="skeleton"] { animation: none; background-image: none; }
-  [data-admin-button-variant]:not(:disabled):hover { translate: 0 0; }
+  [data-admin-button-variant]:not(:disabled):hover { transform: none; }
 }
 
 /* ─── Controle segmentado: a pílula selecionada é o indicador deslizante ─── */

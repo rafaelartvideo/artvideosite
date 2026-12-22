@@ -228,7 +228,8 @@ test("Concluir OS usa o botão primário padrão, ícone de confirmação e load
   assert.match(button, /variant="primary"/);
   assert.match(button, /size=\{compact \? "sm" : "md"\}/);
   assert.match(button, /<CircleCheck\b/);
-  assert.match(button, /border-white\/30/);
+  // Sem separador entre ícone e texto (pedido do responsável em 22/12/2026).
+  assert.doesNotMatch(button, /border-r|border-white\/30/);
   assert.match(button, /loading=\{loading\}/);
   assert.doesNotMatch(button, /ArrowRight|#059669|rounded-full|PaymentsIcon/);
   assert.ok((await transformWithEsbuild(button, "OrderConclusionButton.tsx", { loader: "tsx" })).code.length > 0);
