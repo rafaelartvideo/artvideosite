@@ -7,7 +7,8 @@ test("driver host uses CRM authentication and bypasses administrative routes",()
  assert.ok(app.includes('window.location.hostname === "motorista.unionworld.com.br"'));
  assert.ok(app.includes('if (DRIVER_HOST) return <AuthProvider key="crm" scope="crm"><AdminEntry /></AuthProvider>'));
  assert.ok(app.includes('if (DRIVER_HOST ||'));
- assert.ok(app.includes('<DriverPortal/><DriverLocationGate/>'));
+ assert.ok(app.includes('<DriverPortal/>'));
+ assert.ok(!app.includes('DriverLocationGate'));
  const apache=read("public/.htaccess");
  assert.ok(apache.includes('RewriteRule ^ - [R=404,L]'));
  assert.ok(apache.indexOf('RewriteRule ^ - [R=404,L]')<apache.indexOf('RewriteRule ^ index.html [L]'));

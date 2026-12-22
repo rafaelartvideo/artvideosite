@@ -34,7 +34,6 @@ const DesignSystemShellPreview = import.meta.env.DEV
   : null;
 const DriverPortal = lazy(() => import("@/features/field-tracking/presentation/DriverPortal").then(m=>({default:m.DriverPortal})));
 const DriverTermsGate = lazy(() => import("@/features/terms/presentation/TermsAcceptanceGate").then(m=>({default:m.TermsAcceptanceGate})));
-const DriverLocationGate = lazy(() => import("@/features/field-tracking/presentation/FieldTrackingReporter").then(m=>({default:m.FieldTrackingReporter})));
 const AdminLogin = lazy(() =>
   import("@/features/auth/presentation/AdminLogin").then(({ AdminLogin }) => ({ default: AdminLogin })),
 );
@@ -451,7 +450,7 @@ function AdminEntry() {
   if (DRIVER_HOST || /^\/admin\/motorista\/?$/.test(location.pathname)) {
     return <Suspense fallback={<AdminFallback progress={99} status="Abrindo painel do motorista" />}>
       <AdminDialogManagerProvider key={activeOrganization.organization_id}>
-        {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms} driverPortal/></div> : <><DriverPortal/><DriverLocationGate/></>}
+        {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms} driverPortal/></div> : <DriverPortal/>}
       </AdminDialogManagerProvider>
     </Suspense>;
   }

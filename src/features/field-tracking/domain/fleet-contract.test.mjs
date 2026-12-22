@@ -79,3 +79,20 @@ test("limpeza de rastreadores conserva histórico, jornada aberta e vínculos at
  assert.match(sql,/private\.can_access_field_tracking\(p_organization_id, 'field_tracking.view'\)/);
  assert.doesNotMatch(sql,/delete from/i);
 });
+
+test("driver location remains journey-scoped; deletion is permission checked and preserves history",()=>{
+ const app=readFileSync(new URL("../../../app/App.tsx",import.meta.url),"utf8");
+ const portal=readFileSync(new URL("../presentation/DriverPortal.tsx",import.meta.url),"utf8");
+ const reporter=readFileSync(new URL("../presentation/FieldTrackingReporter.tsx",import.meta.url),"utf8");
+ const dir=new URL("../../../../supabase/migrations/",import.meta.url);
+ const sql=readFileSync(new URL("20261222134500_driver_journey_scope.sql",dir),"utf8");
+ assert.doesNotMatch(app,/DriverLocationGate/);
+ assert.match(portal,/q.data&&!q.data.shift.start_pending&&q.data.tracker\?\.phone_tracking&&<DriverGpsStatus/);
+ assert.match(portal,/qc.setQueryData\(\["driver-portal",org,user\?\.id\],null\)/);
+ assert.match(reporter,/generalTrackingAllowed = driver.data === false && !driver.isError/);
+ assert.match(map,/ariaLabel="Excluir rastreador"/);
+ assert.match(sql,/archive_field_tracking_unit_v1[\s\S]*field_tracking.manage[\s\S]*ended_at is null[\s\S]*is_active=false,is_sharing=false/);
+ assert.match(sql,/not v_driver or v_live/);
+ assert.match(sql,/after update on public.logistics_shifts/);
+ assert.doesNotMatch(sql,/delete from public.field_tracking_points/i);
+});

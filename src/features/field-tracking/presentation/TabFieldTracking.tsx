@@ -6,6 +6,7 @@ import {
   BookOpen,
   ChevronLeft,
   Truck,
+  Trash2,
   Route,
   ChartNoAxesCombined,
   ExternalLink,
@@ -55,6 +56,8 @@ import {
 import { currentSpeedKmh, summarizeFieldTrip } from "../domain/field-trip.mjs";
 import {
   listRecentFieldTrackingPoints,
+  isMyLogisticsDriver,
+  deleteFieldTrackingUnit,
   createTraccarFieldTrackingUnit,
   getTraccarForwardIntegration,
   listFieldTrackingUnits,
@@ -207,11 +210,13 @@ const WORKSPACES: AdminSubsectionItem<Workspace>[] = [
 export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   const { user, employee, activeOrganizationId, hasPermission, hasModule } = useAuth();
   const queryClient = useQueryClient();
-  const locationRequired = hasModule("field_tracking")
+  const driver = useQuery({ queryKey: ["my-logistics-driver", activeOrganizationId, user?.id], queryFn: () => isMyLogisticsDriver(activeOrganizationId!), enabled: Boolean(activeOrganizationId && user?.id && hasModule("field_tracking")), refetchInterval: 30_000, retry: false });
+  const generalTrackingAllowed = driver.data === false && !driver.isError;
+  const locationRequired = generalTrackingAllowed && hasModule("field_tracking")
     && employee?.is_active !== false
     && employee?.field_tracking_prompt_on_login === true;
   const canView = hasPermission("field_tracking.view");
-  const canShare = hasPermission("field_tracking.share") || locationRequired;
+  const canShare = generalTrackingAllowed && (hasPermission("field_tracking.share") || locationRequired);
   const canManage = hasPermission("field_tracking.manage");
   const [now, setNow] = useState(Date.now());
   const [workspace,setWorkspace] = useState<Workspace>("map");
@@ -225,12 +230,14 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   const [settingsOpen,setSettingsOpen] = useState(false);
   const selectTracker = (id:string) => { if(id!==selectedId)setHistoryOpen(false);setSelectedId(id);setDetailOpen(true); };
   const [historyHours, setHistoryHours] = useState<1 | 6 | 24>(6);
-  useEffect(() => { setSelectedId(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); setTrackerDialogOpen(false); setServerDialogOpen(false); setManualDialogOpen(false); setIdentifierResetUnit(null); setTraccarSetup(null); setServerToken(""); setServerInfo(null); }, [activeOrganizationId]);
+  useEffect(() => { setSelectedId(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); setTrackerDialogOpen(false); setServerDialogOpen(false); setManualDialogOpen(false); setIdentifierResetUnit(null); setDeleteUnit(null); setTraccarSetup(null); setServerToken(""); setServerInfo(null); }, [activeOrganizationId]);
   useEffect(()=>{if(workspace!=="map"){setDetailOpen(false);setHistoryOpen(false);}},[workspace]);
   const [trackingEnabled, setTrackingEnabledState] = useState(false);
   const [trackingBusy, setTrackingBusy] = useState(false);
   const [trackerDialogOpen, setTrackerDialogOpen] = useState(false);
   const [trackerSaving, setTrackerSaving] = useState(false);
+  const [deleteUnit, setDeleteUnit] = useState<FieldTrackingUnit | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [identifierResetUnit, setIdentifierResetUnit] = useState<FieldTrackingUnit | null>(null);
   const [traccarSetup, setTraccarSetup] = useState<TraccarDeviceSetup | null>(null);
   const [serverDialogOpen, setServerDialogOpen] = useState(false);
@@ -427,6 +434,22 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
     } finally {
       setTrackerSaving(false);
     }
+  };
+
+  const confirmDeleteTracker = async () => {
+    if (!deleteUnit || deleting || !canManage || deleteUnit.organization_id !== activeOrganizationId) return;
+    const unit = deleteUnit;
+    setDeleting(true);
+    try {
+      await deleteFieldTrackingUnit(unit.organization_id, unit.id);
+      if (selectedId === unit.id) { setSelectedId(null); setDetailOpen(false); setHistoryOpen(false); }
+      setDeleteUnit(null);
+      setToast({ msg: "Rastreador excluído.", type: "success" });
+      await queryClient.invalidateQueries({ queryKey: ["field-tracking-units", unit.organization_id] });
+      await queryClient.invalidateQueries({ queryKey: ["logistics-fleet", unit.organization_id] });
+    } catch (error) {
+      setToast({ msg: systemErrorMessage(error), type: "error" });
+    } finally { setDeleting(false); }
   };
 
   const openServerConfig = async () => {
@@ -667,6 +690,9 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
                     >
                       <Smartphone size={15} />
                     </button>}
+                    {canManage && <div className="flex shrink-0 items-center px-2">
+                      <AdminIconButton variant="quaternary" ariaLabel="Excluir rastreador" title="Excluir rastreador" onClick={() => setDeleteUnit(unit)}><Trash2 size={15} /></AdminIconButton>
+                    </div>}
                   </div>;
                 })}
                 {visibleUnits.length === 0 && <div className="p-6 text-center text-xs font-semibold text-muted-foreground">
@@ -700,6 +726,10 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
       </>
     )}
     </div>
+
+    <AdminDialog open={Boolean(deleteUnit)} onClose={()=>{if(!deleting)setDeleteUnit(null);}} title="Excluir rastreador" className="max-w-sm" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={deleting} onClick={()=>setDeleteUnit(null)}>Cancelar</AdminButton><AdminButton loading={deleting} onClick={()=>void confirmDeleteTracker()}>Excluir</AdminButton></div>}>
+      <p className="text-sm">Excluir <strong>{deleteUnit?.name}</strong> do mapa de campo? O dispositivo deixará de transmitir ao CRM. O histórico das jornadas será preservado.</p>
+    </AdminDialog>
 
     <AdminDialog open={settingsOpen} onClose={()=>setSettingsOpen(false)} title="Configurações do Mapa de Campo" className="max-w-lg" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}>
       <div className="divide-y divide-border">
