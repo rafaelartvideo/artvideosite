@@ -134,7 +134,8 @@ export function SlidingIndicator({ rect, ready, axis, thickness = 3, className }
     )}
     style={rect ? {
       transform: `translate3d(${rect.x}px, ${axis === "y" ? rect.y : rect.y + rect.height - thickness}px, 0)`,
-      width: rect.width,
+      // Menu vertical ocupa a largura toda do container (acompanha o recolher/expandir sem atraso).
+      width: axis === "y" ? "100%" : rect.width,
       height: axis === "y" ? rect.height : thickness,
       opacity: 1,
     } : { opacity: 0 }}

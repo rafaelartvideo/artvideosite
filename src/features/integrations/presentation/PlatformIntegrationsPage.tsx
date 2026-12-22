@@ -1,5 +1,6 @@
 import { lazy, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, CircleAlert, FileText, LockKeyhole, MessageCircle, Phone, Search, Store, Ticket, WandSparkles } from "lucide-react";
+import { Switch } from "@/shared/ui/primitives/switch";
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleAlert, FileText, LockKeyhole, MessageCircle, Phone, Search, Store, Ticket, WandSparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
@@ -193,13 +194,12 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
               <div className="flex flex-wrap gap-2">
               {selected === "pbx" && canAdministerPbx && <AdminButton variant="secondary" onClick={() => setPbxCompany(company)}>Gerenciar central</AdminButton>}
               {selected === "fiscal" && canAdministerFiscal && company.status==="active" && <AdminButton variant="secondary" onClick={()=>setFiscalCompany(company)}>Configurar vínculo</AdminButton>}
-              <button type="button" role="switch" aria-checked={enabled} aria-label={(enabled ? "Desativar " : "Disponibilizar ") + provider.title + " para " + company.name}
-                disabled={disabled}
-                onClick={() => enabled ? setConfirmDisable(company) : void updateCompany(company, true)}
-                className={"flex h-8 min-w-[102px] items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 " +
-                  (enabled ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-background text-muted-foreground hover:bg-muted")}>
-                {savingId === company.id ? "Salvando..." : enabled ? <><Check size={13}/> Ativada</> : "Desativada"}
-              </button>
+              <label className="flex h-8 min-w-[118px] items-center gap-2 text-xs font-semibold text-muted-foreground">
+                <Switch checked={enabled} loading={savingId === company.id} disabled={disabled}
+                  aria-label={(enabled ? "Desativar " : "Disponibilizar ") + provider.title + " para " + company.name}
+                  onCheckedChange={() => enabled ? setConfirmDisable(company) : void updateCompany(company, true)}/>
+                <span className={enabled ? "text-primary" : undefined}>{savingId === company.id ? "Salvando..." : enabled ? "Ativada" : "Desativada"}</span>
+              </label>
               </div>
             </div>;
           })}

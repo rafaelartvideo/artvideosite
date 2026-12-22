@@ -164,6 +164,9 @@ export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>
     );
   };
 
+  // Reserva a largura do maior estado (normal, carregando, confirmado): empilha os
+  // conteúdos na mesma célula do grid e deixa só o ativo visível, sem salto de layout.
+  const reserveStates = loadingText != null || feedback || status !== undefined;
   const statusContent = resolvedStatus === "success"
     ? <><Check size={16} aria-hidden="true" className="shrink-0 [animation:uw-check-pop_var(--motion-duration-state)_var(--motion-ease-out)_both]" /><span>{successText ?? "Concluído"}</span></>
     : resolvedStatus === "error"
@@ -196,7 +199,23 @@ export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>
       className,
     )}
   >
-    {resolvedLoading ? <><ButtonLoadingSpinner />{loadingText ?? renderedChildren}</> : statusContent ?? renderedChildren}
+    {reserveStates
+      ? (() => {
+        const activeState = resolvedLoading ? "loading" : resolvedStatus === "idle" ? "idle" : resolvedStatus;
+        const cells: Array<[string, React.ReactNode]> = [
+          ["idle", renderedChildren],
+          ["loading", <><ButtonLoadingSpinner />{loadingText ?? renderedChildren}</>],
+        ];
+        if (feedback || status !== undefined) cells.push(["success", <><Check size={16} aria-hidden="true" className="shrink-0" /><span>{successText ?? "Concluído"}</span></>]);
+        if (activeState === "error") cells.push(["error", statusContent]);
+        return <span className="inline-grid min-w-0 items-center justify-items-center">
+          {cells.map(([key, node]) => <span key={key} aria-hidden={activeState === key ? undefined : true}
+            className={cn("col-start-1 row-start-1 inline-flex min-w-0 items-center justify-center gap-[inherit]", activeState !== key && "invisible")}>
+            {activeState === key && key !== "idle" && key !== "loading" ? statusContent : node}
+          </span>)}
+        </span>;
+      })()
+      : resolvedLoading ? <><ButtonLoadingSpinner />{loadingText ?? renderedChildren}</> : statusContent ?? renderedChildren}
   </button>;
 });
 
