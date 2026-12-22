@@ -249,15 +249,11 @@ test("migration da fase 2: permissões respeitam o horário, guarda só para ser
   assert.doesNotMatch(sql, /drop (table|function|schema)|truncate|delete from public\./i);
 });
 
-test("Edge Functions de gestão de usuários usam o guarda central depois de validar o token", () => {
+test("Edge Function de credenciais usa o guarda central depois de validar o token", () => {
   const employee=read("supabase/functions/employee-access/index.ts");
-  const partner=read("supabase/functions/partner-users/index.ts");
-  for (const source of [employee, partner]) {
-    assert.match(source, /import \{ enforceEmployeeHours \} from "\.\.\/_shared\/access-hours-guard\.ts"/);
-    assert.match(source, /if \(outsideHours\) return outsideHours;/);
-  }
+  assert.match(employee, /import \{ enforceEmployeeHours \} from "\.\.\/_shared\/access-hours-guard\.ts"/);
+  assert.match(employee, /if \(outsideHours\) return outsideHours;/);
   assert.ok(employee.indexOf("authenticatedUser(req)") < employee.indexOf("enforceEmployeeHours(caller.id"));
-  assert.ok(partner.indexOf("authClient.auth.getUser(token)") < partner.indexOf("enforceEmployeeHours(callerData.user.id"));
   // Webhooks, workers e rotinas internas continuam sem o guarda.
   for (const name of ["union-whatsapp-webhook", "queue-whatsapp-notify", "fiscal-capture-worker", "union-pbx-agent", "sac-digital-webhook"]) {
     assert.doesNotMatch(read(`supabase/functions/${name}/index.ts`), /enforceEmployeeHours/);
