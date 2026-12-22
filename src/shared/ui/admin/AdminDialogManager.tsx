@@ -152,7 +152,7 @@ function AdminMinimizedDialogDock({
   >
     {minimized.map(task => <div
       key={task.id}
-      className="admin-crm pointer-events-auto flex !h-auto max-h-[76px] !min-h-0 w-full min-w-0 shrink-0 items-center gap-3 overflow-hidden rounded-xl border border-border bg-card px-4 py-3 text-card-foreground shadow-2xl admin-dialog-no-animation sm:w-[360px]"
+      className="admin-crm pointer-events-auto flex !h-auto max-h-[76px] !min-h-0 w-full min-w-0 shrink-0 items-center gap-3 overflow-hidden rounded-xl border border-border bg-card px-4 py-3 text-card-foreground shadow-2xl admin-dialog-motion sm:w-[360px]"
       style={{ height: "auto", minHeight: 0, maxHeight: "76px" }}
     >
       <button

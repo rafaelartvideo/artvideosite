@@ -240,7 +240,7 @@ test("rejeição com devolução usa operação única e abre a segunda etapa",a
   const sql=read("supabase/migrations-archive/20261127130707_atomic_quote_rejection_and_return.sql");
   assert.match(quote,/if\(action==="reject"\)\{setReason\(""\);setStartReturnOnReject\(false\);setStartDisposalOnReject\(false\);\}/);
   assert.doesNotMatch(quote,/setStartReturnOnReject\(canStartReturn\)/);
-  assert.match(quote,/role="switch" aria-checked=\{startReturnOnReject\}/);
+  assert.match(quote,/<Switch id="reject-start-return" checked=\{startReturnOnReject\}/);
   assert.match(quote,/await rejectQuoteAndStartReturn\(org,orderId,proposal.version,reason\)/);
   assert.match(quote,/onReturnStarted\?\.\(startedReturn\)/);
   assert.match(page,/onReturnStarted=\{attempt=>\{/);
@@ -300,7 +300,7 @@ test("orçamento reprovado oferece descarte sem liberar reparo ou ignorar permis
 test("reprovação permite iniciar descarte ou devolução, sem selecionar os dois",async()=>{
   const quote=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
   const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
-  assert.ok(quote.includes('id="reject-start-disposal"'));
+  assert.ok(quote.includes('<Switch id="reject-start-disposal" checked={startDisposalOnReject}'));
   assert.ok(quote.includes("setStartDisposalOnReject(value=>!value);setStartReturnOnReject(false);"));
   assert.ok(quote.includes("setStartReturnOnReject(value=>!value);setStartDisposalOnReject(false);"));
   assert.ok(quote.includes('action==="reject" && startDisposalOnReject && canStartReturn && onDisposalStarted'));

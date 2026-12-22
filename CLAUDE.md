@@ -43,7 +43,7 @@ Skills de terceiros ficam no escopo de usuário (`~/.claude/skills/`, `~/.claude
 | Tela ou componente do CRM | `crm-interface` (sempre) + `interface-design` para hierarquia, tokens e estados |
 | Revisão de UI, acessibilidade, UX | `web-design-guidelines`; consulta de estilo, cor, tipografia e gráfico: `python -I ~/.claude/skills/ui-ux-pro-max/scripts/search.py "<consulta>" --domain ux\|style\|color\|typography\|chart` |
 | Site público e loja ArtVideo, layout novo | `frontend-design` + `loja-artvideo`; `/design-taste-frontend` e `/impeccable` só quando o responsável pedir (manuais) |
-| Animação | **CRM sem animação por padrão** (decisão de 17/12/2026, ver `Decisões técnicas`). Antes de propor: `find-animation-opportunities`. Enxugar: `remove-animations`. Revisar: `review-animations`, `interrupt-ui`, `animation-performance`. Implementar só se pedido: `animate` + `motion-framer` (a lib do projeto é `motion`). GSAP, Three.js, R3F e Lottie só por pedido explícito (não estão nas dependências) |
+| Animação | **CRM: animação funcional e tokenizada é permitida** (decisão de 21/12/2026, que revogou "sem animação por padrão" de 17/12; ver `Design System do Union World` e `Decisões técnicas`). Usar os utilitários `motion-*` e tokens de `src/styles/design-tokens.css`, CSS primeiro. Antes de propor: `find-animation-opportunities`. Enxugar: `remove-animations`. Revisar: `review-animations`, `interrupt-ui`, `animation-performance`. Lib `motion` só quando CSS não bastar (`animate` + `motion-framer`). GSAP, Three.js, R3F e Lottie só por pedido explícito (não estão nas dependências) |
 | Layout que pula, dados extremos | `fix-layout-shift`, `break-ui` |
 | Bug, erro, teste falhando | `systematic-debugging` (causa raiz antes da correção); `test-driven-development` só para regra de domínio; `receiving-code-review` ao tratar comentários de revisão |
 | Antes de declarar concluído | `verification-before-completion` |
@@ -51,6 +51,19 @@ Skills de terceiros ficam no escopo de usuário (`~/.claude/skills/`, `~/.claude
 | Banco, RLS, migration | `supabase-banco` (projeto) primeiro, depois `supabase-postgres-best-practices`; `supabase` só para dúvida de plataforma |
 | Segurança | plugin `security-guidance` (automático) e `/security-review` |
 | Navegador | `playwright` (testes funcionais), `chrome-devtools` (trace de performance, console, rede), `figma` (exige login em `/mcp`); GitHub pelo `gh`, sem MCP próprio |
+
+## Design System do CRM
+
+Nota completa no cofre: `05 Interface/Design System do Union World.md`. **Uma única biblioteca**: tokens + primitivos (`src/shared/ui/primitives`) + kit (`src/shared/ui/admin`). Tela nova usa o que existe; variante nova entra no componente compartilhado, não na tela.
+
+- **Tokens:** `src/styles/design-tokens.css` (motion `--motion-duration-*`/`--motion-ease-*`, camadas `--z-*`, elevação, alturas, raios) e `theme.css`/`index.css` (cores). Utilitários `motion-interactive|press|state|nav|rotate`. Proibido `transition-all` e `duration-NNN` fixo em componente compartilhado. `prefers-reduced-motion` já é tratado pelos tokens.
+- **Navegação:** menu lateral e abas usam **um** `SlidingIndicator` (`src/shared/ui/motion/sliding-indicator.tsx`); o item ativo leva `data-indicator-active="true"`. Abas novas: `AdminSubsectionTabs` ou `AdminSubnav`. A navegação nunca espera a animação.
+- **Botão:** `AdminButton`; `onClick` que devolve Promise já bloqueia clique duplo e mostra carregamento; `feedback` mostra "Salvo" só depois da Promise resolver (usar apenas se o handler rejeita em caso de falha). Largura estável entre estados.
+- **Toggle:** `Switch`/`FToggle` (com `loading`); checkbox só para seleção. Não trocar um pelo outro.
+- **Modal:** `AdminDialog`/`DialogContent` (classe `admin-dialog-motion`, fade curto 140/100 ms). Overlays são `forwardRef`.
+- **Feedback:** `notifyAdmin`/`ConfirmDialog`/`EmptyState`; inline quando basta, toast para resultado distante, confirmação só para ação irreversível.
+- **Catálogo (só dev):** `npm run dev:crm` → `/design-system` e `/design-system/shell`; não entra no build de produção.
+- **Contrato:** `scripts/quality/design-system-contract.test.mjs` (roda em `test:quality`). Alterar tokens, indicador ou estados de botão exige atualizar esse teste no mesmo commit.
 
 ## Execução em tarefas longas
 

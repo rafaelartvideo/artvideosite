@@ -1,4 +1,5 @@
 import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
+import { AdminSubnav } from "@/shared/ui/admin/AdminSubnav";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -137,16 +138,8 @@ export function TabDocuments({ onBack, routeResourceId, routeSubpage, onRouteCha
         subtitle="Configure anexos, etiquetas e modelos de impressão das ordens de serviço."
       />
 
-      <div className="flex gap-1 border-b border-[#0d1b2e]/10">
-        {([
-          ["attachments", "Anexos"],
-
-          ["printing", "Impressão"],
-        ] as const).map(([value, title]) => <button key={value} type="button"
-          onClick={() => selectSection(value)}
-          className={cn("border-b-2 px-4 py-2.5 text-xs font-bold", section === value
-            ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82]")}>{title}</button>)}
-      </div>
+      <AdminSubnav ariaLabel="Seções de documentos" value={section as "attachments" | "printing"} onSelect={selectSection}
+        items={[{ id: "attachments", label: "Anexos" }, { id: "printing", label: "Impressão" }]} />
 
       {canViewTable && (section === "printing" ? <>
         <AdminProgressiveTable loadedCount={pagedTemplates.length} totalCount={filteredTemplates.length} countLabel="modelos" hasActiveFilters={filteredTemplates.length !== templates.length} hasMore={safeTemplatePage < templateTotalPages} loadingMore={false} onLoadMore={() => setTemplatePage(p => Math.min(p + 1, templateTotalPages))} onRetry={() => undefined}>

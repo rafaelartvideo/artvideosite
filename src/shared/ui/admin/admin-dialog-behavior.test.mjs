@@ -117,7 +117,7 @@ test("outside interaction is prevented instead of dismissing an admin dialog", (
   assert.equal(prevented, true);
 });
 
-test("CRM dialogs are instant and public dialogs keep their animations", () => {
+test("CRM dialogs use the short tokenized transition and public dialogs keep their animations", () => {
   const dialog = readFileSync("src/shared/ui/primitives/dialog.tsx", "utf8");
   const layout = readFileSync("src/shared/ui/admin/AdminLayout.tsx", "utf8");
   const manager = readFileSync("src/shared/ui/admin/AdminDialogManager.tsx", "utf8");
@@ -125,16 +125,19 @@ test("CRM dialogs are instant and public dialogs keep their animations", () => {
   const component = layout.split("export function AdminDialog({")[1].split("export function AdminPage(")[0];
 
   assert.ok(dialog.includes("const instant = isAdminDialog || Boolean(manager)"));
-  assert.match(dialog, /instant\s*\? "admin-dialog-no-animation"/);
+  assert.match(dialog, /instant\s*\? "admin-dialog-motion"/);
   assert.match(dialog, /: "data-\[state=open\]:animate-in[^"\n]*zoom-in-95/);
   assert.doesNotMatch(component, /\.animate\(|transition-\[max-width,height\]|resizeAnimationRef/);
-  assert.ok(component.includes('overlayClassName={cn("admin-dialog-overlay", "admin-dialog-no-animation"'));
+  assert.ok(component.includes('overlayClassName={cn("admin-dialog-overlay", "admin-dialog-motion"'));
   assert.ok(manager.includes('root.setAttribute("data-crm-dialogs-instant", "true")'));
   assert.ok(manager.includes('root.removeAttribute("data-crm-dialogs-instant")'));
   for(const slot of ["dialog-content","dialog-overlay","alert-dialog-content","alert-dialog-overlay","sheet-content","sheet-overlay","drawer-content","drawer-overlay"]) assert.ok(css.includes('[data-slot="'+slot+'"]'),slot);
   assert.ok(css.includes('html[data-crm-dialogs-instant="true"]'));
-  assert.ok(css.includes("animation: none !important;"));
-  assert.ok(css.includes("transition: none !important;"));
+  // Decisão de 21/12/2026: modais animam de forma curta, regida por tokens.
+  const tokens = readFileSync("src/styles/design-tokens.css", "utf8");
+  for (const keyframe of ["uw-dialog-in", "uw-dialog-out", "uw-fade-in", "uw-fade-out"]) assert.ok(tokens.includes("@keyframes " + keyframe), keyframe);
+  assert.ok(css.includes("animation-name: uw-dialog-in;") && css.includes("animation-name: uw-dialog-out;"));
+  assert.ok(css.includes("var(--motion-duration-overlay-in)") && css.includes("var(--motion-duration-overlay-out)"));
   assert.doesNotMatch(manager,/animate-in fade-in slide-in-from-bottom-2/);
   for(const file of ["FinanceEntriesSection","FinanceCategoriesSection","FinancePaymentMethodsSection","FinanceAccountsSection","FinanceReceiptHistoryDialog"]){
     const src=readFileSync("src/features/finance/presentation/"+file+".tsx","utf8");
@@ -151,7 +154,7 @@ test("um único modal mantém o cabeçalho e mostra o conteúdo sem animação a
   assert.match(component, /contentRef\.current = node/);
   assert.match(component, /\[open, draggable, dialogNode, floatingDesktop\]/);
   assert.doesNotMatch(component, /node\.animate\(|preparedSizeRef|previousPanelSizeRef|resizeAnimationRef/);
-  assert.match(component, /admin-dialog-no-animation/);
+  assert.match(component, /admin-dialog-motion/);
   assert.match(component, /data-admin-dialog-preparing=\{showPreparation/);
   assert.match(component, /data-admin-dialog-ready=\{!showPreparation/);
   assert.match(component, /<DialogTitle className="break-words/);

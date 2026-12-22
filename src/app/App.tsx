@@ -24,6 +24,14 @@ const APP_TARGET = __APP_TARGET__;
 const DRIVER_HOST = window.location.hostname === "motorista.unionworld.com.br" && APP_TARGET !== "site";
 const PUBLIC_SITE_URL = __PUBLIC_SITE_URL__.replace(/\/+$/, "");
 
+// Catálogo interno do Design System: existe só em desenvolvimento. Em produção
+// import.meta.env.DEV vira `false` e o chunk inteiro é eliminado do build.
+const DesignSystemCatalog = import.meta.env.DEV
+  ? lazy(() => import("@/features/design-system/presentation/DesignSystemCatalog"))
+  : null;
+const DesignSystemShellPreview = import.meta.env.DEV
+  ? lazy(() => import("@/features/design-system/presentation/DesignSystemShellPreview"))
+  : null;
 const DriverPortal = lazy(() => import("@/features/field-tracking/presentation/DriverPortal").then(m=>({default:m.DriverPortal})));
 const DriverTermsGate = lazy(() => import("@/features/terms/presentation/TermsAcceptanceGate").then(m=>({default:m.TermsAcceptanceGate})));
 const DriverLocationGate = lazy(() => import("@/features/field-tracking/presentation/FieldTrackingReporter").then(m=>({default:m.FieldTrackingReporter})));
@@ -285,6 +293,8 @@ function CrmApplication() {
       <Route path="/marketplace/solicitar" element={<MarketplaceRouteContent />} />
       <Route path="/marketplace/conta" element={<MarketplaceRouteContent />} />
       <Route path="/marketplace/*" element={<Navigate to="/marketplace" replace />} />
+      {DesignSystemCatalog && <Route path="/design-system" element={<Suspense fallback={null}><DesignSystemCatalog /></Suspense>} />}
+      {DesignSystemShellPreview && <Route path="/design-system/shell" element={<Suspense fallback={null}><DesignSystemShellPreview /></Suspense>} />}
       <Route path="/admin/*" element={<AdminEntry />} />
       <Route path="*" element={<Navigate to="/admin" replace />} />
     </Routes>

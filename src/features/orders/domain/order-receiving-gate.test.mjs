@@ -73,9 +73,11 @@ test("OS sem equipamento só imprime etiqueta e não abre checklist ou modelos d
  assert.match(page,/!pendingEquipment && !isDisposal && hasPermission\("orders.section.checklists"\)/);
  assert.match(page,/template.is_active !== false && !pendingEquipment/);
  const documents=read("presentation/OrderDocumentsPage.tsx");
- assert.match(documents,/!pendingEquipment && <button type="button" onClick=\{\(\) => setActiveTab\("checklist"\)\}/);
+ // Abas de Documentos usam o AdminSubnav compartilhado; Checklist só existe sem equipamento pendente.
+ assert.match(documents,/\.\.\.\(!pendingEquipment \? \[\{ id: "checklist" as const, label: "Checklist" \}\] : \[\]\)/);
+ assert.match(documents,/<AdminSubnav ariaLabel="Seções de documentos" value=\{activeTab\} onSelect=\{setActiveTab\}/);
  assert.match(documents,/const canViewSignatures = [^\n]*&& !pendingEquipment/);
- assert.match(documents,/onClick=\{\(\) => setActiveTab\("attachments"\)\}/);
+ assert.match(documents,/\{ id: "attachments" as const, label: "Anexos" \}/);
 });
 
 test("scanner permite aplicar a série lida quando o campo é editável e não ultrapassa permissões",()=>{

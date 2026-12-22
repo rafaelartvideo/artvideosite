@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { createPortal } from "react-dom";
 import { AlertCircle, ArrowRight, CheckCircle2, History, MoreVertical, RotateCcw, XCircle } from "lucide-react";
 import { BtnPrimary, BtnSecondary, Section, AdminButton, AdminDialog, AdminCard, AdminCardHeader } from "@/shared/ui/admin/AdminLayout";
+import { Switch } from "@/shared/ui/primitives/switch";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { FTextarea, FSelect, AdminFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { formatCurrency } from "@/shared/domain/formatters";
@@ -604,22 +605,18 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                           <label htmlFor="reject-start-return" className="text-sm font-semibold text-foreground">Iniciar devolução sem reparo</label>
                           <p className="mt-1 text-xs text-muted-foreground">Coloca o equipamento em aguardando retirada.</p>
                         </div>
-                        <button id="reject-start-return" type="button" role="switch" aria-checked={startReturnOnReject} aria-label="Iniciar devolução sem reparo" disabled={busy}
-                          onClick={()=>{setStartReturnOnReject(value=>!value);setStartDisposalOnReject(false);}}
-                          className={`relative h-6 w-11 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${startReturnOnReject?"bg-primary":"bg-muted-foreground/35"}`}>
-                          <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm ${startReturnOnReject?"translate-x-5":"translate-x-0"}`}/>
-                        </button>
+                        <Switch id="reject-start-return" checked={startReturnOnReject} aria-label="Iniciar devolução sem reparo" disabled={busy}
+                          onCheckedChange={()=>{setStartReturnOnReject(value=>!value);setStartDisposalOnReject(false);}}
+                          className="h-6 w-11"/>
                       </div>
                       {onDisposalStarted && <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
                         <div className="min-w-0">
                           <label htmlFor="reject-start-disposal" className="text-sm font-semibold text-foreground">Iniciar descarte</label>
                           <p className="mt-1 text-xs text-muted-foreground">Coloca o equipamento em aguardando descarte.</p>
                         </div>
-                        <button id="reject-start-disposal" type="button" role="switch" aria-checked={startDisposalOnReject} aria-label="Iniciar descarte" disabled={busy}
-                          onClick={()=>{setStartDisposalOnReject(value=>!value);setStartReturnOnReject(false);}}
-                          className={`relative h-6 w-11 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${startDisposalOnReject?"bg-primary":"bg-muted-foreground/35"}`}>
-                          <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm ${startDisposalOnReject?"translate-x-5":"translate-x-0"}`}/>
-                        </button>
+                        <Switch id="reject-start-disposal" checked={startDisposalOnReject} aria-label="Iniciar descarte" disabled={busy}
+                          onCheckedChange={()=>{setStartDisposalOnReject(value=>!value);setStartReturnOnReject(false);}}
+                          className="h-6 w-11"/>
                       </div>}
                       {startReturnOnReject&&<div className="space-y-1 rounded-lg bg-muted/40 p-3">
                         <p className="text-xs text-muted-foreground">Motivo da devolução</p>

@@ -1,6 +1,7 @@
 @import './fonts.css';
 @import './tailwind.css';
 @import './theme.css';
+@import './design-tokens.css';
 
 body {
 	font-family: "Poppins", sans-serif;
@@ -1526,24 +1527,49 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin
   }
 }
 
-/* Modais instantâneos no CRM, inclusive portais Radix/Vaul e janelas customizadas.
- * Não aplicar a todos os descendentes: loaders, medidores e feedback de controles continuam ativos. */
-.admin-dialog-no-animation,
-html[data-crm-dialogs-instant="true"] :is(
-  [data-slot="dialog-content"], [data-slot="dialog-overlay"],
-  [data-slot="alert-dialog-content"], [data-slot="alert-dialog-overlay"],
-  [data-slot="sheet-content"], [data-slot="sheet-overlay"],
-  [data-slot="drawer-content"], [data-slot="drawer-overlay"],
-  [role="dialog"], [role="alertdialog"]
-) {
-  animation: none !important;
-  transition: none !important;
+/* Modais do CRM: transição curtíssima e discreta (fade + 1,5% de escala),
+ * regida pelos tokens de design-tokens.css. A entrada é mais longa que a saída,
+ * nenhuma etapa bloqueia a interação e prefers-reduced-motion zera as durações.
+ * Decisão de 21/12/2026: substitui o modo "instantâneo" de 17/12/2026.
+ * Loaders, medidores e feedback de controles não são afetados. */
+.admin-dialog-motion,
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  animation-duration: var(--motion-duration-overlay-in);
+  animation-timing-function: var(--motion-ease-out);
+  animation-fill-mode: both;
 }
-/* Abertura/saída de painéis internos, sem afetar spinners e pulse. */
-:is(.admin-dialog-no-animation, html[data-crm-dialogs-instant="true"] [role="dialog"], html[data-crm-dialogs-instant="true"] [role="alertdialog"])
-  :is([class*="animate-in"], [class*="animate-out"]) {
-  animation: none !important;
-  transition: none !important;
+.admin-dialog-motion[data-state="open"],
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="open"] {
+  animation-name: uw-dialog-in;
+}
+.admin-dialog-motion[data-state="closed"],
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="closed"] {
+  animation-name: uw-dialog-out;
+  animation-duration: var(--motion-duration-overlay-out);
+  animation-timing-function: var(--motion-ease-standard);
+}
+[data-slot$="overlay"].admin-dialog-motion[data-state="open"] { animation-name: uw-fade-in; }
+[data-slot$="overlay"].admin-dialog-motion[data-state="closed"] { animation-name: uw-fade-out; }
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-slot="drawer-overlay"]) {
+  animation-duration: var(--motion-duration-overlay-in);
+  animation-timing-function: var(--motion-ease-standard);
+  animation-fill-mode: both;
+}
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-slot="drawer-overlay"])[data-state="open"] { animation-name: uw-fade-in; }
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-slot="drawer-overlay"])[data-state="closed"] {
+  animation-name: uw-fade-out;
+  animation-duration: var(--motion-duration-overlay-out);
+}
+/* Sheets e drawers: deslize curto, em vez dos 300–500 ms padrão da biblioteca. */
+html[data-crm-dialogs-instant="true"] :is([data-slot="sheet-content"], [data-slot="drawer-content"]) {
+  animation-duration: var(--motion-duration-panel) !important;
+  transition-duration: var(--motion-duration-panel) !important;
+  animation-timing-function: var(--motion-ease-out) !important;
+}
+/* Painéis internos com animate-in longos (exceto popovers/menus, que têm data-side
+ * e animam normalmente) ficam sujeitos ao mesmo teto de duração. */
+html[data-crm-dialogs-instant="true"] [role="dialog"] :is([class*="animate-in"], [class*="animate-out"]):not([data-side]) {
+  animation-duration: var(--motion-duration-hover) !important;
 }
 
 /* Pareamento por outro celular é exclusivo de computadores; tablets touch
@@ -1841,6 +1867,11 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
 :is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) :is(.admin-subsection-tab,[role="tab"][class~="border-primary"])[aria-selected="true"] {
   border-bottom-color: var(--admin-selected-border);
   color: var(--admin-selected-text) !important;
+}
+/* Abas com indicador deslizante: a borda estática do item ativo fica transparente
+ * e quem desenha a marca é o SlidingIndicator (shared/ui/motion). */
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) [role="tablist"]:has(> [data-sliding-indicator]) > :is(.admin-subsection-tab, [role="tab"]) {
+  border-bottom-color: transparent !important;
 }
 :is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="popover-content"]) :is(button,a):is(.admin-filter-control,.admin-segment-control,.admin-subsection-tab,[data-admin-button-variant],[data-admin-icon-button-variant]):focus-visible {
   outline: 2px solid var(--admin-focus);
