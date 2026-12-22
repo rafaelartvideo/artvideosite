@@ -307,3 +307,19 @@ test("impressão rápida reutiliza preferência explícita apenas enquanto dispo
  assert.equal(p.resolveQuickPrintDestination([{...a,printers:["A4"]},b],va,null),"browser");
  assert.equal(p.resolveQuickPrintDestination([],va,null),"browser");
 });
+
+
+test("impressão rápida ajusta a altura ao editor e mantém o label junto ao campo",async()=>{
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const modal=readFileSync("src/shared/ui/admin/AdminSectionDialog.tsx","utf8");
+ const toolbar=page.indexOf('role="toolbar" aria-label="Formatação do conteúdo"');
+ const label=page.indexOf('<AdminFieldLabel label={element.kind==="barcode"');
+ const input=page.indexOf('<textarea id={"label-content-"+element.id}');
+ assert.ok(toolbar>=0&&toolbar<label&&label<input);
+ assert.match(page,/<AdminFieldLabel label=\{element\.kind==="barcode"\?"Conteúdo \(Code 39\)":"Conteúdo"\} htmlFor=\{"label-content-"\+element\.id\}\/><textarea id=\{"label-content-"\+element\.id\}/);
+ assert.match(page,/rootTitle="Impressão rápida" fitContent=\{tab==="editor"\}/);
+ assert.match(modal,/fitContent=false/);
+ assert.match(modal,/fitContent\?"!max-w-\[1040px\] h-auto"/);
+ assert.match(modal,/fitContent\?"!p-4 sm:!p-5 !flex-auto"/);
+ for(const [name,source] of [["PrintCenterPage.tsx",page],["AdminSectionDialog.tsx",modal]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code);
+});
