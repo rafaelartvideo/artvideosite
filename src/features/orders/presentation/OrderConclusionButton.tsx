@@ -39,9 +39,7 @@ export function OrderConclusionButton({
       className,
     ].filter(Boolean).join(" ")}
   >
-    <span aria-hidden="true" className="inline-flex shrink-0 items-center">
-      <CircleCheck className={mobileIconOnly ? "h-4 w-4 shrink-0 max-md:h-5 max-md:w-5" : "h-4 w-4 shrink-0"} />
-    </span>
+    <CircleCheck aria-hidden="true" className={mobileIconOnly ? "h-4 w-4 shrink-0 max-md:h-5 max-md:w-5" : "h-4 w-4 shrink-0"} />
     <span className={labelClass}>{label}</span>
   </AdminButton>;
 }

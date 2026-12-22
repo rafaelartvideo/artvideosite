@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/shar
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { Home, ClipboardList, Users, Wallet, Settings } from "lucide-react";
+import { OrderConclusionButton } from "@/features/orders/presentation/OrderConclusionButton";
 
 /**
  * Catálogo interno do Design System do Union World.
@@ -112,6 +113,8 @@ export default function DesignSystemCatalog() {
   const [pageSize, setPageSize] = useState(10);
   const [select, setSelect] = useState("b");
   const [customer, setCustomer] = useState<"PF" | "PJ">("PF");
+  const [baixa, setBaixa] = useState(false);
+  const [baixaTab, setBaixaTab] = useState("dados");
 
   const toggleTheme = () => {
     const next = !dark;
@@ -196,6 +199,19 @@ export default function DesignSystemCatalog() {
           <AdminDialog open={dialog} onClose={() => setDialog(false)} title="Modal de exemplo" description="Cabeçalho, corpo com scroll e rodapé fixo."
             footer={<><AdminButton variant="secondary" onClick={() => setDialog(false)}>Cancelar</AdminButton><AdminButton feedback successText="Salvo" loadingText="Salvando..." onClick={async () => { await wait(700); }}>Salvar</AdminButton></>}>
             <div className="space-y-3"><FInput label="Campo" value="" onChange={() => undefined} /><p className="text-sm text-muted-foreground">Transição de 140 ms na abertura e 100 ms no fechamento.</p></div>
+          </AdminDialog>
+        </Block>
+
+        <Block title="Regressões de layout" note="Botão com ícone + carregamento (sem separador/gap perdido) e modal com abas (indicador não pode deslizar ao abrir).">
+          <Row label="Concluir"><OrderConclusionButton label="Concluir" compact /><OrderConclusionButton label="Concluir OS" /><AdminButton loadingText="Salvando..." onClick={async () => { await wait(600); }}><Save size={15} /> Salvar com ícone</AdminButton></Row>
+          <Row label="Modal com abas">
+            <AdminSubsectionTabs ariaLabel="Abas da página" value={tab} onChange={setTab} items={[{ id: "one", label: "Receber" }, { id: "two", label: "Pagar" }]} />
+            <AdminButton variant="secondary" onClick={() => setBaixa(true)}>Abrir baixa</AdminButton>
+          </Row>
+          <AdminDialog open={baixa} onClose={() => setBaixa(false)} title="Baixa de lançamento" description="Abas internas."
+            footer={<AdminButton variant="secondary" onClick={() => setBaixa(false)}>Fechar</AdminButton>}>
+            <AdminSubsectionTabs ariaLabel="Abas da baixa" value={baixaTab} onChange={setBaixaTab} items={[{ id: "dados", label: "Dados" }, { id: "pagamento", label: "Pagamento" }, { id: "historico", label: "Histórico" }]} />
+            <p className="mt-4 text-sm text-muted-foreground">Conteúdo da aba {baixaTab}.</p>
           </AdminDialog>
         </Block>
 

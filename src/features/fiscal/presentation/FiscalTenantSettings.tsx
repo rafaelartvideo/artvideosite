@@ -3,7 +3,7 @@ import {useAuth} from "@/lib/auth";
 import {NfeHomologationPanel} from "./NfeHomologationPanel";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {Search,ExternalLink,RefreshCw,LoaderCircle,Trash2} from "lucide-react";
-import {AdminButton,AdminDialog,AdminIconButton,Section} from "@/shared/ui/admin/AdminLayout";
+import {AdminButton,AdminDialog,AdminIconButton,AdminSegmentedControl,Section} from "@/shared/ui/admin/AdminLayout";
 import {AdminFieldLabel,AdminSelect,FInput} from "@/shared/ui/admin/AdminFormControls";
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
 import {FiscalPreparationPanel} from "./FiscalIntegrationPanel";
@@ -27,7 +27,7 @@ export function FiscalTenantSettings({organizationId,onClose}:{organizationId:st
  const close=()=>{if(!writeBusy)onClose();};
  return <AdminDialog open title="Configurações fiscais" className="max-w-4xl h-[min(760px,calc(100dvh-1.5rem))]" minimizable={false} closable={!writeBusy} onClose={close} headerActions={<AdminSelect ariaLabel="Ambiente fiscal" value={environment} disabled={writeBusy} className="h-9 min-h-9 w-[132px] text-xs sm:w-[150px]" options={[{value:1,label:"Produção"},{value:2,label:"Homologação"}]} onValueChange={v=>{if(!writeBusy&&(v==="1"||v==="2"))setFocusedTarget(null);setEnvironment(Number(v) as Environment);}}/>} footer={<div className="flex w-full justify-end"><AdminButton variant="secondary" disabled={writeBusy} onClick={close}>Fechar</AdminButton></div>}>
  <div className="space-y-4">
- <div role="tablist" aria-label="Modelos fiscais" className="grid grid-cols-3 gap-1 rounded-lg bg-muted/40 p-1">{modelTabs.map(([value,label])=><button key={value} type="button" role="tab" aria-selected={model===value} disabled={writeBusy} onClick={()=>{setFocusedTarget(null);setModel(value);}} className={"min-w-0 rounded-md px-2 py-2 text-xs font-medium sm:text-sm "+(model===value?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground")}>{label}</button>)}</div>
+ <AdminSegmentedControl tabs ariaLabel="Modelos fiscais" value={model} disabled={writeBusy} onChange={value=>{setFocusedTarget(null);setModel(value);}} className="grid-cols-3" options={modelTabs.map(([value,label])=>({value,label}))}/>
  <div key={organizationId+":"+model+":"+environment} className="space-y-4" role="tabpanel" aria-label={modelTabs.find(t=>t[0]===model)?.[1]}>
  <FiscalPreparationPanel tenant organizationId={organizationId} fiscalModel={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
  <FiscalPartnerPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>

@@ -112,6 +112,20 @@ test("modais do CRM usam transição curta tokenizada e respeitam reduced-motion
   assert.doesNotMatch(css, /admin-dialog-no-animation/);
 });
 
+test("indicador usa o layout effect isomórfico (aviso de SSR travou o CI)", () => {
+  const hook = read("src/shared/ui/motion/sliding-indicator.tsx");
+  assert.ok(!hook.includes("React.useLayoutEffect("), "usar o layout effect isomórfico");
+});
+
+test("camada de acabamento do CRM é importada, escopada e sem layout", () => {
+  const index = read("src/styles/index.css");
+  const polish = read("src/styles/crm-polish.css");
+  assert.ok(index.includes("@import './crm-polish.css';"));
+  // Nada de transição de dimensões nem seletores globais soltos de elementos do site público.
+  assert.doesNotMatch(polish, /transition(-property)?:[^;]*\b(width|height|margin|padding|top|left)\b/);
+  assert.doesNotMatch(polish, /^(button|input|a|table|\.btn)\b/m);
+});
+
 test("botão de conclusão mantém ícone e texto juntos e preserva o gap nos estados", () => {
   const button = read("src/features/orders/presentation/OrderConclusionButton.tsx");
   assert.doesNotMatch(button, /border-r|transition-all/);

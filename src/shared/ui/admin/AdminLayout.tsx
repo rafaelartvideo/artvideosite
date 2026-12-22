@@ -3,6 +3,7 @@ import React, { useEffect } from "react";
 import { AlertCircle, ArrowLeft, Check, ChevronLeft, GripHorizontal, MoreVertical, Pause, Play, X } from "lucide-react";
 import { AdminBackContext, AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import { cn } from "@/shared/domain/formatters";
+import { SlidingIndicator, useSlidingIndicator } from "@/shared/ui/motion/sliding-indicator";
 import { activateAdminFloatingDialog, clampAdminDialogPosition, preventAdminDialogOutsideInteraction, resolveAdminBrowserBottomInset } from "@/shared/ui/admin/admin-dialog-behavior.mjs";
 import {
   Dialog,
@@ -372,23 +373,31 @@ export function AdminSegmentedControl<T extends string>({
   onChange,
   disabled,
   className,
+  ariaLabel,
+  tabs = false,
 }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (nextValue: T) => void;
   disabled?: boolean;
   className?: string;
+  ariaLabel?: string;
+  /** Troca a semântica de botões alternados (aria-pressed) por abas (tablist/tab). */
+  tabs?: boolean;
 }) {
-  return <div className={cn("grid min-w-0 gap-0.5 rounded-lg border border-border bg-card p-0.5", className)}>
+  const indicator = useSlidingIndicator<HTMLDivElement>(value);
+  return <div ref={indicator.containerRef} data-segmented-sliding="true" role={tabs ? "tablist" : "group"} aria-label={ariaLabel} className={cn("relative grid min-w-0 gap-0.5 rounded-lg border border-border bg-card p-0.5", className)}>
+    <SlidingIndicator rect={indicator.rect} ready={indicator.ready} axis="box" className="rounded-lg border border-[var(--admin-selected-border,var(--primary))] bg-[var(--admin-selected-surface,var(--primary-soft))]" />
     {options.map((option) => (
       <button
         key={option.value}
         type="button"
         disabled={disabled}
-        aria-pressed={value === option.value}
+        {...(tabs ? { role: "tab", "aria-selected": value === option.value } : { "aria-pressed": value === option.value })}
+        data-indicator-active={value === option.value ? "true" : undefined}
         onClick={() => onChange(option.value)}
         className={cn(
-          "admin-segment-control cursor-default rounded-lg border border-transparent px-3 py-2 text-xs font-semibold tracking-wide motion-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset",
+          "admin-segment-control cursor-default rounded-lg border border-transparent relative z-[1] px-3 py-2 text-xs font-semibold tracking-wide motion-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset",
           value === option.value ? "bg-primary-soft text-primary border-primary" : "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
           disabled && "cursor-default opacity-70",
         )}

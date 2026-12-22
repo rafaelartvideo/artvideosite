@@ -17,6 +17,9 @@ import { cn } from "@/shared/domain/formatters";
  *   prefers-reduced-motion.
  */
 
+// Evita o aviso de SSR (renderToString em testes) sem custo no navegador.
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
 export type SlidingIndicatorRect = { x: number; y: number; width: number; height: number };
 
 export const SLIDING_INDICATOR_ACTIVE_SELECTOR = '[data-indicator-active="true"]';
@@ -87,7 +90,7 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLElement>(
   }, [measure]);
 
   // Mede antes da pintura quando o item ativo muda.
-  React.useLayoutEffect(() => { measure(); }, [measure, activeKey]);
+  useIsomorphicLayoutEffect(() => { measure(); }, [measure, activeKey]);
 
   React.useEffect(() => {
     const container = containerRef.current;
@@ -118,7 +121,7 @@ type SlidingIndicatorProps = {
   rect: SlidingIndicatorRect | null;
   ready: boolean;
   /** `x`: abas horizontais (largura acompanha o item). `y`: menu vertical (altura acompanha). */
-  axis: "x" | "y";
+  axis: "x" | "y" | "box";
   /** Espessura da barra nas abas horizontais (fica na borda inferior do item). */
   thickness?: number;
   className?: string;
@@ -135,7 +138,13 @@ export function SlidingIndicator({ rect, ready, axis, thickness = 3, className }
       ready && "motion-nav",
       className,
     )}
-    style={rect ? {
+    style={rect ? axis === "box" ? {
+      // Pílula que acompanha o retângulo inteiro do item (controle segmentado).
+      transform: `translate3d(${rect.x}px, ${rect.y}px, 0)`,
+      width: rect.width,
+      height: rect.height,
+      opacity: 1,
+    } : {
       transform: `translate3d(${rect.x}px, ${axis === "y" ? rect.y : rect.y + rect.height - thickness}px, 0)`,
       // Menu vertical ocupa a largura toda do container (acompanha o recolher/expandir sem atraso).
       width: axis === "y" ? "100%" : rect.width,
