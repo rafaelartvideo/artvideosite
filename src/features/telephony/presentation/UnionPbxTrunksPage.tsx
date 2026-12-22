@@ -4,7 +4,7 @@ import { PbxTrunkStatus } from './PbxTrunkStatus';
 import { UnionPbxUniversalTelephony } from './UnionPbxUniversalTelephony';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { FInput } from '@/shared/ui/admin/AdminFormControls';
+import { FInput, FToggle } from '@/shared/ui/admin/AdminFormControls';
 import { AdminButton } from '@/shared/ui/admin/AdminLayout';
 import { pbxRequest } from '../application/pbx-request';
 import { legacyRegistrationLabel, listLegacySipTrunks, setLegacySipTrunkEnabled, type LegacySipTrunk, listSipTrunks, newSipTrunk, retrySipTrunk, saveSipTrunk, type SipTrunk, type SipTrunkDraft } from '../application/sip-trunks';
@@ -12,16 +12,16 @@ import { legacyRegistrationLabel, listLegacySipTrunks, setLegacySipTrunkEnabled,
 type Extension = { id: string; organization_id: string; number: number; display_name: string; endpoint_name: string; desired_enabled: boolean; provisioning_status: string };
 const statusLabels = { pending: 'Aguardando aplicação', applied: 'Configuração aplicada', failed: 'Falha na aplicação' };
 
-export function UnionPbxTrunksPage({ onBack }: { onBack: () => void }) {
+export function UnionPbxTrunksPage({ onBack, onOpenInbound }: { onBack: () => void; onOpenInbound?: () => void }) {
   const { activeOrganizationId, hasPermission, organizations } = useAuth();
   if (!hasPermission('pbx.manage')) return <p role="alert">Você não tem permissão para gerenciar o PABX.</p>;
   if (!activeOrganizationId) return <p>Selecione uma empresa.</p>;
   const platform = organizations.some(item => item.organization_id === activeOrganizationId && item.is_platform_operator === true);
   // A tenant switch destroys the form, password, requests and operation lock together.
-  return <TrunksWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} platform={platform} onBack={onBack} />;
+  return <TrunksWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} platform={platform} onBack={onBack} onOpenInbound={onOpenInbound} />;
 }
 
-function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId: string; platform: boolean; onBack: () => void }) {
+function TrunksWorkspace({ organizationId, platform, onBack, onOpenInbound }: { organizationId: string; platform: boolean; onBack: () => void; onOpenInbound?: () => void }) {
   const scope = useRef<AbortController | null>(null);
   const operation = useRef(false);
   const [legacyTrunks, setLegacyTrunks] = useState<LegacySipTrunk[]>([]);
@@ -145,16 +145,10 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
   }
   const update = (field: keyof SipTrunkDraft, value: string | number | boolean | string[]) => setDraft(current => current ? { ...current, [field]: value } : current);
   return <div className="min-w-0 space-y-5 text-foreground">
-    <UnionPbxUniversalTelephony key={organizationId} organizationId={organizationId} onPreparingChange={setUniversalLoading} embedded={embedded} />
-    <details data-pbx-previous className="rounded-xl border border-border bg-card p-4 space-y-4"><summary className="cursor-pointer text-sm font-semibold">Linhas existentes · configuração legada</summary><p className="text-sm text-muted-foreground">Use esta seção para consultar ou manter linhas cadastradas antes do assistente. Para novos cadastros, utilize o passo a passo acima. Nenhuma linha existente é migrada automaticamente.</p>
-    <div className="flex flex-wrap gap-2">{!embedded&&<AdminButton onClick={onBack}>Voltar</AdminButton>}{(!embedded||error)&&<AdminButton disabled={busy || loading} onClick={() => { setPassword(''); setDraft(null); setReload(value => value + 1); }}>{embedded?"Tentar novamente":"Atualizar"}</AdminButton>}<AdminButton disabled={busy || loading || !!error} onClick={() => open()}>Cadastrar no formato anterior</AdminButton></div>
-    <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground space-y-2">
-      <p>Na configuração anterior desta seção, somente um tronco de saída pode ficar habilitado por empresa. Para várias contas e operadoras, utilize o assistente acima.</p>
-      <p>Você pode salvar com o agente offline. Um agente compatível aplica a configuração somente quando não houver chamadas ativas. Configuração aplicada não confirma registro na operadora.</p>
-      <p role="note">Entrada para este tronco ainda não está disponível. Essa limitação vale para novos troncos gerenciados; mudar a saída não transfere o número de entrada.</p>
-      <p>A mesma conta SIP pode ser salva inativa em outras empresas, mas só pode estar ativa em uma por vez. Desative na empresa atual, aguarde a desativação aplicada e então ative na empresa de destino. Configure os dados uma vez em cada empresa; credenciais não são compartilhadas automaticamente. Para reutilizar uma configuração salva, não é necessário redigitar a senha.</p>
-      {platform&&<p>A FVX da Union continua na configuração existente. A ativação de novos troncos nesta etapa é destinada às empresas parceiras.</p>}
-    </div>
+    <UnionPbxUniversalTelephony key={organizationId} organizationId={organizationId} onPreparingChange={setUniversalLoading} embedded={embedded} onOpenInbound={onOpenInbound} />
+    <details data-pbx-previous open={legacyTrunks.length>0||trunks.length>0||!!draft} className="rounded-xl border border-border bg-card p-4 space-y-4"><summary className="cursor-pointer text-sm font-semibold">Linhas existentes</summary>
+    <div className="flex flex-wrap gap-2">{!embedded&&<AdminButton onClick={onBack}>Voltar</AdminButton>}{(!embedded||error)&&<AdminButton disabled={busy || loading} onClick={() => { setPassword(''); setDraft(null); setReload(value => value + 1); }}>{embedded?"Tentar novamente":"Atualizar"}</AdminButton>}<AdminButton disabled={busy || loading || !!error} onClick={() => open()}>Nova linha compatível</AdminButton></div>
+    <p className="text-xs text-muted-foreground">Linhas anteriores: alterações aguardam a central e não modificam a entrada FVX. A mesma conta só pode estar ativa em uma empresa.</p>
     {error && <p role="alert" className="text-destructive">{error}</p>}{notice && <p role="status">{notice}</p>}
     {loading ? <PbxSettingsSpinner/> : <div className="space-y-3">{legacyTrunks.map(item => <article key={`legacy-${item.id}`} className="rounded-xl border border-border bg-card p-4 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold break-words">{item.name}</h2><PbxTrunkStatus state={item.status==='failed'?'failed':item.status==='pending'?'pending':item.observed_enabled===false?'disabled':legacyRegistrationLabel(item)==='Registrada na operadora'?'registered':'unknown'}/></div><p className="text-xs text-muted-foreground">Configurada na VPS</p>
@@ -183,7 +177,7 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
         <FInput id="trunk-port" label="Porta" type="number" min={1} max={65535} value={draft.port} onChange={(event: React.ChangeEvent<HTMLInputElement>) => update('port', Number(event.target.value))} />
         <FInput id="trunk-password" label="Senha SIP" type="password" autoComplete="new-password" value={password} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setPassword(event.target.value)} hint="Deixe em branco para preservar a senha existente. A senha nunca é exibida novamente." />
       </fieldset>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={busy||platform} checked={draft.enabled} onChange={event => update('enabled', event.target.checked)} />Habilitar chamadas de saída explicitamente</label>
+      <FToggle label="Realizar chamadas" disabled={busy||platform} checked={draft.enabled} onChange={checked=>update('enabled',checked)}/>
       <fieldset disabled={busy} className="space-y-2"><legend className="font-medium">Ramais autorizados a usar a saída</legend>{!eligible.length && <p className="text-sm text-muted-foreground">Nenhum ramal habilitado com configuração aplicada disponível.</p>}{eligible.map(extension => <label key={extension.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.allowed_extension_ids.includes(extension.id)} onChange={event => update('allowed_extension_ids', event.target.checked ? [...draft.allowed_extension_ids, extension.id] : draft.allowed_extension_ids.filter(id => id !== extension.id))} />{extension.number} — {extension.display_name}</label>)}
         {draft.allowed_extension_ids.some(id => !eligible.some(extension => extension.id === id)) && <p role="alert" className="text-sm text-destructive">Há ramais indisponíveis na autorização existente. <AdminButton type="button" variant="ghost" onClick={() => update('allowed_extension_ids', draft.allowed_extension_ids.filter(id => eligible.some(extension => extension.id === id)))}>Remover ramais indisponíveis</AdminButton></p>}
       </fieldset>
@@ -192,3 +186,4 @@ function TrunksWorkspace({ organizationId, platform, onBack }: { organizationId:
     </details>
   </div>;
 }
+

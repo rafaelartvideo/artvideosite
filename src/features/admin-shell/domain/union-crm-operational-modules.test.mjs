@@ -246,8 +246,10 @@ test("entrada FVX: planejar destino sem acionar Asterisk ou publicar troca autom
   assert.match(app,/canManagePbxTool && isPlatformOperatorOrganization \? <UnionPbxInboundPage/);
   assert.match(app,/onManageInbound=\{canManagePbxTool/);
   const tabs=read("src/features/telephony/presentation/UnionPbxSectionTabs.tsx");
-  assert.match(tabs,/label: "Entrada FVX"/);
-  assert.match(tabs,/canManageInbound \?/);
+  assert.doesNotMatch(tabs,/label: "Entrada FVX"/);
+  const settings=read("src/features/telephony/presentation/UnionPbxSettingsDialog.tsx");
+  assert.match(settings,/onOpenInbound=\{canManageInbound\?/);
+  assert.match(settings,/label:"Entrada FVX"/);
   assert.match(phone,/onManageInbound\?\.\(\)/);
   assert.match(page,/hasPermission\("pbx.manage"\)/);
   assert.match(page,/\.eq\("organization_id",activeOrganizationId\)/);
@@ -263,3 +265,4 @@ test("entrada FVX: planejar destino sem acionar Asterisk ou publicar troca autom
   assert.doesNotMatch(page,/SUPABASE_SERVICE_ROLE_KEY|localStorage|sessionStorage/);
   assert.ok((await transformWithEsbuild(page,"UnionPbxInboundPage.tsx",{loader:"tsx"})).code.length>200);
 });
+
