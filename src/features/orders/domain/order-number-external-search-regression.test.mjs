@@ -31,14 +31,19 @@ test("labels de Número da OS / OS externa seguem o mesmo tamanho de Data inicia
   const ui = read("src/features/orders/presentation/OrdersFilters.tsx");
   const numbers = ui.split("function OrderNumbersField(")[1].split("function OrderDateRangeField(")[0];
   const dates = ui.split("function OrderDateRangeField(")[1].split("function SearchField(")[0];
-  const sharedLabelClass = /mb-1 flex min-w-0 text-\[11px\] font-bold uppercase tracking-wider/;
-  assert.match(numbers, sharedLabelClass);
-  assert.match(dates, sharedLabelClass);
-  assert.match(numbers, /<span className="min-w-0 flex-1 pr-2">Número da OS<\/span>/);
-  assert.match(numbers, /<span className="min-w-0 flex-1 pl-2">OS externa<\/span>/);
-  assert.doesNotMatch(numbers, /<label\b/, "labels não podem herdar um tamanho global maior");
+  // Ambos os campos agrupados usam o mesmo label de todos os filtros.
+  for (const field of [numbers, dates]) {
+    assert.match(field, /<div className="grid min-w-0 grid-cols-2">/);
+    assert.equal((field.match(/<AdminFieldLabel/g) || []).length, 2);
+    assert.match(field, /mobile \? "h-\[42px\]" : "h-\[42px\] md:h-9"/);
+  }
+  assert.match(numbers, /<AdminFieldLabel label="Número da OS" htmlFor=\{osInputId\}/);
+  assert.match(numbers, /<AdminFieldLabel label="OS externa" htmlFor=\{externalInputId\}/);
   assert.match(numbers, /<Search size=\{14\}/, "campo agrupado precisa de ícone de lupa à esquerda");
-  assert.match(numbers, /mobile \? "h-\[42px\]" : "h-9"/);
+  const multi = read("src/shared/ui/admin/AdminFilterMultiSelect.tsx");
+  assert.match(multi, /<AdminFieldLabel label=\{label\} \/>/);
+  const search = read("src/shared/ui/admin/AdminSearchPanel.tsx");
+  assert.match(search, /<AdminFieldLabel label=\{label\} htmlFor=\{inputId\}/);
   assert.match(numbers, /<span className="h-6 w-px shrink-0 bg-border"/);
 });
 
