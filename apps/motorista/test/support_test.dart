@@ -3,10 +3,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:motorista_union/application/device_ports.dart';
-import 'package:motorista_union/core/format.dart';
-import 'package:motorista_union/data/error_class.dart';
-import 'package:motorista_union/data/local_store.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
+import 'package:motorista_union/shared/formatters/format.dart';
+import 'package:motorista_union/core/network/error_class.dart';
+import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide toDouble;
 
 void main() {

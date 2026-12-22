@@ -2,14 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motorista_union/application/device_ports.dart';
-import 'package:motorista_union/application/driver_controller.dart';
-import 'package:motorista_union/application/outbox_store.dart';
-import 'package:motorista_union/application/permissions.dart';
-import 'package:motorista_union/application/sync_engine.dart';
-import 'package:motorista_union/application/tracking.dart';
-import 'package:motorista_union/data/local_store.dart';
-import 'package:motorista_union/domain/stop_rules.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
+import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/application/outbox_store.dart';
+import 'package:motorista_union/modules/motorista/application/permissions.dart';
+import 'package:motorista_union/modules/motorista/application/sync_engine.dart';
+import 'package:motorista_union/modules/motorista/application/tracking.dart';
+import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide toDouble;
 
 import 'support.dart';
@@ -22,11 +22,11 @@ void main() {
   late FakeLocation location;
   late FileLocalStore local;
   late FakeSecrets secrets;
-  late DriverController c;
+  late MotoristaController c;
 
-  DriverController build() {
+  MotoristaController build() {
     final engine = SyncEngine(store: OutboxStore(local), runner: backend.run);
-    return DriverController(
+    return MotoristaController(
       backend: backend,
       local: local,
       engine: engine,

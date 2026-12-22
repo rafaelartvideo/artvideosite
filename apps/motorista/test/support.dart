@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:motorista_union/application/device_ports.dart';
-import 'package:motorista_union/application/permissions.dart';
-import 'package:motorista_union/application/tracking.dart';
-import 'package:motorista_union/core/json.dart';
-import 'package:motorista_union/data/driver_api.dart';
-import 'package:motorista_union/domain/outbox.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
+import 'package:motorista_union/modules/motorista/application/permissions.dart';
+import 'package:motorista_union/modules/motorista/application/tracking.dart';
+import 'package:motorista_union/shared/utils/json.dart';
+import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
+import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 
 Json jobJson(
   String id, {
