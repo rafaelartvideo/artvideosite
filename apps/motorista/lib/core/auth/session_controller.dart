@@ -51,6 +51,9 @@ class SessionController extends ChangeNotifier implements MessageSource {
   String? Function()? switchBlocker;
   String? Function()? logoutWarning;
 
+  /// Último usuário conhecido: depois de sair no servidor `backend.userId` já é nulo, mas os
+  /// dados guardados desta conta ainda precisam ser apagados.
+  String? _lastUid;
   int _generation = 0;
   bool _refreshing = false;
   bool _refreshAgain = false;
@@ -94,6 +97,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
   Future<void> _enter() async {
     final uid = backend.userId;
     if (uid == null) return;
+    _lastUid = uid;
     phase = SessionPhase.loading;
     notifyListeners();
     _recheck?.cancel();
@@ -145,7 +149,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
     } catch (_) {
       // a sessão local é encerrada pela própria implementação
     }
-    await _signedOut();
+    await _signedOut(null, true);
   }
 
   /// O servidor recusou a sessão (token inválido ou expirado) durante o uso de um módulo.
@@ -159,15 +163,16 @@ class SessionController extends ChangeNotifier implements MessageSource {
     }
   }
 
-  Future<void> _signedOut([String? notice]) async {
-    final uid = backend.userId;
+  Future<void> _signedOut([String? notice, bool tornDown = false]) async {
+    final uid = backend.userId ?? _lastUid;
+    _lastUid = null;
     _generation++;
     _recheck?.cancel();
     _deadline?.cancel();
     _debounce?.cancel();
     _unlisten?.call();
     _unlisten = null;
-    await _runTeardown();
+    if (!tornDown) await _runTeardown();
     if (uid != null) {
       await local.deletePrefix('access_$uid');
       await prefs.forgetUser(uid);

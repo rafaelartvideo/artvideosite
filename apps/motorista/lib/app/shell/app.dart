@@ -1,4 +1,3 @@
-import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/app/routing/app_router.dart';
@@ -60,7 +59,7 @@ class _UnionWorldAppState extends State<UnionWorldApp> {
           themeMode: services.prefs.themeMode,
           locale: const Locale('pt', 'BR'),
           supportedLocales: const [Locale('pt', 'BR')],
-          localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           onGenerateRoute: (settings) => generateAppRoute(settings, widget.registry),
           home: MessageListener(source: services.session, child: _Gate(session: services.session)),
         ),
