@@ -211,7 +211,7 @@ export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>
         ];
         if (feedback || status !== undefined) cells.push(["success", <><Check size={16} aria-hidden="true" className="shrink-0" /><span>{successText ?? "Concluído"}</span></>]);
         if (activeState === "error") cells.push(["error", statusContent]);
-        return <span className="inline-grid min-w-0 items-center justify-items-center">
+        return <span className="inline-grid min-w-0 items-center justify-items-center gap-[inherit]">
           {cells.map(([key, node]) => <span key={key} aria-hidden={activeState === key ? undefined : true}
             className={cn("col-start-1 row-start-1 inline-flex min-w-0 items-center justify-center gap-[inherit]", activeState !== key && "invisible")}>
             {activeState === key && key !== "idle" && key !== "loading" ? statusContent : node}
