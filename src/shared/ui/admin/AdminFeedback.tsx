@@ -286,13 +286,13 @@ export function Toast({ message, type = "success", onClose, persistent = false, 
   }, [displayMessage, type, persistent, onClose]);
 
   return <div className={cn(
-    "fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[300] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-start gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-semibold shadow-[0_16px_40px_rgba(13,27,46,0.18)] md:bottom-auto md:left-auto md:right-6 md:top-6 md:w-auto md:min-w-[320px] md:max-w-md md:translate-x-0",
+    "fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[var(--z-toast)] [animation:uw-feedback-in_var(--motion-duration-overlay-in)_var(--motion-ease-out)_both] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-start gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-semibold shadow-[0_16px_40px_rgba(13,27,46,0.18)] md:bottom-auto md:left-auto md:right-6 md:top-6 md:w-auto md:min-w-[320px] md:max-w-md md:translate-x-0",
     type === "success" ? "admin-semantic-success" : type === "warning" ? "admin-semantic-warning" : "admin-semantic-error",
   )} role={type === "error" ? "alert" : "status"} aria-live={type === "error" ? "assertive" : "polite"}>
     {type === "success" ? <CheckCircle size={18} className="mt-0.5 shrink-0" /> : type === "warning" ? <AlertTriangle size={18} className="mt-0.5 shrink-0" /> : <AlertCircle size={18} className="mt-0.5 shrink-0" />}
     <span className="min-w-0 flex-1 leading-relaxed">{displayMessage}</span>
-    {onRetry && <button type="button" onClick={onRetry} className="shrink-0 rounded-md border border-current/30 px-2 py-1 text-[11px] font-bold transition-colors hover:bg-current/10">Tentar novamente</button>}
-    <button type="button" onClick={onClose} className="shrink-0 rounded-md p-0.5 opacity-70 transition hover:opacity-100" aria-label="Fechar mensagem"><X size={15} /></button>
+    {onRetry && <button type="button" onClick={onRetry} className="shrink-0 rounded-md border border-current/30 px-2 py-1 text-[11px] font-bold motion-press hover:bg-current/10">Tentar novamente</button>}
+    <button type="button" onClick={onClose} className="shrink-0 rounded-md p-0.5 opacity-70 motion-press hover:opacity-100" aria-label="Fechar mensagem"><X size={15} /></button>
   </div>;
 }
 
@@ -353,7 +353,15 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
     };
 
     syncAdminUi();
-    const observer = new MutationObserver(syncAdminUi);
+    // Coalesce as mutações: no máximo uma varredura por quadro. Sem isso, cada
+    // alteração do DOM (digitação, realtime, linhas de tabela) varria todos os
+    // botões e badges da tela de forma síncrona.
+    let frame = 0;
+    const scheduleSync = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => { frame = 0; syncAdminUi(); });
+    };
+    const observer = new MutationObserver(scheduleSync);
     observer.observe(root, {
       childList: true,
       subtree: true,
@@ -361,7 +369,7 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
       attributes: true,
       attributeFilter: ["disabled", "aria-busy", "class"],
     });
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); if (frame) window.cancelAnimationFrame(frame); };
   }, []);
 
   const activeLoader = loaders[loaders.length - 1];

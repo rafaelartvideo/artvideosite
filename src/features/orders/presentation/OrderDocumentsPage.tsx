@@ -1,6 +1,7 @@
 import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useRef, useState } from "react";
+import { AdminSubnav } from "@/shared/ui/admin/AdminSubnav";
 import {
   Camera,
   ChevronDown,
@@ -403,14 +404,14 @@ export function OrderDocumentsPage({
   return (
     <>
       <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb={`Ordens de Serviço > ${order.os_number || "OS"} > Documentos`} title="Documentos" subtitle="Arquivos, imagens e assinaturas da ordem de serviço" maxW="max-w-4xl">
-        <div className="border-b border-border px-5 pt-2">
-          <nav className="flex items-center gap-6 overflow-x-auto" aria-label="Seções de documentos">
-            <button type="button" onClick={() => setActiveTab("attachments")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "attachments" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Anexos</button>
-            {canViewSignatures && <button type="button" onClick={() => setActiveTab("signatures")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "signatures" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Assinaturas</button>}
-            {!pendingEquipment && <button type="button" onClick={() => setActiveTab("checklist")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "checklist" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Checklist</button>}
-            <button type="button" onClick={() => setActiveTab("situations")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "situations" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Situações</button>
-            {!pendingEquipment && <button type="button" onClick={() => setActiveTab("solution")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "solution" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Solução</button>}
-          </nav>
+        <div className="px-5 pt-2">
+          <AdminSubnav ariaLabel="Seções de documentos" value={activeTab} onSelect={setActiveTab} items={[
+            { id: "attachments" as const, label: "Anexos" },
+            ...(canViewSignatures ? [{ id: "signatures" as const, label: "Assinaturas" }] : []),
+            ...(!pendingEquipment ? [{ id: "checklist" as const, label: "Checklist" }] : []),
+            { id: "situations" as const, label: "Situações" },
+            ...(!pendingEquipment ? [{ id: "solution" as const, label: "Solução" }] : []),
+          ]} />
         </div>
 
         <div className="min-w-0 max-w-full space-y-4 overflow-hidden p-5">
