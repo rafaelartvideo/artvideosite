@@ -265,6 +265,19 @@ Deno.serve(async request => {
         /^Artvideo: seu codigo de acesso e [0-9]{6}\. Valido por 30 minutos\. Nao compartilhe\.$/.test(body)) {
       return json({ok:true,ignored:"customer_auth_otp"});
     }
+    // Notificações automáticas (ex.: senha do Union Senhas) são enviadas pela ponte com um Id reservado em
+    // union_whatsapp_system_notifications ANTES do envio. O eco dessa mensagem NUNCA vira conversa, mensagem,
+    // protocolo ou fila: criar a conversa abriria protocolo histórico e a mensagem exigiria protocolo.
+    // A busca é restrita à empresa e ao canal do webhook autenticado.
+    if (isFromMe && /^[A-Za-z0-9_-]{4,180}$/.test(providerMessageId)) {
+      const {data:systemNotification,error:systemNotificationError}=await admin
+        .from("union_whatsapp_system_notifications").select("id")
+        .eq("organization_id",channel.organization_id).eq("channel_id",channelId)
+        .or("provider_message_id.eq."+providerMessageId+",confirmed_provider_message_id.eq."+providerMessageId)
+        .limit(1).maybeSingle();
+      if(systemNotificationError)throw systemNotificationError;
+      if(systemNotification)return json({ok:true,ignored:"system_notification"});
+    }
     // WuzAPI can emit a sent/echo envelope without an actual message body.
     // These blank "text" events previously created a phantom contact and
     // made one incoming message look like two separate conversations.

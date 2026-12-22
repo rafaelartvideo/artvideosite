@@ -32,6 +32,11 @@ verify_jwt = false
 [functions.queue-integration]
 verify_jwt = true
 
+# Notificação automática de senha vinda do Union Senhas (servidor para servidor). Sem JWT do Supabase:
+# a função valida o envelope HMAC-SHA256 (QUEUE_NOTIFY_SHARED_SECRET) antes de qualquer consulta.
+[functions.queue-whatsapp-notify]
+verify_jwt = false
+
 # SAC API validates Supabase JWT manually; reverse callbacks validate scoped integration tokens.
 [functions.sac-digital-api]
 verify_jwt = false
