@@ -1,3 +1,4 @@
+import { getPartnerResponsibleName } from "../domain/partner-company-identity";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -143,7 +144,7 @@ export function TabPartnerCompanies({ routeResourceId, onRouteChange }: RoutePro
           <table className="min-w-[720px]">
             <thead><tr><th className="text-left">Empresa</th><th className="text-left">CPF/CNPJ</th><th className="text-left">Status</th><th className="text-right">Ações</th></tr></thead>
             <tbody>{companies.map((company: any) => <tr key={company.id} onClick={() => onRouteChange?.(company.id, null)} className="cursor-pointer">
-              <td><p className="font-bold text-[#0d1b2e]">{company.name}</p><p className="text-xs text-[#5a6a82]">{company.legal_name || (company.settings?.person_type === "PF" ? "Pessoa Física" : "Pessoa Jurídica")}</p></td>
+              <td><p className="font-bold text-[#0d1b2e]">{company.name}</p><p className="text-xs text-[#5a6a82]">{company.settings?.person_type === "PF" ? (getPartnerResponsibleName(company) !== company.name ? `Responsável: ${getPartnerResponsibleName(company)}` : "Pessoa Física") : (company.legal_name || "Pessoa Jurídica")}</p></td>
               <td className="text-sm text-[#5a6a82]">{company.document || "—"}</td>
               <td><span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusClass(company.status)}`}>{statusLabel(company.status)}</span></td>
               <td onClick={(event) => event.stopPropagation()}><div className="flex justify-end gap-2">

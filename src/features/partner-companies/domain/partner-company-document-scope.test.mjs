@@ -46,3 +46,28 @@ test("Consulta CPF mantém ação alinhada ao campo e feedback na camada global"
   assert.doesNotMatch(editor,/<Toast|setToast/);
   assert.ok((await transformWithEsbuild(editor,"PartnerCompanyEditorPage.tsx",{loader:"tsx"})).code);
 });
+
+
+test("empresa com CPF tem nome comercial independente do responsável",async()=>{
+  const identityPath="src/features/partner-companies/domain/partner-company-identity.ts";
+  const compiled=await transformWithEsbuild(read(identityPath),identityPath,{loader:"ts"});
+  const {getPartnerResponsibleName}=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+  assert.equal(getPartnerResponsibleName({name:"Nome legado",settings:{person_type:"PF"}}),"Nome legado");
+  assert.equal(getPartnerResponsibleName({name:"Empresa Exemplo",settings:{person_type:"PF",responsible_name:"Pessoa Responsável"}}),"Pessoa Responsável");
+  assert.equal(getPartnerResponsibleName({name:"Empresa PJ",settings:{person_type:"PJ",responsible_name:"Dado antigo"}}),"");
+  assert.match(editor,/responsibleName: getPartnerResponsibleName\(company\)/);
+  assert.match(editor,/responsibleName: result\.name \|\| current\.responsibleName/);
+  assert.doesNotMatch(editor,/\bname: result\.name \|\| current\.name/);
+  assert.match(editor,/responsible_name: form\.personType === "PF" \? form\.responsibleName\.trim\(\) : ""/);
+  assert.match(editor,/name: form\.name\.trim\(\)/);
+  assert.match(editor,/label="Nome da empresa" required error=\{errors\.name\}/);
+  assert.match(editor,/label="Nome completo do responsável" required error=\{errors\.responsibleName\}/);
+  assert.match(editor,/if \(!form\.responsibleName\.trim\(\)\) errors\.responsibleName/);
+  assert.match(repository,/responsible_name\?: string/);
+  const details=read("src/features/partner-companies/presentation/PartnerCompanyDetails.tsx");
+  const list=read("src/features/partner-companies/presentation/TabPartnerCompanies.tsx");
+  assert.match(details,/title=\{company\.name\}/);
+  assert.match(details,/getPartnerResponsibleName\(company\)/);
+  assert.match(list,/getPartnerResponsibleName\(company\)/);
+  for(const [name,source] of [["editor",editor],["details",details],["list",list]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});

@@ -4,6 +4,7 @@ import { PartnerCompanyError, toPartnerCompanyError, toPartnerFunctionError } fr
 
 export type PartnerCompanySettings = {
   person_type?: "PF" | "PJ";
+  responsible_name?: string;
   phone?: string;
   whatsapp?: string;
   email?: string;
