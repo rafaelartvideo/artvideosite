@@ -51,6 +51,8 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLElement>(
   const containerRef = React.useRef<T | null>(null);
   const [rect, setRect] = React.useState<SlidingIndicatorRect | null>(null);
   const [ready, setReady] = React.useState(false);
+  const previousActive = React.useRef<HTMLElement | null>(null);
+  const previousRect = React.useRef<SlidingIndicatorRect | null>(null);
   const frameRef = React.useRef(0);
 
   const measure = React.useCallback(() => {
@@ -58,16 +60,24 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLElement>(
     if (!container) return;
     const active = container.querySelector<HTMLElement>(selector);
     if (!active) {
+      previousActive.current = null;
+      previousRect.current = null;
+      setReady(false);
       setRect(current => (current === null ? current : null));
       return;
     }
     const { x, y } = offsetWithin(active, container);
     const next = { x, y, width: active.offsetWidth, height: active.offsetHeight };
-    setRect(current => current
-      && current.x === next.x && current.y === next.y
-      && current.width === next.width && current.height === next.height
-      ? current
-      : next);
+    const previous = previousRect.current;
+    const changedItem = previousActive.current !== null && previousActive.current !== active;
+    previousActive.current = active;
+    if (previous && previous.x === next.x && previous.y === next.y
+      && previous.width === next.width && previous.height === next.height) return;
+    previousRect.current = next;
+    // Só anima ao selecionar outro item. Redimensionamento do layout (ex.: modal)
+    // reposiciona imediatamente, sem deslizar o indicador da subseção atual.
+    setReady(changedItem);
+    setRect(next);
   }, [selector]);
 
   const schedule = React.useCallback(() => {
@@ -100,13 +110,6 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLElement>(
       window.cancelAnimationFrame(frameRef.current);
     };
   }, [schedule]);
-
-  // A primeira posição é aplicada sem transição; as seguintes deslizam.
-  React.useEffect(() => {
-    if (ready || !rect) return undefined;
-    const frame = window.requestAnimationFrame(() => setReady(true));
-    return () => window.cancelAnimationFrame(frame);
-  }, [rect, ready]);
 
   return { containerRef, rect, ready };
 }
