@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/core/auth/session_controller.dart';
-import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
+import 'package:motorista_union/shared/widgets/brand_widgets.dart';
 
 class Splash extends StatelessWidget {
   const Splash({super.key, this.label = 'Carregando…'});
@@ -15,7 +15,7 @@ class Splash extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Image.asset('assets/brand/logo.png', width: 72, height: 72),
+          const UnionSymbol(height: 64),
           const SizedBox(height: 20),
           const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
           const SizedBox(height: 12),
@@ -63,10 +63,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(child: Image.asset('assets/brand/logo.png', width: 80, height: 80)),
-                    const SizedBox(height: 16),
-                    Text(appName, textAlign: TextAlign.center, style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
+                    const Center(child: UnionFullLogo(width: 260)),
+                    const SizedBox(height: 20),
                     Text('Entre com o usuário do Union World', textAlign: TextAlign.center, style: TextStyle(color: context.uw.muted)),
                     const SizedBox(height: 28),
                     TextField(
@@ -160,7 +158,7 @@ class BlockedScreen extends StatelessWidget {
           children: [
             for (final o in controller.organizations)
               ListTile(
-                leading: const Icon(Icons.business_rounded),
+                leading: OrganizationAvatar(organizationId: o.id, name: o.name, size: 36),
                 title: Text(o.name),
                 selected: o.id == controller.access?.organizationId,
                 onTap: () => Navigator.pop(ctx, o.id),

@@ -4,6 +4,7 @@ import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/account_section.dart';
+import 'package:motorista_union/shared/widgets/brand_widgets.dart';
 
 /// Tela inicial para quem tem mais de um módulo: só os módulos liberados, na ordem do registro.
 /// Quem tem um único módulo nunca vê esta tela (entra direto nele).
@@ -31,11 +32,28 @@ class ModulesHome extends StatelessWidget {
           builder: (context, _) => ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text(
-                'Olá, ${session.employeeName.split(' ').first}',
-                style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              Row(
+                children: [
+                  OrganizationAvatar(
+                    organizationId: session.access?.organizationId ?? '',
+                    name: session.organizationName,
+                    size: 48,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Olá, ${session.employeeName.split(' ').first}',
+                          style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        Text(session.organizationName, style: TextStyle(color: context.uw.muted)),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              Text(session.organizationName, style: TextStyle(color: context.uw.muted)),
               const SizedBox(height: 16),
               for (final module in session.modules)
                 Card(

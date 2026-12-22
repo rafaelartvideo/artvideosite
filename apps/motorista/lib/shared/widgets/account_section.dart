@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:motorista_union/core/app_scope.dart';
-import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
+import 'package:motorista_union/shared/widgets/about_page.dart';
+import 'package:motorista_union/shared/widgets/brand_widgets.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 /// Cartão com título, usado nas telas de ajustes de qualquer módulo.
@@ -49,10 +49,22 @@ class OrganizationSwitcher extends StatelessWidget {
           },
           itemBuilder: (_) => [
             for (final o in session.organizations)
-              CheckedPopupMenuItem(
+              PopupMenuItem(
                 value: o.id,
-                checked: o.id == session.access?.organizationId,
-                child: Text(o.name),
+                child: Row(
+                  children: [
+                    OrganizationAvatar(organizationId: o.id, name: o.name, size: 32, compact: true),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        o.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: o.id == session.access?.organizationId ? FontWeight.w800 : FontWeight.w500),
+                      ),
+                    ),
+                    if (o.id == session.access?.organizationId) const Icon(Icons.check_rounded, size: 18),
+                  ],
+                ),
               ),
           ],
         );
@@ -78,7 +90,11 @@ class AccountSettings extends StatelessWidget {
           children: [
             Card(
               child: ListTile(
-                leading: const Icon(Icons.person_outline_rounded),
+                leading: OrganizationAvatar(
+                  organizationId: session.access?.organizationId ?? '',
+                  name: session.organizationName,
+                  size: 44,
+                ),
                 title: Text(session.employeeName, style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(session.organizationName),
                 trailing: const OrganizationSwitcher(),
@@ -99,41 +115,17 @@ class AccountSettings extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            SectionCard(
-              title: 'Aplicativo',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('$appName · versão ${updates.installedVersion} (${updates.installedBuild})'),
-                  const SizedBox(height: 6),
-                  if (updates.available) ...[
-                    Text(
-                      'Nova versão ${updates.info!.version} disponível.',
-                      style: TextStyle(color: context.scheme.primary, fontWeight: FontWeight.w700),
-                    ),
-                    if (updates.info!.notes.isNotEmpty)
-                      Text(updates.info!.notes, style: TextStyle(color: context.uw.muted, fontSize: 12)),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: () => launchUrl(Uri.parse(updates.info!.url), mode: LaunchMode.externalApplication),
-                      icon: const Icon(Icons.download_rounded, size: 18),
-                      label: const Text('Baixar atualização'),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Após baixar, abra o arquivo para instalar por cima. Seus dados são mantidos.',
-                      style: TextStyle(color: context.uw.muted, fontSize: 12),
-                    ),
-                  ] else
-                    Text('Você está na versão mais recente.', style: TextStyle(color: context.uw.muted, fontSize: 13)),
-                  const SizedBox(height: 8),
-                  OutlinedButton(onPressed: updates.check, child: const Text('Verificar atualização')),
-                  const SizedBox(height: 4),
-                  TextButton(
-                    onPressed: () => launchUrl(Uri.parse(apkDownloadUrl), mode: LaunchMode.externalApplication),
-                    child: const Text('Link de instalação'),
-                  ),
-                ],
+            Card(
+              child: ListTile(
+                leading: Badge(isLabelVisible: updates.hasUpdate, child: const Icon(Icons.info_outline_rounded)),
+                title: const Text('Sobre o aplicativo', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                  updates.hasUpdate
+                      ? 'Nova versão ${updates.available!.version} disponível'
+                      : 'Versão ${updates.installedVersion} (${updates.installedBuild})',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AboutPage())),
               ),
             ),
             const SizedBox(height: 16),

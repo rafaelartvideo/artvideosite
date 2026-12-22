@@ -78,6 +78,13 @@ class FakeAuthBackend implements AuthBackend {
     defaultAccess = {...defaultAccess, 'pendingTerms': <Json>[]};
   }
 
+  List<Json> logos = [];
+  @override
+  Future<List<Json>> organizationLogos() async {
+    if (offline) throw const SocketException('offline');
+    return logos;
+  }
+
   @override
   Stream<bool> get signedInChanges => auth.stream;
 
@@ -96,9 +103,10 @@ class FakeAuthBackend implements AuthBackend {
 }
 
 class FakeModuleRuntime implements ModuleRuntime {
-  FakeModuleRuntime(this.name, this.log, {this.blocker, this.warning});
+  FakeModuleRuntime(this.name, this.log, {this.blocker, this.warning, this.updateBlock});
   final String name;
   final List<String> log;
+  String? updateBlock;
   String? blocker;
   String? warning;
   bool started = false;
@@ -117,6 +125,8 @@ class FakeModuleRuntime implements ModuleRuntime {
   String? switchBlocker() => blocker;
   @override
   String? logoutWarning() => warning;
+  @override
+  String? updateBlocker() => updateBlock;
   @override
   Widget buildHome(BuildContext context) => Scaffold(body: Center(child: Text('Tela $name')));
   @override

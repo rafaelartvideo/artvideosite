@@ -89,6 +89,9 @@ class MotoristaRuntime implements ModuleRuntime {
   String? logoutWarning() => controller.logoutWarning;
 
   @override
+  String? updateBlocker() => controller.updateBlocker;
+
+  @override
   Widget buildHome(BuildContext context) => HomeShell(controller: controller);
 
   @override

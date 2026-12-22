@@ -4,22 +4,48 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/app/routing/module_catalog.dart';
 import 'package:motorista_union/app/shell/app.dart';
+import 'package:motorista_union/app/shell/startup_splash.dart';
 import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/core/auth/session_controller.dart';
 import 'package:motorista_union/core/modules/app_module.dart';
 import 'package:motorista_union/core/modules/module_manager.dart';
 import 'package:motorista_union/core/modules/module_registry.dart';
+import 'package:motorista_union/core/organization/organization_branding.dart';
 import 'package:motorista_union/core/storage/app_preferences.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/core/updates/update_controller.dart';
+import 'package:motorista_union/core/updates/update_manifest.dart';
+import 'package:motorista_union/core/updates/update_ports.dart';
 import 'package:motorista_union/modules/motorista/motorista_module.dart';
 
 import 'core_support.dart';
 import 'support.dart';
 
-class _NoUpdates implements UpdatePort {
+class _NoUpdates implements ManifestSource {
   @override
-  Future<UpdateInfo?> latest() async => null;
+  Future<UpdateManifest?> fetch() async => null;
+}
+
+class _NoDownloads implements ApkDownloader {
+  @override
+  Future<void> download({
+    required Uri url,
+    required File target,
+    required void Function(int received, int total) onProgress,
+    required CancelToken cancel,
+    int? expectedSize,
+  }) async {}
+}
+
+class _NoInstaller implements ApkInstaller {
+  @override
+  Future<bool> canInstall() async => true;
+  @override
+  Future<void> openInstallSettings() async {}
+  @override
+  Future<ApkInspection?> inspect(String path) async => null;
+  @override
+  Future<void> install(String path) async {}
 }
 
 void main() {
@@ -33,8 +59,22 @@ void main() {
   ({SessionController session, ModuleManager manager, AppServices services}) wire(ModuleRegistry registry) {
     final session = SessionController(backend: backend, local: local, registry: registry, prefs: prefs);
     final manager = ModuleManager(session: session, registry: registry, local: local);
-    final updates = UpdateController(port: _NoUpdates(), installedBuild: 1, installedVersion: '1.0.0')..attach(session);
-    return (session: session, manager: manager, services: AppServices(session: session, manager: manager, prefs: prefs, updates: updates));
+    final updates = UpdateController(
+      source: _NoUpdates(),
+      downloader: _NoDownloads(),
+      installer: _NoInstaller(),
+      local: local,
+      directory: Directory('${dir.path}/updates'),
+      installedBuild: 1,
+      installedVersion: '1.0.0',
+      blocker: manager.updateBlocker,
+    );
+    final branding = OrganizationBranding(local: local);
+    return (
+      session: session,
+      manager: manager,
+      services: AppServices(session: session, manager: manager, prefs: prefs, updates: updates, branding: branding),
+    );
   }
 
   Future<void> settle() async {
@@ -216,6 +256,17 @@ void main() {
       expect(created.firstWhere((r) => r.name == 'motorista').shut, isFalse);
     });
 
+    test('a atualização é bloqueada por qualquer módulo com trabalho em andamento', () async {
+      final w = wire(registry());
+      await w.session.start();
+      await w.session.login('joao', 'ok');
+      await settle();
+      expect(w.manager.updateBlocker(), isNull);
+      created.firstWhere((r) => r.name == 'motorista').updateBlock = 'Há uma jornada em andamento.';
+      expect(w.manager.updateBlocker(), contains('jornada'));
+      expect(w.services.updates.installBlocker, contains('jornada'));
+    });
+
     test('aplicativo em segundo plano avisa os módulos ativos', () async {
       final w = wire(registry());
       await w.session.start();
@@ -228,6 +279,9 @@ void main() {
 
   group('navegação', () {
     Future<void> open(WidgetTester tester, AppServices services, ModuleRegistry registry) async {
+      // A abertura animada tem teste próprio; aqui ela é a versão estática (reduzir animações).
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
       await tester.pumpWidget(UnionWorldApp(services: services, registry: registry));
       await tester.pump();
       await tester.runAsync(() => services.session.start());
@@ -235,6 +289,23 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
     }
+
+    testWidgets('a abertura do Union World cobre o aplicativo só no início e depois some', (tester) async {
+      final registry = ModuleRegistry([fakeModule('motorista', log, permission: 'field_tracking.share', orgModule: 'field_tracking')]);
+      final w = wire(registry);
+      await tester.pumpWidget(UnionWorldApp(services: w.services, registry: registry));
+      expect(find.byType(StartupSplash), findsOneWidget);
+      await tester.runAsync(() => w.session.start());
+      await tester.pump(const Duration(milliseconds: 1400));
+      await tester.pumpAndSettle();
+      expect(find.byType(StartupSplash), findsNothing);
+      expect(find.text('Entrar'), findsOneWidget);
+      // Voltar à tela de login não repete a abertura.
+      await tester.runAsync(() => w.session.login('joao', 'ok'));
+      await tester.runAsync(() => w.session.logout());
+      await tester.pumpAndSettle();
+      expect(find.byType(StartupSplash), findsNothing);
+    });
 
     testWidgets('um único módulo abre direto, sem menu', (tester) async {
       final registry = ModuleRegistry([fakeModule('motorista', log, permission: 'field_tracking.share', orgModule: 'field_tracking', background: true)]);

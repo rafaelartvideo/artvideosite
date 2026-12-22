@@ -117,6 +117,15 @@ class ModuleManager extends ChangeNotifier {
     return null;
   }
 
+  /// Motivo pelo qual não se pode instalar uma atualização agora, ou `null`.
+  String? updateBlocker() {
+    for (final runtime in _runtimes.values) {
+      final reason = runtime.updateBlocker();
+      if (reason != null) return reason;
+    }
+    return null;
+  }
+
   String? _logoutWarning() {
     final warnings = [for (final r in _runtimes.values) r.logoutWarning()].whereType<String>();
     return warnings.isEmpty ? null : warnings.join('\n');

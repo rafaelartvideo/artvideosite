@@ -46,6 +46,10 @@ abstract class ModuleRuntime {
   /// Motivo pelo qual a empresa não pode ser trocada agora (ex.: jornada em andamento), ou `null`.
   String? switchBlocker() => null;
 
+  /// Motivo pelo qual o aplicativo não pode ser atualizado agora (ex.: jornada em andamento,
+  /// que nunca é interrompida para instalar), ou `null`.
+  String? updateBlocker() => null;
+
   /// Descreve o que o usuário perde ao sair da conta (jornada ativa, registros sem envio), ou `null`.
   String? logoutWarning() => null;
 

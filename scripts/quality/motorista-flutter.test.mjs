@@ -156,6 +156,50 @@ test('atualização por cima do APK já distribuído: pacote, certificado e vers
   assert.ok(read('apps/motorista/pubspec.yaml').includes('name: motorista_union'));
 });
 
+test('identidade Union World: símbolo oficial, sem logo da ArtVideo, logos das empresas só depois do login', () => {
+  const app = 'apps/motorista';
+  assert.ok(!existsSync(`${app}/assets/brand/logo.png`), 'o logo antigo (ArtVideo) não pode voltar');
+  assert.ok(existsSync(`${app}/assets/brand/symbol.png`));
+  assert.ok(existsSync(`${app}/assets/brand/logo_full.png`));
+  assert.ok(read(`${app}/android/app/src/main/AndroidManifest.xml`).includes('android:label="Union World"'));
+  for (const file of listDart(`${app}/lib`)) {
+    assert.ok(!read(file).includes('assets/brand/logo.png'), `${file} usa o logo antigo`);
+  }
+  // Login e abertura usam a marca do Union World; a empresa só aparece depois do login.
+  assert.ok(read(`${app}/lib/app/shell/gate_screens.dart`).includes('UnionFullLogo'));
+  assert.ok(read(`${app}/lib/app/shell/startup_splash.dart`).includes('MediaQuery.disableAnimationsOf'));
+  assert.ok(read(`${app}/lib/core/auth/session_controller.dart`).includes('branding?.clear()'));
+  const migration = readdirSync('supabase/migrations').find((f) => f.endsWith('_app_organization_branding.sql'));
+  assert.ok(migration, 'migration da RPC de logos ausente');
+  const sql = read(`supabase/migrations/${migration}`);
+  assert.ok(sql.includes('security definer') && sql.includes("set search_path = ''"));
+  assert.ok(sql.includes('private.can_access_organization'));
+  assert.ok(sql.includes("'public-assets'"));
+  assert.ok(sql.includes('revoke all on function public.app_organization_branding_v1() from public, anon'));
+});
+
+test('atualizador integrado: SHA-256, pacote e assinatura conferidos; jornada nunca é interrompida', () => {
+  const app = 'apps/motorista';
+  const controller = read(`${app}/lib/core/updates/update_controller.dart`);
+  assert.ok(controller.includes('sha256'));
+  assert.ok(controller.includes('signatureMatches'));
+  assert.ok(controller.includes('info.package != appPackage'));
+  assert.ok(controller.includes('installBlocker'));
+  assert.ok(controller.includes('installedBuild'), 'a comparação é por versionCode');
+  // A confirmação da instalação é do Android: nada de instalação silenciosa.
+  const kotlin = read(`${app}/android/app/src/main/kotlin/br/com/unionworld/motorista_union/MainActivity.kt`);
+  assert.ok(kotlin.includes('ACTION_VIEW') && kotlin.includes('application/vnd.android.package-archive'));
+  assert.ok(kotlin.includes('canRequestPackageInstalls') && kotlin.includes('ACTION_MANAGE_UNKNOWN_APP_SOURCES'));
+  assert.ok(!kotlin.includes('PackageInstaller.Session'), 'sem instalação silenciosa');
+  const manifest = read(`${app}/android/app/src/main/AndroidManifest.xml`);
+  assert.ok(manifest.includes('REQUEST_INSTALL_PACKAGES'));
+  assert.ok(manifest.includes('android:exported="false"'));
+  assert.ok(read(`${app}/android/app/src/main/res/xml/file_paths.xml`).includes('cache-path'));
+  // Motorista bloqueia a instalação com jornada ativa; o shell mostra "Sobre o aplicativo".
+  assert.ok(read(`${app}/lib/modules/motorista/application/motorista_controller.dart`).includes('updateBlocker'));
+  assert.ok(read(`${app}/lib/shared/widgets/about_page.dart`).includes('Verificar atualizações'));
+});
+
 function listDart(dir) {
   return readdirSync(dir, {withFileTypes: true}).flatMap((e) =>
     e.isDirectory() ? listDart(`${dir}/${e.name}`) : e.name.endsWith('.dart') ? [`${dir}/${e.name}`] : []);

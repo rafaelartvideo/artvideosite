@@ -110,6 +110,10 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     return null;
   }
 
+  /// A jornada nunca é interrompida para instalar uma atualização (nem a obrigatória).
+  String? get updateBlocker =>
+      (journey?.started ?? false) ? 'Há uma jornada em andamento. Conclua-a antes de atualizar o aplicativo.' : null;
+
   /// O que o usuário perde ao sair da conta agora; `null` quando nada.
   String? get logoutWarning {
     if (journey?.started ?? false) return 'Há uma jornada em andamento. Ao sair, o rastreamento será interrompido.';

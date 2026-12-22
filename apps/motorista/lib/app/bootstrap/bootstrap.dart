@@ -18,11 +18,13 @@ import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/core/media/photo_capture.dart';
 import 'package:motorista_union/core/modules/module_manager.dart';
 import 'package:motorista_union/core/modules/module_registry.dart';
+import 'package:motorista_union/core/organization/organization_branding.dart';
 import 'package:motorista_union/core/realtime/realtime_hub.dart';
 import 'package:motorista_union/core/security/session_storage.dart';
 import 'package:motorista_union/core/storage/app_preferences.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/core/updates/update_controller.dart';
+import 'package:motorista_union/core/updates/update_ports.dart';
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/modules/motorista/application/permissions.dart';
 import 'package:motorista_union/modules/motorista/application/tracking.dart';
@@ -67,8 +69,10 @@ Future<void> bootstrap() async {
   );
 
   final prefs = AppPreferences(local);
+  final branding = OrganizationBranding(local: local);
   final session = SessionController(
     backend: SupabaseAuthBackend(client, realtime),
+    branding: branding,
     local: local,
     registry: registry,
     prefs: prefs,
@@ -79,15 +83,24 @@ Future<void> bootstrap() async {
     if (session.phase == SessionPhase.signedOut) realtime.closeAll();
   });
   final manager = ModuleManager(session: session, registry: registry, local: local, connectivity: online);
+  final cache = await getTemporaryDirectory();
   final updates = UpdateController(
-    port: GithubUpdates(),
+    source: GithubManifestSource(),
+    downloader: HttpApkDownloader(),
+    installer: AndroidApkInstaller(),
+    local: local,
+    directory: Directory('${cache.path}/updates'),
     installedBuild: int.tryParse(info.buildNumber) ?? 0,
     installedVersion: info.version,
-  )..attach(session);
-  final services = AppServices(session: session, manager: manager, prefs: prefs, updates: updates);
+    // Uma jornada em andamento nunca é interrompida para instalar.
+    blocker: manager.updateBlocker,
+  );
+  final services = AppServices(session: session, manager: manager, prefs: prefs, updates: updates, branding: branding);
 
   runApp(_Lifecycle(services: services, registry: registry));
   unawaited(session.start());
+  // Atualizador: consulta na abertura, sem atrasar o acesso.
+  unawaited(updates.start());
 }
 
 class _Lifecycle extends StatefulWidget {
@@ -115,6 +128,7 @@ class _LifecycleState extends State<_Lifecycle> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     widget.services.manager.setForeground(state == AppLifecycleState.resumed);
+    if (state == AppLifecycleState.resumed) unawaited(widget.services.updates.onResume());
   }
 
   @override

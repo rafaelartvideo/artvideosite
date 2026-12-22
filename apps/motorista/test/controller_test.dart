@@ -285,6 +285,12 @@ void main() {
     expect(c.logoutWarning, contains('rastreamento'));
   });
 
+  test('atualização do aplicativo nunca é instalada com a jornada em andamento', () async {
+    expect(c.updateBlocker, isNull);
+    await startJourney();
+    expect(c.updateBlocker, contains('jornada'));
+  });
+
   test('sessão recusada pelo servidor é repassada à sessão central', () async {
     await startJourney();
     backend.runError = const AuthException('jwt expired', statusCode: '401');

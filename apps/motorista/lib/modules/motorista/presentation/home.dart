@@ -8,6 +8,7 @@ import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart';
 import 'package:motorista_union/shared/widgets/account_section.dart';
+import 'package:motorista_union/shared/widgets/brand_widgets.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/history_detail.dart';
 import 'package:motorista_union/modules/motorista/presentation/journey_page.dart';
@@ -55,7 +56,7 @@ class _HomeShellState extends State<HomeShell> {
             const NavigationDestination(icon: Icon(Icons.route_outlined), selectedIcon: Icon(Icons.route_rounded), label: 'Jornadas'),
             NavigationDestination(
               icon: Badge(
-                isLabelVisible: c.failedOps.isNotEmpty || updates.available,
+                isLabelVisible: c.failedOps.isNotEmpty || updates.hasUpdate,
                 child: const Icon(Icons.tune_outlined),
               ),
               selectedIcon: const Icon(Icons.tune_rounded),
@@ -93,13 +94,13 @@ class JourneysTab extends StatelessWidget {
               listenable: AppScope.of(context).updates,
               builder: (context, _) {
                 final updates = AppScope.of(context).updates;
-                if (!updates.available) return const SizedBox.shrink();
+                if (!updates.hasUpdate) return const SizedBox.shrink();
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: InfoBanner(
                     icon: Icons.system_update_rounded,
                     color: context.scheme.primary,
-                    text: 'Nova versão ${updates.info!.version} disponível. Veja em Ajustes.',
+                    text: 'Nova versão ${updates.available!.version} disponível. Veja em Ajustes › Sobre o aplicativo.',
                   ),
                 );
               },
@@ -150,7 +151,12 @@ class _Header extends StatelessWidget {
       listenable: session,
       builder: (context, _) => Row(
         children: [
-          Image.asset('assets/brand/logo.png', width: 36, height: 36),
+          OrganizationAvatar(
+            organizationId: session.access?.organizationId ?? '',
+            name: session.organizationName,
+            size: 40,
+            compact: true,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

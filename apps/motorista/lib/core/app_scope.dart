@@ -2,17 +2,27 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motorista_union/core/auth/session_controller.dart';
 import 'package:motorista_union/core/modules/module_manager.dart';
+import 'package:motorista_union/core/organization/organization_branding.dart';
 import 'package:motorista_union/core/storage/app_preferences.dart';
 import 'package:motorista_union/core/updates/update_controller.dart';
 
 /// Serviços compartilhados entregues às telas de qualquer módulo (sessão, preferências,
 /// atualização). Os módulos recebem isto e nunca criam os seus próprios.
 class AppServices {
-  const AppServices({required this.session, required this.manager, required this.prefs, required this.updates});
+  const AppServices({
+    required this.session,
+    required this.manager,
+    required this.prefs,
+    required this.updates,
+    required this.branding,
+  });
   final SessionController session;
   final ModuleManager manager;
   final AppPreferences prefs;
   final UpdateController updates;
+
+  /// Logos das empresas do usuário (a marca do aplicativo é sempre a do Union World).
+  final OrganizationBranding branding;
 }
 
 class AppScope extends InheritedWidget {

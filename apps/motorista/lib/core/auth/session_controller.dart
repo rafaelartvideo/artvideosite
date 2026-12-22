@@ -8,6 +8,7 @@ import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/core/modules/app_module.dart';
 import 'package:motorista_union/core/modules/module_registry.dart';
 import 'package:motorista_union/core/network/error_class.dart';
+import 'package:motorista_union/core/organization/organization_branding.dart';
 import 'package:motorista_union/core/notifications/message_source.dart';
 import 'package:motorista_union/core/storage/app_preferences.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
@@ -24,6 +25,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
     required this.local,
     required this.registry,
     required this.prefs,
+    this.branding,
     this._connectivity,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -32,6 +34,9 @@ class SessionController extends ChangeNotifier implements MessageSource {
   final LocalStore local;
   final ModuleRegistry registry;
   final AppPreferences prefs;
+
+  /// Logos das empresas (opcional: os testes de sessão não precisam dele).
+  final OrganizationBranding? branding;
   final Stream<bool>? _connectivity;
   final DateTime Function() _clock;
 
@@ -177,6 +182,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
       await local.deletePrefix('access_$uid');
       await prefs.forgetUser(uid);
     }
+    await branding?.clear();
     access = null;
     modules = const [];
     blockedMessage = '';
@@ -284,6 +290,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
     phase = SessionPhase.ready;
     _lastLoadAt = _clock();
     notifyListeners();
+    if (fresh) unawaited(branding?.load(uid, backend.organizationLogos));
   }
 
   Future<({List<AppModule> modules, String reason})> _resolveModules(AccessSnapshot next, Set<String>? cached) async {

@@ -18,6 +18,9 @@ abstract class AuthBackend {
   Future<Json> loadAccess(String? preferredOrganization);
   Future<void> acceptTerm(String org, Json term);
 
+  /// Logos das empresas do usuário (somente arquivos do bucket público de ativos).
+  Future<List<Json>> organizationLogos();
+
   /// Emite `false` quando a sessão deixa de existir (saída ou token inválido).
   Stream<bool> get signedInChanges;
 
@@ -91,6 +94,9 @@ class SupabaseAuthBackend implements AuthBackend {
       'p_term_version': term['version'],
     });
   }
+
+  @override
+  Future<List<Json>> organizationLogos() async => rows(await _rpc('app_organization_branding_v1'));
 
   @override
   Stream<bool> get signedInChanges => db.auth.onAuthStateChange.map((state) => state.session != null);
