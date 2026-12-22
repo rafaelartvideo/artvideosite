@@ -83,7 +83,7 @@ export function AdminLayout({
 
   return (
     <AdminThemeContext.Provider value={{ theme, setTheme }}>
-      <div className={`admin-crm ${theme === "dark" ? "dark" : ""} flex h-screen min-w-0 overflow-hidden bg-background text-foreground`} data-theme={theme} data-admin-shell="true">
+      <div className={`admin-crm ${theme === "dark" ? "dark" : ""} flex h-dvh min-w-0 overflow-hidden bg-background text-foreground`} data-theme={theme} data-admin-shell="true">
         <AdminFeedbackHost />
 
         <aside
@@ -111,7 +111,7 @@ export function AdminLayout({
         )}
 
         <main
-          className={`flex h-screen min-h-0 min-w-0 flex-1 flex-col overflow-hidden transition-[margin] duration-[var(--motion-duration-panel)] ease-[var(--motion-ease-out)] ${sidebarCollapsed ? "md:ml-[72px]" : "md:ml-60"}`}
+          className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden transition-[margin] duration-[var(--motion-duration-panel)] ease-[var(--motion-ease-out)] ${sidebarCollapsed ? "md:ml-[72px]" : "md:ml-60"}`}
         >
           {header}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

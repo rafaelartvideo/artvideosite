@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { OrderTechnicalPairEditor } from "./OrderTechnicalCatalogField";
 import { OrderTechnicalReadout } from "./OrderTechnicalReadout";
 import { appendTechnicalNote,hasTechnicalContent,hasCompleteTechnicalPairs,hasValidTechnicalDefects } from "@/features/equipment/domain/technical-catalog-text.mjs";
@@ -377,7 +378,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
             <td className="p-0 font-semibold"><button type="button" onClick={event=>{event.stopPropagation();setSelectedVersion(version);}}
               aria-label={"Abrir detalhes da renegociação, versão "+version.version}
               className="block w-full px-4 py-2.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">Versão {version.version}</button></td>
-            <td className="px-4 py-4 tabular-nums">{version.submitted_at?new Date(version.submitted_at).toLocaleString("pt-BR"):"—"}</td>
+            <td className="px-4 py-4 tabular-nums"><TableDateTime value={version.submitted_at?new Date(version.submitted_at).toLocaleString("pt-BR"):"—"} /></td>
             <td className="px-4 py-4 tabular-nums">{Array.isArray(version.items)?version.items.length:0}</td>
             <td className="px-4 py-4 text-right font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(version).total)}</td>
           </tr>)}</tbody>

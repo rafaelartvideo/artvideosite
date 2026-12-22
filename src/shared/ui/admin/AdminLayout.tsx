@@ -184,6 +184,7 @@ export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>
     onClick={handleClick}
     disabled={disabled || resolvedLoading}
     aria-busy={resolvedLoading || buttonProps["aria-busy"] === true ? true : undefined}
+    title={buttonProps.title ?? buttonProps["aria-label"] ?? ariaLabel ?? (isCloseAction ? "Fechar" : mobileBackOnly ? String(children).trim() : undefined)}
     aria-label={buttonProps["aria-label"] ?? ariaLabel ?? (isCloseAction ? "Fechar" : mobileBackOnly ? String(children).trim() : undefined)}
     data-admin-back-action={mobileBackOnly ? "true" : undefined}
     data-admin-button-variant={effectiveVariant}
@@ -308,7 +309,7 @@ export function AdminIconButton({
     onClick={handleClick}
     disabled={disabled || resolvedLoading}
     aria-busy={resolvedLoading || buttonProps["aria-busy"] === true ? true : undefined}
-    aria-label={activeStateAction ? resolvedLabel : (buttonProps["aria-label"] ?? ariaLabel)}
+    aria-label={activeStateAction ? resolvedLabel : (buttonProps["aria-label"] ?? ariaLabel ?? title)}
     title={activeStateAction ? resolvedLabel : (title ?? buttonProps["aria-label"] ?? ariaLabel)}
     data-admin-loading={resolvedLoading ? "true" : undefined}
     data-admin-icon-button-variant={effectiveVariant}
@@ -701,7 +702,7 @@ export function AdminDialog({
         <div className="flex shrink-0 items-center gap-1">
           {!showPreparation && headerActions}
           {minimizable && <DialogMinimizeButton title={minimizedTitle} description={effectiveMinimizedDescription} />}
-          {closable && <AdminIconButton ariaLabel="Fechar" onClick={onClose} className="shrink-0" variant="ghost"><X size={15} /></AdminIconButton>}
+          {closable && <AdminIconButton ariaLabel="Fechar" onClick={onClose} className="shrink-0" variant="secondary" data-admin-modal-control="true"><X size={15} /></AdminIconButton>}
         </div>
       </div>}
       {!description && <DialogDescription className="sr-only">Conteúdo e ações da janela {minimizedTitle}.</DialogDescription>}
@@ -741,6 +742,37 @@ export function AdminDialog({
       {!showPreparation && footer && <div data-admin-dialog-footer="true" className={cn("flex shrink-0 flex-wrap items-center justify-end gap-2 [&>div]:max-w-full [&>div.flex:not(.flex-col):not(.flex-col-reverse)]:justify-end border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}><AdminDialogDismissContext.Provider value={onClose}>{footer}</AdminDialogDismissContext.Provider></div>}
     </DialogContent>
   </Dialog>;
+}
+
+/**
+ * Modal Menu: navegação entre telas na mesma janela, retorno no título.
+ * O consumidor reinicia o fluxo ao abrir, nunca durante o fechamento.
+ */
+export function AdminModalMenu({ viewKey, onBack, navigationBusy = false, title, open, bodyRef, onClose, ...props }:
+  React.ComponentProps<typeof AdminDialog> & {
+    viewKey: string; onBack?: () => void; navigationBusy?: boolean;
+  }) {
+  const localBody = React.useRef<HTMLDivElement | null>(null);
+  const attachBody = React.useCallback((node: HTMLDivElement | null) => {
+    localBody.current = node;
+    if (typeof bodyRef === "function") bodyRef(node);
+    else if (bodyRef) (bodyRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+  }, [bodyRef]);
+  useIsomorphicLayoutEffect(() => {
+    if (open && localBody.current) localBody.current.scrollTop = 0;
+  }, [open, viewKey]);
+  const current = { props, title, onBack, navigationBusy };
+  const lastOpenView = React.useRef(current);
+  useIsomorphicLayoutEffect(() => { if (open) lastOpenView.current = current; });
+  // Radix retains content during exit animation. Freeze the last committed screen
+  // even if a caller resets its navigation in the same event as onClose.
+  const view = open ? current : lastOpenView.current;
+  return <AdminDialog {...view.props} open={open} onClose={onClose} bodyRef={attachBody}
+    minimizedTitle={view.props.minimizedTitle ?? (typeof view.title === "string" ? view.title : undefined)}
+    title={<span className="flex min-w-0 items-center gap-2">
+      {view.onBack && <AdminIconButton variant="secondary" ariaLabel="Voltar" disabled={view.navigationBusy} onClick={view.onBack}><ChevronLeft size={18}/></AdminIconButton>}
+      <span className="min-w-0 break-words">{view.title}</span>
+    </span>} />;
 }
 
 export function AdminPage({ open, onClose, title, subtitle, titleVariant = "default", breadcrumb, children, maxW = "max-w-6xl", fullPage = false, closing = false, smoothMotion = false, disableAnimation = false }: {
@@ -995,5 +1027,6 @@ export function InternalBackButton({ onBack, inHeader = false }: { onBack: () =>
   if (!inHeader && contextualBack === onBack) return null;
   return <button type="button" onClick={resolvedBack} className="inline-flex cursor-default items-center gap-1.5 text-xs font-bold text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"><ArrowLeft size={14} /> Voltar</button>;
 }
+
 
 

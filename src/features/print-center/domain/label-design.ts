@@ -1,5 +1,5 @@
 export type ElementKind = "text" | "qr" | "barcode" | "image" | "line" | "box";
-export type LabelElement = { id:string; kind:ElementKind; value:string; x:number; y:number; w:number; h:number; font:number; bold:boolean; align:"left"|"center"|"right"; rotation:number };
+export type LabelElement = { id:string; kind:ElementKind; value:string; x:number; y:number; w:number; h:number; font:number; bold:boolean; italic?:boolean; underline?:boolean; align:"left"|"center"|"right"; rotation:number };
 export type LabelPaper = { width:number; height:number; columns:number; gap:number; margin:number; offset:number; maxWidth:number; horizontalOffset?:number; dpi?:203|300 };
 export type LabelDesign = { paper:LabelPaper; elements:LabelElement[] };
 export const DEFAULT_PAPER:LabelPaper = {width:32,height:23,columns:3,gap:3,margin:1,offset:0,maxWidth:104};
@@ -35,7 +35,7 @@ export function validDesign(d:LabelDesign,values:Record<string,string>={}):boole
  if(!d||!validPaper(d.paper)||!Array.isArray(d.elements)||!d.elements.length||d.elements.length>MAX_ELEMENTS)return false;
  const ids=new Set<string>();
  return d.elements.every(e=>{
-  if(!e||typeof e.id!=="string"||ids.has(e.id)||!["text","qr","barcode","image","line","box"].includes(e.kind)||typeof e.value!=="string"||!finite(e.x,0,d.paper.width)||!finite(e.y,0,d.paper.height)||!finite(e.w,.5,d.paper.width)||!finite(e.h,.5,d.paper.height)||e.x+e.w>d.paper.width+.001||e.y+e.h>d.paper.height+.001||!finite(e.font,4,72)||!finite(e.rotation,-180,180)||typeof e.bold!=="boolean"||!["left","center","right"].includes(e.align))return false;
+  if(!e||typeof e.id!=="string"||ids.has(e.id)||!["text","qr","barcode","image","line","box"].includes(e.kind)||typeof e.value!=="string"||!finite(e.x,0,d.paper.width)||!finite(e.y,0,d.paper.height)||!finite(e.w,.5,d.paper.width)||!finite(e.h,.5,d.paper.height)||e.x+e.w>d.paper.width+.001||e.y+e.h>d.paper.height+.001||!finite(e.font,4,72)||!finite(e.rotation,-180,180)||typeof e.bold!=="boolean"||(e.italic!==undefined&&typeof e.italic!=="boolean")||(e.underline!==undefined&&typeof e.underline!=="boolean")||!["left","center","right"].includes(e.align))return false;
   ids.add(e.id);
   if(e.kind==="image")return imageSource(e.value);
   const v=resolveVariables(e.value,values);

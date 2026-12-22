@@ -71,7 +71,7 @@ export function localPrintProbeMessage(reason:LocalStationProbe["reason"]):strin
   case "timeout":return "O agente local não respondeu a tempo. Confira a permissão de rede local e se o Union Print Agent está aberto.";
   case "unpaired":return "Agente local encontrado, mas sem servidor CRM configurado.";
   case "invalid":return "O agente local não informou uma estação válida. Verifique a versão e configuração.";
-  case "unavailable":return "Agente local não identificado. O navegador será usado; confira se o agente está aberto e atualizado.";
+  case "unavailable":return "Agente local não identificado. Confira se o agente está aberto e atualizado.";
   default:return "";
  }
 }

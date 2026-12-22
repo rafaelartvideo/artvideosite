@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -589,7 +590,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <strong className="block text-sm">{orderCode(order)}</strong>
-                  <span className="text-xs text-muted-foreground">{timeText(order.created_at)}</span>
+                  <span className="text-xs text-muted-foreground"><TableDateTime value={timeText(order.created_at)} /></span>
                 </div>
                 <div onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}>
                   {quickActions(order)}

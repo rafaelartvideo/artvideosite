@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
 import { ArrowLeft, RefreshCw, Sparkles, Save, Coins } from "lucide-react";
@@ -121,7 +122,7 @@ export function UnionAiToolPage({onBack}:{onBack:()=>void}){
            <th className="px-4 py-3">Situação</th><th className="px-4 py-3 text-right">Tokens</th><th className="px-4 py-3 text-right">Custo</th>
          </tr></thead>
          <tbody>{report.recent.length?report.recent.map((item,i)=><tr key={item.created_at+i} className="border-t border-border">
-           <td className="px-4 py-3">{new Date(item.created_at).toLocaleString("pt-BR")}</td>
+           <td className="px-4 py-3"><TableDateTime value={new Date(item.created_at).toLocaleString("pt-BR")} /></td>
            <td className="px-4 py-3">{item.field_key==="diagnosis"?"Diagnóstico":"Solução proposta"}</td>
            <td className="px-4 py-3">{item.action_key==="generate"?"Gerar":"Melhorar"}</td>
            <td className="px-4 py-3">{item.status==="success"?"Concluída":item.status==="failed"?"Falhou":"Processando"}</td>

@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -131,9 +132,9 @@ export function FinanceCollectionsPanel({ detail }: { detail: FinancialEntryDeta
               ? <tr><td colSpan={4} className="px-4 py-10 text-center text-muted-foreground"><MessageCircle size={19} className="mx-auto mb-2" />Nenhum contato de cobrança registrado.</td></tr>
               : logs.map(item => <tr key={item.id} className="align-top transition-colors hover:bg-muted/30">
                 <td className="px-4 py-3 font-semibold text-foreground">{channelLabel(item.channel)}</td>
-                <td className="px-4 py-3 tabular-nums text-muted-foreground">{new Date(item.contacted_at).toLocaleString("pt-BR")}</td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground"><TableDateTime value={new Date(item.contacted_at).toLocaleString("pt-BR")} /></td>
                 <td className="max-w-[360px] whitespace-pre-wrap break-words px-4 py-3 text-foreground">{item.note}</td>
-                <td className="px-4 py-3 font-medium tabular-nums text-primary">{item.next_follow_up_at ? new Date(item.next_follow_up_at).toLocaleString("pt-BR") : "—"}</td>
+                <td className="px-4 py-3 font-medium tabular-nums text-primary"><TableDateTime value={item.next_follow_up_at ? new Date(item.next_follow_up_at).toLocaleString("pt-BR") : "—"} /></td>
               </tr>)}
           </tbody>
         </table>

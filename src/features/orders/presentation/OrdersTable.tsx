@@ -1,3 +1,5 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { visibleOrderTableColumns, type OrderTableColumn } from "../domain/order-table-columns.mjs";
 import {probeLocalPrintStation} from "@/features/print-center/domain/printer-preference";
 import {useLabelDestinationDialog} from "@/features/print-center/presentation/useLabelDestinationDialog";
 import { hasPendingEquipment } from "../domain/order-provisional-equipment";
@@ -39,7 +41,8 @@ function SituationDot({ color }: { color?: string | null }) {
   />;
 }
 
-export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, hasActiveFilters, hasPermission, onOpen, onSituationChange, getSituations, serviceTypes, onEdit, onComplete, formatDate, equipmentSummary, pageSize, hasMore, loadingMore, loadMoreError, onLoadMore, onRetryLoadMore, legendStatuses = [], selectedStatusIds = [], onStatusToggle }: {
+export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, hasActiveFilters, hasPermission, onOpen, onSituationChange, getSituations, serviceTypes, onEdit, onComplete, formatDate, equipmentSummary, pageSize, hasMore, loadingMore, loadMoreError, onLoadMore, onRetryLoadMore, legendStatuses = [], selectedStatusIds = [], onStatusToggle, visibleColumns }: {
+  visibleColumns?: readonly OrderTableColumn[];
   legendStatuses?: Array<{id:string;name:string}>; selectedStatusIds?: string[]; onStatusToggle?: (value:string)=>void;
   loading: boolean; filteredOrders: any[]; pagedOrders: any[]; totalItems: number; hasActiveFilters: boolean;
   hasPermission: (permission: string) => boolean; onOpen: (order: any) => void;
@@ -67,18 +70,20 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const canEditOrder = hasPermission("orders.edit");
   const canCompleteOrder = hasPermission("orders.complete");
   const canPrint = hasPermission("documents.print");
-  const canViewSituation = hasPermission("orders.table.situation");
+  const shownColumns = visibleOrderTableColumns(visibleColumns, hasPermission);
+  const showColumn = (column: OrderTableColumn) => shownColumns.includes(column);
+  const canViewSituation = hasPermission("orders.table.situation") && showColumn("situation");
   const tableHeader = <thead><tr>
                 {hasActiveFilters && <th className="w-14 text-left">#</th>}
-                {hasPermission("orders.table.os") && <th className="w-36 text-left">OS</th>}
-                {hasPermission("orders.table.external_os") && <th className="w-32 text-left">OS Externa</th>}
-                {hasPermission("orders.table.customer") && <th className="text-left">Cliente</th>}
-                {hasPermission("orders.table.service_type") && <th className="w-28 text-left">Tipo de atendimento</th>}
-                {hasPermission("orders.table.equipment") && <th className="w-40 text-left">Equipamento</th>}
-                <th className="w-32 text-left">Data de abertura</th>
-                {hasPermission("orders.table.scheduled_at") && <th className="w-32 text-left">Agendamento</th>}
+                {hasPermission("orders.table.os") && showColumn("os") && <th className="w-36 text-left">OS</th>}
+                {hasPermission("orders.table.external_os") && showColumn("external_os") && <th className="w-32 text-left">OS Externa</th>}
+                {hasPermission("orders.table.customer") && showColumn("customer") && <th className="text-left">Cliente</th>}
+                {hasPermission("orders.table.service_type") && showColumn("service_type") && <th className="w-28 text-left">Tipo de atendimento</th>}
+                {hasPermission("orders.table.equipment") && showColumn("equipment") && <th className="w-40 text-left">Equipamento</th>}
+                {showColumn("created_at") && <th className="w-32 text-left">Data de abertura</th>}
+                {hasPermission("orders.table.scheduled_at") && showColumn("scheduled_at") && <th className="w-32 text-left">Agendamento</th>}
                 {canViewSituation && <th className="w-60 min-w-[235px] text-left">Situação</th>}
-                {hasPermission("orders.table.actions") && <th className="w-28 text-right">Ações</th>}
+                {hasPermission("orders.table.actions") && showColumn("actions") && <th className="w-[190px] min-w-[190px] text-right">Ações</th>}
               </tr></thead>;
   const filtered = filteredOrders;
   const fmtDate = formatDate;
@@ -324,37 +329,37 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
           <div className="divide-y divide-[#0d1b2e]/8 md:hidden">
             {pagedOrders.map((o, index) => (
               <article key={o.id} role={canOpenDetails ? "button" : undefined} tabIndex={canOpenDetails ? 0 : undefined} onClick={() => openDetails(o)} onKeyDown={event => { if (canOpenDetails && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openDetails(o); } }} className="min-w-0 cursor-default space-y-3 overflow-hidden p-4 transition-colors active:bg-[#f5f7fa]">
-                <div className="flex min-w-0 items-start justify-between gap-3">
+                {(hasActiveFilters || showColumn("os") || showColumn("external_os") || showColumn("customer") || showColumn("actions")) && <div className="flex min-w-0 items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-2">
                       {hasActiveFilters && <span className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] px-1.5 font-mono text-[11px] font-black text-[#0057e7]">{rowNumber(index)}</span>}
-                      <span title={isOpenPendingEquipment(o) ? "Aberta · Equipamento pendente" : undefined} aria-label={isOpenPendingEquipment(o) ? "Aberta, equipamento pendente" : o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)), backgroundImage: isOpenPendingEquipment(o) ? ORDER_PENDING_EQUIPMENT_GRADIENT : undefined }} />
+                      {showColumn("os") && <span title={isOpenPendingEquipment(o) ? "Aberta · Equipamento pendente" : undefined} aria-label={isOpenPendingEquipment(o) ? "Aberta, equipamento pendente" : o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)), backgroundImage: isOpenPendingEquipment(o) ? ORDER_PENDING_EQUIPMENT_GRADIENT : undefined }} />}
                       <div className="min-w-0">
-                        {hasPermission("orders.table.os") && <p className="font-mono text-lg font-black text-foreground">OS {o.os_number || "—"}</p>}
-                        {hasPermission("orders.table.external_os") && o.external_os_number && <p className="truncate text-sm font-black text-muted-foreground">OS Externa {o.external_os_number}</p>}
-                        {hasPermission("orders.table.customer") && <p className="truncate text-sm font-bold text-foreground">{(o.customer as any)?.full_name || "—"}</p>}
+                        {hasPermission("orders.table.os") && showColumn("os") && <p className="font-mono text-lg font-black text-foreground">OS {o.os_number || "—"}</p>}
+                        {hasPermission("orders.table.external_os") && showColumn("external_os") && o.external_os_number && <p className="truncate text-sm font-black text-muted-foreground">OS Externa {o.external_os_number}</p>}
+                        {hasPermission("orders.table.customer") && showColumn("customer") && <p className="truncate text-sm font-bold text-foreground">{(o.customer as any)?.full_name || "—"}</p>}
                       </div>
                     </div>
                   </div>
-                  {hasPermission("orders.table.actions") && <div onClick={event => event.stopPropagation()}>{quickActions(o)}</div>}
-                </div>
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {hasPermission("orders.table.actions") && showColumn("actions") && <div onClick={event => event.stopPropagation()}>{quickActions(o)}</div>}
+                </div>}
+                {(canViewSituation || showColumn("os") && o.cannot_be_solved && !isCancelled(o)) && <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   {canViewSituation && ((o.situation as any)?.name || isRejectedQuoteReturnClosed(o)
                     ? <div className="inline-flex min-w-0 items-center gap-1">
                         {situationDisplay(o)}
                         {situationHistoryButton(o)}
                       </div>
                     : <span className="text-xs text-muted-foreground">—</span>)}
-                  {isOpenPendingEquipment(o) && <StatusBadge status="Equipamento pendente" />}{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}
-                </div>
-                <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-xs">
-                  <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Data de abertura</p><p className="truncate font-medium text-muted-foreground">{o.created_at ? fmtDate(o.created_at, true) : "—"}</p></div>
-                  {hasPermission("orders.table.customer") && <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Contato</p><p className="truncate font-medium text-muted-foreground">{formatPhone((o.customer as any)?.whatsapp || (o.customer as any)?.phone) || "—"}</p></div>}
-                  {hasPermission("orders.table.scheduled_at") && <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Agendamento</p><p className="truncate font-medium text-muted-foreground">{o.scheduled_at ? fmtDate(o.scheduled_at, true) : "—"}</p></div>}
-                  {hasPermission("orders.table.service_type") && <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Atendimento</p><p className="truncate font-medium text-muted-foreground">{(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}</p></div>}
-                  {hasPermission("orders.table.equipment") && <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Equipamento</p><p className="truncate font-medium text-muted-foreground">{equipmentSummary(o) || "—"}</p></div>}
-                </div>
-                {hasPermission("orders.table.actions") && canComplete(o) && <div onClick={event => event.stopPropagation()} className="flex justify-end border-t border-border pt-3">
+                  {canViewSituation && isOpenPendingEquipment(o) && <StatusBadge status="Equipamento pendente" />}{showColumn("os") && o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}
+                </div>}
+                {shownColumns.some(column => ["created_at","customer","scheduled_at","service_type","equipment"].includes(column)) && <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                  {showColumn("created_at") && <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Data de abertura</p><p className="truncate font-medium text-muted-foreground">{o.created_at ? fmtDate(o.created_at, true) : "—"}</p></div>}
+                  {hasPermission("orders.table.customer") && showColumn("customer") && <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Contato</p><p className="truncate font-medium text-muted-foreground">{formatPhone((o.customer as any)?.whatsapp || (o.customer as any)?.phone) || "—"}</p></div>}
+                  {hasPermission("orders.table.scheduled_at") && showColumn("scheduled_at") && <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Agendamento</p><p className="truncate font-medium text-muted-foreground">{o.scheduled_at ? fmtDate(o.scheduled_at, true) : "—"}</p></div>}
+                  {hasPermission("orders.table.service_type") && showColumn("service_type") && <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Atendimento</p><p className="truncate font-medium text-muted-foreground">{(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}</p></div>}
+                  {hasPermission("orders.table.equipment") && showColumn("equipment") && <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Equipamento</p><p className="truncate font-medium text-muted-foreground">{equipmentSummary(o) || "—"}</p></div>}
+                </div>}
+                {hasPermission("orders.table.actions") && showColumn("actions") && canComplete(o) && <div onClick={event => event.stopPropagation()} className="flex justify-end border-t border-border pt-3">
                   <OrderConclusionButton compact label="Concluir" onClick={event => { event.stopPropagation(); onComplete(o); }} aria-label={`Concluir OS ${o.os_number || ""}`} />
                 </div>}
               </article>
@@ -362,17 +367,17 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
           </div>
 
           <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
-            <table className="min-w-[1120px]">
+            <table className="w-full" style={{ minWidth: Math.max(360, Math.round(1120 * shownColumns.length / 9)) }}>
               {tableHeader}
               <tbody>{pagedOrders.map((o, index) => <tr key={o.id} onClick={() => openDetails(o)} className="cursor-default">
                 {hasActiveFilters && <td className="font-mono text-xs font-black text-muted-foreground">{rowNumber(index)}</td>}
-                {hasPermission("orders.table.os") && <td><div className="flex items-center gap-2"><span title={isOpenPendingEquipment(o) ? "Aberta · Equipamento pendente" : undefined} aria-label={isOpenPendingEquipment(o) ? "Aberta, equipamento pendente" : o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)), backgroundImage: isOpenPendingEquipment(o) ? ORDER_PENDING_EQUIPMENT_GRADIENT : undefined }} /><div className="flex min-w-0 flex-wrap items-center gap-1.5"><span className="font-mono text-base font-black text-foreground">{o.os_number || "—"}</span>{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}</div></div></td>}
-                {hasPermission("orders.table.external_os") && <td className="font-mono text-base font-black text-muted-foreground">{o.external_os_number || "—"}</td>}
-                {hasPermission("orders.table.customer") && <td><p className="text-sm font-semibold text-foreground">{(o.customer as any)?.full_name || "—"}</p><p className="text-[11px] text-muted-foreground">{formatPhone((o.customer as any)?.whatsapp || (o.customer as any)?.phone)}</p></td>}
-                {hasPermission("orders.table.service_type") && <td className="max-w-[130px] text-xs text-muted-foreground"><span className="block truncate" title={(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}>{(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}</span></td>}
-                {hasPermission("orders.table.equipment") && <td className="text-xs text-muted-foreground">{equipmentSummary(o)}</td>}
-                <td className="text-xs text-muted-foreground">{o.created_at ? fmtDate(o.created_at, true) : "—"}</td>
-                {hasPermission("orders.table.scheduled_at") && <td className="text-xs text-muted-foreground">{o.scheduled_at ? fmtDate(o.scheduled_at, true) : "—"}</td>}
+                {hasPermission("orders.table.os") && showColumn("os") && <td><div className="flex items-center gap-2"><span title={isOpenPendingEquipment(o) ? "Aberta · Equipamento pendente" : undefined} aria-label={isOpenPendingEquipment(o) ? "Aberta, equipamento pendente" : o.return_root_id ? "Cor de retorno" : `Cor do status ${(o.order_status as any)?.name || "Sem status"}`} className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: getOrderStatusHex((o.order_status as any)?.name, (o.order_status as any)?.color, Boolean(o.return_root_id)), backgroundImage: isOpenPendingEquipment(o) ? ORDER_PENDING_EQUIPMENT_GRADIENT : undefined }} /><div className="flex min-w-0 flex-wrap items-center gap-1.5"><span className="font-mono text-base font-black text-foreground">{o.os_number || "—"}</span>{o.cannot_be_solved && !isCancelled(o) && <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">⚠ Não solucionável</span>}</div></div></td>}
+                {hasPermission("orders.table.external_os") && showColumn("external_os") && <td className="font-mono text-base font-black text-muted-foreground">{o.external_os_number || "—"}</td>}
+                {hasPermission("orders.table.customer") && showColumn("customer") && <td><p className="text-sm font-semibold text-foreground">{(o.customer as any)?.full_name || "—"}</p><p className="text-[11px] text-muted-foreground">{formatPhone((o.customer as any)?.whatsapp || (o.customer as any)?.phone)}</p></td>}
+                {hasPermission("orders.table.service_type") && showColumn("service_type") && <td className="max-w-[130px] text-xs text-muted-foreground"><span className="block truncate" title={(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}>{(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}</span></td>}
+                {hasPermission("orders.table.equipment") && showColumn("equipment") && <td className="text-xs text-muted-foreground">{equipmentSummary(o)}</td>}
+                {showColumn("created_at") && <td className="text-xs text-muted-foreground"><TableDateTime value={o.created_at ? fmtDate(o.created_at, true) : "—"} /></td>}
+                {hasPermission("orders.table.scheduled_at") && showColumn("scheduled_at") && <td className="text-xs text-muted-foreground"><TableDateTime value={o.scheduled_at ? fmtDate(o.scheduled_at, true) : "—"} /></td>}
                 {canViewSituation && <td className="w-60 min-w-[235px]"><div className="flex flex-col items-start gap-1">{(o.situation as any)?.name || isRejectedQuoteReturnClosed(o)
                   ? <div className="flex min-w-0 items-center gap-1.5">
                       <div className="orders-situation-clamp min-w-0 flex-1" title={isRejectedQuoteReturnClosed(o) ? "Devolvida sem reparo" : (o.situation as any).name}>
@@ -381,7 +386,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                       {situationHistoryButton(o)}
                     </div>
                   : <span className="text-xs text-muted-foreground">—</span>}{isOpenPendingEquipment(o) && <StatusBadge status="Equipamento pendente" />}</div></td>}
-                {hasPermission("orders.table.actions") && <td><div onClick={event => event.stopPropagation()} className="flex items-center justify-end gap-2">
+                {hasPermission("orders.table.actions") && showColumn("actions") && <td className="whitespace-nowrap"><div onClick={event => event.stopPropagation()} className="flex items-center justify-end gap-2">
                   {canComplete(o) && <OrderConclusionButton compact label="Concluir" onClick={event => { event.stopPropagation(); onComplete(o); }} aria-label={`Concluir OS ${o.os_number || ""}`} />}
                   {quickActions(o)}
                 </div></td>}
@@ -395,3 +400,4 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
     </AdminProgressiveTable>
   </>;
 }
+

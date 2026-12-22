@@ -133,7 +133,8 @@ test("direção visual sóbria: sem neon, brilho, sombra colorida, sombra intern
   for (const [, value] of rules.matchAll(/box-shadow:\s*([^;]+);/g)) {
     assert.ok(["var(--uw-btn-shadow)", "none"].includes(value.trim()), `box-shadow fora do padrão neutro: ${value}`);
   }
-  assert.match(rules, /--uw-btn-shadow:\s*0 1px 2px rgba\(0, 0, 0, 0\.1\)/);
+  assert.match(rules, /--uw-btn-shadow:\s*0 1px 1px rgba\(0, 0, 0, 0\.045\)/);
+  assert.match(rules, /\[data-admin-icon-button-variant="ghost"\]\):not\(:focus-visible\)\s*\{\s*box-shadow: none/);
   const sidebar = read("src/features/admin-shell/presentation/AdminSidebar.tsx");
   assert.doesNotMatch(sidebar, /shadow-\[|drop-shadow|glow/, "indicador do menu sem brilho");
 });
@@ -145,6 +146,9 @@ test("botão de conclusão mantém a barra separadora entre ícone e texto e pre
   assert.match(button, /compact \? "pr-1\.5" : "pr-2"/);
   assert.doesNotMatch(button, /transition-all/);
   assert.match(button, /<CircleCheck/);
+  assert.match(button, /w-max min-w-max max-w-none shrink-0/);
+  const table = read("src/features/orders/presentation/OrdersTable.tsx");
+  assert.match(table, /w-\[190px\] min-w-\[190px\] text-right">Ações/);
   const layout = read("src/shared/ui/admin/AdminLayout.tsx");
   assert.match(layout, /inline-grid min-w-0 items-center justify-items-center gap-\[inherit\]/);
 });
@@ -154,4 +158,13 @@ test("indicador não desliza em redimensionamentos da mesma subseção", () => {
   assert.match(indicator, /const changedItem = previousActive\.current !== null && previousActive\.current !== active/);
   assert.match(indicator, /setReady\(changedItem\)/);
   assert.doesNotMatch(indicator, /setReady\(true\)/);
+});
+
+test("Modal Menu centraliza retorno no título e reinicia rolagem sem remontar a janela",()=>{
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const menu=layout.slice(layout.indexOf("export function AdminModalMenu"),layout.indexOf("export function AdminPage("));
+ assert.match(menu,/ariaLabel="Voltar"/);
+ assert.match(menu,/localBody.current.scrollTop = 0/);
+ assert.match(menu,/<AdminDialog/);
+ assert.match(menu,/open \? current : lastOpenView.current/);
 });

@@ -24,10 +24,10 @@ export function SelectConversationPlaceholder(){
 // Lightweight code-split fallback. Tabs are visible (not skeletons) while the
 // real interactive inbox loads; only the conversation rows animate.
 export function WhatsAppInboxLoading(){
- return <div className="min-w-0 space-y-2 md:space-y-3">
-  <header className="flex items-center gap-3 border-b border-border pb-2 md:pb-3"><h1 className="text-lg font-black text-foreground sm:text-2xl">Atendimentos</h1><span className="rounded-lg border border-primary/35 bg-primary/10 px-3 py-2 text-xs font-bold text-primary">WhatsApp</span></header>
-  <div className="-mx-2 h-[calc(100dvh-190px)] min-h-[260px] overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:mx-0 lg:h-[calc(100dvh-var(--admin-shell-header-height,4rem)-100px)]">
-   <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)]">
+ return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3">
+  <header className="flex shrink-0 items-center gap-3 border-b border-border pb-2 md:pb-3"><h1 className="text-lg font-black text-foreground sm:text-2xl">Atendimentos</h1><span className="rounded-lg border border-primary/35 bg-primary/10 px-3 py-2 text-xs font-bold text-primary">WhatsApp</span></header>
+  <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+   <div className="grid h-full min-h-0 grid-cols-1 grid-rows-1 lg:grid-cols-[340px_minmax(0,1fr)]">
     <aside className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-border bg-card lg:border-r">
      <div className="shrink-0 border-b border-border bg-muted/35 px-3 py-2">
       <div className="flex h-8 items-center justify-between"><p className="text-sm font-black text-foreground sm:text-base">Conversas</p></div>

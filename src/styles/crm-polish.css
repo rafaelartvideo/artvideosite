@@ -11,12 +11,12 @@
 
 :root {
   /* Única sombra de botão do CRM: neutra, discreta e igual em todas as variantes. */
-  --uw-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --uw-btn-shadow: 0 1px 1px rgba(0, 0, 0, 0.045);
 }
 
 .dark,
 html[data-admin-theme="dark"] {
-  --uw-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --uw-btn-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
 }
 
 /* ─── Botões: sombra neutra constante (hover/foco mudam só cor e borda) ─── */
@@ -28,12 +28,22 @@ html[data-admin-theme="dark"] {
   [data-admin-button-variant="success"],
   [data-admin-button-variant="warning"],
   [data-admin-button-variant="danger"],
-  [data-admin-icon-button-variant]
-):not(:disabled) {
+  [data-admin-icon-button-variant]:not([data-admin-icon-button-variant="ghost"])
+):not(:disabled):not(:focus-visible) {
   box-shadow: var(--uw-btn-shadow);
 }
 
 :is([data-admin-button-variant], [data-admin-icon-button-variant]):disabled {
+  box-shadow: none;
+}
+
+/* Controles sem fundo (ex. X e minimizar do modal) são planos. */
+:is([data-admin-button-variant="ghost"], [data-admin-icon-button-variant="ghost"]):not(:focus-visible) {
+  box-shadow: none;
+}
+
+/* Cabeçalhos de modais: controles com borda, sem relevo. */
+[data-admin-modal-control="true"]:not(:disabled):not(:focus-visible) {
   box-shadow: none;
 }
 

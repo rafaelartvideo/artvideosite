@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
@@ -182,7 +183,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
                {showDocument&&<td className="text-xs text-muted-foreground"><DocumentValue customer={person}/></td>}
                {showService&&<td className="text-xs text-muted-foreground">{(quote.service as any)?.title||"Serviço solicitado"} · {(quote.brand as any)?.name||"—"}</td>}
                {showStatus&&<td><StatusBadge status={statusName(quote)} color={quote.request_status?.color}/></td>}
-               {showDate&&<td className="text-xs">{formatDateTime(quote.created_at)}</td>}
+               {showDate&&<td className="text-xs"><TableDateTime value={formatDateTime(quote.created_at)} /></td>}
                <td onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}
                  className="text-right">
                  <div className="flex justify-end">{quickActions(quote)}</div>
