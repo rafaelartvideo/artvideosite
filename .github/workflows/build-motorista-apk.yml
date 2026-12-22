@@ -103,13 +103,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          # Cache do Gradle (distribuição e dependências); a chave muda com os arquivos de build.
+          cache: gradle
+          cache-dependency-path: |
+            apps/motorista/android/**/*.gradle*
+            apps/motorista/android/gradle/wrapper/gradle-wrapper.properties
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
+      # O SDK baixado (cmdline-tools, plataforma 37 e build-tools) é guardado em cache: a chave
+      # inclui as versões, então mudar qualquer uma delas baixa tudo de novo.
+      - name: Android SDK (cache)
+        id: sdkcache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/android-sdk
+          key: android-sdk-${{ env.ANDROID_PLATFORM }}-${{ env.ANDROID_BUILD_TOOLS_VERSION }}-cmdline13114758
+
       - name: Android SDK (plataforma 37 e build-tools)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           SDK_ROOT="$RUNNER_TEMP/android-sdk"
@@ -120,6 +135,12 @@ jobs:
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           (set +o pipefail; yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null)
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platform-tools' "$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS_VERSION"
+
+      - name: Android SDK (configurar)
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$RUNNER_TEMP/android-sdk"
+          test -x "$SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS_VERSION/apksigner"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           flutter config --android-sdk "$SDK_ROOT"

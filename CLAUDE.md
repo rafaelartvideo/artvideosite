@@ -66,6 +66,17 @@ Nota completa no cofre: `05 Interface/Design System do Union World.md`. **Uma ú
 - **Catálogo (só dev):** `npm run dev:crm` → `/design-system` e `/design-system/shell`; não entra no build de produção.
 - **Contrato:** `scripts/quality/design-system-contract.test.mjs` (roda em `test:quality`). Alterar tokens, indicador ou estados de botão exige atualizar esse teste no mesmo commit.
 
+## Acompanhamento do GitHub Actions (economia de tempo e tokens)
+
+Regras completas em `AGENTS.md` (seção "Monitoring GitHub Actions"). Resumo obrigatório:
+
+- **Esperar em segundo plano, não consultar em laço.** Depois do push, uma única espera em segundo plano (`run_in_background`, `gh pr checks --watch`, `gh run watch --exit-status`, `gh event listen`), trabalhando em tarefas independentes. Nada de `gh run list/view` repetido nem `sleep` em primeiro plano.
+- **Logs só na falha**, e só o passo que falhou (`gh run view <id> --log-failed` filtrado pelo primeiro erro real). Sucesso se confirma pela conclusão do job.
+- **Não repetir localmente o que o CI já validou no mesmo commit** (testes, builds). Localmente só o barato e direcionado antes do push.
+- **Caches mantidos:** npm, pub/Flutter, Gradle e SDK do Android. Alterar chave só ao mudar a versão da ferramenta.
+- **Segurança e qualidade intactas:** assinatura, pacote, certificado, versionCode, SHA-256, compatibilidade de atualização e RLS continuam obrigatórios. O que o PR não executa (APK assinado) é confirmado na `main` antes de dizer que publicou.
+- Depois do merge, confirmar na `main` o deploy, o APK e a release publicada (download, checksum, `latest.json`).
+
 ## Execução em tarefas longas
 
 - **Commit e push** na branch de desenvolvimento a cada melhoria funcional concluída; configuração do ambiente e funcionalidades do CRM ficam em branches e PRs separados. Nunca enviar credenciais, arquivos privados, artefatos gerados nem trabalho incompleto para a `main`.
