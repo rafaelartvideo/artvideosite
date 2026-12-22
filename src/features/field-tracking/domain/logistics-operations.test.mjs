@@ -27,7 +27,7 @@ test("order logistics uses colored status and single dialog navigation for histo
  assert.match(workspace,/requested:"pending".*received:"success".*cancelled:"danger"/);
  assert.match(workspace,/embeddedAction=\{step as Exclude/);
  assert.match(workspace,/job=\{actionJob\} embedded onBusyChange/);
- assert.match(workspace,/aria-label="Voltar"[^>]*onClick=\{back\}/);
+ assert.match(workspace,/<AdminModalMenu open=\{open\}[^\n]*onBack=/);
  assert.match(workspace,/onAction\("cancel"\)/);
  assert.match(workspace,/event\.actor\?names\[event\.actor\]/);
  assert.match(tools,/if\(embeddedAction\)return content/);
@@ -93,7 +93,7 @@ test("modal de logística exibe contagem de operações e acompanhamento no roda
  const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
  const dialog=workspace.slice(workspace.indexOf("function OrderLogisticsDialog("),workspace.indexOf("export function LogisticsJobsWorkspace("));
  const header=dialog.slice(dialog.indexOf("headerActions="),dialog.indexOf("footer="));
- const footer=dialog.slice(dialog.indexOf("footer="),dialog.indexOf("{editDraft?<form"));
+ const footer=dialog.slice(dialog.indexOf("footer="),dialog.indexOf("{newJourney&&active?"));
  assert.match(header,/Histórico/);
  assert.match(header,/\{rows\.length\}/);
  assert.doesNotMatch(header,/<LogisticsStatusBadge/);
@@ -136,4 +136,28 @@ test("solicitação cancelada permanece somente no histórico, sem resumo ou bad
  assert.match(workspace,/Logística\{latest&&<LogisticsStatusBadge/);
  assert.match(workspace,/\{latest&&<section[^>]*aria-label="Status logístico"/);
  assert.match(workspace,/rows\.map\(job=><OrderLogisticsHistoryCard/);
+});
+
+
+test("evidências só aparecem após operação física e cancelamento preserva evidências anteriores",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const declaration=workspace.match(/^export const canShowLogisticsEvidence=\(job:LogisticsJob\)=>([^\n]+);$/m);
+ assert.ok(declaration);
+ const available=new Function("job","return "+declaration[1]);
+ for(const status of ["requested","assigned","cancelled"])assert.equal(available({status}),false);
+ for(const status of ["loaded","arrived","collected","received","delivered"])assert.equal(available({status}),true);
+ assert.equal(available({status:"cancelled",events:[{status:"arrived"}]}),true);
+ assert.match(workspace,/canShowLogisticsEvidence\(active\)&&/);
+ assert.match(workspace,/canShowLogisticsEvidence\(job\)&&/);
+ assert.match(workspace,/canShowLogisticsEvidence\(detail\)/);
+});
+test("modal de logística fecha sem trocar etapa e cria jornada com operação vinculada",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const close=workspace.match(/const close=\(\)=>\{[^\n]+/)[0];
+ assert.doesNotMatch(close,/setStep|setEditDraft|setActionJobId/);
+ assert.match(workspace,/viewKey=\{newJourney/);
+ const create=readFileSync(new URL("../presentation/CreateAssignedJourney.tsx",import.meta.url),"utf8");
+ assert.match(create,/await createJourney\(org,/);
+ assert.match(create,/jobs:\[job.id\]/);
+ assert.match(create,/originMode:"gps"/);
 });
