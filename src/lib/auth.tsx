@@ -4,6 +4,10 @@ import { supabase } from "./supabase";
 import { privateMediaCache } from "@/shared/application/private-media-cache";
 import { recordAuthActivity } from "@/features/auth/infrastructure/session-audit.repository";
 import { resolveBootstrapAccessWindow, shouldBlockAccessLoad } from "@/features/auth/domain/access-bootstrap";
+import { writeLoginNotice } from "@/features/auth/domain/login-notice";
+import {
+  accessDeadlineLocal, accessWarningLevel, accessWarningMessage, accessWarningTone, outsideHoursMessage,
+} from "../../supabase/functions/_shared/access-schedule.mjs";
 
 import { checkMyEmployeeAccessWindow, type MyEmployeeAccessWindow } from "@/features/registrations/infrastructure/employee-access-hours.repository";
 import type { Profile } from "./database.types";
@@ -48,8 +52,15 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
 }
 
-const LOGIN_NOTICE_KEY = "unionworld:login:notice";
-const SCHEDULE_WARNING_MS = 10 * 60_000;
+// Aviso fixo único: cada novo aviso (15 e 5 min) substitui o anterior.
+const SCHEDULE_NOTICE_ID = "access-schedule-ending";
+// Conferência com o servidor: a cada 5 min com a aba visível, ao voltar do segundo
+// plano/suspensão/rede e 1 min antes do fim. O resto é cronômetro local.
+const ACCESS_RECHECK_MS = 5 * 60_000;
+const ACCESS_HEARTBEAT_MS = 30_000;
+const ACCESS_RESUME_GAP_MS = 3 * 60_000;
+const ACCESS_PRE_DEADLINE_MS = 60_000;
+const ACCESS_RECHECK_EVENT = "unionworld:access-window-recheck";
 
 // Preserve an already authorized CRM session only for transient infrastructure
 // failures. Authorization denials and unexpected errors remain fail-closed.
@@ -103,6 +114,11 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
   const [accessWindow, setAccessWindow] = useState<MyEmployeeAccessWindow | null>(null);
   const accessWindowRef=useRef<MyEmployeeAccessWindow|null>(null);
   accessWindowRef.current=accessWindow;
+  // O prazo local nasce do relógio do servidor + instante do recebimento.
+  function applyAccessWindow(next: MyEmployeeAccessWindow | null) {
+    accessWindowReceivedAtRef.current = Date.now();
+    setAccessWindow(next);
+  }
   const [pendingTerms, setPendingTerms] = useState<PendingOrganizationTerm[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingProgress, setLoadingProgress] = useState(8);
@@ -111,7 +127,9 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
   const signedInUserRef = useRef<string | null>(null);
   const activeOrganizationIdRef = useRef<string | null>(null);
   const deferredAccessTimerRef = useRef<number | null>(null);
-  const scheduleWarningKeyRef = useRef("");
+  const scheduleWarningKeysRef = useRef(new Set<string>());
+  const scheduleNoticeShownRef = useRef(false);
+  const accessWindowReceivedAtRef = useRef(0);
   const scheduleSignOutRef = useRef(false);
   // Avoid duplicate logout requests while audit/signOut are still in flight.
   const signOutInProgressRef = useRef(false);
@@ -395,61 +413,103 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
     };
   }, [scope, session?.user.id, loading, activeOrganization?.organization_id, employee?.is_active, employee?.disable_inactivity_logout]);
 
+  function clearScheduleNotice() {
+    scheduleWarningKeysRef.current.clear();
+    if (!scheduleNoticeShownRef.current) return;
+    scheduleNoticeShownRef.current = false;
+    void import("@/shared/ui/admin/AdminFeedback")
+      .then(({ dismissAdminPinned }) => dismissAdminPinned(SCHEDULE_NOTICE_ID))
+      .catch(() => undefined);
+  }
+
   // A sessão deve ser encerrada ao ultrapassar uma escala ativa, sem levar
-  // o usuário para uma tela interna de bloqueio.
-  function signOutForSchedule() {
+  // o usuário para uma tela interna de bloqueio. Nada é salvo nem enviado aqui:
+  // as permissões são zeradas antes e a RLS recusa qualquer escrita fora do horário.
+  function signOutForSchedule(windowData?: MyEmployeeAccessWindow | null) {
     if (scheduleSignOutRef.current) return;
     scheduleSignOutRef.current = true;
-    try {
-      window.sessionStorage.setItem(LOGIN_NOTICE_KEY,
-        "Seu horário de acesso ao CRM terminou. Entre novamente no próximo intervalo permitido.");
-    } catch { /* Session storage is optional. */ }
+    const known = windowData ?? accessWindowRef.current;
+    writeLoginNotice(known?.restricted && known.today_intervals?.length
+      ? outsideHoursMessage(known.today_intervals, { prefix: "Seu horário de acesso ao CRM terminou." })
+      : "Seu horário de acesso ao CRM terminou. Entre novamente no próximo intervalo permitido.");
+    clearScheduleNotice();
+    setPermissions([]);
     setLoading(true);
     void signOut();
   }
 
-  // Programar o aviso e o fim do turno a partir do relógio do PostgreSQL.
-  // Não é necessário consultar a API a cada 30 segundos.
+  // Cronômetro local ancorado no relógio do PostgreSQL: avisos de 15 e 5 minutos
+  // e encerramento no fim do intervalo vigente, sem consultar a API.
   useEffect(() => {
     const organizationId = activeOrganization?.organization_id;
     const windowData = accessWindow;
     if (scope !== "crm" || loading || !session?.user?.id || !organizationId ||
-      !windowData?.allowed || !windowData.restricted || !windowData.next_end_at || !windowData.server_now)
+      !windowData?.allowed || !windowData.restricted || !windowData.next_end_at || !windowData.server_now) {
+      if (windowData && !windowData.restricted) clearScheduleNotice();
       return;
-    const end = Date.parse(windowData.next_end_at);
-    const serverNow = Date.parse(windowData.server_now);
-    if (!Number.isFinite(end) || !Number.isFinite(serverNow)) return;
-    const remaining = end - serverNow;
-    const warningKey = `${session.user.id}:${organizationId}:${windowData.next_end_at}`;
-    const warn = () => {
-      if (scheduleWarningKeyRef.current === warningKey) return;
-      scheduleWarningKeyRef.current = warningKey;
-      const formattedEnd = new Date(end).toLocaleTimeString("pt-BR", {
-        hour: "2-digit", minute: "2-digit", timeZone: windowData.timezone,
-      });
+    }
+    const deadline = accessDeadlineLocal(windowData.server_now, windowData.next_end_at, accessWindowReceivedAtRef.current);
+    if (deadline === null) return;
+    const endLabel = new Date(Date.parse(windowData.next_end_at)).toLocaleTimeString("pt-BR", {
+      hour: "2-digit", minute: "2-digit", timeZone: windowData.timezone,
+    });
+    const baseKey = `${session.user.id}:${organizationId}:${windowData.next_end_at}`;
+    let timer: number | null = null;
+
+    const showWarning = (level: 15 | 5, remaining: number) => {
+      const key = `${baseKey}:${level}`;
+      if (scheduleWarningKeysRef.current.has(key)) return;
+      scheduleWarningKeysRef.current.add(key);
+      scheduleNoticeShownRef.current = true;
       // A interface de notificações só é carregada quando o aviso é necessário;
       // não aumentar o bundle de autenticação com componentes do CRM.
       void import("@/shared/ui/admin/AdminFeedback")
-        .then(({ notifyAdmin }) => notifyAdmin(
-          `Seu acesso será encerrado às ${formattedEnd}, em até 10 minutos. Salve seu trabalho.`, "warning"))
+        .then(({ notifyAdminPinned }) => notifyAdminPinned(
+          SCHEDULE_NOTICE_ID, accessWarningMessage(level, endLabel, remaining), accessWarningTone(level)))
         .catch(() => console.warn("[ACESSO] Não foi possível mostrar o aviso de fim de expediente."));
     };
-    if (remaining <= 0) {
-      signOutForSchedule();
-      return;
-    }
-    const warningTimer = window.setTimeout(warn, Math.max(0, remaining - SCHEDULE_WARNING_MS));
-    const logoutTimer = window.setTimeout(() => signOutForSchedule(), remaining);
+
+    const evaluate = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = null;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        signOutForSchedule(windowData);
+        return;
+      }
+      const level = accessWarningLevel(remaining);
+      if (level === null) clearScheduleNotice(); // horário estendido pelo gestor
+      else showWarning(level, remaining);
+      if (remaining <= ACCESS_PRE_DEADLINE_MS) {
+        const key = `${baseKey}:recheck`;
+        if (!scheduleWarningKeysRef.current.has(key)) {
+          scheduleWarningKeysRef.current.add(key);
+          window.dispatchEvent(new Event(ACCESS_RECHECK_EVENT));
+        }
+      }
+      // Próximo instante relevante: 15 min, 5 min, 1 min antes do fim e o fim.
+      const next = [15 * 60_000, 5 * 60_000, ACCESS_PRE_DEADLINE_MS, 0]
+        .map(threshold => remaining - threshold)
+        .filter(delay => delay > 0);
+      timer = window.setTimeout(evaluate, Math.max(250, Math.min(...next)));
+    };
+    // Aba oculta ou computador suspenso atrasam timers: reavaliar ao voltar.
+    const onReturn = () => { if (document.visibilityState === "visible") evaluate(); };
+    evaluate();
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
     return () => {
-      window.clearTimeout(warningTimer);
-      window.clearTimeout(logoutTimer);
+      if (timer !== null) window.clearTimeout(timer);
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
     };
   }, [scope, loading, session?.user?.id, activeOrganization?.organization_id,
     accessWindow?.allowed, accessWindow?.restricted, accessWindow?.next_end_at,
     accessWindow?.server_now, accessWindow?.timezone]);
 
   // Respeita alterações de expediente durante uma sessão já aberta.
-  // Verificação no foco e a cada 5 minutos, não a cada 30 segundos.
+  // Uma consulta leve a cada 5 minutos com a aba visível, ao voltar do segundo
+  // plano, da suspensão ou da rede e 1 minuto antes do fim do intervalo.
   useEffect(() => {
     const organizationId = activeOrganization?.organization_id;
     if (scope !== "crm" || !session?.user?.id || !organizationId || loading) return;
@@ -457,18 +517,22 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
     let inFlight = false;
     let previousAllowed = accessWindow?.allowed ?? true;
     let lastVerifiedWindow = accessWindow;
+    let lastCheckAt = Date.now();
+    let lastBeatAt = Date.now();
     const checkWindow = async () => {
       if (inFlight) return;
       inFlight = true;
+      lastCheckAt = Date.now();
       try {
         const status = await checkMyEmployeeAccessWindow(organizationId);
         if (disposed || activeOrganizationIdRef.current !== organizationId) return;
         lastVerifiedWindow = status;
+        accessWindowReceivedAtRef.current = Date.now();
         setAccessError(null);
         setAccessWindow(status);
         if (!status.allowed) {
           setPermissions([]);
-          signOutForSchedule();
+          signOutForSchedule(status);
           return;
         }
         if (!previousAllowed && status.allowed) {
@@ -490,22 +554,42 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
           lastVerifiedWindow.next_end_at) return;
         setAccessError("Não foi possível verificar o horário de acesso. Tente novamente.");
         setAccessWindow({ allowed: false, restricted: true, timezone: "America/Sao_Paulo",
-          server_now: null, next_end_at: null });
+          server_now: null, next_end_at: null, today_intervals: [] });
         setPermissions([]);
         previousAllowed = false;
       } finally {
         inFlight = false;
       }
     };
-    const onFocus = () => { if (document.visibilityState === "visible") void checkWindow(); };
-    const timer = window.setInterval(() => void checkWindow(), 5 * 60_000);
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onFocus);
+    // Eventos de retorno podem chegar em rajada (focus + visibilitychange).
+    const onReturn = () => {
+      if (document.visibilityState !== "visible" || Date.now() - lastCheckAt < 5_000) return;
+      void checkWindow();
+    };
+    // Computador suspenso: o relógio salta e os timers não rodam. Um intervalo
+    // maior que o esperado entre dois batimentos indica retomada.
+    const heartbeat = () => {
+      const now = Date.now();
+      const resumed = now - lastBeatAt > ACCESS_RESUME_GAP_MS;
+      lastBeatAt = now;
+      if (document.visibilityState !== "visible") return;
+      if (resumed || now - lastCheckAt >= ACCESS_RECHECK_MS) void checkWindow();
+    };
+    const timer = window.setInterval(heartbeat, ACCESS_HEARTBEAT_MS);
+    const onForcedRecheck = () => { void checkWindow(); };
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("online", onReturn);
+    window.addEventListener("pageshow", onReturn);
+    window.addEventListener(ACCESS_RECHECK_EVENT, onForcedRecheck);
+    document.addEventListener("visibilitychange", onReturn);
     return () => {
       disposed = true;
       window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onFocus);
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("online", onReturn);
+      window.removeEventListener("pageshow", onReturn);
+      window.removeEventListener(ACCESS_RECHECK_EVENT, onForcedRecheck);
+      document.removeEventListener("visibilitychange", onReturn);
     };
   }, [scope, session?.user?.id, activeOrganization?.organization_id, loading]);
 
@@ -543,7 +627,7 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
     setAccessError(null);
     setAccessWindow(null);
     scheduleSignOutRef.current = false;
-    scheduleWarningKeyRef.current = "";
+    clearScheduleNotice();
 
     if (notifyOrganizationChange) {
       // Mesmo sem empresa selecionada, um logout deve descartar os caches
@@ -736,7 +820,7 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
     }
     if (requestId !== accessRequestRef.current) return;
     if (resolvedWindow.restricted && !resolvedWindow.allowed) {
-      signOutForSchedule();
+      signOutForSchedule(resolvedWindow);
       return;
     }
 
@@ -747,7 +831,7 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
     setActiveOrganizationState(resolvedOrganization);
     setEmployee(access.employee ?? null);
     setRole(access.role ?? null);
-    setAccessWindow(resolvedWindow);
+    applyAccessWindow(resolvedWindow);
     setPermissions(resolvedWindow.allowed ? permissionKeys.map(key => ({ key })) : []);
     setPendingTerms(pendingTermsFromAccess);
     setAccessError(null);

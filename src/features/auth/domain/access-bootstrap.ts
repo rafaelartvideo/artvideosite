@@ -1,9 +1,13 @@
+import { mergeAccessIntervals, type AccessInterval } from "../../../../supabase/functions/_shared/access-schedule.mjs";
+
 export type MyEmployeeAccessWindow = {
   allowed: boolean;
   restricted: boolean;
   timezone: string;
   server_now: string | null;
   next_end_at: string | null;
+  /** Intervalos de hoje (já unidos) para a mensagem de saída automática. */
+  today_intervals: AccessInterval[];
 };
 
 export function normalizeAccessWindow(value: unknown): MyEmployeeAccessWindow {
@@ -25,6 +29,7 @@ export function normalizeAccessWindow(value: unknown): MyEmployeeAccessWindow {
     timezone: typeof result.timezone === "string" && result.timezone ? result.timezone : "America/Sao_Paulo",
     server_now: typeof result.server_now === "string" ? result.server_now : null,
     next_end_at: typeof result.next_end_at === "string" ? result.next_end_at : null,
+    today_intervals: mergeAccessIntervals(result.today_intervals),
   };
 }
 
