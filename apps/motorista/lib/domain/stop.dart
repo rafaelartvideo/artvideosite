@@ -1,0 +1,158 @@
+import '../core/json.dart';
+
+enum JobKind { pickup, delivery }
+
+/// Equipamento vinculado à operação (OS).
+class Equipment {
+  const Equipment({this.type = '', this.brand = '', this.model = ''});
+  factory Equipment.fromJson(Json json) =>
+      Equipment(type: str(json['type']), brand: str(json['brand']), model: str(json['model']));
+  final String type;
+  final String brand;
+  final String model;
+
+  String get label {
+    final parts = [type, brand, model].where((p) => p.isNotEmpty).toList();
+    return parts.isEmpty ? 'Equipamento não informado' : parts.join(' · ');
+  }
+
+  Json toJson() => {'type': type, 'brand': brand, 'model': model};
+}
+
+/// Operação (coleta ou entrega) de uma jornada, como o motorista a enxerga.
+class Stop {
+  const Stop({
+    required this.id,
+    required this.kind,
+    required this.status,
+    required this.address,
+    this.orderId,
+    this.orderNumber,
+    this.windowStart,
+    this.windowEnd,
+    this.notes = '',
+    this.recipient = '',
+    this.customerName = '',
+    this.customerPhone = '',
+    this.equipment = const Equipment(),
+    this.labelPath,
+    this.released = true,
+    this.displacementAt,
+    this.hasPhoto = false,
+    this.arrivedAt,
+    this.collectedAt,
+    this.finishedAt,
+    this.pendingSync = false,
+  });
+
+  factory Stop.fromJson(Json json) => Stop(
+    id: str(json['id']),
+    kind: json['kind'] == 'delivery' ? JobKind.delivery : JobKind.pickup,
+    status: str(json['status'], 'requested'),
+    address: str(json['address']),
+    orderId: json['order_id'] == null ? null : str(json['order_id']),
+    orderNumber: json['order_number'] == null ? null : str(json['order_number']),
+    windowStart: parseDate(json['window_start']),
+    windowEnd: parseDate(json['window_end']),
+    notes: str(json['notes']),
+    recipient: str(json['recipient']),
+    customerName: str(json['customer_name']),
+    customerPhone: str(json['customer_phone']),
+    equipment: Equipment.fromJson(asJson(json['equipment'])),
+    labelPath: json['label_path'] == null ? null : str(json['label_path']),
+    released: json['released'] != false,
+    displacementAt: parseDate(json['displacement_at']),
+    hasPhoto: json['has_photo'] == true,
+    arrivedAt: parseDate(json['arrived_at']),
+    collectedAt: parseDate(json['collected_at']),
+    finishedAt: parseDate(json['finished_at']),
+  );
+
+  final String id;
+  final JobKind kind;
+  final String status;
+  final String address;
+  final String? orderId;
+  final String? orderNumber;
+  final DateTime? windowStart;
+  final DateTime? windowEnd;
+  final String notes;
+  final String recipient;
+  final String customerName;
+  final String customerPhone;
+  final Equipment equipment;
+  final String? labelPath;
+  final bool released;
+  final DateTime? displacementAt;
+  final bool hasPhoto;
+  final DateTime? arrivedAt;
+  final DateTime? collectedAt;
+  final DateTime? finishedAt;
+
+  /// Há confirmação local ainda não enviada ao servidor.
+  final bool pendingSync;
+
+  bool get isPickup => kind == JobKind.pickup;
+  bool get isCancelled => status == 'cancelled';
+  String get operationLabel => isPickup ? 'Coleta' : 'Entrega';
+  String get orderLabel => orderNumber == null ? 'Pré-OS' : 'OS $orderNumber';
+
+  /// O motorista já cumpriu a sua parte (coletou ou entregou).
+  bool get driverDone => const ['collected', 'received', 'delivered'].contains(status);
+
+  /// Etapa encerrada de ponta a ponta (a coleta só encerra no recebimento pela assistência).
+  bool get closed => const ['received', 'delivered', 'cancelled'].contains(status);
+
+  Stop copyWith({
+    String? status,
+    String? recipient,
+    DateTime? arrivedAt,
+    DateTime? collectedAt,
+    DateTime? finishedAt,
+    DateTime? displacementAt,
+    bool? hasPhoto,
+    bool? pendingSync,
+  }) => Stop(
+    id: id,
+    kind: kind,
+    status: status ?? this.status,
+    address: address,
+    orderId: orderId,
+    orderNumber: orderNumber,
+    windowStart: windowStart,
+    windowEnd: windowEnd,
+    notes: notes,
+    recipient: recipient ?? this.recipient,
+    customerName: customerName,
+    customerPhone: customerPhone,
+    equipment: equipment,
+    labelPath: labelPath,
+    released: released,
+    displacementAt: displacementAt ?? this.displacementAt,
+    hasPhoto: hasPhoto ?? this.hasPhoto,
+    arrivedAt: arrivedAt ?? this.arrivedAt,
+    collectedAt: collectedAt ?? this.collectedAt,
+    finishedAt: finishedAt ?? this.finishedAt,
+    pendingSync: pendingSync ?? this.pendingSync,
+  );
+
+  /// Texto da situação para o motorista.
+  String get statusLabel {
+    if (!released && !closed && !driverDone && !isCancelled && !isPickup) {
+      return 'Aguardando liberação';
+    }
+    if (displacementAt != null && (status == 'assigned' || status == 'loaded')) {
+      return 'Em deslocamento';
+    }
+    return switch (status) {
+      'assigned' => 'Aguardando início',
+      'loaded' => 'Carregado',
+      'arrived' => 'No cliente',
+      'collected' => 'Coletado · falta receber na assistência',
+      'received' => 'Recebido na assistência',
+      'delivered' => 'Entregue',
+      'cancelled' => 'Cancelado',
+      _ => 'Solicitado',
+    };
+  }
+}
