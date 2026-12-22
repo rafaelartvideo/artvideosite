@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -653,7 +654,7 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
                   <td className="whitespace-nowrap font-medium tabular-nums">{formatPhone(item.phone)}</td>
                   <td><StatusBadge status={status}/></td>
                   <td><StatusBadge status={receiving?"Ativo":connected?"Configurando":"Inativo"}/></td>
-                  <td className="whitespace-nowrap text-xs text-muted-foreground">{dateLabel(item.last_connected_at)}</td>
+                  <td className="whitespace-nowrap text-xs text-muted-foreground"><TableDateTime value={dateLabel(item.last_connected_at)} /></td>
                   <td><div className="flex flex-wrap justify-end gap-2">
                     {item.purpose!=="operational" && connected && onOpenInbox && <AdminButton variant="secondary" size="sm"
                       disabled={Boolean(action)||!receiving} onClick={onOpenInbox}>Abrir conversas</AdminButton>}

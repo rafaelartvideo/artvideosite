@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
@@ -860,7 +861,7 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
                 <tbody>
                   {items.map(entry => (
                     <tr key={entry.id}>
-                      <td className="whitespace-nowrap text-xs font-semibold text-[#52647c]">{formatDateTime(entry.created_at)}</td>
+                      <td className="whitespace-nowrap text-xs font-semibold text-[#52647c]"><TableDateTime value={formatDateTime(entry.created_at)} /></td>
                       <td>
                         <p className="max-w-[210px] truncate text-sm font-bold text-[#0d1b2e]">
                           {entry.actor_name_snapshot || (entry.source === "system" ? "Sistema" : "Usuário")}

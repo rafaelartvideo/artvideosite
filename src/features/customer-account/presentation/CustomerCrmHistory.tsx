@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { formatDateTime } from "@/shared/domain/formatters";
 import { useState } from "react";
@@ -89,7 +90,7 @@ export function CustomerCrmHistory({portal}:{portal:CustomerPortal}) {
                   <span className="block truncate font-medium text-[#263f5c]">{customerOrderEquipment(item)}</span>
                 </td>
                 <td className="px-4 py-3"><SituationBadge item={item}/></td>
-                <td className="whitespace-nowrap px-4 py-3 text-[#657b95]">{date(item.created_at)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-[#657b95]"><TableDateTime value={date(item.created_at)} /></td>
               </tr>;
             })}
           </tbody>

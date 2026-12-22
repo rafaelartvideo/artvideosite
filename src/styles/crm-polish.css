@@ -42,6 +42,11 @@ html[data-admin-theme="dark"] {
   box-shadow: none;
 }
 
+/* Cabeçalhos de modais: controles com borda, sem relevo. */
+[data-admin-modal-control="true"]:not(:disabled):not(:focus-visible) {
+  box-shadow: none;
+}
+
 /* O anel de foco (acessibilidade) continua vindo de focus-visible no componente. */
 
 /* ─── Controle segmentado: a pílula selecionada é o indicador deslizante ─── */

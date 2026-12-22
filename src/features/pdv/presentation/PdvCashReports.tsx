@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
@@ -138,9 +139,9 @@ export function PdvCashReports({
             </thead>
             <tbody>
               {sessions.map(session => <tr key={session.id}>
-                <td className="text-sm text-[#34445b]">{formatDateTime(session.opened_at)}</td>
+                <td className="text-sm text-[#34445b]"><TableDateTime value={formatDateTime(session.opened_at)} /></td>
                 <td className="text-sm font-bold text-[#0d1b2e]">{session.opened_by_name || "—"}</td>
-                <td className="text-sm text-[#5a6a82]">{formatDateTime(session.closed_at)}</td>
+                <td className="text-sm text-[#5a6a82]"><TableDateTime value={formatDateTime(session.closed_at)} /></td>
                 <td>
                   <p className="text-sm font-black text-[#0d1b2e]">{session.sales_count}</p>
                   <p className="mt-0.5 text-xs text-[#7a8aa0]">{formatCurrency(session.sales_total)}</p>

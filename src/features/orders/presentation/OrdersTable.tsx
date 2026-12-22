@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { visibleOrderTableColumns, type OrderTableColumn } from "../domain/order-table-columns.mjs";
 import {probeLocalPrintStation} from "@/features/print-center/domain/printer-preference";
 import {useLabelDestinationDialog} from "@/features/print-center/presentation/useLabelDestinationDialog";
@@ -375,8 +376,8 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                 {hasPermission("orders.table.customer") && showColumn("customer") && <td><p className="text-sm font-semibold text-foreground">{(o.customer as any)?.full_name || "—"}</p><p className="text-[11px] text-muted-foreground">{formatPhone((o.customer as any)?.whatsapp || (o.customer as any)?.phone)}</p></td>}
                 {hasPermission("orders.table.service_type") && showColumn("service_type") && <td className="max-w-[130px] text-xs text-muted-foreground"><span className="block truncate" title={(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}>{(o.service_type as any)?.title || (o.general_service as any)?.name || (o.service as any)?.title || "—"}</span></td>}
                 {hasPermission("orders.table.equipment") && showColumn("equipment") && <td className="text-xs text-muted-foreground">{equipmentSummary(o)}</td>}
-                {showColumn("created_at") && <td className="text-xs text-muted-foreground">{o.created_at ? fmtDate(o.created_at, true) : "—"}</td>}
-                {hasPermission("orders.table.scheduled_at") && showColumn("scheduled_at") && <td className="text-xs text-muted-foreground">{o.scheduled_at ? fmtDate(o.scheduled_at, true) : "—"}</td>}
+                {showColumn("created_at") && <td className="text-xs text-muted-foreground"><TableDateTime value={o.created_at ? fmtDate(o.created_at, true) : "—"} /></td>}
+                {hasPermission("orders.table.scheduled_at") && showColumn("scheduled_at") && <td className="text-xs text-muted-foreground"><TableDateTime value={o.scheduled_at ? fmtDate(o.scheduled_at, true) : "—"} /></td>}
                 {canViewSituation && <td className="w-60 min-w-[235px]"><div className="flex flex-col items-start gap-1">{(o.situation as any)?.name || isRejectedQuoteReturnClosed(o)
                   ? <div className="flex min-w-0 items-center gap-1.5">
                       <div className="orders-situation-clamp min-w-0 flex-1" title={isRejectedQuoteReturnClosed(o) ? "Devolvida sem reparo" : (o.situation as any).name}>

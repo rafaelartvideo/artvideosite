@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { formatDateTime } from "@/shared/domain/formatters";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useState } from "react";
@@ -149,7 +150,7 @@ export function CustomerSignatures({userId}:{userId:string}) {
                 </td>
                 <td className="px-4 py-3 font-medium text-[#263f5c]">OS {item.os_number}</td>
                 <td className={"px-4 py-3 text-xs font-semibold "+textTone[state]}>{statusName[state]}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-[#657b95]">{dateTime(item.created_at)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-[#657b95]"><TableDateTime value={dateTime(item.created_at)} /></td>
                 <td className="px-4 py-3 text-right">{actions(item)}</td>
               </tr>;
             })}

@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -224,7 +225,7 @@ export function FinanceReceiptHistoryDialog({ open, onClose }: { open: boolean; 
             <thead><tr><th>Recibo</th><th>Emissão</th><th>Cliente / favorecido</th><th>Tipo</th><th className="text-right">Valor</th><th className="text-right">Ações</th></tr></thead>
             <tbody>{records.map(receipt => <tr key={receipt.id}>
               <td className="whitespace-nowrap font-bold">{receiptLabel(receipt.receipt_number)}</td>
-              <td className="whitespace-nowrap text-xs">{dateTime(receipt.issued_at)}</td>
+              <td className="whitespace-nowrap text-xs"><TableDateTime value={dateTime(receipt.issued_at)} /></td>
               <td><div className="max-w-[230px] truncate font-semibold" title={receipt.counterpart_name}>{receipt.counterpart_name}</div>
                 {receipt.service_order_number && <div className="text-xs"><FinanceServiceOrderLink orderId={receipt.service_order_id} number={receipt.service_order_number} /></div>}
               </td>
