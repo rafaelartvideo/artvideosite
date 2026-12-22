@@ -141,7 +141,8 @@ test("solicitação cancelada permanece somente no histórico, sem resumo ou bad
 
 test("evidências só aparecem após operação física e cancelamento preserva evidências anteriores",()=>{
  const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
- const declaration=workspace.match(/^export const canShowLogisticsEvidence=\(job:LogisticsJob\)=>([^\n]+);$/m);
+ const evidence=readFileSync(new URL("../presentation/LogisticsEvidence.tsx",import.meta.url),"utf8");
+ const declaration=evidence.match(/^export const canShowLogisticsEvidence=\(job:LogisticsJob\)=>([^\n]+);$/m);
  assert.ok(declaration);
  const available=new Function("job","return "+declaration[1]);
  for(const status of ["requested","assigned","cancelled"])assert.equal(available({status}),false);
