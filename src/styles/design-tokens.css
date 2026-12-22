@@ -1,0 +1,142 @@
+/*
+ * Design tokens do Union World CRM — fonte única de motion, camadas, elevação,
+ * alturas de controles e raios. As cores semânticas continuam em theme.css e
+ * na paleta `.admin-crm` de index.css. Alterar um valor aqui reflete em todos
+ * os componentes que usam o token; não repetir milissegundos ou curvas soltos.
+ *
+ * Documentação: cofre Obsidian "Design System do Union World".
+ */
+
+:root {
+  /* ── Motion: durações ─────────────────────────────────────────────── */
+  --motion-duration-press: 90ms;      /* resposta imediata ao clique */
+  --motion-duration-hover: 120ms;     /* hover, foco, cores */
+  --motion-duration-state: 180ms;     /* toggles, checks, mudanças de estado */
+  --motion-duration-overlay-in: 140ms;  /* abertura de modal/popover */
+  --motion-duration-overlay-out: 100ms; /* saída: sempre mais curta que a entrada */
+  --motion-duration-nav: 220ms;       /* indicadores de navegação */
+  --motion-duration-panel: 200ms;     /* drawers, sheets e expansão */
+
+  /* ── Motion: curvas ───────────────────────────────────────────────── */
+  --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1);       /* entradas e feedback */
+  --motion-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);   /* movimento na tela */
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);      /* cores e opacidade */
+
+  /* ── Camadas (z-index) ───────────────────────────────────────────── */
+  --z-base: 0;
+  --z-sticky: 20;          /* barras fixas de rodapé/toolbar */
+  --z-page: 35;            /* páginas internas (AdminPage) */
+  --z-overlay: 140;        /* overlay dos modais do CRM */
+  --z-dialog: 150;         /* conteúdo dos modais do CRM */
+  --z-popover: 300;        /* selects, menus e popovers (acima dos modais) */
+  --z-toast: 400;          /* notificações e feedbacks globais */
+
+  /* ── Elevação ────────────────────────────────────────────────────── */
+  --elevation-1: 0 1px 2px rgba(13, 27, 46, 0.06);
+  --elevation-2: 0 4px 14px rgba(13, 27, 46, 0.10);
+  --elevation-3: 0 12px 32px rgba(13, 27, 46, 0.16);
+
+  /* ── Alturas de controles ────────────────────────────────────────── */
+  --control-height-sm: 2.25rem;   /* 36px */
+  --control-height-md: 2.5rem;    /* 40px */
+  --control-height-lg: 2.75rem;   /* 44px — área de toque confortável */
+
+  /* ── Raios ───────────────────────────────────────────────────────── */
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --radius-pill: 9999px;
+
+  /* ── Estados interativos ─────────────────────────────────────────── */
+  --state-press-scale: 0.97;
+  --state-disabled-opacity: 0.5;
+  --state-focus-ring: 2px;
+}
+
+.dark {
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --elevation-2: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --elevation-3: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+/* prefers-reduced-motion: zera todas as durações pelo token, de uma vez.
+ * Loaders (animate-spin / animate-pulse) são feedback funcional e continuam. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration-press: 0.01ms;
+    --motion-duration-hover: 0.01ms;
+    --motion-duration-state: 0.01ms;
+    --motion-duration-overlay-in: 0.01ms;
+    --motion-duration-overlay-out: 0.01ms;
+    --motion-duration-nav: 0.01ms;
+    --motion-duration-panel: 0.01ms;
+    --state-press-scale: 1;
+  }
+}
+
+/* ── Utilitários de transição (Tailwind v4 @utility) ───────────────── */
+
+/* Hover/foco: cor, borda, sombra e opacidade. Nunca `transition: all`. */
+@utility motion-interactive {
+  transition-property: color, background-color, border-color, box-shadow, opacity, fill, stroke;
+  transition-duration: var(--motion-duration-hover);
+  transition-timing-function: var(--motion-ease-standard);
+}
+
+/* Botões: igual ao interativo + resposta física ao pressionar. */
+@utility motion-press {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform, scale;
+  transition-duration: var(--motion-duration-hover);
+  transition-timing-function: var(--motion-ease-standard);
+  &:active:not(:disabled):not([aria-disabled="true"]) {
+    scale: var(--state-press-scale);
+    transition-duration: var(--motion-duration-press);
+  }
+}
+
+/* Toggles, checks e mudanças de estado. */
+@utility motion-state {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform, translate, scale;
+  transition-duration: var(--motion-duration-state);
+  transition-timing-function: var(--motion-ease-out);
+}
+
+/* Indicadores de navegação que deslizam entre itens. */
+@utility motion-nav {
+  transition-property: transform, translate, width, height, opacity;
+  transition-duration: var(--motion-duration-nav);
+  transition-timing-function: var(--motion-ease-in-out);
+}
+
+/* Expansão de seções (chevrons e giro de ícones). */
+@utility motion-rotate {
+  transition-property: transform, rotate;
+  transition-duration: var(--motion-duration-panel);
+  transition-timing-function: var(--motion-ease-out);
+}
+
+/* ── Keyframes compartilhados ───────────────────────────────────────── */
+
+@keyframes uw-dialog-in {
+  from { opacity: 0; scale: 0.985; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes uw-dialog-out {
+  from { opacity: 1; scale: 1; }
+  to { opacity: 0; scale: 0.985; }
+}
+@keyframes uw-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes uw-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes uw-check-pop {
+  from { opacity: 0; scale: 0.6; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes uw-feedback-in {
+  from { opacity: 0; translate: 0 2px; }
+  to { opacity: 1; translate: 0 0; }
+}

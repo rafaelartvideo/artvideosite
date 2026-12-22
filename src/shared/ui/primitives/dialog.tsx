@@ -194,21 +194,21 @@ const DialogContent = React.forwardRef<
   const minimize = useDialogMinimizeAction(dockTitle, minimizedDescription);
   const minimizing = Boolean(canMinimize && runtime?.minimized);
 
-  // Remove the full dialog immediately, without a closing animation.
+  // Minimizar remove o diálogo na hora: o dock é o feedback.
   if (minimizing) return null;
 
   return (
     <DialogPortal data-slot="dialog-portal">
-      {showOverlay && <DialogOverlay className={cn(isAdminDialog && "admin-dialog-overlay z-[140]", instant && "admin-dialog-no-animation", overlayClassName)} />}
+      {showOverlay && <DialogOverlay className={cn(isAdminDialog && "admin-dialog-overlay z-[140]", instant && "admin-dialog-motion", overlayClassName)} />}
       <DialogPrimitive.Content
         ref={forwardedRef}
         data-slot="dialog-content"
         data-admin-dialog-content={isAdminDialog ? "true" : undefined}
         className={cn(
           "bg-background fixed top-[50%] left-[50%] z-50 grid translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 motion-reduce:animate-none",
-          // Modais administrativos, inclusive os que usam a primitiva diretamente, são instantâneos.
+          // Modais administrativos usam a transição curta tokenizada (design-tokens.css).
           instant
-            ? "admin-dialog-no-animation"
+            ? "admin-dialog-motion"
             : "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-4",
           dialogSizingClass(isAdminDialog),
           isAdminDialog && "z-[150]",

@@ -33,12 +33,15 @@ export function SidebarItem({ item, active, onClick, collapsed = false }: Sideba
       title={collapsed ? item.label : undefined}
       aria-label={collapsed ? item.label : undefined}
       aria-current={active ? "page" : undefined}
+      data-indicator-active={active ? "true" : undefined}
       className={cn(
-        "flex w-full min-w-0 cursor-default items-center border-l-[4px] rounded-none text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-light/70",
+        // O fundo e a marca do item ativo pertencem ao indicador compartilhado
+        // (SlidingIndicator no AdminSidebar), que desliza entre os itens.
+        "relative z-[1] flex w-full min-w-0 cursor-default items-center border-l-[4px] border-transparent rounded-none text-[13px] font-semibold motion-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-light/70",
         collapsed ? "justify-center px-0 py-2.5" : "gap-2 px-6 py-2 text-left",
         active
-          ? "border-[var(--admin-menu-active-marker)] bg-[#1c3153] text-[#eef3ff] dark:bg-[#223553] dark:text-[#f4f7ff]"
-          : "border-transparent text-white/70 hover:bg-white/8 hover:text-white",
+          ? "text-[#eef3ff] dark:text-[#f4f7ff]"
+          : "text-white/70 hover:bg-white/8 hover:text-white",
       )}
     >
       <Icon size={collapsed ? 18 : 16} className="shrink-0" />

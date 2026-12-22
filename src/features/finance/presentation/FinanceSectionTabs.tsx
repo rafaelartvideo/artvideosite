@@ -70,7 +70,7 @@ export function FinanceSectionTabs({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" aria-label="Configurações do financeiro" title="Configurações do financeiro"
-            aria-current={isOptionsActive ? "page" : undefined}
+            aria-current={isOptionsActive ? "page" : undefined} data-indicator-active={isOptionsActive ? "true" : undefined}
             className={cn(ADMIN_SUBSECTION_TAB_CLASS, isOptionsActive ? ADMIN_SUBSECTION_TAB_ACTIVE_CLASS : ADMIN_SUBSECTION_TAB_INACTIVE_CLASS)}>
             <Settings2 size={14} aria-hidden="true" />
           </button>
