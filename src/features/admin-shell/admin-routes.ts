@@ -11,6 +11,7 @@ export const ADMIN_TAB_PATHS: Record<AdminTab, string> = {
   home: "/admin",
   dashboard: "/admin/dashboard",
   crm: "/admin/crm",
+  applications: "/admin/aplicativos",
   announcements: "/admin/announcements",
   management: "/admin/management",
   quotes: "/admin/quotes",

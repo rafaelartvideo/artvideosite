@@ -24,6 +24,7 @@ import { TermsAcceptanceGate } from "@/features/terms/presentation/TermsAcceptan
 import { CompanySegmentsOnboardingGate } from "@/features/segments/presentation/CompanySegments";
 import type { PendingOrganizationTerm } from "@/features/terms/infrastructure/terms.repository";
 
+const ApplicationsPage = lazy(() => import("@/features/applications/presentation/ApplicationsPage").then(({ ApplicationsPage }) => ({ default: ApplicationsPage })));
 const PrintCenterPage = lazy(() => import("@/features/print-center/presentation/PrintCenterPage").then(({ PrintCenterPage }) => ({ default: PrintCenterPage })));
 const TabDocuments = lazy(() => import("@/features/documents/presentation/TabDocuments").then(({ TabDocuments }) => ({ default: TabDocuments })));
 const TabOrders = lazy(() => import("@/features/orders/presentation/TabOrders").then(({ TabOrders }) => ({ default: TabOrders })));
@@ -93,7 +94,7 @@ type AdminLocationState = {
 };
 
 const ACCESS_FALLBACK_TABS: AdminTab[] = [
-  "home", "dashboard", "management", "crm", "technicianPanel", "orders", "customers", "customerRequests", "agenda", "workItems", "fieldTracking", "inventory", "sales", "pdv", "finance", "printCenter", "siteRequests", "partnerCompanies", "serviceProviders", "audit", "site", "operation", "tools", "roles", "settings", "planUsage", "terms", "contact",
+  "home", "dashboard", "management", "crm", "technicianPanel", "orders", "customers", "customerRequests", "agenda", "workItems", "fieldTracking", "inventory", "sales", "pdv", "finance", "printCenter", "applications", "siteRequests", "partnerCompanies", "serviceProviders", "audit", "site", "operation", "tools", "roles", "settings", "planUsage", "terms", "contact",
 ];
 
 function RetainedAdminWorkspace({
@@ -267,7 +268,7 @@ export function AdminDashboard({
     sales: "Vendas", pdv: "PDV", finance: "Financeiro", agenda: "Agenda",
     workItems: "Compromissos e Tarefas", management: "Central de Gestão",
     partnerCompanies: "Empresas parceiras", orders: "Ordens de Serviço",
-    technicianPanel: "Painel do Técnico",
+    technicianPanel: "Painel do Técnico", applications: "Aplicativos",
   } as Partial<Record<AdminTab,string>>)[activeTab];
   const siteModule = activeTab === "site" || parentAdminTab(activeTab) === "site";
   const mobileLabelModule = operationModule || siteModule || activeTab === "inventory" || activeTab === "sales" || activeTab === "pdv" || activeTab === "partnerCompanies" || activeTab === "serviceProviders" || activeTab === "finance" || activeTab === "audit" || (isPlatformOperatorOrganization && activeTab === "orders");
@@ -666,6 +667,7 @@ export function AdminDashboard({
             <Route path="operation/order-statuses/*" element={<OrderStatusesAdminPanel onBack={() => backToParent("orderStatuses")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("orderStatuses")} />} />
             <Route path="operation/roles/*" element={<TabRoles onBack={() => backToParent("roles")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("roles")} />} />
             <Route path="operation/employees/*" element={<Navigate to="/admin/operation/roles" replace />} />
+            <Route path="aplicativos/*" element={<ApplicationsPage key={activeWorkspaceKey} />} />
             <Route path="print-center/*" element={<Navigate to={adminPath("printCenter") + location.search} replace />} />
             <Route path="tools/print-center/*" element={<PrintCenterPage key={activeWorkspaceKey} onBack={() => navigateAdmin("tools")} />} />
             <Route path="operation/documents/*" element={<TabDocuments onBack={() => backToParent("documents")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("documents")} />} />

@@ -1,5 +1,6 @@
 import {
   Activity,
+  Smartphone,
   History,
   Folders,
   Building2,
@@ -35,6 +36,7 @@ type PermissionAwareHubItem = AdminHubItem & { permissionKey: string };
 
 export const mainItems: AdminNavigationItem[] = [
   { id: "home", label: "Home", icon: House },
+  { id: "applications", label: "Aplicativos", icon: Smartphone },
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "orders", label: "Ordens de Serviço", icon: ClipboardList },
   { id: "customerRequests", label: "Pedidos Avulsos", icon: ClipboardCheck },
@@ -84,6 +86,7 @@ export const permissionForTab: Record<AdminTab, string> = {
   home: "dashboard.view",
   dashboard: "dashboard.view",
   crm: "dashboard.view",
+  applications: "applications.view",
   announcements: "platform.announcements.view",
   management: "platform.management.view",
   quotes: "quotes.view",
@@ -135,6 +138,7 @@ export const moduleForTab: Record<AdminTab, string | null> = {
   home: null,
   dashboard: "dashboard",
   crm: null,
+  applications: null,
   announcements: null,
   management: null,
   quotes: "quotes",

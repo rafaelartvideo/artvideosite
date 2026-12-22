@@ -1,0 +1,84 @@
+/** Only trusted, public Union World release endpoints are used. Never send CRM credentials. */
+export const APPLICATION_REPOSITORY = "rafaelartvideo/artvideosite";
+const releaseBase = "https://github.com/" + APPLICATION_REPOSITORY + "/releases/download/";
+export type ApplicationDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  platform: "Android" | "Windows" | "iOS";
+  releaseTag: string;
+  assetName: string;
+  versionedAssetPattern: RegExp;
+  requirements: readonly string[];
+  tutorial: readonly { title: string; text: string }[];
+  videos: readonly { title: string; url: string }[];
+};
+export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
+  {
+    id: "union-motorista",
+    name: "Union Motorista",
+    description: "Jornadas, coletas, entregas, evidências e rastreamento durante o atendimento em campo.",
+    platform: "Android",
+    releaseTag: "union-motorista-app",
+    assetName: "UnionMotorista.apk",
+    versionedAssetPattern: /^UnionMotorista-(\d+\.\d+\.\d+)-b(\d+)\.apk$/,
+    requirements: [
+      "Celular Android com GPS, câmera e conexão à internet para sincronização.",
+      "Motorista cadastrado no CRM, com acesso pessoal e rastreador Traccar Client vinculado pelo gestor.",
+    ],
+    tutorial: [
+      { title: "Configurar o motorista no CRM", text: "Em Ferramentas → Mapa de Campo → Motoristas, abra Configurar e vincule ou gere o rastreador Traccar Client do motorista. O aplicativo usa esse vínculo; o app Traccar separado não é necessário." },
+      { title: "Baixar e instalar", text: "No Android, toque em Baixar aplicativo ou leia o QR Code. Abra UnionMotorista.apk. Se o Android solicitar, permita temporariamente a instalação a partir do navegador de confiança e desative essa permissão depois de instalar." },
+      { title: "Entrar no aplicativo", text: "Abra Union Motorista e use as credenciais de acesso do motorista. Se não houver acesso ou vínculo de GPS, solicite a configuração ao gestor." },
+      { title: "Conceder as permissões", text: "Autorize localização precisa, localização em segundo plano quando solicitada, notificações e câmera para registrar as evidências. Siga as orientações do próprio aplicativo." },
+      { title: "Realizar uma jornada", text: "Abra a jornada atribuída, inicie o percurso e siga as paradas de coleta e entrega. Confirme a chegada e depois a operação, registrando a evidência solicitada." },
+      { title: "Encerrar e sincronizar", text: "Ao concluir ou cancelar a jornada, confira que o rastreamento foi encerrado e que as evidências foram sincronizadas. Se estiver sem internet, reconecte para enviar as pendências." },
+      { title: "Atualizar o aplicativo", text: "Baixe a versão oficial mais recente e instale por cima da anterior. Não desinstale uma versão oficial para atualizar; aguarde o envio de evidências pendentes antes de iniciar a atualização." },
+    ],
+    videos: [],
+  },
+];
+export function applicationDownloadUrl(app: ApplicationDefinition): string {
+  return releaseBase + encodeURIComponent(app.releaseTag) + "/" + encodeURIComponent(app.assetName);
+}
+export function applicationReleaseUrl(app: ApplicationDefinition): string {
+  return "https://github.com/" + APPLICATION_REPOSITORY + "/releases/tag/" + encodeURIComponent(app.releaseTag);
+}
+export type ApplicationVersion = { version: string; build: number; publishedAt: string; size: number };
+export type ApplicationRelease = { current: ApplicationVersion; history: ApplicationVersion[]; downloadSize: number };
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+function validAsset(asset: Record<string, unknown> | null): asset is Record<string, unknown> & {name: string; size: number; updated_at: string} {
+  return !!asset && typeof asset.name === "string" && asset.state === "uploaded" &&
+    typeof asset.size === "number" && Number.isSafeInteger(asset.size) && asset.size > 0 &&
+    typeof asset.updated_at === "string" && Number.isFinite(Date.parse(asset.updated_at));
+}
+/** The immutable versioned assets in the fixed official release are the published build history.
+ * Do not invent a version from the source tree or trust URLs provided by a remote response. */
+export function parseApplicationRelease(app: ApplicationDefinition, value: unknown): ApplicationRelease {
+  const release = record(value);
+  if (!release || release.tag_name !== app.releaseTag || release.draft !== false || release.prerelease !== false || !Array.isArray(release.assets)) throw new Error("Release oficial indisponível.");
+  const assets = release.assets.map(record).filter(validAsset);
+  const stable = assets.find(asset => asset.name === app.assetName);
+  const byBuild = new Map<number, ApplicationVersion>();
+  for (const asset of assets) {
+    const match = app.versionedAssetPattern.exec(asset.name);
+    if (!match) continue;
+    const build = Number(match[2]);
+    if (!Number.isSafeInteger(build) || build <= 0) continue;
+    const candidate = { version: match[1], build, publishedAt: asset.updated_at, size: asset.size };
+    const previous = byBuild.get(build);
+    if (!previous || Date.parse(candidate.publishedAt) > Date.parse(previous.publishedAt)) byBuild.set(build, candidate);
+  }
+  const history = [...byBuild.values()].sort((a, b) => b.build - a.build);
+  if (!stable || !history.length) throw new Error("Arquivos oficiais ainda indisponíveis.");
+  return { current: history[0], history, downloadSize: stable.size };
+}
+export async function fetchApplicationRelease(app: ApplicationDefinition, signal?: AbortSignal): Promise<ApplicationRelease> {
+  const response = await fetch("https://api.github.com/repos/" + APPLICATION_REPOSITORY + "/releases/tags/" + encodeURIComponent(app.releaseTag), {
+    signal, credentials: "omit", headers: { Accept: "application/vnd.github+json" },
+  });
+  if (!response.ok) throw new Error("Não foi possível consultar a versão publicada.");
+  return parseApplicationRelease(app, await response.json());
+}

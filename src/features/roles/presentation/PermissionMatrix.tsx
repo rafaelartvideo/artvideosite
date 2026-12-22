@@ -1,5 +1,5 @@
 import { useMemo, useState, type ElementType } from "react";
-import { Search, Settings2, ChevronDown, Printer, PhoneCall, Headset, Store, Ticket, RadioTower, Wrench, ClipboardList, UsersRound, Wallet, Receipt, Package, CalendarDays, MapPinned, LayoutDashboard, ShieldCheck, Bell, Globe, MessageSquare, Bot, ShoppingCart, ListChecks, UserRoundCog, FileText, Eye, SlidersHorizontal } from "lucide-react";
+import { Smartphone, Search, Settings2, ChevronDown, Printer, PhoneCall, Headset, Store, Ticket, RadioTower, Wrench, ClipboardList, UsersRound, Wallet, Receipt, Package, CalendarDays, MapPinned, LayoutDashboard, ShieldCheck, Bell, Globe, MessageSquare, Bot, ShoppingCart, ListChecks, UserRoundCog, FileText, Eye, SlidersHorizontal } from "lucide-react";
 import { FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { buildPermissionGroups, permissionLabelForEditor, permissionPresentationKind, permissionEditorAdvanced, type PermissionRecord, type PermissionPresentationKind } from "@/features/employees/domain/permission-taxonomy";
@@ -23,7 +23,7 @@ const kinds: Array<{ key: PermissionPresentationKind; title: string }> = [
   { key: "actions", title: "Ações" },
 ];
 const icons: Record<string, ElementType> = {
-  "Ferramentas": Wrench, "Impressão": Printer, "Impressão / Modelos": Printer, "Atendimentos": WhatsAppBrandIcon,
+  "Aplicativos": Smartphone, "Ferramentas": Wrench, "Impressão": Printer, "Impressão / Modelos": Printer, "Atendimentos": WhatsAppBrandIcon,
   "PABX Union": PhoneCall, "SAC Digital": Headset, "Marketplace Union": Store, "Union Senhas": Ticket, "Union IA": Bot,
   "Anatel": RadioTower, "Ordens de Serviço": ClipboardList, "Monitoramento de OS": ClipboardList, "Painel do Técnico": Wrench,
   "Cadastros": UsersRound, "Cadastros — Acesso ao sistema": UserRoundCog, "Funções e Permissões": ShieldCheck,

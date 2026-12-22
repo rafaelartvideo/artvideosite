@@ -1,0 +1,7 @@
+# Aplicativos do Union World
+
+A central de distribuição fica em **Aplicativos** no menu lateral (`/admin/aplicativos`). O acesso é controlado por `applications.view` em Funções e Permissões. É uma permissão transversal para acesso ao catálogo de instaladores públicos, sem conceder nenhuma autorização operacional no app. A migration concede acesso inicial às funções que já consultam/compartilham localização ou administram a central de impressão; as permissões individuais permanecem independentes.
+
+Para adicionar outro aplicativo, acrescente sua definição em `src/features/applications/domain/application-catalog.ts`: URL de release fixa no repositório oficial, nome do instalador, padrão de arquivo versionado com número de versão/build, plataforma, requisitos, passos do tutorial e lista de vídeos. A interface usa esse catálogo e lê os assets publicados na API pública do GitHub, sem token ou dados do usuário. O download e QR são sempre do instalador estável; a consulta de versão pode falhar por rede ou limite da API, sem impedir o download. O histórico contém os builds versionados mantidos na release; não inventa notas de mudanças nem lista arquivos de piloto. Adicione os links dos tutoriais em vídeo quando forem publicados.
+
+Union Motorista: consulte `apps/motorista/README.md` e o workflow `build-motorista-apk.yml`. O APK continua independente do deploy do CRM. O motorista precisa ter cadastro e rastreador vinculado pelo gestor antes de entrar. Teste o aplicativo em aparelho real antes de liberar o uso em campo.

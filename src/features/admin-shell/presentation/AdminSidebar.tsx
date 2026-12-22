@@ -140,6 +140,7 @@ export function AdminSidebar({
   ]);
   const administrationSectionItems = sortUnionSection([
     ...administrationItems,
+    ...visibleMainItems.filter(item => item.id === "applications"),
     ...(canAccessTab("integrations") ? [{ id: "integrations", label: "Integrações", icon: Plug }] : []),
     ...(canAccessOperation ? [{ id: "operation", label: "Operação", icon: Settings }] : []),
     ...(canAccessSite ? [{ id: "site", label: "Site", icon: Globe }] : []),
