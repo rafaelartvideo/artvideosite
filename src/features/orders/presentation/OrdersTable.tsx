@@ -78,7 +78,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                 <th className="w-32 text-left">Data de abertura</th>
                 {hasPermission("orders.table.scheduled_at") && <th className="w-32 text-left">Agendamento</th>}
                 {canViewSituation && <th className="w-60 min-w-[235px] text-left">Situação</th>}
-                {hasPermission("orders.table.actions") && <th className="w-28 text-right">Ações</th>}
+                {hasPermission("orders.table.actions") && <th className="w-[190px] min-w-[190px] text-right">Ações</th>}
               </tr></thead>;
   const filtered = filteredOrders;
   const fmtDate = formatDate;
@@ -381,7 +381,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                       {situationHistoryButton(o)}
                     </div>
                   : <span className="text-xs text-muted-foreground">—</span>}{isOpenPendingEquipment(o) && <StatusBadge status="Equipamento pendente" />}</div></td>}
-                {hasPermission("orders.table.actions") && <td><div onClick={event => event.stopPropagation()} className="flex items-center justify-end gap-2">
+                {hasPermission("orders.table.actions") && <td className="whitespace-nowrap"><div onClick={event => event.stopPropagation()} className="flex items-center justify-end gap-2">
                   {canComplete(o) && <OrderConclusionButton compact label="Concluir" onClick={event => { event.stopPropagation(); onComplete(o); }} aria-label={`Concluir OS ${o.os_number || ""}`} />}
                   {quickActions(o)}
                 </div></td>}
