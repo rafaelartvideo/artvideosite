@@ -99,10 +99,10 @@ export function AdminLayout({
             <button
               type="button"
               aria-label="Fechar menu"
-              className="fixed inset-0 z-40 bg-black/50 md:hidden"
+              className="fixed inset-0 z-40 bg-black/50 [animation:uw-fade-in_var(--motion-duration-overlay-in)_var(--motion-ease-standard)_both] md:hidden"
               onClick={onCloseMobileSidebar}
             />
-            <aside className="fixed left-0 top-0 z-50 flex h-full w-64 flex-col bg-[#0d1b2e] md:hidden">
+            <aside className="fixed left-0 top-0 z-50 flex h-full w-64 flex-col bg-[#0d1b2e] [animation:uw-drawer-in_var(--motion-duration-panel)_var(--motion-ease-out)_both] md:hidden">
               <AdminSidebarLayoutContext.Provider value={{ collapsed: false, canCollapse: false, toggleCollapsed: () => undefined }}>
                 {sidebar}
               </AdminSidebarLayoutContext.Provider>

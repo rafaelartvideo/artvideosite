@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { prefetchAdminModule } from "../application/admin-prefetch";
 import { AdminButton, AdminCard, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/primitives/tooltip";
 
 export type AdminNavigationItem = {
   id: string;
@@ -24,13 +25,12 @@ type SidebarItemProps = {
 export function SidebarItem({ item, active, onClick, collapsed = false }: SidebarItemProps) {
   const Icon = item.icon;
 
-  return (
+  const button = (
     <button
       type="button"
       onClick={onClick}
       onMouseEnter={() => prefetchAdminModule(item.id)}
       onFocus={() => prefetchAdminModule(item.id)}
-      title={collapsed ? item.label : undefined}
       aria-label={collapsed ? item.label : undefined}
       aria-current={active ? "page" : undefined}
       data-indicator-active={active ? "true" : undefined}
@@ -47,6 +47,16 @@ export function SidebarItem({ item, active, onClick, collapsed = false }: Sideba
       <Icon size={collapsed ? 18 : 16} className="shrink-0" />
       {!collapsed && <span className="min-w-0 truncate">{item.label}</span>}
     </button>
+  );
+
+  // Menu recolhido: o rótulo aparece no tooltip compartilhado (o `title` nativo
+  // demora e não segue o tema). Expandido, o texto já está visível.
+  if (!collapsed) return button;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent side="right" sideOffset={10}>{item.label}</TooltipContent>
+    </Tooltip>
   );
 }
 

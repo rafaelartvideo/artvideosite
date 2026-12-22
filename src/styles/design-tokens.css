@@ -114,6 +114,21 @@
   transition-timing-function: var(--motion-ease-out);
 }
 
+/* ── Baseline de acessibilidade e controles nativos ──────────────────
+ * Especificidade zero (:where): qualquer classe do componente (focus-visible:ring-*,
+ * outline-none) continua vencendo. Só padroniza o que ficou sem estilo próprio. */
+:where(.admin-crm) :where(button, [role="button"], a[href], summary, [tabindex="0"]):focus-visible {
+  outline: var(--state-focus-ring) solid var(--ring, var(--primary));
+  outline-offset: 2px;
+}
+:where(.admin-crm) :where(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--primary);
+  cursor: default;
+}
+:where(.admin-crm) :where(input[type="checkbox"], input[type="radio"]):disabled {
+  opacity: var(--state-disabled-opacity);
+}
+
 /* ── Keyframes compartilhados ───────────────────────────────────────── */
 
 @keyframes uw-dialog-in {
@@ -131,6 +146,11 @@
 @keyframes uw-fade-out {
   from { opacity: 1; }
   to { opacity: 0; }
+}
+/* Drawer lateral do menu móvel: só `translate` (o elemento não usa transform). */
+@keyframes uw-drawer-in {
+  from { translate: -100% 0; }
+  to { translate: 0 0; }
 }
 @keyframes uw-check-pop {
   from { opacity: 0; scale: 0.6; }
