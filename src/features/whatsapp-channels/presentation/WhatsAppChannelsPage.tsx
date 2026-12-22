@@ -655,7 +655,7 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
                   <td><StatusBadge status={status}/></td>
                   <td><StatusBadge status={receiving?"Ativo":connected?"Configurando":"Inativo"}/></td>
                   <td className="whitespace-nowrap text-xs text-muted-foreground"><TableDateTime value={dateLabel(item.last_connected_at)} /></td>
-                  <td><div className="flex flex-wrap justify-end gap-2">
+                  <td className="w-px whitespace-nowrap"><div className="flex flex-nowrap items-center justify-end gap-2">
                     {item.purpose!=="operational" && connected && onOpenInbox && <AdminButton variant="secondary" size="sm"
                       disabled={Boolean(action)||!receiving} onClick={onOpenInbox}>Abrir conversas</AdminButton>}
                     {canManage && connected && <AdminButton variant="danger" size="sm"

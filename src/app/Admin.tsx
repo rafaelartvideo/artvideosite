@@ -19,6 +19,7 @@ import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader, Pag
 import type { UnionPbxSection } from "@/features/telephony/presentation/UnionPbxSectionTabs";
 import { AdminDialogOwnerProvider, useAdminDialogManager } from "@/shared/ui/admin/AdminDialogManager";
 import { UnionWhatsAppActivityProvider } from "@/features/whatsapp-channels/presentation/UnionWhatsAppActivityProvider";
+import { WhatsAppConnectionNotice } from "@/features/whatsapp-channels/presentation/WhatsAppConnectionNotice";
 import { TermsAcceptanceGate } from "@/features/terms/presentation/TermsAcceptanceGate";
 import { CompanySegmentsOnboardingGate } from "@/features/segments/presentation/CompanySegments";
 import type { PendingOrganizationTerm } from "@/features/terms/infrastructure/terms.repository";
@@ -588,6 +589,13 @@ export function AdminDashboard({
         isPageOpen={activeTab === "tools" && route.resourceId === "union-whatsapp"}
         onOpenFull={() => navigateAdmin("tools", "union-whatsapp")}
       >
+      {canViewWhatsAppChannels && user?.id && activeOrganizationId && (
+        <WhatsAppConnectionNotice
+          key={`${user.id}:${activeOrganizationId}`}
+          organizationId={activeOrganizationId}
+          onOpenConnections={() => navigate(adminPath("tools","union-whatsapp","configuracoes")+"?section=connections")}
+        />
+      )}
       <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
           activeTab === "tools" && route.resourceId === "union-whatsapp" ? <WhatsAppInboxLoading/> : operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
