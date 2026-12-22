@@ -22,6 +22,14 @@
 - Never weaken the CI or deploy gates to ship faster. Short preflight checks catch failures early; full regression and both builds must still succeed before production publishing.
 - If local execution is unavailable, inspect the exact remote CI error and state clearly what was verified and what remains unverified.
 
+## Monitoring GitHub Actions (time and token economy)
+- **Wait, don't poll.** After pushing, start a single background wait (`run_in_background`, or `gh pr checks <n> --watch`, `gh run watch <id> --exit-status`, or `gh event listen`) and do other independent work meanwhile. Do not loop `gh run list/view` or `sleep`-poll in the foreground; one check when the notification arrives is enough.
+- **Read logs only on failure.** On success, trust the job conclusion. On failure, fetch only the failed step (`gh run view <id> --log-failed`, filtered by `grep`/`head` for the first real error) once, fix the cause, and do not re-read the same log.
+- **Do not repeat what CI already validated.** If the same commit passed the same checks in CI, do not re-run those tests or builds locally. Run locally only what is cheap and targeted before pushing (`npm run test:quality`, the affected tests, `flutter analyze`/`flutter test` for app changes).
+- **Keep caches effective.** The workflows cache npm (`setup-node` `cache: npm`), Flutter/Dart pub (`subosito/flutter-action` `cache: true`), Gradle (`setup-java` `cache: gradle`) and the Android SDK (`actions/cache`, key with the versions). Change a cache key only when the toolchain version changes; never disable a cache to hide a failure.
+- **Never trade safety for speed.** Signing, package identity, certificate and `versionCode` checks, SHA-256 verification, the update-over-previous-APK check, RLS/permission tests and both builds stay mandatory. A step that cannot run on a pull request (signed build) is verified on `main` and the result is confirmed there before claiming publication.
+- After merging, still confirm on `main`: the deploy run, the APK run and the published release (asset download, checksum, `latest.json`). Use one background wait for each run, then one verification command.
+
 ## Product and tenancy invariants
 - Keep strict organization-level isolation for products, orders, customers, inventory, finance, and connected services.
 - Preserve the latest agreed UI choices in `main` when incorporating work from a stale PR/branch.
