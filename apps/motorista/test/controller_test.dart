@@ -1,0 +1,294 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:motorista_union/application/device_ports.dart';
+import 'package:motorista_union/application/driver_controller.dart';
+import 'package:motorista_union/application/outbox_store.dart';
+import 'package:motorista_union/application/permissions.dart';
+import 'package:motorista_union/application/sync_engine.dart';
+import 'package:motorista_union/application/tracking.dart';
+import 'package:motorista_union/data/local_store.dart';
+import 'package:motorista_union/domain/stop_rules.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide toDouble;
+
+import 'support.dart';
+
+void main() {
+  late Directory dir;
+  late FakeBackend backend;
+  late FakeTracker tracker;
+  late FakePermissions permissions;
+  late FakeLocation location;
+  late FileLocalStore local;
+  late FakeSecrets secrets;
+  late DriverController c;
+
+  DriverController build() {
+    final engine = SyncEngine(store: OutboxStore(local), runner: backend.run);
+    return DriverController(
+      backend: backend,
+      local: local,
+      engine: engine,
+      tracking: TrackingController(port: tracker, local: local, secrets: secrets),
+      permissions: permissions,
+      location: location,
+      photos: FakePhotos(dir),
+      updates: FakeUpdates(),
+      labels: LabelCache(Directory('${dir.path}/labels')),
+      installedBuild: 1,
+    );
+  }
+
+  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
+
+  setUp(() async {
+    dir = await Directory.systemTemp.createTemp('motorista_test_');
+    local = FileLocalStore(Directory('${dir.path}/store'));
+    backend = FakeBackend()..snap = snapshotJson(jobs: [jobJson('j1'), jobJson('j2', address: 'Rua A, 10 - Centro')]);
+    tracker = FakeTracker();
+    secrets = FakeSecrets();
+    permissions = FakePermissions();
+    location = FakeLocation();
+    c = build();
+    await c.start();
+  });
+
+  tearDown(() async {
+    c.dispose();
+    await settle();
+    try {
+      await dir.delete(recursive: true);
+    } on FileSystemException {
+      // Windows pode manter a pasta temporária aberta por um instante; o sistema limpa depois.
+    }
+  });
+
+  Future<void> startJourney() async {
+    await c.startJourney();
+    await settle();
+  }
+
+  test('abre na lista de jornadas sem rastrear antes de iniciar', () async {
+    expect(c.phase, AppPhase.ready);
+    expect(c.journey?.started, isFalse);
+    expect(tracker.starts, 0);
+    expect(tracker.tracking, isFalse);
+  });
+
+  test('iniciar a jornada liga o rastreamento (e só então)', () async {
+    await startJourney();
+    expect(backend.begun, 1);
+    expect(c.journey?.started, isTrue);
+    expect(tracker.tracking, isTrue);
+    expect(c.tracking.running, isTrue);
+  });
+
+  test('sem permissão de localização a jornada não inicia e explica o motivo', () async {
+    permissions.report = const PermissionReport(
+      serviceEnabled: true,
+      location: false,
+      background: false,
+      notifications: true,
+      batteryUnrestricted: true,
+    );
+    await c.startJourney();
+    expect(backend.begun, 0);
+    expect(c.message, contains('localização'));
+    expect(tracker.tracking, isFalse);
+  });
+
+  test('GPS desligado impede o início', () async {
+    permissions.report = const PermissionReport(
+      serviceEnabled: false,
+      location: true,
+      background: true,
+      notifications: true,
+      batteryUnrestricted: true,
+    );
+    await c.startJourney();
+    expect(backend.begun, 0);
+    expect(c.message, contains('GPS'));
+  });
+
+  test('não inicia sem internet', () async {
+    c.online = false;
+    await c.startJourney();
+    expect(backend.begun, 0);
+    expect(c.message, contains('internet'));
+  });
+
+  test('chegada: grupo no mesmo endereço confirma todos de uma vez', () async {
+    await startJourney();
+    await c.confirmArrival(c.journey!.stops);
+    await settle();
+    expect(backend.ran.where((r) => r.startsWith('arrive')).length, 2);
+    expect(c.journey!.stops.every((s) => s.status == 'arrived'), isTrue);
+    expect(c.pendingCount, 0);
+  });
+
+  test('segunda etapa exige a chegada confirmada e ao menos uma foto', () async {
+    await startJourney();
+    final stop = c.journey!.stops.first;
+    await c.confirmOperations([StopConfirmation(stop, recipient: 'Maria')], ['x.jpg']);
+    expect(c.message, contains('chegada'));
+    c.clearMessage();
+    await c.confirmArrival([stop]);
+    await settle();
+    await c.confirmOperations([StopConfirmation(c.journey!.stops.first, recipient: 'Maria')], []);
+    expect(c.message, contains('foto'));
+  });
+
+  test('coleta completa: foto guardada, enviada e sem duplicar', () async {
+    await startJourney();
+    final stop = c.journey!.stops.first;
+    await c.confirmArrival([stop]);
+    await settle();
+    final photo = await c.capturePhoto();
+    expect(photo, isNotNull);
+    await c.confirmOperations([StopConfirmation(c.journey!.stops.first, recipient: 'Maria')], [photo!]);
+    await settle();
+    expect(backend.ran.where((r) => r.startsWith('confirm')).length, 1);
+    expect(c.journey!.stops.first.status, 'collected');
+    expect(backend.ran, contains('syncEvidence:j1'));
+    await c.drainOutbox();
+    expect(backend.ran.where((r) => r.startsWith('confirm')).length, 1);
+  });
+
+  test('offline: confirmações ficam pendentes, aparecem na tela e sincronizam uma única vez', () async {
+    await startJourney();
+    backend.offline = true;
+    final stop = c.journey!.stops.first;
+    await c.confirmArrival([stop]);
+    await settle();
+    expect(c.pendingCount, 1);
+    expect(c.journey!.stops.first.status, 'arrived');
+    expect(c.journey!.stops.first.pendingSync, isTrue);
+    expect(stepFor(c.journey!.stops.first, journeyStarted: true), StopStep.confirmOperation);
+
+    final photo = await c.capturePhoto();
+    await c.confirmOperations([StopConfirmation(c.journey!.stops.first, recipient: 'Maria')], [photo!]);
+    await settle();
+    expect(c.pendingCount, 2);
+    expect(File(photo).existsSync(), isFalse); // temporária removida; a cópia fica na fila
+
+    backend.offline = false;
+    await c.drainOutbox();
+    await c.drainOutbox();
+    expect(c.pendingCount, 0);
+    expect(backend.ran.where((r) => r.startsWith('arrive')).length, 1);
+    expect(backend.ran.where((r) => r.startsWith('confirm')).length, 1);
+  });
+
+  test('a fila sobrevive ao app ser fechado (novo controlador, mesma conta)', () async {
+    await startJourney();
+    backend.offline = true;
+    await c.confirmArrival([c.journey!.stops.first]);
+    await settle();
+    expect(c.pendingCount, 1);
+    c.dispose();
+
+    c = build();
+    await c.start();
+    expect(c.pendingCount, 1);
+    expect(c.journey?.stops.first.status, 'arrived');
+    backend.offline = false;
+    await c.drainOutbox();
+    expect(c.pendingCount, 0);
+  });
+
+  test('encerrar com registros pendentes é recusado e o rastreamento continua', () async {
+    await startJourney();
+    backend.offline = true;
+    await c.confirmArrival([c.journey!.stops.first]);
+    await settle();
+    backend.offline = false;
+    backend.runError = const PostgrestException(message: 'rejeitado', code: 'P0001');
+    await c.finishJourney('');
+    expect(backend.finished, 0);
+    expect(tracker.tracking, isTrue);
+  });
+
+  test('encerrar com coleta ainda sem recebimento é recusado', () async {
+    await startJourney();
+    await c.finishJourney('');
+    expect(backend.finished, 0);
+    expect(c.message, isNotEmpty);
+    expect(tracker.tracking, isTrue);
+  });
+
+  test('ao encerrar a jornada o rastreamento para por completo', () async {
+    backend.snap = snapshotJson(jobs: [jobJson('j1', status: 'received')]);
+    await startJourney();
+    expect(tracker.tracking, isTrue);
+    await c.finishJourney('ok');
+    expect(backend.finished, 1);
+    expect(tracker.tracking, isFalse);
+    expect(await c.tracking.readIntent(), isNull);
+    expect(c.journey, isNull);
+  });
+
+  test('sair da conta desliga o rastreamento e apaga os dados de clientes em cache', () async {
+    await startJourney();
+    expect(await local.read('snapshot_user-1_org-1'), isNotNull);
+    await c.logout();
+    expect(tracker.tracking, isFalse);
+    expect(c.phase, AppPhase.signedOut);
+    expect(await local.read('snapshot_user-1_org-1'), isNull);
+    expect(await local.read('access_user-1'), isNull);
+  });
+
+  test('sair da conta preserva registros ainda não enviados', () async {
+    await startJourney();
+    backend.offline = true;
+    await c.confirmArrival([c.journey!.stops.first]);
+    await settle();
+    await c.logout();
+    expect(await local.read('outbox_user-1'), isNotNull);
+  });
+
+  test('sem internet na abertura usa os dados guardados e não derruba o rastreamento', () async {
+    await startJourney();
+    c.dispose();
+    tracker.tracking = false; // aparelho reiniciou
+    backend.offline = true;
+    c = build();
+    await c.start();
+    expect(c.phase, AppPhase.ready);
+    expect(c.online, isFalse);
+    expect(c.journey?.started, isTrue);
+    expect(tracker.tracking, isTrue);
+  });
+
+  test('entrega de equipamento não liberado não pode ser iniciada', () async {
+    backend.snap = snapshotJson(jobs: [jobJson('d1', kind: 'delivery', released: false)]);
+    await c.refresh();
+    await startJourney();
+    await c.startDisplacement(c.journey!.stops.single);
+    await settle();
+    expect(backend.ran, isEmpty);
+    expect(c.journey!.stops.single.status, 'assigned');
+  });
+
+  test('despesa offline fica guardada e é enviada depois', () async {
+    await startJourney();
+    backend.offline = true;
+    await c.addExpense(category: 'toll', amount: 12.5, description: 'Pedágio');
+    await settle();
+    expect(c.pendingCount, 1);
+    backend.offline = false;
+    await c.drainOutbox();
+    expect(c.pendingCount, 0);
+  });
+
+  test('registro recusado pelo servidor vai para a lista de falhas, sem repetir', () async {
+    await startJourney();
+    backend.runError = const PostgrestException(message: 'Regra de negócio', code: 'P0001');
+    await c.confirmArrival([c.journey!.stops.first]);
+    await settle();
+    expect(c.failedOps.length, 1);
+    expect(c.pendingCount, 0);
+    expect(c.journey!.stops.first.status, 'assigned');
+    await c.discardFailed(c.failedOps.first.id);
+    expect(c.failedOps, isEmpty);
+  });
+}

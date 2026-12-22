@@ -255,8 +255,8 @@ begin
  select coalesce(jsonb_agg(to_jsonb(x) order by x.window_start nulls last,x.id),'[]'::jsonb) into jobs from (
   select j.id,j.order_id,j.order_number,j.kind,j.status,j.address,j.window_start,j.window_end,j.notes,j.recipient,
    j.loaded_at,j.arrived_at,j.collected_at,j.finished_at,
-   coalesce(j.pickup_contact,nullif(c.full_name,''),c.trade_name,c.legal_name) as customer_name,
-   coalesce(j.pickup_phone,nullif(c.whatsapp,''),c.phone) as customer_phone,
+   case when j.status in ('assigned','loaded','arrived') then coalesce(j.pickup_contact,nullif(c.full_name,''),c.trade_name,c.legal_name) end as customer_name,
+   case when j.status in ('assigned','loaded','arrived') then coalesce(j.pickup_phone,nullif(c.whatsapp,''),c.phone) end as customer_phone,
    jsonb_build_object(
     'type',coalesce(nullif(ce.equipment_type_name,''),et.name,split_part(j.pickup_equipment,' · ',1)),
     'brand',coalesce(nullif(ce.equipment_brand_name,''),eb.name,nullif(split_part(j.pickup_equipment,' · ',2),'')),

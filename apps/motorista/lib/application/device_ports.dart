@@ -155,6 +155,7 @@ class LabelCache {
   /// Remove etiquetas que não pertencem mais à jornada atual.
   Future<void> prune(Set<String> keep) async {
     final keepNames = keep.map((p) => fileFor(p).path).toSet();
+    if (!await directory.exists()) return;
     await for (final entity in directory.list()) {
       if (entity is File && entity.path.endsWith('.jpg') && !keepNames.contains(entity.path)) {
         await entity.delete();

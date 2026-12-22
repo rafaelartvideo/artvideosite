@@ -28,6 +28,7 @@ class SyncEngine extends ChangeNotifier {
   bool _draining = false;
   String _lastError = '';
 
+  String? get userId => _userId;
   List<PendingOp> get ops => List.unmodifiable(_ops);
   List<PendingOp> get pending => _ops.where((o) => !o.failed && o.kind != OpKind.syncEvidence).toList();
   List<PendingOp> get failed => _ops.where((o) => o.failed).toList();

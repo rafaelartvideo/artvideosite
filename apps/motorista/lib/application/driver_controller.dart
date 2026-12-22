@@ -203,7 +203,20 @@ class DriverController extends ChangeNotifier {
     await _signedOut();
   }
 
+  /// Apaga do aparelho os dados de cliente em cache desta conta (a fila de envio, que ainda
+  /// não foi entregue ao servidor, é preservada).
+  Future<void> _purgeCaches(String? uid) async {
+    if (uid != null) {
+      await local.deletePrefix('access_$uid');
+      await local.deletePrefix('snapshot_${uid}_');
+      await local.deletePrefix('history_${uid}_');
+      await local.deletePrefix('history_detail_${uid}_');
+    }
+    await labels.prune(const {});
+  }
+
   Future<void> _signedOut([String? notice]) async {
+    final uid = backend.userId ?? engine.userId;
     _poll?.cancel();
     _retry?.cancel();
     tracking.unwatch();
@@ -212,6 +225,7 @@ class DriverController extends ChangeNotifier {
     _listeningShift = '';
     await tracking.stopAll();
     await engine.unload();
+    await _purgeCaches(uid);
     _access = {};
     _server = null;
     _confirmed = false;
@@ -241,7 +255,7 @@ class DriverController extends ChangeNotifier {
         final changed = await _drain();
         if (changed) await _loadSnapshot(uid);
       }
-      unawaited(_cacheLabels());
+      unawaited(_cacheLabels().catchError((Object _) {}));
     } finally {
       _refreshing = false;
       notifyListeners();
@@ -259,6 +273,7 @@ class DriverController extends ChangeNotifier {
       // Acesso negado de forma definitiva: nada de rastreamento nem de dados em tela.
       await tracking.stopAll();
       _server = null;
+      await _purgeCaches(uid);
       blockedMessage = e.message;
       phase = AppPhase.blocked;
       notifyListeners();

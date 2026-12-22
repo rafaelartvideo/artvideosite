@@ -9,6 +9,9 @@ abstract class LocalStore {
   Future<void> write(String name, Json data);
   Future<void> delete(String name);
 
+  /// Remove todos os documentos cujo nome começa com [prefix] (dados em cache de uma conta).
+  Future<void> deletePrefix(String prefix);
+
   /// Pasta para arquivos binários (fotos pendentes, etiquetas em cache).
   Directory get filesDir;
 }
@@ -54,6 +57,23 @@ class FileLocalStore implements LocalStore {
     final file = _file(name);
     if (await file.exists()) await file.delete();
   }
+
+  @override
+  Future<void> deletePrefix(String prefix) async {
+    final safe = _safe(prefix);
+    if (!await root.exists()) return;
+    await for (final entity in root.list()) {
+      if (entity is! File) continue;
+      final name = entity.uri.pathSegments.last;
+      if (name.startsWith(safe) && name.endsWith('.json')) {
+        try {
+          await entity.delete();
+        } on FileSystemException {
+          // já removido
+        }
+      }
+    }
+  }
 }
 
 /// Memória, para testes.
@@ -75,4 +95,7 @@ class MemoryLocalStore implements LocalStore {
 
   @override
   Future<void> delete(String name) async => _data.remove(name);
+
+  @override
+  Future<void> deletePrefix(String prefix) async => _data.removeWhere((key, _) => key.startsWith(prefix));
 }
