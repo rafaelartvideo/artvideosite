@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { enforceEmployeeHours } from "../_shared/access-hours-guard.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -349,6 +350,9 @@ Deno.serve(async (req) => {
     const employeeId = String(body?.employee_id ?? "").trim();
 
     if (!uuidPattern.test(organizationId)) return json({ error: "Empresa inválida." }, 400);
+    // Token ainda válido não autoriza operação com service role fora do expediente.
+    const outsideHours = await enforceEmployeeHours(caller.id, organizationId, corsHeaders);
+    if (outsideHours) return outsideHours;
     if (!(await employeeModuleEnabled(organizationId))) {
       return json({ error: "O módulo de funcionários não está disponível para esta empresa." }, 403);
     }

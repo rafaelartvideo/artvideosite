@@ -61,6 +61,7 @@ const ACCESS_HEARTBEAT_MS = 30_000;
 const ACCESS_RESUME_GAP_MS = 3 * 60_000;
 const ACCESS_PRE_DEADLINE_MS = 60_000;
 const ACCESS_RECHECK_EVENT = "unionworld:access-window-recheck";
+const ACCESS_REALTIME_DEBOUNCE_MS = 400;
 
 // Preserve an already authorized CRM session only for transient infrastructure
 // failures. Authorization denials and unexpected errors remain fail-closed.
@@ -577,6 +578,26 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
     };
     const timer = window.setInterval(heartbeat, ACCESS_HEARTBEAT_MS);
     const onForcedRecheck = () => { void checkWindow(); };
+    // O gestor alterou a escala deste usuário: o banco registra um sinal mínimo
+    // (sem horários) e o Realtime o entrega só ao próprio usuário. Um canal por
+    // sessão, sem polling adicional; rajadas de alterações viram uma consulta.
+    let realtimeTimer: number | null = null;
+    const onScheduleSignal = () => {
+      if (realtimeTimer !== null) window.clearTimeout(realtimeTimer);
+      realtimeTimer = window.setTimeout(() => {
+        realtimeTimer = null;
+        void checkWindow();
+      }, ACCESS_REALTIME_DEBOUNCE_MS);
+    };
+    const scheduleChannel = supabase
+      .channel(`access-schedule:${session.user.id}`)
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "employee_crm_access_revision",
+        filter: `user_id=eq.${session.user.id}`,
+      }, onScheduleSignal)
+      .subscribe();
     window.addEventListener("focus", onReturn);
     window.addEventListener("online", onReturn);
     window.addEventListener("pageshow", onReturn);
@@ -585,6 +606,8 @@ export function AuthProvider({ children, scope = "crm" }: { children: ReactNode;
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      if (realtimeTimer !== null) window.clearTimeout(realtimeTimer);
+      void supabase.removeChannel(scheduleChannel);
       window.removeEventListener("focus", onReturn);
       window.removeEventListener("online", onReturn);
       window.removeEventListener("pageshow", onReturn);
