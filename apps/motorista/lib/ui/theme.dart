@@ -1,0 +1,109 @@
+import 'package:material_ui/material_ui.dart';
+
+/// Identidade visual do Union World: azul institucional, base escura azulada e cantos suaves.
+const brandBlue = Color(0xFF0131CD);
+
+class UwColors extends ThemeExtension<UwColors> {
+  const UwColors({required this.success, required this.warning, required this.danger, required this.muted});
+  final Color success;
+  final Color warning;
+  final Color danger;
+  final Color muted;
+
+  @override
+  UwColors copyWith({Color? success, Color? warning, Color? danger, Color? muted}) => UwColors(
+    success: success ?? this.success,
+    warning: warning ?? this.warning,
+    danger: danger ?? this.danger,
+    muted: muted ?? this.muted,
+  );
+
+  @override
+  UwColors lerp(ThemeExtension<UwColors>? other, double t) => this;
+}
+
+extension UwTheme on BuildContext {
+  UwColors get uw => Theme.of(this).extension<UwColors>()!;
+  ColorScheme get scheme => Theme.of(this).colorScheme;
+  TextTheme get text => Theme.of(this).textTheme;
+}
+
+ThemeData buildTheme(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  final surface = dark ? const Color(0xFF111827) : Colors.white;
+  final background = dark ? const Color(0xFF0A101C) : const Color(0xFFF5F7FA);
+  final muted = dark ? const Color(0xFF172136) : const Color(0xFFE9EDF4);
+  final scheme = ColorScheme.fromSeed(
+    seedColor: brandBlue,
+    brightness: brightness,
+  ).copyWith(
+    primary: dark ? const Color(0xFF6C8CFF) : brandBlue,
+    onPrimary: dark ? const Color(0xFF0A101C) : Colors.white,
+    surface: surface,
+    onSurface: dark ? const Color(0xFFE6EAF2) : const Color(0xFF0F172A),
+    surfaceContainerHighest: muted,
+    outlineVariant: dark ? const Color(0xFF243049) : const Color(0xFFDDE3EE),
+    error: dark ? const Color(0xFFFF8A8A) : const Color(0xFFC62828),
+  );
+  const radius = BorderRadius.all(Radius.circular(12));
+  return ThemeData(
+    useMaterial3: true,
+    brightness: brightness,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: background,
+    visualDensity: VisualDensity.compact,
+    extensions: [
+      UwColors(
+        success: dark ? const Color(0xFF4ADE80) : const Color(0xFF15803D),
+        warning: dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+        danger: scheme.error,
+        muted: dark ? const Color(0xFF93A0B8) : const Color(0xFF5B6475),
+      ),
+    ],
+    appBarTheme: AppBarTheme(
+      backgroundColor: background,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scheme.onSurface),
+    ),
+    cardTheme: CardThemeData(
+      color: surface,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: muted,
+      border: const OutlineInputBorder(borderRadius: radius, borderSide: BorderSide.none),
+      focusedBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: scheme.primary, width: 1.5)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(46),
+        shape: const RoundedRectangleBorder(borderRadius: radius),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(44),
+        shape: const RoundedRectangleBorder(borderRadius: radius),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: surface,
+      indicatorColor: scheme.primary.withValues(alpha: 0.16),
+      labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+    ),
+    dividerTheme: DividerThemeData(color: scheme.outlineVariant, space: 1),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+  );
+}

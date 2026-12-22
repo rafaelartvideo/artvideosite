@@ -1,22 +1,39 @@
 name: motorista_union
-description: Motorista Union — jornadas e logística.
+description: Union Motorista — jornadas, coletas e entregas do Union World.
 publish_to: none
-version: 1.0.0+1
+# Versão de exibição + número de build. A CI sobrescreve o build com --build-number.
+version: 1.1.0+1
+
 environment:
-  sdk: '>=3.13.0 <4.0.0'
+  sdk: ^3.13.0
   flutter: '>=3.47.0'
+
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   supabase_flutter: 2.18.5
-  flutter_secure_storage: ^9.2.4
+  flutter_secure_storage: ^11.2.0
   traccar_client_sdk: 1.1.5
-  image_picker: ^1.2.1
-  url_launcher: ^6.3.2
-  uuid: ^4.5.2
-  intl: ^0.20.2
+  image_picker: ^1.2.4
+  url_launcher: ^6.3.3
+  uuid: ^4.7.0
+  intl: ^0.20.3
+  path_provider: ^2.1.7
+  connectivity_plus: ^7.3.1
+  package_info_plus: ^10.2.2
+  permission_handler: ^13.1.1
+  http: ^1.7.0
+  geolocator: ^14.2.0
+  material_ui: ^1.14.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_lints: ^6.0.0
+
 flutter:
   uses-material-design: true
+  assets:
+    - assets/brand/

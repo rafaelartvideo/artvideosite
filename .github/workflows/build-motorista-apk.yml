@@ -1,4 +1,13 @@
-name: Build Motorista Union APK
+name: Build Union Motorista APK
+
+# Pipeline do aplicativo Android, independente da publicação do CRM e do site
+# (deploy-hostgator.yml). Uma falha aqui nunca bloqueia o deploy dos sites, e vice-versa.
+#
+# - Pull request / branch: analisa, testa e gera um APK de piloto (assinatura de depuração,
+#   outro applicationId) só como artefato.
+# - main: com a chave de distribuição nos segredos do repositório, gera o APK oficial, confere a
+#   assinatura e publica na release fixa `union-motorista-app` (o CRM e o aplicativo apontam
+#   para ela).
 on:
   workflow_dispatch:
   push:
@@ -10,15 +19,47 @@ on:
     paths:
       - 'apps/motorista/**'
       - '.github/workflows/build-motorista-apk.yml'
+
 permissions:
   contents: read
+
 concurrency:
   group: motorista-apk-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+  ANDROID_PLATFORM: 'platforms;android-37.0'
+  ANDROID_BUILD_TOOLS_VERSION: '37.0.0'
+  RELEASE_TAG: union-motorista-app
+
 jobs:
-  android:
+  verify:
+    name: Analisar e testar
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/motorista
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  build:
+    name: Gerar APK
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+      version: ${{ steps.meta.outputs.version }}
     defaults:
       run:
         working-directory: apps/motorista
@@ -30,66 +71,149 @@ jobs:
           java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.47.9'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - name: Generate Android host
+
+      - name: Android SDK (plataforma 37 e build-tools)
         run: |
-          flutter create --platforms=android --org br.com.unionworld --project-name motorista_union --no-pub .
-          rm -f test/widget_test.dart
-      - name: Prepare signing and Android host
-        env:
-          KEYSTORE_BASE64: ${{ secrets.MOTORISTA_KEYSTORE_BASE64 }}
-          MOTORISTA_STORE_PASSWORD: ${{ secrets.MOTORISTA_STORE_PASSWORD }}
-          MOTORISTA_KEY_ALIAS: ${{ secrets.MOTORISTA_KEY_ALIAS }}
-          MOTORISTA_KEY_PASSWORD: ${{ secrets.MOTORISTA_KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            export MOTORISTA_KEYSTORE_PATH="$RUNNER_TEMP/motorista-release.jks"
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$MOTORISTA_KEYSTORE_PATH"
-            chmod 600 "$MOTORISTA_KEYSTORE_PATH"
-            printf 'MOTORISTA_KEYSTORE_PATH=%s\n' "$MOTORISTA_KEYSTORE_PATH" >> "$GITHUB_ENV"
-            echo "APK_NAME=Motorista-Union" >> "$GITHUB_ENV"
-          else
-            echo "APK_NAME=Motorista-Union-Piloto" >> "$GITHUB_ENV"
-          fi
-          python tool/configure_android.py
-      - name: Dependencies and static analysis
-        run: |
-          flutter pub get
-          flutter analyze
-          flutter test
-      - name: Install Android SDK
-        run: |
+          set -euo pipefail
           SDK_ROOT="$RUNNER_TEMP/android-sdk"
           mkdir -p "$SDK_ROOT/cmdline-tools"
           curl --fail --location --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip -o "$RUNNER_TEMP/android-tools.zip"
           unzip -q "$RUNNER_TEMP/android-tools.zip" -d "$SDK_ROOT/cmdline-tools"
           mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          (set +o pipefail; yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses)
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platform-tools' 'platforms;android-37' 'build-tools;37.0.0'
+          (set +o pipefail; yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null)
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platform-tools' "$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS_VERSION"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          flutter config --android-sdk "$SDK_ROOT" 
-      - name: Build APK
+          flutter config --android-sdk "$SDK_ROOT"
+
+      - name: Configuração do servidor (chave pública do projeto)
+        run: |
+          node -e '
+            const fs = require("fs");
+            const source = fs.readFileSync("../../utils/supabase/info.tsx", "utf8");
+            const project = /projectId\s*=\s*"([^"]+)"/.exec(source)?.[1];
+            const key = /publicAnonKey\s*=\s*"([^"]+)"/.exec(source)?.[1];
+            if (!project || !key) { console.error("info.tsx sem projectId/publicAnonKey"); process.exit(1); }
+            fs.writeFileSync("build-config.json", JSON.stringify({ SUPABASE_URL: `https://${project}.supabase.co`, SUPABASE_ANON_KEY: key }));
+          '
+
+      - name: Chave de assinatura (somente main)
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MOTORISTA_KEYSTORE_BASE64 }}
+          MOTORISTA_STORE_PASSWORD: ${{ secrets.MOTORISTA_STORE_PASSWORD }}
+          MOTORISTA_KEY_ALIAS: ${{ secrets.MOTORISTA_KEY_ALIAS }}
+          MOTORISTA_KEY_PASSWORD: ${{ secrets.MOTORISTA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$MOTORISTA_STORE_PASSWORD" ] && [ -n "$MOTORISTA_KEY_ALIAS" ] && [ -n "$MOTORISTA_KEY_PASSWORD" ] \
+             && [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            KEYSTORE="$RUNNER_TEMP/motorista-release.jks"
+            (umask 077; echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE")
+            echo "MOTORISTA_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Sem chave de distribuição neste contexto: será gerado o APK de piloto (não publicável)."
+          fi
+
+      - name: Versão
+        id: meta
+        run: |
+          set -euo pipefail
+          NAME=$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml | head -1)
+          echo "version=$NAME" >> "$GITHUB_OUTPUT"
+          echo "build=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Compilar APK de release
         env:
           MOTORISTA_STORE_PASSWORD: ${{ secrets.MOTORISTA_STORE_PASSWORD }}
           MOTORISTA_KEY_ALIAS: ${{ secrets.MOTORISTA_KEY_ALIAS }}
           MOTORISTA_KEY_PASSWORD: ${{ secrets.MOTORISTA_KEY_PASSWORD }}
         run: |
-          flutter build apk --release --dart-define-from-file=build-config.json --build-number="$GITHUB_RUN_NUMBER"
+          set -euo pipefail
+          flutter pub get
+          flutter build apk --release --dart-define-from-file=build-config.json --build-number="${{ steps.meta.outputs.build }}"
+
+      - name: Conferir assinatura, pacote e versão
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          BT="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apksigner.txt"
+          "$BT/aapt2" dump badging "$APK" | sed -n 1p
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            if grep -qi "Android Debug" "$RUNNER_TEMP/apksigner.txt"; then
+              echo "::error::APK oficial assinado com a chave de depuração."; exit 1
+            fi
+          fi
+
+      - name: Empacotar arquivos de distribuição
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          BUILD="${{ steps.meta.outputs.build }}"
           mkdir -p output
-          cp build/app/outputs/flutter-apk/app-release.apk "output/$APK_NAME.apk"
-          (cd output; sha256sum "$APK_NAME.apk" > SHA256SUMS.txt)
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "output/$APK_NAME.apk"
+          if [ "$SIGNED" = "true" ]; then
+            BASE=UnionMotorista
+          else
+            BASE=UnionMotorista-Piloto
+          fi
+          cp build/app/outputs/flutter-apk/app-release.apk "output/$BASE.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "output/$BASE-$VERSION-b$BUILD.apk"
+          (cd output && sha256sum "$BASE.apk" "$BASE-$VERSION-b$BUILD.apk" > SHA256SUMS.txt)
+          SHA=$(sha256sum "output/$BASE.apk" | cut -d' ' -f1)
+          jq -n --arg version "$VERSION" --argjson build "$BUILD" \
+            --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/UnionMotorista.apk" \
+            --arg sha "$SHA" --arg notes "Versão $VERSION (build $BUILD)" \
+            '{version:$version, build:$build, url:$url, sha256:$sha, notes:$notes}' > output/latest.json
+          cat output/latest.json
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.APK_NAME }}
+          name: union-motorista-apk
           path: apps/motorista/output/
           if-no-files-found: error
-      - name: Clean signing key
+
+      - name: Remover a chave de assinatura
         if: always()
         run: |
           if [ -n "${MOTORISTA_KEYSTORE_PATH:-}" ]; then rm -f "$MOTORISTA_KEYSTORE_PATH"; fi
+
+  publish:
+    name: Publicar release do aplicativo
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: motorista-apk-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: union-motorista-apk
+          path: output
+      - name: Publicar na release fixa
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          FILES=(output/UnionMotorista.apk output/UnionMotorista-*-b*.apk output/SHA256SUMS.txt output/latest.json)
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$RELEASE_TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Union Motorista (Android)" --latest=false \
+              --notes "Aplicativo nativo do motorista. Baixe UnionMotorista.apk no aparelho Android e abra para instalar. latest.json é lido pelo aplicativo para avisar atualizações."
+          fi
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes "Aplicativo nativo do motorista (versão $VERSION). Baixe UnionMotorista.apk no aparelho Android e abra para instalar. latest.json é lido pelo aplicativo para avisar atualizações. Confira o arquivo SHA256SUMS.txt."

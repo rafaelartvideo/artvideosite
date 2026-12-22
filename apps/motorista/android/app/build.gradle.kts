@@ -1,0 +1,64 @@
+plugins {
+    id("com.android.application")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
+// A chave de distribuição nunca fica no repositório: a CI a restaura em arquivo temporário
+// e informa o caminho e as senhas por variáveis de ambiente. Sem chave, o APK é de "piloto":
+// assinatura de depuração e outro applicationId, para nunca colidir com o aplicativo oficial.
+val releaseKeystore: String? = System.getenv("MOTORISTA_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+
+android {
+    namespace = "br.com.unionworld.motorista_union"
+    // O SDK de rastreamento do Traccar exige compileSdk 37 ou superior.
+    compileSdk = 37
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId = "br.com.unionworld.motorista_union"
+        minSdk = 24
+        targetSdk = flutter.targetSdkVersion
+        // versionName vem do pubspec.yaml; versionCode vem de --build-number (número da execução da CI).
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("unionRelease") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("MOTORISTA_STORE_PASSWORD")
+                keyAlias = System.getenv("MOTORISTA_KEY_ALIAS")
+                keyPassword = System.getenv("MOTORISTA_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseKeystore != null) {
+                signingConfig = signingConfigs.getByName("unionRelease")
+            } else {
+                applicationIdSuffix = ".pilot"
+                versionNameSuffix = "-piloto"
+                signingConfig = signingConfigs.getByName("debug")
+            }
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+flutter {
+    source = "../.."
+}
