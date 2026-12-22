@@ -87,7 +87,8 @@ test('recordings table plays inline with one persistent player and queries only 
  assert.match(customer,/{open&&<AdminDialog/);
  assert.match(customer,/{open\?list:/);
  const modal=readFileSync('src/features/telephony/presentation/UnionPbxSettingsDialog.tsx','utf8');
- assert.match(modal,/{authorized&&section\?/);
+ assert.match(modal,/:authorized&&section\?/);
+ assert.match(modal,/<AdminModalMenu/);
  assert.match(modal,/section==="gravacoes"\?<Recordings/);
  assert.match(page,/Atualizar gravações/);
 });
@@ -112,3 +113,4 @@ test('recordings dialog respects shell height and General retains intrinsic heig
  assert.ok(page.includes("embedded&&tab==='recordings'"));
  assert.doesNotMatch(dialog,/!max-h-\[calc\(100dvh-1\.5rem\)\]/);
 });
+
