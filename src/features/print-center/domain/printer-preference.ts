@@ -93,6 +93,14 @@ export function resolveStationDestination(servers:SharedPrinterServer[],saved:st
  return own.length===1?own[0].value:"choose";
 }
 
+// A deliberately chosen browser/user/company default can use the HTTPS queue
+// when loopback is blocked. Never infer a station from an online server alone.
+export function resolveQuickPrintDestination(servers:SharedPrinterServer[],saved:string,local:LocalPrintStation|null,mobile=false):string{
+ if(local||mobile)return resolveStationDestination(servers,saved,local,mobile);
+ if(saved!=="none")return availableSharedPrinter(servers,saved)?saved:"browser";
+ return printerOptions(servers).some(p=>p.online)?"choose":"browser";
+}
+
 // A configured physical-printer offset replaces the legacy/model offset, not adds to it.
 // Keep the original design in history and templates; only calibrate the outgoing raster.
 export function calibratedLabelDesign<T extends {paper:{offset:number}}>(design:T,server:SharedPrinterServer,printer:string):T{

@@ -253,6 +253,9 @@ test("impressão rápida mantém ações distintas e navegação sem rodapé dup
  assert.match(page,/role="toolbar" aria-label="Formatação do conteúdo"/);
  assert.match(page,/key:"underline",label:"Sublinhado"/);
  assert.match(page,/footer=\{tab==="editor"\?/);
+ assert.match(page,/\{quick\?vars\.length>0[\s\S]*?:<section[^>]+aria-label="Variáveis e lote"/);
+ assert.match(page,/AdminFieldLabel label=\{element\.kind==="barcode"\?"Conteúdo \(Code 39\)":"Conteúdo"\}/);
+ assert.match(page,/justify-center gap-1" role="toolbar"/);
  assert.match(page,/ariaLabel="Inserir variável"/);
  assert.match(page,/aria-expanded=\{sourceOpen\}/);
  assert.match(page,/aria-label="Remover lote"/);
@@ -269,7 +272,9 @@ test("personalização e configurações preservam a impressão direta",()=>{
  const canvas=readFileSync(root+"presentation/LabelCanvas.tsx","utf8");
  assert.match(canvas,/textDecoration=\{e\.underline/);
  assert.match(page,/probeLocalPrintStation\(\)/);
- assert.match(page,/actualPrinter==="browser"&&fresh\.some/);
+ assert.match(page,/!quick&&actualPrinter==="browser"&&fresh\.some/);
+ assert.match(page,/resolveQuickPrintDestination\(fresh,preferred,local,mobile\)/);
+ assert.match(page,/if\(rememberDestination\)rememberPrinter\(actualPrinter\)/);
  assert.match(page,/Nenhuma impressão pelo navegador foi iniciada/);
  assert.match(page,/Configurações de impressão/);
  assert.match(page,/Novo modelo/);
@@ -283,4 +288,22 @@ test("exclusão lógica de servidor não remove o histórico",()=>{
  assert.match(dispatch,/eq\("archived",false\)/);
  assert.match(sql,/check \(not archived or not enabled\)/);
  assert.doesNotMatch(sql,/delete from/i);
+});
+
+test("impressão rápida reutiliza preferência explícita apenas enquanto disponível e respeita identificação local",async()=>{
+ const src=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(src,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const a={id:"a",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+ const b={...a,id:"b",name:"Bancada"};
+ const va=JSON.stringify(["a","L42"]),vb=JSON.stringify(["b","L42"]);
+ assert.equal(p.resolveQuickPrintDestination([a,b],va,null),va);
+ assert.equal(p.resolveQuickPrintDestination([a], "none",null),"choose");
+ assert.equal(p.resolveQuickPrintDestination([a,b], "none",null),"choose");
+ assert.equal(p.resolveQuickPrintDestination([a,b],va,{serverId:"b",printer:"L42"}),vb);
+ assert.equal(p.resolveQuickPrintDestination([a,b],va,{serverId:"foreign",printer:"L42"}),"browser");
+ assert.equal(p.resolveQuickPrintDestination([{...a,enabled:false},b],va,null),"browser");
+ assert.equal(p.resolveQuickPrintDestination([{...a,last_seen_at:null},b],va,null),"browser");
+ assert.equal(p.resolveQuickPrintDestination([{...a,printers:["A4"]},b],va,null),"browser");
+ assert.equal(p.resolveQuickPrintDestination([],va,null),"browser");
 });
