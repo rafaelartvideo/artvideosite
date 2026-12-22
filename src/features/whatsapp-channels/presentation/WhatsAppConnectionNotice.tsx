@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleAlert } from "lucide-react";
+import { formatPhone } from "@/shared/domain/formatters";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { operateWhatsAppChannel, type WhatsAppChannel } from "../infrastructure/whatsapp-channels.repository";
 import { disconnectedServiceChannel, serviceChannelToCheck } from "../domain/whatsapp-connection-health";
 
 const CHECK_INTERVAL = 120_000;
+
+function formatNoticePhone(value: string | null | undefined): string {
+  if (!value) return "—";
+  const digits = value.split("@")[0].replace(/\D/g, "");
+  const national = digits.startsWith("55") && (digits.length === 12 || digits.length === 13)
+    ? digits.slice(2) : digits;
+  return national.length === 10 || national.length === 11 ? formatPhone(national) : value;
+}
 
 export function WhatsAppConnectionNotice({ organizationId, onOpenConnections }: {
   organizationId: string;
@@ -53,7 +62,7 @@ export function WhatsAppConnectionNotice({ organizationId, onOpenConnections }: 
           notified.current = null;
         } else if (notified.current !== offline.id) {
           notified.current = offline.id;
-          notifyAdmin(`WhatsApp desconectado: ${offline.display_name} (${offline.phone}). Verifique as conexões.`, "error");
+          notifyAdmin(`WhatsApp desconectado: ${offline.display_name} (${formatNoticePhone(offline.phone)}). Verifique as conexões.`, "error");
         }
       } catch {
         // Falha de consulta não comprova desconexão do número.
@@ -81,7 +90,7 @@ export function WhatsAppConnectionNotice({ organizationId, onOpenConnections }: 
   return <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-foreground sm:px-6">
     <div className="flex min-w-0 items-center gap-2">
       <CircleAlert size={18} className="shrink-0 text-amber-600 dark:text-amber-400" />
-      <span><strong>WhatsApp desconectado:</strong> {disconnected.display_name} ({disconnected.phone}).</span>
+      <span><strong>WhatsApp desconectado:</strong> {disconnected.display_name} ({formatNoticePhone(disconnected.phone)}).</span>
     </div>
     <AdminButton variant="secondary" size="sm" onClick={onOpenConnections}>Ver conexões</AdminButton>
   </div>;
