@@ -35,3 +35,14 @@ test("Migração retira somente unicidade global do documento, mantendo índices
   assert.doesNotMatch(migration,/alter table[^;]*disable row level security/i);
   assert.doesNotMatch(migration,/drop (?:table|policy|trigger)/i);
 });
+
+
+test("Consulta CPF mantém ação alinhada ao campo e feedback na camada global",async()=>{
+  assert.match(editor,/<AdminFieldLabel label="CPF" required htmlFor="partner-company-cpf" \/>/);
+  assert.match(editor,/grid-cols-\[minmax\(0,1fr\)_auto\] items-start gap-2/);
+  assert.match(editor,/<FCpfInput id="partner-company-cpf" required error=\{errors.document\}/);
+  assert.match(editor,/className="!h-10 shrink-0[^"]*">Consultar/);
+  assert.match(editor,/notifyAdmin\(\s*result.birthDate[\s\S]*?"success",\s*\)/);
+  assert.doesNotMatch(editor,/<Toast|setToast/);
+  assert.ok((await transformWithEsbuild(editor,"PartnerCompanyEditorPage.tsx",{loader:"tsx"})).code);
+});

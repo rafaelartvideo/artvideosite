@@ -17,8 +17,8 @@ import {
 import { AddressFields } from "@/shared/ui/address/AddressFields";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminCard, AdminCardContent, AdminCardHeader, AdminIconButton, AdminPage, AdminSegmentedControl, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
-import { Toast } from "@/shared/ui/admin/AdminFeedback";
-import { FCnpjInput, FCpfInput, FEmailInput, FInput, FIntegerInput, FPhoneInput, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { AdminFieldLabel, FCnpjInput, FCpfInput, FEmailInput, FInput, FIntegerInput, FPhoneInput, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { ImageUpload } from "@/shared/ui/admin/AdminMedia";
 import {
   createPartnerCompany,
@@ -177,7 +177,6 @@ export function PartnerCompanyEditorPage({
   const [saving, setSaving] = useState(false);
   const [consultingCpf, setConsultingCpf] = useState(false);
   const [consultingCnpj, setConsultingCnpj] = useState(false);
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const lastCnpjLookupRef = useRef("");
 
   useEffect(() => {
@@ -185,7 +184,6 @@ export function PartnerCompanyEditorPage({
     const draft = toDraft(company);
     setForm(draft);
     setErrors({});
-    setToast(null);
     setMonitoringTypes([]);
     lastCnpjLookupRef.current = normalizeDigits(draft.document);
   }, [open, company]);
@@ -227,7 +225,7 @@ export function PartnerCompanyEditorPage({
             state: data.state || current.state,
           };
         });
-        setToast({ msg: "CNPJ consultado e dados preenchidos automaticamente.", type: "success" });
+        notifyAdmin("CNPJ consultado e dados preenchidos automaticamente.", "success");
       })
       .catch(error => {
         if (!active) return;
@@ -235,7 +233,7 @@ export function PartnerCompanyEditorPage({
         if (/cnpj.*(?:não encontrado|inválido)|(?:não encontrado|inválido).*cnpj/i.test(message)) {
           setErrors(current => ({ ...current, document: message }));
         } else {
-          setToast({ msg: message, type: "error" });
+          notifyAdmin(message, "error");
         }
       })
       .finally(() => {
@@ -261,7 +259,7 @@ export function PartnerCompanyEditorPage({
 
   const lookupCpfIdentity = async () => {
     if (!activeOrganizationId) {
-      setToast({ msg: "Selecione a organização da plataforma antes de consultar o CPF.", type: "error" });
+      notifyAdmin("Selecione a organização da plataforma antes de consultar o CPF.", "error");
       return;
     }
     if (!isValidCpf(form.document)) {
@@ -283,12 +281,12 @@ export function PartnerCompanyEditorPage({
         };
       });
       setErrors(current => ({ ...current, name: undefined, birthDate: undefined }));
-      setToast({
-        msg: result.birthDate
+      notifyAdmin(
+        result.birthDate
           ? "Nome e data de nascimento preenchidos pela consulta de CPF."
           : "Nome preenchido pela consulta de CPF.",
-        type: "success",
-      });
+        "success",
+      );
     } catch (error) {
       setErrors(current => ({
         ...current,
@@ -391,7 +389,7 @@ export function PartnerCompanyEditorPage({
       if (normalizedError.code === "duplicate_document") {
         setErrors(current => ({ ...current, document: normalizedError.message }));
       } else {
-        setToast({ msg: normalizedError.message, type: "error" });
+        notifyAdmin(normalizedError.message, "error");
       }
     } finally {
       setSaving(false);
@@ -407,7 +405,6 @@ export function PartnerCompanyEditorPage({
     maxW="max-w-5xl"
     fullPage
   >
-    {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     <div className="space-y-5 p-4 sm:p-5">
       <AdminCard>
         <AdminCardHeader>
@@ -430,9 +427,10 @@ export function PartnerCompanyEditorPage({
 
             {form.personType === "PF" ? <>
               <div className="min-w-0">
-                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-                  <FCpfInput label="CPF" required error={errors.document} value={form.document} onChange={(event: any) => setField("document", event.target.value)} />
-                  <AdminButton variant="secondary" size="sm" loading={consultingCpf} loadingText="Consultar" onClick={() => void lookupCpfIdentity()} disabled={saving || !isValidCpf(form.document)} className="h-[42px] shrink-0 border-primary/30 px-4 text-primary hover:bg-primary/5">Consultar</AdminButton>
+                <AdminFieldLabel label="CPF" required htmlFor="partner-company-cpf" />
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                  <FCpfInput id="partner-company-cpf" required error={errors.document} value={form.document} onChange={(event: any) => setField("document", event.target.value)} />
+                  <AdminButton variant="secondary" size="sm" loading={consultingCpf} loadingText="Consultar" onClick={() => void lookupCpfIdentity()} disabled={saving || !isValidCpf(form.document)} className="!h-10 shrink-0 border-primary/30 px-4 text-primary hover:bg-primary/5">Consultar</AdminButton>
                 </div>
               </div>
               <FInput label="Nome completo" required error={errors.name} value={form.name} onChange={(event: any) => setField("name", event.target.value)} />

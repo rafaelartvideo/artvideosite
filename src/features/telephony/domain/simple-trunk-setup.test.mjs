@@ -99,12 +99,12 @@ test('registered account mode stores one public DID rather than the long SIP use
  assert.throws(()=>m.configureSimpleInbound(a.document,a.connectionId,{...settings,numbers:'7931422005,7931422006'},[queue],ids),/único/);
 });
 
-test('PBX settings use the shared menu and keep the legacy inbound permission boundary',async()=>{
+test('PBX settings open directly and keep only internal navigation and the legacy inbound permission boundary',async()=>{
  const source=readFileSync('src/features/telephony/presentation/UnionPbxSettingsDialog.tsx','utf8');
  assert.match(source,/<AdminModalMenu/);
- assert.match(source,/onBack=\{menu\|\|compactFlow\?undefined:returnToMenu\}/);
+ assert.match(source,/onBack=\{section==="entrada"&&canManage\?\(\)=>openSection\("troncos"\):undefined\}/);
  assert.match(source,/onOpenInbound=\{canManageInbound\?/);
  assert.match(source,/section==="entrada"\?canManageInbound/);
- assert.match(source,/aria-label="Configurações do PABX"/);
+ assert.doesNotMatch(source,/settingsItems|returnToMenu|aria-label="Configurações do PABX"/);
  assert.ok((await transformWithEsbuild(source,'settings-menu.tsx',{loader:'tsx',jsx:'automatic'})).code);
 });
