@@ -111,3 +111,18 @@ test("modais do CRM usam transição curta tokenizada e respeitam reduced-motion
   assert.ok(css.includes("var(--motion-duration-overlay-in)") && css.includes("var(--motion-duration-overlay-out)"));
   assert.doesNotMatch(css, /admin-dialog-no-animation/);
 });
+
+test("botão de conclusão mantém ícone e texto juntos e preserva o gap nos estados", () => {
+  const button = read("src/features/orders/presentation/OrderConclusionButton.tsx");
+  assert.doesNotMatch(button, /border-r|transition-all/);
+  assert.match(button, /<CircleCheck/);
+  const layout = read("src/shared/ui/admin/AdminLayout.tsx");
+  assert.match(layout, /inline-grid min-w-0 items-center justify-items-center gap-\[inherit\]/);
+});
+
+test("indicador não desliza em redimensionamentos da mesma subseção", () => {
+  const indicator = read("src/shared/ui/motion/sliding-indicator.tsx");
+  assert.match(indicator, /const changedItem = previousActive\.current !== null && previousActive\.current !== active/);
+  assert.match(indicator, /setReady\(changedItem\)/);
+  assert.doesNotMatch(indicator, /setReady\(true\)/);
+});
