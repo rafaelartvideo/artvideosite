@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/core/auth/access.dart';
 import 'package:motorista_union/core/auth/auth_backend.dart';

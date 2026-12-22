@@ -1,4 +1,4 @@
-name: Build Union Motorista APK
+name: Build Union World APK
 
 # Pipeline do aplicativo Android, independente da publicação do CRM e do site
 # (deploy-hostgator.yml). Uma falha aqui nunca bloqueia o deploy dos sites, e vice-versa.
@@ -8,6 +8,13 @@ name: Build Union Motorista APK
 # - main: com a chave de distribuição nos segredos do repositório, gera o APK oficial, confere a
 #   assinatura e publica na release fixa `union-motorista-app` (o CRM e o aplicativo apontam
 #   para ela).
+#
+# O aplicativo agora se chama Union World (módulo Motorista e futuros módulos), mas a release, o
+# nome do arquivo (UnionMotorista.apk), o applicationId e a chave de assinatura continuam os
+# mesmos do aplicativo já distribuído: quem já o instalou atualiza por cima, sem desinstalar, e
+# os links do CRM seguem válidos. Antes de publicar, o pipeline compara o APK novo com o último
+# publicado (mesmo pacote, mesmo certificado, versionCode maior) e falha se a atualização por
+# cima deixaria de funcionar.
 on:
   workflow_dispatch:
   push:
@@ -150,7 +157,41 @@ jobs:
             if grep -qi "Android Debug" "$RUNNER_TEMP/apksigner.txt"; then
               echo "::error::APK oficial assinado com a chave de depuração."; exit 1
             fi
+            BADGING=$("$BT/aapt2" dump badging "$APK")
+            PACKAGE=$(echo "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+            LABEL=$(echo "$BADGING" | sed -n "s/^application-label:'\([^']*\)'.*/\1/p" | head -1)
+            if [ "$PACKAGE" != "br.com.unionworld.motorista_union" ]; then
+              echo "::error::applicationId inesperado ($PACKAGE): quem já instalou não conseguiria atualizar."; exit 1
+            fi
+            if [ "$LABEL" != "Union World" ]; then
+              echo "::error::Nome do aplicativo inesperado ($LABEL)."; exit 1
+            fi
           fi
+
+      - name: Conferir atualização por cima da versão publicada
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          BT="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          PREVIOUS="$RUNNER_TEMP/previous.apk"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/UnionMotorista.apk"
+          if ! curl --fail --location --silent --show-error --retry 3 -o "$PREVIOUS" "$URL"; then
+            echo "::notice::Nenhuma versão publicada anterior: primeira publicação, nada a comparar."
+            exit 0
+          fi
+          cert() { "$BT/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -1; }
+          field() { "$BT/aapt2" dump badging "$1" | sed -n "s/^package:.* $2='\([^']*\)'.*/\1/p" | head -1; }
+          NEW_CERT=$(cert "$APK"); OLD_CERT=$(cert "$PREVIOUS")
+          NEW_PKG=$(field "$APK" name); OLD_PKG=$(field "$PREVIOUS" name)
+          NEW_CODE=$(field "$APK" versionCode); OLD_CODE=$(field "$PREVIOUS" versionCode)
+          echo "pacote: $OLD_PKG -> $NEW_PKG | versionCode: $OLD_CODE -> $NEW_CODE"
+          echo "certificado anterior: $OLD_CERT"; echo "certificado novo:     $NEW_CERT"
+          [ -n "$NEW_CERT" ] && [ -n "$OLD_CERT" ] || { echo "::error::Não foi possível ler o certificado."; exit 1; }
+          [ "$NEW_PKG" = "$OLD_PKG" ] || { echo "::error::Pacote diferente do publicado: a atualização por cima falharia."; exit 1; }
+          [ "$NEW_CERT" = "$OLD_CERT" ] || { echo "::error::Certificado diferente do publicado: o Android recusaria a atualização."; exit 1; }
+          [ "$NEW_CODE" -gt "$OLD_CODE" ] || { echo "::error::versionCode ($NEW_CODE) não é maior que o publicado ($OLD_CODE)."; exit 1; }
+          echo "Atualização por cima compatível."
 
       - name: Empacotar arquivos de distribuição
         env:
@@ -213,7 +254,7 @@ jobs:
             gh release upload "$RELEASE_TAG" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$RELEASE_TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Union Motorista (Android)" --latest=false \
-              --notes "Aplicativo nativo do motorista. Baixe UnionMotorista.apk no aparelho Android e abra para instalar. latest.json é lido pelo aplicativo para avisar atualizações."
+              --title "Union World (Android)" --latest=false \
+              --notes "Aplicativo Union World (módulo Motorista). Baixe UnionMotorista.apk no aparelho Android e abra para instalar. latest.json é lido pelo aplicativo para avisar atualizações."
           fi
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes "Aplicativo nativo do motorista (versão $VERSION). Baixe UnionMotorista.apk no aparelho Android e abra para instalar. latest.json é lido pelo aplicativo para avisar atualizações. Confira o arquivo SHA256SUMS.txt."
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes "Aplicativo Union World (versão $VERSION). Baixe UnionMotorista.apk no aparelho Android e abra para instalar. latest.json é lido pelo aplicativo para avisar atualizações. Confira o arquivo SHA256SUMS.txt."

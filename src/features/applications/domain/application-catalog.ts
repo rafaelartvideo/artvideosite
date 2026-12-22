@@ -16,8 +16,8 @@ export type ApplicationDefinition = {
 export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
   {
     id: "union-motorista",
-    name: "Union Motorista",
-    description: "Jornadas, coletas, entregas, evidências e rastreamento durante o atendimento em campo.",
+    name: "Union World",
+    description: "Aplicativo corporativo do Union World. Hoje com o módulo Motorista: jornadas, coletas, entregas, evidências e rastreamento durante o atendimento em campo. Novos módulos chegam pelo mesmo aplicativo.",
     platform: "Android",
     releaseTag: "union-motorista-app",
     assetName: "UnionMotorista.apk",
@@ -29,7 +29,7 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
     tutorial: [
       { title: "Configurar o motorista no CRM", text: "Em Ferramentas → Mapa de Campo → Motoristas, abra Configurar e vincule ou gere o rastreador Traccar Client do motorista. O aplicativo usa esse vínculo; o app Traccar separado não é necessário." },
       { title: "Baixar e instalar", text: "No Android, toque em Baixar aplicativo ou leia o QR Code. Abra UnionMotorista.apk. Se o Android solicitar, permita temporariamente a instalação a partir do navegador de confiança e desative essa permissão depois de instalar." },
-      { title: "Entrar no aplicativo", text: "Abra Union Motorista e use as credenciais de acesso do motorista. Se não houver acesso ou vínculo de GPS, solicite a configuração ao gestor." },
+      { title: "Entrar no aplicativo", text: "Abra o Union World e entre com o mesmo usuário e senha do CRM. O módulo Motorista abre direto quando é o único liberado para você. Se não houver acesso ou vínculo de GPS, solicite a configuração ao gestor." },
       { title: "Conceder as permissões", text: "Autorize localização precisa, localização em segundo plano quando solicitada, notificações e câmera para registrar as evidências. Siga as orientações do próprio aplicativo." },
       { title: "Realizar uma jornada", text: "Abra a jornada atribuída, inicie o percurso e siga as paradas de coleta e entrega. Confirme a chegada e depois a operação, registrando a evidência solicitada." },
       { title: "Encerrar e sincronizar", text: "Ao concluir ou cancelar a jornada, confira que o rastreamento foi encerrado e que as evidências foram sincronizadas. Se estiver sem internet, reconecte para enviar as pendências." },

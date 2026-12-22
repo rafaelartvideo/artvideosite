@@ -1,8 +1,12 @@
-# Union Motorista (Android)
+# Union World (Android)
 
-Aplicativo nativo em Flutter para o motorista do Union World: jornadas, paradas por endereço, confirmação em duas
-etapas com foto, despesas, histórico e rastreamento GPS **somente durante a jornada** (SDK oficial do Traccar,
-serviço em primeiro plano). Funciona sem internet e envia os registros depois, sem duplicar.
+Aplicativo corporativo único do Union World, em Flutter, organizado por módulos. Hoje só o módulo **Motorista**
+está disponível: jornadas, paradas por endereço, confirmação em duas etapas com foto, despesas, histórico e
+rastreamento GPS **somente durante a jornada** (SDK oficial do Traccar, serviço em primeiro plano). Funciona sem
+internet e envia os registros depois, sem duplicar.
+
+A pasta continua `apps/motorista`, o pacote Android `br.com.unionworld.motorista_union`, a release `union-motorista-app`
+e o arquivo `UnionMotorista.apk`: quem já instalou o app anterior atualiza por cima, e os links do CRM seguem válidos.
 
 ## Desenvolvimento
 ```bash
@@ -15,12 +19,16 @@ O APK só é gerado na CI (`.github/workflows/build-motorista-apk.yml`); não é
 `build-config.json` (URL e chave pública do Supabase) é gerado na CI a partir de `utils/supabase/info.tsx`.
 Para rodar num aparelho: `flutter run --dart-define-from-file=build-config.json` com o mesmo arquivo gerado localmente.
 
-## Estrutura
-- `lib/domain`: regras puras (etapas, agrupamento por endereço, fila).
-- `lib/data`: acesso ao Supabase (`driver_api.dart`) e armazenamento local.
-- `lib/application`: controlador, fila de envio, rastreamento, permissões.
-- `lib/ui`: telas e tema.
+## Estrutura (`lib/`)
+- `app/`: `bootstrap` (montagem dos serviços), `routing` (catálogo de módulos e rotas), `shell` (tela de entrada,
+  telas de login/bloqueio/termos, lista de módulos e conta).
+- `core/`: infraestrutura compartilhada. `auth` (sessão, acesso, horário), `modules` (registro e gerenciador),
+  `realtime`, `storage`, `network`, `notifications`, `updates`, `media`, `security`, `config`.
+- `shared/`: tema, widgets, formatadores e utilitários sem regra de negócio.
+- `modules/motorista/`: `domain`, `application`, `infrastructure`, `presentation` e `motorista_module.dart`.
 - Banco: migration `*_driver_app_native.sql`; Edge `driver-evidence-sync`.
+
+Para criar um novo módulo, siga a nota "Aplicativo Union World" do Obsidian (procedimento passo a passo).
 
 ## Versão e assinatura
 - `version` no `pubspec.yaml` (nome). O código de versão é o número da execução do workflow.

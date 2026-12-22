@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readdirSync, readFileSync} from 'node:fs';
 
 const read = (p) => readFileSync(p, 'utf8');
 
@@ -9,7 +9,7 @@ test('app do motorista é nativo e rastreia pelo SDK oficial do Traccar, só dur
   assert.match(pubspec, /traccar_client_sdk:/);
   assert.doesNotMatch(pubspec, /webview/i);
 
-  const tracking = read('apps/motorista/lib/application/tracking.dart');
+  const tracking = read('apps/motorista/lib/modules/motorista/application/tracking.dart');
   assert.ok(tracking.includes('decideTracking'));
   assert.ok(tracking.includes('serverConfirmed'));
   assert.ok(tracking.includes('requestPosition'));
@@ -17,7 +17,7 @@ test('app do motorista é nativo e rastreia pelo SDK oficial do Traccar, só dur
   assert.match(tracking, /journey != null && journey\.started \? TrackingWish\.on : TrackingWish\.off/);
   assert.ok(tracking.includes('await port.stop()'));
 
-  const controller = read('apps/motorista/lib/application/driver_controller.dart');
+  const controller = read('apps/motorista/lib/modules/motorista/application/motorista_controller.dart');
   assert.ok(controller.includes('await tracking.stopAll();'));
   assert.ok(controller.includes('tracking.preflight('));
   assert.ok(controller.includes('_purgeCaches'));
@@ -32,18 +32,21 @@ test('app do motorista é nativo e rastreia pelo SDK oficial do Traccar, só dur
     assert.ok(manifest.includes(permission), `permissão ${permission} ausente`);
   }
   assert.ok(manifest.includes('android:allowBackup="false"'));
-  assert.ok(manifest.includes('Union Motorista'));
+  assert.ok(manifest.includes('android:label="Union World"'));
+  // applicationId preservado: quem já instalou o app atualiza por cima.
+  assert.ok(read('apps/motorista/android/app/build.gradle.kts').includes('applicationId = "br.com.unionworld.motorista_union"'));
 });
 
 test('regras de operação: duas etapas, liberação para entrega e idempotência', () => {
-  const rules = read('apps/motorista/lib/domain/stop_rules.dart');
+  const rules = read('apps/motorista/lib/modules/motorista/domain/stop_rules.dart');
   assert.ok(rules.includes('StopStep.confirmArrival'));
   assert.ok(rules.includes('StopStep.confirmOperation'));
   assert.ok(rules.includes('StopStep.notReleased'));
 
-  const api = read('apps/motorista/lib/data/driver_api.dart');
-  assert.ok(api.includes('username-auth'));
-  assert.ok(api.includes('load_auth_access_v1'));
+  const api = read('apps/motorista/lib/modules/motorista/infrastructure/driver_api.dart');
+  const auth = read('apps/motorista/lib/core/auth/auth_backend.dart');
+  assert.ok(auth.includes('username-auth'));
+  assert.ok(auth.includes('load_auth_access_v1'));
   assert.ok(api.includes('driver_advance_job_v1'));
   assert.ok(api.includes('driver_app_snapshot_v1'));
 
@@ -97,6 +100,63 @@ test('o CRM aponta para o APK da release fixa publicada pelo pipeline próprio',
   const setup = read('src/features/field-tracking/presentation/DriverTraccarSetup.tsx');
   const url = 'https://github.com/rafaelartvideo/artvideosite/releases/download/union-motorista-app/UnionMotorista.apk';
   assert.ok(setup.includes(url));
-  assert.ok(read('apps/motorista/lib/core/config.dart').includes('union-motorista-app'));
-  assert.ok(read('apps/motorista/lib/core/config.dart').includes('UnionMotorista.apk'));
+  assert.ok(read('apps/motorista/lib/core/config/app_config.dart').includes('union-motorista-app'));
+  assert.ok(read('apps/motorista/lib/core/config/app_config.dart').includes('UnionMotorista.apk'));
 });
+
+test('arquitetura modular: núcleo compartilhado, módulo Motorista isolado e módulos futuros invisíveis', () => {
+  const root = 'apps/motorista/lib';
+  for (const dir of ['app/bootstrap', 'app/routing', 'app/shell', 'core/auth', 'core/modules', 'core/realtime', 'core/storage', 'core/updates', 'shared/widgets', 'shared/theme', 'modules/motorista/domain', 'modules/motorista/application', 'modules/motorista/infrastructure', 'modules/motorista/presentation']) {
+    assert.ok(existsSync(`${root}/${dir}`), `pasta ${dir} ausente`);
+  }
+  // Só o Motorista está implementado; os demais ficam planejados (sem tela, sem inicialização).
+  const catalog = read(`${root}/app/routing/module_catalog.dart`);
+  assert.ok(catalog.includes('motoristaModule('));
+  for (const id of ['tecnico', 'atendimentos', 'ordens_servico', 'estoque', 'vendas', 'financeiro', 'gestao', 'agenda']) {
+    assert.ok(catalog.includes(`plannedModule(id: '${id}'`), `módulo ${id} não registrado como planejado`);
+  }
+  assert.ok(!existsSync(`${root}/modules/tecnico`) && !existsSync(`${root}/modules/financeiro`), 'módulo futuro não pode ter tela agora');
+
+  // A sessão é única e central; nenhum módulo cria cliente, login ou sessão próprios.
+  const session = read(`${root}/core/auth/session_controller.dart`);
+  assert.ok(session.includes('switchOrganization'));
+  assert.ok(session.includes('listenAccessChanges'));
+  assert.ok(session.includes('accessRecheckInterval'));
+  const module = read(`${root}/core/modules/app_module.dart`);
+  for (const field of ['id', 'name', 'icon', 'initialRoute', 'requiredPermissions', 'requiredOrgModules', 'state']) {
+    assert.ok(module.includes(`this.${field}`) || module.includes(`required this.${field}`), `AppModule.${field} ausente`);
+  }
+  const motorista = read(`${root}/modules/motorista/motorista_module.dart`);
+  assert.ok(motorista.includes("requiredPermissions: const {'field_tracking.share'}"));
+  assert.ok(motorista.includes("requiredOrgModules: const {'field_tracking'}"));
+  assert.ok(motorista.includes('background: true'));
+
+  // A permissão de GPS e o SDK de rastreamento só existem dentro do módulo.
+  const outside = ['app', 'core', 'shared'].flatMap((d) => listDart(`${root}/${d}`));
+  for (const file of outside) {
+    const source = read(file);
+    assert.ok(!source.includes('traccar_client_sdk'), `${file} não pode conhecer o SDK de rastreamento`);
+    assert.ok(!source.includes('permission_handler'), `${file} não pode pedir permissões de GPS`);
+    assert.ok(!source.includes('geolocator'), `${file} não pode usar o GPS`);
+  }
+  // Credenciais privilegiadas nunca entram no aplicativo.
+  for (const file of listDart(root)) assert.ok(!/service_role|SERVICE_ROLE/.test(read(file)), `${file} cita service_role`);
+});
+
+test('atualização por cima do APK já distribuído: pacote, certificado e versionCode conferidos no pipeline', () => {
+  const workflow = read('.github/workflows/build-motorista-apk.yml');
+  assert.ok(workflow.includes('br.com.unionworld.motorista_union'));
+  assert.ok(workflow.includes('Conferir atualização por cima da versão publicada'));
+  assert.ok(workflow.includes('certificate SHA-256 digest'));
+  assert.ok(workflow.includes('versionCode'));
+  assert.ok(workflow.includes('--build-number='));
+  // Distribuição preservada: mesma release e mesmo nome de arquivo do CRM.
+  assert.ok(workflow.includes('RELEASE_TAG: union-motorista-app'));
+  assert.ok(workflow.includes('UnionMotorista.apk'));
+  assert.ok(read('apps/motorista/pubspec.yaml').includes('name: motorista_union'));
+});
+
+function listDart(dir) {
+  return readdirSync(dir, {withFileTypes: true}).flatMap((e) =>
+    e.isDirectory() ? listDart(`${dir}/${e.name}`) : e.name.endsWith('.dart') ? [`${dir}/${e.name}`] : []);
+}
