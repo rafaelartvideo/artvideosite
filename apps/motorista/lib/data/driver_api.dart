@@ -74,8 +74,17 @@ class DriverApi implements DriverBackend {
 
   @override
   Future<void> logout() async {
-    await audit('logout');
-    await db.auth.signOut();
+    try {
+      await audit('logout').timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // O registro é um complemento: sem rede, a saída continua.
+    }
+    try {
+      await db.auth.signOut();
+    } catch (_) {
+      // Sem rede ou token já inválido: a sessão local é apagada de qualquer forma.
+      await db.auth.signOut(scope: SignOutScope.local);
+    }
   }
 
   Future<void> audit(String action) async {

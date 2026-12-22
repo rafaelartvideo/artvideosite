@@ -92,3 +92,11 @@ test('assinatura de release nunca fica no repositório', () => {
   assert.ok(ignore.includes('key.properties'));
   assert.match(ignore, /\*\.jks/);
 });
+
+test('o CRM aponta para o APK da release fixa publicada pelo pipeline próprio', () => {
+  const setup = read('src/features/field-tracking/presentation/DriverTraccarSetup.tsx');
+  const url = 'https://github.com/rafaelartvideo/artvideosite/releases/download/union-motorista-app/UnionMotorista.apk';
+  assert.ok(setup.includes(url));
+  assert.ok(read('apps/motorista/lib/core/config.dart').includes('union-motorista-app'));
+  assert.ok(read('apps/motorista/lib/core/config.dart').includes('UnionMotorista.apk'));
+});

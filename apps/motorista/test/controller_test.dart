@@ -40,7 +40,14 @@ void main() {
     );
   }
 
-  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
+  /// Espera o envio em segundo plano terminar (sem depender de um atraso fixo).
+  Future<void> settle() async {
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    for (var i = 0; i < 100 && (c.engine.draining || c.busy); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+  }
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('motorista_test_');
@@ -250,6 +257,17 @@ void main() {
     expect(await local.read('snapshot_user-1_org-1'), isNull);
     expect(c.journey, isNull);
     expect(c.phase, AppPhase.signedOut);
+  });
+
+  test('sair funciona mesmo ocupado e sem rede', () async {
+    await startJourney();
+    backend.offline = true;
+    backend.failLogout = true;
+    c.busy = true;
+    await c.logout();
+    expect(c.phase, AppPhase.signedOut);
+    expect(tracker.tracking, isFalse);
+    expect(await local.read('snapshot_user-1_org-1'), isNull);
   });
 
   test('sair da conta preserva registros ainda não enviados', () async {

@@ -199,11 +199,19 @@ class DriverController extends ChangeNotifier {
     await _enterSession();
   });
 
+  /// Sair nunca depende do estado "ocupado" nem da rede: o rastreamento para e a sessão local é
+  /// apagada mesmo que o servidor não responda.
   Future<void> logout() async {
-    await _action(() async {
+    try {
       await tracking.stopAll();
+    } catch (_) {
+      // já parado
+    }
+    try {
       await backend.logout();
-    });
+    } catch (_) {
+      // a sessão local é encerrada pela própria implementação
+    }
     await _signedOut();
   }
 

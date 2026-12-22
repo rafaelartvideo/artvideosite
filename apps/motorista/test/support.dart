@@ -66,7 +66,12 @@ class FakeBackend implements DriverBackend {
   @override
   Future<void> login(String username, String password) async => uid = 'user-1';
   @override
-  Future<void> logout() async => uid = null;
+  Future<void> logout() async {
+    if (offline && failLogout) throw const SocketException('offline');
+    uid = null;
+  }
+
+  bool failLogout = false;
   @override
   Future<Json> access(String? preferredOrganization) async {
     _net();
