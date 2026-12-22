@@ -33,9 +33,9 @@ export function OrderConclusionButton({
     aria-label={props["aria-label"] ?? label}
     title={props.title ?? label}
     className={[
-      "shrink-0 enabled:hover:brightness-110 enabled:active:brightness-95",
-      compact ? "h-9" : "",
-      mobileIconOnly ? "h-10 max-md:!w-10 max-md:!px-0" : "",
+      "w-max min-w-max max-w-none shrink-0 enabled:hover:brightness-105 enabled:active:brightness-95",
+      compact ? "h-9 !px-3 !gap-1.5" : "",
+      mobileIconOnly ? "h-10 max-md:!w-10 max-md:!min-w-10 max-md:!px-0" : "",
       className,
     ].filter(Boolean).join(" ")}
   >
