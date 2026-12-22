@@ -101,7 +101,13 @@ test("texto: saudação com primeiro nome, senha em destaque e o link individual
   assert.ok(buildTicketNotificationText({ name: "", ticketNumber: "A001", trackingUrl: url }).startsWith("Olá! Sua senha é *A001*."));
   assert.equal(firstNameOf("Contato WhatsApp"), "");
   assert.equal(firstNameOf("+55 11 91234-5678"), "");
-  assert.equal(firstNameOf("*Mar_ia* \n Silva"), "Mar");
+  assert.equal(firstNameOf("josé maria"), "José");
+  assert.equal(firstNameOf("d'Ávila Souza"), "D'ávila");
+  // Nome de cadastro não pode carregar endereço, e-mail ou "link" para dentro da mensagem.
+  for (const hostile of ["site.com/promo", "https://evil.example", "bit.ly/x", "a@b.com", "www.evil.com", "promo123", "ana.silva", "R$100"]) {
+    assert.equal(firstNameOf(hostile), "", hostile);
+  }
+  assert.equal(buildTicketNotificationText({ name: "evil.example/x Silva", ticketNumber: "A-001", trackingUrl: "https://fila.unionworld.com.br/acompanhar/" + TOKEN }).startsWith("Olá! Sua senha"), true);
 });
 
 test("requisição: valida ação, empresa, chave de idempotência, telefone, senha e link", () => {
@@ -116,5 +122,9 @@ test("requisição: valida ação, empresa, chave de idempotência, telefone, se
   assert.equal(parseNotificationRequest(JSON.stringify({ ...validBody, idempotency_key: "a b" })).reason, "invalid_idempotency_key");
   assert.equal(parseNotificationRequest(JSON.stringify({ ...validBody, phone: "123" })).reason, "invalid_phone");
   assert.equal(parseNotificationRequest(JSON.stringify({ ...validBody, ticket_number: " " })).reason, "invalid_ticket");
+  for (const hostile of ["A001 http://evil.example", "A/001", "*A001*", "A".repeat(21), "A001\nGanhe prêmio"]) {
+    assert.equal(parseNotificationRequest(JSON.stringify({ ...validBody, ticket_number: hostile })).reason, "invalid_ticket", hostile);
+  }
+  assert.equal(parseNotificationRequest(JSON.stringify({ ...validBody, ticket_number: "C-008" })).value.ticketNumber, "C-008");
   assert.equal(parseNotificationRequest(JSON.stringify({ ...validBody, tracking_url: "https://evil.example/x" })).reason, "invalid_tracking_url");
 });

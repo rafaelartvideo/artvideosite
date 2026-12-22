@@ -1,8 +1,0 @@
-.dart_tool/
-.flutter-plugins*
-build/
-android/
-.metadata
-
-build-config.json
-output/

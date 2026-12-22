@@ -23,6 +23,7 @@ export function pickVerifiedJid(reply: unknown, requested: string): { ok: true; 
 export function providerIdFromClientId(clientMessageId: string): string;
 export function validateTrackingUrl(value: unknown, allowedHosts?: string[]): { ok: true; url: string } | Failure;
 export function firstNameOf(value: unknown): string;
+export function validTicketNumber(value: unknown): boolean;
 export function buildTicketNotificationText(input: { name?: unknown; ticketNumber: unknown; trackingUrl: string }): string;
 export function parseNotificationRequest(raw: string, allowedHosts?: string[]): {
   ok: true;

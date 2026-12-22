@@ -102,18 +102,25 @@ export function validateTrackingUrl(value, allowedHosts = DEFAULT_ALLOWED_HOSTS)
 
 const clean = (value, max) => String(value ?? "").replace(/[\u0000-\u001f\u007f*_~`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
-/** Primeiro nome com a inicial maiúscula, ou vazio quando não houver nome utilizável. */
+/**
+ * Primeiro nome com a inicial maiúscula, ou vazio quando não for um nome de pessoa. O nome vem de cadastro ou
+ * de digitação livre e entra num texto enviado ao cliente: só letras (com acentos), apóstrofo e hífen passam,
+ * o que impede endereço, e-mail, número ou "link" disfarçado de nome na mensagem.
+ */
 export function firstNameOf(value) {
   const first = clean(value, 120).split(" ")[0] ?? "";
-  if (!first || /^[+()\d\s-]+$/.test(first) || first === "Contato") return "";
+  if (!/^\p{L}[\p{L}\p{M}'’-]{0,39}$/u.test(first) || first === "Contato") return "";
   return first.charAt(0).toLocaleUpperCase("pt-BR") + first.slice(1).toLocaleLowerCase("pt-BR");
 }
+
+/** Número da senha exibido ao cliente: letras, números e hífen, como em "C-008". */
+export const validTicketNumber = (value) => /^[A-Za-z0-9-]{1,20}$/.test(String(value ?? ""));
 
 /** Texto padrão da notificação de senha. O link individual é o mesmo do QR Code do comprovante. */
 export function buildTicketNotificationText({ name, ticketNumber, trackingUrl }) {
   const greeting = firstNameOf(name) ? `Olá, ${firstNameOf(name)}!` : "Olá!";
   return [
-    `${greeting} Sua senha é *${clean(ticketNumber, 20)}*.`,
+    `${greeting} Sua senha é *${validTicketNumber(ticketNumber) ? ticketNumber : ""}*.`,
     "",
     "Acompanhe sua posição na fila e aguarde sua chamada pelo link abaixo:",
     "",
@@ -132,8 +139,8 @@ export function parseNotificationRequest(raw, allowedHosts = DEFAULT_ALLOWED_HOS
   if (!/^[A-Za-z0-9:_-]{8,120}$/.test(key)) return { ok: false, reason: "invalid_idempotency_key" };
   const phone = normalizeNotificationPhone(input.phone);
   if (!phone.ok) return phone;
-  const ticketNumber = clean(input.ticket_number, 20);
-  if (!ticketNumber) return { ok: false, reason: "invalid_ticket" };
+  const ticketNumber = String(input.ticket_number ?? "").trim();
+  if (!validTicketNumber(ticketNumber)) return { ok: false, reason: "invalid_ticket" };
   const tracking = validateTrackingUrl(input.tracking_url, allowedHosts);
   if (!tracking.ok) return tracking;
   return {
