@@ -743,6 +743,37 @@ export function AdminDialog({
   </Dialog>;
 }
 
+/**
+ * Modal Menu: navegação entre telas na mesma janela, retorno no título.
+ * O consumidor reinicia o fluxo ao abrir, nunca durante o fechamento.
+ */
+export function AdminModalMenu({ viewKey, onBack, navigationBusy = false, title, open, bodyRef, onClose, ...props }:
+  React.ComponentProps<typeof AdminDialog> & {
+    viewKey: string; onBack?: () => void; navigationBusy?: boolean;
+  }) {
+  const localBody = React.useRef<HTMLDivElement | null>(null);
+  const attachBody = React.useCallback((node: HTMLDivElement | null) => {
+    localBody.current = node;
+    if (typeof bodyRef === "function") bodyRef(node);
+    else if (bodyRef) (bodyRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+  }, [bodyRef]);
+  useIsomorphicLayoutEffect(() => {
+    if (open && localBody.current) localBody.current.scrollTop = 0;
+  }, [open, viewKey]);
+  const current = { props, title, onBack, navigationBusy };
+  const lastOpenView = React.useRef(current);
+  useIsomorphicLayoutEffect(() => { if (open) lastOpenView.current = current; });
+  // Radix retains content during exit animation. Freeze the last committed screen
+  // even if a caller resets its navigation in the same event as onClose.
+  const view = open ? current : lastOpenView.current;
+  return <AdminDialog {...view.props} open={open} onClose={onClose} bodyRef={attachBody}
+    minimizedTitle={view.props.minimizedTitle ?? (typeof view.title === "string" ? view.title : undefined)}
+    title={<span className="flex min-w-0 items-center gap-2">
+      {view.onBack && <AdminIconButton variant="secondary" ariaLabel="Voltar" disabled={view.navigationBusy} onClick={view.onBack}><ChevronLeft size={18}/></AdminIconButton>}
+      <span className="min-w-0 break-words">{view.title}</span>
+    </span>} />;
+}
+
 export function AdminPage({ open, onClose, title, subtitle, titleVariant = "default", breadcrumb, children, maxW = "max-w-6xl", fullPage = false, closing = false, smoothMotion = false, disableAnimation = false }: {
   open: boolean;
   onClose: () => void;
@@ -995,5 +1026,6 @@ export function InternalBackButton({ onBack, inHeader = false }: { onBack: () =>
   if (!inHeader && contextualBack === onBack) return null;
   return <button type="button" onClick={resolvedBack} className="inline-flex cursor-default items-center gap-1.5 text-xs font-bold text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"><ArrowLeft size={14} /> Voltar</button>;
 }
+
 
 
