@@ -1,0 +1,83 @@
+name: Build Motorista Union APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/motorista/**'
+      - '.github/workflows/build-motorista-apk.yml'
+  pull_request:
+    paths:
+      - 'apps/motorista/**'
+      - '.github/workflows/build-motorista-apk.yml'
+permissions:
+  contents: read
+concurrency:
+  group: motorista-apk-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/motorista
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - name: Generate Android host
+        run: |
+          flutter create --platforms=android --org br.com.unionworld --project-name motorista_union --no-pub .
+          rm -f test/widget_test.dart
+      - name: Prepare signing and Android host
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MOTORISTA_KEYSTORE_BASE64 }}
+          MOTORISTA_STORE_PASSWORD: ${{ secrets.MOTORISTA_STORE_PASSWORD }}
+          MOTORISTA_KEY_ALIAS: ${{ secrets.MOTORISTA_KEY_ALIAS }}
+          MOTORISTA_KEY_PASSWORD: ${{ secrets.MOTORISTA_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            export MOTORISTA_KEYSTORE_PATH="$RUNNER_TEMP/motorista-release.jks"
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$MOTORISTA_KEYSTORE_PATH"
+            chmod 600 "$MOTORISTA_KEYSTORE_PATH"
+            printf 'MOTORISTA_KEYSTORE_PATH=%s\n' "$MOTORISTA_KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "APK_NAME=Motorista-Union" >> "$GITHUB_ENV"
+          else
+            echo "APK_NAME=Motorista-Union-Piloto" >> "$GITHUB_ENV"
+          fi
+          python tool/configure_android.py
+      - name: Dependencies and static analysis
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+      - name: Build APK
+        env:
+          MOTORISTA_STORE_PASSWORD: ${{ secrets.MOTORISTA_STORE_PASSWORD }}
+          MOTORISTA_KEY_ALIAS: ${{ secrets.MOTORISTA_KEY_ALIAS }}
+          MOTORISTA_KEY_PASSWORD: ${{ secrets.MOTORISTA_KEY_PASSWORD }}
+        run: |
+          flutter build apk --release --dart-define-from-file=build-config.json --build-number="$GITHUB_RUN_NUMBER"
+          mkdir -p output
+          cp build/app/outputs/flutter-apk/app-release.apk "output/$APK_NAME.apk"
+          (cd output; sha256sum "$APK_NAME.apk" > SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "output/$APK_NAME.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}
+          path: apps/motorista/output/
+          if-no-files-found: error
+      - name: Clean signing key
+        if: always()
+        run: |
+          if [ -n "${MOTORISTA_KEYSTORE_PATH:-}" ]; then rm -f "$MOTORISTA_KEYSTORE_PATH"; fi

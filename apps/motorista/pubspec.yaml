@@ -1,0 +1,22 @@
+name: motorista_union
+description: Motorista Union — jornadas e logística.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+  flutter: '>=3.47.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  supabase_flutter: ^2.12.0
+  flutter_secure_storage: ^9.2.4
+  traccar_client_sdk: 1.1.5
+  image_picker: ^1.2.1
+  url_launcher: ^6.3.2
+  uuid: ^4.5.2
+  intl: ^0.20.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

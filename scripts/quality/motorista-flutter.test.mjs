@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read = p=>readFileSync(p,'utf8');
+test('mobile driver uses official SDK with journey-scoped start and stop',()=>{
+ const gps=read('apps/motorista/lib/gps.dart');
+ const main=read('apps/motorista/lib/main.dart');
+ const api=read('apps/motorista/lib/api.dart');
+ assert.match(gps,/traccar_client_sdk/);
+ assert.match(gps,/requestPosition\(\)/);
+ assert.match(gps,/if \(!hasJourney\(context\)\) \{[\s\S]*await stop\(\);[\s\S]*return;/);
+ assert.match(gps,/await api.validateTracker\(/);
+ assert.match(main,/await gps.stop\(\);[\s\S]*await api.close\(/);
+ assert.match(api,/username-auth/);
+ assert.match(api,/load_auth_access_v1/);
+ assert.match(api,/\.eq\('organization_id', org\)[\s\S]*\.eq\('shift_id', shift\)/);
+ assert.match(main,/orderedStops\(jobs, plan\)/);
+});
+test('APK validates tests and signing separately from web deployment',()=>{
+ const workflow=read('.github/workflows/build-motorista-apk.yml');
+ assert.match(workflow,/flutter analyze/);
+ assert.match(workflow,/flutter test/);
+ assert.match(workflow,/flutter build apk --release/);
+ assert.match(workflow,/apksigner.*verify/);
+ assert.match(workflow,/MOTORISTA_KEYSTORE_BASE64/);
+ const migration=read('supabase/migrations/20261222135951_verify_driver_mobile_tracker.sql');
+ assert.match(migration,/private\.owns_logistics_shift\(p_org,p_shift\)/);
+ assert.match(migration,/t\.linked_user_id=auth\.uid\(\)/);
+ assert.match(migration,/revoke all.*public,anon/);
+});
