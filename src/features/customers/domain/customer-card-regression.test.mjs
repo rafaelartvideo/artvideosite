@@ -754,3 +754,16 @@ test("journey displays current quote status only through authorized order links"
  assert.match(ui,/q.status==="rejected"\?q.rejection_reason:null/);
  assert.match(ui,/r.source_kind==="os"\?r.source_id:undefined/);
 });
+
+test("customer recordings normalize PBX phone identity without weakening tenant, ambiguity or playback checks",()=>{
+ const sql=read("supabase/migrations/20261222181908_crm_customer_recordings_pbx_phone_identity.sql");
+ assert.match(sql,/create or replace function private\.crm_customer_recordings/);
+ assert.match(sql,/private\.pbx_phone_key_v3\(cu\.phone\)/);
+ assert.match(sql,/private\.pbx_phone_key_v3\(cu\.whatsapp\)/);
+ assert.match(sql,/other\.organization_id=cu\.organization_id and other\.id<>cu\.id and n\.phone in\(private\.pbx_phone_key_v3\(other\.phone\),private\.pbx_phone_key_v3\(other\.whatsapp\)\)/);
+ assert.match(sql,/private\.pbx_phone_key_v3\(case when r\.scope='inbound' then c\.source else c\.destination end\)/);
+ assert.match(sql,/auth.uid\(\) is null or not private\.pbx_recording_permission/);
+ assert.match(sql,/private\.has_effective_organization_permission\(p_organization_id,'customers.view'\)/);
+ assert.match(sql,/cu.id=p_customer_id and cu.organization_id=p_organization_id/);
+ assert.match(sql,/r.organization_id=p_organization_id and r.scope in \('inbound','outbound'\) and r.status='ready' and r.expires_at>now\(\)/);
+});
