@@ -184,6 +184,7 @@ export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>
     onClick={handleClick}
     disabled={disabled || resolvedLoading}
     aria-busy={resolvedLoading || buttonProps["aria-busy"] === true ? true : undefined}
+    title={buttonProps.title ?? buttonProps["aria-label"] ?? ariaLabel ?? (isCloseAction ? "Fechar" : mobileBackOnly ? String(children).trim() : undefined)}
     aria-label={buttonProps["aria-label"] ?? ariaLabel ?? (isCloseAction ? "Fechar" : mobileBackOnly ? String(children).trim() : undefined)}
     data-admin-back-action={mobileBackOnly ? "true" : undefined}
     data-admin-button-variant={effectiveVariant}
@@ -308,7 +309,7 @@ export function AdminIconButton({
     onClick={handleClick}
     disabled={disabled || resolvedLoading}
     aria-busy={resolvedLoading || buttonProps["aria-busy"] === true ? true : undefined}
-    aria-label={activeStateAction ? resolvedLabel : (buttonProps["aria-label"] ?? ariaLabel)}
+    aria-label={activeStateAction ? resolvedLabel : (buttonProps["aria-label"] ?? ariaLabel ?? title)}
     title={activeStateAction ? resolvedLabel : (title ?? buttonProps["aria-label"] ?? ariaLabel)}
     data-admin-loading={resolvedLoading ? "true" : undefined}
     data-admin-icon-button-variant={effectiveVariant}
@@ -701,7 +702,7 @@ export function AdminDialog({
         <div className="flex shrink-0 items-center gap-1">
           {!showPreparation && headerActions}
           {minimizable && <DialogMinimizeButton title={minimizedTitle} description={effectiveMinimizedDescription} />}
-          {closable && <AdminIconButton ariaLabel="Fechar" onClick={onClose} className="shrink-0" variant="ghost"><X size={15} /></AdminIconButton>}
+          {closable && <AdminIconButton ariaLabel="Fechar" onClick={onClose} className="shrink-0" variant="secondary" data-admin-modal-control="true"><X size={15} /></AdminIconButton>}
         </div>
       </div>}
       {!description && <DialogDescription className="sr-only">Conteúdo e ações da janela {minimizedTitle}.</DialogDescription>}

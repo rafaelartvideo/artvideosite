@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
@@ -554,7 +555,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
                 <td><p className="text-xs font-semibold text-foreground">{entry.origin_type === "manual" || entry.origin_type === "recurring" ? entry.description : entry.origin_type === "service_order" ? <FinanceServiceOrderLink orderId={entry.origin_reference} number={sourceValue(entry, "os_number")} label={originText(entry)} /> : originText(entry)}</p>{entry.origin_type === "recurring" && <p className="mt-1 text-[11px] text-muted-foreground">Assinatura / recorrência</p>}</td>
                 <td><p className="text-xs font-semibold text-foreground">{entry.counterpart_name_snapshot || "—"}</p><p className="mt-1 text-[11px] text-muted-foreground">{formatFinancialDocument(entry.counterpart_document_snapshot)}</p></td>
                 <td className="text-xs text-muted-foreground">{displayPaymentMethods(entry)}</td>
-                <td className="text-xs font-semibold">{isReceivable ? formatCreationDate(entry) : formatDate(entry.next_due_date)}</td>
+                <td className="text-xs font-semibold"><TableDateTime value={isReceivable ? formatCreationDate(entry) : formatDate(entry.next_due_date)} /></td>
                 <td className="text-right text-xs font-semibold tabular-nums text-foreground">{warrantyNeedsDetails(entry) ? "A definir" : formatCurrency(entry.original_amount)}</td>
                 <td className="text-right text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{receiptValue(entry)}</td>
                  {!isReceivable && <td className={`text-right text-xs font-semibold tabular-nums ${["cancelled", "reversed"].includes(entry.approval_status) ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>{["cancelled", "reversed"].includes(entry.approval_status) ? "—" : formatCurrency(entry.remaining_amount ?? entry.original_amount)}</td>}

@@ -38,7 +38,8 @@ test("Garantia conclui OS sem dados financeiros e cria título pendente para dar
   assert.doesNotMatch(hook,/warrantyPayerId|warrantyReceivableValue|partner_receivable: \{/);
   assert.match(hook,/targetCoverageFree \|\| targetNoCustomerCharge \? 0/);
   assert.match(hook,/config\.payment_enabled && !freeCoverage/);
-  assert.match(modal,/completion\.noCustomerCharge \? null : completion\.coverageFree \? \(/);
+  assert.match(modal,/\(completion\.noCustomerCharge \|\| completion\.coverageFree\) \? null : <Section/);
+  assert.doesNotMatch(modal,/Atendimento coberto:/);
   assert.doesNotMatch(modal,/Atendimento sem cobrança ao cliente|onde os dados do fabricante e o pagamento serão informados ao dar baixa/);
   assert.doesNotMatch(modal,/title="Conta a receber do fabricante"|label="Valor a receber do parceiro"/);
   assert.match(modal,/showPrices=\{!completion\.noCustomerCharge\}/);

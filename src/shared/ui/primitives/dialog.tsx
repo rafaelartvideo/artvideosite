@@ -154,8 +154,9 @@ function DialogMinimizeButton({
   return <button
     type="button"
     onClick={minimize}
+    data-admin-modal-control="true"
     className={cn(
-      "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+      "inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
       className,
     )}
     aria-label={`Minimizar ${title}`}
@@ -226,17 +227,18 @@ const DialogContent = React.forwardRef<
         {canMinimize && showMinimizeControl && <button
           type="button"
           onClick={minimize}
+          data-admin-modal-control="true"
           className={cn(
-            "absolute top-4 inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-            "right-12",
+            "absolute top-4 inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+            "right-[3.75rem]",
           )}
           aria-label={`Minimizar ${dockTitle}`}
           title="Minimizar"
         >
           <Minimize2 size={15} />
         </button>}
-        {showClose && <DialogPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
-          <XIcon />
+        {showClose && <DialogPrimitive.Close data-admin-modal-control="true" aria-label="Fechar" title="Fechar" className="absolute top-4 right-4 inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:pointer-events-none">
+          <XIcon size={15} />
           <span className="sr-only">Fechar</span>
         </DialogPrimitive.Close>}
       </DialogPrimitive.Content>

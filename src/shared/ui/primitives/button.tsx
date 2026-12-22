@@ -51,6 +51,8 @@ function Button({
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
+      title={props.title ?? (size === "icon" ? props["aria-label"] : undefined)}
+      aria-label={props["aria-label"] ?? (size === "icon" ? props.title : undefined)}
     />
   );
 }
