@@ -134,8 +134,8 @@ export function OrderInformationSection({
                 {!isDisposal && <>
                 {!editingOS && !needsScheduling && <EmployeeMultiSelect label="Técnicos" employees={employees} loading={employeesLoading} selectedIds={selectedTechnicianIds} onChange={setSelectedTechnicianIds} disabled={!hasPermission("orders.assign")} placeholder="Selecionar técnicos" clearLabel="Limpar Técnicos" />}
                 <EmployeeMultiSelect label="Vendedores" employees={employees} loading={employeesLoading} selectedIds={selectedSellerIds} onChange={setSelectedSellerIds} disabled={!hasPermission("orders.assign")} placeholder="Selecionar vendedores" clearLabel="Limpar Vendedores" />
+                <div className="col-span-full grid min-w-0 items-start gap-4 sm:grid-cols-2">
                 <FSelect label="Prioridade" value={editingOS?.return_root_id ? "urgente" : form.priority} disabled={Boolean(editingOS?.return_root_id)} onChange={(e: any) => upF("priority", e.target.value)} options={[{ value: "baixa", label: "Baixa" }, { value: "normal", label: "Normal" }, { value: "alta", label: "Alta" }, { value: "urgente", label: "Urgente" }]} />
-                {(showExternalOrder || showAccessories) && <div className="col-span-full grid min-w-0 items-start gap-4 sm:grid-cols-2">
                   {showExternalOrder&&<FInput label="OS Externa" type="text" value={form.external_os_number} onChange={(e: any) => upF("external_os_number", e.target.value)} placeholder="Digite o número da OS externa" required={!editingOS&&rules.fields.external_os_number?.mode==="required"&&rules.fields.external_os_number?.stage==="create"}/>}
                   {showAccessories&&<div className="min-w-0 space-y-4">
                     <div>
@@ -159,7 +159,7 @@ export function OrderInformationSection({
                       />
                     )}
                   </div>}
-                </div>}
+                </div>
                 </>}
               </div>
               {!isDisposal && <div className="mt-4 space-y-4">
