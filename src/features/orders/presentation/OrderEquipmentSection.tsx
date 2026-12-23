@@ -28,6 +28,7 @@ export function OrderEquipmentSection({
   editing,
   canCreate,
   canCorrectSerial = false,
+  metricStepProps,
   onFieldChange,
   onCreateEquipment,
   technicalFields,
@@ -77,6 +78,8 @@ export function OrderEquipmentSection({
   onUnlockUpdate: (patch: Record<string, unknown>) => void;
   orderId?: string;
   captureOwner?: DeviceCaptureOwner;
+  /** Marca a área de fotos como etapa "Registros de mídia" na medição de abertura. */
+  metricStepProps?: (step: string) => Record<string, string>;
 }) {
   const scannerInput = useRef<HTMLInputElement>(null);
   const [scanOpen, setScanOpen] = useState(false);
@@ -414,7 +417,7 @@ export function OrderEquipmentSection({
         )}
 
         {showImages && (
-          <div className="min-w-0 border-t border-border pt-4 sm:col-span-2">
+          <div {...(metricStepProps?.("media") || {})} className="min-w-0 border-t border-border pt-4 sm:col-span-2">
             <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-[#0d1b2e]">Fotos da OS</p>
 
             <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 md:grid-cols-2">

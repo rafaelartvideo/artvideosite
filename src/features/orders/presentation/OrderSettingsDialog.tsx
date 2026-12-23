@@ -11,6 +11,7 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useCompanySettingsQuery, useSaveCompanySettingsMutation } from "@/features/settings/presentation/useCompanySettingsQuery";
 import { ORDER_TABLE_COLUMNS, DEFAULT_ORDER_TABLE_COLUMNS, toggleOrderTableColumn, type OrderTableColumn } from "../domain/order-table-columns.mjs";
 import { OrderRulesSettings, type OrderRulesSettingsHandle } from "./OrderRulesSettings";
+import { OrderOperationalMetricsSettings } from "./OrderOperationalMetricsSettings";
 
 export function OrderSettingsDialog({
   open,
@@ -29,7 +30,7 @@ export function OrderSettingsDialog({
   onRetryColumns: () => void;
   onSaveColumns: (value: readonly OrderTableColumn[]) => Promise<OrderTableColumn[]>;
 }) {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const companySettings = useCompanySettingsQuery(open ? organizationId : null);
   const saveSettings = useSaveCompanySettingsMutation();
   const rulesRef = useRef<OrderRulesSettingsHandle>(null);
@@ -139,6 +140,7 @@ export function OrderSettingsDialog({
         <div className="flex items-center gap-2"><label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground"><Checkbox checked={requireDeliveryEvidence} disabled={!canEdit || busy || companySettings.isPending || Boolean(companySettings.error)} onCheckedChange={value=>setRequireDeliveryEvidence(value===true)}/>Evidência de entrega</label><CrmHelp label="Exigir evidência de entrega para concluir a OS">Quando ativado, a evidência é obrigatória nos tipos de atendimento que habilitam este anexo. Quando desativado, é opcional.</CrmHelp></div>
       </div>
     </Section>
+    {hasPermission("orders.opening_metrics.manage") && <OrderOperationalMetricsSettings organizationId={organizationId} disabled={busy} />}
     <OrderRulesSettings
       ref={rulesRef}
       organizationId={organizationId}
