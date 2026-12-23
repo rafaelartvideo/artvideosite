@@ -140,6 +140,7 @@ export function permissionSectionName(permission: PermissionRecord) {
   }
   if (module === "orders") {
     if (key.startsWith("orders.unlock.")) return "Desbloqueio do aparelho";
+    if (key.startsWith("orders.opening_metrics.")) return "Métricas de abertura";
     if (key === "orders.view") return "Acesso";
     if (key.includes(".kanban.")) return "Kanban";
     if (key.startsWith("orders.section.sla") || key === "orders.section.sla_cards") return "SLA";
@@ -306,6 +307,8 @@ const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
   "tools.sac_digital.use": ["tools.view"],
   "orders.view_all": ["orders.view"], "orders.table.view": ["orders.view"], "orders.kanban.view": ["orders.view"], "orders.details.view": ["orders.view"],
   "orders.unlock.view": ["orders.details.view", "orders.view"], "orders.unlock.manage": ["orders.unlock.view", "orders.edit", "orders.view"],
+  "orders.opening_metrics.dashboard": ["orders.view"], "orders.opening_metrics.users": ["orders.opening_metrics.dashboard", "orders.view"],
+  "orders.opening_metrics.order_view": ["orders.details.view", "orders.view"], "orders.opening_metrics.manage": ["orders.opening_metrics.dashboard", "orders.view"],
   "orders.warranty.price.edit": ["orders.complete", "orders.details.view", "orders.view"],
   "orders.situation.change": ["orders.edit", "orders.view"], "orders.cancel": ["orders.edit", "orders.view"],
   "orders.request_parts": ["orders.section.parts", "orders.view"], "orders.manage_part_requests": ["orders.section.parts", "orders.view_all", "orders.view"],

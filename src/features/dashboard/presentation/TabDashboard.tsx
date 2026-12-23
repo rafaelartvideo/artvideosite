@@ -65,6 +65,7 @@ import {
 } from "./DashboardUi";
 import { DashboardOrderChartPanel, DASHBOARD_ORDER_CLOSURE_FILTERS, ORDER_CLOSURE_LABELS, type DashboardOrderClosureFilter, type DashboardOrderChartKey, type DashboardOrderChartMode } from "./DashboardOrderChartPanel";
 import { DashboardWidgetSettings, useDashboardWidgetSettings } from "./DashboardWidgetSettings";
+import { DashboardOpeningPerformance } from "./DashboardOpeningPerformance";
 import { DashboardOrderSelectionDialog } from "./DashboardOrderSelectionDialog";
 import { DashboardOverviewFast } from "./DashboardOverviewFast";
 const DashboardPbx = lazy(() => import("./DashboardPbx").then(({DashboardPbx}) => ({default:DashboardPbx})));
@@ -724,11 +725,13 @@ export function TabDashboard({ onNavigate, onOpenOrder, onOpenWhatsApp, onOpenAt
         `Reprovações atuais no período · ${summedChart(analytics?.quote_rejected||[])}`,
         chartTrend(analytics?.quote_rejected||[],periodDays),AlertTriangle); }
 
+      const showOpeningPerformance = widgetVisible("opening_performance") && hasPermission("orders.opening_metrics.dashboard") && Boolean(activeOrganizationId);
       return <div className="mx-auto w-full min-w-0 space-y-4">
         {widgetVisible("metrics")&&<MetricGrid metrics={metrics} onSelect={showMetric}/>}
         {charts.length>0?<div className="mx-auto grid w-full min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
           {charts}
-        </div>:<DashboardNoWidgets onRestore={()=>widgetSettings.restore("orders")}/>}
+        </div>:(!showOpeningPerformance&&<DashboardNoWidgets onRestore={()=>widgetSettings.restore("orders")}/>)}
+        {showOpeningPerformance&&<DashboardOpeningPerformance organizationId={activeOrganizationId!} periodDays={periodDays} canOpenOrder={hasPermission("orders.details.view")} onOpenOrder={onOpenOrder}/>}
       </div>;
     }
 

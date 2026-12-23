@@ -13,6 +13,8 @@ import { useOrderCustomerPersistence } from "@/features/orders/application/useOr
 import { useOrderCustomerSelection } from "@/features/orders/application/useOrderCustomerSelection";
 import { useOrderDetails } from "@/features/orders/application/useOrderDetails";
 import { useOrderEditorWorkflow } from "@/features/orders/application/useOrderEditorWorkflow";
+import { useMetricSession } from "@/features/operational-metrics/application/useMetricSession";
+import { OPENING_STEP_KEYS } from "@/features/operational-metrics/domain/format-duration";
 import { useOrderFilters } from "@/features/orders/application/useOrderFilters";
 import { useOrderFormState } from "@/features/orders/application/useOrderFormState";
 import { useOrderHistory } from "@/features/orders/application/useOrderHistory";
@@ -190,6 +192,13 @@ export function TabOrders({
   const { formOpen, editingOS, form, setForm, closeOrderForm } = formState;
   const [receivingOrderId,setReceivingOrderId]=useState<string|null>(null);
   const receivingRequestRef=useRef<string|null>(null);
+  // Medição de abertura de OS: roda só enquanto o formulário de Nova OS está aberto (nunca na edição, recebimento ou retorno).
+  const openingMetrics = useMetricSession({
+    processKey: "os_opening", organizationId: workspaceBase.organizationId, userId: user?.id,
+    active: Boolean(formOpen && !editingOS && !receivingOrderId && !scopedReadOnly && hasPermission("orders.create")),
+    steps: { initial: "customer", known: OPENING_STEP_KEYS }, source: initialIntake ? "intake" : "manual",
+  });
+  const saveReachedServerRef = useRef(false);
 
   const queueSettingsQuery = useQueueIntegrationSettings(workspaceBase.organizationId);
   const queueSettings = workspaceBase.organizationId ? queueSettingsQuery.data || null : null;
@@ -394,7 +403,7 @@ export function TabOrders({
     customerPersistence,
     hasPermission: effectiveHasPermission,
     showToast: setToast,
-    setSaving,
+    setSaving: ((value: Parameters<typeof setSaving>[0]) => { if (value === true) saveReachedServerRef.current = true; setSaving(value); }) as typeof setSaving,
     formatError: supabaseErrorMessage,
     organizationIdOverride,
   });
@@ -740,6 +749,7 @@ export function TabOrders({
 
   const cancelOrderEditor = () => {
     if (!editingOS) {
+      openingMetrics.cancel();
       const reservationId = String(form.queue_reservation_id || "");
       if (workspaceBase.organizationId && reservationId) {
         void releaseQueueOsCode(workspaceBase.organizationId, reservationId).catch(() => undefined);
@@ -769,16 +779,22 @@ export function TabOrders({
     routedSaveInFlight.current = true;
     try {
     const wasCreating = !editingOS;
-    if(wasCreating&&initialIntake&&(!form.equipment_type_id||!form.equipment_brand_id||!form.equipment_model_id||!form.serial_number.trim()||!form.service_type_id)){setToast({msg:"Confira equipamento, marca, modelo, número de série e tipo de atendimento antes de criar a OS. Cadastre o modelo informado, se necessário.",type:"error"});return;}
+    if(wasCreating&&initialIntake&&(!form.equipment_type_id||!form.equipment_brand_id||!form.equipment_model_id||!form.serial_number.trim()||!form.service_type_id)){setToast({msg:"Confira equipamento, marca, modelo, número de série e tipo de atendimento antes de criar a OS. Cadastre o modelo informado, se necessário.",type:"error"});openingMetrics.noteValidationError();return;}
     if(wasCreating&&initialIntake){
-      if(!workspace.serviceTypes.some((t:any)=>t.id===form.service_type_id&&!t.is_disposal)){setToast({msg:"Selecione um tipo de atendimento válido.",type:"error"});return;}
+      if(!workspace.serviceTypes.some((t:any)=>t.id===form.service_type_id&&!t.is_disposal)){setToast({msg:"Selecione um tipo de atendimento válido.",type:"error"});openingMetrics.noteValidationError();return;}
       const fields=workspace.technicalFieldLinks.filter((l:any)=>l.equipment_type_id===form.equipment_type_id).map((l:any)=>({...l,technical_field:l.technical_field||workspace.technicalFields.find((f:any)=>f.id===l.technical_field_id)})).filter((l:any)=>l.technical_field&&l.technical_field.is_active!==false);
-      for(const l of fields){const field=l.technical_field;const value=String(field.field_key==="numero_serie"?form.serial_number:form.technicalValues[l.technical_field_id]||"").trim();if(!value||(field.field_type==="number"&&!/^-?\d+(?:[.,]\d+)?$/.test(value))){setToast({msg:"Confira o campo "+field.label+".",type:"error"});return;}}
-      if(form.customer_notes.trim().length<5||!imagesController.orderImages.some(im=>im.kind==="label")||!imagesController.orderImages.some(im=>im.kind==="equipment")){setToast({msg:"Confira a descrição do problema e as fotos da etiqueta e do defeito.",type:"error"});return;}
+      for(const l of fields){const field=l.technical_field;const value=String(field.field_key==="numero_serie"?form.serial_number:form.technicalValues[l.technical_field_id]||"").trim();if(!value||(field.field_type==="number"&&!/^-?\d+(?:[.,]\d+)?$/.test(value))){setToast({msg:"Confira o campo "+field.label+".",type:"error"});openingMetrics.noteValidationError();return;}}
+      if(form.customer_notes.trim().length<5||!imagesController.orderImages.some(im=>im.kind==="label")||!imagesController.orderImages.some(im=>im.kind==="equipment")){setToast({msg:"Confira a descrição do problema e as fotos da etiqueta e do defeito.",type:"error"});openingMetrics.noteValidationError();return;}
     }
     const queueReservationId = wasCreating ? String(form.queue_reservation_id || "") : "";
+    saveReachedServerRef.current = false;
     const savedOrderId = await saveOS();
-    if (!savedOrderId) return;
+    if (!savedOrderId) {
+      if (wasCreating) { if (saveReachedServerRef.current) openingMetrics.noteSaveError(); else openingMetrics.noteValidationError(); }
+      return;
+    }
+    // Encerra a medição só depois que o servidor confirmou a criação (falhas aqui nunca afetam a OS).
+    if (wasCreating) void openingMetrics.complete(savedOrderId);
     if (wasCreating) setToast({ msg: "OS criada com sucesso!", type: "success" });
     const demographics=initialIntake?.verifiedDemographics;
     if(wasCreating && demographics && workspaceBase.organizationId && effectiveHasPermission("customers.edit") && form.customer_id===demographics.customerId){
@@ -1062,6 +1078,7 @@ export function TabOrders({
         onDetach={embeddedCreate ? detachedEditor.detach : undefined}
         onReintegrate={detachedEditor.reintegrate}
         onDraftInteraction={()=>{editorTouched.current=true;}}
+        openingMetrics={openingMetrics}
       />}
 
       {!scopedReadOnly && <OrderWorkflowModals
