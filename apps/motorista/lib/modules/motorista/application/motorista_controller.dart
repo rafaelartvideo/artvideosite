@@ -10,6 +10,7 @@ import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
 import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/modules/motorista/domain/file_signature.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
@@ -523,11 +524,25 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
         notifyListeners();
         return null;
       }
+      if ((await _format(path))?.isPhoto != true) {
+        message = 'O arquivo não é uma foto válida. Tire outra.';
+        notifyListeners();
+        return null;
+      }
       return path;
     } catch (e) {
       message = 'Não foi possível abrir a câmera. Verifique a permissão do aplicativo.';
       notifyListeners();
       return null;
+    }
+  }
+
+  Future<MediaFormat?> _format(String path) async {
+    final reader = await File(path).open();
+    try {
+      return sniffMediaFormat(await reader.read(32));
+    } finally {
+      await reader.close();
     }
   }
 
@@ -542,7 +557,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
         notifyListeners();
         return null;
       }
-      if (videoExtension(path) == null) {
+      if ((await _format(path))?.isVideo != true || videoExtension(path) == null) {
         message = 'Formato de vídeo não suportado. Grave pelo aplicativo.';
         notifyListeners();
         return null;

@@ -1,4 +1,5 @@
 import {supabase} from "@/lib/supabase";
+import {assertFileContentMatches} from "@/shared/application/file-content-check";
 const bucket="logistics-evidence";
 export type Evidence={path:string;created_at:string;actor_id:string;kind:"photo"|"signature"|"label"};
 export async function listEvidence(org:string,job:string):Promise<Evidence[]>{
@@ -28,6 +29,7 @@ export async function prepareEvidenceVideo(file:File):Promise<Blob>{
  const type=VIDEO_EXT[file.type.split(";")[0]]?file.type.split(";")[0]:ext==="mov"?"video/quicktime":ext==="webm"?"video/webm":ext==="mp4"?"video/mp4":"";
  if(!type)throw Error("Use vídeo MP4, MOV ou WebM.");
  if(file.size<=0||file.size>EVIDENCE_VIDEO_MAX_BYTES)throw Error("O vídeo deve ter até 50 MB.");
+ await assertFileContentMatches(file.type?file:new File([file],file.name,{type}));
  const url=URL.createObjectURL(file);
  try{
   const duration=await new Promise<number>((resolve,reject)=>{
@@ -40,6 +42,7 @@ export async function prepareEvidenceVideo(file:File):Promise<Blob>{
 }
 export async function prepareEvidencePhoto(file:File):Promise<Blob>{
  if(!file.type.startsWith("image/")||file.size>25*1024*1024)throw Error("Selecione uma imagem de até 25 MB.");
+ await assertFileContentMatches(file);
  const image=await createImageBitmap(file);
  try{
   const scale=Math.min(1,1800/Math.max(image.width,image.height));

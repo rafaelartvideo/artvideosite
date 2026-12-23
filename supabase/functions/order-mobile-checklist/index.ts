@@ -26,6 +26,57 @@ const ACCEPTED_ATTACHMENT_TYPES = new Set([
   "application/zip", "application/octet-stream",
 ]);
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+// BEGIN file-signature
+const FILE_SIGNATURE_HEADER_BYTES = 1024;
+
+const ascii = (bytes, start, end) => String.fromCharCode(...bytes.subarray(start, end));
+const startsWith = (bytes, signature) => signature.every((value, index) => bytes[index] === value);
+
+/** @param {Uint8Array} bytes primeiros bytes do arquivo (até FILE_SIGNATURE_HEADER_BYTES). */
+function sniffFileType(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return { mime: "image/jpeg", kind: "image" };
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return { mime: "image/png", kind: "image" };
+  if (bytes.length >= 12 && ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP") return { mime: "image/webp", kind: "image" };
+  if (ascii(bytes, 0, Math.min(bytes.length, FILE_SIGNATURE_HEADER_BYTES)).includes("%PDF-")) return { mime: "application/pdf", kind: "pdf" };
+  if (bytes.length >= 12 && ascii(bytes, 4, 8) === "ftyp") {
+    const brand = ascii(bytes, 8, 12);
+    if (["heic", "heix", "hevc", "hevx", "mif1", "msf1", "avif"].includes(brand)) return { mime: "image/heic", kind: "image" };
+    return brand === "qt  " ? { mime: "video/quicktime", kind: "video" } : { mime: "video/mp4", kind: "video" };
+  }
+  if (startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return { mime: "video/webm", kind: "video" };
+  if (startsWith(bytes, [0x4d, 0x5a]) || startsWith(bytes, [0x7f, 0x45, 0x4c, 0x46])
+    || startsWith(bytes, [0xcf, 0xfa, 0xed, 0xfe]) || startsWith(bytes, [0xca, 0xfe, 0xba, 0xbe])) return { mime: "application/x-executable", kind: "executable" };
+  if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return { mime: "application/zip", kind: "zip" };
+  if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return { mime: "application/x-ole", kind: "ole" };
+  return null;
+}
+
+const MP4_FAMILY = new Set(["video/mp4", "video/quicktime"]);
+
+/**
+ * O conteúdo real combina com o tipo declarado? Imagens, PDF e vídeos precisam bater com o formato;
+ * qualquer outro tipo declarado só não pode ser executável nem ter conteúdo de outra família de mídia.
+ */
+function contentMatchesDeclaredType(sniffed, declaredMime) {
+  const declared = String(declaredMime ?? "").split(";")[0].trim().toLowerCase();
+  if (sniffed?.kind === "executable") return false;
+  const media = declared.startsWith("video/") || declared.startsWith("image/") || declared === "application/pdf";
+  if (!media) return !sniffed || !["image", "video", "pdf"].includes(sniffed.kind);
+  if (!sniffed) return false;
+  if (declared.startsWith("video/")) return sniffed.kind === "video" && (sniffed.mime === declared || (MP4_FAMILY.has(sniffed.mime) && MP4_FAMILY.has(declared)));
+  return sniffed.mime === declared;
+}
+// END file-signature
+
+async function assertFileContent(file: File) {
+  const header = new Uint8Array(await file.slice(0, FILE_SIGNATURE_HEADER_BYTES).arrayBuffer());
+  const sniffed = sniffFileType(header);
+  if (!contentMatchesDeclaredType(sniffed, file.type)) {
+    throw Object.assign(new Error("O conteúdo do arquivo não corresponde ao formato informado."), { status: 422 });
+  }
+  return sniffed;
+}
 const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,created_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id,mobile_flow";
 
 type AdminClient = ReturnType<typeof createClient>;
@@ -562,14 +613,17 @@ async function uploadMobileDocument(context: any) {
     await requireSessionPermission(admin, session, "orders.images.situation." + situationId + ".upload", "Você não pode anexar imagens nesta situação.");
   }
 
+  const sniffed = await assertFileContent(file);
+  // Tipo gravado = o do conteúdo real (imagem, PDF ou vídeo), nunca só o informado pelo cliente.
+  const storedType = sniffed && ["image", "pdf", "video"].includes(sniffed.kind) ? sniffed.mime : file.type;
   // Vídeo: extensão e nome vêm do MIME validado, nunca do nome enviado.
-  const videoExt = isVideoUpload ? extensionFor(file) : null;
+  const videoExt = isVideoUpload ? extensionFor({ type: storedType } as File) : null;
   const safeName = videoExt ? `video-${Date.now()}.${videoExt}` : safeFileName(file.name || "arquivo");
   const safeExt = videoExt ?? (safeName.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin");
   const storagePath = "orders/" + session.service_order_id + "/" + (kind === "attachment" ? "attachments" : "situations/" + situationId)
     + "/mobile-" + crypto.randomUUID() + "." + safeExt;
   const { error: uploadError } = await admin.storage.from("service-images")
-    .upload(storagePath, file, { contentType: file.type, cacheControl: "3600", upsert: false });
+    .upload(storagePath, file, { contentType: storedType, cacheControl: "3600", upsert: false });
   if (uploadError) throw uploadError;
   let mediaId: string | null = null;
   try {
@@ -578,7 +632,7 @@ async function uploadMobileDocument(context: any) {
       bucket_id: "service-images",
       storage_path: storagePath,
       file_name: safeName,
-      mime_type: file.type,
+      mime_type: storedType,
       file_size: file.size,
       uploaded_by: session.created_by,
     }).select("id").single();
@@ -1044,10 +1098,12 @@ async function uploadPhoto(context: any) {
     }
   }
 
-  const extension = extensionFor(file);
+  const sniffed = await assertFileContent(file);
+  const storedType = sniffed ? sniffed.mime : file.type;
+  const extension = extensionFor({ type: storedType } as File);
   const storagePath = `orders/${session.organization_id}/${session.service_order_id}/checklists/${checklist.id}/${item.id}/mobile/${crypto.randomUUID()}.${extension}`;
   const { error: uploadError } = await admin.storage.from("service-images")
-    .upload(storagePath, file, { contentType: file.type, cacheControl: "3600", upsert: false });
+    .upload(storagePath, file, { contentType: storedType, cacheControl: "3600", upsert: false });
   if (uploadError) throw uploadError;
 
   let mediaId = "";
@@ -1057,7 +1113,7 @@ async function uploadPhoto(context: any) {
       bucket_id: "service-images",
       storage_path: storagePath,
       file_name: safeFileName(file.name || `${isVideo ? "video" : "foto"}.${extension}`),
-      mime_type: file.type,
+      mime_type: storedType,
       file_size: file.size,
       uploaded_by: session.created_by,
     }).select("id").single();

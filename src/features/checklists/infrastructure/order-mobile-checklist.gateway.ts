@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { assertFileContentMatches } from "@/shared/application/file-content-check";
 import { isVideoUploadFile, prepareFileForUpload, prepareImageForUpload, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 
 export type MobileOrderChecklistSession = {
@@ -195,6 +196,7 @@ export async function uploadMobileOrderDocument(
 ) {
   // Anexos enviados como fotos (comprovantes, evidências, notas) também precisam
   // ser comprimidos. PDFs e documentos originais não devem ser reprocessados.
+  await assertFileContentMatches(file);
   const photo = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
   const prepared = kind === "situation"
     ? await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024)

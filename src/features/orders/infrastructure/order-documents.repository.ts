@@ -1,6 +1,7 @@
 import { getActiveOrganizationId } from "@/lib/active-organization";
 import { supabase } from "@/lib/supabase";
 import { createMediaRecord } from "@/shared/infrastructure/media.repository";
+import { assertFileContentMatches } from "@/shared/application/file-content-check";
 import { extensionForUploadFile, isVideoUploadFile, prepareFileForUpload, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 import type {
   AttachmentType,
@@ -141,6 +142,7 @@ export async function attachOrderSituationDocument({
 
   // Comprovantes fotografados usam o otimizador do CRM com preset legível para documentos;
   // os anexos comuns e os PDFs preservam os bytes originais.
+  await assertFileContentMatches(file);
   // Vídeos seguem originais (limite de 50 MB, MIME corrigido pela extensão).
   const preparedFile = isVideoUploadFile(file)
     ? prepareVideoForUpload(file)
