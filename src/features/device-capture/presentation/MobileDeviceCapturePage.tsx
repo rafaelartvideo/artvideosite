@@ -791,7 +791,7 @@ export function MobileDeviceCapturePage() {
   }
 
   if (captureContext === "invoice") {
-    // Sessão de nota fiscal: somente leitura de QR Code/código de barras, enviada ao computador que abriu a OS.
+    // Sessão de nota fiscal: somente leitura (por foto) de QR Code, código de barras ou número da chave, enviada ao computador que abriu a OS.
     const readInvoice = async (text: string) => {
       const scan = parseFiscalScan(text);
       if (!scan.ok) return { accepted: false, message: fiscalScanErrorMessage(scan.reason) };
@@ -809,13 +809,13 @@ export function MobileDeviceCapturePage() {
         <header className="border-b border-white/10 bg-[#0d1b2e] px-4 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] text-white">
           <div className="mx-auto flex max-w-lg items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0057e7]"><ScanLine size={20} /></span>
-            <div className="min-w-0"><p className="text-sm font-black">Union World • Nota fiscal</p><p className="text-[11px] text-white/70">Leia o QR Code ou o código de barras da nota</p></div>
+            <div className="min-w-0"><p className="text-sm font-black">Union World • Nota fiscal</p><p className="text-[11px] text-white/70">Fotografe o QR Code, o código de barras ou a chave da nota</p></div>
           </div>
         </header>
         <main className="mx-auto max-w-lg space-y-4 p-4">
           {connectionInterrupted && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800">Reconectando ao computador.</div>}
           <section className="rounded-2xl border border-[#0d1b2e]/8 bg-white p-4 shadow-sm">
-            <FiscalCodeScanner key={invoiceScanRound} cancelLabel="Reiniciar câmera" doneLabel="Ler outra nota" onRead={readInvoice} onClose={() => { setInvoiceScanRound(round => round + 1); setInvoiceSent(""); }} />
+            <FiscalCodeScanner key={invoiceScanRound} cancelLabel="" doneLabel="Ler outra nota" onRead={readInvoice} onClose={() => { setInvoiceScanRound(round => round + 1); setInvoiceSent(""); }} />
             {invoiceSent && <p className="mt-3 text-xs font-semibold text-emerald-700">{invoiceSent} Use Ler outra nota para continuar.</p>}
           </section>
         </main>

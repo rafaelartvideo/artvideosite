@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   accessKeyCheckDigit, compactAccessKey, fiscalScanErrorMessage, formatAccessKey, isOfficialFiscalUrl,
-  parseAccessKey, parseFiscalScan,
+  parseAccessKey, parseFiscalScan, findAccessKeysInText,
 } from "./nfe-access-key.mjs";
 
 // Implementação independente do módulo 11 (pesos 2..9 da direita para a esquerda) para cruzar o resultado.
@@ -110,4 +110,14 @@ test("leituras sem chave retornam o motivo e mensagem em português", () => {
   assert.equal(parseFiscalScan("abc").reason, "not_found");
   assert.match(fiscalScanErrorMessage("check_digit"), /dígito verificador/);
   assert.match(fiscalScanErrorMessage("length"), /44/);
+});
+
+test("OCR: encontra a chave impressa em blocos, com quebras de linha e ruído, só se o dígito conferir", () => {
+  const blocks = NFE.match(/.{4}/g).join(" ");
+  const text = `DANFE NFC-e\nChave de acesso\n${blocks.slice(0, 29)}\n${blocks.slice(30)}\nConsulta em www.sefaz.gov.br`;
+  assert.deepEqual(findAccessKeysInText(text), [NFE]);
+  const wrong = NFE.slice(0, 43) + String((Number(NFE[43]) + 1) % 10);
+  assert.deepEqual(findAccessKeysInText(wrong), []);
+  assert.deepEqual(findAccessKeysInText("Total 12,50 CPF 123.456.789-09"), []);
+  assert.deepEqual(findAccessKeysInText(null), []);
 });

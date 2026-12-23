@@ -56,10 +56,10 @@ test("campo de chave de acesso só aparece com a configuração ativa e tipo cla
   assert.ok(!/title\.toLowerCase|name\.toLowerCase\(\)\.includes\("garantia"/.test(draft));
 });
 
-test("campo: celular conectado no desktop e apenas Escanear no celular", () => {
-  // Sem JS de breakpoint (evita piscar): "Escanear" só abaixo de md; o botão compartilhado "Usar celular" já some no celular.
+test("campo: celular conectado no desktop e apenas Tirar foto no celular", () => {
+  // Sem JS de breakpoint (evita piscar): "Tirar foto" só abaixo de md; o botão compartilhado "Usar celular" já some no celular.
   assert.ok(!field.includes("useIsMobile"));
-  assert.match(field, /Escanear<\/AdminButton>/);
+  assert.match(field, /Tirar foto<\/AdminButton>/);
   assert.ok(field.includes('className="h-10 shrink-0 md:hidden"'));
   assert.ok(field.includes('context="invoice"'));
   assert.ok(read("src/shared/ui/admin/AdminUseMobileButton.tsx").includes('"hidden md:inline-flex"'));
@@ -155,4 +155,26 @@ test("trocar para tipo sem garantia oculta o campo, preserva a nota consultada e
   assert.ok(!editor.includes("setInvoiceDraft(null)"), "a nota consultada não é descartada em silêncio");
   assert.ok(editor.includes('data-testid="order-invoice-suspended"'));
   assert.ok(workflow.includes("invoiceOffered&&formState.invoiceDraft"), "só anexa quando o campo está oferecido");
+});
+
+test("leitura da nota é por foto (sem câmera ao vivo): código, depois número da chave por OCR, sem reiniciar câmera", () => {
+  const scanner = read("src/features/device-capture/presentation/FiscalCodeScanner.tsx");
+  const reader = read("src/features/device-capture/application/fiscal-photo-reader.ts");
+  const mobile = read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
+  assert.ok(scanner.includes('capture="environment"') && scanner.includes("Tirar foto da nota"));
+  assert.ok(!scanner.includes("getUserMedia") && !scanner.includes("decodeFromConstraints") && !scanner.includes("<video"));
+  assert.ok(scanner.indexOf("readCodesFromPhoto(file)") < scanner.indexOf("readAccessKeysByOcr(file)"), "código de barras/QR primeiro, OCR depois");
+  assert.ok(!mobile.includes("Reiniciar câmera"));
+  assert.ok(mobile.includes('cancelLabel=""'));
+  assert.ok(reader.includes("findAccessKeysInText") && reader.includes('import("tesseract.js")'));
+  assert.ok(reader.includes('tessedit_char_whitelist: "0123456789 "'));
+});
+
+test("layout: chave ao lado do tipo de atendimento e botão de consulta colado ao input", () => {
+  const info = read("src/features/orders/presentation/OrderInformationSection.tsx");
+  const input = field.slice(field.indexOf('data-invoice-field="input"'));
+  assert.ok(info.indexOf("{invoiceField}") > info.indexOf('label="Tipo de atendimento"') && info.indexOf("{invoiceField}") < info.indexOf('label="Situação"'), "campo logo depois do tipo, antes da situação");
+  assert.ok(!field.includes('data-invoice-field="input"') || !/className="min-w-0 sm:col-span-2" data-invoice-field="input"/.test(field), "no estado de digitação ocupa só uma coluna");
+  assert.ok(input.includes('className="rounded-r-none border-r-0"'));
+  assert.ok(input.includes('rounded-r-lg border border-primary bg-primary'), "botão anexado ao input, como o enviar do atendimento");
 });
