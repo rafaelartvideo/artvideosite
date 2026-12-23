@@ -19,13 +19,22 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_FILES = 10;
 const MAX_BYTES = 6 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const VIDEO_TYPES: Record<string, string> = { mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
 
 const TYPE_NAMES: Record<string, { label: string; aliases: string[] }> = {
   delivery: { label: "Evidência de entrega", aliases: ["evidência de entrega", "evidencia de entrega"] },
   pickup: { label: "Evidência de coleta", aliases: ["evidência de coleta", "evidencia de coleta"] },
 };
 
+function videoTypeFor(path: string) {
+  return VIDEO_TYPES[path.split(".").pop()?.toLowerCase() ?? ""] ?? null;
+}
+
 function extensionFor(path: string, contentType: string) {
+  if (contentType === "video/mp4" || path.endsWith(".mp4")) return "mp4";
+  if (contentType === "video/quicktime" || path.endsWith(".mov")) return "mov";
+  if (contentType === "video/webm" || path.endsWith(".webm")) return "webm";
   if (contentType === "image/png" || path.endsWith(".png")) return "png";
   if (contentType === "image/webp" || path.endsWith(".webp")) return "webp";
   return "jpg";
@@ -103,8 +112,9 @@ Deno.serve(async (request: Request) => {
 
       const download = await admin.storage.from("logistics-evidence").download(source);
       if (download.error || !download.data) continue;
-      if (download.data.size <= 0 || download.data.size > MAX_BYTES) continue;
-      const contentType = download.data.type || "image/jpeg";
+      const videoType = videoTypeFor(source);
+      if (download.data.size <= 0 || download.data.size > (videoType ? MAX_VIDEO_BYTES : MAX_BYTES)) continue;
+      const contentType = videoType ?? (download.data.type || "image/jpeg");
       const target = `orders/${orderId}/attachments/${Date.now()}-${crypto.randomUUID()}.${extensionFor(source, contentType)}`;
 
       const upload = await admin.storage.from("service-images")

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildInstallments } from "@/features/finance/domain/finance-integration.mjs";
+import { isVideoUploadFile, MAX_VIDEO_UPLOAD_BYTES } from "@/shared/application/upload-file-optimizer";
 import { completeServiceOrder } from "../infrastructure/orders.repository";
 import { assertOrderRulesForStage } from "../infrastructure/order-rules-validation.repository";
 import {
@@ -454,11 +455,16 @@ export function useOrderCompletion({
   const chooseDeliveryEvidence = (file: File, replace?: File) => {
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
     const supportedPdf = file.type === "application/pdf" || (file.type === "" && /\.pdf$/i.test(file.name));
-    if (!supportedImage && !supportedPdf) {
-      showToast({ msg: "Selecione a evidência de entrega em JPG, PNG, WebP ou PDF.", type: "error" });
+    const supportedVideo = isVideoUploadFile(file);
+    if (!supportedImage && !supportedPdf && !supportedVideo) {
+      showToast({ msg: "Selecione a evidência de entrega em JPG, PNG, WebP, PDF ou vídeo (MP4, WebM, MOV).", type: "error" });
       return;
     }
-    if (file.size <= 0 || file.size > (supportedPdf ? 20 : 25) * 1024 * 1024) {
+    if (supportedVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
+      showToast({ msg: "O vídeo deve ter até 50 MB.", type: "error" });
+      return;
+    }
+    if (file.size <= 0 || (!supportedVideo && file.size > (supportedPdf ? 20 : 25) * 1024 * 1024)) {
       showToast({ msg: supportedPdf ? "O PDF deve ter até 20 MB." : "A foto deve ter até 25 MB.", type: "error" });
       return;
     }

@@ -219,6 +219,13 @@ class FakePhotos implements PhotoPort {
     await file.writeAsBytes(Uint8List.fromList([1, 2, 3]));
     return file.path;
   }
+
+  @override
+  Future<String?> captureVideo() async {
+    final file = File('${dir.path}/clip_${count++}.mp4');
+    await file.writeAsBytes(Uint8List.fromList([1, 2, 3]));
+    return file.path;
+  }
 }
 
 /// Evita erro de canal em testes que tocam em PlatformException.

@@ -200,7 +200,9 @@ export async function uploadMobileOrderDocument(
     ? await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024)
     : photo
       ? await prepareImageForUpload(file, "evidence-photo", 10 * 1024 * 1024)
-      : await prepareFileForUpload(file, "document-image");
+      : isVideoUploadFile(file)
+        ? prepareVideoForUpload(file)
+        : await prepareFileForUpload(file, "document-image");
   const body = new FormData();
   body.append("action", "upload_document");
   body.append("session_id", sessionId);

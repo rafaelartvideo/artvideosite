@@ -465,7 +465,7 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
         const media = (Array.isArray(row.media) ? row.media[0] : row.media) as any;
         if (!media || media.organization_id !== organizationId || media.bucket_id !== "service-images"
           || !String(media.storage_path).startsWith("orders/" + session.service_order_id + "/attachments/")
-          || (!ACCEPTED_IMAGE_TYPES.has(media.mime_type) && media.mime_type !== "application/pdf")) continue;
+          || (!ACCEPTED_IMAGE_TYPES.has(media.mime_type) && !ACCEPTED_VIDEO_TYPES.has(media.mime_type) && media.mime_type !== "application/pdf")) continue;
         seen.add(typeId);
         const { data: signed } = await admin.storage.from("service-images").createSignedUrl(media.storage_path, Math.min(remainingSeconds, 300));
         completionPreviews.push({ link_id: String(row.id), attachment_type_id: typeId, media_id: String(media.id), file_name: String(media.file_name || "Arquivo anexado"), mime_type: String(media.mime_type), url: signed?.signedUrl || null });
@@ -500,13 +500,18 @@ async function uploadMobileDocument(context: any) {
   if (!(file instanceof File) || !file.size) {
     throw Object.assign(new Error("Selecione um arquivo para enviar."), { status: 400 });
   }
+  // Vídeo (até 50 MB) só é aceito como evidência de entrega do fluxo de conclusão.
+  const isVideoUpload = ACCEPTED_VIDEO_TYPES.has(file.type);
+  if (isVideoUpload && (kind !== "attachment" || session.mobile_flow !== "payment_proof" || file.size > MAX_VIDEO_BYTES)) {
+    throw Object.assign(new Error("Vídeo só pode ser enviado como evidência de entrega, com até 50 MB."), { status: 422 });
+  }
   if (kind === "situation" && (!ACCEPTED_IMAGE_TYPES.has(file.type) || file.size > MAX_IMAGE_BYTES)) {
     throw Object.assign(new Error("Use JPG, PNG ou WebP com até 10 MB para situações."), { status: 400 });
   }
-  if ((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow)) && !ACCEPTED_IMAGE_TYPES.has(file.type) && file.type !== "application/pdf") {
-    throw Object.assign(new Error("Evidências devem ser JPG, PNG, WebP ou PDF."), { status: 422 });
+  if ((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow)) && !ACCEPTED_IMAGE_TYPES.has(file.type) && file.type !== "application/pdf" && !isVideoUpload) {
+    throw Object.assign(new Error("Evidências devem ser JPG, PNG, WebP, PDF ou vídeo (MP4, WebM, MOV)."), { status: 422 });
   }
-  if (kind === "attachment" && (!ACCEPTED_ATTACHMENT_TYPES.has(file.type) || file.size > MAX_ATTACHMENT_BYTES
+  if (kind === "attachment" && !isVideoUpload && (!ACCEPTED_ATTACHMENT_TYPES.has(file.type) || file.size > MAX_ATTACHMENT_BYTES
       || /\.(?:html?|svg|js|exe|bat|cmd|sh|php|apk)$/i.test(file.name))) {
     throw Object.assign(new Error("Arquivo não permitido. Envie imagens, PDFs ou documentos de até 20 MB."), { status: 400 });
   }
@@ -528,6 +533,9 @@ async function uploadMobileDocument(context: any) {
       const delivery = normalizedType === "evidencia de entrega";
       if (!proof && !delivery) {
         throw Object.assign(new Error("Esta sessão aceita somente comprovante de pagamento e evidência de entrega."), { status: 403 });
+      }
+      if (isVideoUpload && !delivery) {
+        throw Object.assign(new Error("Vídeo só é aceito na evidência de entrega."), { status: 422 });
       }
       const { data: serviceType, error: typeError } = await admin.from("service_types")
         .select("enable_payment_proof_on_completion,enable_delivery_evidence_on_completion")

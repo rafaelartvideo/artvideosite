@@ -5,7 +5,8 @@ import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
 import { listOrderSituationDocuments } from "../infrastructure/order-documents.repository";
 import { situationDocumentMedia, situationDocumentType, type OrderSituationDocument } from "../domain/order-situation-document";
-import { Camera, Check, CheckCircle2, ChevronDown, CircleHelp, FileText, LoaderCircle, Plus, Trash2, Upload, X } from "lucide-react";
+import { Camera, Check, CheckCircle2, ChevronDown, CircleHelp, FileText, LoaderCircle, Plus, Trash2, Upload, Video, X } from "lucide-react";
+import { isVideoUploadFile } from "@/shared/application/upload-file-optimizer";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { OrderImageLightbox } from "./OrderImages";
@@ -50,6 +51,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
   const savedRotation = useCrmMediaRotation(!file ? saved?.media_id : null);
   const displayName = file?.name || savedMedia?.file_name || "Arquivo anexado";
   const isImage = (file?.type || savedMedia?.mime_type || "").startsWith("image/");
+  const isVideo = !isImage && (file ? isVideoUploadFile(file) : (savedMedia?.mime_type || "").startsWith("video/"));
 
   useEffect(() => {
     setPreviewLoaded(false);
@@ -120,18 +122,18 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
           </span>}
           {displayUrl ? <img src={displayUrl} alt={`Prévia: ${title}`} onLoad={() => setPreviewLoaded(true)} onError={() => setPreviewLoaded(true)}
             style={rotatedThumbnailStyle(savedRotation.degrees)} className={`object-cover transition-opacity ${previewLoaded ? "opacity-100" : "opacity-0"}`} /> : !savedPreview.loading && !file ? <FileText size={22} className="m-auto h-full text-muted-foreground" /> : null}
-        </div> : <FileText size={22} className="shrink-0 text-primary" />}
+        </div> : isVideo ? <Video size={22} className="shrink-0 text-primary" /> : <FileText size={22} className="shrink-0 text-primary" />}
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-bold text-foreground" title={displayName}>{displayName}</p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             {file ? <>{(file.size / (1024 * 1024)).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} MB
-            {isImage ? " · Foto otimizada automaticamente" : " · PDF preservado"}</> : savedPreview.error ? "Anexo salvo · prévia indisponível" : savedMedia?.bucket_id === "logistics-evidence" ? "Registrado pelo motorista" : "Anexado à OS"}
+            {isImage ? " · Foto otimizada automaticamente" : isVideo ? " · Vídeo preservado" : " · PDF preservado"}</> : savedPreview.error ? "Anexo salvo · prévia indisponível" : savedMedia?.bucket_id === "logistics-evidence" ? "Registrado pelo motorista" : "Anexado à OS"}
           </p>
         </div>
         </button>
         {(file || (saved && completion.canRemoveEvidence && savedMedia?.bucket_id !== "logistics-evidence")) && <AdminIconButton variant="danger" onClick={() => {if(file)choose(null);else if(saved)void completion.removeSavedEvidence(saved.id);}} disabled={saving||Boolean(completion.removingEvidenceId)} loading={Boolean(saved&&!file&&completion.removingEvidenceId===saved.id)} ariaLabel={`Remover arquivo de ${title.toLowerCase()}`} title="Remover arquivo" className="shrink-0"><Trash2 size={16}/></AdminIconButton>}
       </div>}
-      {viewerHost && displayUrl && (isImage ? <OrderImageLightbox image={{key:file?displayUrl:saved?.media_id||displayUrl,url:displayUrl,mediaId:file?undefined:saved?.media_id,file:file||undefined,name:displayName}} onClose={()=>setViewerHost(null)} description={title} onSaveRotation={file&&!saving?rotated=>choose(rotated):undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost))}
+      {viewerHost && displayUrl && (isImage ? <OrderImageLightbox image={{key:file?displayUrl:saved?.media_id||displayUrl,url:displayUrl,mediaId:file?undefined:saved?.media_id,file:file||undefined,name:displayName}} onClose={()=>setViewerHost(null)} description={title} onSaveRotation={file&&!saving?rotated=>choose(rotated):undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : isVideo ? "video" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost))}
       {payment && file && completion.paymentProofTypeError && <p role="alert" className="text-xs font-semibold text-destructive">{completion.paymentProofTypeError}</p>}
     </>}
   </div>;
@@ -140,15 +142,16 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
 function DeliveryEvidencePicker({completion,saving,documents,documentsLoading,documentsError}:{completion:CompletionController;saving:boolean;documents:OrderSituationDocument[];documentsLoading:boolean;documentsError:boolean}){
   const input=useRef<HTMLInputElement>(null);
   const camera=useRef<HTMLInputElement>(null);
+  const videoCamera=useRef<HTMLInputElement>(null);
   const saved=(completion.deliveryEvidenceAttached||completion.deliveryEvidenceAlreadyOnOrder)?documents.filter(item=>!item.situation_id&&(item.attachment_type_id===completion.deliveryEvidenceAttachmentTypeId||["evidência de entrega","evidencia de entrega"].includes(situationDocumentType(item)?.name.trim().toLowerCase()||""))):[];
   const files=completion.deliveryEvidenceFiles;
   const add=(list:FileList|null)=>{for(const file of Array.from(list||[]))completion.chooseDeliveryEvidence(file);};
   const props={completion,saving,documents,documentsLoading,documentsError};
   return <div className="min-w-0 space-y-3 rounded-xl border border-dashed border-border bg-muted/20 p-3 sm:p-4">
     <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-bold text-foreground">Evidência de entrega</p><span className={completion.deliveryEvidenceRequired?"text-[10px] font-semibold text-red-600 dark:text-red-400":"text-[10px] font-semibold text-muted-foreground"}>{completion.deliveryEvidenceRequired?"(obrigatório)":completion.deliveryFromLogistics?"(dispensado nesta OS)":"(opcional)"}</span><span className="ml-auto text-xs tabular-nums text-muted-foreground">{files.length+saved.length} arquivo(s)</span></div>
-    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{completion.deliveryEvidenceRequired?"Anexe uma foto ou PDF da entrega. A foto do motorista, quando registrada, já é válida.":"Você pode registrar uma foto ou PDF da entrega do equipamento."} O arquivo ficará em Documentos → Anexos da OS.</p>
-    {completion.canAttachPaymentProof?<><input ref={input} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/><input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/>
-    <div className="flex min-w-0 flex-wrap items-center gap-2"><button type="button" disabled={saving} onClick={()=>camera.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:hidden"><Camera size={16}/> Tirar foto</button><button type="button" disabled={saving} onClick={()=>input.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:w-full md:px-4"><Upload size={16}/> {files.length+saved.length>0?"Adicionar outro":"Adicionar"}</button></div></>:<p className="text-xs text-muted-foreground">Seu perfil não possui permissão para anexar documentos.</p>}
+    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{completion.deliveryEvidenceRequired?"Anexe uma foto, vídeo ou PDF da entrega. A evidência do motorista, quando registrada, já é válida.":"Você pode registrar uma foto, vídeo (até 50 MB) ou PDF da entrega do equipamento."} O arquivo ficará em Documentos → Anexos da OS.</p>
+    {completion.canAttachPaymentProof?<><input ref={input} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/><input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/><input ref={videoCamera} type="file" accept="video/mp4,video/webm,video/quicktime" capture="environment" className="hidden" aria-label="Gravar vídeo da entrega" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/>
+    <div className="flex min-w-0 flex-wrap items-center gap-2"><button type="button" disabled={saving} onClick={()=>camera.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:hidden"><Camera size={16}/> Tirar foto</button><button type="button" disabled={saving} onClick={()=>videoCamera.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:hidden"><Video size={16}/> Gravar vídeo</button><button type="button" disabled={saving} onClick={()=>input.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:w-full md:px-4"><Upload size={16}/> {files.length+saved.length>0?"Adicionar outro":"Adicionar"}</button></div></>:<p className="text-xs text-muted-foreground">Seu perfil não possui permissão para anexar documentos.</p>}
     {files.map((file,index)=><OrderCompletionEvidencePicker key={file.name+file.lastModified+file.size+":"+index} {...props} kind="delivery" itemOnly deliveryFile={file}/>)}
     {saved.map(item=><OrderCompletionEvidencePicker key={item.id} {...props} kind="delivery" itemOnly deliverySaved={item}/>)}
     {!saved.length&&(completion.deliveryEvidenceAttached||completion.deliveryEvidenceAlreadyOnOrder)&&<p role="status" className="text-xs text-muted-foreground">{documentsLoading?"Carregando evidências...":"Evidência anexada à OS."}</p>}
@@ -406,13 +409,13 @@ export function OrderCompletionPaymentSection({
       <div className="min-w-0">
         <p className="mb-2 text-xs font-black uppercase tracking-[0.1em] text-foreground">Desconto</p>
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
-          <div className="flex shrink-0 rounded-lg border border-border bg-muted/35 p-1 sm:mt-[22px]">
+          <div className="flex h-10 shrink-0 rounded-lg border border-border bg-muted/35 p-0.5 sm:mt-[22px]">
             <button
               type="button"
               disabled={saving}
               onClick={() => completion.setDiscountMode("percentage")}
               className={cn(
-                "h-9 min-w-11 rounded-md px-3 text-xs font-black transition-colors disabled:opacity-50",
+                "h-full min-w-11 rounded-md px-3 text-xs font-black transition-colors disabled:opacity-50",
                 completion.discountMode === "percentage"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-card hover:text-foreground",
@@ -425,7 +428,7 @@ export function OrderCompletionPaymentSection({
               disabled={saving}
               onClick={() => completion.setDiscountMode("amount")}
               className={cn(
-                "h-9 min-w-11 rounded-md px-3 text-xs font-black transition-colors disabled:opacity-50",
+                "h-full min-w-11 rounded-md px-3 text-xs font-black transition-colors disabled:opacity-50",
                 completion.discountMode === "amount"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-card hover:text-foreground",
