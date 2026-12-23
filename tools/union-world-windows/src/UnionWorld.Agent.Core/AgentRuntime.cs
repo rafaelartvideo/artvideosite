@@ -204,7 +204,7 @@ public sealed class AgentRuntime : IAgentControlHandler
         };
         snapshot["update"] = update;
         var l = services.Live.Status;
-        snapshot["live"] = new JsonObject { ["active"] = l.Active, ["viewer"] = l.Viewer, ["path"] = l.Path, ["fps"] = l.Fps, ["kbps"] = l.Kbps, ["width"] = l.Width, ["note"] = l.Note };
+        snapshot["live"] = new JsonObject { ["active"] = l.Active, ["viewer"] = l.Viewer, ["path"] = l.Path, ["fps"] = l.Fps, ["kbps"] = l.Kbps, ["width"] = l.Width, ["note"] = l.Note, ["encoder"] = l.Encoder };
         snapshot["capture"] = new JsonObject { ["last_result"] = services.Capture.LastResult, ["last_at"] = services.Capture.LastCaptureAt?.ToString("O") };
         snapshot["screen"] = new JsonObject { ["live_enabled"] = screenSync.LiveEnabled, ["capture_enabled"] = screenSync.CaptureEnabled, ["backend"] = services.Screen.Backend };
         snapshot["monitors"] = new JsonArray(services.Screen.Monitors().Select(m => (JsonNode?)new JsonObject { ["index"] = m.Index, ["name"] = m.Name, ["width"] = m.Width, ["height"] = m.Height, ["primary"] = m.Primary }).ToArray());

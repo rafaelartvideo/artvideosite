@@ -34,7 +34,7 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
     }
 
     bool WgcUsable => !ForceGdi && wgcFailures < 3;
-    public string Backend => WgcUsable ? "wgc" : "gdi";
+    public string Backend => LastBackend != "nenhum" ? LastBackend : WgcUsable ? "wgc" : "gdi";
     /// <summary>Mecanismo que realmente produziu o último quadro (o WGC pode ter caído para o GDI naquele quadro).</summary>
     public string LastBackend { get; private set; } = "nenhum";
     public int ActiveSessions { get { lock (gate) return sessions.Count; } }

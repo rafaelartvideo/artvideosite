@@ -14,6 +14,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         ExtendsContentIntoTitleBar = false;
+        GoTo = Show;
         Show(page ?? (Services.IsLinked() ? "home" : "link"));
         // Fechar a janela só libera a interface (o agente continua na bandeja). Quem desligou "manter na bandeja" encerra também o agente.
         Closed += (_, _) => { if (!Services.Settings.CloseToTray) Services.StopAgent(); };
@@ -26,6 +27,9 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Segunda abertura do aplicativo: traz esta janela para a frente na página pedida.</summary>
+    /// <summary>Ir para uma página a partir de outra (por exemplo, o aviso de atualização da página inicial).</summary>
+    public static Action<string>? GoTo { get; private set; }
+
     public void BringToFront(string? page)
     {
         if (page is not null) Show(page);

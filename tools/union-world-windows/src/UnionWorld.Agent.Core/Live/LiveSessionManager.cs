@@ -247,7 +247,7 @@ public sealed class LiveSessionManager
                         var st = peer.Stats();
                         var kbps = KbpsOf(window, now);
                         peer.SendText(ControlMessages.Stats(st.RttMs > 0 ? st.RttMs : ackMs, kbps, fps, target.Width, st.Path, 0));
-                        Publish(new LiveStatus(true, viewer, st.Path, st.RttMs > 0 ? st.RttMs : ackMs, fps, (int)kbps, target.Width, null));
+                        Publish(new LiveStatus(true, viewer, st.Path, st.RttMs > 0 ? st.RttMs : ackMs, fps, (int)kbps, target.Width, null, encoderName));
                     }
                 }
 

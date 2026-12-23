@@ -5,14 +5,18 @@
     <StackPanel Spacing="14" Padding="32" MaxWidth="720" HorizontalAlignment="Left">
       <TextBlock Text="Union World" Style="{StaticResource TitleTextBlockStyle}" />
       <InfoBar x:Name="StateBar" IsOpen="True" IsClosable="False" />
+      <InfoBar x:Name="UpdateBar" IsOpen="False" IsClosable="False" Severity="Informational">
+        <InfoBar.ActionButton><Button Content="Ver atualizações" Click="OnOpenUpdates" /></InfoBar.ActionButton>
+      </InfoBar>
       <Grid ColumnSpacing="16" RowSpacing="8">
         <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
         <TextBlock Grid.Row="0" Text="Estação" Opacity="0.7" /><TextBlock Grid.Row="0" Grid.Column="1" x:Name="StationText" />
         <TextBlock Grid.Row="1" Text="Última sincronização" Opacity="0.7" /><TextBlock Grid.Row="1" Grid.Column="1" x:Name="SyncText" />
         <TextBlock Grid.Row="2" Text="Monitoramento" Opacity="0.7" /><TextBlock Grid.Row="2" Grid.Column="1" x:Name="MonitoringText" />
         <TextBlock Grid.Row="3" Text="Eventos na fila local" Opacity="0.7" /><TextBlock Grid.Row="3" Grid.Column="1" x:Name="QueueText" />
-        <TextBlock Grid.Row="4" Text="Versão do agente" Opacity="0.7" /><TextBlock Grid.Row="4" Grid.Column="1" x:Name="VersionText" />
+        <TextBlock Grid.Row="4" Text="Módulos" Opacity="0.7" /><TextBlock Grid.Row="4" Grid.Column="1" x:Name="ModulesText" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="5" Text="Versão do agente" Opacity="0.7" /><TextBlock Grid.Row="5" Grid.Column="1" x:Name="VersionText" />
       </Grid>
       <ToggleSwitch x:Name="AutoStartSwitch" Header="Iniciar o agente com o Windows" OnContent="Ativado" OffContent="Desativado" Toggled="OnAutoStartToggled" />
       <StackPanel Orientation="Horizontal" Spacing="12">

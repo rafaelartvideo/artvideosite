@@ -60,7 +60,7 @@ public interface IRtcPeerFactory
 }
 
 /// <summary>Estado da transmissão exibido no status do agente e no diagnóstico.</summary>
-public sealed record LiveStatus(bool Active, string? Viewer, string? Path, double RttMs, int Fps, int Kbps, int Width, string? Note);
+public sealed record LiveStatus(bool Active, string? Viewer, string? Path, double RttMs, int Fps, int Kbps, int Width, string? Note, string? Encoder = null);
 
 public static class JsonExt
 {

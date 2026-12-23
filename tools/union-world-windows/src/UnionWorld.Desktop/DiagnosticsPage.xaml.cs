@@ -46,7 +46,7 @@ public sealed partial class DiagnosticsPage : Page
             + (capture?["last_result"]?.GetValue<string>() is { Length: > 0 } last ? " · última: " + last : "");
         var live = snapshot["live"] as JsonObject;
         LiveText.Text = live?["active"]?.GetValue<bool>() == true
-            ? $"em andamento · {live["path"]?.GetValue<string>() ?? "?"} · {live["fps"]?.GetValue<double>() ?? 0:0.#} quadros/s · {live["kbps"]?.GetValue<int>() ?? 0} kbps"
+            ? $"em andamento · {live["path"]?.GetValue<string>() ?? "?"} · {(live["encoder"]?.GetValue<string>() is { Length: > 0 } enc ? enc.ToUpperInvariant() : "?")} · {live["fps"]?.GetValue<double>() ?? 0:0.#} quadros/s · {live["kbps"]?.GetValue<int>() ?? 0} kbps"
             : $"nenhuma sessão · visualização ao vivo: {YesNo(screen?["live_enabled"]?.GetValue<bool>())}" + (live?["note"]?.GetValue<string>() is { Length: > 0 } note ? " · " + note : "");
         MonitorsText.Text = snapshot["monitors"] is JsonArray monitors && monitors.Count > 0
             ? string.Join(" · ", monitors.OfType<JsonObject>().Select(m => $"{m["name"]?.GetValue<string>()} {m["width"]?.GetValue<int>()}×{m["height"]?.GetValue<int>()}" + (m["primary"]?.GetValue<bool>() == true ? " (principal)" : "")))
