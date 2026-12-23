@@ -131,7 +131,7 @@ public sealed class LiveSessionManager
             var clock = Stopwatch.StartNew();
             long lastReady = -10_000, answeredAt = 0, lastSend = -10_000, lastReport = 0, lastStats = -1000;
             uint frameId = 0; double ackMs = 0; var window = new Queue<(long At, int Bytes)>(); var fps = 0; var framesInWindow = new Queue<long>();
-            var offered = false;
+            var offered = false; long lastRx = 0; var encoderName = "jpeg";
 
             async Task SendSignal(string name, JsonObject payload) { try { await channel!.SendAsync(name, payload, ct).ConfigureAwait(false); } catch (Exception e) when (e is not OperationCanceledException) { log("live: sinal " + name + " falhou: " + e.Message); } }
 
@@ -180,6 +180,7 @@ public sealed class LiveSessionManager
                         case "ack":
                             if (inflight.Remove(message.FrameId, out var sentAt)) { var latency = now - sentAt; ackMs = ackMs == 0 ? latency : ackMs * 0.7 + latency * 0.3; quality.Observe(latency, KbpsOf(window, now)); }
                             break;
+                        case "rx": lastRx = now; quality.ObserveVideo(message.Loss, message.JitterMs, message.RttMs); break;
                         case "profile": quality.SetProfile(message.Profile switch { "thumb" => LiveProfile.Thumb, "full" => LiveProfile.Full, _ => LiveProfile.Normal }); break;
                         case "monitor": monitor = Math.Clamp(message.Monitor ?? 0, 0, Math.Max(0, screen.Monitors().Count - 1)); break;
                         case "bye": reason = "viewer_closed"; goto finished;
@@ -193,11 +194,35 @@ public sealed class LiveSessionManager
                         shown = true;
                         indicator.Show(viewer, noticeText);
                         Publish(new LiveStatus(true, viewer, null, 0, 0, 0, 0, null));
-                        peer.SendText(ControlMessages.Hello(screen.Monitors().Count, monitor, noticeText, "jpeg"));
+                        encoderName = peer.VideoCodec ?? "jpeg"; lastRx = now;
+                        peer.SendText(ControlMessages.Hello(screen.Monitors().Count, monitor, noticeText, encoderName));
                     }
                     var target = quality.Current();
                     var due = lastSend + (long)(1000.0 / target.Fps);
-                    if (now >= due && inflight.Count < 2 && peer.BufferedBytes < 256 * 1024)
+                    if (peer.VideoCodec is not null)
+                    {
+                        // Vídeo real (trilha WebRTC): o visualizador informa perda/jitter a cada ~2 s; sem esses relatórios a transmissão é encerrada.
+                        if (now >= due)
+                        {
+                            var raw = await Task.Run(() => screen.CaptureRaw(monitor, target.Width), ct).ConfigureAwait(false);
+                            now = clock.ElapsedMilliseconds;
+                            if (raw is not null && (raw.Changed || now - lastSend >= 1000))
+                            {
+                                var sent = await Task.Run(() => peer.SendVideo(raw, target.Kbps, target.Fps), ct).ConfigureAwait(false);
+                                now = clock.ElapsedMilliseconds; lastSend = now;
+                                if (sent > 0)
+                                {
+                                    window.Enqueue((now, sent)); framesInWindow.Enqueue(now);
+                                    while (window.Count > 0 && now - window.Peek().At > 4000) window.Dequeue();
+                                    while (framesInWindow.Count > 0 && now - framesInWindow.Peek() > 4000) framesInWindow.Dequeue();
+                                    fps = (int)Math.Round(framesInWindow.Count / 4.0);
+                                }
+                            }
+                            else lastSend = Math.Max(lastSend, now - (long)(1000.0 / target.Fps) + 250);
+                        }
+                        if (now - lastRx > StallTimeout.TotalMilliseconds) { reason = "stalled"; goto finished; }
+                    }
+                    else if (now >= due && inflight.Count < 2 && peer.BufferedBytes < 256 * 1024)
                     {
                         var frame = await Task.Run(() => screen.Capture(monitor, target.Width, target.Quality), ct).ConfigureAwait(false);
                         now = clock.ElapsedMilliseconds;
@@ -235,7 +260,7 @@ public sealed class LiveSessionManager
                     {
                         stats["path"] = st.Path; stats["rtt_ms"] = (int)st.RttMs; stats["ice_state"] = st.IceState.ToLowerInvariant();
                         if (st.LocalType is not null) stats["local_type"] = st.LocalType; if (st.RemoteType is not null) stats["remote_type"] = st.RemoteType;
-                        stats["fps"] = fps; stats["kbps"] = (int)KbpsOf(window, now); stats["encoder"] = "jpeg";
+                        stats["fps"] = fps; stats["kbps"] = (int)KbpsOf(window, now); stats["encoder"] = encoderName;
                     }
                     var result = await gateway.RpcAsync("workstation_live_report_v1", new JsonObject { ["p_session_id"] = id.ToString(), ["p_stats"] = stats }, ct).ConfigureAwait(false);
                     var status = result.Str("status");
@@ -255,6 +280,7 @@ public sealed class LiveSessionManager
         {
             if (ct.IsCancellationRequested) reason = stopReason;
             indicator.Hide();
+            try { screen.Release(); } catch (Exception) { }
             Publish(new LiveStatus(false, null, null, 0, 0, 0, 0, reason));
             if (peer is not null) { try { await peer.DisposeAsync().ConfigureAwait(false); } catch (Exception) { } }
             if (channel is not null) { try { await channel.DisposeAsync().ConfigureAwait(false); } catch (Exception) { } }

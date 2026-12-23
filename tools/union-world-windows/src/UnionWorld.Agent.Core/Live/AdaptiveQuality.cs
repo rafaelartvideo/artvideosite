@@ -9,7 +9,7 @@ public sealed record LiveLimits(int MaxFps, int MaxWidth, int Quality, int MaxKb
 }
 
 /// <summary>Parâmetros de captura/codificação do próximo quadro.</summary>
-public sealed record LiveTarget(int Fps, int Width, int Quality);
+public sealed record LiveTarget(int Fps, int Width, int Quality, int Kbps = 0);
 
 /// <summary>
 /// Ajuste adaptativo: parte do perfil (miniatura econômica ou tela ampliada) dentro dos limites da empresa e reduz
@@ -45,7 +45,18 @@ public sealed class AdaptiveQuality
         var quality = Math.Max(25, b.Quality - 8 * Math.Min(level, 3));
         var width = Math.Max(320, (int)(b.Width * Math.Pow(0.8, Math.Clamp(level - 3, 0, 3))));
         var fps = Math.Max(1, (int)Math.Ceiling(b.Fps * Math.Pow(0.6, Math.Clamp(level - 6, 0, 2))));
-        return new LiveTarget(fps, width & ~1, quality);
+        // Vídeo: a taxa de bits-alvo parte do perfil (miniatura econômica, tela ampliada) e cai com a congestão antes da largura e dos quadros.
+        var kbpsBase = profile switch { LiveProfile.Thumb => 120, LiveProfile.Normal => Math.Min(limits.MaxKbps, 700), _ => limits.MaxKbps };
+        var kbps = Math.Clamp((int)(kbpsBase * Math.Pow(0.75, level)), 80, limits.MaxKbps);
+        return new LiveTarget(fps, width & ~1, quality, kbps);
+    }
+
+    /// <summary>Relatório do visualizador de vídeo (perda, jitter e latência medidos no navegador).</summary>
+    public void ObserveVideo(double loss, double jitterMs, double rttMs)
+    {
+        var congested = loss > 0.03 || jitterMs > 90 || rttMs > 700;
+        if (congested) { goodStreak = 0; if (level < MaxLevel) level++; return; }
+        if (loss < 0.005 && jitterMs < 30 && level > 0 && ++goodStreak >= 6) { level--; goodStreak = 0; }
     }
 
     /// <param name="ackLatencyMs">Tempo entre enviar um quadro e receber a confirmação.</param>
