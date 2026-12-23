@@ -125,7 +125,7 @@ test("solicitação cancelada permanece somente no histórico, sem resumo ou bad
  const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
  const declaration=workspace.match(/const active=rows\.find\(j=>!terminal\(j\)\);[\s\S]*?const latest=([^;]+);/);
  assert.ok(declaration);
- const select=new Function("rows","terminal","const active=rows.find(j=>!terminal(j));const delivered=rows.find(j=>j.kind==="delivery"&&j.status==="delivered");return "+declaration[1]);
+ const select=new Function("rows","terminal",`const active=rows.find(j=>!terminal(j));const delivered=rows.find(j=>j.kind==='delivery'&&j.status==='delivered');return `+declaration[1]);
  const terminal=j=>["received","delivered","cancelled"].includes(j.status);
  const cancelled={status:"cancelled"}, delivered={kind:"delivery",status:"delivered"}, requested={status:"requested"};
  assert.equal(select([cancelled],terminal),undefined);

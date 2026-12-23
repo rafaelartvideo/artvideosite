@@ -9,7 +9,9 @@ test("OS dialog separates request kinds and hides management actions",()=>{
  assert.match(source,/\["delivery","field_tracking.jobs.request_delivery"\]/);
  assert.match(source,/allowedKinds\.includes\(kind\)/);
  assert.match(source,/options=\{allowedKinds\.map/);
- assert.match(source,/manager&&<LogisticsJobTools/);
+ assert.match(source,/const nextStatus=active&&manager\?next\(active\):null/);
+ assert.match(source,/active&&!delivered&&manager&&<div/);
+ assert.match(source,/if\(!manager\|\|!active\|\|!nextStatus/);
 });
 test("office requests require an accessible OS and cannot mutate custody records",()=>{
  assert.match(sql,/create policy logistics_jobs_order_read[\s\S]*?for select to authenticated/);
