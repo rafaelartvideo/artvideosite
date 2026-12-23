@@ -14,7 +14,6 @@ export type InvoiceDraft = {
   productIndex: number | null;
   productSnapshot: Record<string, unknown>;
   purchaseDate: string;
-  warrantyEndsOn: string;
   exceptionReason: string;
   buyerDocumentMasked: string;
   /** Links temporários do PDF/XML; renovados na hora de anexar. */
@@ -23,7 +22,7 @@ export type InvoiceDraft = {
   localFiles?: File[];
 };
 
-export type WarrantyInvoiceSettings = { enabled: boolean; requirement: "optional" | "required"; defaultMonths: number };
+export type WarrantyInvoiceSettings = { enabled: boolean; requirement: "optional" | "required" };
 
 /** Garantia vem da classificação explícita do tipo de atendimento (is_warranty_service), nunca do nome. */
 export function isWarrantyServiceType(serviceTypes: Array<{ id: string; is_warranty_service?: boolean | null; is_disposal?: boolean | null; quote_workflow_enabled?: boolean | null }>, serviceTypeId: string) {

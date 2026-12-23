@@ -18,7 +18,6 @@ export function invoiceHistoryNote(draft: InvoiceDraft, exceptionReason: string)
     `Chave de acesso: ${draft.accessKey}.`,
     `Origem: ${SOURCE_LABEL[draft.source] ?? draft.source}.`,
   ];
-  if (draft.warrantyEndsOn) parts.push(`Garantia calculada até ${draft.warrantyEndsOn.split("-").reverse().join("/")}.`);
   if (draft.model === "65" && !draft.importId) parts.push("NFC-e sem recuperação automática: situação a confirmar na SEFAZ.");
   if (exceptionReason) parts.push(`Nota já utilizada em outra OS; exceção autorizada: ${exceptionReason}`);
   return parts.join(" ");
@@ -47,7 +46,7 @@ export async function finalizeOrderInvoice(args: {
     try {
       const usage = await registerOrderInvoiceUsage({
         organizationId, importId: draft.importId, orderId, productIndex: draft.productIndex, productSnapshot: draft.productSnapshot,
-        purchaseDate: draft.purchaseDate, warrantyEndsOn: draft.warrantyEndsOn, source: draft.source, exceptionReason: draft.exceptionReason,
+        purchaseDate: draft.purchaseDate, source: draft.source, exceptionReason: draft.exceptionReason,
       });
       let alreadyAttached = false;
       if (usage.alreadyRegistered) {

@@ -133,7 +133,6 @@ export function OrderInvoiceField({
       productIndex: selection.productIndex,
       productSnapshot: product ? { ...product } : {},
       purchaseDate: result.warranty.purchaseDate,
-      warrantyEndsOn: result.warranty.endsOn,
       exceptionReason: selection.exceptionReason,
       buyerDocumentMasked: result.customerMatches[0]?.documentMasked || "",
       files: result.files,
@@ -164,7 +163,7 @@ export function OrderInvoiceField({
     const { scan, source } = nfce;
     onDraftChange({
       importId: "", accessKey: scan.key, model: "65", source, invoiceNumber: scan.number, emitterName: "",
-      issueDate: "", totalValue: 0, productIndex: null, productSnapshot: {}, purchaseDate: "", warrantyEndsOn: "",
+      issueDate: "", totalValue: 0, productIndex: null, productSnapshot: {}, purchaseDate: "",
       exceptionReason: "", buyerDocumentMasked: "", files: { pdfUrl: "", xmlUrl: "" },
       localFiles: nfceFiles.length ? nfceFiles : undefined,
     });
@@ -205,7 +204,6 @@ export function OrderInvoiceField({
               {draft.model === "65" ? "NFC-e" : "NF-e"}{draft.invoiceNumber ? ` ${draft.invoiceNumber}` : ""}{draft.emitterName ? ` · ${draft.emitterName}` : ""}
             </p>
             <p className="text-xs text-muted-foreground">
-              {draft.warrantyEndsOn ? `Garantia até ${formatDateOnly(draft.warrantyEndsOn)} · ` : ""}
               {draft.model === "65" ? "Situação da NFC-e a confirmar na SEFAZ · " : ""}
               {draft.importId || draft.localFiles?.length ? "PDF e XML serão anexados ao salvar" : "Chave registrada no histórico da OS"}
             </p>

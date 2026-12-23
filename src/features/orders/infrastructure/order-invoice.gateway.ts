@@ -12,7 +12,7 @@ export type InvoiceLookupResult = {
   /** Disponibilidade dos arquivos no servidor; `hidden` quando o usuário não pode ver os dados do comprador no navegador. */
   filesAvailable: { pdf: boolean; xml: boolean; hidden: boolean };
   fiscal: { retrieved: boolean; authorizedInDocument: boolean; cancellationEventInFile: boolean; currentSituationVerified: boolean };
-  warranty: { months: number; source: "stated" | "default"; purchaseDate: string; endsOn: string };
+  warranty: { purchaseDate: string };
   previousUsages: Array<{ orderId: string; osNumber: string; usedAt: string; cancelled: boolean }>;
   canOverride: boolean;
   customerMatches: Array<{ id: string; name: string; documentMasked: string }>;
@@ -50,12 +50,7 @@ function mapResult(data: Record<string, any>): InvoiceLookupResult {
       cancellationEventInFile: data.fiscal?.cancellation_event_in_file === true,
       currentSituationVerified: data.fiscal?.current_situation_verified === true,
     },
-    warranty: {
-      months: Number(data.warranty?.months) || 0,
-      source: data.warranty?.source === "stated" ? "stated" : "default",
-      purchaseDate: String(data.warranty?.purchase_date || ""),
-      endsOn: String(data.warranty?.ends_on || ""),
-    },
+    warranty: { purchaseDate: String(data.warranty?.purchase_date || "") },
     previousUsages: (data.previous_usages || []).map((row: any) => ({
       orderId: String(row.order_id), osNumber: String(row.os_number || ""), usedAt: String(row.used_at || ""), cancelled: row.cancelled === true,
     })),
@@ -93,7 +88,7 @@ export async function ensureInvoiceAttachmentType(organizationId: string): Promi
 
 export type InvoiceUsagePayload = {
   organizationId: string; importId: string; orderId: string; productIndex: number | null;
-  productSnapshot: Record<string, unknown>; purchaseDate: string; warrantyEndsOn: string; source: string; exceptionReason: string;
+  productSnapshot: Record<string, unknown>; purchaseDate: string; source: string; exceptionReason: string;
 };
 
 export async function registerOrderInvoiceUsage(payload: InvoiceUsagePayload): Promise<{ usageId: string; alreadyRegistered: boolean }> {
@@ -104,7 +99,7 @@ export async function registerOrderInvoiceUsage(payload: InvoiceUsagePayload): P
     p_product_index: payload.productIndex,
     p_product_snapshot: payload.productSnapshot,
     p_purchase_date: payload.purchaseDate || null,
-    p_warranty_ends_on: payload.warrantyEndsOn || null,
+    p_warranty_ends_on: null,
     p_source: payload.source,
     p_exception_reason: payload.exceptionReason || null,
   });
