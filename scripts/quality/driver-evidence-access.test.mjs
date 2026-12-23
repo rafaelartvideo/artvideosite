@@ -9,7 +9,7 @@ const functionBody = sql => {
 };
 
 const audit = read("supabase/migrations/20261223140000_logistics_direct_confirmation.sql");
-const video = read("supabase/migrations/20261223150000_driver_evidence_video.sql");
+const video = read("supabase/migrations/20261223150906_driver_evidence_video.sql");
 const REGEX_OLD = "((photo|label)-[0-9a-f-]{36}[.](jpg|png|webp)|signature-[0-9a-f-]{36}[.]png)";
 const REGEX_NEW = "(photo-[0-9a-f-]{36}[.](jpg|png|webp|mp4|mov|webm)|label-[0-9a-f-]{36}[.](jpg|png|webp)|signature-[0-9a-f-]{36}[.]png)";
 
