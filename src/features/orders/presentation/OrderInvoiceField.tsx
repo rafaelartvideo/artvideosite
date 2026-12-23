@@ -195,20 +195,20 @@ export function OrderInvoiceField({
 
   if (draft) {
     return (
-      <div className="min-w-0 sm:col-span-2" data-invoice-field="linked">
+      <div className="min-w-0" data-invoice-field="linked">
         <p className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
-        <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2">
+        <div className="flex h-10 min-w-0 items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3">
           <FileCheck2 size={18} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           <div className="min-w-0 flex-1 text-sm">
-            <p className="break-words font-semibold">
+            <p className="truncate text-xs font-semibold leading-4" title={[draft.model === "65" ? "NFC-e" : "NF-e", draft.invoiceNumber, draft.emitterName].filter(Boolean).join(" ")}>
               {draft.model === "65" ? "NFC-e" : "NF-e"}{draft.invoiceNumber ? ` ${draft.invoiceNumber}` : ""}{draft.emitterName ? ` · ${draft.emitterName}` : ""}
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="truncate text-[11px] leading-3 text-muted-foreground">
               {draft.model === "65" ? "Situação da NFC-e a confirmar na SEFAZ · " : ""}
               {draft.importId || draft.localFiles?.length ? "PDF e XML serão anexados ao salvar" : "Chave registrada no histórico da OS"}
             </p>
           </div>
-          <AdminButton variant="secondary" size="sm" disabled={disabled} onClick={clear}><X size={14} /> Trocar nota</AdminButton>
+          <AdminButton variant="secondary" size="sm" className="!h-8 shrink-0" disabled={disabled} onClick={clear}><X size={14} /> Trocar nota</AdminButton>
         </div>
       </div>
     );
