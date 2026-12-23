@@ -5,7 +5,12 @@ import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { setOrganizationModuleEnabled } from "@/features/partner-companies/infrastructure/partner-companies.repository";
-import { UnionPbxAgentPanel } from "@/features/telephony/presentation/UnionPbxAgentPanel";
+import { UnionPbxAgentPanel, PBX_OPEN_SETUP_EVENT } from "@/features/telephony/presentation/UnionPbxAgentPanel";
+import { PbxCentralActivationDialog } from "@/features/telephony/presentation/PbxCentralActivationDialog";
+import { PbxInfrastructureDialog } from "@/features/telephony/presentation/PbxInfrastructureDialog";
+import { CentralStatusBadge } from "@/features/telephony/presentation/PbxCentralSteps";
+import { fetchInfrastructure } from "@/features/telephony/application/pbx-central";
+import type { CentralStatus } from "@/features/telephony/domain/central-status";
 import { OlxIntegrationPage } from "./OlxIntegrationPage";
 import { FiscalIntegrationPanel } from "@/features/fiscal/presentation/FiscalIntegrationPanel";
 
@@ -32,6 +37,10 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
   const isPlatformOperatorOrganization = organizations.find(item => item.organization_id === activeOrganizationId)?.is_platform_operator === true;
   const canAdministerPbx = isPlatformOperatorOrganization && hasPermission("platform.management.manage");
   const [pbxCompany, setPbxCompany] = useState<PartnerRow | null>(null);
+  const [activatingCompany, setActivatingCompany] = useState<PartnerRow | null>(null);
+  const [infrastructureOpen, setInfrastructureOpen] = useState(false);
+  const [centralStatuses, setCentralStatuses] = useState<Record<string, CentralStatus>>({});
+  const [centralRevision, setCentralRevision] = useState(0);
   const [fiscalCompany,setFiscalCompany]=useState<PartnerRow|null>(null);
   const fiscalPanel=useRef<HTMLElement>(null);
   useEffect(()=>{if(fiscalCompany)fiscalPanel.current?.scrollIntoView({behavior:"smooth",block:"start"});},[fiscalCompany]);
@@ -61,6 +70,17 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
     : selected === "ai" ? "union-ia" : selected === "whatsapp" ? "union-whatsapp" : null;
   const canOpenRelatedTool = selected === "pbx" ? hasPermission("pbx.view") : selected === "queue" ? hasPermission("queue.manage")
     : selected === "ai" ? hasPermission("ai.view") : selected === "whatsapp" ? hasPermission("whatsapp.inbox.view") : false;
+  // Estado das centrais de todas as empresas em UMA consulta (somente administrador geral).
+  useEffect(() => {
+    if (selected !== "pbx" || !canAdministerPbx) { setCentralStatuses({}); return; }
+    let cancelled = false;
+    void fetchInfrastructure().then(result => {
+      if (cancelled || !result.data) return;
+      setCentralStatuses(Object.fromEntries(result.data.centrals.map(item => [item.organization_id, item.status as CentralStatus])));
+    });
+    return () => { cancelled = true; };
+  }, [selected, canAdministerPbx, centralRevision, page, search]);
+
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -157,6 +177,7 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
         <div className="flex flex-wrap gap-2">
           {selected === "olx" && <AdminButton variant="secondary" onClick={() => setShowOlxGuide(true)}>Requisitos da OLX</AdminButton>}
           {selected === "pbx" && canAdministerPbx && activeOrganizationId && <AdminButton variant="secondary" onClick={() => setPbxCompany({id:activeOrganizationId,name:"Union World",status:"active"})}>Central da Union</AdminButton>}
+          {selected === "pbx" && canAdministerPbx && <AdminButton variant="secondary" onClick={() => setInfrastructureOpen(true)}>Infraestrutura PABX</AdminButton>}
           {selected === "whatsapp" && hasPermission("platform.management.manage") && <AdminButton variant="secondary" onClick={() => setShowEngine(true)}>Gerenciar motor WuzAPI</AdminButton>}
           {relatedTool && canOpenRelatedTool && <AdminButton variant="secondary" onClick={() => onOpenTool(relatedTool)}>{selected === "whatsapp" ? "Atendimentos da Union" : "Abrir módulo"}</AdminButton>}
         </div>
@@ -167,7 +188,7 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
         <CircleAlert size={17} className="mt-0.5 shrink-0"/>
         Disponibilizar a OLX não conecta nenhuma conta e não publica anúncios. A API permanece desativada até a homologação e autorização oficial.
       </p>}
-      {selected === "pbx" && <p className="mt-3 text-xs leading-5 text-muted-foreground">A liberação do módulo permite configurar a telefonia interna da empresa. A implantação e o registro individual precisam ser concluídos antes de conectar os ramais. A linha e os troncos da Union não são compartilhados.</p>}
+      {selected === "pbx" && <p className="mt-3 text-xs leading-5 text-muted-foreground">Liberar o módulo é a etapa comercial. Depois, use Ativar central para criar a central exclusiva da empresa: o CRM faz toda a preparação na VPS e mostra cada etapa. A linha e os troncos da Union não são compartilhados.</p>}
       <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-muted-foreground">
         <LockKeyhole size={16} className="shrink-0"/> Este painel controla o módulo liberado para a empresa. Credenciais, sessões e dados operacionais permanecem isolados por organização. Não há compartilhamento de tokens.
       </p>
@@ -192,6 +213,8 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
                 <p className="mt-0.5 text-xs text-muted-foreground">{company.status === "active" ? (enabled ? "Integração disponibilizada" : "Integração indisponível") : "Empresa inativa"}</p>
               </div>
               <div className="flex flex-wrap gap-2">
+              {selected === "pbx" && canAdministerPbx && company.status === "active" && <CentralStatusBadge status={centralStatuses[company.id] ?? "not_activated"} />}
+              {selected === "pbx" && canAdministerPbx && enabled && company.status === "active" && (centralStatuses[company.id] ?? "not_activated") === "not_activated" && <AdminButton onClick={() => setActivatingCompany(company)}>Ativar central</AdminButton>}
               {selected === "pbx" && canAdministerPbx && <AdminButton variant="secondary" onClick={() => setPbxCompany(company)}>Gerenciar central</AdminButton>}
               {selected === "fiscal" && canAdministerFiscal && company.status==="active" && <AdminButton variant="secondary" onClick={()=>setFiscalCompany(company)}>Configurar vínculo</AdminButton>}
               <label className="flex h-8 min-w-[118px] items-center gap-2 text-xs font-semibold text-muted-foreground">
@@ -214,9 +237,13 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
     {selected === "fiscal" && canAdministerFiscal && activeOrganizationId && <section ref={fiscalPanel} className="scroll-mt-4"><FiscalIntegrationPanel key={activeOrganizationId+":"+(fiscalCompany?.id||"none")} organizationId={activeOrganizationId} targetCompany={fiscalCompany} onActivated={id=>setAssigned(previous=>({...previous,[id]:true}))}/></section>}
     {selected === "pbx" && canAdministerPbx && pbxCompany && <section ref={pbxPanel} className="scroll-mt-4 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5" aria-label="Administração da central PABX">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Central de {pbxCompany.name}</h2><AdminButton variant="ghost" onClick={() => setPbxCompany(null)}>Fechar central</AdminButton></div>
-      <p className="text-sm text-muted-foreground">Vincule o perfil exclusivo desta empresa à VPS compartilhada. A preparação na VPS é feita pelo administrador técnico; o módulo liberado, sozinho, não conclui essa implantação.</p>
-      <UnionPbxAgentPanel key={pbxCompany.id} organizationId={pbxCompany.id} legacyProfile={pbxCompany.id === activeOrganizationId} administration registrationEnabled={pbxCompany.status === "active" && (pbxCompany.id === activeOrganizationId || assigned[pbxCompany.id] === true)} />
+      <p className="text-sm text-muted-foreground">A liberação do módulo é comercial; a ativação técnica cria o perfil, a chave e o serviço exclusivos desta empresa na VPS, sem acesso manual.</p>
+      <UnionPbxAgentPanel key={pbxCompany.id + ":" + centralRevision} organizationId={pbxCompany.id} organizationName={pbxCompany.name} administration canConfigure={pbxCompany.id === activeOrganizationId} onOpenInfrastructure={() => setInfrastructureOpen(true)} />
     </section>}
+    {activatingCompany && <PbxCentralActivationDialog organizationId={activatingCompany.id} organizationName={activatingCompany.name} open
+      onClose={() => { setActivatingCompany(null); setCentralRevision(value => value + 1); }} onFinished={() => setCentralRevision(value => value + 1)}
+      onOpenAssistant={activatingCompany.id === activeOrganizationId ? () => { window.dispatchEvent(new CustomEvent(PBX_OPEN_SETUP_EVENT, { detail: { organizationId: activatingCompany.id } })); onOpenTool("union-pbx"); } : undefined} />}
+    {infrastructureOpen && canAdministerPbx && <PbxInfrastructureDialog open onClose={() => { setInfrastructureOpen(false); setCentralRevision(value => value + 1); }} />}
     {confirmDisable && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4" role="presentation">
       <div role="dialog" aria-modal="true" aria-labelledby="disable-integration-title" className="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-xl">
         <h2 id="disable-integration-title" className="text-base font-bold">Desativar integração?</h2>

@@ -615,3 +615,7 @@ Remova um ramal das filas ativas antes de desativá-lo. Uma solicitação já em
 trânsito aguarda a reconciliação da fila, sem bloquear a admissão do perfil.
 Revogar a ponte bloqueia alterações e novas credenciais; desativar a telefonia
 dos ramais instalados é uma operação separada.
+
+## Provisionamento automático por empresa (provisionador central)
+
+Para novas empresas, o agente por perfil (`agent.py --profile <empresa>`) é criado automaticamente pelo **provisionador central** (`provisioner.py`, instalado uma única vez com `install-provisioner.ps1`). O fluxo, as garantias de segurança, a compatibilidade com Artvideo/Union e as limitações estão em `docs/pbx-provisionamento-automatico.md`. Os procedimentos manuais abaixo continuam válidos como **recuperação técnica** para o administrador geral (modal Infraestrutura PABX).

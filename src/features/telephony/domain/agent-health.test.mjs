@@ -12,7 +12,7 @@ test('sinal da VPS expira na tela e não aceita horário inválido, futuro ou ag
  assert.equal(isAgentHeartbeatFresh(false,seen,now),false);
  assert.equal(isAgentHeartbeatFresh(true,'invalid',now),false);
  assert.equal(isAgentHeartbeatFresh(true,seen,now-6000),false);
- const panel=readFileSync('src/features/telephony/presentation/UnionPbxAgentPanel.tsx','utf8');
+ const panel=readFileSync('src/features/telephony/presentation/PbxManualRecoveryPanel.tsx','utf8');
  assert.ok(panel.includes('window.setInterval'));
  assert.ok(panel.includes('window.clearInterval'));
 });

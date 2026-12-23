@@ -73,6 +73,7 @@ const UnionAiToolPage = lazy(() => import("@/features/union-ai/presentation/Unio
 const UnionPbxToolPage = lazy(() => import("@/features/telephony/presentation/UnionPbxToolPage").then(({ UnionPbxToolPage }) => ({ default: UnionPbxToolPage })));
 const loadPbxSettingsDialog = () => import("@/features/telephony/presentation/UnionPbxSettingsDialog").then(({ UnionPbxSettingsDialog }) => ({ default: UnionPbxSettingsDialog }));
 const UnionPbxSettingsDialog = lazy(loadPbxSettingsDialog);
+const PbxInitialSetupAssistant = lazy(() => import("@/features/telephony/presentation/PbxInitialSetupAssistant").then(({ PbxInitialSetupAssistant }) => ({ default: PbxInitialSetupAssistant })));
 const UnionPbxExtensionsPage = lazy(() => import("@/features/telephony/presentation/UnionPbxExtensionsPage").then(({ UnionPbxExtensionsPage }) => ({ default: UnionPbxExtensionsPage })));
 const UnionPbxQueuesPage = lazy(() => import("@/features/telephony/presentation/UnionPbxQueuesPage").then(({ UnionPbxQueuesPage }) => ({ default: UnionPbxQueuesPage })));
 const UnionPbxInboundPage = lazy(() => import("@/features/telephony/presentation/UnionPbxInboundPage").then(({ UnionPbxInboundPage }) => ({ default: UnionPbxInboundPage })));
@@ -733,6 +734,7 @@ export function AdminDashboard({
               onHistory={() => setPbxModalSection("historico")}
               onBack={() => navigateAdmin("tools")}
             />
+            <Suspense fallback={null}><PbxInitialSetupAssistant key={activeOrganizationId} organizationId={activeOrganizationId} canManage={canManagePbxTool} autoOpen={activeTab === "tools" && route.resourceId === "union-pbx"} onOpenSection={setPbxModalSection}/></Suspense>
             {pbxModalSection&&<Suspense fallback={<AdminDialog open onClose={()=>setPbxModalSection(null)} title="Configurações do PABX"
               minimizable={false}
               preparing preparingText="Preparando configurações..." preparingKey={pbxModalSection}><div/></AdminDialog>}>

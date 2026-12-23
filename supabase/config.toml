@@ -80,6 +80,10 @@ verify_jwt = true
 [functions.union-pbx-agent]
 verify_jwt = false
 
+# Provisionador central da VPS: mesma identidade Ed25519 assinada, com token de uso único só no cadastro.
+[functions.union-pbx-provisioner]
+verify_jwt = false
+
 # Pré-OS: valida token temporário em ações públicas e JWT/permissões nas ações internas.
 [functions.order-intake]
 verify_jwt = false

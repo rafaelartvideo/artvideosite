@@ -106,7 +106,8 @@ test("gerenciador de ramais é isolado da telefonia ativa e protegido por permis
 
 
 test("a ponte assinada do PABX não exige portas públicas, credenciais FVX ou service role no navegador", async () => {
-  const panel=read("src/features/telephony/presentation/UnionPbxAgentPanel.tsx");
+  const panel=read("src/features/telephony/presentation/PbxManualRecoveryPanel.tsx");
+  const statusPanel=read("src/features/telephony/presentation/UnionPbxAgentPanel.tsx");
   const manager=read("src/features/telephony/presentation/UnionPbxExtensionsPage.tsx");
   const edge=read("supabase/functions/union-pbx-agent/index.ts");
   const worker=read("scripts/union-pbx-agent/agent.py");
@@ -123,7 +124,9 @@ test("a ponte assinada do PABX não exige portas públicas, credenciais FVX ou s
   assert.match(worker, /module reload res_pjsip\.so/);
   assert.doesNotMatch(worker, /extensions\.d\/union-fvx\.conf/);
   assert.doesNotMatch(panel, /SUPABASE_SERVICE_ROLE_KEY|password=|private\.pem/);
-  assert.ok((await transformWithEsbuild(panel,"UnionPbxAgentPanel.tsx",{loader:"tsx"})).code.length>200);
+  assert.doesNotMatch(statusPanel, /SUPABASE_SERVICE_ROLE_KEY|password=|private\.pem|pbx_register_agent/);
+  assert.ok((await transformWithEsbuild(panel,"PbxManualRecoveryPanel.tsx",{loader:"tsx"})).code.length>200);
+  assert.ok((await transformWithEsbuild(statusPanel,"UnionPbxAgentPanel.tsx",{loader:"tsx"})).code.length>200);
 });
 
 

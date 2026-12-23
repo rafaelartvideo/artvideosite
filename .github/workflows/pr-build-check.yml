@@ -38,7 +38,7 @@ jobs:
       - name: PBX provisioning agent tests
         run: sudo python3 -m unittest discover -s scripts/union-pbx-agent -p 'test_*.py'
 
-      - name: Disposable PBX reception database checks
+      - name: Disposable PBX reception and central provisioning database checks
         run: |
           if ! command -v pg_virtualenv >/dev/null || ! command -v psql >/dev/null; then
             sudo apt-get update
@@ -46,6 +46,7 @@ jobs:
           fi
           pg_virtualenv bash scripts/union-pbx-agent/test_managed_reception_pg.sh --disposable-cluster
           pg_virtualenv bash scripts/union-pbx-agent/test_test_employee_pg.sh --disposable-cluster
+          pg_virtualenv bash scripts/union-pbx-agent/test_central_provisioning_pg.sh --disposable-cluster
 
       - name: Build CRM and public site
         run: npm run build
