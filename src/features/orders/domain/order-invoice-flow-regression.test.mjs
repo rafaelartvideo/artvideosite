@@ -97,11 +97,25 @@ test("NFC-e não chama o Meu DANFE e oferece SEFAZ, cópia da chave e anexos", (
 });
 
 test("modal Nota fiscal localizada tem os dados exigidos e a ação principal", () => {
-  for (const text of ["Nota fiscal localizada", "Utilizar nota fiscal", "Chave de acesso", "CNPJ do emitente", "Município / UF do emitente", "Valor total", "Situação fiscal atual:", "Substituir pelos dados da nota", "Justificativa da exceção"]) {
+  for (const text of ["Nota fiscal localizada", "Utilizar nota fiscal", "Chave de acesso", "CNPJ do emitente", "Município / UF do emitente", "Valor total", "Substituir pelos dados da nota", "Justificativa da exceção"]) {
     assert.ok(found.includes(text), text);
   }
-  assert.ok(found.includes("<PdfInlineViewer"));
   assert.ok(found.includes("preselectProductIndex"));
+});
+
+test("modal simplificado: sections do CRM, DANFE no visualizador padrão e sem avisos de prazo", () => {
+  const settings = read("src/features/orders/presentation/OrderSettingsDialog.tsx");
+  for (const removed of ["Documento recuperado:", "Situação fiscal atual:", "prazo padrão da empresa", "elegibilidade", "AdminSegmentedControl", "DANFE (PDF)", "Dados da nota\""]) {
+    assert.ok(!found.includes(removed), removed);
+  }
+  assert.ok(!settings.includes("Prazo padrão de garantia") && !settings.includes("warranty_invoice_default_months"));
+  assert.ok(!edge.includes("addMonthsToIsoDate") && !edge.includes("ends_on"), "nenhum vencimento é calculado");
+  assert.equal((found.match(/<Section title=/g) || []).length >= 4, true);
+  assert.ok(found.includes("<PdfPreviewDialog") && found.includes("Visualizar DANFE") && found.includes("headerActions="));
+  assert.ok(found.includes("Os documentos recuperados serão anexados automaticamente à OS ao salvar."));
+  assert.ok(found.includes("<CrmHelp") && !found.includes("Serão anexados automaticamente à OS ao salvar."));
+  assert.ok(found.includes("documentTag(result.filesAvailable.pdf") && found.includes("recuperado"));
+  assert.ok(!found.includes("Data de emissão\""), "emissão e compra aparecem uma vez só");
 });
 
 test("salvar: nota obrigatória bloqueia antes de criar e documentos são anexados sem desfazer a OS", () => {

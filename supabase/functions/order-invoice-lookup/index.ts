@@ -7,7 +7,7 @@
 // gravada no banco, devolvida ou registrada em log.
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { parseAccessKey } from "../_shared/nfe-access-key.mjs";
-import { addMonthsToIsoDate, maskDocument, parseNfeXml } from "../_shared/nfe-xml.mjs";
+import { maskDocument, parseNfeXml } from "../_shared/nfe-xml.mjs";
 import { resolveNfceRetrievalProvider } from "../_shared/nfce-retrieval.mjs";
 import { ProviderError, pdfBytesFromBase64, retrieveInvoice } from "./provider.mjs";
 
@@ -70,13 +70,13 @@ async function requireAccess(admin: Admin, organizationId: string, userId: strin
   const allowed = (await hasPermission(admin, organizationId, userId, "orders.create")) || (await hasPermission(admin, organizationId, userId, "orders.edit"));
   if (!allowed) throw new HttpError(403, "forbidden", "Você não possui permissão para consultar notas fiscais na OS.");
   const { data: settings, error: settingsError } = await admin.from("organization_company_settings")
-    .select("warranty_invoice_lookup_enabled,warranty_invoice_default_months")
+    .select("warranty_invoice_lookup_enabled")
     .eq("organization_id", organizationId).maybeSingle();
   if (settingsError) throw settingsError;
   if (settings?.warranty_invoice_lookup_enabled !== true) {
     throw new HttpError(403, "disabled", "A consulta de nota fiscal em garantia está desativada para esta empresa.");
   }
-  return { defaultMonths: Number(settings.warranty_invoice_default_months) || 12 };
+  return {};
 }
 
 function cleanSource(value: unknown) {
@@ -145,18 +145,13 @@ function buildDocument(doc: any, canSeeDocuments: boolean) {
   };
 }
 
-function warrantyFor(doc: any, defaultMonths: number) {
-  const months = doc.warrantyMonthsStated ?? defaultMonths;
-  return {
-    months,
-    source: doc.warrantyMonthsStated ? "stated" : "default",
-    purchase_date: doc.issueDate || "",
-    ends_on: doc.issueDate ? addMonthsToIsoDate(doc.issueDate, months) : "",
-  };
+/** A data da compra é a data de emissão da nota. Não há cálculo de vencimento nem de elegibilidade de garantia. */
+function purchaseFor(doc: any) {
+  return { purchase_date: doc.issueDate || "" };
 }
 
 async function respond(admin: Admin, args: {
-  organizationId: string; userId: string; row: any; doc: any; cached: boolean; defaultMonths: number;
+  organizationId: string; userId: string; row: any; doc: any; cached: boolean;
 }) {
   const canSeeDocuments = await hasPermission(admin, args.organizationId, args.userId, "customers.view");
   const [files, usages, customers] = await Promise.all([
@@ -181,7 +176,7 @@ async function respond(admin: Admin, args: {
       // O provedor entrega o documento autorizado, mas isso não comprova a ausência de cancelamento posterior.
       current_situation_verified: false,
     },
-    warranty: warrantyFor(args.doc, args.defaultMonths),
+    warranty: purchaseFor(args.doc),
     previous_usages: usages,
     can_override: canOverride,
     customer_matches: customers,
@@ -229,7 +224,7 @@ async function store(admin: Admin, args: {
 
 async function handleLookup(admin: Admin, userId: string, input: Record<string, unknown>) {
   const organizationId = String(input.organization_id || "");
-  const { defaultMonths } = await requireAccess(admin, organizationId, userId);
+  await requireAccess(admin, organizationId, userId);
   const parsed = parseAccessKey(input.access_key);
   if (!parsed.valid) throw new HttpError(400, "invalid_key", "Chave de acesso inválida.");
   // NFC-e só é recuperada se um provedor específico for plugado em _shared/nfce-retrieval.mjs (hoje nenhum).
@@ -244,7 +239,7 @@ async function handleLookup(admin: Admin, userId: string, input: Record<string, 
   if (cachedResult.error) throw cachedResult.error;
   // Só reaproveita registro vindo do provedor; XML enviado por usuário nunca vale como resultado de consulta.
   if (cachedResult.data?.provider === providerId && cachedResult.data.xml_path && cachedResult.data.summary?.key) {
-    return respond(admin, { organizationId, userId, row: cachedResult.data, doc: cachedResult.data.summary, cached: true, defaultMonths });
+    return respond(admin, { organizationId, userId, row: cachedResult.data, doc: cachedResult.data.summary, cached: true });
   }
 
   const apiKey = Deno.env.get("MEUDANFE_API_KEY") || "";
@@ -260,12 +255,12 @@ async function handleLookup(admin: Admin, userId: string, input: Record<string, 
   const pdf = result.pdfBase64 ? pdfBytesFromBase64(result.pdfBase64) : null;
   const row = await store(admin, { organizationId, userId, key: parsed.key, doc, xml: result.xml, pdf, source, provider: providerId });
   await purgeAbandoned(admin, organizationId);
-  return respond(admin, { organizationId, userId, row, doc, cached: false, defaultMonths });
+  return respond(admin, { organizationId, userId, row, doc, cached: false });
 }
 
 async function handleParseXml(admin: Admin, userId: string, input: Record<string, unknown>) {
   const organizationId = String(input.organization_id || "");
-  const { defaultMonths } = await requireAccess(admin, organizationId, userId);
+  await requireAccess(admin, organizationId, userId);
   const xml = String(input.xml || "");
   if (!xml || xml.length > MAX_XML_CHARS) throw new HttpError(400, "invalid_xml", "Arquivo XML vazio ou grande demais.");
   const doc = parseNfeXml(xml);
@@ -279,10 +274,10 @@ async function handleParseXml(admin: Admin, userId: string, input: Record<string
   if (existing.error) throw existing.error;
   // Um envio nunca substitui um registro já gravado (do provedor ou de outro envio).
   if (existing.data?.xml_path && existing.data.summary?.key) {
-    return respond(admin, { organizationId, userId, row: existing.data, doc: existing.data.summary, cached: true, defaultMonths });
+    return respond(admin, { organizationId, userId, row: existing.data, doc: existing.data.summary, cached: true });
   }
   const row = await store(admin, { organizationId, userId, key: parsed.key, doc, xml, pdf: null, source: "xml_upload", provider: "xml_upload" });
-  return respond(admin, { organizationId, userId, row, doc, cached: false, defaultMonths });
+  return respond(admin, { organizationId, userId, row, doc, cached: false });
 }
 
 /** Só informa se o Secret existe no ambiente da função (nunca o valor); não chama o provedor e não gera cobrança. */
