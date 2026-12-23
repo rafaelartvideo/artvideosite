@@ -73,16 +73,26 @@ test("Edge Function de pareamento não expõe segredos nem aceita corpo grande",
   assert.match(read("supabase/config.toml"), /\[functions\.workstation-enroll\]\s*\nverify_jwt = false/);
 });
 
-test("aplicativo Windows: sem keylogger, sem captura de tela, sem service role, sem comando arbitrário", () => {
+test("aplicativo Windows: sem keylogger, sem service role, sem comando arbitrário; a tela só é lida em um arquivo, sob política", () => {
   assert.ok(csharp.length > 20);
   const forbidden = [
-    /SetWindowsHookEx/i, /GetAsyncKeyState/i, /GetKeyboardState/i, /RegisterRawInputDevices/i, /GraphicsCapture/i, /BitBlt\s*\(/, /CopyFromScreen/,
+    /SetWindowsHookEx/i, /GetAsyncKeyState/i, /GetKeyboardState/i, /RegisterRawInputDevices/i, /SendInput/i, /mouse_event/i, /keybd_event/i,
     /GetWindowText/i, /service[_ ]?role/i, /Process\.Start\s*\(\s*(command|cmd|payload|response)/i, /Invoke-Expression/i,
   ];
   for (const file of csharp) {
     const text = read(file);
     for (const pattern of forbidden) assert.doesNotMatch(text, pattern, `${file} contém ${pattern}`);
   }
+  // A leitura de tela existe somente na captura do Windows; o controle remoto de teclado e mouse não existe em lugar nenhum.
+  const capturing = csharp.filter((file) => /CopyFromScreen|GraphicsCapture|BitBlt\s*\(/.test(read(file)));
+  assert.deepEqual(capturing.map((file) => file.split(/[\\/]/).pop()), ["GdiScreenCapture.cs"]);
+  const scheduler = read("tools/union-world-windows/src/UnionWorld.Agent.Core/CaptureScheduler.cs");
+  assert.ok(scheduler.includes("if (!policy.CaptureEnabled)") && scheduler.includes("if (sessionLocked)"));
+  const live = read("tools/union-world-windows/src/UnionWorld.Agent.Core/Live/LiveSessionManager.cs");
+  assert.ok(live.includes('"workstation_live_accept_v1"'), "só transmite depois que o banco aceita a sessão");
+  assert.ok(live.includes("indicator.Show(") && live.includes("indicator.Hide();"), "o aviso é exibido enquanto transmite e sempre removido");
+  const runtime = read("tools/union-world-windows/src/UnionWorld.Agent.Core/AgentRuntime.cs");
+  assert.ok(runtime.includes("LiveEnabled = false, CaptureEnabled = false"), "sem monitoramento ativo nada de tela roda");
 });
 
 test("agente só lê o sistema quando a política permite e guarda credenciais com DPAPI do usuário", () => {

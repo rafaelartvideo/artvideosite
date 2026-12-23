@@ -1,4 +1,4 @@
-
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -10,6 +10,14 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnionWorld.Agent", "src\UnionWorld.Agent\UnionWorld.Agent.csproj", "{A1000000-0000-0000-0000-000000000003}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnionWorld.Agent.Core.Tests", "tests\UnionWorld.Agent.Core.Tests\UnionWorld.Agent.Core.Tests.csproj", "{A1000000-0000-0000-0000-000000000004}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{605E615A-FDB8-4F4D-BF3C-519A6815A6DC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnionWorld.Agent.Rtc", "src\UnionWorld.Agent.Rtc\UnionWorld.Agent.Rtc.csproj", "{F762FDE8-C701-4EF1-AE88-A0A289F66F97}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{B1441D06-EA9A-4233-997B-33002522246F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnionWorld.Agent.Rtc.Tests", "tests\UnionWorld.Agent.Rtc.Tests\UnionWorld.Agent.Rtc.Tests.csproj", "{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -33,5 +41,17 @@ Global
 		{A1000000-0000-0000-0000-000000000004}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A1000000-0000-0000-0000-000000000004}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1000000-0000-0000-0000-000000000004}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F762FDE8-C701-4EF1-AE88-A0A289F66F97}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F762FDE8-C701-4EF1-AE88-A0A289F66F97}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F762FDE8-C701-4EF1-AE88-A0A289F66F97}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F762FDE8-C701-4EF1-AE88-A0A289F66F97}.Release|Any CPU.Build.0 = Release|Any CPU
+		{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{F762FDE8-C701-4EF1-AE88-A0A289F66F97} = {605E615A-FDB8-4F4D-BF3C-519A6815A6DC}
+		{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5} = {B1441D06-EA9A-4233-997B-33002522246F}
 	EndGlobalSection
 EndGlobal

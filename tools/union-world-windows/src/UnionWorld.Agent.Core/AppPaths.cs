@@ -10,6 +10,8 @@ public sealed class AppPaths
     public string Queue => Path.Combine(Root, "queue.db");
     public string Status => Path.Combine(Root, "status.json");
     public string Log => Path.Combine(Root, "agent.log");
+    public string Updates => Path.Combine(Root, "updates");
+    public string Settings => Path.Combine(Root, "settings.json");
     public string InstallId => Path.Combine(Root, "install-id.txt");
     public void Ensure() => Directory.CreateDirectory(Root);
 }
