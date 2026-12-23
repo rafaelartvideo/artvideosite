@@ -11,22 +11,22 @@ test('ramais destacam cadastro e lista antes da administração técnica', () =>
   assert.match(page, /canManage && <AdminButton[^>]*onClick=\{beginNew\}/);
 });
 
-test('central mantém estado visível e recolhe comandos e credenciais por padrão', () => {
+test('central comum mostra só o estado; comandos e chaves ficam na recuperação técnica da infraestrutura', () => {
   const panel = read('UnionPbxAgentPanel');
-  const disclosure = panel.indexOf('<details');
-  assert.ok(disclosure > panel.indexOf('aria-label="Estado da central"'));
-  assert.doesNotMatch(panel.slice(disclosure, panel.indexOf('>', disclosure)), /\bopen\b/);
-  assert.match(panel, /<summary[^>]*>Configurações avançadas da central<\/summary>/);
-  for (const text of ['Ponte com a VPS', 'Autorizar uma VPS', 'pbx_register_agent', 'pbx_disable_agent']) {
-    assert.ok(panel.includes(text));
-  }
-  assert.ok(panel.indexOf('Autorizar uma VPS') > disclosure);
-  assert.match(panel, /isAgentHeartbeatFresh/);
-  assert.match(panel, /Configuração pendente/);
+  assert.ok(panel.includes('aria-label="Estado da central"'));
+  assert.doesNotMatch(panel, /<details|<summary|python3|systemctl|--profile|Chave pública|Autorizar uma VPS|pbx_register_agent|private\.pem/);
+  assert.match(panel, /CentralStatusBadge/);
+  assert.match(panel, /Ativação é feita pela equipe da Union World|ativação é feita pela equipe da Union World/);
+  const recovery = read('PbxManualRecoveryPanel');
+  for (const text of ['Autorizar uma VPS', 'pbx_register_agent', 'pbx_disable_agent', 'Uso exclusivo para recuperação técnica']) assert.ok(recovery.includes(text), text);
+  assert.doesNotMatch(recovery, /<details/);
+  assert.match(recovery, /isAgentHeartbeatFresh/);
+  const infrastructure = read('PbxInfrastructureDialog');
+  assert.match(infrastructure, /<PbxManualRecoveryPanel organizationId=\{recovery\.organization_id\} legacyProfile=\{recovery\.is_platform\}/);
 });
 
 test('componentes de ramais compilam como TSX', async () => {
-  for (const name of ['UnionPbxExtensionsPage', 'UnionPbxAgentPanel']) {
+  for (const name of ['UnionPbxExtensionsPage', 'UnionPbxAgentPanel', 'PbxManualRecoveryPanel', 'PbxInfrastructureDialog', 'PbxInitialSetupAssistant', 'PbxCentralActivationDialog', 'PbxCentralActions', 'PbxCentralSteps']) {
     await transformWithEsbuild(read(name), `${name}.tsx`, { loader: 'tsx' });
   }
 });

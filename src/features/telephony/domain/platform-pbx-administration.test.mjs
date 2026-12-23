@@ -7,22 +7,26 @@ test('Integrações PABX seleciona empresa explicitamente e remonta o painel ao 
  const page=read('src/features/integrations/presentation/PlatformIntegrationsPage.tsx');
  assert.match(page,/selected === "pbx" && canAdministerPbx/);
  assert.match(page,/setPbxCompany\(company\)/);
- assert.match(page,/key=\{pbxCompany.id\}/);
+ assert.match(page,/key=\{pbxCompany\.id \+/);
  assert.match(page,/organizationId=\{pbxCompany.id\}/);
  assert.match(page,/administration/);
- assert.match(page,/registrationEnabled=\{pbxCompany.status === "active"/);
+ assert.match(page,/Ativar central/);
+ assert.match(page,/enabled && company.status === "active"/);
+ assert.match(page,/<PbxInfrastructureDialog open/);
  assert.doesNotMatch(page,/disabled=\{!enabled \|\| company.status !== "active"\}/);
  assert.match(page,/isPlatformOperatorOrganization && hasPermission\("platform.management.manage"\)/);
  await transformWithEsbuild(page,'PlatformIntegrationsPage.tsx',{loader:'tsx'});
 });
-test('tela da empresa exibe apenas estado e técnico exige opção administrativa explícita', () => {
+test('tela da empresa exibe apenas estado; ações e recuperação técnica exigem opção administrativa explícita', () => {
  const panel=read('src/features/telephony/presentation/UnionPbxAgentPanel.tsx');
  assert.match(panel,/administration = false/);
- assert.match(panel,/\{administration && <details/);
- assert.match(panel,/if \(!administration \|\| busy\) return/);
- assert.ok(panel.indexOf('aria-label="Atualizar estado da central"') < panel.indexOf('{administration && <details'));
- assert.match(panel,/registeredId \|\| agents.find/);
- assert.match(panel,/key|Chave pública/);
+ assert.match(panel,/administration && progress && moduleReleased && <PbxCentralActions/);
+ assert.match(panel,/administration && activating && <PbxCentralActivationDialog/);
+ assert.doesNotMatch(panel,/<details|Chave pública|python3/);
+ const manual=read('src/features/telephony/presentation/PbxManualRecoveryPanel.tsx');
+ assert.match(manual,/if \(!administration \|\| busy\) return/);
+ assert.match(manual,/registeredId \|\| agents.find/);
+ assert.match(manual,/Chave pública/);
 });
 test('servidor separa administração da plataforma de gestão de ramais', () => {
  const sql=read('supabase/migrations-archive/20261125123903_platform_pbx_agent_administration.sql');

@@ -1,0 +1,38 @@
+[Unit]
+Description=Union PABX central provisioning agent (uma central por empresa, comunicacao iniciada pela VPS)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/union-pbx-agent/provisioner/vps.json
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /opt/union-pbx-agent/provisioner.py run
+WorkingDirectory=/opt/union-pbx-agent
+Restart=on-failure
+RestartSec=20
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+Nice=10
+# Menor privilegio possivel para quem precisa criar perfis e servicos por empresa.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=read-only
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/etc/asterisk /etc/union-pbx-agent /var/lib/union-pbx-agent /root
+# A VPS tem poucos recursos e atende outros servicos: teto de consumo e de logs.
+MemoryMax=96M
+CPUQuota=25%
+TasksMax=64
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=100
+
+[Install]
+WantedBy=multi-user.target
