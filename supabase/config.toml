@@ -116,3 +116,7 @@ verify_jwt = false
 # Sem esta entrada, um deploy sem --no-verify-jwt passaria a exigir JWT e derrubaria o recebimento de mensagens.
 [functions.union-whatsapp-webhook]
 verify_jwt = false
+
+# Chamada só pelo pg_cron/pg_net; o segredo do agendador (x-retention-key) é conferido no banco dentro da função.
+[functions.workstation-capture-retention]
+verify_jwt = false
