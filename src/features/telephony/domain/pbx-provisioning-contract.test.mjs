@@ -109,6 +109,21 @@ test('ativação mostra progresso real do servidor e usa chave de idempotência 
   assert.match(ui('PbxInitialSetupAssistant'), /autoOpen/);
 });
 
+test('configuração inicial pendente bloqueia a tela do PABX e "Fazer depois" volta para Ferramentas', () => {
+  const assistant = ui('PbxInitialSetupAssistant');
+  const admin = read('src/app/Admin.tsx');
+  // O bloqueio vale na tela do PABX enquanto a central está ativa e a configuração não foi concluída.
+  assert.match(assistant, /const blocking = autoOpen && needsSetup/);
+  assert.match(assistant, /if \(blocking && !settingsOpen\) setOpen\(true\)/);
+  assert.match(assistant, /if \(blocking\) onDismiss\?\.\(\)/);
+  assert.doesNotMatch(assistant, /sessionStorage/);
+  // O shell esconde o discador durante o bloqueio e devolve para Ferramentas ao dispensar.
+  assert.match(admin, /isPageOpen=\{activeTab === "tools" && route\.resourceId === "union-pbx" && !pbxSetupBlocked\}/);
+  assert.match(admin, /onDismiss=\{\(\) => navigateAdmin\("tools"\)\}/);
+  assert.match(admin, /onBlockedChange=\{setPbxSetupBlocked\}/);
+  assert.match(admin, /settingsOpen=\{pbxModalSection !== null\}/);
+});
+
 test('backups do agente ficam em /var/lib/union-pbx-agent/backups e a unit não grava em /root', () => {
   const agent = read('scripts/union-pbx-agent/agent.py');
   assert.match(agent, /LOCAL_BACKUP_DIR = Path\('\/var\/lib\/union-pbx-agent\/backups'\)/);
