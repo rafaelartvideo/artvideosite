@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace UnionWorld.Agent.Core;
 
-/// <summary>Identidade própria do computador, devolvida uma única vez pelo pareamento. Nunca contém a service role.</summary>
+/// <summary>Identidade própria do computador, devolvida uma única vez pelo pareamento. Nunca contém chave administrativa.</summary>
 public sealed record DeviceCredentials(
     [property: JsonPropertyName("url")] string Url,
     [property: JsonPropertyName("publicKey")] string PublicKey,
