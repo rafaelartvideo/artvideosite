@@ -26,6 +26,9 @@ export type CompanySettings = {
   capital_municipalities?: string[];
   require_payment_proof_on_completion: boolean;
   require_delivery_evidence_on_completion: boolean;
+  warranty_invoice_lookup_enabled?: boolean;
+  warranty_invoice_requirement?: "optional" | "required";
+  warranty_invoice_default_months?: number;
 };
 
 export const EMPTY_COMPANY_SETTINGS: CompanySettings = {
@@ -50,6 +53,9 @@ export const EMPTY_COMPANY_SETTINGS: CompanySettings = {
   capital_municipalities: [],
   require_payment_proof_on_completion: false,
   require_delivery_evidence_on_completion: false,
+  warranty_invoice_lookup_enabled: false,
+  warranty_invoice_requirement: "optional",
+  warranty_invoice_default_months: 12,
 };
 
 function text(value: unknown) {
@@ -83,6 +89,9 @@ function fromRow(row: any, organizationSettings?: any): CompanySettings {
     capital_municipalities: Array.isArray(row.capital_municipalities) ? row.capital_municipalities.filter((value: unknown) => typeof value === "string") : [],
     require_payment_proof_on_completion: row.require_payment_proof_on_completion === true,
     require_delivery_evidence_on_completion: row.require_delivery_evidence_on_completion === true,
+    warranty_invoice_lookup_enabled: row.warranty_invoice_lookup_enabled === true,
+    warranty_invoice_requirement: row.warranty_invoice_requirement === "required" ? "required" : "optional",
+    warranty_invoice_default_months: Number.isInteger(row.warranty_invoice_default_months) && row.warranty_invoice_default_months >= 1 && row.warranty_invoice_default_months <= 120 ? row.warranty_invoice_default_months : 12,
   };
 }
 
@@ -122,7 +131,7 @@ export async function saveCompanySettings(
     email: settings.company_email.trim() || null,
   };
   const payload = scope === "orders"
-    ? { ...commonPayload, ...completionPayload, automatic_order_situations: settings.automatic_order_situations === true, require_forwarded_quote_before_contact: settings.require_forwarded_quote_before_contact === true, capital_municipalities: settings.capital_municipalities || [] }
+    ? { ...commonPayload, ...completionPayload, automatic_order_situations: settings.automatic_order_situations === true, require_forwarded_quote_before_contact: settings.require_forwarded_quote_before_contact === true, capital_municipalities: settings.capital_municipalities || [], warranty_invoice_lookup_enabled: settings.warranty_invoice_lookup_enabled === true, warranty_invoice_requirement: settings.warranty_invoice_requirement === "required" ? "required" : "optional", warranty_invoice_default_months: Math.min(120, Math.max(1, Math.trunc(Number(settings.warranty_invoice_default_months) || 12))) }
     : scope === "branding"
     ? { ...commonPayload, ...brandingPayload }
     : scope === "partner"

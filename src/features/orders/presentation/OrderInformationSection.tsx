@@ -1,7 +1,7 @@
 import { flowEnabled, isFlowSituation } from "@/features/service-types/domain/situation-flow.mjs";
 import { CalendarDays, CalendarClock } from "lucide-react";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import type { RuleSet } from "../domain/order-rules";
@@ -54,6 +54,7 @@ export function OrderInformationSection({
   onSellersChange,
   getSituations,
   getSla,
+  invoiceField = null,
 }: {
   isDisposal?: boolean;
   intakeMode?: boolean;
@@ -84,6 +85,8 @@ export function OrderInformationSection({
     serviceTypeId?: string,
     situationId?: string,
   ) => { hours: number; isDefault: boolean } | null;
+  /** Campo "Chave de acesso" (nota fiscal em garantia), exibido junto ao tipo de atendimento. */
+  invoiceField?: ReactNode;
 }) {
   const editingOS = editingOrder;
   const { activeOrganizationId } = useAuth();
@@ -121,6 +124,7 @@ export function OrderInformationSection({
               <div className="grid sm:grid-cols-2 gap-4">
                 <FSelect label="Tipo de atendimento" required={!editingOS} value={form.service_type_id} onChange={(e: any) => { const serviceTypeId = e.target.value; upF("service_type_id", serviceTypeId); const selectedType=serviceTypes.find(type=>type.id===serviceTypeId); upF("disposal_partner_id",selectedType?.is_disposal===true ? selectedType.default_partner_id || "" : ""); const links = serviceTypeSituations.filter(link => link.service_type_id === serviceTypeId); if (form.situation_id && links.length > 0 && !links.some(link => link.situation_id === form.situation_id)) upF("situation_id", ""); }} options={[{ value: "", label: "Selecionar tipo..." }, ...serviceTypes.filter(type=>!equipmentLocked || !type.is_disposal).map(type => ({ value: type.id, label: type.title }))]} />
                 {!autoInitial && <div><FSelect label="Situação" required value={form.situation_id} onChange={(e: any) => upF("situation_id", e.target.value)} options={[{ value: "", label: "Selecionar situação..." }, ...getSituationsForType(form.service_type_id, editingOS?.situation_id, editingOS?.situation).filter(s=>!editingOS?.order_intake_mode || !isFlowSituation(currentServiceType,s,flowSettings.data?.automatic_order_situations) || s.id===editingOS.situation_id).map(s => ({ value: s.id, label: s.name }))]} />{editingOS && (() => { const sla = getSlaForOrder(form.service_type_id, form.situation_id); return !isDisposal && sla ? <p className="mt-1 text-xs font-semibold text-[#5a6a82]">SLA desta situação: {sla.hours} horas ({sla.isDefault ? "padrão" : "personalizado"})</p> : null; })()}</div>}
+                {invoiceField}
                 {isDisposal && <div className="sm:col-span-2">
                   <FSelect label="Instituição destinada ao descarte" loading={disposalPartners.isFetching} value={form.disposal_partner_id || ""}
                     onChange={(event: any) => upF("disposal_partner_id", event.target.value)}

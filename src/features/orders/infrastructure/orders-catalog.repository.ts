@@ -7,7 +7,7 @@ export async function findEquipmentTypeByName(name: string) {
     .from("equipment_types")
     .select("*")
     .eq("organization_id", organizationId)
-    .ilike("name", name)
+    .ilike("name", name.replace(/[\\%_]/g, "\\$&"))
     .maybeSingle();
 }
 
@@ -27,7 +27,7 @@ export async function findEquipmentBrandByName(equipmentTypeId: string, name: st
     .select("*")
     .eq("organization_id", organizationId)
     .eq("equipment_type_id", equipmentTypeId)
-    .ilike("name", name)
+    .ilike("name", name.replace(/[\\%_]/g, "\\$&"))
     .maybeSingle();
 }
 
@@ -47,7 +47,7 @@ export async function findEquipmentModelByName(equipmentBrandId: string, name: s
     .select("*")
     .eq("organization_id", organizationId)
     .eq("equipment_brand_id", equipmentBrandId)
-    .ilike("name", name)
+    .ilike("name", name.replace(/[\\%_]/g, "\\$&"))
     .maybeSingle();
 }
 

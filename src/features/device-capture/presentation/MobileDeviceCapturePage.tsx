@@ -7,6 +7,8 @@ const isVideoMime = (mime?: string) => String(mime || "").startsWith("video/");
 import { pairMobileOrderEditCode } from "@/features/orders/infrastructure/order-mobile-edit.gateway";
 import { pairMobileOrderChecklistCode } from "@/features/checklists/infrastructure/order-mobile-checklist.gateway";
 import { MobileEntryChecklist } from "./MobileEntryChecklist";
+import { FiscalCodeScanner } from "./FiscalCodeScanner";
+import { fiscalScanErrorMessage, parseFiscalScan } from "../../../../supabase/functions/_shared/nfe-access-key.mjs";
 import { MobilePendingFiles } from "@/features/device-capture/presentation/MobilePendingFiles";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
@@ -206,7 +208,7 @@ export function MobileDeviceCapturePage() {
     : null;
 
   const [pairing, setPairing] = useState<Pairing | null>(() => initialPairing || readCapturePairing());
-  const [captureContext, setCaptureContext] = useState<"order" | "product" | "registration" | "quote">(initialParams.get("context") === "quote" ? "quote" : initialParams.get("context") === "registration" ? "registration" : initialParams.get("context") === "product" ? "product" : "order");
+  const [captureContext, setCaptureContext] = useState<"order" | "product" | "registration" | "quote" | "invoice">(initialParams.get("context") === "invoice" ? "invoice" : initialParams.get("context") === "quote" ? "quote" : initialParams.get("context") === "registration" ? "registration" : initialParams.get("context") === "product" ? "product" : "order");
   const [connectionState, setConnectionState] = useState<"idle" | "checking" | "connected" | "expired">(
     pairing ? "checking" : "idle",
   );
@@ -259,6 +261,8 @@ export function MobileDeviceCapturePage() {
     setPhotoRotation(0);
   }, [pairing?.sessionId]);
   const [pairScannerOpen, setPairScannerOpen] = useState(false);
+  const [invoiceSent, setInvoiceSent] = useState("");
+  const [invoiceScanRound, setInvoiceScanRound] = useState(0);
   const [notice, setNotice] = useState<Notice>(null);
   const [unconfirmedFiles,setUnconfirmedFiles]=useState<File[]>([]);
   const keepUnconfirmedFiles=(files:File[])=>setUnconfirmedFiles(current=>[...current,...files.filter(file=>!current.includes(file))]);
@@ -389,7 +393,7 @@ export function MobileDeviceCapturePage() {
         setQuoteTargets(Array.isArray(result.quote_targets)?result.quote_targets:[]);
         applyQuotePhotoState(result);
         setQuoteItemId(current=>Array.isArray(result.quote_targets)&&result.quote_targets.some((target:QuoteCaptureTarget)=>target.id===current)?current:"");
-        setCaptureContext(result.capture_context === "quote" ? "quote" : result.capture_context === "registration" ? "registration" : result.capture_context === "product" ? "product" : "order");
+        setCaptureContext(result.capture_context === "invoice" ? "invoice" : result.capture_context === "quote" ? "quote" : result.capture_context === "registration" ? "registration" : result.capture_context === "product" ? "product" : "order");
         keepFixedCaptureUrl();
       } catch (error) {
         if (cancelled) return;
@@ -781,6 +785,39 @@ export function MobileDeviceCapturePage() {
               <p className="mt-2 text-xs"><strong>Android:</strong> menu do navegador → Instalar app ou Adicionar à tela inicial. <strong>iPhone:</strong> Compartilhar → Adicionar à Tela de Início.</p>
             ))}
           </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (captureContext === "invoice") {
+    // Sessão de nota fiscal: somente leitura de QR Code/código de barras, enviada ao computador que abriu a OS.
+    const readInvoice = async (text: string) => {
+      const scan = parseFiscalScan(text);
+      if (!scan.ok) return { accepted: false, message: fiscalScanErrorMessage(scan.reason) };
+      if (!pairing) return { accepted: false, message: "A conexão com o computador expirou. Abra Usar celular novamente na OS." };
+      try {
+        await sendDeviceCaptureSerial(pairing.sessionId, pairing.token, scan.officialUrl || scan.key);
+        setInvoiceSent(`${scan.documentKind === "nfe" ? "NF-e" : "NFC-e"} de ${scan.uf} lida e enviada ao computador.`);
+        return { accepted: true, message: `${scan.documentKind === "nfe" ? "NF-e" : "NFC-e"} de ${scan.uf} lida. Já enviei para o computador, que vai consultar a nota.` };
+      } catch (error) {
+        return { accepted: false, message: error instanceof Error ? error.message : "Não foi possível enviar a leitura ao computador." };
+      }
+    };
+    return (
+      <div className="min-h-dvh bg-[#f5f7fa] pb-[calc(2rem+env(safe-area-inset-bottom))]">
+        <header className="border-b border-white/10 bg-[#0d1b2e] px-4 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] text-white">
+          <div className="mx-auto flex max-w-lg items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0057e7]"><ScanLine size={20} /></span>
+            <div className="min-w-0"><p className="text-sm font-black">Union World • Nota fiscal</p><p className="text-[11px] text-white/70">Leia o QR Code ou o código de barras da nota</p></div>
+          </div>
+        </header>
+        <main className="mx-auto max-w-lg space-y-4 p-4">
+          {connectionInterrupted && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800">Reconectando ao computador.</div>}
+          <section className="rounded-2xl border border-[#0d1b2e]/8 bg-white p-4 shadow-sm">
+            <FiscalCodeScanner key={invoiceScanRound} cancelLabel="Reiniciar câmera" doneLabel="Ler outra nota" onRead={readInvoice} onClose={() => { setInvoiceScanRound(round => round + 1); setInvoiceSent(""); }} />
+            {invoiceSent && <p className="mt-3 text-xs font-semibold text-emerald-700">{invoiceSent} Use Ler outra nota para continuar.</p>}
+          </section>
         </main>
       </div>
     );

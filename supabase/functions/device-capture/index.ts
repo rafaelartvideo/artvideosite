@@ -29,7 +29,7 @@ type CaptureSession = {
   id: string;
   organization_id: string;
   created_by: string;
-  capture_context: "order" | "product" | "registration" | "quote";
+  capture_context: "order" | "product" | "registration" | "quote" | "invoice";
   quote_targets: Array<{id:string;label:string}>;
   service_order_id:string|null;
   product_photo_count: number;
@@ -74,8 +74,8 @@ async function pairingCodeHash(code: string) {
   return sha256(`pairing:${code}`);
 }
 
-function cleanSerial(value: unknown) {
-  return String(value || "").trim().slice(0, 160);
+function cleanSerial(value: unknown, maxLength = 160) {
+  return String(value || "").trim().slice(0, maxLength);
 }
 
 function safeFileName(value: string) {
@@ -255,7 +255,7 @@ Deno.serve(async (request) => {
       if (!user) return json({ success: false, error: "Usuário não autenticado." });
       const organizationId = String(input.organization_id || "").trim();
       if (!organizationId) return json({ success: false, error: "Empresa ativa não informada." });
-      const captureContext = input.context === "quote" ? "quote" : input.context === "registration" ? "registration" : input.context === "product" ? "product" : "order";
+      const captureContext = input.context === "quote" ? "quote" : input.context === "registration" ? "registration" : input.context === "product" ? "product" : input.context === "invoice" ? "invoice" : "order";
       const allowed = captureContext === "quote" ? (await canCaptureOrderPhotos(admin,organizationId,user.id)) && (await memberHasPermission(admin,organizationId,user.id,"orders.section.images")) : captureContext === "registration" ? await canCaptureRegistration(admin,organizationId,user.id) : captureContext === "product"
         ? await canEditProducts(admin, organizationId, user.id)
         : await canCaptureOrderPhotos(admin, organizationId, user.id);
@@ -632,8 +632,9 @@ Deno.serve(async (request) => {
       if (!session) return json({ success: false, error: "A conexão expirou ou foi encerrada." });
       await requireCaptureAccess(admin, session);
       if(session.capture_context === "registration"||session.capture_context==="quote")return json({success:false,error:"Esta sessão recebe somente fotos."},400);
-      const serial = cleanSerial(input.serial);
-      if (!serial) return json({ success: false, error: "Número de série vazio." });
+      // A sessão de nota fiscal recebe a chave de acesso ou a URL do QR Code (até 600 caracteres), nunca fotos.
+      const serial = cleanSerial(input.serial, session.capture_context === "invoice" ? 600 : 160);
+      if (!serial) return json({ success: false, error: session.capture_context === "invoice" ? "Leitura vazia." : "Número de série vazio." });
       const { error } = await admin.from("device_capture_events").insert({
         session_id: session.id,
         event_type: "serial",
@@ -652,6 +653,7 @@ Deno.serve(async (request) => {
       const session = await sessionByToken(admin, sessionId, token);
       if (!session) return json({ success: false, error: "A conexão expirou ou foi encerrada." });
       await requireCaptureAccess(admin, session);
+      if (session.capture_context === "invoice") return json({ success: false, error: "Esta sessão recebe somente a leitura da nota fiscal." }, 400);
       if (kind !== "label" && kind !== "equipment") {
         return json({ success: false, error: "Tipo de foto inválido." });
       }

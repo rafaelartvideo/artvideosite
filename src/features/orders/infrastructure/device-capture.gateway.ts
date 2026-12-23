@@ -87,7 +87,7 @@ export async function bindDeviceCaptureChecklist(sessionId: string, equipmentTyp
 export async function createDeviceCaptureSession(
   organizationId: string,
   equipmentTypeId?: string | null,
-  context: "order" | "product" | "registration" | "quote" = "order",
+  context: "order" | "product" | "registration" | "quote" | "invoice" = "order",
   quoteTargets:QuoteCaptureTarget[] = [],
   quoteOrderId?:string,
 ): Promise<DeviceCaptureSession> {

@@ -1,4 +1,9 @@
 import { useEffect, useMemo } from "react";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
+import { createCatalogEntryByName } from "../application/order-equipment-inline-create";
+import { shouldOfferInvoiceField } from "../domain/invoice-draft";
+import { OrderInvoiceField } from "./OrderInvoiceField";
 import { useScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
 import { closeMobileOrderEditSession, type MobileOrderEditSession } from "../infrastructure/order-mobile-edit.gateway";
 import { createDeviceCaptureOwner, disposeDeviceCaptureOwner } from "./DeviceCaptureBridge";
@@ -45,12 +50,49 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
   useEffect(() => { openingMetrics.setBusy(metricsBusyKey ? metricsBusyKey.split("|") : []); }, [openingMetrics, metricsBusyKey]);
   const metricsAuxStep = formState.quickCustomer ? "customer" : formState.quickEquipment ? "equipment" : null;
   useEffect(() => { openingMetrics.setAuxStep(metricsAuxStep); }, [openingMetrics, metricsAuxStep]);
+  // Nota fiscal em garantia: o campo só existe com a configuração da empresa ativa e tipo de atendimento classificado como garantia.
+  const invoiceCompanySettings = useCompanySettingsQuery(activeOrganizationId);
+  const invoiceRequirement: "optional" | "required" = invoiceCompanySettings.data?.warranty_invoice_requirement === "required" ? "required" : "optional";
+  const offerInvoice = !inlineReceipt && !formState.editingOS && hasPermission("orders.create") && shouldOfferInvoiceField({
+    settings: { enabled: invoiceCompanySettings.data?.warranty_invoice_lookup_enabled === true },
+    serviceTypes: workspace.serviceTypes, serviceTypeId: formState.form.service_type_id, editing: Boolean(formState.editingOS),
+    provisional: (formState.form.equipment_provisional_fields?.length ?? 0) > 0,
+  });
+  const { invoiceDraft, setInvoiceDraft } = formState;
+  useEffect(() => { if (!offerInvoice && invoiceDraft) setInvoiceDraft(null); }, [offerInvoice, invoiceDraft, setInvoiceDraft]);
   if (!visible) return null;
   const { equipmentTypes,equipmentBrands,equipmentModels,serviceTypes,serviceTypeSituations,employees,situations } = workspace;
   const { editingOS,selectedTechnicianIds,setSelectedTechnicianIds,selectedSellerIds,setSelectedSellerIds,setQuickEquipment,setQuickCustomer,form,setForm,needsScheduling,setNeedsScheduling,hasAccessories,setHasAccessories,updateField,closeOrderForm } = formState;
   const { orderImages,addOrderImages,removeOrderImage,setViewImage } = images;
   const equipmentLocked = Boolean(editingOS && !inlineReceipt && hasPendingEquipment(editingOS));
   const isDisposal = serviceTypes.some((type: any) => type.id === form.service_type_id && type.is_disposal === true);
+  const technicalFieldsForType = (typeId: string | null) => (typeId ? workspace.technicalFieldLinks.filter((link: any) => link.equipment_type_id === typeId) : [])
+    .map((link: any) => link.technical_field || workspace.technicalFields.find((field: any) => field.id === link.technical_field_id))
+    .filter((field: any) => field && field.is_active !== false)
+    .map((field: any) => ({ id: String(field.id), label: String(field.label || ""), field_key: String(field.field_key || ""), is_active: field.is_active }));
+  // Cadastro direto pelo campo do equipamento (nota fiscal): reaproveita o dropdown, sem abrir outro formulário.
+  const createCatalogEntry = async (kind: "type" | "brand" | "model", name: string) => {
+    try {
+      const { record, created } = await createCatalogEntryByName({ kind, name, typeId: form.equipment_type_id, brandId: form.equipment_brand_id });
+      if (kind === "type") {
+        workspace.setEquipmentTypes(current => current.some((item: any) => item.id === record.id) ? current : [...current, record]);
+        setForm(current => ({ ...current, equipment_type_id: record.id, equipment_type_search: "", equipment_brand_id: "", equipment_model_id: "", equipment_brand_search: "", equipment_model_search: "", technicalValues: {} }));
+      } else if (kind === "brand") {
+        workspace.setEquipmentBrands(current => current.some((item: any) => item.id === record.id) ? current : [...current, record]);
+        setForm(current => ({ ...current, equipment_brand_id: record.id, equipment_brand_search: "", equipment_model_id: "", equipment_model_search: "" }));
+      } else {
+        workspace.setEquipmentModels(current => current.some((item: any) => item.id === record.id) ? current : [...current, record]);
+        setForm(current => ({ ...current, equipment_model_id: record.id, equipment_model_search: "" }));
+      }
+      notifyAdmin(created ? "Cadastro criado e selecionado." : "Este cadastro já existia e foi selecionado.", "success");
+    } catch (error) {
+      notifyAdmin(error instanceof Error ? error.message : "Não foi possível cadastrar agora.", "error");
+    }
+  };
+  const applyInvoiceEquipment = (patch: Record<string, unknown>, technicalValues: Record<string, string>) => setForm(current => ({
+    ...current, ...patch,
+    technicalValues: { ...((patch.technicalValues as Record<string, string> | undefined) ?? current.technicalValues), ...technicalValues },
+  }));
   const closePage = () => { if (saving) return; (onClose || closeOrderForm)(); };
   const technicalFields = workspace.technicalFieldLinks.filter((link:any)=>link.equipment_type_id===form.equipment_type_id).map((link:any)=>({...link,technical_field:link.technical_field||workspace.technicalFields.find((field:any)=>field.id===link.technical_field_id)})).filter((link:any)=>Boolean(editingOS)||link.technical_field?.is_active!==false);
   const { customerSearch,customerResults,customerSearchLoading,customerSearchError,selectingCustomer,customerSelectionError,cancelSearchSelection,selectSearchCustomer,retryCustomerSearch,selectedCustomer,editingCustomer,setEditingCustomer,customerDraft,setCustomerDraft,customerAddressDraft,setCustomerAddressDraft,addressExpanded,setAddressExpanded,searchCustomers,clearCustomer } = customers;
@@ -59,7 +101,13 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
   const serviceLocationSection=<OrderServiceLocationSection editing={Boolean(editingOS)} form={form} setForm={setForm} serviceUseCustomerAddress={serviceUseCustomerAddress} setServiceUseCustomerAddress={setServiceUseCustomerAddress} setServiceCustomerAddressOverride={setServiceCustomerAddressOverride} selectedServiceAddress={selectedServiceAddress} serviceAddressPreview={serviceAddressPreview} serviceAddressMessage={serviceAddressMessage} setServiceAddressMessage={setServiceAddressMessage} ibgeStates={ibgeStates} ibgeCities={ibgeCities} ibgeStatesLoading={ibgeStatesLoading} ibgeCitiesLoading={ibgeCitiesLoading} serviceZipLoading={serviceZipLoading} onFieldChange={updateField} clearServiceAddress={clearServiceAddress} copyCustomerAddressToForm={copyCustomerAddressToForm} loadIbgeCities={loadIbgeCities}>
     <OrderOnsiteScheduleSection form={form} editingOrder={editingOS} employees={employees} employeesLoading={workspace.loading} selectedTechnicianIds={selectedTechnicianIds} canAssign={hasPermission("orders.assign")} needsScheduling={needsScheduling} setNeedsScheduling={setNeedsScheduling} onFieldChange={updateField} onTechniciansChange={setSelectedTechnicianIds}/>
   </OrderServiceLocationSection>;
-  const equipmentSection = <OrderEquipmentSection inlineReceipt={inlineReceipt} metricStepProps={openingMetrics.stepProps} saving={saving} captureOwner={captureOwner} intakeMode={Boolean(initialIntake)} disposalMode={isDisposal} form={form} rules={rules} equipmentTypes={equipmentTypes} equipmentBrands={equipmentBrands} equipmentModels={equipmentModels} technicalFields={technicalFields} technicalValues={form.technicalValues} technicalHistory={form.technicalHistory} onTechnicalValueChange={(fieldId,value)=>setForm(current=>({...current,technicalValues:{...current.technicalValues,[fieldId]:value}}))} orderId={editingOS?.id} unlockCanManage={hasPermission("orders.unlock.manage")} unlockCanView={hasPermission("orders.unlock.view")} onUnlockUpdate={patch=>setForm(current=>({...current,...patch}))} editing={Boolean(editingOS)} canCorrectSerial={Boolean(editingOS && !editingOS.return_root_id && !editingOS.completed_at && !editingOS.cancelled_at && !editingOS.is_solved && hasPermission("orders.edit") && hasPermission("settings.update"))} canCreate={hasPermission("equipment.create")} onFieldChange={updateField} onCreateEquipment={()=>setQuickEquipment(true)} images={orderImages} onAddImages={addOrderImages} onRemoveImage={removeOrderImage} onViewImage={setViewImage} showImages={!isDisposal && (hasPermission("orders.section.images") || (!editingOS && hasPermission("orders.create")))} canAddImages={canAddEquipmentImages} canRemoveImages={canRemoveEquipmentImage}/>;
+  const invoiceField = offerInvoice ? <OrderInvoiceField
+    organizationId={activeOrganizationId || ""} requirement={invoiceRequirement} draft={invoiceDraft} onDraftChange={setInvoiceDraft}
+    form={form} catalog={{ types: equipmentTypes, brands: equipmentBrands, models: equipmentModels }} technicalFieldsForType={technicalFieldsForType}
+    onApplyEquipment={applyInvoiceEquipment} selectedCustomer={selectedCustomer}
+    onUseCustomer={id => selectSearchCustomer(id, onSelectCustomer)} disabled={saving}
+  /> : null;
+  const equipmentSection = <OrderEquipmentSection inlineReceipt={inlineReceipt} metricStepProps={openingMetrics.stepProps} saving={saving} captureOwner={captureOwner} intakeMode={Boolean(initialIntake)} disposalMode={isDisposal} form={form} rules={rules} equipmentTypes={equipmentTypes} equipmentBrands={equipmentBrands} equipmentModels={equipmentModels} technicalFields={technicalFields} technicalValues={form.technicalValues} technicalHistory={form.technicalHistory} onTechnicalValueChange={(fieldId,value)=>setForm(current=>({...current,technicalValues:{...current.technicalValues,[fieldId]:value}}))} orderId={editingOS?.id} unlockCanManage={hasPermission("orders.unlock.manage")} unlockCanView={hasPermission("orders.unlock.view")} onUnlockUpdate={patch=>setForm(current=>({...current,...patch}))} editing={Boolean(editingOS)} canCorrectSerial={Boolean(editingOS && !editingOS.return_root_id && !editingOS.completed_at && !editingOS.cancelled_at && !editingOS.is_solved && hasPermission("orders.edit") && hasPermission("settings.update"))} canCreate={hasPermission("equipment.create")} onCreateCatalogEntry={createCatalogEntry} onFieldChange={updateField} onCreateEquipment={()=>setQuickEquipment(true)} images={orderImages} onAddImages={addOrderImages} onRemoveImage={removeOrderImage} onViewImage={setViewImage} showImages={!isDisposal && (hasPermission("orders.section.images") || (!editingOS && hasPermission("orders.create")))} canAddImages={canAddEquipmentImages} canRemoveImages={canRemoveEquipmentImage}/>;
   if (inlineReceipt) return <div className="space-y-3">
     {equipmentSection}
     <Section title="Acessórios">
@@ -72,10 +120,10 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
     <div className="p-5 space-y-5" onChangeCapture={onDraftInteraction} onClickCapture={event=>{const target=event.target as Element; if(target.closest?.("button, [role=option], [role=combobox], [role=checkbox]"))onDraftInteraction?.();}}>
       {initialIntake&&<div className="space-y-2 rounded-lg border border-primary/25 bg-primary/5 p-3 text-sm"><p className="font-semibold text-primary">Pré-OS recebida pelo WhatsApp</p><p className="text-xs text-muted-foreground">Confira os dados preenchidos pelo cliente e complete as informações internas antes de criar a OS.</p>{initialIntake.customerNotice&&<p className="text-xs text-amber-700 dark:text-amber-400">{initialIntake.customerNotice}</p>}{!selectedCustomer&&initialIntake.customerDraft&&<div className="space-y-1"><p className="font-medium">{initialIntake.customerDraft.values.full_name} · {initialIntake.customerDraft.values.phone}</p><p className="text-xs text-muted-foreground">Use Cadastrar cliente para conferir e salvar os dados recebidos.</p></div>}{(!form.equipment_brand_id||!form.equipment_model_id)&&<p className="text-xs text-amber-700 dark:text-amber-400">Equipamento informado: {initialIntake.payload.type_name} · {initialIntake.payload.brand_name||initialIntake.payload.brand_text} · {initialIntake.payload.model}. Selecione ou cadastre a marca/modelo no catálogo.</p>}</div>}
       <div {...openingMetrics.stepProps("customer")}><OrderCustomerSection hideAddress={isDisposal} selectedCustomer={selectedCustomer} editingCustomer={editingCustomer} customerDraft={customerDraft} customerAddressDraft={customerAddressDraft} customerFieldErrors={customerPersistence.customerFieldErrors} clearCustomerFieldError={customerPersistence.clearCustomerFieldError} saving={saving} editingOrder={Boolean(editingOS)} addressExpanded={addressExpanded} customerSearch={customerSearch} customerResults={customerResults} customerSearchLoading={customerSearchLoading} customerSearchError={customerSearchError} selectingCustomer={selectingCustomer} customerSelectionError={customerSelectionError} cancelSearchSelection={cancelSearchSelection} retryCustomerSearch={retryCustomerSearch} hasPermission={hasPermission} serviceCustomerAddresses={customerAddresses} selectedServiceAddress={selectedServiceAddress} setCustomerDraft={setCustomerDraft} setCustomerAddressDraft={setCustomerAddressDraft} setEditingCustomer={setEditingCustomer} setAddressExpanded={setAddressExpanded} saveCustomer={customerPersistence.saveCustomer} searchCustomers={query=>{void searchCustomers(query);}} selectCustomer={customer=>{void selectSearchCustomer(customer.id,onSelectCustomer);}} selectServiceAddress={selectServiceAddress} onClearCustomer={()=>{clearCustomer();updateField("customer_id","");clearServiceAddress();}} onCreateCustomer={()=>setQuickCustomer(true)}/></div>
+      <div {...openingMetrics.stepProps("problem")}><OrderInformationSection equipmentLocked={equipmentLocked} intakeMode={Boolean(initialIntake)} isDisposal={isDisposal} form={form} rules={rules} editingOrder={editingOS} serviceTypes={serviceTypes} serviceTypeSituations={serviceTypeSituations} employees={employees} employeesLoading={workspace.loading} selectedTechnicianIds={selectedTechnicianIds} selectedSellerIds={selectedSellerIds} canAssign={hasPermission("orders.assign")} situations={situations} needsScheduling={needsScheduling && form.order_type==="external" && (form.order_intake_mode || (editingOS?"onsite":""))==="onsite"} hasAccessories={hasAccessories} setHasAccessories={setHasAccessories} onFieldChange={updateField} onTechniciansChange={setSelectedTechnicianIds} onSellersChange={setSelectedSellerIds} getSituations={getSituations} getSla={getSla} invoiceField={invoiceField}/></div>
       {!isDisposal&&<div {...openingMetrics.stepProps("logistics")}>{serviceLocationSection}</div>}
       <div {...openingMetrics.stepProps("equipment")}>{equipmentLocked ? <Section title="Equipamento"><p className="text-sm text-muted-foreground">Equipamento pendente. Use Preencher equipamento nos detalhes da OS para registrar os dados e o recebimento físico.</p></Section> : equipmentSection}</div>
       {!editingOS&&!isDisposal&&hasPermission("orders.create")&&<OrderActiveWarrantyNotice organizationId={activeOrganizationId||""} customerId={form.customer_id||""} serialNumber={form.serial_number||""} identifiers={configuredEquipmentIdentifiers(technicalFields,form.technicalValues)} onStarted={closePage}/>}
-      <div {...openingMetrics.stepProps("problem")}><OrderInformationSection equipmentLocked={equipmentLocked} intakeMode={Boolean(initialIntake)} isDisposal={isDisposal} form={form} rules={rules} editingOrder={editingOS} serviceTypes={serviceTypes} serviceTypeSituations={serviceTypeSituations} employees={employees} employeesLoading={workspace.loading} selectedTechnicianIds={selectedTechnicianIds} selectedSellerIds={selectedSellerIds} canAssign={hasPermission("orders.assign")} situations={situations} needsScheduling={needsScheduling && form.order_type==="external" && (form.order_intake_mode || (editingOS?"onsite":""))==="onsite"} hasAccessories={hasAccessories} setHasAccessories={setHasAccessories} onFieldChange={updateField} onTechniciansChange={setSelectedTechnicianIds} onSellersChange={setSelectedSellerIds} getSituations={getSituations} getSla={getSla}/></div>
       {!isDisposal && <div {...openingMetrics.stepProps("custom_fields")}><OrderCustomValues fields={rules.custom_fields} values={form.custom_field_values||{}} editing={Boolean(editingOS)} orderId={editingOS?.id} organizationId={activeOrganizationId} canUpload={Boolean(editingOS && hasPermission("orders.edit") && hasPermission("orders.section.images"))} onChange={value=>updateField("custom_field_values",value)}/></div>}
     </div>
   </>;
