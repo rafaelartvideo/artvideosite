@@ -22,7 +22,7 @@ test('delivery proof belongs to the assigned driver and arrival, is linked rathe
   assert.match(migration,/values\(new.organization_id,'logistics-evidence',photo/);
   assert.match(migration,/create trigger aa_protect_order_evidence before delete/);
   assert.match(migration,/media_logistics_evidence_guard.*restrictive/s);
-  assert.match(read('src/features/orders/presentation/OrderCompletionPaymentSection.tsx'),/if \(completion.deliveryFromLogistics\) return/);
+  assert.match(read('src/features/orders/presentation/OrderCompletionPaymentSection.tsx'),/savedMedia\?\.bucket_id !== "logistics-evidence"/);
 });
 test('existing internal notes retain single field, author comes from authenticated session and documents expose uploader',()=>{
   assert.match(migration,/new.internal_notes is distinct from old.internal_notes/);
@@ -68,7 +68,25 @@ test("entrega finalizada não exige foto retroativa; comprovante de pagamento pe
   assert.match(sql,/v_delivery_required:=false/);
   assert.match(sql,/COALESCE\(v_delivery_required,false\) AND NOT v_logistics_delivered/);
   assert.match(sql,/v_payment_enabled AND COALESCE\(v_payment_required,false\) AND NOT v_covered_free/);
-  assert.match(ui,/if \(completion.deliveryFromLogistics\) return[\s\S]*?saved.map/);
-  assert.match(ui,/payment \|\| !completion.deliveryFromLogistics/);
+  assert.match(ui,/files.map[\s\S]*?saved.map/);
+  assert.match(ui,/savedMedia\?\.bucket_id !== "logistics-evidence"/);
   assert.ok(hook.indexOf('setPaymentProofRequired(config.payment_required') < hook.indexOf('if (config.logistics_block_reason) throw'));
+});
+
+test("evidência de entrega manual e do motorista coexistem e a exigência é preservada",()=>{
+  const sql=read('supabase/migrations/20261223141000_manual_and_driver_delivery_evidence.sql');
+  const ui=read('src/features/orders/presentation/OrderCompletionPaymentSection.tsx');
+  assert.match(sql,/v_delivery_required:=NOT v_delivery_waived/);
+  assert.match(sql,/v_delivery_required,false\) AND NOT v_delivery_waived/);
+  assert.match(sql,/"action":"administrative_correction"/);
+  assert.match(sql,/media_file.bucket_id in \('service-images','logistics-evidence'\)/);
+  assert.match(ui,/files.map[\s\S]*?saved.map/);
+  assert.doesNotMatch(ui,/if \(completion.deliveryFromLogistics\) return/);
+});
+
+test("tag de OS solucionada não repete as situações de produto pronto ou entregue",()=>{
+  const tag=read('src/features/orders/presentation/OrderLifecycleTag.tsx');
+  assert.match(tag,/produto pronto.*produto entregue.*aguardando entrega/);
+  assert.match(tag,/status === "solved" && ready/);
+  assert.match(tag,/status === "completed" \? "OS concluída"/);
 });

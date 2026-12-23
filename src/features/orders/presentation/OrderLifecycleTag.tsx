@@ -6,10 +6,11 @@ type OrderLifecycleStatus = "solved" | "completed";
 export function OrderLifecycleTag({ status, className, situation }: {
   status: OrderLifecycleStatus;
   className?: string;
-  situation?: string | { name?: string | null; slug?: string | null } | null;
+  situation?: string | { name?: string | null; slug?: string | null; automation_key?: string | null } | null;
 }) {
-  const name = typeof situation === "string" ? situation : situation?.slug || situation?.name;
-  const ready = String(name || "").trim().toLowerCase().replace(/[-_]+/g, " ") === "produto pronto";
+  const labels = typeof situation === "string" ? [situation] : [situation?.slug, situation?.name, situation?.automation_key];
+  // Estas situações já comunicam que o reparo terminou; não repetir a tag.
+  const ready = labels.some(label => ["produto pronto", "produto entregue", "aguardando entrega", "aguardando entrega capital", "aguardando entrega interior", "solved", "delivered", "delivery capital", "delivery interior"].includes(String(label || "").trim().toLowerCase().replace(/[-_]+/g, " ")));
   if (status === "solved" && ready) return null;
   return <span className={cn(
     "inline-flex max-w-full items-center justify-center whitespace-nowrap border px-2.5 py-1 text-[10px] font-extrabold uppercase leading-none tracking-[0.06em]",
@@ -21,3 +22,4 @@ export function OrderLifecycleTag({ status, className, situation }: {
     {status === "completed" ? "OS concluída" : "OS solucionada"}
   </span>;
 }
+
