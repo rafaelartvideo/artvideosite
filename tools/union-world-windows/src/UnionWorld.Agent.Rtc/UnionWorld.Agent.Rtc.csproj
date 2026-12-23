@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>UnionWorld.Agent.Rtc</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\UnionWorld.Agent.Core\UnionWorld.Agent.Core.csproj" />
+    <!-- WebRTC gerenciado (.NET puro): ICE/STUN/TURN, DTLS e canal de dados SCTP. Licença BSD-3-Clause. -->
+    <PackageReference Include="SIPSorcery" Version="10.0.23" />
+  </ItemGroup>
+</Project>

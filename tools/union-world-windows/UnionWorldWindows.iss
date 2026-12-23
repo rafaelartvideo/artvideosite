@@ -56,4 +56,6 @@ Name: "{userprograms}\Union World"; Filename: "{app}\UnionWorld.exe"; WorkingDir
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "UnionWorldAgent"; ValueData: """{app}\UnionWorld-Agent.exe"" --background"; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
+; Atualização silenciosa: o agente volta a rodar sozinho (instalação interativa abre o aplicativo pela caixa acima).
+Filename: "{app}\UnionWorld-Agent.exe"; Parameters: "--background"; Flags: nowait runasoriginaluser skipifnotsilent
 Filename: "{app}\UnionWorld.exe"; Description: "Abrir o Union World"; Flags: nowait postinstall skipifsilent runasoriginaluser
