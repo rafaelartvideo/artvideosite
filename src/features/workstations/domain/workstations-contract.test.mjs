@@ -130,3 +130,9 @@ test("computadores usam um papel de banco próprio, sem acesso a tabelas e sem o
   const enroll = read("supabase/functions/workstation-enroll/index.ts");
   assert.ok(enroll.includes('role: "workstation_device"'), "usuário de dispositivo nasce com o papel restrito");
 });
+
+test("o gatilho de novo usuário reconhece o dispositivo pela origem e pelo e-mail técnico", () => {
+  const fix = read("supabase/migrations/20261223200000_workstations_device_profile_fix.sql");
+  assert.ok(fix.includes("union_workstation_device") && fix.includes("^ws-[a-f0-9-]{36}@devices[.]unionworld[.]com[.]br$"));
+  assert.ok(read("supabase/functions/workstation-enroll/index.ts").includes('registration_origin: "union_workstation_device"'));
+});
