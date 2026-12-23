@@ -8,9 +8,9 @@ const read = path => readFileSync(path, "utf8");
 test("seções de produtos e certificado não ficam presas a altura fixa nem esticadas", async () => {
   const modal = read("src/features/orders/presentation/OrderCompletionModal.tsx");
   assert.ok((await transformWithEsbuild(modal, "OrderCompletionModal.tsx", { loader: "tsx" })).code);
-  assert.match(modal, /grid min-w-0 items-start gap-4/);
-  assert.match(modal, /<Section title="Produtos e serviços" className="self-start">/);
-  assert.match(modal, /<Section title="Certificado de garantia" className="self-start">/);
+  assert.match(modal, /<Section title="Produtos e serviços">/);
+  assert.match(modal, /Certificado de garantia<\/p>/);
+  assert.match(modal, /xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0/);
   assert.doesNotMatch(modal, /h-\[360px\]/);
   assert.doesNotMatch(modal, /min-h-\[240px\]/);
 });

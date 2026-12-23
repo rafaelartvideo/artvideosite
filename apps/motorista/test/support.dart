@@ -216,7 +216,14 @@ class FakePhotos implements PhotoPort {
   @override
   Future<String?> capture() async {
     final file = File('${dir.path}/shot_${count++}.jpg');
-    await file.writeAsBytes(Uint8List.fromList([1, 2, 3]));
+    await file.writeAsBytes(Uint8List.fromList([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 2, 3]));
+    return file.path;
+  }
+
+  @override
+  Future<String?> captureVideo() async {
+    final file = File('${dir.path}/clip_${count++}.mp4');
+    await file.writeAsBytes(Uint8List.fromList([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0]));
     return file.path;
   }
 }

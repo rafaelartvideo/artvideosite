@@ -35,7 +35,9 @@ function browser(bytes = 1000) {
   }) };
 }
 const guard = { started_at: Date.now() - 10000, artvideo_contact_url: '' };
-const photo = (megabytes = 8) => new File([new Uint8Array(megabytes * 1024 * 1024)], 'camera.jpg', { type: 'image/jpeg' });
+// Os arquivos de teste carregam o cabeçalho real (JPEG/PDF): o envio confere os bytes, não só o MIME.
+const withHeader = (size, header) => { const bytes = new Uint8Array(size); bytes.set(header); return bytes; };
+const photo = (megabytes = 8) => new File([withHeader(megabytes * 1024 * 1024, [0xff, 0xd8, 0xff, 0xe0])], 'camera.jpg', { type: 'image/jpeg' });
 
 test('technician photo is compressed before enforcing the 5 MB Storage cap', async () => {
   browser();
@@ -85,7 +87,7 @@ test('mobile photo documents are optimized while PDF originals remain untouched'
   assert.equal(calls[0].body.get('file').type, 'image/webp');
   await uploadMobileOrderDocument('session', 'token', 'situation', 'target', photo(2));
   assert.equal(calls[1].body.get('file').size, 1000);
-  const pdf = new File([new Uint8Array(100_000)], 'comprovante.pdf', { type: 'application/pdf' });
+  const pdf = new File([withHeader(100_000, [...'%PDF-1.7'].map(char => char.charCodeAt(0)))], 'comprovante.pdf', { type: 'application/pdf' });
   await uploadMobileOrderDocument('session', 'token', 'attachment', 'target', pdf);
   assert.equal(calls[2].body.get('file'), pdf);
 });

@@ -26,6 +26,70 @@ const ACCEPTED_ATTACHMENT_TYPES = new Set([
   "application/zip", "application/octet-stream",
 ]);
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const MEDIA_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
+  "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm",
+};
+const ATTACHMENT_EXTENSIONS = new Set(["txt", "csv", "doc", "docx", "xls", "xlsx", "zip"]);
+// BEGIN file-signature
+const FILE_SIGNATURE_HEADER_BYTES = 1024;
+
+const ascii = (bytes, start, end) => String.fromCharCode(...bytes.subarray(start, end));
+const startsWith = (bytes, signature) => signature.every((value, index) => bytes[index] === value);
+
+// "%PDF-" precisa estar no início do arquivo (aceita só BOM UTF-8 e espaços antes).
+function startsWithPdf(bytes) {
+  let offset = 0;
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) offset = 3;
+  while (offset < 16 && [0x20, 0x09, 0x0a, 0x0d].includes(bytes[offset])) offset += 1;
+  return ascii(bytes, offset, offset + 5) === "%PDF-";
+}
+
+/** @param {Uint8Array} bytes primeiros bytes do arquivo (até FILE_SIGNATURE_HEADER_BYTES). */
+function sniffFileType(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  if (startsWith(bytes, [0x4d, 0x5a]) || startsWith(bytes, [0x7f, 0x45, 0x4c, 0x46])
+    || startsWith(bytes, [0xcf, 0xfa, 0xed, 0xfe]) || startsWith(bytes, [0xca, 0xfe, 0xba, 0xbe])) return { mime: "application/x-executable", kind: "executable" };
+  if (startsWithPdf(bytes)) return { mime: "application/pdf", kind: "pdf" };
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return { mime: "image/jpeg", kind: "image" };
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return { mime: "image/png", kind: "image" };
+  if (bytes.length >= 12 && ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP") return { mime: "image/webp", kind: "image" };
+  if (bytes.length >= 12 && ascii(bytes, 4, 8) === "ftyp") {
+    const brand = ascii(bytes, 8, 12);
+    if (["heic", "heix", "hevc", "hevx", "mif1", "msf1", "avif"].includes(brand)) return { mime: "image/heic", kind: "image" };
+    return brand === "qt  " ? { mime: "video/quicktime", kind: "video" } : { mime: "video/mp4", kind: "video" };
+  }
+  if (startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return { mime: "video/webm", kind: "video" };
+  if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return { mime: "application/zip", kind: "zip" };
+  if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return { mime: "application/x-ole", kind: "ole" };
+  return null;
+}
+
+const MP4_FAMILY = new Set(["video/mp4", "video/quicktime"]);
+
+/**
+ * O conteúdo real combina com o tipo declarado? Imagens, PDF e vídeos precisam bater com o formato;
+ * qualquer outro tipo declarado só não pode ser executável nem ter conteúdo de outra família de mídia.
+ */
+function contentMatchesDeclaredType(sniffed, declaredMime) {
+  const declared = String(declaredMime ?? "").split(";")[0].trim().toLowerCase();
+  if (sniffed?.kind === "executable") return false;
+  const media = declared.startsWith("video/") || declared.startsWith("image/") || declared === "application/pdf";
+  if (!media) return !sniffed || !["image", "video", "pdf"].includes(sniffed.kind);
+  if (!sniffed) return false;
+  if (declared.startsWith("video/")) return sniffed.kind === "video" && (sniffed.mime === declared || (MP4_FAMILY.has(sniffed.mime) && MP4_FAMILY.has(declared)));
+  return sniffed.mime === declared;
+}
+// END file-signature
+
+async function assertFileContent(file: File) {
+  const header = new Uint8Array(await file.slice(0, FILE_SIGNATURE_HEADER_BYTES).arrayBuffer());
+  const sniffed = sniffFileType(header);
+  if (!contentMatchesDeclaredType(sniffed, file.type)) {
+    throw Object.assign(new Error("O conteúdo do arquivo não corresponde ao formato informado."), { status: 422 });
+  }
+  return sniffed;
+}
 const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,created_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id,mobile_flow";
 
 type AdminClient = ReturnType<typeof createClient>;
@@ -465,7 +529,7 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
         const media = (Array.isArray(row.media) ? row.media[0] : row.media) as any;
         if (!media || media.organization_id !== organizationId || media.bucket_id !== "service-images"
           || !String(media.storage_path).startsWith("orders/" + session.service_order_id + "/attachments/")
-          || (!ACCEPTED_IMAGE_TYPES.has(media.mime_type) && media.mime_type !== "application/pdf")) continue;
+          || (!ACCEPTED_IMAGE_TYPES.has(media.mime_type) && !ACCEPTED_VIDEO_TYPES.has(media.mime_type) && media.mime_type !== "application/pdf")) continue;
         seen.add(typeId);
         const { data: signed } = await admin.storage.from("service-images").createSignedUrl(media.storage_path, Math.min(remainingSeconds, 300));
         completionPreviews.push({ link_id: String(row.id), attachment_type_id: typeId, media_id: String(media.id), file_name: String(media.file_name || "Arquivo anexado"), mime_type: String(media.mime_type), url: signed?.signedUrl || null });
@@ -500,14 +564,19 @@ async function uploadMobileDocument(context: any) {
   if (!(file instanceof File) || !file.size) {
     throw Object.assign(new Error("Selecione um arquivo para enviar."), { status: 400 });
   }
+  // Vídeo (até 50 MB) só é aceito como evidência de entrega do fluxo de conclusão.
+  const isVideoUpload = ACCEPTED_VIDEO_TYPES.has(file.type);
+  if (isVideoUpload && (kind !== "attachment" || session.mobile_flow !== "payment_proof" || file.size > MAX_VIDEO_BYTES)) {
+    throw Object.assign(new Error("Vídeo só pode ser enviado como evidência de entrega, com até 50 MB."), { status: 422 });
+  }
   if (kind === "situation" && (!ACCEPTED_IMAGE_TYPES.has(file.type) || file.size > MAX_IMAGE_BYTES)) {
     throw Object.assign(new Error("Use JPG, PNG ou WebP com até 10 MB para situações."), { status: 400 });
   }
-  if ((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow)) && !ACCEPTED_IMAGE_TYPES.has(file.type) && file.type !== "application/pdf") {
-    throw Object.assign(new Error("Evidências devem ser JPG, PNG, WebP ou PDF."), { status: 422 });
+  if ((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow)) && !ACCEPTED_IMAGE_TYPES.has(file.type) && file.type !== "application/pdf" && !isVideoUpload) {
+    throw Object.assign(new Error("Evidências devem ser JPG, PNG, WebP, PDF ou vídeo (MP4, WebM, MOV)."), { status: 422 });
   }
-  if (kind === "attachment" && (!ACCEPTED_ATTACHMENT_TYPES.has(file.type) || file.size > MAX_ATTACHMENT_BYTES
-      || /\.(?:html?|svg|js|exe|bat|cmd|sh|php|apk)$/i.test(file.name))) {
+  if (kind === "attachment" && (/\.(?:html?|svg|js|exe|bat|cmd|sh|php|apk)$/i.test(file.name)
+      || (!isVideoUpload && (!ACCEPTED_ATTACHMENT_TYPES.has(file.type) || file.size > MAX_ATTACHMENT_BYTES)))) {
     throw Object.assign(new Error("Arquivo não permitido. Envie imagens, PDFs ou documentos de até 20 MB."), { status: 400 });
   }
 
@@ -528,6 +597,9 @@ async function uploadMobileDocument(context: any) {
       const delivery = normalizedType === "evidencia de entrega";
       if (!proof && !delivery) {
         throw Object.assign(new Error("Esta sessão aceita somente comprovante de pagamento e evidência de entrega."), { status: 403 });
+      }
+      if (isVideoUpload && !delivery) {
+        throw Object.assign(new Error("Vídeo só é aceito na evidência de entrega."), { status: 422 });
       }
       const { data: serviceType, error: typeError } = await admin.from("service_types")
         .select("enable_payment_proof_on_completion,enable_delivery_evidence_on_completion")
@@ -554,12 +626,25 @@ async function uploadMobileDocument(context: any) {
     await requireSessionPermission(admin, session, "orders.images.situation." + situationId + ".upload", "Você não pode anexar imagens nesta situação.");
   }
 
-  const safeName = safeFileName(file.name || "arquivo");
-  const safeExt = safeName.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+  const sniffed = await assertFileContent(file);
+  // Tipo gravado = o do conteúdo real (imagem, PDF ou vídeo), nunca só o informado pelo cliente.
+  const storedType = sniffed && ["image", "pdf", "video"].includes(sniffed.kind) ? sniffed.mime : file.type;
+  // Imagem, PDF e vídeo: a extensão vem do formato detectado, nunca do nome enviado.
+  // Demais anexos: só extensões da lista de permitidas.
+  const detectedExt = sniffed && ["image", "pdf", "video"].includes(sniffed.kind) ? MEDIA_EXTENSIONS[sniffed.mime] ?? null : null;
+  const originalName = safeFileName(file.name || "arquivo");
+  const originalExt = originalName.includes(".") ? originalName.split(".").pop()!.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  if (!detectedExt && !ATTACHMENT_EXTENSIONS.has(originalExt)) {
+    throw Object.assign(new Error("Extensão de arquivo não permitida."), { status: 400 });
+  }
+  const safeExt = detectedExt ?? originalExt;
+  const safeName = detectedExt
+    ? (isVideoUpload ? `video-${Date.now()}` : originalName.replace(/\.[^.]*$/, "").slice(0, 80) || "arquivo") + "." + detectedExt
+    : originalName;
   const storagePath = "orders/" + session.service_order_id + "/" + (kind === "attachment" ? "attachments" : "situations/" + situationId)
     + "/mobile-" + crypto.randomUUID() + "." + safeExt;
   const { error: uploadError } = await admin.storage.from("service-images")
-    .upload(storagePath, file, { contentType: file.type, cacheControl: "3600", upsert: false });
+    .upload(storagePath, file, { contentType: storedType, cacheControl: "3600", upsert: false });
   if (uploadError) throw uploadError;
   let mediaId: string | null = null;
   try {
@@ -568,7 +653,7 @@ async function uploadMobileDocument(context: any) {
       bucket_id: "service-images",
       storage_path: storagePath,
       file_name: safeName,
-      mime_type: file.type,
+      mime_type: storedType,
       file_size: file.size,
       uploaded_by: session.created_by,
     }).select("id").single();
@@ -1034,10 +1119,12 @@ async function uploadPhoto(context: any) {
     }
   }
 
-  const extension = extensionFor(file);
+  const sniffed = await assertFileContent(file);
+  const storedType = sniffed ? sniffed.mime : file.type;
+  const extension = extensionFor({ type: storedType } as File);
   const storagePath = `orders/${session.organization_id}/${session.service_order_id}/checklists/${checklist.id}/${item.id}/mobile/${crypto.randomUUID()}.${extension}`;
   const { error: uploadError } = await admin.storage.from("service-images")
-    .upload(storagePath, file, { contentType: file.type, cacheControl: "3600", upsert: false });
+    .upload(storagePath, file, { contentType: storedType, cacheControl: "3600", upsert: false });
   if (uploadError) throw uploadError;
 
   let mediaId = "";
@@ -1047,7 +1134,7 @@ async function uploadPhoto(context: any) {
       bucket_id: "service-images",
       storage_path: storagePath,
       file_name: safeFileName(file.name || `${isVideo ? "video" : "foto"}.${extension}`),
-      mime_type: file.type,
+      mime_type: storedType,
       file_size: file.size,
       uploaded_by: session.created_by,
     }).select("id").single();

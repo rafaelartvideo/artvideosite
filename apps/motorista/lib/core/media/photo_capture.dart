@@ -4,7 +4,13 @@ import 'package:image_picker/image_picker.dart';
 abstract class PhotoPort {
   /// Abre a câmera e devolve o caminho do arquivo capturado, ou `null` se o usuário cancelar.
   Future<String?> capture();
+
+  /// Abre a câmera em modo vídeo (no máximo [maxVideoSeconds] s) e devolve o caminho do arquivo.
+  Future<String?> captureVideo();
 }
+
+/// Duração máxima do vídeo de evidência gravado pelo motorista.
+const maxVideoSeconds = 30;
 
 class CameraPhotos implements PhotoPort {
   final ImagePicker _picker = ImagePicker();
@@ -16,6 +22,15 @@ class CameraPhotos implements PhotoPort {
       maxWidth: 1800,
       maxHeight: 1800,
       imageQuality: 82,
+    );
+    return file?.path;
+  }
+
+  @override
+  Future<String?> captureVideo() async {
+    final file = await _picker.pickVideo(
+      source: ImageSource.camera,
+      maxDuration: const Duration(seconds: maxVideoSeconds),
     );
     return file?.path;
   }

@@ -28,16 +28,15 @@ test("Concluir pela lista preserva a rota e carrega o detalhe real antes de abri
   assert.match(details, /hydratedOrderId === selectedOrder\?\.id/);
 });
 
-test("tela de conclusão espera dados essenciais e mostra certificação na segunda coluna", async () => {
+test("tela de conclusão espera dados essenciais e mostra certificação na segunda coluna da seção de produtos e serviços", async () => {
   const modal = read("src/features/orders/presentation/OrderCompletionModal.tsx");
   const compiled = await transformWithEsbuild(modal, "OrderCompletionModal.tsx", { loader: "tsx" });
   assert.ok(compiled.code.length > 0);
   assert.match(modal, /const preparingConclusion = preparing \|\| completion\.billingPreparing \|\| Boolean\(completion\.billingError\)/);
   assert.match(modal, /completion\.paymentProofRequirementLoading/);
   assert.match(modal, /preparingText="Preparando conclusão\.\.\."/);
-  assert.match(modal, /grid min-w-0 items-start gap-4 lg:grid-cols-2/);
   assert.match(modal, /<Section title="Produtos e serviços"/);
-  assert.match(modal, /<Section title="Certificado de garantia"/);
+  assert.match(modal, /Certificado de garantia<\/p>/);
   assert.match(modal, /Nenhum produto ou serviço utilizado\./);
   assert.match(modal, /!hasServices && !hasProducts/);
   assert.match(modal, /<AdminSectionEmpty compact className="text-sm">/);
@@ -96,9 +95,11 @@ test("produtos e serviços mantêm a divisória, mas cada section tem altura do 
   const modal = read("src/features/orders/presentation/OrderCompletionModal.tsx");
   const transformed = await transformWithEsbuild(modal, "OrderCompletionModal.tsx", { loader: "tsx" });
   assert.ok(transformed.code.length);
-  assert.match(modal, /<Section title="Produtos e serviços" className="self-start">/);
-  assert.match(modal, /<Section title="Certificado de garantia" className="self-start">/);
-  assert.match(modal, /grid min-w-0 items-start gap-4 lg:grid-cols-2/);
+  // Certificado de garantia fica dentro da seção, separado por barra vertical (como em "Cliente e resumo").
+  assert.match(modal, /<Section title="Produtos e serviços">/);
+  assert.match(modal, /Certificado de garantia<\/p>/);
+  assert.match(modal, /xl:grid-cols-\[minmax\(0,1\.2fr\)_minmax\(280px,0\.8fr\)\]/);
+  assert.match(modal, /xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0/);
   assert.doesNotMatch(modal, /h-\[360px\]/);
   assert.match(modal, /hasServices \? "border-t border-border pt-2" : ""/);
   assert.doesNotMatch(modal, /divide-y divide-border/);

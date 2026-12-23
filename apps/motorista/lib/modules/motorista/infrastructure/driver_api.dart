@@ -12,8 +12,22 @@ import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 const _uuid = Uuid();
 
 /// Nome determinístico da foto: o reenvio da mesma operação grava o mesmo arquivo (sem duplicar).
-String evidencePath(String org, String job, String user, String opId, int index) =>
-    '$org/$job/$user/photo-${_uuid.v5(Namespace.url.value, '$opId:$index')}.jpg';
+/// Vídeos também usam o prefixo `photo-` (regras do banco); o tipo é dado pela extensão.
+String evidencePath(String org, String job, String user, String opId, int index, {String ext = 'jpg'}) =>
+    '$org/$job/$user/photo-${_uuid.v5(Namespace.url.value, '$opId:$index')}.$ext';
+
+/// Extensão de vídeo aceita no bucket de evidências, ou `null` se o arquivo é foto.
+String? videoExtension(String path) {
+  final dot = path.lastIndexOf('.');
+  final ext = dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
+  return const {'mp4', 'mov', 'webm'}.contains(ext) ? ext : null;
+}
+
+String _videoContentType(String ext) => switch (ext) {
+  'mov' => 'video/quicktime',
+  'webm' => 'video/webm',
+  _ => 'video/mp4',
+};
 
 /// Contrato usado pelo aplicativo (permite testar o controlador sem rede).
 abstract class DriverBackend {
@@ -158,7 +172,12 @@ class DriverApi implements DriverBackend {
         for (final (index, path) in photos.indexed) {
           final file = File(path);
           if (!await file.exists()) continue; // já enviada em uma tentativa anterior
-          await _uploadPhoto(evidencePath(org, op.jobId!, user, op.id, index), await file.readAsBytes());
+          final video = videoExtension(path);
+          if (video != null) {
+            await _uploadVideo(evidencePath(org, op.jobId!, user, op.id, index, ext: video), file, video);
+          } else {
+            await _uploadPhoto(evidencePath(org, op.jobId!, user, op.id, index), await file.readAsBytes());
+          }
         }
         await _advance(op, str(op.payload['target']));
       case OpKind.expense:
@@ -192,6 +211,19 @@ class DriverApi implements DriverBackend {
       'p_recipient': p['recipient'],
       'p_notes': p['notes'],
     });
+  }
+
+  Future<void> _uploadVideo(String path, File file, String ext) async {
+    try {
+      await db.storage
+          .from('logistics-evidence')
+          .upload(path, file, fileOptions: FileOptions(contentType: _videoContentType(ext), upsert: false))
+          .timeout(const Duration(minutes: 5));
+    } on StorageException catch (e) {
+      final text = e.message.toLowerCase();
+      if (e.statusCode == '409' || text.contains('already exists') || text.contains('duplicate')) return;
+      rethrow;
+    }
   }
 
   Future<void> _uploadPhoto(String path, Uint8List bytes) async {

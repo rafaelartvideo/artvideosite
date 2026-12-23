@@ -179,6 +179,20 @@ void main() {
     expect(backend.ran.where((r) => r.startsWith('confirm')).length, 1);
   });
 
+  test('vídeo de evidência é aceito e guardado com extensão de vídeo', () async {
+    backend.snap = snapshotJson(jobs: [jobJson('d1', kind: 'delivery')]);
+    await c.refresh();
+    await startJourney();
+    await c.startDisplacement(c.journey!.stops.single);
+    await settle();
+    final video = await c.captureVideo();
+    expect(video, endsWith('.mp4'));
+    await c.confirmOperations([StopConfirmation(c.journey!.stops.single, recipient: 'Maria')], [video!]);
+    await settle();
+    expect(c.journey!.stops.single.status, 'delivered');
+    expect(backend.ran.where((r) => r.startsWith('confirm')).length, 1);
+  });
+
   test('offline: confirmações ficam pendentes, aparecem na tela e sincronizam uma única vez', () async {
     await startJourney();
     backend.offline = true;

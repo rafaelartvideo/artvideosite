@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Camera, FileText, ImagePlus, Trash2 } from "lucide-react";
+import { Camera, FileText, ImagePlus, Trash2, Video } from "lucide-react";
 import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
 import { createPortal } from "react-dom";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
@@ -11,10 +11,11 @@ type Section = "attachments" | "situations";
 type Notice = { type: "success" | "error"; text: string };
 
 function UploadAction({
-  title, camera = false, disabled, loading, accept, onFiles,
+  title, camera = false, video = false, disabled, loading, accept, onFiles,
 }: {
   title: string;
   camera?: boolean;
+  video?: boolean;
   disabled: boolean;
   loading: boolean;
   accept: string;
@@ -22,7 +23,7 @@ function UploadAction({
 }) {
   return (
     <label aria-disabled={disabled} className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 text-xs font-black transition-colors ${disabled ? "cursor-not-allowed border-[#e0e5ec] bg-[#f4f6f9] text-[#9aa7b6]" : "border-[#0057e7]/25 bg-white text-[#0057e7] hover:bg-[#eef5ff]"}`}>
-      {loading ? <LoadingSpinner size="sm"/> : camera ? <Camera size={16} /> : <ImagePlus size={16} />}
+      {loading ? <LoadingSpinner size="sm"/> : video ? <Video size={16} /> : camera ? <Camera size={16} /> : <ImagePlus size={16} />}
       {loading ? "Enviando" : title}
       <input
         className="sr-only"
@@ -125,23 +126,26 @@ export function MobileOrderDocumentsSection({
           <h3 className="text-sm font-black text-[#0d1b2e]">{type.name}</h3>
           <p className="text-xs text-[#64748b]">O anexo ficará disponível em Documentos → Anexos da OS.</p>
           <div className="grid grid-cols-2 gap-2">
-            <UploadAction title={previews.length ? "Adicionar outro" : "Adicionar"} accept=".jpg,.jpeg,.png,.webp,.pdf"
+            <UploadAction title={previews.length ? "Adicionar outro" : "Adicionar"} accept={multipleDelivery ? ".jpg,.jpeg,.png,.webp,.pdf,.mp4,.webm,.mov,video/mp4,video/webm,video/quicktime" : ".jpg,.jpeg,.png,.webp,.pdf"}
               disabled={busy} loading={false}
               onFiles={files => void upload("attachment", type.id, multipleDelivery ? files : files.slice(0, 1))} />
             <UploadAction title="Tirar foto" camera accept="image/*"
               disabled={busy} loading={false}
               onFiles={files => void upload("attachment", type.id, files.slice(0, 1))} />
+            {multipleDelivery && <div className="col-span-2"><UploadAction title="Gravar vídeo (até 50 MB)" camera video accept="video/mp4,video/quicktime,video/webm"
+              disabled={busy} loading={false}
+              onFiles={files => void upload("attachment", type.id, files.slice(0, 1))} /></div>}
           </div>
           {uploadingTarget==="attachment:"+type.id&&<div role="status" className="flex items-center justify-center gap-2 text-xs font-semibold text-[#0057e7]"><LoadingSpinner size="sm"/> Enviando evidência...</div>}
           {previews.map(preview=><div key={preview.link_id||preview.media_id} className="flex min-w-0 items-center gap-2 rounded-lg border border-[#d9e1ec] bg-white p-2"><button type="button" disabled={busy||!preview.url||openingPreview} onClick={() => void openPreview(preview.media_id)} className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default">
-            {preview.url && preview.mime_type.startsWith("image/") ? <img src={preview.url} alt={`Prévia: ${type.name}`} className="h-14 w-14 shrink-0 rounded-md object-cover" /> : <FileText size={24} className="shrink-0 text-[#0057e7]" />}
+            {preview.url && preview.mime_type.startsWith("image/") ? <img src={preview.url} alt={`Prévia: ${type.name}`} className="h-14 w-14 shrink-0 rounded-md object-cover" /> : preview.mime_type.startsWith("video/") ? <Video size={24} className="shrink-0 text-[#0057e7]" /> : <FileText size={24} className="shrink-0 text-[#0057e7]" />}
             <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-[#0d1b2e]">{preview.file_name}</span><span className="mt-0.5 block text-[11px] text-[#64748b]">{preview.url ? "Anexado à OS" : "Anexo salvo · prévia indisponível"}</span></span>
           </button>{documents.can_remove_evidence&&preview.link_id&&<button type="button" aria-label="Remover evidência" title="Remover evidência" disabled={busy} onClick={()=>void removeEvidence(preview.link_id)} className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 disabled:opacity-50">{removingId===preview.link_id?<LoadingSpinner size="sm"/>:<Trash2 size={16}/>}</button>}</div>)}
         </section>
       ); }) : <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs font-semibold text-amber-700">
         Nenhuma evidência habilitada para este tipo de atendimento.
       </p>}
-      {viewer?.url && createPortal(<UnionWhatsAppMediaViewer url={viewer.url} name={viewer.file_name} type={viewer.mime_type.startsWith("image/") ? "image" : "file"} onClose={() => setViewerTypeId(null)} />, document.body)}
+      {viewer?.url && createPortal(<UnionWhatsAppMediaViewer url={viewer.url} name={viewer.file_name} type={viewer.mime_type.startsWith("image/") ? "image" : viewer.mime_type.startsWith("video/") ? "video" : "file"} onClose={() => setViewerTypeId(null)} />, document.body)}
     </div>
   );
 

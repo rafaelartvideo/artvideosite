@@ -10,6 +10,7 @@ import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
 import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/modules/motorista/domain/file_signature.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
@@ -444,7 +445,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   Future<void> confirmOperations(List<StopConfirmation> items, List<String> photoPaths) => _action(() async {
     final current = journey;
     if (current == null || items.isEmpty) return;
-    if (photoPaths.isEmpty) throw StateError('Tire ao menos uma foto de evidência.');
+    if (photoPaths.isEmpty) throw StateError('Tire ao menos uma foto ou grave um vídeo de evidência.');
     for (final item in items) {
       if (stepFor(item.stop, journeyStarted: current.started) != StopStep.confirmOperation) {
         throw StateError('Inicie o deslocamento antes de registrar a operação.');
@@ -523,6 +524,44 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
         notifyListeners();
         return null;
       }
+      if ((await _format(path))?.isPhoto != true) {
+        message = 'O arquivo não é uma foto válida. Tire outra.';
+        notifyListeners();
+        return null;
+      }
+      return path;
+    } catch (e) {
+      message = 'Não foi possível abrir a câmera. Verifique a permissão do aplicativo.';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<MediaFormat?> _format(String path) async {
+    final reader = await File(path).open();
+    try {
+      return sniffMediaFormat(await reader.read(32));
+    } finally {
+      await reader.close();
+    }
+  }
+
+  /// Grava um vídeo de evidência (até [maxVideoSeconds] s, 50 MB). Devolve `null` se cancelado ou inválido.
+  Future<String?> captureVideo() async {
+    try {
+      final path = await photos.captureVideo();
+      if (path == null) return null;
+      final size = await File(path).length();
+      if (size <= 0 || size > 50 * 1024 * 1024) {
+        message = 'Vídeo inválido ou maior que 50 MB. Grave outro, de até $maxVideoSeconds segundos.';
+        notifyListeners();
+        return null;
+      }
+      if ((await _format(path))?.isVideo != true || videoExtension(path) == null) {
+        message = 'Formato de vídeo não suportado. Grave pelo aplicativo.';
+        notifyListeners();
+        return null;
+      }
       return path;
     } catch (e) {
       message = 'Não foi possível abrir a câmera. Verifique a permissão do aplicativo.';
@@ -536,7 +575,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     await dir.create(recursive: true);
     final saved = <String>[];
     for (final (index, path) in temp.indexed) {
-      final target = '${dir.path}${Platform.pathSeparator}$index.jpg';
+      final target = '${dir.path}${Platform.pathSeparator}$index.${videoExtension(path) ?? 'jpg'}';
       await File(path).copy(target);
       saved.add(target);
     }

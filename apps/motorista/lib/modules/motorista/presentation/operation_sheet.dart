@@ -2,13 +2,16 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:motorista_union/core/media/photo_capture.dart' show maxVideoSeconds;
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart' show videoExtension;
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 const _maxPhotos = 6;
+const _maxVideos = 2;
 
 /// Etapa 2: confirma coleta/entrega dos equipamentos do endereço, com fotos de evidência.
 Future<void> showOperationSheet(BuildContext context, MotoristaController controller, List<Stop> stops) {
@@ -63,11 +66,25 @@ class _OperationSheetState extends State<_OperationSheet> {
     });
   }
 
+  int get _videoCount => _photos.where((p) => videoExtension(p) != null).length;
+
+  Future<void> _captureVideo() async {
+    if (_capturing || _photos.length >= _maxPhotos) return;
+    if (_videoCount >= _maxVideos) return showMessage(context, 'No máximo $_maxVideos vídeos por confirmação.');
+    setState(() => _capturing = true);
+    final path = await widget.controller.captureVideo();
+    if (!mounted) return;
+    setState(() {
+      _capturing = false;
+      if (path != null) _photos.add(path);
+    });
+  }
+
   Future<void> _submit() async {
     final chosen = widget.stops.where((s) => _selected.contains(s.id)).toList();
     final c = widget.controller;
     if (chosen.isEmpty) return showMessage(context, 'Selecione ao menos um equipamento.');
-    if (_photos.isEmpty) return showMessage(context, 'Tire ao menos uma foto de evidência.');
+    if (_photos.isEmpty) return showMessage(context, 'Tire ao menos uma foto ou grave um vídeo de evidência.');
     if (_recipient.text.trim().length < 2) return showMessage(context, 'Informe quem entregou ou recebeu.');
     _submitted = true;
     final navigator = Navigator.of(context);
@@ -126,7 +143,7 @@ class _OperationSheetState extends State<_OperationSheet> {
                 decoration: const InputDecoration(labelText: 'Observações (opcional)'),
               ),
               const SizedBox(height: 12),
-              Text('Fotos de evidência (${_photos.length}/$_maxPhotos)', style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('Fotos e vídeos de evidência (${_photos.length}/$_maxPhotos)', style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               SizedBox(
                 height: 84,
@@ -140,7 +157,14 @@ class _OperationSheetState extends State<_OperationSheet> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(10),
-                              child: Image.file(File(path), width: 84, height: 84, fit: BoxFit.cover, cacheWidth: 240),
+                              child: videoExtension(path) != null
+                                  ? Container(
+                                      width: 84,
+                                      height: 84,
+                                      color: Colors.black87,
+                                      child: const Icon(Icons.play_circle_outline_rounded, color: Colors.white, size: 36),
+                                    )
+                                  : Image.file(File(path), width: 84, height: 84, fit: BoxFit.cover, cacheWidth: 240),
                             ),
                             Positioned(
                               top: 2,
@@ -170,6 +194,32 @@ class _OperationSheetState extends State<_OperationSheet> {
                           child: _capturing
                               ? const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))
                               : Icon(Icons.add_a_photo_outlined, color: context.scheme.primary),
+                        ),
+                      ),
+                    if (_photos.length < _maxPhotos && _videoCount < _maxVideos)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Tooltip(
+                          message: 'Gravar vídeo (até $maxVideoSeconds s)',
+                          child: InkWell(
+                            onTap: _captureVideo,
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              width: 84,
+                              height: 84,
+                              decoration: BoxDecoration(
+                                color: context.scheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.videocam_outlined, color: context.scheme.primary),
+                                  Text('até $maxVideoSeconds s', style: TextStyle(fontSize: 11, color: context.uw.muted)),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                   ],
