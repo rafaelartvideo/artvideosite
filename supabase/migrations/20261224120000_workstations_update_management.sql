@@ -250,7 +250,7 @@ begin
   if v_rollout not between 0 and 100 then raise exception 'Percentual de liberação inválido.' using errcode = '22023'; end if;
   if p_policy ? 'paused_versions' then
     if jsonb_typeof(p_policy->'paused_versions') <> 'array'
-       or case when jsonb_typeof(p_policy->'paused_versions') = 'array' then jsonb_array_length(p_policy->'paused_versions') > 20 else true end then
+       or (case when jsonb_typeof(p_policy->'paused_versions') = 'array' then jsonb_array_length(p_policy->'paused_versions') > 20 else true end) then
       raise exception 'Versões pausadas inválidas.' using errcode = '22023';
     end if;
     v_paused := '{}';
@@ -271,7 +271,7 @@ begin
   if v_ws = v_we then raise exception 'O início e o fim da janela não podem ser iguais.' using errcode = '22023'; end if;
   if v_w ? 'days' then
     if jsonb_typeof(v_w->'days') <> 'array'
-       or case when jsonb_typeof(v_w->'days') = 'array' then jsonb_array_length(v_w->'days') not between 1 and 7 else true end then raise exception 'Dias da janela inválidos.' using errcode = '22023'; end if;
+       or (case when jsonb_typeof(v_w->'days') = 'array' then jsonb_array_length(v_w->'days') not between 1 and 7 else true end) then raise exception 'Dias da janela inválidos.' using errcode = '22023'; end if;
     begin
       select coalesce(array_agg(distinct d::smallint order by d::smallint), '{}') into v_days from jsonb_array_elements_text(v_w->'days') d;
     exception when others then raise exception 'Dias da janela inválidos.' using errcode = '22023'; end;
