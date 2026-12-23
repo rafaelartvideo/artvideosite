@@ -52,6 +52,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
   const displayName = file?.name || savedMedia?.file_name || "Arquivo anexado";
   const isImage = (file?.type || savedMedia?.mime_type || "").startsWith("image/");
   const isVideo = !isImage && (file ? isVideoUploadFile(file) : (savedMedia?.mime_type || "").startsWith("video/"));
+  const isPdf = !isImage && !isVideo;
 
   useEffect(() => {
     setPreviewLoaded(false);
@@ -133,7 +134,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
         </button>
         {(file || (saved && completion.canRemoveEvidence && savedMedia?.bucket_id !== "logistics-evidence")) && <AdminIconButton variant="danger" onClick={() => {if(file)choose(null);else if(saved)void completion.removeSavedEvidence(saved.id);}} disabled={saving||Boolean(completion.removingEvidenceId)} loading={Boolean(saved&&!file&&completion.removingEvidenceId===saved.id)} ariaLabel={`Remover arquivo de ${title.toLowerCase()}`} title="Remover arquivo" className="shrink-0"><Trash2 size={16}/></AdminIconButton>}
       </div>}
-      {viewerHost && displayUrl && (isImage ? <OrderImageLightbox image={{key:file?displayUrl:saved?.media_id||displayUrl,url:displayUrl,mediaId:file?undefined:saved?.media_id,file:file||undefined,name:displayName}} onClose={()=>setViewerHost(null)} description={title} onSaveRotation={file&&!saving?rotated=>choose(rotated):undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : isVideo ? "video" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost))}
+      {viewerHost && displayUrl && (isImage ? <OrderImageLightbox image={{key:file?displayUrl:saved?.media_id||displayUrl,url:displayUrl,mediaId:file?undefined:saved?.media_id,file:file||undefined,name:displayName}} onClose={()=>setViewerHost(null)} description={title} onSaveRotation={file&&!saving?rotated=>choose(rotated):undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : isVideo ? "video" : "file"} pdfSource={isPdf ? displayUrl : undefined} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost))}
       {payment && file && completion.paymentProofTypeError && <p role="alert" className="text-xs font-semibold text-destructive">{completion.paymentProofTypeError}</p>}
     </>}
   </div>;

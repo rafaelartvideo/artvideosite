@@ -11,7 +11,7 @@ import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { FinanceTableSurface } from "./FinanceTableSurface";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
-import { EvidencePhoto, FinanceEvidenceViewer, isFinancialEvidenceImage } from "./FinanceOrderEvidenceGallery";
+import { EvidencePhoto, FinanceEvidenceViewer, isFinancialEvidenceImage, isFinancialEvidencePdf, isFinancialEvidenceVideo } from "./FinanceOrderEvidenceGallery";
 import type { FinancialAttachment, FinancialAttachmentType } from "../domain/finance.types";
 import {
   archiveFinancialAttachment,
@@ -98,7 +98,7 @@ export function FinanceDocumentsPanel({ entryId, orderId, orderNumber, readOnly 
   const errorText = error ? systemErrorMessage(error) : "";
 
   const view = async (attachment: FinancialAttachment) => {
-    if (isFinancialEvidenceImage(attachment)) { setViewing(attachment); return; }
+    if (isFinancialEvidenceImage(attachment) || isFinancialEvidencePdf(attachment) || isFinancialEvidenceVideo(attachment)) { setViewing(attachment); return; }
     // O navegador precisa abrir a aba durante o clique, antes da assinatura do Storage.
     const popup = window.open("", "_blank");
     if (!popup) {
