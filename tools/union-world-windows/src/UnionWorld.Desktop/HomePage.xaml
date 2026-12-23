@@ -20,7 +20,7 @@
         <Button x:Name="StopButton" Content="Parar agente" Click="OnStop" />
       </StackPanel>
       <TextBlock TextWrapping="Wrap" Opacity="0.7"
-                 Text="O monitoramento só coleta presença e inventário quando a empresa o ativa no CRM. Não há registro de teclas, de títulos de janela nem captura de tela nesta versão." />
+                 Text="O monitoramento só coleta presença e inventário quando a empresa o ativa no CRM. Se a empresa ativar a visualização de tela ou as capturas, aparece sempre um indicador vermelho neste computador enquanto a tela é transmitida ou capturada. Não há registro de teclas, de senhas nem de títulos de janela, e ninguém controla o mouse ou o teclado." />
     </StackPanel>
   </ScrollViewer>
 </Page>

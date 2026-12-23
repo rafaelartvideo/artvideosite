@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Cpu, Link2, Monitor, Settings2, Wifi, WifiOff } from "lucide-react";
+import { Activity, Cpu, Image as ImageIcon, LayoutDashboard, Link2, Monitor, MonitorPlay, Settings2, Wifi, WifiOff } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminCard, AdminDialog, PageHeader, Section } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
@@ -15,30 +15,56 @@ import {
   createEnrollmentCode, getWorkstationInventory, listPresence, listWorkstationActivity, listWorkstations, renameWorkstation,
   revokeWorkstation, saveWorkstationPolicy, setWorkstationAgent, type EnrollmentCode,
 } from "../infrastructure/workstations.gateway";
+import { getOverview, listLiveSessions, requestStationUpdate, setStationScreens } from "../infrastructure/screens.gateway";
+import { isOutdated } from "../domain/screens-format";
+import { OverviewTab, useLatestWindowsVersion } from "./OverviewTab";
+import { LiveTab } from "./LiveTab";
+import { CapturesTab } from "./CapturesTab";
+import { PrivacySection, ScreenPolicySection, StreamSection, UpdatesSection, useScreenConfig } from "./ScreenSettings";
 
-type Tab = "computers" | "activity" | "settings";
+type Tab = "overview" | "live" | "captures" | "computers" | "activity" | "settings";
 const dayText = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 
 export function WorkstationsPage() {
   const { activeOrganizationId, hasPermission } = useAuth();
-  const [tab, setTab] = useState<Tab>("computers");
+  const [tab, setTab] = useState<Tab>("overview");
   const canManage = hasPermission("workstations.manage");
   const canMonitor = hasPermission("workstations.monitoring.view");
   const canSettings = hasPermission("workstations.settings.manage");
+  const canLive = hasPermission("workstations.screens.live");
+  const canCaptures = hasPermission("workstations.captures.view");
+  const canDeleteCaptures = hasPermission("workstations.captures.delete");
+  const canStream = hasPermission("workstations.stream.manage");
+  const canUpdates = hasPermission("workstations.updates.manage");
+  const canAudit = hasPermission("workstations.audit.view");
+  const showSettings = canSettings || canStream || canUpdates || canAudit;
   const tabs = useMemo(() => [
-    { id: "computers" as const, label: "Computadores", Icon: Monitor },
+    { id: "overview" as const, label: "Visão geral", Icon: LayoutDashboard },
+    ...(canLive ? [{ id: "live" as const, label: "Monitoramento ao vivo", Icon: MonitorPlay }] : []),
+    ...(canCaptures ? [{ id: "captures" as const, label: "Capturas", Icon: ImageIcon }] : []),
+    { id: "computers" as const, label: "Estações", Icon: Monitor },
     ...(canMonitor ? [{ id: "activity" as const, label: "Atividade", Icon: Activity }] : []),
-    ...(canSettings ? [{ id: "settings" as const, label: "Monitoramento", Icon: Settings2 }] : []),
-  ], [canMonitor, canSettings]);
+    ...(showSettings ? [{ id: "settings" as const, label: "Configurações", Icon: Settings2 }] : []),
+  ], [canLive, canCaptures, canMonitor, showSettings]);
   if (!activeOrganizationId || !hasPermission("workstations.view")) {
     return <p className="py-8 text-center text-sm text-muted-foreground">Sem permissão para acessar Estações de trabalho.</p>;
   }
   return <div className="min-w-0 space-y-4">
-    <PageHeader title="Estações de trabalho" subtitle="Computadores com o Union World instalado: vínculo, agentes, versões e atividade. A captura de tela não existe nesta versão." />
+    <PageHeader title="Estações de trabalho" subtitle="Computadores com o Union World instalado: estado, monitoramento de telas ao vivo e por capturas, versões e atividade. Tudo desligado por padrão e sempre com indicador visível no computador." />
     <AdminSubsectionTabs<Tab> ariaLabel="Seções de estações de trabalho" value={tab} items={tabs} onChange={setTab} />
+    {tab === "overview" && <OverviewTab organizationId={activeOrganizationId} canUpdates={canUpdates} />}
+    {tab === "live" && canLive && <LiveTab organizationId={activeOrganizationId} canLive={canLive} canCaptures={canCaptures} />}
+    {tab === "captures" && canCaptures && <CapturesTab organizationId={activeOrganizationId} canDelete={canDeleteCaptures} />}
     {tab === "computers" && <ComputersTab organizationId={activeOrganizationId} canManage={canManage} canMonitor={canMonitor} />}
     {tab === "activity" && canMonitor && <ActivityTab organizationId={activeOrganizationId} />}
-    {tab === "settings" && canSettings && <SettingsTab organizationId={activeOrganizationId} />}
+    {tab === "settings" && showSettings && <div className="space-y-6">
+      {canSettings && <SettingsTab organizationId={activeOrganizationId} />}
+      {canSettings && <ScreenPolicySection organizationId={activeOrganizationId} />}
+      {(canStream || canSettings) && <StreamSection organizationId={activeOrganizationId} />}
+      {(canUpdates || canSettings) && <UpdatesSection organizationId={activeOrganizationId} />}
+      <PrivacySection />
+      {canAudit && <LiveSessionsAudit organizationId={activeOrganizationId} />}
+    </div>}
   </div>;
 }
 
@@ -66,6 +92,21 @@ function ComputersTab({ organizationId, canManage, canMonitor }: { organizationI
     onSuccess: () => void refresh(), onError: fail,
   });
 
+  const screenConfig = useScreenConfig(organizationId);
+  const latestVersion = useLatestWindowsVersion();
+  const selectedScope = screenConfig.data?.screen.scope === "selected";
+  const canScreenSettings = Boolean(screenConfig.data?.can.settings);
+  const canRequestUpdate = Boolean(screenConfig.data?.can.updates);
+  const stationScreens = useQuery({ queryKey: ["workstations", organizationId, "overview"], queryFn: () => getOverview(organizationId), staleTime: 15_000, enabled: canMonitor });
+  const stationInfo = new Map((stationScreens.data?.stations ?? []).map(station => [station.id, station]));
+  const screenMutation = useMutation({
+    mutationFn: (args: { id: string; live: boolean | null; capture: boolean | null }) => setStationScreens(args.id, args.live, args.capture),
+    onSuccess: () => void refresh(), onError: fail,
+  });
+  const updateMutation = useMutation({
+    mutationFn: (id: string) => requestStationUpdate(organizationId, [id]),
+    onSuccess: () => { notifyAdmin("Atualização solicitada. O computador instala quando estiver online."); void refresh(); }, onError: fail,
+  });
   const rows = query.data?.workstations ?? [];
   const active = rows.filter(row => row.status === "active");
   const revoked = rows.filter(row => row.status === "revoked");
@@ -95,14 +136,20 @@ function ComputersTab({ organizationId, canManage, canMonitor }: { organizationI
         </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
           <dt className="text-muted-foreground">Última conexão</dt><dd>{formatLastSeen(row.last_seen_at)}</dd>
-          <dt className="text-muted-foreground">Versão do agente</dt><dd>{row.agent_version ?? "—"}</dd>
+          <dt className="text-muted-foreground">Versão do agente</dt><dd>{row.agent_version ?? "—"}{isOutdated(row.agent_version, latestVersion.data) && <span className="ml-1 rounded bg-amber-500/15 px-1.5 text-amber-700 dark:text-amber-300">desatualizada</span>}{stationInfo.get(row.id)?.update_requested && <span className="ml-1 text-muted-foreground">atualização pedida</span>}</dd>
+          {stationInfo.get(row.id)?.telemetry?.cpu_pct != null && <><dt className="text-muted-foreground">Agente (CPU · memória)</dt><dd className="tabular-nums">{stationInfo.get(row.id)!.telemetry.cpu_pct}% · {stationInfo.get(row.id)!.telemetry.ram_mb ?? "?"} MB</dd></>}
           {canMonitor && <><dt className="text-muted-foreground">Usuário do Windows</dt><dd className="break-words">{row.windows_user ?? "—"}</dd></>}
         </dl>
         <div className="space-y-2 border-t border-border pt-3">
           {AGENT_KEYS.map(agent => <FToggle key={agent} label={`Agente de ${AGENT_LABELS[agent].toLowerCase()}`} checked={row.agents[agent] !== false}
             disabled={!canManage || agentMutation.isPending} onChange={enabled => agentMutation.mutate({ id: row.id, agent, enabled })} />)}
         </div>
+        {selectedScope && canScreenSettings && <div className="space-y-2 border-t border-border pt-3">
+          <FToggle label="Permitir ver a tela ao vivo" checked={stationInfo.get(row.id)?.live_allowed === true} disabled={screenMutation.isPending} onChange={enabled => screenMutation.mutate({ id: row.id, live: enabled, capture: null })} />
+          <FToggle label="Permitir capturas periódicas" checked={stationInfo.get(row.id)?.capture_allowed === true} disabled={screenMutation.isPending} onChange={enabled => screenMutation.mutate({ id: row.id, live: null, capture: enabled })} />
+        </div>}
         <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+          {canRequestUpdate && isOutdated(row.agent_version, latestVersion.data) && <AdminButton size="sm" variant="secondary" onClick={() => updateMutation.mutate(row.id)}>Atualizar</AdminButton>}
           {canMonitor && <AdminButton size="sm" variant="secondary" onClick={() => setDetails(row)}><Cpu size={14} /> Inventário</AdminButton>}
           {canManage && <AdminButton size="sm" variant="secondary" onClick={() => { setRenaming(row); setNewName(row.name); }}>Renomear</AdminButton>}
           {canManage && <AdminButton size="sm" variant="danger" onClick={() => setRevoking(row)}>Revogar</AdminButton>}
@@ -220,10 +267,23 @@ function SettingsTab({ organizationId }: { organizationId: string }) {
         <FInput label="Retenção (dias)" type="number" min={POLICY_LIMITS.retention_days.min} max={POLICY_LIMITS.retention_days.max} value={numbers.retention_days} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNumbers(n => ({ ...n, retention_days: e.target.value }))} />
       </div>
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
-      <div className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-        Visualização ao vivo e capturas de tela estão <strong>indisponíveis</strong> nesta versão e bloqueadas no banco de dados. Só serão liberadas depois de validadas permissões, indicador visível, retenção e testes em ambiente controlado.
-      </div>
+      <p className="text-xs text-muted-foreground">Telas ao vivo e capturas são configuradas na seção “Telas”, mais abaixo, e dependem de o monitoramento estar ativo.</p>
       <div className="flex justify-end"><AdminButton onClick={save} disabled={saving || query.isPending}>Salvar política</AdminButton></div>
     </div>
+  </Section>;
+}
+
+function LiveSessionsAudit({ organizationId }: { organizationId: string }) {
+  const query = useQuery({ queryKey: ["workstations", organizationId, "live-sessions"], queryFn: () => listLiveSessions(organizationId), staleTime: 20_000 });
+  const rows = query.data ?? [];
+  return <Section title="Auditoria de transmissões" description="Quem assistiu, qual computador, por quanto tempo e por qual caminho de rede. Consultas e exclusões de capturas ficam na aba Atividade.">
+    {query.isPending ? <p className="text-sm text-muted-foreground">Carregando…</p> : rows.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma transmissão registrada.</p> :
+      <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-xs">
+        <thead className="text-muted-foreground"><tr><th className="py-2 pr-3 font-medium">Início</th><th className="pr-3 font-medium">Computador</th><th className="pr-3 font-medium">Quem</th><th className="pr-3 font-medium">Situação</th><th className="pr-3 font-medium">Caminho</th><th className="font-medium">Fim</th></tr></thead>
+        <tbody className="divide-y divide-border">{rows.map(row => <tr key={row.id}>
+          <td className="py-2 pr-3">{new Date(row.requested_at).toLocaleString("pt-BR")}</td><td className="pr-3">{row.workstation_name}</td><td className="pr-3">{row.requested_by_name ?? "—"}</td>
+          <td className="pr-3">{row.status}{row.end_reason ? ` · ${row.end_reason}` : ""}</td><td className="pr-3">{row.connection?.path === "relay" ? "TURN (relay)" : row.connection?.path === "direct" ? "Direto" : "—"}</td>
+          <td>{row.ended_at ? new Date(row.ended_at).toLocaleTimeString("pt-BR") : "—"}</td></tr>)}</tbody>
+      </table></div>}
   </Section>;
 }

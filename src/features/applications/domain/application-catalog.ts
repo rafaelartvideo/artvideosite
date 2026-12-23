@@ -42,12 +42,12 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
   {
     id: "union-world-windows",
     name: "Union World para Windows",
-    description: "Aplicativo para computadores Windows: vincula o computador à empresa e executa os agentes locais (impressão e monitoramento autorizado pela empresa). Gerenciado em Ferramentas → Estações de trabalho.",
+    description: "Aplicativo para computadores Windows: vincula o computador à empresa e executa os agentes locais (impressão e monitoramento autorizado pela empresa, incluindo visualização de tela ao vivo e capturas periódicas, sempre com indicador visível). Gerenciado em Ferramentas → Estações de trabalho.",
     platform: "Windows",
     releaseTag: "union-world-windows",
     assetName: "UnionWorld-Windows-Setup.exe",
     versionedAssetPattern: /^UnionWorld-Windows-(\d+\.\d+\.\d+)-b(\d+)\.exe$/,
-    preview: { notice: "Pré-lançamento: o instalador ainda não tem assinatura digital e não foi validado em computadores físicos. O Windows pode exibir um aviso de segurança. Instale somente em computadores de teste autorizados pela empresa." },
+    preview: { notice: "Pré-lançamento: o instalador ainda não tem assinatura digital de código (Authenticode) e a validação em computadores físicos e em redes diferentes ainda está pendente. As atualizações são verificadas por assinatura e SHA-256. O Windows pode exibir um aviso de segurança. Instale somente em computadores autorizados pela empresa." },
     requirements: [
       "Windows 10 (1809) ou Windows 11, 64 bits, com conexão à internet.",
       "Permissão para gerenciar Estações de trabalho no CRM para gerar o código de vínculo.",
@@ -57,7 +57,7 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
       { title: "Baixar e instalar", text: "Baixe o instalador e execute-o no computador. A instalação é por usuário e não pede privilégios de administrador. Se o Windows SmartScreen avisar sobre editor desconhecido, confirme que o arquivo veio desta tela antes de continuar." },
       { title: "Vincular o computador", text: "Abra o Union World, escolha Vincular computador, cole o código e confirme. O computador recebe uma identidade própria; nenhuma senha de usuário é gravada." },
       { title: "Conferir o status", text: "Em Início, confira se o agente está conectado. No CRM, o computador aparece como Online em Estações de trabalho." },
-      { title: "Monitoramento e privacidade", text: "Presença e inventário só são coletados se a empresa ativar o monitoramento. O aplicativo não registra teclas, não lê títulos de janela e não captura a tela." },
+      { title: "Monitoramento e privacidade", text: "Presença, inventário, visualização de tela e capturas só funcionam se a empresa ativar cada recurso. Enquanto a tela é transmitida ou capturada, o aplicativo mostra um indicador vermelho visível no computador. Não registra teclas nem senhas e não permite controle remoto." },
       { title: "Desvincular", text: "Para remover o computador, use Revogar em Estações de trabalho no CRM. A identidade local é descartada na próxima conexão." },
     ],
     videos: [],
