@@ -57,6 +57,17 @@ export const EVENT_LABELS: Record<string, string> = {
   "device.update_applied": "Atualização instalada",
   "device.update_failed": "Falha na atualização",
   "device.inventory_changed": "Inventário alterado",
+  "screen.live_requested": "Transmissão de tela solicitada",
+  "screen.live_started": "Transmissão de tela iniciada",
+  "screen.live_ended": "Transmissão de tela encerrada",
+  "screen.policy_updated": "Política de telas alterada",
+  "screen.station_scope_updated": "Liberação de tela por computador alterada",
+  "screen.stream_settings_updated": "Configuração STUN/TURN alterada",
+  "capture.listed": "Galeria de capturas consultada",
+  "capture.viewed": "Capturas abertas",
+  "capture.deleted": "Capturas excluídas",
+  "update.policy_updated": "Política de atualização alterada",
+  "update.requested": "Atualização solicitada",
 };
 
 export const eventLabel = (type: string) => EVENT_LABELS[type] ?? type;

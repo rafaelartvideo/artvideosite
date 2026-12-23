@@ -1,0 +1,12 @@
+# Coturn do Union World. Use em um servidor INDEPENDENTE (não na VPS do PABX). Sem segredos neste arquivo:
+# o segredo fica em turnserver.conf (fora do Git) com permissão restrita.
+services:
+  coturn:
+    image: coturn/coturn:4.6
+    network_mode: host          # o Coturn precisa das portas UDP de relay diretamente expostas
+    restart: unless-stopped
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./certs/fullchain.pem:/etc/coturn/fullchain.pem:ro
+      - ./certs/privkey.pem:/etc/coturn/privkey.pem:ro
