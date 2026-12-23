@@ -69,8 +69,7 @@ test('assistente: Iniciar abre o passo a passo e Concluir só vale com as etapas
   assert.match(ui, /settingsOpen \|\| !\(open/);
 });
 
-test('shell: sem piscar nem tela preta; Ferramentas fica atrás do assistente', () => {
-  assert.match(ui, /const checking = autoOpen && canManage && progress === null && !error && !readSetupDoneHint/);
-  assert.match(ui, /const hidden = blocking \|\| checking/);
-  assert.match(admin, /pbxSetupBlocked \? toolsHub/);
+test('shell: o módulo do PABX fica sempre ao fundo e o assistente abre por cima, sem esconder nem trocar a tela', () => {
+  assert.doesNotMatch(ui, /onBlockedChange|const checking|const hidden/);
+  assert.doesNotMatch(admin, /pbxSetupBlocked|setPbxSetupBlocked/);
 });
