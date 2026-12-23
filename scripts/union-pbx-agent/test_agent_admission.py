@@ -168,14 +168,14 @@ class RuntimeAdmissionTests(unittest.TestCase):
         a=self.agent;a.select_profile(str(uuid.uuid4()))
         with tempfile.TemporaryDirectory() as folder,ExitStack() as stack:
             root=Path(folder)
-            for name in ('CONFIG_DIR','STATE_DIR','MASTER_FILE','PJSIP_FILE','PRIVATE_KEY','PUBLIC_KEY'):
+            for name in ('CONFIG_DIR','STATE_DIR','MASTER_FILE','PJSIP_FILE','PRIVATE_KEY','PUBLIC_KEY','LOCAL_BACKUP_DIR'):
                 stack.enter_context(patch.object(a,name,root/name))
             a.PJSIP_FILE.write_text(a.INCLUDE+'\n')
             stack.enter_context(patch.object(a,'require_root'))
             stack.enter_context(patch.object(a.grp,'getgrnam',create=True,return_value=SimpleNamespace(gr_gid=17)))
             stack.enter_context(patch.object(a.os,'chown',create=True))
             def command(*args):
-                if 'genpkey' in args:a.PRIVATE_KEY.write_bytes(b'fixture private key, not a credential')
+                if 'genpkey' in args:Path(args[args.index('-out')+1]).write_bytes(b'fixture private key, not a credential')
                 return bytes.fromhex('302a300506032b6570032100')+bytes(32)
             stack.enter_context(patch.object(a,'command',side_effect=command))
             a.init()

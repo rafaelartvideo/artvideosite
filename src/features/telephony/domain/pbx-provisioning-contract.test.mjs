@@ -80,6 +80,8 @@ test('provisionador na VPS: só comandos permitidos, sem shell, chave privada fo
 test('serviço e instaladores: usuário restrito, limites de recursos, backup, verificação e token fora da linha de comando', () => {
   for (const setting of ['NoNewPrivileges=true', 'ProtectSystem=strict', 'MemoryMax=', 'CPUQuota=', 'LogRateLimitBurst=']) assert.ok(unit.includes(setting), setting);
   assert.match(installSh, /--check/);
+  assert.match(installSh, /sandbox_probe/);
+  assert.match(installPs, /'agent\.py'/);
   assert.match(installSh, /--token-stdin/);
   assert.match(installSh, /backup/i);
   assert.match(installPs, /-CheckOnly/);
@@ -105,4 +107,15 @@ test('ativação mostra progresso real do servidor e usa chave de idempotência 
   assert.match(dialog, /centralVisualSteps|CentralStepList/);
   assert.doesNotMatch(dialog, /setTimeout\([^)]*\b(setStep|setProgress)\b/);
   assert.match(ui('PbxInitialSetupAssistant'), /autoOpen/);
+});
+
+test('backups do agente ficam em /var/lib/union-pbx-agent/backups e a unit não grava em /root', () => {
+  const agent = read('scripts/union-pbx-agent/agent.py');
+  assert.match(agent, /LOCAL_BACKUP_DIR = Path\('\/var\/lib\/union-pbx-agent\/backups'\)/);
+  assert.doesNotMatch(agent, /Path\(["']\/root["']\)/);
+  const writable = unit.split('\n').find(line => line.startsWith('ReadWritePaths=')).split('=')[1].trim().split(/\s+/);
+  assert.ok(writable.includes('/var/lib/union-pbx-agent'));
+  assert.ok(!writable.includes('/root'));
+  for (const setting of ['ProtectHome=read-only', 'ProtectSystem=strict', 'NoNewPrivileges=true', 'PrivateTmp=true']) assert.ok(unit.includes(setting), setting);
+  assert.match(installSh, /\/var\/lib\/union-pbx-agent\/backups/);
 });

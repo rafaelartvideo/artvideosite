@@ -68,6 +68,33 @@ def log(message: str) -> None:
     print(time.strftime("%Y-%m-%dT%H:%M:%S%z") + " " + message, flush=True)
 
 
+_PEM_RE = re.compile(r"-----BEGIN [A-Z ]*-----.*?(?:-----END [A-Z ]*-----|\Z)", re.S)
+_SECRET_ASSIGN_RE = re.compile(
+    r"(?i)\b(password|passwd|secret|token|api[-_ ]?key|apikey|authorization|bearer|credential|md5_cred|auth_token|signature)s?\b"
+    r"(\s*[=:]\s*|\s+)(\"[^\"]*\"|'[^']*'|\S+)")
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*")
+_OPAQUE_RE = re.compile(r"[A-Za-z0-9+_=-]{32,}")
+_SAFE_IDENTIFIER_RE = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|uw-[0-9a-f]{32}|uwi-[0-9a-f]{32})$")
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]|\x1b\[[0-9;]*[A-Za-z]")
+
+
+def sanitize_diagnostic(text, limit: int = 200, lines: int = 1) -> str:
+    """Resume a saida de um subprocesso para log e para o CRM sem segredos.
+
+    Remove blocos PEM, JWT, pares senha/token/assinatura e sequencias opacas longas (chaves, hashes);
+    preserva identificadores publicos (UUID, endpoints) e mantem so as ultimas linhas."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    text = _CONTROL_RE.sub("", str(text or ""))
+    text = _PEM_RE.sub("[chave removida]", text)
+    text = _JWT_RE.sub("[token removido]", text)
+    text = _SECRET_ASSIGN_RE.sub(lambda found: found.group(1) + "=[removido]", text)
+    text = _OPAQUE_RE.sub(lambda found: found.group(0) if _SAFE_IDENTIFIER_RE.match(found.group(0)) else "[removido]", text)
+    kept = [line.strip() for line in text.splitlines() if line.strip()][-max(lines, 1):]
+    return " | ".join(kept)[-limit:]
+
+
 # ---------------------------------------------------------------------------
 # Validacao pura (sem efeitos colaterais)
 # ---------------------------------------------------------------------------
@@ -155,7 +182,12 @@ class Runner:
             raise ProvisionerError("Tempo esgotado ao executar uma operacao local.", retryable=True) from None
         output = result.stdout.decode(errors="replace")
         if check and result.returncode != 0:
-            raise ProvisionerError("Operacao local falhou (" + Path(argv[0]).name + ").", retryable=False)
+            name = Path(argv[0]).name
+            # Causa real no journal (varias linhas) e no CRM (uma linha), sempre sem segredos.
+            log("Comando " + name + " falhou (codigo " + str(result.returncode) + "): " + sanitize_diagnostic(output, 1500, 12))
+            detail = sanitize_diagnostic(output, 140)
+            raise ProvisionerError("Operacao local falhou (" + name + ", codigo " + str(result.returncode) + ")"
+                                   + (": " + detail if detail else "."), retryable=False)
         return result.returncode, output
 
     def sign_raw(self, argv: list[str]) -> bytes:
@@ -627,6 +659,11 @@ class Provisioner:
             _, running = self.unit_state(org)
             if running:
                 return "Perfil ja existente e em execucao; mantido sem alteracoes."
+            # Tentativa anterior interrompida: chaves/arquivo do perfil sem o registro (agent.json) concluido.
+            # `init` e idempotente e retoma sem refazer o que ja existe (e sem trocar uma identidade registrada).
+            resumed = not (base / "agent.json").is_file() and any((base / name).exists() for name in ("private.pem", "public.key"))
+            if resumed:
+                log("Perfil parcial encontrado (" + org[:8] + "); retomando sem recriar o que ja existe")
             main = self.asterisk_files[0]
             before = main.read_bytes() if main.is_file() else b""
             # `init` e idempotente: so cria o que falta (chave, arquivo do perfil, include).
@@ -636,6 +673,8 @@ class Provisioner:
             context["after_init_hash"] = hashlib.sha256(after).hexdigest()
             if not self.profile_ready(org):
                 raise ProvisionerError("O perfil nao foi criado corretamente.")
+            if resumed:
+                return "Perfil parcial de uma tentativa anterior retomado e concluido."
             return "Perfil e chaves criados na VPS." if context["include_changed"] or not self.routes_loaded(org) else "Perfil existente verificado."
 
         def secure() -> str:

@@ -26,7 +26,8 @@ ProtectControlGroups=true
 RestrictRealtime=true
 LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-ReadWritePaths=/etc/asterisk /etc/union-pbx-agent /var/lib/union-pbx-agent /root
+# Backups do agente: /var/lib/union-pbx-agent/backups. /root fica somente leitura (nao e necessario gravar la).
+ReadWritePaths=/etc/asterisk /etc/union-pbx-agent /var/lib/union-pbx-agent
 # A VPS tem poucos recursos e atende outros servicos: teto de consumo e de logs.
 MemoryMax=96M
 CPUQuota=25%
