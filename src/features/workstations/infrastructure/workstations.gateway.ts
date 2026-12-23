@@ -24,7 +24,16 @@ export const listWorkstations = (organizationId: string) =>
 export const createEnrollmentCode = (organizationId: string, label: string | null) =>
   call<EnrollmentCode>("workstations_create_code_v1", { p_organization_id: organizationId, p_label: label });
 export const renameWorkstation = (id: string, name: string) => call<null>("workstations_rename_v1", { p_workstation_id: id, p_name: name });
-export const revokeWorkstation = (id: string, reason: string | null) => call<null>("workstations_revoke_v1", { p_workstation_id: id, p_reason: reason });
+/** Revoga pela Edge Function: além de marcar a estação, desativa a identidade do computador no Auth. */
+export async function revokeWorkstation(id: string, reason: string | null): Promise<void> {
+  const { data, error } = await (supabase as any).functions.invoke("workstation-revoke", { body: { workstationId: id, reason } });
+  if (error) {
+    let message = "Não foi possível revogar o computador.";
+    try { const body = await error.context?.json?.(); if (body?.error) message = String(body.error); } catch { /* mantém a mensagem padrão */ }
+    throw new Error(message);
+  }
+  if (!data?.identityDisabled) throw new Error("Computador revogado, mas a identidade não foi desativada. Tente novamente.");
+}
 export const setWorkstationAgent = (id: string, agent: AgentKey, enabled: boolean) =>
   call<null>("workstations_set_agent_v1", { p_workstation_id: id, p_agent_key: agent, p_enabled: enabled });
 export const saveWorkstationPolicy = (organizationId: string, policy: Partial<WorkstationPolicy>) =>

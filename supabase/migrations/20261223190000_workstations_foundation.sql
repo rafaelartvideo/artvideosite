@@ -79,7 +79,7 @@ revoke all on public.workstation_policies from public, anon, authenticated;
 create table if not exists public.workstations (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
-  install_id uuid not null unique,
+  install_id uuid not null,
   name text not null check (char_length(name) between 1 and 80),
   hostname text check (hostname is null or char_length(hostname) <= 60),
   os_description text check (os_description is null or char_length(os_description) <= 120),
@@ -96,6 +96,7 @@ create table if not exists public.workstations (
   created_at timestamptz not null default now()
 );
 create index if not exists workstations_org_idx on public.workstations (organization_id, status, name);
+create unique index if not exists workstations_install_active_uidx on public.workstations (install_id) where status = 'active';
 alter table public.workstations enable row level security;
 revoke all on public.workstations from public, anon, authenticated;
 
@@ -108,6 +109,7 @@ create table if not exists public.workstation_enrollment_codes (
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,
   reserved_at timestamptz,
+  reservation uuid,
   used_at timestamptz,
   workstation_id uuid references public.workstations(id) on delete set null
 );
@@ -171,7 +173,18 @@ revoke all on public.workstation_events from public, anon, authenticated;
 -- 4) Funções privadas ----------------------------------------------------------------------------------------
 create or replace function private.ws_can_v1(p_org uuid, p_key text)
 returns boolean language sql stable security definer set search_path = ''
-as $$ select p_org is not null and private.is_organization_member(p_org) and private.has_effective_organization_permission(p_org, p_key) $$;
+as $$ select p_org is not null and private.has_organization_permission(p_org, p_key) $$;
+
+-- Usuário de dispositivo (computador ou servidor de impressão): sem perfil, sem vínculo com empresa.
+create or replace function private.is_device_user()
+returns boolean language sql stable set search_path = ''
+as $$ select coalesce((select auth.jwt() -> 'app_metadata' ->> 'union_device_type'), '') in ('workstation', 'print_server') $$;
+
+-- Número JSON seguro: ignora texto, NaN, Infinity e valores fora da faixa (sem erro de cast).
+create or replace function private.ws_num_v1(p_value jsonb, p_max numeric)
+returns integer language sql immutable set search_path = ''
+as $$ select case when jsonb_typeof(p_value) = 'number' and (p_value #>> '{}')::numeric between 0 and p_max
+                  then floor((p_value #>> '{}')::numeric)::integer end $$;
 
 create or replace function private.ws_policy_v1(p_org uuid)
 returns jsonb language sql stable security definer set search_path = ''
@@ -198,27 +211,33 @@ declare c public.workstation_enrollment_codes%rowtype;
 begin
   select * into c from public.workstation_enrollment_codes where code_hash = p_code_hash for update;
   if not found or c.used_at is not null or c.expires_at <= now()
-     or (c.reserved_at is not null and c.reserved_at > now() - interval '2 minutes') then
+     or (c.reserved_at is not null and c.reserved_at > now() - interval '2 minutes')
+     or not exists (select 1 from public.organizations o where o.id = c.organization_id and o.status = 'active') then
     return null;
   end if;
-  update public.workstation_enrollment_codes set reserved_at = now() where id = c.id;
-  return jsonb_build_object('code_id', c.id, 'organization_id', c.organization_id, 'label', c.label);
+  update public.workstation_enrollment_codes set reserved_at = now(), reservation = gen_random_uuid() where id = c.id returning * into c;
+  return jsonb_build_object('code_id', c.id, 'reservation', c.reservation, 'organization_id', c.organization_id, 'label', c.label);
 end;
 $$;
 
-create or replace function public.workstation_enroll_release_v1(p_code_id uuid)
+create or replace function public.workstation_enroll_release_v1(p_code_id uuid, p_reservation uuid)
 returns void language sql security definer set search_path = ''
-as $$ update public.workstation_enrollment_codes set reserved_at = null where id = p_code_id and used_at is null $$;
+as $$ update public.workstation_enrollment_codes set reserved_at = null, reservation = null
+      where id = p_code_id and used_at is null and reservation = p_reservation $$;
 
 create or replace function public.workstation_enroll_finish_v1(
-  p_code_id uuid, p_device_user_id uuid, p_install_id uuid, p_name text, p_hostname text, p_os text, p_agent_version text)
+  p_code_id uuid, p_reservation uuid, p_device_user_id uuid, p_install_id uuid, p_name text, p_hostname text, p_os text, p_agent_version text)
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
 declare c public.workstation_enrollment_codes%rowtype; w public.workstations%rowtype; v_name text;
 begin
   select * into c from public.workstation_enrollment_codes where id = p_code_id for update;
-  if not found or c.used_at is not null or c.expires_at <= now() then
+  if not found or c.used_at is not null or c.expires_at <= now() or c.reservation is distinct from p_reservation then
     raise exception 'Código indisponível' using errcode = '42501';
+  end if;
+  if not exists (select 1 from auth.users u where u.id = p_device_user_id and u.raw_app_meta_data ->> 'union_device_type' = 'workstation')
+     or exists (select 1 from public.profiles pr where pr.id = p_device_user_id) then
+    raise exception 'Identidade de dispositivo inválida' using errcode = '42501';
   end if;
   if (select count(*) from public.workstations where organization_id = c.organization_id and status = 'active') >= 500 then
     raise exception 'Limite de estações da empresa atingido' using errcode = '54000';
@@ -309,9 +328,31 @@ begin
     raise exception 'Acesso negado' using errcode = '42501';
   end if;
   if w.status = 'revoked' then return; end if;
-  update public.workstations set status = 'revoked', revoked_at = now(), revoked_by = v_uid,
+  update public.workstations set status = 'revoked', revoked_at = now(), revoked_by = v_uid, windows_user = null,
     revoked_reason = left(nullif(btrim(coalesce(p_reason, '')), ''), 200) where id = w.id;
+  delete from public.workstation_inventory where workstation_id = w.id;
   perform private.ws_event_v1(w.organization_id, w.id, 'workstation.revoked', v_uid, jsonb_build_object('name', w.name));
+end;
+$$;
+
+create or replace function public.workstation_revoked_device_user_v1(p_workstation_id uuid)
+returns uuid language plpgsql security definer set search_path = ''
+as $$
+declare w public.workstations%rowtype;
+begin
+  select * into w from public.workstations where id = p_workstation_id;
+  if not found or w.status <> 'revoked' then return null; end if;
+  return w.device_user_id;
+end;
+$$;
+
+create or replace function public.workstation_identity_disabled_v1(p_workstation_id uuid)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare w public.workstations%rowtype;
+begin
+  select * into w from public.workstations where id = p_workstation_id and status = 'revoked';
+  if found then perform private.ws_event_v1(w.organization_id, w.id, 'workstation.identity_disabled', null, '{}'::jsonb); end if;
 end;
 $$;
 
@@ -405,8 +446,20 @@ begin
 end;
 $$;
 
+create or replace function private.ws_read_audit_v1(p_org uuid, p_ws uuid, p_what text)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare v_uid uuid := (select auth.uid());
+begin
+  if exists (select 1 from public.workstation_events where organization_id = p_org and actor_user_id = v_uid
+               and event_type = 'workstation.monitoring_viewed' and workstation_id is not distinct from p_ws
+               and detail ->> 'what' = p_what and occurred_at > now() - interval '1 hour') then return; end if;
+  perform private.ws_event_v1(p_org, p_ws, 'workstation.monitoring_viewed', v_uid, jsonb_build_object('what', p_what));
+end;
+$$;
+
 create or replace function public.workstations_presence_v1(p_organization_id uuid, p_from date, p_to date)
-returns jsonb language plpgsql stable security definer set search_path = ''
+returns jsonb language plpgsql security definer set search_path = ''
 as $$
 begin
   if (select auth.uid()) is null or not private.ws_can_v1(p_organization_id, 'workstations.monitoring.view') then
@@ -415,6 +468,7 @@ begin
   if p_from is null or p_to is null or p_to < p_from or p_to - p_from > 92 then
     raise exception 'Período inválido.' using errcode = '22023';
   end if;
+  perform private.ws_read_audit_v1(p_organization_id, null, 'presence');
   return coalesce((select jsonb_agg(jsonb_build_object(
       'workstation_id', x.workstation_id, 'name', x.name, 'online_seconds', x.online, 'active_seconds', x.active,
       'idle_seconds', x.idle, 'locked_seconds', x.locked, 'days', x.days) order by x.name)
@@ -427,7 +481,7 @@ end;
 $$;
 
 create or replace function public.workstations_inventory_v1(p_workstation_id uuid)
-returns jsonb language plpgsql stable security definer set search_path = ''
+returns jsonb language plpgsql security definer set search_path = ''
 as $$
 declare w public.workstations%rowtype; i public.workstation_inventory%rowtype;
 begin
@@ -435,6 +489,7 @@ begin
   if not found or (select auth.uid()) is null or not private.ws_can_v1(w.organization_id, 'workstations.monitoring.view') then
     raise exception 'Acesso negado' using errcode = '42501';
   end if;
+  perform private.ws_read_audit_v1(w.organization_id, w.id, 'inventory');
   select * into i from public.workstation_inventory where workstation_id = w.id;
   if not found then return jsonb_build_object('available', false); end if;
   return jsonb_build_object('available', true, 'data', i.data, 'updated_at', i.updated_at);
@@ -448,7 +503,10 @@ as $$
 declare
   v_uid uuid := (select auth.uid()); w public.workstations%rowtype; v_pol jsonb; v_mon boolean; v_agents jsonb;
   v_mon_agent boolean; ev jsonb; v_type text; v_at timestamptz; pr jsonb; v_day date; v_hash text; v_prev text;
-  v_apps jsonb := '{}'::jsonb; k text; val jsonb; n integer := 0;
+  v_apps jsonb := '{}'::jsonb; k text; val jsonb; n integer := 0; v_prev_seen timestamptz; v_inv jsonb := '{}'::jsonb;
+  v_online integer; v_active integer; v_idle integer; v_locked integer; cur public.workstation_presence_days%rowtype;
+  inv_numbers text[] := array['processors','ram_gb','system_disk_gb','system_disk_free_gb'];
+  inv_texts text[] := array['os','architecture','machine'];
   allowed_events text[] := array['agent_started','agent_stopped','update_applied','update_failed'];
   monitored_events text[] := array['boot','shutdown','lock','unlock'];
 begin
@@ -456,6 +514,10 @@ begin
   select * into w from public.workstations where device_user_id = v_uid for update;
   if not found then raise exception 'Acesso negado' using errcode = '42501'; end if;
   if w.status <> 'active' then return jsonb_build_object('status', 'revoked'); end if;
+  if not exists (select 1 from public.organizations o where o.id = w.organization_id and o.status = 'active') then
+    return jsonb_build_object('status', 'suspended');
+  end if;
+  v_prev_seen := w.last_seen_at;
   if p_payload is null or jsonb_typeof(p_payload) <> 'object' or pg_column_size(p_payload) > 32768 then
     raise exception 'Carga inválida.' using errcode = '22023';
   end if;
@@ -472,15 +534,17 @@ begin
     windows_user = case when v_mon and v_mon_agent then left(nullif(btrim(coalesce(p_payload->>'windows_user', '')), ''), 60) else null end
   where id = w.id;
 
-  if jsonb_typeof(p_payload->'events') = 'array' then
+  if jsonb_typeof(p_payload->'events') = 'array'
+     and (v_prev_seen is null or v_prev_seen < now() - interval '10 seconds')
+     and (select count(*) from public.workstation_events where workstation_id = w.id and actor_user_id is null and created_at > now() - interval '1 day') < 300 then
     for ev in select * from jsonb_array_elements(p_payload->'events') loop
       n := n + 1; exit when n > 20;
       v_type := ev->>'type';
-      begin v_at := (ev->>'at')::timestamptz; exception when others then continue; end;
+      begin v_at := date_trunc('second', (ev->>'at')::timestamptz); exception when others then continue; end;
       continue when v_at is null or v_at < now() - interval '7 days' or v_at > now() + interval '5 minutes';
       if v_type = any(allowed_events) or (v_type = any(monitored_events) and v_mon and v_mon_agent) then
         insert into public.workstation_events (organization_id, workstation_id, event_type, detail, occurred_at)
-        values (w.organization_id, w.id, 'device.' || v_type, jsonb_build_object('note', left(coalesce(ev->>'note', ''), 120)), v_at)
+        values (w.organization_id, w.id, 'device.' || v_type, '{}'::jsonb, v_at)
         on conflict do nothing;
       end if;
     end loop;
@@ -499,26 +563,38 @@ begin
           end if;
         end loop;
       end if;
-      insert into public.workstation_presence_days as d (workstation_id, organization_id, day, online_seconds, active_seconds, idle_seconds, locked_seconds, apps)
-      values (w.id, w.organization_id, v_day,
-        least(greatest(coalesce((pr->>'online_seconds')::numeric, 0), 0), 86400)::integer,
-        least(greatest(coalesce((pr->>'active_seconds')::numeric, 0), 0), 86400)::integer,
-        least(greatest(coalesce((pr->>'idle_seconds')::numeric, 0), 0), 86400)::integer,
-        least(greatest(coalesce((pr->>'locked_seconds')::numeric, 0), 0), 86400)::integer, v_apps)
-      on conflict (workstation_id, day) do update set
-        online_seconds = greatest(d.online_seconds, excluded.online_seconds), active_seconds = greatest(d.active_seconds, excluded.active_seconds),
-        idle_seconds = greatest(d.idle_seconds, excluded.idle_seconds), locked_seconds = greatest(d.locked_seconds, excluded.locked_seconds),
-        apps = case when excluded.apps = '{}'::jsonb then d.apps else excluded.apps end, updated_at = now();
+      v_online := private.ws_num_v1(pr->'online_seconds', 86400); v_active := private.ws_num_v1(pr->'active_seconds', 86400);
+      v_idle := private.ws_num_v1(pr->'idle_seconds', 86400); v_locked := private.ws_num_v1(pr->'locked_seconds', 86400);
+      select * into cur from public.workstation_presence_days where workstation_id = w.id and day = v_day;
+      -- O agente declara os totais do dia; o servidor só aceita o que é coerente e compatível com o tempo decorrido.
+      if v_online is not null and v_active is not null and v_idle is not null and v_locked is not null
+         and v_active + v_idle + v_locked <= v_online + 1
+         and (not found or v_online <= cur.online_seconds + extract(epoch from (now() - cur.updated_at))::integer + 120) then
+        insert into public.workstation_presence_days as d (workstation_id, organization_id, day, online_seconds, active_seconds, idle_seconds, locked_seconds, apps)
+        values (w.id, w.organization_id, v_day, v_online, v_active, v_idle, v_locked, v_apps)
+        on conflict (workstation_id, day) do update set
+          online_seconds = greatest(d.online_seconds, excluded.online_seconds), active_seconds = greatest(d.active_seconds, excluded.active_seconds),
+          idle_seconds = greatest(d.idle_seconds, excluded.idle_seconds), locked_seconds = greatest(d.locked_seconds, excluded.locked_seconds),
+          apps = case when excluded.apps = '{}'::jsonb then d.apps else excluded.apps end, updated_at = now();
+      end if;
     end if;
   end if;
 
   if v_mon and v_mon_agent and coalesce((v_pol->>'inventory_enabled')::boolean, true)
-     and jsonb_typeof(p_payload->'inventory') = 'object' and pg_column_size(p_payload->'inventory') <= 16384 then
-    v_hash := md5((p_payload->'inventory')::text);
+     and jsonb_typeof(p_payload->'inventory') = 'object' and pg_column_size(p_payload->'inventory') <= 4096 then
+    for k in select unnest(inv_texts) loop
+      if jsonb_typeof(p_payload->'inventory'->k) = 'string' then v_inv := v_inv || jsonb_build_object(k, left(p_payload->'inventory'->>k, 120)); end if;
+    end loop;
+    for k in select unnest(inv_numbers) loop
+      if private.ws_num_v1(p_payload->'inventory'->k, 100000000) is not null then
+        v_inv := v_inv || jsonb_build_object(k, (p_payload->'inventory'->>k)::numeric);
+      end if;
+    end loop;
+    v_hash := md5(v_inv::text);
     select data_hash into v_prev from public.workstation_inventory where workstation_id = w.id;
     if v_prev is distinct from v_hash then
       insert into public.workstation_inventory (workstation_id, organization_id, data, data_hash)
-      values (w.id, w.organization_id, p_payload->'inventory', v_hash)
+      values (w.id, w.organization_id, v_inv, v_hash)
       on conflict (workstation_id) do update set data = excluded.data, data_hash = excluded.data_hash, updated_at = now();
       if v_prev is not null then perform private.ws_event_v1(w.organization_id, w.id, 'device.inventory_changed', null, '{}'::jsonb); end if;
     end if;
@@ -542,7 +618,13 @@ begin
   delete from public.workstation_events where id in (
     select e.id from public.workstation_events e
     left join public.workstation_policies p on p.organization_id = e.organization_id
-    where e.occurred_at < now() - make_interval(days => greatest(coalesce(p.retention_days, 90), 90)) limit 5000);
+    where (e.actor_user_id is null and e.occurred_at < now() - make_interval(days => coalesce(p.retention_days, 90)))
+       or (e.actor_user_id is not null and e.occurred_at < now() - interval '365 days') limit 5000);
+  delete from public.workstation_inventory where workstation_id in (
+    select i.workstation_id from public.workstation_inventory i
+    join public.workstations w on w.id = i.workstation_id
+    left join public.workstation_policies p on p.organization_id = i.organization_id
+    where w.status = 'revoked' or not coalesce(p.monitoring_enabled, false) or not coalesce(p.inventory_enabled, true));
   delete from public.workstation_enrollment_codes where expires_at < now() - interval '7 days';
 end;
 $$;
@@ -557,18 +639,36 @@ begin
 end
 $cron$;
 
+-- 8b) Usuários de dispositivo não participam de fluxos de comprador/cliente do marketplace e da loja
+create policy workstation_device_blocked on public.marketplace_buyers as restrictive for all to authenticated
+  using (not private.is_device_user()) with check (not private.is_device_user());
+create policy workstation_device_blocked on public.marketplace_service_requests as restrictive for all to authenticated
+  using (not private.is_device_user()) with check (not private.is_device_user());
+create policy workstation_device_blocked on public.artvideo_customer_addresses as restrictive for all to authenticated
+  using (not private.is_device_user()) with check (not private.is_device_user());
+create policy workstation_device_blocked on public.artvideo_customer_favorites as restrictive for all to authenticated
+  using (not private.is_device_user()) with check (not private.is_device_user());
+
 -- 9) Privilégios ----------------------------------------------------------------------------------------------
 revoke all on function private.ws_can_v1(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function private.ws_policy_v1(uuid) from public, anon, authenticated, service_role;
 revoke all on function private.ws_event_v1(uuid, uuid, text, uuid, jsonb) from public, anon, authenticated, service_role;
 revoke all on function private.ws_maintenance_v1() from public, anon, authenticated, service_role;
+revoke all on function private.ws_num_v1(jsonb, numeric) from public, anon, authenticated, service_role;
+revoke all on function private.ws_read_audit_v1(uuid, uuid, text) from public, anon, authenticated, service_role;
+revoke all on function private.is_device_user() from public, anon, service_role;
+grant execute on function private.is_device_user() to authenticated;
 
 revoke all on function public.workstation_enroll_reserve_v1(bytea) from public, anon, authenticated;
-revoke all on function public.workstation_enroll_release_v1(uuid) from public, anon, authenticated;
-revoke all on function public.workstation_enroll_finish_v1(uuid, uuid, uuid, text, text, text, text) from public, anon, authenticated;
+revoke all on function public.workstation_enroll_release_v1(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.workstation_enroll_finish_v1(uuid, uuid, uuid, uuid, text, text, text, text) from public, anon, authenticated;
+revoke all on function public.workstation_revoked_device_user_v1(uuid) from public, anon, authenticated;
+revoke all on function public.workstation_identity_disabled_v1(uuid) from public, anon, authenticated;
 grant execute on function public.workstation_enroll_reserve_v1(bytea) to service_role;
-grant execute on function public.workstation_enroll_release_v1(uuid) to service_role;
-grant execute on function public.workstation_enroll_finish_v1(uuid, uuid, uuid, text, text, text, text) to service_role;
+grant execute on function public.workstation_enroll_release_v1(uuid, uuid) to service_role;
+grant execute on function public.workstation_enroll_finish_v1(uuid, uuid, uuid, uuid, text, text, text, text) to service_role;
+grant execute on function public.workstation_revoked_device_user_v1(uuid) to service_role;
+grant execute on function public.workstation_identity_disabled_v1(uuid) to service_role;
 
 revoke all on function public.workstations_list_v1(uuid) from public, anon;
 revoke all on function public.workstations_create_code_v1(uuid, text) from public, anon;
@@ -602,9 +702,13 @@ commit;
 --     public.workstations_policy_get_v1(uuid), public.workstations_policy_save_v1(uuid,jsonb),
 --     public.workstations_set_agent_v1(uuid,text,boolean), public.workstations_revoke_v1(uuid,text),
 --     public.workstations_rename_v1(uuid,text), public.workstations_create_code_v1(uuid,text), public.workstations_list_v1(uuid),
---     public.workstation_enroll_finish_v1(uuid,uuid,uuid,text,text,text,text), public.workstation_enroll_release_v1(uuid),
+--     public.workstation_enroll_finish_v1(uuid,uuid,uuid,uuid,text,text,text,text), public.workstation_enroll_release_v1(uuid,uuid),
+--     public.workstation_revoked_device_user_v1(uuid), public.workstation_identity_disabled_v1(uuid),
+--     private.ws_num_v1(jsonb,numeric), private.ws_read_audit_v1(uuid,uuid,text), private.is_device_user(),
 --     public.workstation_enroll_reserve_v1(bytea), private.ws_maintenance_v1(), private.ws_event_v1(uuid,uuid,text,uuid,jsonb),
 --     private.ws_policy_v1(uuid), private.ws_can_v1(uuid,text);
+--   drop policy if exists workstation_device_blocked on public.marketplace_buyers; (idem marketplace_service_requests, artvideo_customer_addresses, artvideo_customer_favorites)
+--   Usuários de Auth ws-*@devices.unionworld.com.br (app_metadata.union_device_type='workstation') ficam órfãos: remover pela API admin.
 --   drop table if exists public.workstation_events, public.workstation_inventory, public.workstation_presence_days,
 --     public.workstation_agents, public.workstation_enrollment_codes, public.workstations, public.workstation_policies;
 --   delete from public.user_permission_overrides where permission_id in (select id from public.permissions where key like 'workstations.%');

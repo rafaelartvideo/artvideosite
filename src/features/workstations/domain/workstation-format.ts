@@ -44,6 +44,8 @@ export const EVENT_LABELS: Record<string, string> = {
   "workstation.code_created": "Código de vínculo gerado",
   "workstation.renamed": "Computador renomeado",
   "workstation.revoked": "Computador revogado",
+  "workstation.identity_disabled": "Identidade do computador desativada",
+  "workstation.monitoring_viewed": "Monitoramento consultado",
   "workstation.agent_toggled": "Agente ativado ou desativado",
   "workstation.policy_updated": "Política de monitoramento alterada",
   "device.agent_started": "Agente iniciado",

@@ -24,7 +24,9 @@ test("todas as tabelas de estações têm RLS, sem política e sem grants para u
     assert.ok(migration.includes(`alter table public.${table} enable row level security`), `${table} sem RLS`);
     assert.match(migration, new RegExp(`revoke all on public\\.${table} from public, anon, authenticated`), `${table} aberta`);
   }
-  assert.doesNotMatch(migration, /create policy/i);
+  // Únicas políticas: bloqueios restritivos em tabelas de cliente (identidade de dispositivo não é cliente).
+  const policies = [...migration.matchAll(/create policy (\w+) on public\.(\w+) as (\w+)/gi)];
+  assert.ok(policies.every((p) => p[1] === "workstation_device_blocked" && p[3].toLowerCase() === "restrictive" && !p[2].startsWith("workstation")));
   assert.doesNotMatch(migration, /grant\s+(select|insert|update|delete|all)[^;]*on\s+(table\s+)?public\.workstation/i);
   assert.doesNotMatch(migration, /\bdrop\s+(table|column|schema)\b|\btruncate\b/i);
 });
@@ -106,4 +108,15 @@ test("workflow do Windows testa, instala e remove, e só publica pré-lançament
   assert.ok(workflow.includes("dotnet test") && workflow.includes("/VERYSILENT") && workflow.includes("--prerelease"));
   assert.ok(workflow.includes("github.ref == 'refs/heads/main' && github.event_name != 'pull_request'"));
   assert.ok(workflow.includes("sem assinatura Authenticode"));
+});
+
+test("auditoria de RLS: revogação desativa a identidade, reserva tem dono e dispositivos ficam fora de fluxos de cliente", () => {
+  const revoke = read("supabase/functions/workstation-revoke/index.ts");
+  assert.ok(revoke.includes("workstations_revoke_v1") && revoke.includes("ban_duration") && revoke.includes("updateUserById"));
+  assert.ok(read("src/features/workstations/infrastructure/workstations.gateway.ts").includes("workstation-revoke"));
+  assert.ok(migration.includes("reservation uuid"));
+  assert.ok(migration.includes("private.has_organization_permission"), "sem herança de permissão da plataforma");
+  assert.ok(migration.includes("private.ws_num_v1"), "números validados");
+  assert.ok(migration.includes("workstation.monitoring_viewed"), "consulta ao monitoramento auditada");
+  assert.equal((migration.match(/create policy workstation_device_blocked/g) || []).length, 4);
 });

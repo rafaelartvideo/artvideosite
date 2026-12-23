@@ -50,6 +50,7 @@ Deno.serve(async (req) => {
   if (reservation.error) return reply({ error: "Pareamento indisponível" }, 503);
   if (!reservation.data) return reply({ error: "Código inválido, expirado ou utilizado" }, 403);
   const codeId = String(reservation.data.code_id);
+  const reservationId = String(reservation.data.reservation);
 
   let userId: string | undefined;
   let completed = false;
@@ -66,7 +67,7 @@ Deno.serve(async (req) => {
     const profile = await admin.from("profiles").select("id").eq("id", userId).maybeSingle();
     if (profile.error || profile.data) throw new Error("device_must_not_have_profile");
     const finished = await admin.rpc("workstation_enroll_finish_v1", {
-      p_code_id: codeId, p_device_user_id: userId, p_install_id: installId,
+      p_code_id: codeId, p_reservation: reservationId, p_device_user_id: userId, p_install_id: installId,
       p_name: computerName, p_hostname: hostname, p_os: os, p_agent_version: agentVersion,
     });
     if (finished.error || !finished.data) throw new Error("finish");
@@ -82,7 +83,7 @@ Deno.serve(async (req) => {
       if (userId) {
         try { cleaned = !(await admin.auth.admin.deleteUser(userId)).error; } catch { /* mantém a reserva enquanto houver identidade pendente */ }
       }
-      if (cleaned) await admin.rpc("workstation_enroll_release_v1", { p_code_id: codeId });
+      if (cleaned) await admin.rpc("workstation_enroll_release_v1", { p_code_id: codeId, p_reservation: reservationId });
     }
     return reply({ error: "Não foi possível concluir o vínculo. Tente novamente ou gere outro código." }, 409);
   }
