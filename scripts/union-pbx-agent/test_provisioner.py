@@ -46,6 +46,7 @@ class FakeVps:
         self.channels = 0
         self.calls = []
         self.fail_on = None
+        self.init_breaks_after_keys = False
         self.sign_marker = b"S" * 64
 
     # -- comandos ---------------------------------------------------------
@@ -111,6 +112,9 @@ class FakeVps:
             if not (base / "private.pem").exists():
                 (base / "private.pem").write_text(PRIVATE_MARK)
             (base / "public.key").write_text(PUBLIC + "\n")
+            if self.init_breaks_after_keys:
+                # Falha real observada: chaves e perfil criados, mas o backup do pjsip.conf nao pode ser gravado.
+                raise P.ProvisionerError("Operacao local falhou (python3, codigo 1): Erro: [Errno 30] Read-only file system: '/root/pjsip.conf.antes'")
             text = self.pjsip.read_text()
             include = '#include "pjsip.d/uw-%s.conf"' % uuid.UUID(org).hex
             if include not in text:
@@ -361,6 +365,97 @@ class ProvisionTests(Base):
             self.prov.backup_asterisk("%08d-aaaa" % index)
             self.clock.now += 1
         self.assertLessEqual(len(list((self.vps.state / "backups").iterdir())), P.MAX_BACKUPS)
+
+
+class DiagnosticsAndRecoveryTests(Base):
+    def run_real_runner(self, output: bytes, code: int = 1):
+        import contextlib
+        result = mock.Mock(returncode=code, stdout=output)
+        logged = io.StringIO()
+        with mock.patch.object(P.subprocess, "run", return_value=result), contextlib.redirect_stdout(logged):
+            try:
+                P.Runner().run(["python3", str(P.AGENT_SCRIPT), "--profile", ORG_A, "init"])
+            except P.ProvisionerError as error:
+                return str(error), logged.getvalue()
+        self.fail("o comando deveria falhar")
+
+    def test_failed_subprocess_reports_the_real_cause_without_secrets(self):
+        output = ("Traceback (most recent call last):\n"
+                  "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEI" + "Q" * 40 + "\n-----END PRIVATE KEY-----\n"
+                  "password=Segredo12345 token: abcDEF123\n"
+                  "Erro: [Errno 30] Read-only file system: '/var/lib/union-pbx-agent/backups/x' uw-" + "a" * 32 + "\n").encode()
+        message, logged = self.run_real_runner(output)
+        self.assertIn("codigo 1", message)
+        self.assertIn("Read-only file system", message)
+        self.assertLessEqual(len(message), 200)
+        for text in (message, logged):
+            for leaked in ("MC4CAQAw", "Segredo12345", "abcDEF123", "BEGIN PRIVATE", "Q" * 20):
+                self.assertNotIn(leaked, text)
+        self.assertIn("Traceback", logged)  # o journal guarda varias linhas, sempre sanitizadas
+
+    def test_failed_subprocess_without_output_keeps_a_clear_message(self):
+        message, _ = self.run_real_runner(b"", code=2)
+        self.assertEqual(message, "Operacao local falhou (python3, codigo 2).")
+
+    def test_cause_reaches_the_crm_step_and_job_error(self):
+        self.vps.init_breaks_after_keys = True
+        self.prov.execute(self.job())
+        failed = [c for c in self.api.of("step") if c["status"] == "failed"]
+        self.assertEqual(failed[0]["step"], "profile")
+        self.assertIn("Read-only file system", failed[0]["detail"])
+        self.assertIn("Read-only file system", self.finish()["error"])
+
+    def test_half_created_profile_is_resumed_without_new_keys_or_double_include(self):
+        original = self.vps.pjsip.read_text()
+        self.vps.init_breaks_after_keys = True
+        self.prov.execute(self.job())
+        self.assertFalse(self.finish()["ok"])
+        base = self.vps.tenants / ORG_A
+        self.assertTrue((base / "private.pem").exists())
+        self.assertFalse((base / "agent.json").exists())
+        self.assertEqual(self.vps.pjsip.read_text(), original)  # include nao chegou a ser adicionado
+        self.assertEqual(self.vps.units.get(P.unit_name(ORG_A), {}).get("active", False), False)
+        key_before = (base / "private.pem").read_text()
+        self.vps.init_breaks_after_keys = False
+        self.api.calls.clear()
+        self.prov.execute(self.job(attempt=2))
+        self.assertTrue(self.finish()["ok"])
+        self.assertEqual((base / "private.pem").read_text(), key_before)
+        self.assertEqual(self.vps.pjsip.read_text().count("#include"), 1)
+        done = {c["step"]: c["detail"] for c in self.api.of("step") if c["status"] == "done"}
+        self.assertIn("retomado", done["profile"])
+        self.assertTrue(self.vps.units[P.unit_name(ORG_A)]["active"])
+
+    def test_other_companies_are_untouched_while_one_is_recovered(self):
+        art = self.vps.tenants / ORG_ART
+        art.mkdir()
+        (art / "private.pem").write_text(PRIVATE_MARK + "-art")
+        (art / "agent.json").write_text(json.dumps({"agent_id": AGENT_ID, "organization_id": ORG_ART}))
+        self.vps.units[P.unit_name(ORG_ART)] = {"enabled": True, "active": True}
+        self.vps.init_breaks_after_keys = True
+        self.prov.execute(self.job())
+        self.assertEqual((art / "private.pem").read_text(), PRIVATE_MARK + "-art")
+        self.assertTrue(self.vps.units[P.unit_name(ORG_ART)]["active"])
+
+
+class SystemdUnitContractTests(unittest.TestCase):
+    def setUp(self):
+        self.unit = (Path(__file__).parent / "union-pbx-provisioner.service").read_text(encoding="utf-8")
+
+    def test_sandbox_is_preserved_and_root_home_is_not_writable(self):
+        for directive in ("NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=read-only", "PrivateTmp=true"):
+            self.assertIn(directive, self.unit)
+        paths = [line for line in self.unit.splitlines() if line.startswith("ReadWritePaths=")]
+        self.assertEqual(len(paths), 1)
+        writable = paths[0].split("=", 1)[1].split()
+        self.assertNotIn("/root", writable)
+        self.assertIn("/var/lib/union-pbx-agent", writable)  # backups do agente e estado do provisionador
+
+    def test_agent_units_do_not_need_root_home_either(self):
+        for name in ("union-pbx-agent.service", "union-pbx-agent@.service"):
+            text = (Path(__file__).parent / name).read_text(encoding="utf-8")
+            self.assertNotIn("/root", text)
+            self.assertIn("/var/lib/union-pbx-agent", text)
 
 
 class LifecycleTests(Base):

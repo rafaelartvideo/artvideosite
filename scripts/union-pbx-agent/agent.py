@@ -50,6 +50,11 @@ REVISION_RE = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$")
 PROFILE_ID = None
 OPERATION_LOCK = Path('/var/lib/union-pbx-agent/asterisk-config.lock')
 BACKUP_DIR = Path('/var/lib/union-pbx-agent/config-backups')
+# Backups dos arquivos do Asterisk feitos pelo agente. Ficam dentro de /var/lib/union-pbx-agent (gravavel nas
+# duas units do systemd, que usam ProtectHome/ProtectSystem=strict), nunca em /root. Compartilhado por todos os
+# perfis: nao depende do perfil selecionado.
+LOCAL_BACKUP_DIR = Path('/var/lib/union-pbx-agent/backups')
+LOCAL_BACKUP_KEEP = 100
 LOCAL_MANAGER_CONFIG = Path('/etc/union-pbx-agent/local-manager.json')
 TENANT_CONFIG_ROOT = Path('/etc/union-pbx-agent/tenants')
 
@@ -282,11 +287,34 @@ def require_root():
     if os.geteuid() != 0:
         raise AgentError("Execute o agente como root na VPS.")
 
+_PEM_RE = re.compile(r"-----BEGIN [A-Z ]*-----.*?(?:-----END [A-Z ]*-----|\Z)", re.S)
+_SECRET_ASSIGN_RE = re.compile(
+    r"(?i)\b(password|passwd|secret|token|api[-_ ]?key|apikey|authorization|bearer|credential|md5_cred|auth_token|signature)s?\b"
+    r"(\s*[=:]\s*|\s+)(\"[^\"]*\"|'[^']*'|\S+)")
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*")
+_OPAQUE_RE = re.compile(r"[A-Za-z0-9+_=-]{32,}")
+_SAFE_IDENTIFIER_RE = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|uw-[0-9a-f]{32}|uwi-[0-9a-f]{32})$")
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]|\x1b\[[0-9;]*[A-Za-z]")
+
+def sanitize_diagnostic(text, limit=200, lines=1):
+    """Resume a saida de um comando para log/erro sem segredos (chaves, senhas, tokens, assinaturas)."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    text = _CONTROL_RE.sub("", str(text or ""))
+    text = _PEM_RE.sub("[chave removida]", text)
+    text = _JWT_RE.sub("[token removido]", text)
+    text = _SECRET_ASSIGN_RE.sub(lambda found: found.group(1) + "=[removido]", text)
+    text = _OPAQUE_RE.sub(lambda found: found.group(0) if _SAFE_IDENTIFIER_RE.match(found.group(0)) else "[removido]", text)
+    kept = [line.strip() for line in text.splitlines() if line.strip()][-max(lines, 1):]
+    return " | ".join(kept)[-limit:]
+
 def command(*args, input_data=None):
     result = subprocess.run(args, input=input_data, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, check=False, timeout=20)
     if result.returncode != 0:
-        raise AgentError("Falha no comando permitido: " + str(args[0:2]))
+        detail = sanitize_diagnostic(result.stderr, 160)
+        raise AgentError("Falha no comando permitido: " + str(args[0:2]) + (" (" + detail + ")" if detail else ""))
     return result.stdout
 
 def write_atomic(path, content, mode=0o600, gid=None):
@@ -309,8 +337,58 @@ def write_atomic(path, content, mode=0o600, gid=None):
         if temporary.exists():
             temporary.unlink()
 
+def ensure_local_backup_dir():
+    """Garante o diretorio de backups (0700) e confirma que ele aceita escrita antes de qualquer alteracao."""
+    directory = LOCAL_BACKUP_DIR
+    try:
+        if directory.is_symlink():
+            raise AgentError("O diretorio de backups nao pode ser um link simbolico: " + str(directory))
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(directory, 0o700)
+        probe = directory / (".escrita-" + secrets.token_hex(6))
+        os.close(os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        probe.unlink()
+    except OSError as error:
+        raise AgentError("Nao foi possivel gravar backups em " + str(directory) + ": "
+                         + (error.strerror or type(error).__name__)) from None
+    return directory
+
+_BACKUP_NAME_RE = re.compile(r"^(?P<group>.+)-\d{8}-\d{6}(?:-[0-9a-f]{8})?$")
+
+def save_local_backup(name, content):
+    """Grava um backup em LOCAL_BACKUP_DIR (0700, arquivo 0600) e limita o acumulo por tipo de arquivo."""
+    directory = ensure_local_backup_dir()
+    if "/" in name or name.startswith("."):
+        raise AgentError("Nome de backup invalido.")
+    try:
+        write_atomic(directory / name, content, 0o600)
+    except OSError as error:
+        raise AgentError("Nao foi possivel gravar o backup " + name + ": " + (error.strerror or type(error).__name__)) from None
+    found = _BACKUP_NAME_RE.match(name)
+    if found:
+        siblings = sorted(path for path in directory.iterdir()
+                          if path.is_file() and not path.is_symlink()
+                          and (match := _BACKUP_NAME_RE.match(path.name)) and match.group("group") == found.group("group"))
+        for old in siblings[:-LOCAL_BACKUP_KEEP]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+    return directory / name
+
 def json_bytes(value):
     return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+def generate_private_key():
+    """Gera a chave Ed25519 em arquivo temporario e so entao a publica no lugar (nunca fica chave pela metade)."""
+    temporary = PRIVATE_KEY.with_name("." + PRIVATE_KEY.name + "." + secrets.token_hex(6))
+    try:
+        command("openssl", "genpkey", "-algorithm", "ED25519", "-out", str(temporary))
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, PRIVATE_KEY)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
 
 def init():
     require_root()
@@ -321,10 +399,21 @@ def init():
         os.chmod(path, 0o700)
     if not PJSIP_FILE.exists():
         raise AgentError("pjsip.conf não encontrado.")
+    # Falha antes de criar qualquer chave ou arquivo se o local de backups nao aceitar escrita.
+    ensure_local_backup_dir()
     if not PRIVATE_KEY.exists():
-        command("openssl", "genpkey", "-algorithm", "ED25519", "-out", str(PRIVATE_KEY))
-        os.chmod(PRIVATE_KEY, 0o600)
-    der = command("openssl", "pkey", "-in", str(PRIVATE_KEY), "-pubout", "-outform", "DER")
+        generate_private_key()
+    try:
+        der = command("openssl", "pkey", "-in", str(PRIVATE_KEY), "-pubout", "-outform", "DER")
+    except AgentError:
+        # Chave truncada por uma interrupcao: so e refeita se este perfil nunca foi registrado.
+        # Um perfil ja configurado (agent.json) jamais troca de identidade por aqui.
+        if AGENT_CONFIG.exists():
+            raise
+        invalid = PRIVATE_KEY.with_name(PRIVATE_KEY.name + ".invalida-" + time.strftime("%Y%m%d-%H%M%S"))
+        os.replace(PRIVATE_KEY, invalid)
+        generate_private_key()
+        der = command("openssl", "pkey", "-in", str(PRIVATE_KEY), "-pubout", "-outform", "DER")
     if not der.startswith(bytes.fromhex("302a300506032b6570032100")) or len(der) != 44:
         raise AgentError("Formato de chave Ed25519 inesperado.")
     public = base64.b64encode(der[12:]).decode()
@@ -335,8 +424,8 @@ def init():
         write_atomic(MASTER_FILE, initial, 0o640, asterisk_group)
     existing = PJSIP_FILE.read_text()
     if INCLUDE not in existing.splitlines():
-        backup = Path("/root") / ("pjsip.conf.antes-union-agent-" + time.strftime("%Y%m%d-%H%M%S")+'-'+secrets.token_hex(4))
-        write_atomic(backup, existing.encode(), 0o600)
+        save_local_backup("pjsip.conf.antes-union-agent-" + time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(4),
+                          existing.encode())
         with PJSIP_FILE.open("a") as stream:
             stream.write(("\n" if not existing.endswith("\n") else "") + "\n" + INCLUDE + "\n")
         print("Inclusão criada com backup. As configurações FVX e union-301 permaneceram intactas.")
@@ -542,7 +631,7 @@ def install_internal_routes():
     # Backups outside the Asterisk include directory are never parsed as live dialplans.
     stamp = time.strftime("%Y%m%d-%H%M%S")
     for path, old in ((DIALPLAN_MAIN,main_before),(DIALPLAN_BROWSER,browser_before)):
-        write_atomic(Path("/root") / f"{path.name}.before-local-pbx-{stamp}",old)
+        save_local_backup(f"{path.name}.before-local-pbx-{stamp}",old)
     try:
         write_atomic(DIALPLAN_MANAGED,generated,0o640,group)
         if main_text.encode() != main_before:
@@ -1069,8 +1158,8 @@ def install_queues():
         include_text+=("" if include_text.endswith("\n") else "\n")+"\n"+QUEUE_MAIN_INCLUDE+"\n"
     queues_content,test_content,names,numbers=render_queue_configs()
     stamp=time.strftime("%Y%m%d-%H%M%S")
-    write_atomic(Path("/root")/("queues.conf.before-union-queues-"+stamp),queue_main_before)
-    write_atomic(Path("/root")/("union-internal-managed.conf.before-queues-"+stamp),dialplan_before)
+    save_local_backup("queues.conf.before-union-queues-"+stamp,queue_main_before)
+    save_local_backup("union-internal-managed.conf.before-queues-"+stamp,dialplan_before)
     try:
         write_atomic(QUEUE_FILE,queues_content,0o640,group)
         write_atomic(QUEUE_TEST_FILE,test_content,0o640,group)

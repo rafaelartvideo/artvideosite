@@ -43,6 +43,14 @@ Não ativada · Aguardando provisionamento · Provisionando · Ativa · Desconec
 - Segredos, chaves privadas e credenciais SIP nunca aparecem em logs, respostas, etapas ou auditoria (`pbx_safe_text` limita e sanitiza textos livres).
 - Unidade systemd do provisionador: `NoNewPrivileges`, `ProtectSystem=strict`, `MemoryMax=96M`, `CPUQuota=25%`, limite de taxa de log; consulta adaptativa (3/12/30 s) para economizar Supabase e CPU.
 
+## Backups do agente e restrições do systemd
+
+O `agent.py` grava os backups dos arquivos do Asterisk que altera (`pjsip.conf`, `extensions.conf`, `union-browser.conf`, `queues.conf` e o dialplan gerenciado) em **`/var/lib/union-pbx-agent/backups`**, criado automaticamente com `0700` (arquivos `0600`), com poda por tipo de arquivo (100 mais recentes). Nada é gravado em `/root`: tanto a unit do provisionador (`ProtectSystem=strict`, `ProtectHome=read-only`) quanto a do agente por empresa (`ProtectHome=true`) não permitem escrever ali, e a autorização redundante de `/root` foi **removida** da unit do provisionador (que mantém todas as demais proteções). O `init` confere o local de backup **antes** de criar chaves ou arquivos e, se uma tentativa anterior foi interrompida, retoma o perfil parcial sem recriar chaves (uma chave truncada de perfil ainda não registrado é movida para `*.invalida-*` e refeita; um perfil já registrado nunca troca de identidade). Os backups do provisionador continuam em `/var/lib/union-pbx-agent/provisioner/backups`.
+
+Falhas de subprocessos aparecem com a causa real (código de saída e a última linha do erro) na etapa do CRM e, com até 12 linhas, no journal, sempre sanitizadas: blocos PEM, JWT, pares `senha/token/assinatura` e sequências opacas longas são removidos; UUIDs e identificadores públicos (`uw-…`, `uwi-…`) são mantidos.
+
+Validação: `scripts/union-pbx-agent/test_provisioning_sandbox.sh` (também no CI) provisiona empresas com o provisionador e o `agent.py` reais em um disco somente leitura em que só os `ReadWritePaths` da unit são graváveis (reproduz o erro `EROFS` em `/root` do agent.py anterior e comprova a correção, incluindo a retomada de perfil parcial). O instalador repete essa verificação na própria VPS, com o systemd real (`systemd-run` com as mesmas restrições da unit), em `-CheckOnly` e na instalação. Reexecutar `install-provisioner.ps1` em uma VPS já cadastrada **atualiza** o provisionador, a unit e o `agent.py` sem novo token, sem reiniciar agentes de empresas (o novo `agent.py` vale no próximo reinício deles) e só reinicia o provisionador.
+
 ## Confiabilidade
 
 Idempotência (job, registro de agente e `agent.py init`), recuperação de job interrompido (heartbeat devolve lease vencido à fila), backup dos arquivos do Asterisk antes de alterar (com poda), reversão segura (só restaura `pjsip.conf` se o arquivo ainda for o gerado pela própria operação), espera por zero chamadas ativas antes de recarregar (até 8 min) e reconciliação periódica do estado desejado do CRM com o real da VPS (somente centrais `provisioned`, com recuo exponencial). O Asterisk nunca é reiniciado por inteiro; só o serviço da empresa.
@@ -66,7 +74,8 @@ Cada VPS tem identidade, capacidade (`max_centrals`) e fila próprias; a empresa
 ## Testes
 
 - `src/features/telephony/domain/central-status.test.mjs` e `pbx-provisioning-contract.test.mjs` (regras de domínio, RLS/grants, função de borda, provisionador, instaladores, interface sem comandos na tela comum).
-- `scripts/union-pbx-agent/test_provisioner.py` (34 testes com VPS e API simuladas: ordem das etapas, idempotência, perfis existentes intocados, isolamento entre empresas, reversões, chamadas ativas, suspensão, revogação, chave nova).
+- `scripts/union-pbx-agent/test_agent_local_backups.py` (backups fora de `/root`, permissões, poda, perfil parcial, sanitização) e `test_provisioning_sandbox.sh` (disco somente leitura, ver acima).
+- `scripts/union-pbx-agent/test_provisioner.py` (41 testes com VPS e API simuladas: ordem das etapas, idempotência, perfis existentes intocados, isolamento entre empresas, reversões, chamadas ativas, suspensão, revogação, chave nova).
 - `scripts/union-pbx-agent/test_central_provisioning_pg.sh` (PostgreSQL descartável no CI): ativação, idempotência, concorrência, falha e nova tentativa, recuperação de lease, isolamento entre empresas e VPS, adoção sem alterar o agente existente, suspensão/reativação/rotação/revogação, auditoria imutável, privilégios de `anon`/`authenticated`/`service_role`.
 
 ## Pendências e limites conhecidos

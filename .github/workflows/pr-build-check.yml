@@ -48,5 +48,10 @@ jobs:
           pg_virtualenv bash scripts/union-pbx-agent/test_test_employee_pg.sh --disposable-cluster
           pg_virtualenv bash scripts/union-pbx-agent/test_central_provisioning_pg.sh --disposable-cluster
 
+      # Provisiona empresas com o provisionador e o agent.py reais em disco somente leitura, com so os
+      # ReadWritePaths da unit gravaveis (reproduz ProtectSystem=strict/ProtectHome=read-only; /root nao grava).
+      - name: PBX provisioning under the systemd filesystem restrictions
+        run: bash scripts/union-pbx-agent/test_provisioning_sandbox.sh
+
       - name: Build CRM and public site
         run: npm run build

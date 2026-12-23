@@ -171,7 +171,7 @@ sudo systemctl is-active union-pbx-agent
 ```
 
 **Instalação/rollback:** o comando salva backups de `extensions.conf` e
-`union-browser.conf` sob `/root`, preserva suas permissões e restaura
+`union-browser.conf` sob `/var/lib/union-pbx-agent/backups` (0700), preserva suas permissões e restaura
 os arquivos se a validação falhar. Não edita o arquivo do tronco FVX
 nem a rota das chamadas externas recebidas.
 
@@ -193,7 +193,7 @@ Os testes utilizam os números internos 850 a 899.
 O agente cria arquivos isolados em /etc/asterisk/queues.d e
 /etc/asterisk/extensions.d, sem modificar o tronco FVX nem a rota de entrada.
 O arquivo principal queues.conf recebe apenas uma referência ao arquivo gerado.
-Os arquivos existentes são salvos em /root antes de qualquer modificação.
+Os arquivos existentes são salvos em /var/lib/union-pbx-agent/backups antes de qualquer modificação.
 
 ### Instalação na VPS
 
@@ -305,7 +305,7 @@ Proteções de implantação:
 - Não altera tronco SIP, senha, pjsip.conf nem o provisionamento de ramais.
 - Comandos mutáveis exigem root, flag `--acknowledge-live-change`,
   zero canais ativos, tronco FVX registrado e validação de `dialplan reload`.
-- Antes da primeira mudança salva o arquivo original sob /root.
+- Antes da primeira mudança salva o arquivo original (instalador manual: /root; o agente: /var/lib/union-pbx-agent/backups).
 - `prepare` cria uma subrotina separada e **continua enviando tudo ao 301**.
 - Somente uma segunda ação manual `activate-queue --queue 850` permite a fila;
   valida que ela existe, está ativa e possui atendente disponível.
