@@ -600,3 +600,10 @@ test("modal financeiro troca baixa, resumo e correção sem animação de tamanh
  assert.match(dialog,/setSettlementDialogOpen\(false\)/);
  assert.match(dialog,/Confirmar baixa/);
 });
+
+test("carrossel de evidências não atualiza o estado a cada renderização", () => {
+  const source = readFileSync("src/features/finance/presentation/FinanceOrderEvidenceGallery.tsx", "utf8");
+  // Um setState com objeto novo dentro de um efeito sem dependências gera laço infinito e trava o modal.
+  assert.match(source, /setEdge\(current => current\.left === left && current\.right === right \? current :/);
+  assert.match(source, /\}, \[update, count\]\);/);
+});
