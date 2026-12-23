@@ -8,13 +8,10 @@ enum StopStep {
   /// Entrega de equipamento que a assistência ainda não liberou.
   notReleased,
 
-  /// Entrega precisa registrar o deslocamento (carregamento) antes da chegada.
+  /// Registra o deslocamento (e o carregamento na entrega) antes da operação.
   startDisplacement,
 
-  /// Primeira etapa: confirmar chegada ao endereço.
-  confirmArrival,
-
-  /// Segunda etapa: confirmar coleta/entrega com evidência.
+  /// Confirmação única de coleta/entrega com evidência.
   confirmOperation,
 
   /// Coletado; aguarda o recebimento pela assistência (fora do controle do motorista).
@@ -32,9 +29,9 @@ StopStep stepFor(Stop stop, {required bool journeyStarted}) {
   if (!stop.isPickup && !stop.released) return StopStep.notReleased;
   switch (stop.status) {
     case 'assigned':
-      return stop.isPickup ? StopStep.confirmArrival : StopStep.startDisplacement;
+      return stop.isPickup && stop.displacementAt != null ? StopStep.confirmOperation : StopStep.startDisplacement;
     case 'loaded':
-      return StopStep.confirmArrival;
+      return stop.displacementAt != null ? StopStep.confirmOperation : StopStep.startDisplacement;
     case 'arrived':
       return StopStep.confirmOperation;
     default:
@@ -42,7 +39,7 @@ StopStep stepFor(Stop stop, {required bool journeyStarted}) {
   }
 }
 
-/// O deslocamento é opcional na coleta (apenas avisa o CRM) e obrigatório na entrega.
+/// O deslocamento precede a coleta ou entrega; não é necessária confirmação de chegada.
 bool canStartDisplacement(Stop stop, {required bool journeyStarted}) {
   if (!journeyStarted || stop.isCancelled || stop.displacementAt != null) return false;
   if (!stop.isPickup && !stop.released) return false;

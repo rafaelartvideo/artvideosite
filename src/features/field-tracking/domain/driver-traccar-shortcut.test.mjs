@@ -32,11 +32,11 @@ test("driver confirmation requires an uploaded operation photo, and GPS is enfor
  assert.match(sql,/private.owns_logistics_shift\(j.organization_id,j.shift_id\)/);
 });
 
-test("driver uses two visible actions and records internal arrival only during confirmation",()=>{
+test("driver uses two visible actions without an intermediate arrival transition",()=>{
  const migration=readFileSync(new URL("../../../../supabase/migrations-archive/20261217210000_driver_two_step_operation.sql",import.meta.url),"utf8");
  assert.doesNotMatch(portal,/Confirmar chegada|Já estou no cliente|Iniciar entrega/);
  assert.match(portal,/const canStart=Boolean\(action&&job.status!=="arrived"&&!started\)/);
- assert.match(portal,/await advanceJob\(org,job,"arrived"/);
+ assert.doesNotMatch(portal,/await advanceJob\(org,job,"arrived"/);
  assert.match(portal,/await uploadEvidence\(org,job.id,"photo",prepared\)/);
  assert.match(portal,/await advanceJob\(org,job,status,/);
  assert.match(migration,/j.kind='delivery' and j.status in \('assigned','loaded'\)/);

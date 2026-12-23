@@ -31,7 +31,7 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
       { title: "Baixar e instalar", text: "No Android, toque em Baixar aplicativo ou leia o QR Code. Abra UnionMotorista.apk. Se o Android solicitar, permita temporariamente a instalação a partir do navegador de confiança e desative essa permissão depois de instalar." },
       { title: "Entrar no aplicativo", text: "Abra o Union World e entre com o mesmo usuário e senha do CRM. O módulo Motorista abre direto quando é o único liberado para você. Se não houver acesso ou vínculo de GPS, solicite a configuração ao gestor." },
       { title: "Conceder as permissões", text: "Autorize localização precisa, localização em segundo plano quando solicitada, notificações e câmera para registrar as evidências. Siga as orientações do próprio aplicativo." },
-      { title: "Realizar uma jornada", text: "Abra a jornada atribuída, inicie o percurso e siga as paradas de coleta e entrega. Confirme a chegada e depois a operação, registrando a evidência solicitada." },
+      { title: "Realizar uma jornada", text: "Abra a jornada atribuída, inicie o percurso e siga as paradas de coleta e entrega. Confirme diretamente a coleta ou entrega com a evidência solicitada. A coleta aguarda o recebimento na assistência." },
       { title: "Encerrar e sincronizar", text: "Ao concluir ou cancelar a jornada, confira que o rastreamento foi encerrado e que as evidências foram sincronizadas. Se estiver sem internet, reconecte para enviar as pendências." },
       { title: "Atualizar o aplicativo", text: "Baixe a versão oficial mais recente e instale por cima da anterior. Não desinstale uma versão oficial para atualizar; aguarde o envio de evidências pendentes antes de iniciar a atualização." },
     ],
