@@ -1,0 +1,14 @@
+<Window x:Class="UnionWorld.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Union World">
+  <NavigationView x:Name="Nav" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" PaneDisplayMode="Left"
+                  OpenPaneLength="200" SelectionChanged="OnSelectionChanged">
+    <NavigationView.MenuItems>
+      <NavigationViewItem Content="Início" Tag="home" Icon="Home" />
+      <NavigationViewItem Content="Vincular computador" Tag="link" Icon="Link" />
+      <NavigationViewItem Content="Diagnóstico" Tag="diagnostics" Icon="Repair" />
+    </NavigationView.MenuItems>
+    <Frame x:Name="ContentFrame" />
+  </NavigationView>
+</Window>

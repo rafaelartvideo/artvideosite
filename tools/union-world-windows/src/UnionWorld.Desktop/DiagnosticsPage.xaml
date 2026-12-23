@@ -1,0 +1,13 @@
+<Page x:Class="UnionWorld.Desktop.DiagnosticsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid Padding="32" RowSpacing="12">
+    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+    <TextBlock Text="Diagnóstico" Style="{StaticResource TitleTextBlockStyle}" />
+    <StackPanel Grid.Row="1" Spacing="4">
+      <TextBlock x:Name="PathsText" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+      <TextBlock x:Name="LinkedText" />
+    </StackPanel>
+    <TextBox Grid.Row="2" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Consolas" />
+  </Grid>
+</Page>
