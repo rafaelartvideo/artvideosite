@@ -107,3 +107,16 @@ test("a tela de atualizações usa o kit compartilhado e respeita a permissão",
   for (const rpc of ["workstation_updates_overview_v1", "workstation_update_check_request_v1", "workstation_update_policy_save_v1"]) assert.ok(read("src/features/workstations/infrastructure/screens.gateway.ts").includes(rpc), rpc);
   assert.ok(!/transition-all|duration-\d/.test(tab), "sem animação fora dos tokens");
 });
+
+test("pipeline do Windows: main publica só prévia; o estável exige promoção explícita e assinada", () => {
+  const workflow = read(".github/workflows/build-union-world-windows.yml");
+  const build = workflow.slice(workflow.indexOf("  build:"), workflow.indexOf("  promote:"));
+  const promote = workflow.slice(workflow.indexOf("  promote:"));
+  assert.ok(build.includes("latest-prerelease.json") && build.includes("--channel','prerelease'"));
+  assert.ok(!/\$assets = @\([^)]*"output\/release\/latest\.json"/.test(build) && !build.includes("UnionWorld-Windows-Setup.exe#"), "o build não toca o canal estável");
+  assert.ok(build.includes("e2e-update.ps1"), "a atualização real roda no CI");
+  assert.ok(workflow.includes("promote_version") && promote.includes("release_tool verify"), "promoção confere a assinatura antes");
+  assert.ok(promote.includes("--channel stable") && promote.includes("UnionWorld-Windows-Setup.exe#"));
+  assert.ok(build.includes("UW_CODESIGN_PFX_BASE64") && build.includes("--require-authenticode"), "Authenticode opcional, pronto para o certificado");
+  assert.ok(read("tools/union-world-windows/release-notes.txt").trim().split("\n").every(line => line.startsWith("- ") && line.length <= 302));
+});

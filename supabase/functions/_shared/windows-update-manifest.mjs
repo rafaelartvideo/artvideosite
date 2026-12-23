@@ -72,7 +72,7 @@ export async function isAuthentic(m, publicKeySpkiBase64 = UPDATE_PUBLIC_KEY) {
 
 /** Linha para workstation_app_releases_sync_v1. */
 export function toReleaseRow(m) {
-  const build = /-b(\d{1,6})\.exe$/.exec(m.url)?.[1];
+  const build = /-(?:b|pre)(\d{1,6})\.exe$/.exec(m.url)?.[1];
   return {
     channel: m.channel, version: m.version, build: build ? Number(build) : null, published_at: m.publishedAt,
     notes: m.notes ?? [], size: m.size, sha256: String(m.sha256).toLowerCase(), min_version: m.minVersion ?? null,

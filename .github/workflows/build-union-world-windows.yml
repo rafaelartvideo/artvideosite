@@ -1,6 +1,11 @@
 name: Build Union World Windows
 on:
   workflow_dispatch:
+    inputs:
+      promote_version:
+        description: 'Versão (ex.: 0.1.12) já publicada como prévia, para promover ao canal estável. Vazio: só compila e testa.'
+        required: false
+        default: ''
   pull_request:
     paths:
       - 'tools/union-world-windows/**'
@@ -15,10 +20,14 @@ permissions:
 concurrency:
   group: union-world-windows-${{ github.ref }}
   cancel-in-progress: false
+env:
+  RELEASE_TAG: union-world-windows
 jobs:
   build:
+    # Promover uma versão não recompila: o mesmo instalador testado e publicado como prévia é reassinado para o canal estável.
+    if: github.event_name != 'workflow_dispatch' || inputs.promote_version == ''
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -48,10 +57,26 @@ jobs:
           dotnet publish tools/union-world-windows/src/UnionWorld.Desktop/UnionWorld.Desktop.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 "-p:Version=$version" -o $out
           if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar a interface." }
           foreach ($file in @("UnionWorld-Agent.exe","UnionWorld.exe")) { if (!(Test-Path "$out/$file")) { throw "$file não encontrado." } }
-      - name: Compilar instalador EXE com Inno Setup
+      - name: Assinar os executáveis (Authenticode, opcional)
         shell: pwsh
         env:
-          UW_UPDATE_SIGNING_KEY: ${{ secrets.UW_UPDATE_SIGNING_KEY }}
+          UW_CODESIGN_PFX_BASE64: ${{ secrets.UW_CODESIGN_PFX_BASE64 }}
+          UW_CODESIGN_PASSWORD: ${{ secrets.UW_CODESIGN_PASSWORD }}
+        run: |
+          # Sem certificado comprado, esta etapa não faz nada e a publicação continua sem Authenticode (o manifesto de atualização segue assinado).
+          # Com o certificado nos segredos, os executáveis saem assinados com carimbo de tempo e o manifesto passa a exigir Authenticode.
+          if (-not $env:UW_CODESIGN_PFX_BASE64) { "Sem certificado Authenticode: etapa ignorada."; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:UW_CODESIGN_PFX_BASE64))
+          $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $env:UW_CODESIGN_PASSWORD)
+          foreach ($file in @("output/app/UnionWorld-Agent.exe","output/app/UnionWorld.exe")) {
+            $result = Set-AuthenticodeSignature -FilePath $file -Certificate $cert -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
+            if ($result.Status -ne 'Valid') { throw "Falha ao assinar ${file}: $($result.Status)" }
+          }
+          Remove-Item $pfx -Force
+          "UW_REQUIRE_AUTHENTICODE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Compilar instalador EXE com Inno Setup
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $version = "0.1.$env:GITHUB_RUN_NUMBER"
@@ -64,23 +89,39 @@ jobs:
           $destination = (New-Item -ItemType Directory -Path "output/installer" -Force).FullName
           & $compiler "/DMyAppVersion=$version" "/DAppSource=$source" "/DSetupOutput=$destination" "tools/union-world-windows/UnionWorldWindows.iss"
           if ($LASTEXITCODE -ne 0 -or !(Test-Path "$destination/UnionWorld-Windows-Setup.exe")) { throw "Falha ao compilar o instalador." }
-          $setup = Get-Item "$destination/UnionWorld-Windows-Setup.exe"
+          "UW_ISCC=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Gerar manifesto assinado (v1 + v2) e histórico de versões
+        shell: pwsh
+        env:
+          UW_UPDATE_SIGNING_KEY: ${{ secrets.UW_UPDATE_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $build = $env:GITHUB_RUN_NUMBER
+          $version = "0.1.$build"
+          $dir = (New-Item -ItemType Directory -Path "output/release" -Force).FullName
+          $setup = Get-Item "output/installer/UnionWorld-Windows-Setup.exe"
           $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  UnionWorld-Windows-Setup.exe" | Set-Content "$destination/Setup-SHA256.txt"
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/union-world-windows/UnionWorld-Windows-Setup.exe"
-          # Assinatura do manifesto (ECDSA P-256 / SHA-256, formato IEEE P1363) com a chave privada do projeto: o hash sozinho não prova
-          # autenticidade. Sem o segredo (pull request de fork) o manifesto sai sem assinatura e os agentes o recusam.
-          $signature = $null
-          if ($env:UW_UPDATE_SIGNING_KEY) {
-            $canonical = "uw-windows-update/v1`n$version`n$url`n$hash`n$($setup.Length)"
-            $ec = [System.Security.Cryptography.ECDsa]::Create()
-            $ec.ImportFromPem($env:UW_UPDATE_SIGNING_KEY)
-            $bytes = $ec.SignData([System.Text.Encoding]::UTF8.GetBytes($canonical), [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation)
-            $signature = [Convert]::ToBase64String($bytes)
+          "$hash  UnionWorld-Windows-Setup.exe" | Set-Content "output/installer/Setup-SHA256.txt"
+          if (-not $env:UW_UPDATE_SIGNING_KEY) {
+            if ($env:GITHUB_REF -eq 'refs/heads/main') { throw "A chave de assinatura do manifesto (UW_UPDATE_SIGNING_KEY) não está disponível." }
+            "Sem a chave de assinatura (pull request de fork): manifesto não gerado."; exit 0
           }
-          $manifest = [ordered]@{ version = $version; url = $url; sha256 = $hash; size = $setup.Length; signature = $signature }
-          $manifest | ConvertTo-Json | Set-Content "$destination/latest.json" -Encoding utf8
-          if ($env:GITHUB_REF -eq 'refs/heads/main' -and -not $signature) { throw "A chave de assinatura do manifesto (UW_UPDATE_SIGNING_KEY) não está disponível." }
+          # A prévia usa um nome próprio: só as versões estáveis entram no histórico da tela Aplicativos (padrão -b<N>).
+          $name = "UnionWorld-Windows-$version-pre$build.exe"
+          Copy-Item $setup.FullName "$dir/$name"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$name"
+          $blocked = @(Get-Content "tools/union-world-windows/blocked-versions.txt" | Where-Object { $_ -and -not $_.TrimStart().StartsWith('#') } | ForEach-Object { $_.Trim() }) -join ','
+          $options = @('--version',$version,'--url',$url,'--installer',$setup.FullName,'--channel','prerelease','--notes-file','tools/union-world-windows/release-notes.txt','--private-key-env','UW_UPDATE_SIGNING_KEY','--out',"$dir/latest-prerelease.json")
+          if ($blocked) { $options += @('--blocked',$blocked) }
+          if ($env:UW_REQUIRE_AUTHENTICODE) { $options += '--require-authenticode' }
+          $tool = 'tools/union-world-windows/src/UnionWorld.ReleaseTool/UnionWorld.ReleaseTool.csproj'
+          dotnet run --project $tool -c Release -- sign @options
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao assinar o manifesto." }
+          # Histórico: parte do arquivo já publicado (se houver) e acrescenta esta versão.
+          gh release download $env:RELEASE_TAG -p releases.json -D $dir --clobber 2>$null
+          dotnet run --project $tool -c Release -- history --file "$dir/releases.json" --add "$dir/latest-prerelease.json"
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao atualizar o histórico de versões." }
       - name: Testar instalação, execução do agente e remoção no Windows
         shell: pwsh
         run: |
@@ -106,21 +147,38 @@ jobs:
           $uninstaller = Get-ChildItem $app -Filter 'unins*.exe' | Select-Object -First 1
           if (!$uninstaller) { throw "Desinstalador ausente." }
           $removed = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
-          if ($removed.ExitCode -ne 0 -or (Test-Path (Join-Path $app 'UnionWorld.exe'))) { throw "Desinstalação incompleta." }
+          if ($removed.ExitCode -ne 0) { throw "Desinstalação incompleta." }
+          $deadline = (Get-Date).AddSeconds(30)
+          while ((Test-Path (Join-Path $app 'UnionWorld.exe')) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path (Join-Path $app 'UnionWorld.exe')) { throw "Desinstalação incompleta." }
           if (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'UnionWorldAgent' -ErrorAction SilentlyContinue) { throw "Início automático não removido." }
+          # Perfil limpo de novo para o teste de atualização.
+          Remove-Item $root -Recurse -Force
+      - name: Testar a atualização completa de uma versão para outra (instalação real)
+        shell: pwsh
+        run: |
+          # Instala a versão A, recusa pacote adulterado, volta atrás quando a versão nova não inicia, atualiza A -> B preservando
+          # vínculo e preferências, recupera uma atualização interrompida e desinstala. Usa uma chave descartável; a oficial não é tocada.
+          $ErrorActionPreference = 'Stop'
+          ./tools/union-world-windows/scripts/e2e-update.ps1 -Work (Join-Path $env:RUNNER_TEMP 'uw-e2e') -Iscc $env:UW_ISCC
       - uses: actions/upload-artifact@v4
         with:
           name: UnionWorld-Windows-Setup
-          path: output/installer/
-      - name: Publicar pré-lançamento no canal oficial
+          path: |
+            output/installer/
+            output/release/
+      - name: Publicar pré-lançamento no canal de prévia
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "union-world-windows"
-          $version = "0.1.$env:GITHUB_RUN_NUMBER"
-          $assets = @("output/installer/UnionWorld-Windows-Setup.exe#$version", "output/installer/Setup-SHA256.txt", "output/installer/latest.json")
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $build = $env:GITHUB_RUN_NUMBER
+          $version = "0.1.$build"
+          # Nada aqui altera o canal estável (latest.json, UnionWorld-Windows-Setup.exe e as versões -b): promover é uma ação separada.
+          $assets = @("output/release/UnionWorld-Windows-$version-pre$build.exe", "output/release/latest-prerelease.json", "output/release/releases.json")
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @assets --clobber
@@ -128,3 +186,58 @@ jobs:
             gh release create $tag @assets --target $env:GITHUB_SHA --title "Union World - Windows (pré-lançamento)" --notes "Pré-lançamento. Windows x64. Instalador sem assinatura Authenticode (o manifesto de atualização é assinado) e validação em computadores físicos ainda pendente. Monitoramento de telas desligado por padrão em cada empresa." --prerelease --latest=false
           }
           if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar o pré-lançamento." }
+          # Mantém só as 5 prévias mais recentes (cada instalador tem ~120 MB); as versões estáveis ficam como histórico.
+          $names = gh release view $tag --json assets --jq '.assets | sort_by(.createdAt) | reverse | .[].name' | Where-Object { $_ -match '^UnionWorld-Windows-.+-pre\d+\.exe$' }
+          foreach ($old in ($names | Select-Object -Skip 5)) { gh release delete-asset $tag $old --yes }
+
+  promote:
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Promover a prévia ao canal estável
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UW_UPDATE_SIGNING_KEY: ${{ secrets.UW_UPDATE_SIGNING_KEY }}
+          VERSION: ${{ inputs.promote_version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^0\.1\.[0-9]+$ ]] || { echo "Versão inválida: $VERSION"; exit 1; }
+          [ -n "$UW_UPDATE_SIGNING_KEY" ] || { echo "UW_UPDATE_SIGNING_KEY não está disponível."; exit 1; }
+          BUILD="${VERSION##*.}"
+          ROOT="$PWD"
+          TOOL="$ROOT/tools/union-world-windows/src/UnionWorld.ReleaseTool/UnionWorld.ReleaseTool.csproj"
+          W="$ROOT/work"; mkdir -p "$W"
+          release_tool() { dotnet run --project "$TOOL" -c Release -- "$@"; }
+          gh release download "$RELEASE_TAG" -p "UnionWorld-Windows-${VERSION}-pre${BUILD}.exe" -p releases.json -D "$W"
+          # Só promove o que este pipeline assinou como prévia: confere a entrada do histórico e o instalador baixado.
+          jq --arg v "$VERSION" '[.releases[] | select(.channel=="prerelease" and .version==$v)][0] // empty' "$W/releases.json" > "$W/entry.json"
+          [ -s "$W/entry.json" ] || { echo "A versão $VERSION não consta como prévia no histórico."; exit 1; }
+          release_tool verify --manifest "$W/entry.json" --installer "$W/UnionWorld-Windows-${VERSION}-pre${BUILD}.exe"
+          jq -r '.notes[]?' "$W/entry.json" > "$W/notes.txt"
+          cp "$W/UnionWorld-Windows-${VERSION}-pre${BUILD}.exe" "$W/UnionWorld-Windows-Setup.exe"
+          cp "$W/UnionWorld-Windows-${VERSION}-pre${BUILD}.exe" "$W/UnionWorld-Windows-${VERSION}-b${BUILD}.exe"
+          BLOCKED=$( (grep -v '^[[:space:]]*#' tools/union-world-windows/blocked-versions.txt || true) | tr -d ' \r' | grep -v '^$' | paste -sd, - || true)
+          ARGS=(--version "$VERSION" --url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/UnionWorld-Windows-${VERSION}-b${BUILD}.exe"
+                --installer "$W/UnionWorld-Windows-Setup.exe" --channel stable --notes-file "$W/notes.txt" --private-key-env UW_UPDATE_SIGNING_KEY --out "$W/latest.json")
+          [ -n "$BLOCKED" ] && ARGS+=(--blocked "$BLOCKED")
+          [ "$(jq -r '.requireAuthenticode' "$W/entry.json")" = "true" ] && ARGS+=(--require-authenticode)
+          release_tool sign "${ARGS[@]}"
+          release_tool history --file "$W/releases.json" --add "$W/latest.json"
+          (cd "$W" && sha256sum UnionWorld-Windows-Setup.exe > Setup-SHA256.txt)
+          {
+            echo "Pré-lançamento. Windows x64. Instalador sem assinatura Authenticode (o manifesto de atualização é assinado) e validação em computadores físicos ainda pendente. Monitoramento de telas desligado por padrão em cada empresa."
+            echo
+            echo "Novidades da versão $VERSION:"
+            sed 's/^/- /' "$W/notes.txt"
+          } > "$W/body.md"
+          cd "$W"
+          gh release upload "$RELEASE_TAG" "UnionWorld-Windows-${VERSION}-b${BUILD}.exe" "UnionWorld-Windows-Setup.exe#${VERSION}" Setup-SHA256.txt releases.json latest.json --clobber
+          gh release edit "$RELEASE_TAG" --notes-file body.md

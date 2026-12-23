@@ -94,6 +94,7 @@ public sealed record UpdateManifest(
     public bool CanUpgradeFrom(string current) =>
         MinVersion is null || (System.Version.TryParse(current, out var now) && System.Version.TryParse(MinVersion, out var min) && now >= min);
 
+    [JsonIgnore]
     public bool IsBlocked => Blocked?.Contains(Version) == true;
 
     /// <summary>Confere tamanho e SHA-256 do arquivo baixado antes de qualquer instalação.</summary>

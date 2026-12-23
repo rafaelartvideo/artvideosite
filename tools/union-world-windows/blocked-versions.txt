@@ -1,0 +1,3 @@
+# Versões que o aplicativo nunca deve instalar (uma por linha). Entram no manifesto assinado das próximas publicações.
+# Use quando uma versão publicada tiver um defeito grave: publique uma correção e liste aqui a versão com problema.
+# Linhas começando com # são comentários.
