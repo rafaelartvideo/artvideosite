@@ -59,7 +59,7 @@ static class Program
         using var updateHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(30) }; // o download passa por redirecionamento do GitHub; assinatura, SHA-256 e origem garantem o conteúdo
         using var store = new SqlitePendingStore(paths.Queue);
         var api = new SupabaseDeviceApi(http, credentials, clock);
-        var screen = new GdiScreenCapture();
+        using var screen = new ScreenCaptureService(log);
         var telemetry = new WindowsTelemetry();
         var indicator = new WinFormsSharingIndicator(tray.Marshal);
         using var realtime = new DisposableRealtime(new RealtimeClient(credentials.Url, credentials.PublicKey, ct => api.AccessTokenAsync(ct), null, log));

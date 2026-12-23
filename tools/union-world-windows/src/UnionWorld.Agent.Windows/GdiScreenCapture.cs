@@ -8,10 +8,8 @@ using UnionWorld.Agent.Core.Live;
 namespace UnionWorld.Agent.Windows;
 
 /// <summary>
-/// Captura de tela por GDI (BitBlt) com todos os monitores. Escolha técnica registrada: a API Windows.Graphics.Capture exige
-/// projeção WinRT e Direct3D e ainda não foi validada em computadores físicos; o GDI funciona em qualquer Windows 10/11 e
-/// respeita a área de trabalho composta. Retorna null quando a área de trabalho de entrada não está acessível (bloqueio,
-/// UAC, tela segura): nada é capturado nesses momentos.
+/// Captura de tela por GDI (BitBlt): é o plano B quando o Windows Graphics Capture não está disponível (Windows antigo, sem GPU,
+/// sessão remota). Retorna null quando a área de trabalho de entrada não está acessível (bloqueio, UAC, tela segura): nada é capturado.
 /// </summary>
 public sealed class GdiScreenCapture : IScreenCapture
 {
@@ -22,6 +20,29 @@ public sealed class GdiScreenCapture : IScreenCapture
     static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(e => e.FormatID == ImageFormat.Jpeg.Guid);
 
     public string Backend => "gdi";
+    public void Release() { }
+
+    public RawFrame? CaptureRaw(int monitorIndex, int maxWidth)
+    {
+        var screens = Screen.AllScreens;
+        if (monitorIndex < 0 || monitorIndex >= screens.Length || !DesktopAccessible()) return null;
+        var bounds = screens[monitorIndex].Bounds;
+        try
+        {
+            using var full = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(full)) g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
+            var data = full.LockBits(new Rectangle(0, 0, full.Width, full.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var bytes = new byte[data.Stride * full.Height];
+                Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+                var scaled = WgcMonitorSession.Downscale(bytes, full.Width, full.Height, data.Stride, maxWidth, out var w, out var h);
+                return new RawFrame(scaled, w, h, true);
+            }
+            finally { full.UnlockBits(data); }
+        }
+        catch (Exception e) when (e is ExternalException or ArgumentException or InvalidOperationException) { return null; }
+    }
 
     public IReadOnlyList<MonitorInfo> Monitors() =>
         Screen.AllScreens.Select((s, i) => new MonitorInfo(i, s.DeviceName.TrimStart('\\', '.'), s.Bounds.Width, s.Bounds.Height, s.Primary)).ToList();
