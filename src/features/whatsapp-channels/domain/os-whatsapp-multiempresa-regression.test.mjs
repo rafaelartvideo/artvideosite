@@ -1648,7 +1648,7 @@ test("prévia local do anexo usa miniatura e visualizador existente",()=>{
   assert.match(preview,/<img src=\{url\}/);
   assert.match(preview,/onClick=\{\(\)=>setOpen\(true\)\}/);
   assert.match(preview,/<UnionWhatsAppMediaViewer url=\{url\}/);
-  assert.match(viewer,/<PdfInlineViewer source=\{pdfSource\}/);
+  assert.match(viewer,/<PdfInlineViewer source=\{effectivePdfSource\}/);
   assert.match(inbox,/setMediaPreview\(previewUrls.create\(prepared\)\)/);
   assert.doesNotMatch(preview,/supabase|operateUnionWhatsAppInbox/);
 });
