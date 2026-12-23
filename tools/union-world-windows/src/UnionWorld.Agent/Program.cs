@@ -85,7 +85,7 @@ static class Program
 
         // Suspensão, hibernação e troca de sessão encerram a transmissão: nada continua sendo capturado com o computador dormindo.
         PowerModeChangedEventHandler onPower = (_, e) => { if (e.Mode == PowerModes.Suspend) live.Stop("suspend"); };
-        SessionSwitchEventHandler onSession = (_, e) => { if (e.Reason is SessionSwitchReason.SessionLogoff or SessionSwitchReason.RemoteDisconnect or SessionSwitchReason.ConsoleDisconnect) live.Stop("session_switch"); };
+        SessionSwitchEventHandler onSession = (_, e) => { if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect) screen.Release(); if (e.Reason is SessionSwitchReason.SessionLogoff or SessionSwitchReason.RemoteDisconnect or SessionSwitchReason.ConsoleDisconnect) live.Stop("session_switch"); };
         SystemEvents.PowerModeChanged += onPower; SystemEvents.SessionSwitch += onSession;
 
         var work = Task.Run(async () =>

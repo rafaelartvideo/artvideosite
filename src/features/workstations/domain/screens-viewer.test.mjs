@@ -82,3 +82,29 @@ test("só permite assistir computadores online, liberados e sem sessão de outra
   assert.equal(format.canWatch({ ...station, session: { mine: false } }, true), false);
   assert.equal(format.canWatch({ ...station, session: { mine: true } }, true), true);
 });
+
+test("vídeo: perda, taxa de bits e quadros saem da diferença entre leituras e nunca ficam negativos", () => {
+  const a = { bytes: 100_000, packets: 1000, lost: 10, frames: 100, at: 10_000 };
+  const b = { bytes: 400_000, packets: 1900, lost: 110, frames: 120, at: 12_000 };
+  const sample = frames.videoRxSample(a, b);
+  assert.equal(sample.loss, 0.1); // 100 perdidos de 1000 esperados
+  assert.equal(sample.kbps, 1200); // 300 000 B em 2 s
+  assert.equal(sample.fps, 10);
+  assert.deepEqual(frames.videoRxSample(null, b), { loss: 0, kbps: 0, fps: 0 });
+  assert.deepEqual(frames.videoRxSample(b, a), { loss: 0, kbps: 0, fps: 0 }); // relógio voltou
+  assert.equal(frames.videoRxSample(b, { ...b, at: 14_000, bytes: 0, packets: 0, lost: 0, frames: 0 }).kbps, 0); // contador reiniciado
+});
+
+test("a mensagem rx limita os valores e é aceita pelo formato do agente", () => {
+  assert.deepEqual(JSON.parse(frames.rxMessage(2, -5, 99_999_999)), { t: "rx", loss: 1, jitter: 0, rtt: 60000 });
+  assert.deepEqual(JSON.parse(frames.rxMessage(0.05, 12.4, 33.6)), { t: "rx", loss: 0.05, jitter: 12, rtt: 34 });
+});
+
+test("o visualizador pede VP8 (só recepção) e mantém o canal de dados como alternativa", () => {
+  const viewer = readFileSync("src/features/workstations/infrastructure/live-viewer.ts", "utf8");
+  const tab = readFileSync("src/features/workstations/presentation/LiveTab.tsx", "utf8");
+  assert.ok(viewer.includes('addTransceiver("video", { direction: "recvonly" })') && viewer.includes("video/vp8"));
+  assert.ok(viewer.includes("setCodecPreferences") && viewer.includes("pc.ontrack"));
+  assert.ok(viewer.includes('createDataChannel("uw"') && viewer.includes("sendVideoReport"));
+  assert.ok(tab.includes("<video ref={videoRef} autoPlay muted playsInline") && tab.includes('status.encoder === "jpeg"'));
+});

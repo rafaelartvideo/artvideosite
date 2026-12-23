@@ -54,9 +54,9 @@ public sealed class AdaptiveQuality
     /// <summary>Relatório do visualizador de vídeo (perda, jitter e latência medidos no navegador).</summary>
     public void ObserveVideo(double loss, double jitterMs, double rttMs)
     {
-        var congested = loss > 0.03 || jitterMs > 90 || rttMs > 700;
+        var congested = loss > 0.03 || jitterMs > 200 || rttMs > 700;
         if (congested) { goodStreak = 0; if (level < MaxLevel) level++; return; }
-        if (loss < 0.005 && jitterMs < 30 && level > 0 && ++goodStreak >= 6) { level--; goodStreak = 0; }
+        if (loss < 0.005 && jitterMs < 120 && level > 0 && ++goodStreak >= 6) { level--; goodStreak = 0; }
     }
 
     /// <param name="ackLatencyMs">Tempo entre enviar um quadro e receber a confirmação.</param>

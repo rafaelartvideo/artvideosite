@@ -28,6 +28,7 @@ public sealed class SipSorceryPeer : IRtcPeer
 
     public long BufferedBytes => (long)(channel?.bufferedAmount ?? 0);
     public string? VideoCodec { get; private set; }
+    public string? LastVideoError { get; private set; }
 
     /// <summary>Procura VP8 no trecho de vídeo da oferta; devolve o tipo de payload ou null (o visualizador não aceita vídeo).</summary>
     static int? Vp8PayloadType(string sdp)
@@ -45,7 +46,8 @@ public sealed class SipSorceryPeer : IRtcPeer
     public int SendVideo(RawFrame frame, int targetKbps, int fps)
     {
         RTCPeerConnection? connection; lock (gate) connection = pc;
-        if (connection is null || VideoCodec is null || connection.connectionState != RTCPeerConnectionState.connected) return 0;
+        if (connection is null || VideoCodec is null) { LastVideoError = "sem conexão ou sem codec"; return 0; }
+        if (connection.connectionState != RTCPeerConnectionState.connected) { LastVideoError = "estado " + connection.connectionState; return 0; }
         try
         {
             encoder ??= new VpxVideoEncoder();
@@ -60,7 +62,7 @@ public sealed class SipSorceryPeer : IRtcPeer
             connection.SendVideo((uint)(90000 / Math.Max(1, fps)), sample);
             return sample.Length;
         }
-        catch (Exception) { return 0; }
+        catch (Exception e) { LastVideoError = e.GetType().Name + ": " + e.Message; return 0; }
     }
 
     public async Task<string> AnswerAsync(string offerSdp, IReadOnlyList<IceServer> servers, bool relayOnly, CancellationToken ct)

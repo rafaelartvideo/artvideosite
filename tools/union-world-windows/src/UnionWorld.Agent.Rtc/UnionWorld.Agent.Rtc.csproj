@@ -9,5 +9,7 @@
     <PackageReference Include="SIPSorcery" Version="10.0.23" />
     <!-- Codificador VP8 por software (libvpx, BSD-3-Clause) para a trilha de vídeo; a biblioteca nativa vpxmd.dll acompanha o aplicativo. -->
     <PackageReference Include="SIPSorceryMedia.Encoders" Version="10.0.4" />
+    <!-- O codificador foi compilado contra a versão 9; sem esta referência o aplicativo (exe) falha ao carregar o Logging 9.0 em tempo de execução. -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />
   </ItemGroup>
 </Project>

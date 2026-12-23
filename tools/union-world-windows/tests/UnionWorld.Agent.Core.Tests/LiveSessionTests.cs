@@ -212,7 +212,7 @@ public class LiveSessionTests
         await Until(() => rig.Peers.Last is { } p && p.Video.Count >= 1);
         var peer = rig.Peers.Last!;
         peer.Video.TryPeek(out var before);
-        for (var i = 0; i < 4; i++) peer.Viewer("""{"t":"rx","loss":0.12,"jitter":150,"rtt":900}""");
+        for (var i = 0; i < 4; i++) peer.Viewer("""{"t":"rx","loss":0.12,"jitter":400,"rtt":900}""");
         await Until(() => peer.Video.Any(v => v.Kbps < before.Kbps));
         Assert.True(peer.Video.Last().Kbps >= 80);
         rig.Manager.Stop("test");
