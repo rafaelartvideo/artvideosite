@@ -21,6 +21,8 @@ public sealed class GdiScreenCapture : IScreenCapture
     readonly Dictionary<int, byte[]> fingerprints = new();
     static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(e => e.FormatID == ImageFormat.Jpeg.Guid);
 
+    public string Backend => "gdi";
+
     public IReadOnlyList<MonitorInfo> Monitors() =>
         Screen.AllScreens.Select((s, i) => new MonitorInfo(i, s.DeviceName.TrimStart('\\', '.'), s.Bounds.Width, s.Bounds.Height, s.Primary)).ToList();
 

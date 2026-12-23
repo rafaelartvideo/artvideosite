@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using UnionWorld.Agent.Core.Live;
+using UnionWorld.Agent.Core.Update;
 using System.Text.Json.Nodes;
 
 namespace UnionWorld.Agent.Core;
@@ -16,10 +17,10 @@ public sealed record SyncPolicy(bool MonitoringEnabled, bool PresenceEnabled, bo
 public sealed record ScreenSync(
     bool LiveEnabled, IReadOnlyList<Guid> PendingSessions, LiveLimits Limits,
     bool CaptureEnabled, int CaptureIntervalSeconds, int CaptureMaxWidth, int CaptureQuality,
-    string Notice, bool AutoUpdate, string? PinnedVersion, bool UpdateRequested)
+    string Notice, UpdatePolicy Update)
 {
     public const string DefaultNotice = "Esta tela pode ser visualizada pela empresa conforme a política de monitoramento.";
-    public static ScreenSync Off { get; } = new(false, Array.Empty<Guid>(), LiveLimits.Default, false, 300, 1280, 60, DefaultNotice, true, null, false);
+    public static ScreenSync Off { get; } = new(false, Array.Empty<Guid>(), LiveLimits.Default, false, 300, 1280, 60, DefaultNotice, UpdatePolicy.Default);
 }
 
 public sealed record SyncResult(string Status, string? Name, SyncPolicy Policy, bool PrintAgent, bool MonitoringAgent, ScreenSync? Screen = null);
@@ -165,9 +166,8 @@ public sealed class SupabaseDeviceApi(HttpClient http, DeviceCredentials credent
         var limits = new LiveLimits(Math.Clamp(I(live, "max_fps", 5), 1, 15), Math.Clamp(I(live, "max_width", 1280), 320, 1920),
             Math.Clamp(I(live, "quality", 55), 25, 90), Math.Clamp(I(live, "max_kbps", 1500), 100, 6000));
         var notice = screen["notice"] is JsonValue n && n.TryGetValue<string>(out var text2) && !string.IsNullOrWhiteSpace(text2) ? text2 : ScreenSync.DefaultNotice;
-        var pinned = update?["pinned_version"] is JsonValue p && p.TryGetValue<string>(out var pv) && Version.TryParse(pv, out _) ? pv : null;
         return new ScreenSync(B(live, "enabled", false), pending, limits, B(capture, "enabled", false),
             Math.Clamp(I(capture, "interval_seconds", 300), 60, 3600), Math.Clamp(I(capture, "max_width", 1280), 640, 1920),
-            Math.Clamp(I(capture, "quality", 60), 30, 90), notice, B(update, "auto", true), pinned, B(update, "requested", false));
+            Math.Clamp(I(capture, "quality", 60), 30, 90), notice, UpdatePolicy.Parse(update));
     }
 }

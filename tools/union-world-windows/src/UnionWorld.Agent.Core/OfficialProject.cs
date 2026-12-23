@@ -17,6 +17,11 @@ public static class OfficialProject
 
     public const string UpdateManifestUrl = "https://github.com/rafaelartvideo/artvideosite/releases/download/union-world-windows/latest.json";
 
+    /// <summary>Manifesto do canal: estável (latest.json, o que as instalações antigas também leem) ou pré-lançamento.</summary>
+    public static string ManifestUrl(string channel) => channel == "prerelease"
+        ? UpdateManifestUrl.Replace("latest.json", "latest-prerelease.json", StringComparison.Ordinal)
+        : UpdateManifestUrl;
+
     /// <summary>Identificador estável desta instalação (não é segredo). Criado na primeira execução e mantido ao atualizar.</summary>
     public static Guid InstallId(AppPaths paths)
     {

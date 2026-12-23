@@ -44,6 +44,7 @@ sealed class FakeRealtime : IRealtimeConnection
 sealed class FakeScreen : IScreenCapture
 {
     public int Captures;
+    public string Backend => "fake";
     public IReadOnlyList<MonitorInfo> Monitors() => new[] { new MonitorInfo(0, "A", 1920, 1080, true), new MonitorInfo(1, "B", 1280, 720, false) };
     public ScreenFrame? Capture(int monitorIndex, int maxWidth, int quality)
     {

@@ -12,6 +12,8 @@ public interface IScreenCapture
 {
     IReadOnlyList<MonitorInfo> Monitors();
     ScreenFrame? Capture(int monitorIndex, int maxWidth, int quality);
+    /// <summary>Nome do mecanismo em uso (wgc ou gdi), para o diagnóstico.</summary>
+    string Backend { get; }
 }
 
 /// <summary>Aviso permanente e visível no computador enquanto a tela está sendo transmitida.</summary>
