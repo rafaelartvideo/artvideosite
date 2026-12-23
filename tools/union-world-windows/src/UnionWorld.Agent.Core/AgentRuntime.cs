@@ -25,11 +25,17 @@ public sealed class AgentRuntime
     DateTimeOffset? lastSyncOk;
     DateTimeOffset nextSync = DateTimeOffset.MinValue;
     int failures;
+    readonly ScreenServices? services;
+    ScreenSync screenSync = ScreenSync.Off;
+    string liveState = "active";
+    bool updateAck;
 
     public bool Revoked { get; private set; }
+    public ScreenSync Screen => screenSync;
 
-    public AgentRuntime(IDeviceApi api, IHostProbe probe, IPendingStore store, IClock clock, string agentVersion, Action<AgentStatus> publish, Action<string>? log = null)
+    public AgentRuntime(IDeviceApi api, IHostProbe probe, IPendingStore store, IClock clock, string agentVersion, Action<AgentStatus> publish, Action<string>? log = null, ScreenServices? services = null)
     {
+        this.services = services;
         this.api = api; this.probe = probe; this.store = store; this.clock = clock; this.agentVersion = agentVersion; this.publish = publish; this.log = log ?? (_ => { });
     }
 
@@ -44,19 +50,27 @@ public sealed class AgentRuntime
             var locked = probe.IsSessionLocked();
             if (wasLocked is not null && wasLocked != locked) store.Enqueue(locked ? "lock" : "unlock", now);
             wasLocked = locked;
-            presence.Tick(now, locked, probe.IdleSeconds(), policy.IdleThresholdSeconds, policy.ForegroundAppEnabled ? probe.ForegroundProcessName() : null);
+            var idle = probe.IdleSeconds();
+            liveState = locked ? "locked" : idle >= policy.IdleThresholdSeconds ? "idle" : "active";
+            presence.Tick(now, locked, idle, policy.IdleThresholdSeconds, policy.ForegroundAppEnabled ? probe.ForegroundProcessName() : null);
         }
         else
         {
             wasLocked = null; // sem coleta, sem leitura do sistema
         }
+        await ScreenTickAsync(now, ct).ConfigureAwait(false);
         if (now < nextSync) return;
         try
         {
             var result = await api.SyncAsync(BuildPayload(now), ct).ConfigureAwait(false);
-            if (result.Status == "revoked") { Revoked = true; Publish("revoked", "Este computador foi desvinculado no CRM.", now); return; }
+            if (result.Status == "revoked") { Revoked = true; services?.Live.Stop("revoked"); Publish("revoked", "Este computador foi desvinculado no CRM.", now); return; }
             AcknowledgeSent();
             policy = result.Policy; name = result.Name; monitoringAgent = result.MonitoringAgent;
+            if (updateAck) updateAck = false;
+            var received = result.Screen ?? ScreenSync.Off;
+            // Sem monitoramento ativo nada de tela roda; a política de atualização vale sempre.
+            screenSync = Collecting ? received : received with { LiveEnabled = false, CaptureEnabled = false, PendingSessions = Array.Empty<Guid>() };
+            services?.Live.Reconcile(screenSync);
             lastSyncOk = now; failures = 0;
             nextSync = now.AddSeconds(policy.HeartbeatSeconds);
             Publish("online", Collecting ? "Conectado. Presença e inventário ativos conforme a política da empresa." : "Conectado. Monitoramento desativado pela empresa.", now);
@@ -76,6 +90,24 @@ public sealed class AgentRuntime
         }
     }
 
+    /// <summary>Capturas periódicas e atualização: rodam a cada amostra, não só no sincronismo, e só com a política vigente.</summary>
+    async Task ScreenTickAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        if (services is null) return;
+        try
+        {
+            if (Collecting) await services.Capture.TickAsync(screenSync, wasLocked ?? false, ct).ConfigureAwait(false);
+            var outcome = await services.Update.TickAsync(agentVersion, screenSync.AutoUpdate, screenSync.PinnedVersion, screenSync.UpdateRequested, services.Live.Busy, ct).ConfigureAwait(false);
+            if (screenSync.UpdateRequested && outcome is not UpdateOutcome.None and not UpdateOutcome.Launching) updateAck = true;
+        }
+        catch (DeviceAuthException) { /* o ciclo de sincronização trata e publica o erro de autorização */ }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+        {
+            if (ct.IsCancellationRequested) throw;
+            log("tela: " + e.Message);
+        }
+    }
+
     IReadOnlyList<PendingEvent> inFlight = Array.Empty<PendingEvent>();
 
     JsonObject BuildPayload(DateTimeOffset now)
@@ -85,9 +117,19 @@ public sealed class AgentRuntime
         var events = new JsonArray();
         foreach (var e in inFlight) events.Add(new JsonObject { ["type"] = e.Type, ["at"] = e.At.ToString("O"), ["note"] = e.Note });
         if (events.Count > 0) payload["events"] = events;
+        if (updateAck) payload["update_ack"] = true;
         if (Collecting)
         {
             payload["windows_user"] = probe.WindowsUser;
+            if (policy.PresenceEnabled) payload["state"] = liveState;
+            if (services is not null)
+            {
+                payload["monitors"] = services.Screen.Monitors().Count;
+                var telemetry = new JsonObject { ["queue"] = store.Count() };
+                if (services.Telemetry is not null)
+                    foreach (var (k, v) in services.Telemetry()) if (k is "cpu_pct" or "ram_mb" or "net_kbps") telemetry[k] = JsonSerializer.SerializeToNode(v);
+                payload["telemetry"] = telemetry;
+            }
             if (policy.PresenceEnabled && presence.Snapshot() is { } day)
             {
                 var apps = new JsonObject();
@@ -123,6 +165,7 @@ public sealed class AgentRuntime
     public async Task RunAsync(CancellationToken ct)
     {
         store.Enqueue("agent_started", clock.Now);
+        if (services?.Update.ResolvePreviousAttempt(agentVersion) is { } previous) store.Enqueue(previous.Type, clock.Now, previous.Note);
         if (Environment.TickCount64 < 5 * 60 * 1000) store.Enqueue("boot", clock.Now - TimeSpan.FromMilliseconds(Environment.TickCount64));
         Publish("starting", "Iniciando…", clock.Now);
         try
@@ -134,6 +177,8 @@ public sealed class AgentRuntime
             }
         }
         catch (OperationCanceledException) { }
+        services?.Live.Stop("agent_stopped");
+        if (services is not null) await services.Live.WaitIdleAsync(TimeSpan.FromSeconds(6)).ConfigureAwait(false);
         if (!Revoked) { store.Enqueue("agent_stopped", clock.Now); Publish("stopped", "Agente parado.", clock.Now); }
     }
 }
