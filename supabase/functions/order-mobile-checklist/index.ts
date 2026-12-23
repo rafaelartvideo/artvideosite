@@ -511,8 +511,8 @@ async function uploadMobileDocument(context: any) {
   if ((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow)) && !ACCEPTED_IMAGE_TYPES.has(file.type) && file.type !== "application/pdf" && !isVideoUpload) {
     throw Object.assign(new Error("Evidências devem ser JPG, PNG, WebP, PDF ou vídeo (MP4, WebM, MOV)."), { status: 422 });
   }
-  if (kind === "attachment" && !isVideoUpload && (!ACCEPTED_ATTACHMENT_TYPES.has(file.type) || file.size > MAX_ATTACHMENT_BYTES
-      || /\.(?:html?|svg|js|exe|bat|cmd|sh|php|apk)$/i.test(file.name))) {
+  if (kind === "attachment" && (/\.(?:html?|svg|js|exe|bat|cmd|sh|php|apk)$/i.test(file.name)
+      || (!isVideoUpload && (!ACCEPTED_ATTACHMENT_TYPES.has(file.type) || file.size > MAX_ATTACHMENT_BYTES)))) {
     throw Object.assign(new Error("Arquivo não permitido. Envie imagens, PDFs ou documentos de até 20 MB."), { status: 400 });
   }
 
@@ -562,8 +562,10 @@ async function uploadMobileDocument(context: any) {
     await requireSessionPermission(admin, session, "orders.images.situation." + situationId + ".upload", "Você não pode anexar imagens nesta situação.");
   }
 
-  const safeName = safeFileName(file.name || "arquivo");
-  const safeExt = safeName.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+  // Vídeo: extensão e nome vêm do MIME validado, nunca do nome enviado.
+  const videoExt = isVideoUpload ? extensionFor(file) : null;
+  const safeName = videoExt ? `video-${Date.now()}.${videoExt}` : safeFileName(file.name || "arquivo");
+  const safeExt = videoExt ?? (safeName.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin");
   const storagePath = "orders/" + session.service_order_id + "/" + (kind === "attachment" ? "attachments" : "situations/" + situationId)
     + "/mobile-" + crypto.randomUUID() + "." + safeExt;
   const { error: uploadError } = await admin.storage.from("service-images")
