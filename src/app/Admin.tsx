@@ -497,7 +497,7 @@ export function AdminDashboard({
               ? canAccessPbxRecordings ? <UnionPbxRecordingsPage key={activeOrganizationId || 'no-organization'} onBack={() => canAccessPbxTool ? navigateAdmin("tools", "union-pbx") : navigateAdmin("tools")} /> : <Navigate to={adminPath("tools", "union-pbx")} replace />
             : route.subpage === "historico"
               ? <UnionPbxHistoryPage key={activeOrganizationId || 'no-organization'} onBack={() => navigateAdmin("tools", "union-pbx")} />
-              : null /* Telefone persistente montado fora das rotas. */
+              : pbxSetupBlocked ? toolsHub /* Atrás do assistente: Ferramentas, e não uma tela vazia. */ : null /* Telefone persistente montado fora das rotas. */
     : route.resourceId === "union-ia"
     ? canAccessAiTool
       ? <UnionAiToolPage onBack={() => navigateAdmin("tools")} />

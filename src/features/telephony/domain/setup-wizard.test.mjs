@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { transformWithEsbuild } from 'vite';
+
+const path = 'src/features/telephony/domain/setup-wizard.ts';
+const { code } = await transformWithEsbuild(readFileSync(path, 'utf8'), path, { loader: 'ts' });
+const m = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const ui = readFileSync('src/features/telephony/presentation/PbxInitialSetupAssistant.tsx', 'utf8');
+const admin = readFileSync('src/app/Admin.tsx', 'utf8');
+
+const none = { pbx_extensions: 0, pbx_queues: 0, pbx_call_flows: 0, pbx_sip_trunk_configs: 0 };
+
+test('etapas seguem a ordem das dependências: ramais, filas, URA e por último a linha da operadora', () => {
+  assert.deepEqual(m.SETUP_STEPS.map(s => s.section), ['ramais', 'filas', 'fluxos', 'troncos']);
+  assert.deepEqual(m.SETUP_STEPS.filter(s => s.required).map(s => s.section), ['ramais', 'troncos']);
+});
+
+test('sem cadastro nada está concluído e a configuração não pode ser finalizada', () => {
+  assert.equal(m.canFinishSetup(none, []), false);
+  assert.equal(m.canFinishSetup({}, []), false);
+  assert.equal(m.canFinishSetup({ ...none, pbx_extensions: null }, []), false);
+  assert.deepEqual(m.setupProgress(none, []), { completed: 0, total: 4 });
+  assert.equal(m.firstPendingIndex(none, []), 0);
+});
+
+test('etapas obrigatórias exigem cadastro real; opcionais podem ser puladas', () => {
+  const required = { ...none, pbx_extensions: 2, pbx_sip_trunk_configs: 1 };
+  assert.equal(m.canFinishSetup(required, []), false, 'filas e URA ainda pendentes');
+  assert.equal(m.canFinishSetup(required, ['filas', 'fluxos']), true);
+  // Obrigatória nunca vira "pulada", mesmo que o armazenamento local diga o contrário.
+  assert.equal(m.canFinishSetup({ ...none, pbx_queues: 1, pbx_call_flows: 1 }, ['ramais', 'troncos']), false);
+  assert.equal(m.stepState(m.SETUP_STEPS[0], none, ['ramais']), 'pending');
+  assert.equal(m.stepState(m.SETUP_STEPS[1], none, ['filas']), 'skipped');
+  assert.equal(m.stepState(m.SETUP_STEPS[1], { pbx_queues: 3 }, ['filas']), 'done');
+});
+
+test('o passo a passo começa na primeira etapa pendente', () => {
+  assert.equal(m.firstPendingIndex({ ...none, pbx_extensions: 1 }, []), 1);
+  assert.equal(m.firstPendingIndex({ ...none, pbx_extensions: 1 }, ['filas', 'fluxos']), 3);
+  assert.equal(m.firstPendingIndex({ pbx_extensions: 1, pbx_queues: 1, pbx_call_flows: 1, pbx_sip_trunk_configs: 1 }, []), 3);
+});
+
+test('etapas puladas guardadas localmente ignoram valores inválidos e etapas obrigatórias', () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+  m.writeSkippedSteps('org', ['filas', 'ramais', 'xyz']);
+  assert.deepEqual(m.readSkippedSteps('org'), ['filas']);
+  store.set('uw:pbx-setup-skipped:org', '{quebrado');
+  assert.deepEqual(m.readSkippedSteps('org'), []);
+  assert.equal(m.readSetupDoneHint('org'), false);
+  m.writeSetupDoneHint('org', true);
+  assert.equal(m.readSetupDoneHint('org'), true);
+  m.writeSetupDoneHint('org', false);
+  assert.equal(m.readSetupDoneHint('org'), false);
+});
+
+test('assistente: Iniciar abre o passo a passo e Concluir só vale com as etapas em dia', () => {
+  assert.match(ui, /"Iniciar"/);
+  assert.match(ui, /"Continuar"/);
+  assert.match(ui, /disabled=\{!canFinish\}/);
+  assert.match(ui, /if \(!canFinish\) return;/);
+  assert.match(ui, /disabled=\{state === "pending"\}/);
+  assert.match(ui, /Pular etapa/);
+  assert.match(ui, /const blocking = autoOpen && needsSetup/);
+  assert.match(ui, /if \(blocking\) onDismiss\?\.\(\)/);
+  // A etapa abre a tela de configuração existente e o assistente espera por cima dela.
+  assert.match(ui, /onOpenSection\(step\.section\)/);
+  assert.match(ui, /settingsOpen \|\| !\(open/);
+});
+
+test('shell: sem piscar nem tela preta; Ferramentas fica atrás do assistente', () => {
+  assert.match(ui, /const checking = autoOpen && canManage && progress === null && !error && !readSetupDoneHint/);
+  assert.match(ui, /const hidden = blocking \|\| checking/);
+  assert.match(admin, /pbxSetupBlocked \? toolsHub/);
+});
