@@ -51,7 +51,7 @@ test("Edge Function mantém autorização, tipo de comprovante e contexto na ses
   assert.match(edge,/memberHasPermission\(admin, organizationId, user\.id, "orders\.section\.images"\)/);
   assert.match(edge,/\(session\.mobile_flow === "payment_proof" \|\| terminalEvidenceType\(session\.mobile_flow\)\) && kind !== "attachment"/);
   assert.match(edge,/const normalizedType = data\.name\.trim/);
-  assert.match(edge,/Evidências devem ser JPG, PNG, WebP ou PDF/);
+  assert.match(edge,/Evidências devem ser JPG, PNG, WebP, PDF ou vídeo/);
   assert.match(edge,/mode: data\.mobile_flow === "payment_proof"/);
   assert.match(edge,/mobile_flow: session\.mobile_flow === "payment_proof"/);
 });
