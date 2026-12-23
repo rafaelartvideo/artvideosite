@@ -37,9 +37,9 @@ test('app do motorista é nativo e rastreia pelo SDK oficial do Traccar, só dur
   assert.ok(read('apps/motorista/android/app/build.gradle.kts').includes('applicationId = "br.com.unionworld.motorista_union"'));
 });
 
-test('regras de operação: duas etapas, liberação para entrega e idempotência', () => {
+test('regras de operação: confirmação única, liberação para entrega e idempotência', () => {
   const rules = read('apps/motorista/lib/modules/motorista/domain/stop_rules.dart');
-  assert.ok(rules.includes('StopStep.confirmArrival'));
+  assert.ok(!rules.includes('StopStep.confirmArrival'));
   assert.ok(rules.includes('StopStep.confirmOperation'));
   assert.ok(rules.includes('StopStep.notReleased'));
 

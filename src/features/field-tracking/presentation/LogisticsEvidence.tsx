@@ -23,12 +23,12 @@ export function LogisticsEvidence({org,job,controlledOpen,onOpenChange,embedded=
  const rows=q.data?.slice(0,50)??[];
  const thumbs=useQuery({queryKey:["logistics-evidence-urls",org,job.id,rows.map(r=>r.path)],queryFn:()=>evidenceUrls(rows.map(r=>r.path)),enabled:open&&rows.length>0,staleTime:180000,gcTime:300000,retry:false});
  const rotations=useCrmStorageRotations("logistics-evidence",rows.filter(r=>r.kind!=="signature").map(r=>r.path));
- const canUpload=job.status==="arrived";
+ const canUpload=job.status==="arrived"||(job.kind==="delivery"&&job.status==="loaded");
  const statement=(job.kind==="pickup"?"Confirmo a entrega do aparelho ao motorista":"Confirmo o recebimento do aparelho")+" — "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase())+".";
  const save=async(kind:"photo"|"signature",prepare:()=>Promise<Blob>)=>{if(busy||!canUpload)return;setBusy(true);setError("");setSuccess("");try{await uploadEvidence(org,job.id,kind,await prepare());setSuccess("Evidência registrada.");setSigning(false);setSigner("");setAccepted(false);setInk(false);await qc.invalidateQueries({queryKey:["logistics-evidence",org,job.id]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);if(fileInput.current)fileInput.current.value="";}};
  const view=async(row:Evidence)=>{setError("");try{setPreview({key:row.path,name:row.kind==="signature"?"Confirmação de recebimento.png":row.kind==="label"?"Foto da etiqueta.jpg":"Evidência logística.jpg",url:await evidenceUrl(row.path),...(row.kind!=="signature"?{storageImage:{bucket:"logistics-evidence",path:row.path}}:{})});}catch(e){setError(systemErrorMessage(e));}};
  const content=( <div className="space-y-3">
- <p className="text-xs text-muted-foreground">{canUpload?"Registre a condição do aparelho e a confirmação do cliente antes de confirmar a coleta ou entrega.":"Novos anexos são permitidos somente na etapa de chegada ao cliente."}</p>
+ <p className="text-xs text-muted-foreground">{canUpload?"Registre a condição do aparelho e a confirmação do cliente antes de confirmar a coleta ou entrega.":"Novos anexos de operação são permitidos durante a coleta ou entrega, após iniciar o deslocamento."}</p>
  {canUpload&&<><input ref={fileInput} type="file" accept="image/*" className="sr-only" aria-label="Adicionar foto" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void save("photo",()=>prepareEvidencePhoto(f));}}/>
  <button type="button" disabled={busy} onClick={()=>fileInput.current?.click()} className="w-full rounded-lg border border-dashed border-border p-3 text-sm disabled:opacity-50">Adicionar foto</button>
  <AdminButton variant="secondary" disabled={busy} onClick={()=>{setSigning(!signing);setSigner("");setAccepted(false);setInk(false);}}> {signing?"Cancelar assinatura":"Colher assinatura"}</AdminButton>

@@ -140,14 +140,9 @@ function DriverDay({org,context,tab,onTab,refresh,onClosed}:{org:string;context:
  const act=async(fn:()=>Promise<unknown>,after?:()=>void)=>{if(busy)return;setBusy(true);setError("");try{await fn();after?.();await reload();}catch(e){setError(systemErrorMessage(e));void reload().catch(()=>{});}finally{setBusy(false);}};
  const select=(j:LogisticsJob)=>{setSelected(j);setPerson("");setNotes("");setProof(null);setProofUploaded(false);setError("");};
  const confirm=()=>{if(!selected||!status||!person.trim()||(!proof&&!proofUploaded))return;void act(async()=>{
-  let job=selected;
-  // Prepare before advancing, so a bad image never records an arrival.
+  const job=selected;
+  if(!displacements.some(d=>d.job_id===job.id))throw Error("Inicie o deslocamento antes de confirmar.");
   const prepared=proof&&!proofUploaded?await prepareEvidencePhoto(proof):null;
-  if(job.status!=="arrived"){
-   if(!displacements.some(d=>d.job_id===job.id))throw Error("Inicie o deslocamento antes de confirmar.");
-   await advanceJob(org,job,"arrived",job.notes?{notes:job.notes}:{});
-   job={...job,status:"arrived"};setSelected(job);
-  }
   if(prepared){await uploadEvidence(org,job.id,"photo",prepared);setProofUploaded(true);void qc.invalidateQueries({queryKey:["logistics-evidence",org,job.id]});}
   await advanceJob(org,job,status,{recipient:person.trim(),...(notes.trim()?{notes:notes.trim()}:{})});
  },()=>setSelected(null));};

@@ -129,7 +129,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
           </p>
         </div>
         </button>
-        {(file || (saved && completion.canRemoveEvidence)) && <AdminIconButton variant="danger" onClick={() => {if(file)choose(null);else if(saved)void completion.removeSavedEvidence(saved.id);}} disabled={saving||Boolean(completion.removingEvidenceId)} loading={Boolean(saved&&!file&&completion.removingEvidenceId===saved.id)} ariaLabel={`Remover arquivo de ${title.toLowerCase()}`} title="Remover arquivo" className="shrink-0"><Trash2 size={16}/></AdminIconButton>}
+        {(file || (saved && completion.canRemoveEvidence && (payment || !completion.deliveryFromLogistics))) && <AdminIconButton variant="danger" onClick={() => {if(file)choose(null);else if(saved)void completion.removeSavedEvidence(saved.id);}} disabled={saving||Boolean(completion.removingEvidenceId)} loading={Boolean(saved&&!file&&completion.removingEvidenceId===saved.id)} ariaLabel={`Remover arquivo de ${title.toLowerCase()}`} title="Remover arquivo" className="shrink-0"><Trash2 size={16}/></AdminIconButton>}
       </div>}
       {viewerHost && displayUrl && (isImage ? <OrderImageLightbox image={{key:file?displayUrl:saved?.media_id||displayUrl,url:displayUrl,mediaId:file?undefined:saved?.media_id,file:file||undefined,name:displayName}} onClose={()=>setViewerHost(null)} description={title} onSaveRotation={file&&!saving?rotated=>choose(rotated):undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : "file"} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost))}
       {payment && file && completion.paymentProofTypeError && <p role="alert" className="text-xs font-semibold text-destructive">{completion.paymentProofTypeError}</p>}
@@ -144,7 +144,11 @@ function DeliveryEvidencePicker({completion,saving,documents,documentsLoading,do
   const files=completion.deliveryEvidenceFiles;
   const add=(list:FileList|null)=>{for(const file of Array.from(list||[]))completion.chooseDeliveryEvidence(file);};
   const props={completion,saving,documents,documentsLoading,documentsError};
-  if (completion.deliveryFromLogistics) return <div className="rounded-lg border border-border p-3 text-sm"><p className="font-semibold">Evidência de entrega</p><p className="mt-1 text-xs text-muted-foreground">Foto registrada pelo motorista. Disponível nos documentos da OS.</p></div>;
+  if (completion.deliveryFromLogistics) return <div className="min-w-0 space-y-3 rounded-xl border border-border bg-muted/20 p-3 sm:p-4">
+    <p className="text-sm font-bold text-foreground">Evidência de entrega</p>
+    {saved.map(item=><OrderCompletionEvidencePicker key={item.id} {...props} kind="delivery" itemOnly deliverySaved={item}/>)}
+    {!saved.length && <p className="text-xs text-muted-foreground">{documentsLoading ? "Carregando evidência..." : completion.deliveryEvidenceAlreadyOnOrder ? "Evidência salva nos documentos da OS." : "Nenhum arquivo de entrega registrado."}</p>}
+  </div>;
   return <div className="min-w-0 space-y-3 rounded-xl border border-dashed border-border bg-muted/20 p-3 sm:p-4">
     <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-bold text-foreground">Evidência de entrega</p><span className={completion.deliveryEvidenceRequired?"text-[10px] font-semibold text-red-600 dark:text-red-400":"text-[10px] font-semibold text-muted-foreground"}>{completion.deliveryEvidenceRequired?"(obrigatório)":"(opcional)"}</span><span className="ml-auto text-xs tabular-nums text-muted-foreground">{files.length+saved.length} arquivo(s)</span></div>
     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{completion.deliveryEvidenceRequired?"Registre uma foto ou PDF que comprove a entrega antes de concluir a OS.":"Você pode registrar uma foto ou PDF da entrega do equipamento."} O arquivo ficará em Documentos → Anexos da OS.</p>
@@ -173,9 +177,10 @@ export function OrderCompletionEvidenceSection({ completion, saving }: {
     staleTime: 0,
   });
   const savedProps = { documents: completion.canAttachPaymentProof ? documents.data || [] : [], documentsLoading: documents.isPending && documents.isFetching, documentsError: documents.isError };
-  if (!completion.paymentProofEnabled && !completion.deliveryEvidenceEnabled) return null;
+  if (completion.paymentProofRequirementLoading) return <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><LoadingSpinner size="sm"/> Consultando requisitos de conclusão...</div>;
+  if (!completion.paymentProofEnabled && !completion.deliveryEvidenceEnabled && !completion.paymentProofRequirementError) return null;
   return <div className="space-y-3">
-    {completion.paymentProofRequirementError && <p role="alert" className="text-xs font-semibold text-destructive">Não foi possível verificar as evidências: {completion.paymentProofRequirementError}</p>}
+    {completion.paymentProofRequirementError && <p role="alert" className="text-xs font-semibold text-destructive">{completion.paymentProofRequirementError}</p>}
     {(documents.isPending && documents.isFetching && hasAttached) ? <div role="status" className="flex min-h-24 items-center justify-center gap-2 text-xs text-muted-foreground"><LoadingSpinner size="sm"/> Consultando evidências...</div> : <div className="grid min-w-0 gap-3 md:grid-cols-2">
       {completion.paymentProofEnabled && !completion.coverageFree && <OrderCompletionEvidencePicker completion={completion} saving={saving} {...savedProps} kind="payment" />}
       {completion.deliveryEvidenceEnabled && <DeliveryEvidencePicker completion={completion} saving={saving} {...savedProps} />}

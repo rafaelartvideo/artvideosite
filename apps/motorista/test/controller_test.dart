@@ -127,22 +127,22 @@ void main() {
     expect(c.message, contains('internet'));
   });
 
-  test('chegada: grupo no mesmo endereço confirma todos de uma vez', () async {
+  test('deslocamento: grupo no mesmo endereço prepara todas as operações', () async {
     await startJourney();
-    await c.confirmArrival(c.journey!.stops);
+    for (final stop in c.journey!.stops.toList()) { await c.startDisplacement(stop); }
     await settle();
-    expect(backend.ran.where((r) => r.startsWith('arrive')).length, 2);
-    expect(c.journey!.stops.every((s) => s.status == 'arrived'), isTrue);
+    expect(backend.ran.where((r) => r.startsWith('displacement')).length, 2);
+    expect(c.journey!.stops.every((s) => s.displacementAt != null), isTrue);
     expect(c.pendingCount, 0);
   });
 
-  test('segunda etapa exige a chegada confirmada e ao menos uma foto', () async {
+  test('confirmação exige deslocamento e ao menos uma foto', () async {
     await startJourney();
     final stop = c.journey!.stops.first;
     await c.confirmOperations([StopConfirmation(stop, recipient: 'Maria')], ['x.jpg']);
-    expect(c.message, contains('chegada'));
+    expect(c.message, contains('deslocamento'));
     c.clearMessage();
-    await c.confirmArrival([stop]);
+    await c.startDisplacement(stop);
     await settle();
     await c.confirmOperations([StopConfirmation(c.journey!.stops.first, recipient: 'Maria')], []);
     expect(c.message, contains('foto'));
@@ -151,7 +151,7 @@ void main() {
   test('coleta completa: foto guardada, enviada e sem duplicar', () async {
     await startJourney();
     final stop = c.journey!.stops.first;
-    await c.confirmArrival([stop]);
+    await c.startDisplacement(stop);
     await settle();
     final photo = await c.capturePhoto();
     expect(photo, isNotNull);
@@ -164,14 +164,29 @@ void main() {
     expect(backend.ran.where((r) => r.startsWith('confirm')).length, 1);
   });
 
+  test('entrega direta: deslocamento, comprovante e conclusão sem etapa de chegada', () async {
+    backend.snap = snapshotJson(jobs: [jobJson('d1', kind: 'delivery')]);
+    await c.refresh();
+    await startJourney();
+    await c.startDisplacement(c.journey!.stops.single);
+    await settle();
+    expect(stepFor(c.journey!.stops.single, journeyStarted: true), StopStep.confirmOperation);
+    final photo = await c.capturePhoto();
+    await c.confirmOperations([StopConfirmation(c.journey!.stops.single, recipient: 'Maria')], [photo!]);
+    await settle();
+    expect(c.journey!.stops.single.status, 'delivered');
+    expect(backend.ran.where((r) => r.startsWith('arrive')), isEmpty);
+    expect(backend.ran.where((r) => r.startsWith('confirm')).length, 1);
+  });
+
   test('offline: confirmações ficam pendentes, aparecem na tela e sincronizam uma única vez', () async {
     await startJourney();
     backend.offline = true;
     final stop = c.journey!.stops.first;
-    await c.confirmArrival([stop]);
+    await c.startDisplacement(stop);
     await settle();
     expect(c.pendingCount, 1);
-    expect(c.journey!.stops.first.status, 'arrived');
+    expect(c.journey!.stops.first.displacementAt, isNotNull);
     expect(c.journey!.stops.first.pendingSync, isTrue);
     expect(stepFor(c.journey!.stops.first, journeyStarted: true), StopStep.confirmOperation);
 
@@ -185,14 +200,14 @@ void main() {
     await c.drainOutbox();
     await c.drainOutbox();
     expect(c.pendingCount, 0);
-    expect(backend.ran.where((r) => r.startsWith('arrive')).length, 1);
+    expect(backend.ran.where((r) => r.startsWith('displacement')).length, 1);
     expect(backend.ran.where((r) => r.startsWith('confirm')).length, 1);
   });
 
   test('a fila sobrevive ao app ser fechado (novo controlador, mesma conta)', () async {
     await startJourney();
     backend.offline = true;
-    await c.confirmArrival([c.journey!.stops.first]);
+    await c.startDisplacement(c.journey!.stops.first);
     await settle();
     expect(c.pendingCount, 1);
     c.dispose();
@@ -200,7 +215,7 @@ void main() {
     c = build();
     await c.start();
     expect(c.pendingCount, 1);
-    expect(c.journey?.stops.first.status, 'arrived');
+    expect(c.journey?.stops.first.displacementAt, isNotNull);
     backend.offline = false;
     await c.drainOutbox();
     expect(c.pendingCount, 0);
@@ -209,7 +224,7 @@ void main() {
   test('encerrar com registros pendentes é recusado e o rastreamento continua', () async {
     await startJourney();
     backend.offline = true;
-    await c.confirmArrival([c.journey!.stops.first]);
+    await c.startDisplacement(c.journey!.stops.first);
     await settle();
     backend.offline = false;
     backend.runError = const PostgrestException(message: 'rejeitado', code: 'P0001');
@@ -271,7 +286,7 @@ void main() {
   test('encerrar o módulo preserva registros ainda não enviados', () async {
     await startJourney();
     backend.offline = true;
-    await c.confirmArrival([c.journey!.stops.first]);
+    await c.startDisplacement(c.journey!.stops.first);
     await settle();
     await c.shutdown();
     expect(await local.read('outbox_user-1'), isNotNull);
@@ -294,7 +309,7 @@ void main() {
   test('sessão recusada pelo servidor é repassada à sessão central', () async {
     await startJourney();
     backend.runError = const AuthException('jwt expired', statusCode: '401');
-    await c.confirmArrival([c.journey!.stops.first]);
+    await c.startDisplacement(c.journey!.stops.first);
     await settle();
     expect(expired, isNotEmpty);
   });
@@ -336,7 +351,7 @@ void main() {
   test('registro recusado pelo servidor vai para a lista de falhas, sem repetir', () async {
     await startJourney();
     backend.runError = const PostgrestException(message: 'Regra de negócio', code: 'P0001');
-    await c.confirmArrival([c.journey!.stops.first]);
+    await c.startDisplacement(c.journey!.stops.first);
     await settle();
     expect(c.failedOps.length, 1);
     expect(c.pendingCount, 0);

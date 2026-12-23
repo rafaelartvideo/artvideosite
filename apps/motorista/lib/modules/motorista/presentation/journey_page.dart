@@ -338,7 +338,6 @@ class StopGroupCard extends StatelessWidget {
     final started = journey.started;
     final steps = {for (final s in group.stops) s.id: stepFor(s, journeyStarted: started)};
     final toMove = group.stops.where((s) => canStartDisplacement(s, journeyStarted: started)).toList();
-    final toArrive = group.stops.where((s) => steps[s.id] == StopStep.confirmArrival).toList();
     final toConfirm = group.stops.where((s) => steps[s.id] == StopStep.confirmOperation).toList();
     final done = group.stops.every((s) => s.closed || s.driverDone);
     final multiple = group.stops.length > 1;
@@ -389,14 +388,6 @@ class StopGroupCard extends StatelessWidget {
                 onPressed: c.busy ? null : () => _move(toMove),
                 icon: const Icon(Icons.local_shipping_outlined, size: 18),
                 label: Text(toMove.any((s) => !s.isPickup) ? 'Saí para o endereço (carregado)' : 'Saí para o endereço'),
-              ),
-            ],
-            if (toArrive.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                onPressed: c.busy ? null : () => c.confirmArrival(toArrive),
-                icon: const Icon(Icons.where_to_vote_outlined, size: 18),
-                label: Text(toArrive.length > 1 ? 'Cheguei (${toArrive.length} equipamentos)' : 'Cheguei ao endereço'),
               ),
             ],
             if (toConfirm.isNotEmpty) ...[

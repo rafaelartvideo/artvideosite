@@ -58,3 +58,17 @@ test("campos identificadores configuráveis são consistentes no cadastro, na OS
   assert.match(repository,/link\.is_identifier/);
   assert.match(editor,/configuredIdentifiers\.length>0/);
 });
+
+test("entrega finalizada não exige foto retroativa; comprovante de pagamento permanece obrigatório conforme configuração",()=>{
+  const sql=read('supabase/migrations/20261223140500_logistics_completion_evidence.sql');
+  const ui=read('src/features/orders/presentation/OrderCompletionPaymentSection.tsx');
+  const hook=read('src/features/orders/application/useOrderCompletion.ts');
+  assert.match(sql,/status not in \('received','delivered','cancelled'\)/);
+  assert.doesNotMatch(sql.split('CREATE OR REPLACE FUNCTION public.get_order_completion_evidence_config_v1')[0],/private\.logistics_driver_photo/);
+  assert.match(sql,/v_delivery_required:=false/);
+  assert.match(sql,/COALESCE\(v_delivery_required,false\) AND NOT v_logistics_delivered/);
+  assert.match(sql,/v_payment_enabled AND COALESCE\(v_payment_required,false\) AND NOT v_covered_free/);
+  assert.match(ui,/if \(completion.deliveryFromLogistics\) return[\s\S]*?saved.map/);
+  assert.match(ui,/payment \|\| !completion.deliveryFromLogistics/);
+  assert.ok(hook.indexOf('setPaymentProofRequired(config.payment_required') < hook.indexOf('if (config.logistics_block_reason) throw'));
+});

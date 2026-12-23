@@ -440,28 +440,14 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     unawaited(drainOutbox());
   });
 
-  /// Etapa 1: chegada ao endereço (vale para todas as paradas do grupo informadas).
-  Future<void> confirmArrival(List<Stop> stops) => _action(() async {
-    final current = journey;
-    if (current == null) return;
-    final ready = stops.where((s) => stepFor(s, journeyStarted: current.started) == StopStep.confirmArrival).toList();
-    if (ready.isEmpty) return;
-    final fix = await _requireFix();
-    for (final stop in ready) {
-      await engine.enqueue(_op(OpKind.arrive, stop, payload: fix.toPayload()));
-    }
-    notifyListeners();
-    unawaited(drainOutbox());
-  });
-
-  /// Etapa 2: coleta/entrega confirmada com evidência fotográfica.
+  /// Confirmação única de coleta/entrega com evidência fotográfica.
   Future<void> confirmOperations(List<StopConfirmation> items, List<String> photoPaths) => _action(() async {
     final current = journey;
     if (current == null || items.isEmpty) return;
     if (photoPaths.isEmpty) throw StateError('Tire ao menos uma foto de evidência.');
     for (final item in items) {
       if (stepFor(item.stop, journeyStarted: current.started) != StopStep.confirmOperation) {
-        throw StateError('Confirme a chegada ao endereço antes de registrar a operação.');
+        throw StateError('Inicie o deslocamento antes de registrar a operação.');
       }
       if (item.recipient.trim().length < 2) {
         throw StateError('Informe quem entregou ou recebeu o equipamento.');

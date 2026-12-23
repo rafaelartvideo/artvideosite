@@ -125,11 +125,13 @@ test("solicitação cancelada permanece somente no histórico, sem resumo ou bad
  const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
  const declaration=workspace.match(/const active=rows\.find\(j=>!terminal\(j\)\);[\s\S]*?const latest=([^;]+);/);
  assert.ok(declaration);
- const select=new Function("rows","terminal","const active=rows.find(j=>!terminal(j));return "+declaration[1]);
+ const select=new Function("rows","terminal",`const active=rows.find(j=>!terminal(j));const delivered=rows.find(j=>j.kind==='delivery'&&j.status==='delivered');return `+declaration[1]);
  const terminal=j=>["received","delivered","cancelled"].includes(j.status);
- const cancelled={status:"cancelled"}, delivered={status:"delivered"}, requested={status:"requested"};
+ const cancelled={status:"cancelled"}, delivered={kind:"delivery",status:"delivered"}, requested={status:"requested"};
  assert.equal(select([cancelled],terminal),undefined);
- assert.equal(select([cancelled,delivered],terminal),undefined);
+ assert.equal(select([cancelled,delivered],terminal),delivered);
+ assert.match(workspace,/const canCreateRequest=canRequest&&jobs.isSuccess&&!active&&!delivered/);
+ assert.match(workspace,/\{canCreateRequest&&<>\s*<FSelect label="Operação"/);
  assert.equal(select([cancelled,requested],terminal),requested);
  assert.equal(select([delivered],terminal),delivered);
  assert.equal(select([],terminal),undefined);
@@ -161,4 +163,16 @@ test("modal de logística fecha sem trocar etapa e cria jornada com operação v
  assert.match(create,/await createJourney\(org,/);
  assert.match(create,/jobs:\[job.id\]/);
  assert.match(create,/originMode:"gps"/);
+});
+
+ test("confirmação direta preserva evidência, deslocamento, recebimento e proteção contra duplicidade",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20261223140000_logistics_direct_confirmation.sql",import.meta.url),"utf8");
+ assert.match(sql,/old.kind='pickup' and old.status in \('assigned','arrived'\) and new.status='collected'/);
+ assert.match(sql,/old.kind='delivery' and old.status in \('loaded','arrived'\) and new.status='delivered'/);
+ assert.match(sql,/old.kind='pickup' and old.status='collected' and new.status='received'/);
+ assert.match(sql,/logistics_displacements/);
+ assert.match(sql,/private.owns_logistics_shift/);
+ assert.match(sql,/j.kind='delivery' and j.status='delivered'/);
+ assert.match(sql,/private.logistics_driver_photo/);
+ assert.doesNotMatch(sql,/disable trigger/i);
 });

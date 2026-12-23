@@ -21,23 +21,25 @@ PendingOp op(String id, OpKind kind, String job, {OpState state = OpState.pendin
 );
 
 void main() {
-  group('passos da operação (duas etapas)', () {
+  group('passos da operação (confirmação única)', () {
     test('nada acontece antes de iniciar a jornada', () {
       expect(stepFor(stop('a'), journeyStarted: false), StopStep.waitingJourneyStart);
       expect(canStartDisplacement(stop('a'), journeyStarted: false), isFalse);
     });
 
-    test('coleta: chegada e depois confirmação', () {
-      expect(stepFor(stop('a'), journeyStarted: true), StopStep.confirmArrival);
+    test('coleta: deslocamento e confirmação com evidência', () {
+      expect(stepFor(stop('a'), journeyStarted: true), StopStep.startDisplacement);
+      expect(stepFor(stop('a', extra: {'displacement_at': '2026-12-22T12:01:00Z'}), journeyStarted: true), StopStep.confirmOperation);
       expect(stepFor(stop('a', status: 'arrived'), journeyStarted: true), StopStep.confirmOperation);
       expect(stepFor(stop('a', status: 'collected'), journeyStarted: true), StopStep.awaitingReception);
       expect(stepFor(stop('a', status: 'received'), journeyStarted: true), StopStep.done);
     });
 
-    test('entrega exige deslocamento (carregado) antes da chegada', () {
+    test('entrega exige deslocamento (carregado) antes da confirmação', () {
       final delivery = stop('d', kind: 'delivery');
       expect(stepFor(delivery, journeyStarted: true), StopStep.startDisplacement);
-      expect(stepFor(stop('d', kind: 'delivery', status: 'loaded'), journeyStarted: true), StopStep.confirmArrival);
+      expect(stepFor(stop('d', kind: 'delivery', status: 'loaded'), journeyStarted: true), StopStep.startDisplacement);
+      expect(stepFor(stop('d', kind: 'delivery', status: 'loaded', extra: {'displacement_at': '2026-12-22T12:01:00Z'}), journeyStarted: true), StopStep.confirmOperation);
       expect(stepFor(stop('d', kind: 'delivery', status: 'arrived'), journeyStarted: true), StopStep.confirmOperation);
       expect(stepFor(stop('d', kind: 'delivery', status: 'delivered'), journeyStarted: true), StopStep.done);
     });
@@ -50,7 +52,7 @@ void main() {
     });
 
     test('coleta nunca depende de liberação', () {
-      expect(stepFor(stop('c', released: false), journeyStarted: true), StopStep.confirmArrival);
+      expect(stepFor(stop('c', released: false), journeyStarted: true), StopStep.startDisplacement);
     });
 
     test('cancelada não tem ação', () {

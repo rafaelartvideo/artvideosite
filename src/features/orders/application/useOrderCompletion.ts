@@ -368,7 +368,6 @@ export function useOrderCompletion({
     try {
       const config = await getOrderCompletionEvidenceConfig(organizationId, serviceOrderId);
       if (paymentProofRequirementRequestRef.current !== requestId) return;
-      if (config.logistics_block_reason) throw new Error(config.logistics_block_reason);
       setDeliveryFromLogistics(config.delivery_from_logistics === true);
       setPaymentProofEnabled(config.payment_enabled && !freeCoverage);
       setPaymentProofRequired(config.payment_required && !freeCoverage);
@@ -377,13 +376,14 @@ export function useOrderCompletion({
       if (config.payment_enabled && !freeCoverage && !config.payment_attachment_type_id) {
         throw new Error("O comprovante de pagamento não está configurado para esta empresa.");
       }
-      if (config.delivery_enabled && !config.delivery_attachment_type_id) {
+      if (config.delivery_enabled && !config.delivery_from_logistics && !config.delivery_attachment_type_id) {
         throw new Error("A evidência de entrega não está configurada para esta empresa.");
       }
       setPaymentProofAttachmentTypeId(config.payment_attachment_type_id || "");
       setDeliveryEvidenceAttachmentTypeId(config.delivery_attachment_type_id || "");
       setPaymentProofAlreadyOnOrder(config.payment_attached);
       setDeliveryEvidenceAlreadyOnOrder(config.delivery_attached);
+      if (config.logistics_block_reason) throw new Error(config.logistics_block_reason);
     } catch (error) {
       if (paymentProofRequirementRequestRef.current === requestId) setPaymentProofRequirementError(formatError(error));
     } finally {
@@ -719,7 +719,7 @@ export function useOrderCompletion({
     }
     if (removingEvidenceRef.current) return;
     if (paymentProofRequirementLoading || paymentProofRequirementError) {
-      showToast({ msg: paymentProofRequirementError || "Verificando a exigência do comprovante de pagamento.", type: "error" });
+      showToast({ msg: paymentProofRequirementError || "Verificando os requisitos de conclusão.", type: "error" });
       return;
     }
     if (!coverageFree && paymentProofEnabled && paymentProofRequired && !paymentProofFile && !paymentProofAttached && !paymentProofAlreadyOnOrder) {
