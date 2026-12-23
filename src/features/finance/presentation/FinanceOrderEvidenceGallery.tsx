@@ -81,9 +81,12 @@ export function FinanceEvidenceViewer({ document, organizationId, onClose }: { d
         if(document.source_media_id)void client.invalidateQueries({queryKey:["crm-image-rotation",organizationId,document.source_media_id]});
         await client.invalidateQueries({queryKey:["finance"]});
       }:undefined}/>,host)
-    : createPortal(<div className="absolute right-4 top-16 z-[60] flex items-center gap-2 rounded-lg border border-border bg-card p-3 text-xs shadow-lg" role="status">
-      {query.isError ? <button type="button" onClick={()=>void query.refetch()}>Tentar novamente</button> : <LoaderCircle size={16} className="animate-spin" aria-label="Carregando arquivo"/>}
-      <button type="button" className="text-muted-foreground" onClick={onClose}><X size={14} className="inline-block mr-1 align-middle" aria-hidden="true"/>Fechar</button>
+    : createPortal(<div data-crm-media-overlay="true" role="dialog" aria-modal="true" aria-label="Visualizar arquivo"
+      className={`${host===host.ownerDocument.body?"fixed z-[200]":"absolute z-50"} pointer-events-auto inset-0 flex items-center justify-center bg-black/55`}>
+      <button type="button" onClick={onClose} aria-label="Fechar visualização" className="absolute right-4 top-4 z-10 rounded-full bg-black/65 p-2 text-white hover:bg-black/80"><X size={23}/></button>
+      {query.isError
+        ? <button type="button" onClick={()=>void query.refetch()} className="rounded-md bg-card px-3 py-2 text-sm font-semibold text-card-foreground">Tentar novamente</button>
+        : <LoaderCircle size={28} className="animate-spin text-white" role="status" aria-label="Carregando arquivo"/>}
     </div>,host))}</>;
 }
 
