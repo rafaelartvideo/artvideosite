@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import type { CaptureList, LiveSessionRow, Overview, ScreenConfig, ScreenPolicy, ScreensOverview, StreamSettings } from "../domain/screens-format";
+import type { UpdatePolicy, UpdatesOverview } from "../domain/updates-format";
 
 const rpc = (supabase as any).rpc.bind(supabase) as (name: string, args?: Record<string, unknown>) => Promise<{ data: any; error: { message?: string } | null }>;
 async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -22,8 +23,6 @@ export const saveScreenPolicy = (organizationId: string, policy: Partial<ScreenP
 export const setStationScreens = (workstationId: string, live: boolean | null, capture: boolean | null) =>
   call<null>("workstation_screen_station_set_v1", { p_workstation_id: workstationId, p_live: live, p_capture: capture });
 export const saveStreamSettings = (organizationId: string, settings: Partial<StreamSettings>) => call<StreamSettings>("workstation_stream_settings_save_v1", { p_organization_id: organizationId, p_settings: settings });
-export const saveUpdatePolicy = (organizationId: string, policy: { auto_update?: boolean; pinned_version?: string | null }) =>
-  call<{ auto_update: boolean; pinned_version: string | null }>("workstation_update_policy_save_v1", { p_organization_id: organizationId, p_policy: policy });
 export const requestStationUpdate = (organizationId: string, ids: string[]) => call<number>("workstation_update_request_v1", { p_organization_id: organizationId, p_workstation_ids: ids });
 export const getOverview = (organizationId: string) => call<Overview>("workstations_overview_v1", { p_organization_id: organizationId });
 export const getScreensOverview = (organizationId: string) => call<ScreensOverview>("workstation_screens_overview_v1", { p_organization_id: organizationId });
@@ -47,3 +46,12 @@ export const viewCaptures = (organizationId: string, ids: string[]) =>
   invoke<{ items: { id: string; url: string | null }[]; expiresInSeconds: number }>("workstation-capture-access", { organizationId, action: "view", ids }, "Não foi possível abrir as capturas.");
 export const deleteCaptures = (organizationId: string, ids: string[]) =>
   invoke<{ deleted: number }>("workstation-capture-access", { organizationId, action: "delete", ids }, "Não foi possível excluir as capturas.");
+
+// Atualizações do aplicativo Windows (política, versões publicadas e estado por estação).
+export const getUpdatesOverview = (organizationId: string) => call<UpdatesOverview>("workstation_updates_overview_v1", { p_organization_id: organizationId });
+export const saveUpdatePolicy = (organizationId: string, policy: Partial<UpdatePolicy>) =>
+  call<UpdatePolicy>("workstation_update_policy_save_v1", { p_organization_id: organizationId, p_policy: policy });
+export const requestStationUpdateCheck = (organizationId: string, ids: string[]) =>
+  call<number>("workstation_update_check_request_v1", { p_organization_id: organizationId, p_workstation_ids: ids });
+/** Atualiza o histórico de versões a partir do GitHub (a função confere a assinatura de cada versão e limita a consulta a 1 vez a cada 10 min). */
+export const refreshAppReleases = () => invoke<{ refreshed: boolean; reason?: string; count?: number }>("workstation-app-releases", {}, "Não foi possível consultar as versões publicadas.");

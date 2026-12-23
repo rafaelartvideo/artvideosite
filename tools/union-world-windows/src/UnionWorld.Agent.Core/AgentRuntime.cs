@@ -2,10 +2,13 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using UnionWorld.Agent.Core.Ipc;
+using UnionWorld.Agent.Core.Live;
+using UnionWorld.Agent.Core.Update;
 
 namespace UnionWorld.Agent.Core;
 
-public sealed class AgentRuntime
+public sealed class AgentRuntime : IAgentControlHandler
 {
     public static readonly TimeSpan SampleInterval = TimeSpan.FromSeconds(15);
     readonly IDeviceApi api;
@@ -18,6 +21,8 @@ public sealed class AgentRuntime
     readonly PresenceAccumulator presence = new();
     SyncPolicy policy = SyncPolicy.Off;
     bool monitoringAgent = true;
+    bool printAgent = true;
+    AgentStatus? current;
     string? name;
     bool? wasLocked;
     string? lastInventoryHash;
@@ -28,7 +33,7 @@ public sealed class AgentRuntime
     readonly ScreenServices? services;
     ScreenSync screenSync = ScreenSync.Off;
     string liveState = "active";
-    bool updateAck;
+    bool policyKnown;
 
     public bool Revoked { get; private set; }
     public ScreenSync Screen => screenSync;
@@ -65,8 +70,9 @@ public sealed class AgentRuntime
             var result = await api.SyncAsync(BuildPayload(now), ct).ConfigureAwait(false);
             if (result.Status == "revoked") { Revoked = true; services?.Live.Stop("revoked"); Publish("revoked", "Este computador foi desvinculado no CRM.", now); return; }
             AcknowledgeSent();
-            policy = result.Policy; name = result.Name; monitoringAgent = result.MonitoringAgent;
-            if (updateAck) updateAck = false;
+            policy = result.Policy; name = result.Name; monitoringAgent = result.MonitoringAgent; printAgent = result.PrintAgent;
+            services?.Update.ClearHandledFlags();
+            policyKnown = true;
             var received = result.Screen ?? ScreenSync.Off;
             // Sem monitoramento ativo nada de tela roda; a política de atualização vale sempre.
             screenSync = Collecting ? received : received with { LiveEnabled = false, CaptureEnabled = false, PendingSessions = Array.Empty<Guid>() };
@@ -97,8 +103,12 @@ public sealed class AgentRuntime
         try
         {
             if (Collecting) await services.Capture.TickAsync(screenSync, wasLocked ?? false, ct).ConfigureAwait(false);
-            var outcome = await services.Update.TickAsync(agentVersion, screenSync.AutoUpdate, screenSync.PinnedVersion, screenSync.UpdateRequested, services.Live.Busy, ct).ConfigureAwait(false);
-            if (screenSync.UpdateRequested && outcome is not UpdateOutcome.None and not UpdateOutcome.Launching) updateAck = true;
+            // Só atualiza depois de conhecer a política da empresa (modo, janela, pausa): sem sincronismo ainda, nada é instalado.
+            if (policyKnown)
+            {
+                var context = new UpdateContext(agentVersion, screenSync.Update, services.Live.Busy, services.UiOpen?.Invoke() ?? false, probe.IdleSeconds(), services.LocalUpdateMode?.Invoke());
+                await services.Update.TickAsync(context, ct).ConfigureAwait(false);
+            }
         }
         catch (DeviceAuthException) { /* o ciclo de sincronização trata e publica o erro de autorização */ }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
@@ -117,7 +127,12 @@ public sealed class AgentRuntime
         var events = new JsonArray();
         foreach (var e in inFlight) events.Add(new JsonObject { ["type"] = e.Type, ["at"] = e.At.ToString("O"), ["note"] = e.Note });
         if (events.Count > 0) payload["events"] = events;
-        if (updateAck) payload["update_ack"] = true;
+        if (services is not null)
+        {
+            payload["update"] = services.Update.State.ToReport();
+            if (services.Update.InstallRequestHandled) payload["update_ack"] = true;
+            if (services.Update.CheckRequestHandled) payload["update_check_ack"] = true;
+        }
         if (Collecting)
         {
             payload["windows_user"] = probe.WindowsUser;
@@ -159,8 +174,42 @@ public sealed class AgentRuntime
         inFlight = Array.Empty<PendingEvent>();
     }
 
-    void Publish(string state, string message, DateTimeOffset now) =>
-        publish(new AgentStatus(state, message, lastSyncOk, agentVersion, name, Collecting, store.Count(), now));
+    void Publish(string state, string message, DateTimeOffset now)
+    {
+        current = new AgentStatus(state, message, lastSyncOk, agentVersion, name, Collecting, store.Count(), now);
+        publish(current);
+    }
+
+    public void CheckUpdates() => services?.Update.RequestCheck();
+    public void ApproveUpdate() => services?.Update.Approve();
+
+    /// <summary>Foto do estado para a interface (diagnóstico, atualizações, módulos). Só números e textos curtos; nenhum segredo.</summary>
+    public JsonObject Snapshot()
+    {
+        var snapshot = new JsonObject { ["version"] = agentVersion, ["revoked"] = Revoked };
+        if (current is { } c)
+            snapshot["status"] = new JsonObject
+            {
+                ["state"] = c.State, ["message"] = c.Message, ["last_sync"] = c.LastSyncUtc?.ToString("O"), ["name"] = c.WorkstationName,
+                ["monitoring"] = c.MonitoringActive, ["pending"] = c.PendingEvents,
+            };
+        snapshot["modules"] = new JsonObject { ["print"] = printAgent, ["monitoring"] = monitoringAgent };
+        if (services is null) return snapshot;
+        var u = services.Update.State;
+        var update = new JsonObject
+        {
+            ["phase"] = u.Wire, ["installed"] = u.Installed, ["target"] = u.Target, ["progress"] = u.Progress, ["downloaded"] = u.DownloadedBytes, ["total"] = u.TotalBytes,
+            ["message"] = u.Message, ["checked_at"] = u.CheckedAt?.ToString("O"), ["mode"] = UpdateModes.Wire(u.Mode), ["channel"] = u.Channel,
+            ["notes"] = new JsonArray(u.Notes.Select(n => (JsonNode?)JsonValue.Create(n)).ToArray()),
+        };
+        snapshot["update"] = update;
+        var l = services.Live.Status;
+        snapshot["live"] = new JsonObject { ["active"] = l.Active, ["viewer"] = l.Viewer, ["path"] = l.Path, ["fps"] = l.Fps, ["kbps"] = l.Kbps, ["width"] = l.Width, ["note"] = l.Note, ["encoder"] = l.Encoder };
+        snapshot["capture"] = new JsonObject { ["last_result"] = services.Capture.LastResult, ["last_at"] = services.Capture.LastCaptureAt?.ToString("O") };
+        snapshot["screen"] = new JsonObject { ["live_enabled"] = screenSync.LiveEnabled, ["capture_enabled"] = screenSync.CaptureEnabled, ["backend"] = services.Screen.Backend };
+        snapshot["monitors"] = new JsonArray(services.Screen.Monitors().Select(m => (JsonNode?)new JsonObject { ["index"] = m.Index, ["name"] = m.Name, ["width"] = m.Width, ["height"] = m.Height, ["primary"] = m.Primary }).ToArray());
+        return snapshot;
+    }
 
     public async Task RunAsync(CancellationToken ct)
     {

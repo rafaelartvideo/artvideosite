@@ -1,0 +1,7 @@
+- Atualização automática: o aplicativo verifica sozinho, baixa em segundo plano com progresso e instala sem pedir novo vínculo nem login.
+- Atualizações conferidas por assinatura digital, SHA-256, tamanho e origem; pacote adulterado ou versão não autorizada é recusado.
+- Atualizador independente com recuperação: se a nova versão não iniciar, a anterior é restaurada automaticamente.
+- Três modos definidos pela empresa: automático, baixar e perguntar antes de instalar, ou somente manual.
+- Nunca interrompe uma transmissão de tela em andamento e respeita a janela de horário de instalação da empresa.
+- Novas telas: Atualizações, Configurações (início com o Windows, notificações, desvincular com conta autorizada) e Sobre.
+- Diagnóstico com conexão, vínculo, módulos, captura, transmissão e monitores.

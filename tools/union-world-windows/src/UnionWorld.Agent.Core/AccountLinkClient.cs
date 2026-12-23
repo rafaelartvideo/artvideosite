@@ -74,6 +74,25 @@ public sealed class AccountLinkClient(HttpClient http, string projectUrl, string
         return code!;
     }
 
+    /// <summary>
+    /// Desvinculação autorizada: a mesma função do CRM (workstation-revoke) revoga o computador com a permissão do usuário
+    /// (workstations.manage) e desativa a identidade do dispositivo. Só depois disso o aplicativo apaga as credenciais locais.
+    /// </summary>
+    public async Task RevokeAsync(string token, string workstationId, CancellationToken ct = default)
+    {
+        if (!Guid.TryParse(workstationId, out var id)) throw new EnrollmentException("Identificação do computador inválida.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, Base + "/functions/v1/workstation-revoke")
+        {
+            Content = JsonContent.Create(new { workstationId = id.ToString(), reason = "Desvinculado pelo aplicativo do computador" }, options: Json),
+        };
+        request.Headers.TryAddWithoutValidation("apikey", publishableKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        if (response.IsSuccessStatusCode) return;
+        throw new EnrollmentException(response.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized
+            ? "Sua conta não tem permissão para desvincular computadores desta empresa." : $"Não foi possível desvincular (HTTP {(int)response.StatusCode}). Tente novamente.", (int)response.StatusCode);
+    }
+
     public async Task SignOutAsync(string token, CancellationToken ct = default)
     {
         try { using var _ = await http.SendAsync(Request(HttpMethod.Post, "/auth/v1/logout", token), ct).ConfigureAwait(false); }

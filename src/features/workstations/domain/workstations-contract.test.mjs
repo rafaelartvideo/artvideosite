@@ -85,7 +85,7 @@ test("aplicativo Windows: sem keylogger, sem service role, sem comando arbitrár
   }
   // A leitura de tela existe somente na captura do Windows; o controle remoto de teclado e mouse não existe em lugar nenhum.
   const capturing = csharp.filter((file) => /CopyFromScreen|GraphicsCapture|BitBlt\s*\(/.test(read(file)));
-  assert.deepEqual(capturing.map((file) => file.split(/[\\/]/).pop()), ["GdiScreenCapture.cs"]);
+  assert.deepEqual(capturing.map((file) => file.split(/[\\/]/).pop()).sort(), ["GdiScreenCapture.cs", "WgcScreenCapture.cs"]);
   const scheduler = read("tools/union-world-windows/src/UnionWorld.Agent.Core/CaptureScheduler.cs");
   assert.ok(scheduler.includes("if (!policy.CaptureEnabled)") && scheduler.includes("if (sessionLocked)"));
   const live = read("tools/union-world-windows/src/UnionWorld.Agent.Core/Live/LiveSessionManager.cs");

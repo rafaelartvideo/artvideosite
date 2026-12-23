@@ -1,12 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <AssemblyName>UnionWorld-Agent</AssemblyName>
     <RootNamespace>UnionWorld.Agent</RootNamespace>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- libvpx (VP8) precisa estar ao lado do executável publicado; o conteúdo de projeto referenciado não entra na publicação em arquivo único. -->
+    <Content Include="$(NuGetPackageRoot)sipsorcerymedia.encoders\10.0.4\build\x64\vpxmd.dll" Link="vpxmd.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\UnionWorld.Agent.Windows\UnionWorld.Agent.Windows.csproj" />
     <ProjectReference Include="..\UnionWorld.Agent.Rtc\UnionWorld.Agent.Rtc.csproj" />

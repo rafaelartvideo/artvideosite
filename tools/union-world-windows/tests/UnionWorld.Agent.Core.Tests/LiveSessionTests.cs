@@ -43,7 +43,14 @@ sealed class FakeRealtime : IRealtimeConnection
 
 sealed class FakeScreen : IScreenCapture
 {
-    public int Captures;
+    public int Captures, RawCaptures, Released;
+    public string Backend => "fake";
+    public RawFrame? CaptureRaw(int monitorIndex, int maxWidth)
+    {
+        Interlocked.Increment(ref RawCaptures);
+        return new RawFrame(new byte[16 * 8 * 4], 16, 8, true);
+    }
+    public void Release() => Interlocked.Increment(ref Released);
     public IReadOnlyList<MonitorInfo> Monitors() => new[] { new MonitorInfo(0, "A", 1920, 1080, true), new MonitorInfo(1, "B", 1280, 720, false) };
     public ScreenFrame? Capture(int monitorIndex, int maxWidth, int quality)
     {
@@ -71,6 +78,9 @@ sealed class FakePeer : IRtcPeer
     public ConcurrentQueue<string> Text { get; } = new();
     public bool Disposed; public string? Offer; public int Candidates; public bool AutoAck = true;
     public long BufferedBytes => 0;
+    public string? VideoCodec { get; set; }
+    public ConcurrentQueue<(int Kbps, int Fps)> Video { get; } = new();
+    public int SendVideo(RawFrame frame, int targetKbps, int fps) { Video.Enqueue((targetKbps, fps)); return 1200; }
     public Task<string> AnswerAsync(string offerSdp, IReadOnlyList<IceServer> servers, bool relayOnly, CancellationToken ct)
     {
         Offer = offerSdp; Servers = servers;
@@ -96,7 +106,8 @@ sealed class FakePeer : IRtcPeer
 sealed class FakePeers : IRtcPeerFactory
 {
     public FakePeer? Last;
-    public IRtcPeer Create() => Last = new FakePeer();
+    public bool Video;
+    public IRtcPeer Create() => Last = new FakePeer { VideoCodec = Video ? "vp8" : null };
 }
 
 public class LiveSessionTests
@@ -170,6 +181,54 @@ public class LiveSessionTests
         Assert.Equal(1, rig.Indicator.Hidden);
         Assert.True(peer.Disposed);
         Assert.Equal("viewer_closed", rig.Gateway.LastArgs["workstation_live_end_v1"]["p_reason"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Video_negociado_envia_quadros_pela_trilha_sem_jpeg_e_libera_a_captura_ao_encerrar()
+    {
+        var rig = new Rig(); rig.Peers.Video = true;
+        rig.Manager.Start(Session);
+        await Until(() => rig.Realtime.Channels.ContainsKey($"wslive:{Session}"));
+        rig.Channel.Raise("offer", new JsonObject { ["sdp"] = "v=0 offer" });
+        await Until(() => rig.Peers.Last is { } p && p.Video.Count >= 2);
+        var peer = rig.Peers.Last!;
+        Assert.Contains(peer.Text, t => t.Contains("\"hello\"") && t.Contains("\"encoder\":\"vp8\""));
+        Assert.True(peer.Binary.IsEmpty, "com vídeo negociado nenhum quadro JPEG vai pelo canal de dados");
+        Assert.Equal(0, rig.Screen.Captures);
+        peer.Viewer("""{"t":"rx","loss":0,"jitter":5,"rtt":30}""");
+        peer.Viewer("""{"t":"bye"}""");
+        await rig.Manager.WaitIdleAsync(TimeSpan.FromSeconds(5));
+        Assert.True(rig.Screen.Released >= 1);
+        Assert.Equal("vp8", rig.Gateway.LastArgs["workstation_live_report_v1"]["p_stats"]!["encoder"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Video_reduz_a_taxa_de_bits_quando_o_visualizador_relata_perda()
+    {
+        var rig = new Rig(); rig.Peers.Video = true;
+        rig.Manager.Start(Session);
+        await Until(() => rig.Realtime.Channels.ContainsKey($"wslive:{Session}"));
+        rig.Channel.Raise("offer", new JsonObject { ["sdp"] = "v=0 offer" });
+        await Until(() => rig.Peers.Last is { } p && p.Video.Count >= 1);
+        var peer = rig.Peers.Last!;
+        peer.Video.TryPeek(out var before);
+        for (var i = 0; i < 4; i++) peer.Viewer("""{"t":"rx","loss":0.12,"jitter":400,"rtt":900}""");
+        await Until(() => peer.Video.Any(v => v.Kbps < before.Kbps));
+        Assert.True(peer.Video.Last().Kbps >= 80);
+        rig.Manager.Stop("test");
+        await rig.Manager.WaitIdleAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Video_sem_relatorios_do_visualizador_encerra_por_travamento()
+    {
+        var rig = new Rig(); rig.Peers.Video = true;
+        var manager = new LiveSessionManager(rig.Gateway, rig.Realtime, rig.Screen, rig.Indicator, rig.Peers) { StallTimeout = TimeSpan.FromMilliseconds(300), ReportEvery = TimeSpan.FromSeconds(30) };
+        manager.Start(Session);
+        await Until(() => rig.Realtime.Channels.ContainsKey($"wslive:{Session}"));
+        rig.Channel.Raise("offer", new JsonObject { ["sdp"] = "v=0 offer" });
+        await manager.WaitIdleAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("stalled", rig.Gateway.LastArgs["workstation_live_end_v1"]["p_reason"]!.GetValue<string>());
     }
 
     [Fact]

@@ -11,19 +11,26 @@ public sealed class TrayHost : ApplicationContext
     readonly NotifyIcon icon;
     readonly ToolStripMenuItem statusItem = new("Iniciando…") { Enabled = false };
     readonly ToolStripMenuItem liveItem = new("Sem transmissão de tela") { Enabled = false };
+    readonly ToolStripMenuItem installItem = new("Instalar atualização") { Visible = false };
     readonly Control marshal = new();
 
     public Control Marshal => marshal;
 
-    public TrayHost(string appFolder, Action requestExit)
+    public TrayHost(string appFolder, Action requestExit, Action? checkUpdates = null, Action? installUpdate = null)
     {
         marshal.CreateControl(); _ = marshal.Handle;
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Abrir Union World", null, (_, _) =>
+        void OpenApp(string? page)
         {
             var exe = Path.Combine(appFolder, "UnionWorld.exe");
-            if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
-        });
+            if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Arguments = page is null ? "" : "--page " + page });
+        }
+        menu.Items.Add("Abrir Union World", null, (_, _) => OpenApp(null));
+        menu.Items.Add("Atualizações…", null, (_, _) => OpenApp("updates"));
+        menu.Items.Add("Verificar atualizações agora", null, (_, _) => checkUpdates?.Invoke());
+        installItem.Click += (_, _) => installUpdate?.Invoke();
+        menu.Items.Add(installItem);
+        menu.Items.Add("Configurações…", null, (_, _) => OpenApp("settings"));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(statusItem); menu.Items.Add(liveItem);
         menu.Items.Add(new ToolStripSeparator());
@@ -33,6 +40,21 @@ public sealed class TrayHost : ApplicationContext
                 "Union World", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) requestExit();
         });
         icon = new NotifyIcon { Icon = LoadIcon(appFolder), Text = "Union World", ContextMenuStrip = menu, Visible = true };
+        icon.DoubleClick += (_, _) => OpenApp(null);
+    }
+
+    /// <summary>Notificação nativa do Windows (central de ações). Texto curto, sem dados pessoais.</summary>
+    public void Notify(string title, string text)
+    {
+        if (marshal.IsDisposed) return;
+        try { marshal.BeginInvoke(() => { icon.BalloonTipTitle = title; icon.BalloonTipText = text; icon.BalloonTipIcon = ToolTipIcon.Info; icon.ShowBalloonTip(8000); }); } catch (InvalidOperationException) { }
+    }
+
+    /// <summary>Mostra "Instalar atualização" no menu somente quando há versão baixada aguardando confirmação.</summary>
+    public void SetInstallPending(bool pending, string? version)
+    {
+        if (marshal.IsDisposed) return;
+        try { marshal.BeginInvoke(() => { installItem.Visible = pending; installItem.Text = version is null ? "Instalar atualização" : $"Instalar a versão {version}"; }); } catch (InvalidOperationException) { }
     }
 
     static Icon LoadIcon(string appFolder)

@@ -3,12 +3,17 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Union World">
   <NavigationView x:Name="Nav" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" PaneDisplayMode="Left"
-                  OpenPaneLength="200" SelectionChanged="OnSelectionChanged">
+                  OpenPaneLength="220" SelectionChanged="OnSelectionChanged">
     <NavigationView.MenuItems>
       <NavigationViewItem Content="Início" Tag="home" Icon="Home" />
+      <NavigationViewItem Content="Atualizações" Tag="updates" Icon="Download" />
       <NavigationViewItem Content="Vincular computador" Tag="link" Icon="Link" />
       <NavigationViewItem Content="Diagnóstico" Tag="diagnostics" Icon="Repair" />
     </NavigationView.MenuItems>
+    <NavigationView.FooterMenuItems>
+      <NavigationViewItem Content="Configurações" Tag="settings" Icon="Setting" />
+      <NavigationViewItem Content="Sobre" Tag="about" Icon="Help" />
+    </NavigationView.FooterMenuItems>
     <Frame x:Name="ContentFrame" />
   </NavigationView>
 </Window>

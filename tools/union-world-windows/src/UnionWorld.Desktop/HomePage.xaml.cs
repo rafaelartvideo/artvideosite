@@ -20,7 +20,7 @@ public sealed partial class HomePage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e) { Refresh(); timer.Start(); }
     protected override void OnNavigatedFrom(NavigationEventArgs e) => timer.Stop();
 
-    void Refresh()
+    async void Refresh()
     {
         loading = true;
         var linked = Services.IsLinked();
@@ -53,6 +53,28 @@ public sealed partial class HomePage : Page
         MonitoringText.Text = status is null ? "—" : status.MonitoringActive ? "Ativo (política da empresa)" : "Desativado pela empresa";
         QueueText.Text = status?.PendingEvents.ToString() ?? "—";
         VersionText.Text = status?.AgentVersion ?? "—";
+        // Atualização disponível e módulos ativos vêm do agente (mesmo canal local do Diagnóstico); sem agente, fica sem o aviso.
+        UpdateBar.IsOpen = false; ModulesText.Text = "—";
+        if (running)
+        {
+            try
+            {
+                var snapshot = await Services.SnapshotAsync();
+                var modules = snapshot?["modules"] as System.Text.Json.Nodes.JsonObject;
+                if (modules is not null) ModulesText.Text = $"impressão: {(modules["print"]?.GetValue<bool>() == true ? "ativa" : "desligada")} · monitoramento: {(modules["monitoring"]?.GetValue<bool>() == true ? "ativo" : "desligado")}";
+                var screen = snapshot?["screen"] as System.Text.Json.Nodes.JsonObject;
+                if (screen is not null && modules?["monitoring"]?.GetValue<bool>() == true)
+                    ModulesText.Text += $" · tela ao vivo: {(screen["live_enabled"]?.GetValue<bool>() == true ? "permitida" : "desligada")} · capturas: {(screen["capture_enabled"]?.GetValue<bool>() == true ? "ativas" : "desligadas")}";
+                var update = snapshot?["update"] as System.Text.Json.Nodes.JsonObject;
+                var phase = update?["phase"]?.GetValue<string>() ?? "idle";
+                if (phase is not ("idle" or "up_to_date" or "checking"))
+                {
+                    var (severity, title) = UpdatesPage.Describe(phase, update?["target"]?.GetValue<string>());
+                    UpdateBar.Severity = severity; UpdateBar.Title = title; UpdateBar.IsOpen = true;
+                }
+            }
+            catch (IOException) { }
+        }
         AutoStartSwitch.IsOn = AutoStart.IsEnabled();
         AutoStartSwitch.IsEnabled = linked;
         StartButton.IsEnabled = linked && !running;
@@ -65,6 +87,8 @@ public sealed partial class HomePage : Page
         if (loading) return;
         AutoStart.Set(AutoStartSwitch.IsOn, Services.AgentExecutable);
     }
+
+    void OnOpenUpdates(object sender, RoutedEventArgs e) => MainWindow.GoTo?.Invoke("updates");
 
     void OnStart(object sender, RoutedEventArgs e) { Services.StartAgent(); Refresh(); }
     void OnStop(object sender, RoutedEventArgs e) { Services.StopAgent(); Refresh(); }

@@ -6,4 +6,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
   </ItemGroup>
+  <ItemGroup Condition="'$(UwUpdatePublicKey)' != ''">
+    <!-- Só para o teste ponta a ponta no CI: a compilação de teste confia numa chave descartável. A compilação oficial nunca define isto. -->
+    <AssemblyMetadata Include="UnionWorld.UpdatePublicKey" Value="$(UwUpdatePublicKey)" />
+  </ItemGroup>
 </Project>

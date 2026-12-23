@@ -1,4 +1,7 @@
+using System.Text.RegularExpressions;
 using SIPSorcery.Net;
+using SIPSorceryMedia.Abstractions;
+using SIPSorceryMedia.Encoders;
 using UnionWorld.Agent.Core.Live;
 using IceServer = UnionWorld.Agent.Core.Live.IceServer;
 
@@ -13,6 +16,9 @@ public sealed class SipSorceryPeer : IRtcPeer
     RTCPeerConnection? pc;
     RTCDataChannel? channel;
     readonly object gate = new();
+    VpxVideoEncoder? encoder;
+    long lastKeyFrameAt;
+    int encodedWidth, encodedHeight;
 
     public event Action<string, string?, int?>? LocalCandidate;
     public event Action<string>? StateChanged;
@@ -21,6 +27,43 @@ public sealed class SipSorceryPeer : IRtcPeer
     public event Action? ChannelOpened;
 
     public long BufferedBytes => (long)(channel?.bufferedAmount ?? 0);
+    public string? VideoCodec { get; private set; }
+    public string? LastVideoError { get; private set; }
+
+    /// <summary>Procura VP8 no trecho de vídeo da oferta; devolve o tipo de payload ou null (o visualizador não aceita vídeo).</summary>
+    static int? Vp8PayloadType(string sdp)
+    {
+        var video = sdp.IndexOf("m=video", StringComparison.Ordinal);
+        if (video < 0) return null;
+        var rest = sdp[video..];
+        var next = rest.IndexOf("\nm=", 1, StringComparison.Ordinal);
+        if (next > 0) rest = rest[..next];
+        var match = Regex.Match(rest, @"a=rtpmap:(\d+) VP8/90000", RegexOptions.IgnoreCase);
+        return match.Success && int.TryParse(match.Groups[1].Value, out var pt) ? pt : null;
+    }
+
+    /// <summary>Codifica (VP8, por software) e envia um quadro pela trilha de vídeo. Taxa de bits e quadros-chave periódicos para recuperar perdas.</summary>
+    public int SendVideo(RawFrame frame, int targetKbps, int fps)
+    {
+        RTCPeerConnection? connection; lock (gate) connection = pc;
+        if (connection is null || VideoCodec is null) { LastVideoError = "sem conexão ou sem codec"; return 0; }
+        if (connection.connectionState != RTCPeerConnectionState.connected) { LastVideoError = "estado " + connection.connectionState; return 0; }
+        try
+        {
+            encoder ??= new VpxVideoEncoder();
+            encoder.TargetKbps = (uint)Math.Clamp(targetKbps, 50, 8000);
+            var now = Environment.TickCount64;
+            if (frame.Width != encodedWidth || frame.Height != encodedHeight || now - lastKeyFrameAt > 3000)
+            {
+                encoder.ForceKeyFrame(); lastKeyFrameAt = now; encodedWidth = frame.Width; encodedHeight = frame.Height;
+            }
+            var sample = encoder.EncodeVideo(frame.Width, frame.Height, frame.Bgra, VideoPixelFormatsEnum.Bgra, VideoCodecsEnum.VP8);
+            if (sample is null || sample.Length == 0) return 0;
+            connection.SendVideo((uint)(90000 / Math.Max(1, fps)), sample);
+            return sample.Length;
+        }
+        catch (Exception e) { LastVideoError = e.GetType().Name + ": " + e.Message; return 0; }
+    }
 
     public async Task<string> AnswerAsync(string offerSdp, IReadOnlyList<IceServer> servers, bool relayOnly, CancellationToken ct)
     {
@@ -62,6 +105,12 @@ public sealed class SipSorceryPeer : IRtcPeer
             };
             if (dc.readyState == RTCDataChannelState.open) ChannelOpened?.Invoke();
         };
+        if (Vp8PayloadType(offerSdp) is { } payload)
+        {
+            // O navegador aceita VP8: a tela segue como trilha de vídeo (SRTP); o canal de dados fica só para controle.
+            connection.addTrack(new MediaStreamTrack(new VideoFormat(VideoCodecsEnum.VP8, payload), MediaStreamStatusEnum.SendOnly));
+            VideoCodec = "vp8";
+        }
         var result = connection.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.offer, sdp = offerSdp });
         if (result != SetDescriptionResultEnum.OK) throw new InvalidOperationException("Oferta WebRTC recusada: " + result);
         var answer = connection.createAnswer();
@@ -111,6 +160,8 @@ public sealed class SipSorceryPeer : IRtcPeer
     {
         RTCPeerConnection? connection; lock (gate) { connection = pc; pc = null; channel = null; }
         try { connection?.Close("fim da transmissão"); } catch (Exception) { }
+        try { encoder?.Dispose(); } catch (Exception) { }
+        encoder = null;
         return ValueTask.CompletedTask;
     }
 }

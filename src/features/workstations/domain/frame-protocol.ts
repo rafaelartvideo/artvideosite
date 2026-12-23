@@ -78,3 +78,25 @@ export const ackMessage = (frameId: number) => JSON.stringify({ t: "ack", id: fr
 export const profileMessage = (profile: "thumb" | "normal" | "full") => JSON.stringify({ t: "profile", p: profile });
 export const monitorMessage = (index: number) => JSON.stringify({ t: "monitor", i: index });
 export const byeMessage = () => JSON.stringify({ t: "bye" });
+
+/** Contadores acumulados da trilha de vídeo recebida (RTCInboundRtpStreamStats). */
+export type InboundVideoCounters = { bytes: number; packets: number; lost: number; frames: number; at: number };
+export type VideoRxSample = { loss: number; kbps: number; fps: number };
+
+/** Perda, taxa de bits e quadros por segundo no intervalo entre duas leituras (nunca negativos nem acima do possível). */
+export function videoRxSample(previous: InboundVideoCounters | null, current: InboundVideoCounters): VideoRxSample {
+  if (!previous || current.at <= previous.at) return { loss: 0, kbps: 0, fps: 0 };
+  const seconds = (current.at - previous.at) / 1000;
+  const packets = Math.max(0, current.packets - previous.packets);
+  const lost = Math.max(0, current.lost - previous.lost);
+  const loss = packets + lost > 0 ? Math.min(1, lost / (packets + lost)) : 0;
+  return {
+    loss: Math.round(loss * 1000) / 1000,
+    kbps: Math.round((Math.max(0, current.bytes - previous.bytes) * 8) / 1000 / seconds),
+    fps: Math.round((Math.max(0, current.frames - previous.frames) / seconds) * 10) / 10,
+  };
+}
+
+/** O navegador informa o que realmente chegou para o computador ajustar a taxa de bits (perda em fração 0–1, jitter e RTT em ms). */
+export const rxMessage = (loss: number, jitterMs: number, rttMs: number) =>
+  JSON.stringify({ t: "rx", loss: Math.min(1, Math.max(0, loss)), jitter: Math.min(10_000, Math.max(0, Math.round(jitterMs))), rtt: Math.min(60_000, Math.max(0, Math.round(rttMs))) });

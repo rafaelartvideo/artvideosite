@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Cpu, Image as ImageIcon, LayoutDashboard, Link2, Monitor, MonitorPlay, Settings2, Wifi, WifiOff } from "lucide-react";
+import { Activity, Cpu, DownloadCloud, Image as ImageIcon, LayoutDashboard, Link2, Monitor, MonitorPlay, Settings2, Wifi, WifiOff } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminCard, AdminDialog, PageHeader, Section } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
@@ -20,9 +20,10 @@ import { isOutdated } from "../domain/screens-format";
 import { OverviewTab, useLatestWindowsVersion } from "./OverviewTab";
 import { LiveTab } from "./LiveTab";
 import { CapturesTab } from "./CapturesTab";
-import { PrivacySection, ScreenPolicySection, StreamSection, UpdatesSection, useScreenConfig } from "./ScreenSettings";
+import { UpdatesTab } from "./UpdatesTab";
+import { PrivacySection, ScreenPolicySection, StreamSection, useScreenConfig } from "./ScreenSettings";
 
-type Tab = "overview" | "live" | "captures" | "computers" | "activity" | "settings";
+type Tab = "overview" | "live" | "captures" | "computers" | "updates" | "activity" | "settings";
 const dayText = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 
 export function WorkstationsPage() {
@@ -37,12 +38,13 @@ export function WorkstationsPage() {
   const canStream = hasPermission("workstations.stream.manage");
   const canUpdates = hasPermission("workstations.updates.manage");
   const canAudit = hasPermission("workstations.audit.view");
-  const showSettings = canSettings || canStream || canUpdates || canAudit;
+  const showSettings = canSettings || canStream || canAudit;
   const tabs = useMemo(() => [
     { id: "overview" as const, label: "Visão geral", Icon: LayoutDashboard },
     ...(canLive ? [{ id: "live" as const, label: "Monitoramento ao vivo", Icon: MonitorPlay }] : []),
     ...(canCaptures ? [{ id: "captures" as const, label: "Capturas", Icon: ImageIcon }] : []),
     { id: "computers" as const, label: "Estações", Icon: Monitor },
+    { id: "updates" as const, label: "Atualizações", Icon: DownloadCloud },
     ...(canMonitor ? [{ id: "activity" as const, label: "Atividade", Icon: Activity }] : []),
     ...(showSettings ? [{ id: "settings" as const, label: "Configurações", Icon: Settings2 }] : []),
   ], [canLive, canCaptures, canMonitor, showSettings]);
@@ -56,12 +58,12 @@ export function WorkstationsPage() {
     {tab === "live" && canLive && <LiveTab organizationId={activeOrganizationId} canLive={canLive} canCaptures={canCaptures} />}
     {tab === "captures" && canCaptures && <CapturesTab organizationId={activeOrganizationId} canDelete={canDeleteCaptures} />}
     {tab === "computers" && <ComputersTab organizationId={activeOrganizationId} canManage={canManage} canMonitor={canMonitor} />}
+    {tab === "updates" && <UpdatesTab organizationId={activeOrganizationId} canManage={canUpdates} />}
     {tab === "activity" && canMonitor && <ActivityTab organizationId={activeOrganizationId} />}
     {tab === "settings" && showSettings && <div className="space-y-6">
       {canSettings && <SettingsTab organizationId={activeOrganizationId} />}
       {canSettings && <ScreenPolicySection organizationId={activeOrganizationId} />}
       {(canStream || canSettings) && <StreamSection organizationId={activeOrganizationId} />}
-      {(canUpdates || canSettings) && <UpdatesSection organizationId={activeOrganizationId} />}
       <PrivacySection />
       {canAudit && <LiveSessionsAudit organizationId={activeOrganizationId} />}
     </div>}

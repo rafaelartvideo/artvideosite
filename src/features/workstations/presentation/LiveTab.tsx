@@ -62,6 +62,7 @@ function StationCard({ organizationId, station, canLive, canCaptures, onWatch }:
 
 function LiveDialog({ station, onClose }: { station: ScreenStation; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<LiveViewer | null>(null);
   const [status, setStatus] = useState<ViewerStatus>(initialStatus);
@@ -72,6 +73,7 @@ function LiveDialog({ station, onClose }: { station: ScreenStation; onClose: () 
     let cancelled = false;
     const viewer = new LiveViewer(station.id, 0, "normal", {
       onStatus: next => { if (!cancelled) setStatus(next); },
+      onStream: stream => { const video = videoRef.current; if (video && video.srcObject !== stream) video.srcObject = stream; },
       onFrame: bitmap => {
         const canvas = canvasRef.current;
         if (!canvas || cancelled) { bitmap.close(); return; }
@@ -107,7 +109,8 @@ function LiveDialog({ station, onClose }: { station: ScreenStation; onClose: () 
     </div>
     {status.notice && live && <p className="text-xs text-muted-foreground">Aviso exibido no computador: “{status.notice}”</p>}
     <div ref={stageRef} className="relative grid min-h-[240px] place-items-center overflow-hidden rounded-md border border-border bg-black">
-      <canvas ref={canvasRef} className={`max-h-[70vh] w-full object-contain ${live ? "" : "invisible absolute"}`} aria-label={`Tela de ${station.name}`} />
+      <canvas ref={canvasRef} className={`max-h-[70vh] w-full object-contain ${live && status.encoder === "jpeg" ? "" : "invisible absolute"}`} aria-label={`Tela de ${station.name}`} />
+      <video ref={videoRef} autoPlay muted playsInline className={`max-h-[70vh] w-full object-contain ${live && status.encoder !== "jpeg" ? "" : "invisible absolute"}`} aria-label={`Tela de ${station.name} (vídeo)`} />
       {!live && <p role="status" className="p-6 text-center text-sm text-white/80">{status.message ?? "Conectando…"}</p>}
     </div>
     {(status.state === "failed" || turnMissing) && <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">

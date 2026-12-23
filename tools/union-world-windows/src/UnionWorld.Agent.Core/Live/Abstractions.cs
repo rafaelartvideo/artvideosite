@@ -7,11 +7,20 @@ public sealed record MonitorInfo(int Index, string Name, int Width, int Height, 
 /// <summary>Um quadro já reduzido e codificado em JPEG. <paramref name="Changed"/> é falso quando a tela não mudou desde o último quadro.</summary>
 public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height, bool Changed);
 
+/// <summary>Quadro sem compressão (BGRA, 4 bytes por pixel) já reduzido, entregue ao codificador de vídeo.</summary>
+public sealed record RawFrame(byte[] Bgra, int Width, int Height, bool Changed);
+
 /// <summary>Captura de tela (Windows: Graphics Capture ou GDI). Retorna null quando a tela não está disponível (sessão bloqueada, área protegida).</summary>
 public interface IScreenCapture
 {
     IReadOnlyList<MonitorInfo> Monitors();
     ScreenFrame? Capture(int monitorIndex, int maxWidth, int quality);
+    /// <summary>Quadro BGRA reduzido para o codificador de vídeo (null quando a tela não está disponível).</summary>
+    RawFrame? CaptureRaw(int monitorIndex, int maxWidth);
+    /// <summary>Libera sessões de captura mantidas abertas (chamado quando não há visualizador nem captura agendada).</summary>
+    void Release();
+    /// <summary>Nome do mecanismo em uso (wgc ou gdi), para o diagnóstico.</summary>
+    string Backend { get; }
 }
 
 /// <summary>Aviso permanente e visível no computador enquanto a tela está sendo transmitida.</summary>
@@ -38,6 +47,10 @@ public interface IRtcPeer : IAsyncDisposable
     void SendBinary(ReadOnlyMemory<byte> data);
     void SendText(string text);
     long BufferedBytes { get; }
+    /// <summary>Codec de vídeo negociado (vp8) ou null quando o visualizador só aceita o canal de dados (JPEG).</summary>
+    string? VideoCodec { get; }
+    /// <summary>Codifica e envia um quadro pela trilha de vídeo; devolve os bytes enviados (0 se nada foi enviado).</summary>
+    int SendVideo(RawFrame frame, int targetKbps, int fps);
     PeerStats Stats();
 }
 
@@ -47,7 +60,7 @@ public interface IRtcPeerFactory
 }
 
 /// <summary>Estado da transmissão exibido no status do agente e no diagnóstico.</summary>
-public sealed record LiveStatus(bool Active, string? Viewer, string? Path, double RttMs, int Fps, int Kbps, int Width, string? Note);
+public sealed record LiveStatus(bool Active, string? Viewer, string? Path, double RttMs, int Fps, int Kbps, int Width, string? Note, string? Encoder = null);
 
 public static class JsonExt
 {

@@ -38,7 +38,7 @@ VersionInfoVersion={#MyAppVersion}
 VersionInfoCompany=Union World
 VersionInfoDescription=Instalador do Union World para Windows
 VersionInfoProductName=Union World
-UsePreviousTasks=no
+UsePreviousTasks=yes
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -59,3 +59,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; Atualização silenciosa: o agente volta a rodar sozinho (instalação interativa abre o aplicativo pela caixa acima).
 Filename: "{app}\UnionWorld-Agent.exe"; Parameters: "--background"; Flags: nowait runasoriginaluser skipifnotsilent
 Filename: "{app}\UnionWorld.exe"; Description: "Abrir o Union World"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[UninstallDelete]
+; Ao desinstalar, saem também a cópia do atualizador, os pacotes baixados e o backup de reversão (centenas de MB). Credenciais, vínculo
+; e preferências ficam de propósito: reinstalar não exige vincular de novo. Atualizar não passa por aqui (é uma instalação por cima).
+Type: filesandordirs; Name: "{localappdata}\UnionWorld\Windows\updater"
+Type: filesandordirs; Name: "{localappdata}\UnionWorld\Windows\updates"
+Type: filesandordirs; Name: "{localappdata}\UnionWorld\Windows\rollback"

@@ -13,9 +13,19 @@ public static class OfficialProject
     /// Chave pública (ECDSA P-256, SPKI em Base64) que autentica o manifesto de atualização. A chave privada existe apenas como
     /// segredo do GitHub Actions; sem a assinatura válida nenhum instalador é executado.
     /// </summary>
-    public const string UpdatePublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEouLyvd3nYOaIcT//0wUND1q3DdN/FCRvwNDzJo4fSpwNtpS6tYaW3RImbc39+k8ZmDqb5ttn7cRzysi2HkbBYw==";
+    const string OfficialUpdatePublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEouLyvd3nYOaIcT//0wUND1q3DdN/FCRvwNDzJo4fSpwNtpS6tYaW3RImbc39+k8ZmDqb5ttn7cRzysi2HkbBYw==";
+
+    /// <summary>Chave oficial, salvo na compilação de teste do CI (metadado de montagem), que usa uma chave descartável.</summary>
+    public static readonly string UpdatePublicKey = typeof(OfficialProject).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false).Cast<System.Reflection.AssemblyMetadataAttribute>()
+        .FirstOrDefault(a => a.Key == "UnionWorld.UpdatePublicKey")?.Value ?? OfficialUpdatePublicKey;
 
     public const string UpdateManifestUrl = "https://github.com/rafaelartvideo/artvideosite/releases/download/union-world-windows/latest.json";
+
+    /// <summary>Manifesto do canal: estável (latest.json, o que as instalações antigas também leem) ou pré-lançamento.</summary>
+    public static string ManifestUrl(string channel) => channel == "prerelease"
+        ? UpdateManifestUrl.Replace("latest.json", "latest-prerelease.json", StringComparison.Ordinal)
+        : UpdateManifestUrl;
 
     /// <summary>Identificador estável desta instalação (não é segredo). Criado na primeira execução e mantido ao atualizar.</summary>
     public static Guid InstallId(AppPaths paths)

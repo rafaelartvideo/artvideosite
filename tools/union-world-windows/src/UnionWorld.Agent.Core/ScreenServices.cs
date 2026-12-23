@@ -9,6 +9,10 @@ public sealed class ScreenServices
     public required CaptureScheduler Capture { get; init; }
     public required UpdateService Update { get; init; }
     public required IScreenCapture Screen { get; init; }
+    /// <summary>A janela do aplicativo está aberta (a atualização automática espera o usuário terminar).</summary>
+    public Func<bool>? UiOpen { get; init; }
+    /// <summary>Preferência local de atualização do usuário; só pode restringir o que a empresa definiu.</summary>
+    public Func<UnionWorld.Agent.Core.Update.UpdateMode?>? LocalUpdateMode { get; init; }
     /// <summary>cpu_pct e ram_mb do próprio agente e do computador (só números agregados).</summary>
     public Func<IReadOnlyDictionary<string, object>>? Telemetry { get; init; }
 }
