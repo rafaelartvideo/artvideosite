@@ -26,27 +26,40 @@ const ACCEPTED_ATTACHMENT_TYPES = new Set([
   "application/zip", "application/octet-stream",
 ]);
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const MEDIA_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
+  "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm",
+};
+const ATTACHMENT_EXTENSIONS = new Set(["txt", "csv", "doc", "docx", "xls", "xlsx", "zip"]);
 // BEGIN file-signature
 const FILE_SIGNATURE_HEADER_BYTES = 1024;
 
 const ascii = (bytes, start, end) => String.fromCharCode(...bytes.subarray(start, end));
 const startsWith = (bytes, signature) => signature.every((value, index) => bytes[index] === value);
 
+// "%PDF-" precisa estar no início do arquivo (aceita só BOM UTF-8 e espaços antes).
+function startsWithPdf(bytes) {
+  let offset = 0;
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) offset = 3;
+  while (offset < 16 && [0x20, 0x09, 0x0a, 0x0d].includes(bytes[offset])) offset += 1;
+  return ascii(bytes, offset, offset + 5) === "%PDF-";
+}
+
 /** @param {Uint8Array} bytes primeiros bytes do arquivo (até FILE_SIGNATURE_HEADER_BYTES). */
 function sniffFileType(bytes) {
   if (!bytes || bytes.length < 4) return null;
+  if (startsWith(bytes, [0x4d, 0x5a]) || startsWith(bytes, [0x7f, 0x45, 0x4c, 0x46])
+    || startsWith(bytes, [0xcf, 0xfa, 0xed, 0xfe]) || startsWith(bytes, [0xca, 0xfe, 0xba, 0xbe])) return { mime: "application/x-executable", kind: "executable" };
+  if (startsWithPdf(bytes)) return { mime: "application/pdf", kind: "pdf" };
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return { mime: "image/jpeg", kind: "image" };
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return { mime: "image/png", kind: "image" };
   if (bytes.length >= 12 && ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP") return { mime: "image/webp", kind: "image" };
-  if (ascii(bytes, 0, Math.min(bytes.length, FILE_SIGNATURE_HEADER_BYTES)).includes("%PDF-")) return { mime: "application/pdf", kind: "pdf" };
   if (bytes.length >= 12 && ascii(bytes, 4, 8) === "ftyp") {
     const brand = ascii(bytes, 8, 12);
     if (["heic", "heix", "hevc", "hevx", "mif1", "msf1", "avif"].includes(brand)) return { mime: "image/heic", kind: "image" };
     return brand === "qt  " ? { mime: "video/quicktime", kind: "video" } : { mime: "video/mp4", kind: "video" };
   }
   if (startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return { mime: "video/webm", kind: "video" };
-  if (startsWith(bytes, [0x4d, 0x5a]) || startsWith(bytes, [0x7f, 0x45, 0x4c, 0x46])
-    || startsWith(bytes, [0xcf, 0xfa, 0xed, 0xfe]) || startsWith(bytes, [0xca, 0xfe, 0xba, 0xbe])) return { mime: "application/x-executable", kind: "executable" };
   if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return { mime: "application/zip", kind: "zip" };
   if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return { mime: "application/x-ole", kind: "ole" };
   return null;
@@ -616,10 +629,18 @@ async function uploadMobileDocument(context: any) {
   const sniffed = await assertFileContent(file);
   // Tipo gravado = o do conteúdo real (imagem, PDF ou vídeo), nunca só o informado pelo cliente.
   const storedType = sniffed && ["image", "pdf", "video"].includes(sniffed.kind) ? sniffed.mime : file.type;
-  // Vídeo: extensão e nome vêm do MIME validado, nunca do nome enviado.
-  const videoExt = isVideoUpload ? extensionFor({ type: storedType } as File) : null;
-  const safeName = videoExt ? `video-${Date.now()}.${videoExt}` : safeFileName(file.name || "arquivo");
-  const safeExt = videoExt ?? (safeName.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin");
+  // Imagem, PDF e vídeo: a extensão vem do formato detectado, nunca do nome enviado.
+  // Demais anexos: só extensões da lista de permitidas.
+  const detectedExt = sniffed && ["image", "pdf", "video"].includes(sniffed.kind) ? MEDIA_EXTENSIONS[sniffed.mime] ?? null : null;
+  const originalName = safeFileName(file.name || "arquivo");
+  const originalExt = originalName.includes(".") ? originalName.split(".").pop()!.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  if (!detectedExt && !ATTACHMENT_EXTENSIONS.has(originalExt)) {
+    throw Object.assign(new Error("Extensão de arquivo não permitida."), { status: 400 });
+  }
+  const safeExt = detectedExt ?? originalExt;
+  const safeName = detectedExt
+    ? (isVideoUpload ? `video-${Date.now()}` : originalName.replace(/\.[^.]*$/, "").slice(0, 80) || "arquivo") + "." + detectedExt
+    : originalName;
   const storagePath = "orders/" + session.service_order_id + "/" + (kind === "attachment" ? "attachments" : "situations/" + situationId)
     + "/mobile-" + crypto.randomUUID() + "." + safeExt;
   const { error: uploadError } = await admin.storage.from("service-images")

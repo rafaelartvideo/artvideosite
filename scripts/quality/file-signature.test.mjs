@@ -52,6 +52,18 @@ test("MIME ou extensão falsos são recusados; formatos reais passam", () => {
   assert.ok(ok(HTML, "text/plain"));
 });
 
+test("PDF só vale no início do arquivo e executável vence qualquer PDF embutido", () => {
+  const withPrefix = (prefix, tail) => Uint8Array.from([...prefix, ...text(tail), ...new Array(32).fill(0)]);
+  assert.equal(sniffFileType(withPrefix([0xef, 0xbb, 0xbf], "%PDF-1.4"))?.kind, "pdf", "BOM é tolerado");
+  assert.equal(sniffFileType(withPrefix(text("\n\r "), "%PDF-1.4"))?.kind, "pdf", "espaços iniciais são tolerados");
+  assert.equal(sniffFileType(withPrefix(text("<html>"), "%PDF-1.4")), null, "HTML com %PDF- depois não é PDF");
+  assert.equal(sniffFileType(withPrefix(text("GIF89a............"), "%PDF-1.4")), null);
+  assert.equal(sniffFileType(withPrefix([0x4d, 0x5a, 0x90, 0], "%PDF-1.4"))?.kind, "executable", "MZ com %PDF- embutido");
+  assert.equal(sniffFileType(withPrefix([0x7f, 0x45, 0x4c, 0x46], "%PDF-1.4"))?.kind, "executable");
+  assert.ok(!contentMatchesDeclaredType(sniffFileType(withPrefix([0x4d, 0x5a], "%PDF-1.4")), "application/pdf"));
+  assert.ok(!contentMatchesDeclaredType(sniffFileType(withPrefix(text("<html>"), "%PDF-1.4")), "application/pdf"));
+});
+
 test("as cópias do módulo (compartilhada, src e Edge Functions) continuam idênticas", () => {
   const block = source => source.slice(source.indexOf("// BEGIN file-signature"), source.indexOf("// END file-signature"))
     .replace(/export const/g, "const").replace(/export function/g, "function");
@@ -71,6 +83,10 @@ test("Edge Functions validam o conteúdo antes de gravar e usam o tipo real", ()
   assert.match(mobile, /mime_type: storedType/);
   assert.doesNotMatch(mobile, /contentType: file\.type/);
   assert.match(mobile, /status: 422/);
+  // extensão e nome gravados vêm do formato detectado; os demais anexos usam lista de permitidas
+  assert.match(mobile, /MEDIA_EXTENSIONS\[sniffed\.mime\]/);
+  assert.match(mobile, /ATTACHMENT_EXTENSIONS\.has\(originalExt\)/);
+  assert.doesNotMatch(mobile, /safeName\.split\("\."\)\.pop\(\)/);
   // a lista de extensões proibidas vale para todo anexo, inclusive vídeo
   assert.match(mobile, /kind === "attachment" && \(\/\\\.\(\?:html\?\|svg\|js\|exe\|bat\|cmd\|sh\|php\|apk\)\$\/i\.test\(file\.name\)/);
   const sync = read("supabase/functions/driver-evidence-sync/index.ts");
