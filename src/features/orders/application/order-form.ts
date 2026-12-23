@@ -63,6 +63,7 @@ export function prepareOrderForm({
   }
 
   if (!editingOrder && form.order_type === "external" && !["pickup","dropoff","onsite"].includes(form.order_intake_mode)) return {error:"Selecione a forma de atendimento."};
+  if (form.equipment_type_search?.trim()) return {error:"Selecione o equipamento cadastrado ou use Cadastrar equipamento no campo para registrar o nome sugerido pela nota fiscal."};
   if (form.equipment_brand_search?.trim() || form.equipment_model_search?.trim()) return {error:"Selecione a marca e o modelo cadastrados ou clique em Criar equipamento para cadastrar os nomes digitados."};
   const customerId = selectedCustomerId || form.customer_id;
   if (!customerId) return { error: "Selecione um cliente." };

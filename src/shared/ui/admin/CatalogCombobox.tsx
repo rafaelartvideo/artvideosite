@@ -54,6 +54,7 @@ export function CatalogCombobox({
   error,
   freeText = false,
   inputClassName,
+  createOption,
 }: {
   label: string;
   value: string;
@@ -80,6 +81,11 @@ export function CatalogCombobox({
   /** Plain searchable text with suggestions, without catalog-create warnings. */
   freeText?: boolean;
   inputClassName?: string;
+  /**
+   * Opção de cadastro direto no próprio input (modo selectionOnly): exibe "Cadastrar {label}: {texto}" quando o texto
+   * digitado não existe. O cadastro só acontece ao clicar; nunca automaticamente.
+   */
+  createOption?: { label: string; onCreate: (text: string) => void | Promise<void>; busy?: boolean };
 }) {
   const [open, setOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState<string | null>(null);
@@ -132,6 +138,10 @@ export function CatalogCombobox({
                 event.preventDefault();
                 const match = exactOption || (filteredOptions.length === 1 ? filteredOptions[0] : null);
                 if (match) selectOption(match);
+                else if (selectionOnly && createOption && !createOption.busy && !exactOption && filteredOptions.length === 0 && cleanCatalogValue(inputValue)) {
+                  // Teclado: Enter com texto novo e sem opções cadastra, como o botão do popover.
+                  const text = cleanCatalogValue(inputValue); closeOptions(); void createOption.onCreate(text);
+                }
               }
             }}
             onChange={(event) => {
@@ -209,6 +219,20 @@ export function CatalogCombobox({
             </button>;
           }) : <p className="px-2.5 py-3 text-xs text-muted-foreground">{emptyText}</p>}
         </div>
+        {selectionOnly && createOption && cleanCatalogValue(inputValue) && !exactOption && (
+          <div className="border-t border-border p-1.5">
+            <button
+              type="button"
+              disabled={createOption.busy}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => { const text = cleanCatalogValue(inputValue); closeOptions(); void createOption.onCreate(text); }}
+              className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-primary-soft focus-visible:bg-primary-soft focus-visible:outline-none disabled:opacity-60"
+            >
+              <span className="font-bold text-[var(--admin-link-text,var(--primary))]">{createOption.label}:</span>
+              <span className="min-w-0 flex-1 truncate font-semibold text-popover-foreground">{cleanCatalogValue(inputValue)}</span>
+            </button>
+          </div>
+        )}
         {!selectionOnly && allowCreate && cleanCatalogValue(value) && !exactOption && (
           <div className="border-t border-border bg-muted px-3 py-2 text-[10px] text-muted-foreground">
             <span className="font-bold text-[var(--admin-link-text,var(--primary))]">{createLabel}:</span> {cleanCatalogValue(value)}

@@ -7,6 +7,8 @@ import { buildOrderPayload, buildEquipmentReceiptPayload, buildPendingGeneralOrd
 import { getOrderEditState, getOrderSubmissionStatus } from "./order-management";
 import { findActiveEquipmentOrder,findActiveEquipmentWarranty,identifiableSerial,configuredEquipmentIdentifiers,findConfiguredEquipmentMatches } from "../infrastructure/order-active-warranty.repository";
 import { persistServiceOrder } from "./order-submission";
+import { finalizeOrderInvoice } from "./order-invoice-attachment";
+import { invoiceRequirementError, shouldOfferInvoiceField } from "../domain/invoice-draft";
 import { uploadOrderImage } from "../infrastructure/order-images.repository";
 import { listServiceOrderTechnicalValues, saveServiceOrderTechnicalValues } from "../infrastructure/orders.repository";
 import { getOrderDeviceUnlockMeta, saveOrderDeviceUnlock } from "../infrastructure/order-device-unlock.repository";
@@ -109,6 +111,10 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
     }
   }
   if(!editingOrder && !isDisposal){if(rulesQuery.isPending){showToast({msg:"Carregando regras da empresa. Tente salvar novamente.",type:"error"});return false;}if(rulesQuery.error){showToast({msg:"Não foi possível carregar as regras da OS.",type:"error"});return false;}const ruleError=validateRules(effectiveRules,normalizedOrderForm,images.orderImages,"create");if(ruleError){showToast({msg:ruleError,type:"error"});return false;}const checklistError=provisionalCreate ? "" : validateNewOrderEntryChecklist();if(checklistError){showToast({msg:checklistError,type:"error"});return false;}}
+  // Nota fiscal em garantia: quando a empresa a exige, a OS não é criada sem ela.
+  const invoiceOffered=!editingOrder && hasPermission("orders.create") && shouldOfferInvoiceField({settings:{enabled:flowSettings.data?.warranty_invoice_lookup_enabled===true},serviceTypes:workspace.serviceTypes,serviceTypeId:formState.form.service_type_id,editing:false,provisional:provisionalCreate});
+  const invoiceError=invoiceRequirementError({offered:invoiceOffered,requirement:flowSettings.data?.warranty_invoice_requirement==="required"?"required":"optional",draft:formState.invoiceDraft});
+  if(invoiceError){showToast({msg:invoiceError,type:"error"});return false;}
   const preparation=prepareOrderForm({form:normalizedOrderForm,editingOrder,receiptOnly:provisionalEdit,userId,selectedCustomerId:customers.selectedCustomer?.id,serviceUseCustomerAddress:address.serviceUseCustomerAddress,serviceCustomerAddressOverride:address.serviceCustomerAddressOverride,selectedServiceAddress:address.selectedServiceAddress,needsScheduling:needsOnsiteScheduling,equipmentBrands:workspace.equipmentBrands,equipmentModels:workspace.equipmentModels,technicalFields,technicalValues:formState.form.technicalValues});if("error" in preparation){showToast({msg:preparation.error,type:"error"});return false;}
   if (needsOnsiteScheduling) {
     const technicianIds = Array.from(new Set(formState.selectedTechnicianIds));
@@ -139,6 +145,7 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
     if(userId)void createServiceOrderHistoryNote({serviceOrderId:submission.orderId,authorId:userId,content:receiptHistoryNote(editingOrder?.equipment_provisional_fields)}).then(({error})=>{if(error)console.warn("[ORDERS] receipt history note failed:",error);});
   }
   if(!editingOrder && !isDisposal && !provisionalCreate){try{await persistNewOrderEntryChecklist(submission.orderId,organizationId);}catch(error){formState.setPendingCreatedOrderId(submission.orderId);showToast({msg:`A OS foi criada, mas o checklist de entrada precisa ser finalizado: ${formatError(error)}`,type:"error"});return false;}}
+  if(invoiceOffered&&formState.invoiceDraft){const invoiceDraft=formState.invoiceDraft;try{const finalized=await finalizeOrderInvoice({organizationId,orderId:submission.orderId,userId,draft:invoiceDraft});if(finalized.warnings.length)showToast({msg:"OS criada. Nota fiscal: "+finalized.warnings.join("; ")+". Anexe manualmente nos documentos da OS.",type:"error"});}catch(error){console.warn("[OS] Falha ao finalizar a nota fiscal:",error);showToast({msg:"OS criada, mas a nota fiscal não foi vinculada: "+formatError(error),type:"error"});}formState.setInvoiceDraft(null);}
   creationRequestIdRef.current=null;formState.setPendingCreatedOrderId(null);if(editingOrder)showToast({msg:provisionalEdit?"Recebimento físico registrado com sucesso!":"OS atualizada com sucesso!",type:"success"});void workspace.reloadWorkspace().catch(error=>{console.warn("[OS] Falha ao atualizar cache após salvar:",error);});return submission.orderId;
  }finally{setSaving(false);saveInFlightRef.current=false;}};
  return{organizationId,selectCustomer,openNew,openEdit,save};

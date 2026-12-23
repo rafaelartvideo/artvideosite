@@ -47,6 +47,7 @@ export function OrderEquipmentSection({
   onUnlockUpdate,
   orderId,
   captureOwner,
+  onCreateCatalogEntry,
 }: {
   intakeMode?: boolean;
   inlineReceipt?: boolean;
@@ -78,6 +79,8 @@ export function OrderEquipmentSection({
   onUnlockUpdate: (patch: Record<string, unknown>) => void;
   orderId?: string;
   captureOwner?: DeviceCaptureOwner;
+  /** Cadastro direto pelo input (equipamento, marca ou modelo), sem abrir o formulário completo. */
+  onCreateCatalogEntry?: (kind: "type" | "brand" | "model", name: string) => Promise<void>;
   /** Marca a área de fotos como etapa "Registros de mídia" na medição de abertura. */
   metricStepProps?: (step: string) => Record<string, string>;
 }) {
@@ -119,6 +122,10 @@ export function OrderEquipmentSection({
   const receiving = Boolean(editingOS && !disposalMode && inlineReceipt && form.equipment_provisional_fields?.length && !form.equipment_received_at);
   const canFillSerial = canCorrectSerial || (receiving && !form.serial_number_original);
   const hasPermission = (permission: string) => permission === "equipment.create" && canCreate;
+  const [creatingEntry, setCreatingEntry] = useState(false);
+  const inlineCreate = (kind: "type" | "brand" | "model", label: string) => (!editingOS || receiving) && canCreate && onCreateCatalogEntry
+    ? { label, busy: creatingEntry, onCreate: async (text: string) => { setCreatingEntry(true); try { await onCreateCatalogEntry(kind, text); } finally { setCreatingEntry(false); } } }
+    : undefined;
   const setQuickEquipment = (open: boolean) => {
     if (open) onCreateEquipment();
   };
@@ -218,14 +225,17 @@ export function OrderEquipmentSection({
               required={intakeMode||disposalMode}
               selectionOnly
               allowCreate={false}
-              value={typeOptions.find(type => type.id === form.equipment_type_id)?.name || ""}
+              value={form.equipment_type_search || typeOptions.find(type => type.id === form.equipment_type_id)?.name || ""}
               selectedId={form.equipment_type_id || ""}
               options={typeOptions}
               placeholder="Digite ou selecione o equipamento..."
               emptyText="Nenhum equipamento encontrado."
               onChange={() => {}}
+              onSearchTextChange={value => upF("equipment_type_search", value)}
+              createOption={inlineCreate("type", "Cadastrar equipamento")}
               onSelect={option => {
                 const id = option?.id || "";
+                upF("equipment_type_search", "");
                 if (id === (form.equipment_type_id || "")) return;
                 if (provisionalAllowed && pending.length) upF("equipment_provisional_fields", awaitingIntake ? ["receipt"] : []);
                 upF("equipment_type_id", id);
@@ -269,6 +279,7 @@ export function OrderEquipmentSection({
             emptyText="Nenhuma marca encontrada para este equipamento."
             onChange={() => {}}
             onSearchTextChange={value=>{upF("equipment_brand_search",value);if(value.trim())upF("equipment_model_search","");}}
+            createOption={inlineCreate("brand", "Cadastrar marca")}
             onSelect={option => {
               const id = option?.id || "";
               upF("equipment_brand_search", "");
@@ -296,6 +307,7 @@ export function OrderEquipmentSection({
             emptyText="Nenhum modelo encontrado para esta marca."
             onChange={() => {}}
             onSearchTextChange={value=>upF("equipment_model_search",value)}
+            createOption={inlineCreate("model", "Cadastrar modelo")}
             onSelect={option => {upF("equipment_model_search","");upF("equipment_model_id", option?.id || "");}}
           /></div>
         </div>

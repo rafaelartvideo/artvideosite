@@ -1,4 +1,5 @@
 import { hasPendingEquipment } from "../domain/order-provisional-equipment";
+import { OrderInvoiceImportNotice } from "./OrderInvoiceImportNotice";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useRef, useState } from "react";
 import { AdminSubnav } from "@/shared/ui/admin/AdminSubnav";
@@ -416,6 +417,8 @@ export function OrderDocumentsPage({
 
         <div className="min-w-0 max-w-full space-y-4 overflow-hidden p-5">
           {message && <div className={cn("flex min-w-0 items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs", message.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700")}><span className="flex min-w-0 items-center gap-2"><span className="shrink-0">{message.type === "success" ? <CheckCircle size={14} /> : <FileText size={14} />}</span><span className="min-w-0 break-words">{message.text}</span></span><button type="button" onClick={() => setMessage(null)} className="shrink-0"><X size={13} /></button></div>}
+
+          {activeTab === "attachments" && order.organization_id && <OrderInvoiceImportNotice organizationId={order.organization_id} orderId={order.id} />}
 
           {activeTab !== "solution" && activeTab !== "checklist" && activeTab !== "signatures" && controller.loading ? (
             <OrderDocumentsSkeleton />

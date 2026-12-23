@@ -42,9 +42,9 @@ test("sessão de produto verifica permissões separadas da OS e nunca dá acesso
   const edge = read("supabase/functions/device-capture/index.ts");
   const migration = read("supabase/migrations-archive/20261107171000_product_mobile_capture_context.sql");
   // Registration and quote are independent capture contexts; only OS may attach a checklist.
-  assert.ok(gateway.includes('context: "order" | "product" | "registration" | "quote" = "order"'));
+  assert.ok(gateway.includes('context: "order" | "product" | "registration" | "quote" | "invoice" = "order"'));
   assert.ok(gateway.includes('context !== "order" ? null : equipmentTypeId'));
-  assert.ok(edge.includes('capture_context: "order" | "product" | "registration" | "quote"'));
+  assert.ok(edge.includes('capture_context: "order" | "product" | "registration" | "quote" | "invoice"'));
   assert.ok(edge.includes('async function canEditProducts'));
   assert.ok(edge.includes('canUseCapture(admin, session, session.created_by)'));
   assert.ok(edge.includes('capture_context: captureContext'));

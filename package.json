@@ -19,11 +19,12 @@
     "test:quality": "node --test scripts/quality/*.test.mjs",
     "test:fiscal": "node --test supabase/functions/_shared/fiscal/*.test.mjs",
     "test:crm-customers": "node --test src/features/customers/domain/customer-card-regression.test.mjs src/features/customers/domain/crm-tones.test.mjs",
-    "test:ci": "npm run test:crm-customers && npm run test:telephony && npm run test:quality && npm run test:finance && npm run test:regressions && npm run test:sac && npm run test:sales && npm run test:fiscal && npm run test:print-center",
+    "test:ci": "npm run test:crm-customers && npm run test:telephony && npm run test:quality && npm run test:finance && npm run test:regressions && npm run test:sac && npm run test:sales && npm run test:fiscal && npm run test:print-center && npm run test:order-invoice",
     "verify:release": "npm run test:ci && npm run build",
     "test:sales": "node --test src/features/sales/domain/*.test.mjs",
     "test:telephony": "node --test src/features/telephony/domain/*.test.mjs",
-    "test:print-center": "node --test src/features/print-center/domain/*.test.mjs"
+    "test:print-center": "node --test src/features/print-center/domain/*.test.mjs",
+    "test:order-invoice": "node --test supabase/functions/_shared/nfe-access-key.test.mjs supabase/functions/_shared/nfe-xml.test.mjs supabase/functions/order-invoice-lookup/provider.test.mjs src/features/orders/domain/nfce-portals.test.mjs src/features/orders/domain/invoice-equipment-match.test.mjs src/features/orders/domain/invoice-draft.test.mjs src/features/orders/domain/order-invoice-flow-regression.test.mjs"
   },
   "dependencies": {
     "@popperjs/core": "2.11.8",
