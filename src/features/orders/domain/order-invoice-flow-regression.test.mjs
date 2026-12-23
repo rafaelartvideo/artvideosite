@@ -13,7 +13,7 @@ const workflow = read("src/features/orders/application/useOrderEditorWorkflow.ts
 const attachment = read("src/features/orders/application/order-invoice-attachment.ts");
 const edge = read("supabase/functions/order-invoice-lookup/index.ts");
 const provider = read("supabase/functions/order-invoice-lookup/provider.mjs");
-const migration = read("supabase/migrations/20261224090000_os_warranty_invoice_import.sql");
+const migration = read("supabase/migrations/20261223205730_os_warranty_invoice_import.sql");
 
 test("os componentes novos compilam", async () => {
   for (const [name, source] of [["OrderInvoiceField.tsx", field], ["OrderInvoiceFoundDialog.tsx", found], ["OrderNfceDialog.tsx", nfce], ["OrderInvoiceImportNotice.tsx", read("src/features/orders/presentation/OrderInvoiceImportNotice.tsx")]]) {
@@ -52,7 +52,7 @@ test("campo de chave de acesso só aparece com a configuração ativa e tipo cla
   assert.ok(typeSelect >= 0 && info.indexOf("{invoiceField}") > typeSelect);
   // A garantia vem da classificação do tipo, nunca do nome.
   const draft = read("src/features/orders/domain/invoice-draft.ts");
-  assert.ok(draft.includes("generates_warranty === true"));
+  assert.ok(draft.includes("is_warranty_service === true"));
   assert.ok(!/title\.toLowerCase|name\.toLowerCase\(\)\.includes\("garantia"/.test(draft));
 });
 
@@ -141,10 +141,18 @@ test("endurecimento da auditoria: permissões efetivas, XML sem sobrescrita e re
   assert.ok(edge.includes('"check_order_invoice_access_v1"'));
   assert.ok(!edge.includes("user_permission_overrides"));
   assert.ok(edge.includes('"use_lookup"'));
-  assert.ok(edge.includes('provider === "meudanfe"'));
+  assert.ok(edge.includes('provider === providerId'));
   assert.ok(edge.includes('hidden: !canSeeDocuments'));
   assert.match(migration, /order_invoice_imports where id = p_import_id and organization_id = p_organization_id for update/);
   assert.ok(migration.includes("on conflict (order_id, import_id) do nothing"));
   assert.ok(migration.includes("A data da compra deve ser a data de emissão da nota fiscal."));
   assert.ok(migration.includes("check_order_invoice_access_v1"));
+});
+
+test("trocar para tipo sem garantia oculta o campo, preserva a nota consultada e só anexa quando oferecida", () => {
+  const editor = read("src/features/orders/presentation/OrderEditorPage.tsx");
+  const workflow = read("src/features/orders/application/useOrderEditorWorkflow.ts");
+  assert.ok(!editor.includes("setInvoiceDraft(null)"), "a nota consultada não é descartada em silêncio");
+  assert.ok(editor.includes('data-testid="order-invoice-suspended"'));
+  assert.ok(workflow.includes("invoiceOffered&&formState.invoiceDraft"), "só anexa quando o campo está oferecido");
 });

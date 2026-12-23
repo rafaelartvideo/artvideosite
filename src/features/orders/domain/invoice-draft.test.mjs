@@ -93,7 +93,9 @@ test("número de série: só confiável e vazio é preenchido; diferente vira di
 });
 
 test("campo de chave só aparece com a configuração ativa e tipo classificado como garantia (não pelo nome)", () => {
-  const types = [{ id: "g", title: "Garantia de fábrica", generates_warranty: false }, { id: "w", title: "Reparo", generates_warranty: true }, { id: "d", title: "Descarte", generates_warranty: true, is_disposal: true }];
+  const types = [{ id: "g", title: "Garantia de fábrica", is_warranty_service: false }, { id: "w", title: "Reparo", is_warranty_service: true }, { id: "d", title: "Descarte", is_warranty_service: true, is_disposal: true }, { id: "q", title: "Orçamento", is_warranty_service: true, quote_workflow_enabled: true }, { id: "c", title: "Certificado", generates_warranty: true, quote_workflow_enabled: true }];
+  assert.equal(isWarrantyServiceType(types, "q"), false, "orçamento e garantia são exclusivos");
+  assert.equal(isWarrantyServiceType(types, "c"), false, "certificado de garantia não é atendimento em garantia");
   assert.equal(isWarrantyServiceType(types, "g"), false, "o nome 'Garantia' não conta");
   assert.equal(isWarrantyServiceType(types, "w"), true);
   assert.equal(isWarrantyServiceType(types, "d"), false);

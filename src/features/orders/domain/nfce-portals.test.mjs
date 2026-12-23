@@ -23,7 +23,7 @@ test("cadastra os portais das 27 unidades federativas, todos de governo", () => 
 
 test("nenhum portal aponta para site de terceiros conhecido", () => {
   for (const portal of Object.values(NFCE_PORTALS)) {
-    assert.doesNotMatch(portal.url, /oobj|tecnospeed|meudanfe|nfe\.io|consultanfe|sieg/i);
+    assert.doesNotMatch(new URL(portal.url).hostname, /oobj|tecnospeed|meudanfe|nfe\.io|consultanfe|sieg/i);
   }
 });
 
@@ -36,4 +36,22 @@ test("URL oficial do QR Code tem prioridade; sem ela usa o portal da UF do emite
   assert.equal(withoutQr.url, NFCE_PORTALS.SP.url);
   const forged = nfceConsultUrl({ uf: "SP", officialUrl: "https://sefaz.sp.gov.br.evil.com/x" });
   assert.equal(forged.origin, "portal", "URL fora de *.gov.br é descartada");
+});
+
+test("portais verificados em 24/12/2026: PA, RN, AM, ES e MA têm consulta; AC e GO explicam a limitação", () => {
+  for (const uf of ["PA", "RN", "AM", "ES", "MA"]) assert.equal(NFCE_PORTALS[uf].scope, "consulta", uf);
+  assert.equal(NFCE_PORTALS.RN.url, "https://nfce.sefaz.rn.gov.br/portalDFE/NFCe/ConsultaNFCe.aspx");
+  assert.equal(NFCE_PORTALS.AM.url, "https://sistemas.sefaz.am.gov.br/nfceweb/formConsulta.do");
+  for (const uf of ["AC", "GO"]) {
+    assert.equal(NFCE_PORTALS[uf].scope, "portal", uf);
+    assert.ok(NFCE_PORTALS[uf].limitation.length > 40, `${uf} deve explicar a limitação`);
+  }
+  assert.equal(Object.values(NFCE_PORTALS).filter(portal => portal.scope === "pending").length, 0);
+});
+
+test("NFC-e: nenhum provedor plugado hoje e contrato de extensão documentado", async () => {
+  const { resolveNfceRetrievalProvider } = await import("../../../../supabase/functions/_shared/nfce-retrieval.mjs");
+  assert.equal(resolveNfceRetrievalProvider({}), null);
+  const edge = readFileSync("supabase/functions/order-invoice-lookup/index.ts", "utf8");
+  assert.ok(edge.includes("resolveNfceRetrievalProvider()") && edge.includes('"nfce_not_supported"'));
 });
