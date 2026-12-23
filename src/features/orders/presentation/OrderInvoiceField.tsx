@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileCheck2, Loader2, ScanLine, Search, X } from "lucide-react";
+import { FileCheck2, Loader2, Camera, Search, X } from "lucide-react";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { FInput } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -133,7 +133,6 @@ export function OrderInvoiceField({
       productIndex: selection.productIndex,
       productSnapshot: product ? { ...product } : {},
       purchaseDate: result.warranty.purchaseDate,
-      warrantyEndsOn: result.warranty.endsOn,
       exceptionReason: selection.exceptionReason,
       buyerDocumentMasked: result.customerMatches[0]?.documentMasked || "",
       files: result.files,
@@ -164,7 +163,7 @@ export function OrderInvoiceField({
     const { scan, source } = nfce;
     onDraftChange({
       importId: "", accessKey: scan.key, model: "65", source, invoiceNumber: scan.number, emitterName: "",
-      issueDate: "", totalValue: 0, productIndex: null, productSnapshot: {}, purchaseDate: "", warrantyEndsOn: "",
+      issueDate: "", totalValue: 0, productIndex: null, productSnapshot: {}, purchaseDate: "",
       exceptionReason: "", buyerDocumentMasked: "", files: { pdfUrl: "", xmlUrl: "" },
       localFiles: nfceFiles.length ? nfceFiles : undefined,
     });
@@ -205,7 +204,6 @@ export function OrderInvoiceField({
               {draft.model === "65" ? "NFC-e" : "NF-e"}{draft.invoiceNumber ? ` ${draft.invoiceNumber}` : ""}{draft.emitterName ? ` · ${draft.emitterName}` : ""}
             </p>
             <p className="text-xs text-muted-foreground">
-              {draft.warrantyEndsOn ? `Garantia até ${formatDateOnly(draft.warrantyEndsOn)} · ` : ""}
               {draft.model === "65" ? "Situação da NFC-e a confirmar na SEFAZ · " : ""}
               {draft.importId || draft.localFiles?.length ? "PDF e XML serão anexados ao salvar" : "Chave registrada no histórico da OS"}
             </p>
@@ -217,9 +215,10 @@ export function OrderInvoiceField({
   }
 
   return (
-    <div className="min-w-0 sm:col-span-2" data-invoice-field="input">
+    <div className="min-w-0" data-invoice-field="input">
       <div className="flex min-w-0 flex-wrap items-end gap-2">
-        <div className="min-w-[14rem] flex-1">
+        <div className="flex min-w-[14rem] flex-1 items-end">
+          <div className="min-w-0 flex-1">
           <FInput
             label={label}
             required={required}
@@ -230,6 +229,7 @@ export function OrderInvoiceField({
             spellCheck={false}
             placeholder="Digite, cole ou leia a chave de 44 dígitos"
             id="order-invoice-key"
+            className="rounded-r-none border-r-0"
             aria-describedby="order-invoice-help"
             aria-invalid={Boolean(error) || undefined}
             onChange={(event: any) => onInputChange(String(event.target.value))}
@@ -240,20 +240,20 @@ export function OrderInvoiceField({
               void submit(value, sourceForTyped());
             }}
           />
+          </div>
+          <button
+            type="button"
+            aria-label="Consultar nota fiscal"
+            title="Consultar nota fiscal"
+            disabled={disabled || busy || !value.trim()}
+            onClick={() => void submit(value, sourceForTyped())}
+            className="flex h-10 w-11 shrink-0 items-center justify-center rounded-r-lg border border-primary bg-primary text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
+          </button>
         </div>
-        <AdminButton
-          variant="secondary"
-          ariaLabel="Consultar nota fiscal"
-          title="Consultar nota fiscal"
-          disabled={disabled || !value.trim()}
-          loading={busy}
-          onClick={() => void submit(value, sourceForTyped())}
-          className="h-10 shrink-0"
-        >
-          <Search size={16} />
-        </AdminButton>
         {/* Celular (OS aberta no próprio aparelho): só "Escanear". Desktop: "Usar celular" (o botão compartilhado já some no celular). */}
-        <AdminButton variant="secondary" disabled={disabled || busy} onClick={() => setScannerOpen(true)} className="h-10 shrink-0 md:hidden"><ScanLine size={16} /> Escanear</AdminButton>
+        <AdminButton variant="secondary" disabled={disabled || busy} onClick={() => setScannerOpen(true)} className="h-10 shrink-0 md:hidden"><Camera size={16} /> Tirar foto</AdminButton>
         <DeviceCaptureBridge
           context="invoice"
           disabled={disabled || busy}
@@ -265,7 +265,7 @@ export function OrderInvoiceField({
       {busy && <p role="status" className="mt-2 flex items-center gap-2 text-xs font-semibold text-muted-foreground"><Loader2 size={14} className="animate-spin" /> Consultando a nota fiscal. Isso pode levar alguns segundos...</p>}
       {!busy && !error && <p id="order-invoice-help" className="mt-1 text-[11px] text-muted-foreground">{required ? "Obrigatória neste atendimento. " : "Opcional. "}Aceita chave de 44 dígitos, QR Code da NFC-e e leitor de código de barras.</p>}
 
-      <AdminDialog open={scannerOpen} onClose={() => setScannerOpen(false)} title="Escanear nota fiscal" description="Aponte a câmera para o QR Code ou para o código de barras da nota." className="max-w-md">
+      <AdminDialog open={scannerOpen} onClose={() => setScannerOpen(false)} title="Ler nota fiscal" description="Tire uma foto do QR Code, do código de barras ou da chave de acesso da nota." className="max-w-md">
         {scannerOpen && <FiscalCodeScanner
           onClose={() => setScannerOpen(false)}
           onRead={async text => {

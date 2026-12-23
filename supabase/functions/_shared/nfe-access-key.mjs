@@ -148,3 +148,19 @@ export function fiscalScanErrorMessage(reason) {
     default: return "Não foi possível interpretar a chave de acesso.";
   }
 }
+
+/**
+ * Procura chaves de acesso válidas (dígito verificador conferido) num texto lido por OCR.
+ * A chave impressa vem em blocos de 4 dígitos, às vezes quebrada em linhas ou com ruído entre os números; por isso
+ * junta todos os dígitos do texto e testa cada janela de 44, aceitando só o que passa na validação completa.
+ */
+export function findAccessKeysInText(text) {
+  const digits = String(text ?? "").replace(/\D+/g, "");
+  const found = [];
+  for (let start = 0; start + 44 <= digits.length; start += 1) {
+    const candidate = digits.slice(start, start + 44);
+    if (found.includes(candidate)) continue;
+    if (parseAccessKey(candidate).valid) found.push(candidate);
+  }
+  return found;
+}

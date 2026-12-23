@@ -13,7 +13,7 @@ const workflow = read("src/features/orders/application/useOrderEditorWorkflow.ts
 const attachment = read("src/features/orders/application/order-invoice-attachment.ts");
 const edge = read("supabase/functions/order-invoice-lookup/index.ts");
 const provider = read("supabase/functions/order-invoice-lookup/provider.mjs");
-const migration = read("supabase/migrations/20261224090000_os_warranty_invoice_import.sql");
+const migration = read("supabase/migrations/20261223205730_os_warranty_invoice_import.sql");
 
 test("os componentes novos compilam", async () => {
   for (const [name, source] of [["OrderInvoiceField.tsx", field], ["OrderInvoiceFoundDialog.tsx", found], ["OrderNfceDialog.tsx", nfce], ["OrderInvoiceImportNotice.tsx", read("src/features/orders/presentation/OrderInvoiceImportNotice.tsx")]]) {
@@ -52,14 +52,14 @@ test("campo de chave de acesso só aparece com a configuração ativa e tipo cla
   assert.ok(typeSelect >= 0 && info.indexOf("{invoiceField}") > typeSelect);
   // A garantia vem da classificação do tipo, nunca do nome.
   const draft = read("src/features/orders/domain/invoice-draft.ts");
-  assert.ok(draft.includes("generates_warranty === true"));
+  assert.ok(draft.includes("is_warranty_service === true"));
   assert.ok(!/title\.toLowerCase|name\.toLowerCase\(\)\.includes\("garantia"/.test(draft));
 });
 
-test("campo: celular conectado no desktop e apenas Escanear no celular", () => {
-  // Sem JS de breakpoint (evita piscar): "Escanear" só abaixo de md; o botão compartilhado "Usar celular" já some no celular.
+test("campo: celular conectado no desktop e apenas Tirar foto no celular", () => {
+  // Sem JS de breakpoint (evita piscar): "Tirar foto" só abaixo de md; o botão compartilhado "Usar celular" já some no celular.
   assert.ok(!field.includes("useIsMobile"));
-  assert.match(field, /Escanear<\/AdminButton>/);
+  assert.match(field, /Tirar foto<\/AdminButton>/);
   assert.ok(field.includes('className="h-10 shrink-0 md:hidden"'));
   assert.ok(field.includes('context="invoice"'));
   assert.ok(read("src/shared/ui/admin/AdminUseMobileButton.tsx").includes('"hidden md:inline-flex"'));
@@ -97,11 +97,25 @@ test("NFC-e não chama o Meu DANFE e oferece SEFAZ, cópia da chave e anexos", (
 });
 
 test("modal Nota fiscal localizada tem os dados exigidos e a ação principal", () => {
-  for (const text of ["Nota fiscal localizada", "Utilizar nota fiscal", "Chave de acesso", "CNPJ do emitente", "Município / UF do emitente", "Valor total", "Situação fiscal atual:", "Substituir pelos dados da nota", "Justificativa da exceção"]) {
+  for (const text of ["Nota fiscal localizada", "Utilizar nota fiscal", "Chave de acesso", "CNPJ do emitente", "Município / UF do emitente", "Valor total", "Substituir pelos dados da nota", "Justificativa da exceção"]) {
     assert.ok(found.includes(text), text);
   }
-  assert.ok(found.includes("<PdfInlineViewer"));
   assert.ok(found.includes("preselectProductIndex"));
+});
+
+test("modal simplificado: sections do CRM, DANFE no visualizador padrão e sem avisos de prazo", () => {
+  const settings = read("src/features/orders/presentation/OrderSettingsDialog.tsx");
+  for (const removed of ["Documento recuperado:", "Situação fiscal atual:", "prazo padrão da empresa", "elegibilidade", "AdminSegmentedControl", "DANFE (PDF)", "Dados da nota\""]) {
+    assert.ok(!found.includes(removed), removed);
+  }
+  assert.ok(!settings.includes("Prazo padrão de garantia") && !settings.includes("warranty_invoice_default_months"));
+  assert.ok(!edge.includes("addMonthsToIsoDate") && !edge.includes("ends_on"), "nenhum vencimento é calculado");
+  assert.equal((found.match(/<Section title=/g) || []).length >= 4, true);
+  assert.ok(found.includes("<PdfPreviewDialog") && found.includes("Visualizar DANFE") && found.includes("headerActions="));
+  assert.ok(found.includes("Os documentos recuperados serão anexados automaticamente à OS ao salvar."));
+  assert.ok(found.includes("<CrmHelp") && !found.includes("Serão anexados automaticamente à OS ao salvar."));
+  assert.ok(found.includes("documentTag(result.filesAvailable.pdf") && found.includes("recuperado"));
+  assert.ok(!found.includes("Data de emissão\""), "emissão e compra aparecem uma vez só");
 });
 
 test("salvar: nota obrigatória bloqueia antes de criar e documentos são anexados sem desfazer a OS", () => {
@@ -141,10 +155,40 @@ test("endurecimento da auditoria: permissões efetivas, XML sem sobrescrita e re
   assert.ok(edge.includes('"check_order_invoice_access_v1"'));
   assert.ok(!edge.includes("user_permission_overrides"));
   assert.ok(edge.includes('"use_lookup"'));
-  assert.ok(edge.includes('provider === "meudanfe"'));
+  assert.ok(edge.includes('provider === providerId'));
   assert.ok(edge.includes('hidden: !canSeeDocuments'));
   assert.match(migration, /order_invoice_imports where id = p_import_id and organization_id = p_organization_id for update/);
   assert.ok(migration.includes("on conflict (order_id, import_id) do nothing"));
   assert.ok(migration.includes("A data da compra deve ser a data de emissão da nota fiscal."));
   assert.ok(migration.includes("check_order_invoice_access_v1"));
+});
+
+test("trocar para tipo sem garantia oculta o campo, preserva a nota consultada e só anexa quando oferecida", () => {
+  const editor = read("src/features/orders/presentation/OrderEditorPage.tsx");
+  const workflow = read("src/features/orders/application/useOrderEditorWorkflow.ts");
+  assert.ok(!editor.includes("setInvoiceDraft(null)"), "a nota consultada não é descartada em silêncio");
+  assert.ok(editor.includes('data-testid="order-invoice-suspended"'));
+  assert.ok(workflow.includes("invoiceOffered&&formState.invoiceDraft"), "só anexa quando o campo está oferecido");
+});
+
+test("leitura da nota é por foto (sem câmera ao vivo): código, depois número da chave por OCR, sem reiniciar câmera", () => {
+  const scanner = read("src/features/device-capture/presentation/FiscalCodeScanner.tsx");
+  const reader = read("src/features/device-capture/application/fiscal-photo-reader.ts");
+  const mobile = read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
+  assert.ok(scanner.includes('capture="environment"') && scanner.includes("Tirar foto da nota"));
+  assert.ok(!scanner.includes("getUserMedia") && !scanner.includes("decodeFromConstraints") && !scanner.includes("<video"));
+  assert.ok(scanner.indexOf("readCodesFromPhoto(file)") < scanner.indexOf("readAccessKeysByOcr(file)"), "código de barras/QR primeiro, OCR depois");
+  assert.ok(!mobile.includes("Reiniciar câmera"));
+  assert.ok(mobile.includes('cancelLabel=""'));
+  assert.ok(reader.includes("findAccessKeysInText") && reader.includes('import("tesseract.js")'));
+  assert.ok(reader.includes('tessedit_char_whitelist: "0123456789 "'));
+});
+
+test("layout: chave ao lado do tipo de atendimento e botão de consulta colado ao input", () => {
+  const info = read("src/features/orders/presentation/OrderInformationSection.tsx");
+  const input = field.slice(field.indexOf('data-invoice-field="input"'));
+  assert.ok(info.indexOf("{invoiceField}") > info.indexOf('label="Tipo de atendimento"') && info.indexOf("{invoiceField}") < info.indexOf('label="Situação"'), "campo logo depois do tipo, antes da situação");
+  assert.ok(!field.includes('data-invoice-field="input"') || !/className="min-w-0 sm:col-span-2" data-invoice-field="input"/.test(field), "no estado de digitação ocupa só uma coluna");
+  assert.ok(input.includes('className="rounded-r-none border-r-0"'));
+  assert.ok(input.includes('rounded-r-lg border border-primary bg-primary'), "botão anexado ao input, como o enviar do atendimento");
 });

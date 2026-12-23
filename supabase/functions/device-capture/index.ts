@@ -110,33 +110,16 @@ async function authenticatedUser(request: Request, supabaseUrl: string, anonKey:
   return data.user;
 }
 
-async function activeMember(admin: AdminClient, organizationId: string, userId: string) {
-  const { data, error } = await admin
-    .from("organization_members")
-    .select("id,role_id,status")
-    .eq("organization_id", organizationId)
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .maybeSingle();
-  if (error) throw error;
-  return data;
-}
-
+// Permissão efetiva calculada no banco (negação explícita, membro/perfil/empresa ativos e horário de
+// acesso). Nunca reimplementar a regra aqui: uma linha de override com is_allowed=false não concede nada.
 async function memberHasPermission(admin: AdminClient, organizationId: string, userId: string, permissionKey: string) {
-  const member = await activeMember(admin, organizationId, userId);
-  if (!member) return false;
-  const [roleResult, overrideResult] = await Promise.all([
-    member.role_id
-      ? admin.from("role_permissions").select("permission:permissions!inner(key)")
-          .eq("role_id", member.role_id).eq("permission.key", permissionKey).limit(1)
-      : Promise.resolve({ data: [], error: null }),
-    admin.from("user_permission_overrides").select("permission:permissions!inner(key)")
-      .eq("organization_id", organizationId).eq("user_id", userId)
-      .eq("permission.key", permissionKey).limit(1),
-  ]);
-  if (roleResult.error) throw roleResult.error;
-  if (overrideResult.error) throw overrideResult.error;
-  return Boolean(roleResult.data?.length || overrideResult.data?.length);
+  const { data, error } = await admin.rpc("check_device_capture_permission_v1", {
+    p_organization_id: organizationId,
+    p_user_id: userId,
+    p_permission_key: permissionKey,
+  });
+  if (error) throw error;
+  return data === true;
 }
 
 async function canCaptureOrderPhotos(admin: AdminClient, organizationId: string, userId: string) {

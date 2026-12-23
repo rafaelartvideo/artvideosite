@@ -6,9 +6,9 @@ import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit2, List, Plus, Settings2, Workflow, Trash2 } from "lucide-react";
+import { Edit2, List, Lock, Plus, Settings2, Workflow, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { REFERENCE_DATA_CACHE_TIME } from "@/infrastructure/query/query-client";
@@ -19,6 +19,7 @@ import { EmptyState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback"
 import { LinkedOrdersDeleteDialog } from "@/shared/ui/admin/LinkedOrdersDeleteDialog";
 import { CatalogSearchSelect } from "@/shared/ui/admin/CatalogCombobox";
 import { FInput, FIntegerInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { flagLocks, persistedFlags, setDisposal, setQuoteWorkflow, setWarrantyService } from "../domain/service-type-flags.mjs";
 import { formatDurationHours, formatNumber } from "@/shared/domain/formatters";
 import { SupplierQuickCreateDialog } from "@/features/registrations/presentation/SupplierQuickCreateDialog";
 import { listFinanceWarrantyPartners } from "@/features/finance/infrastructure/finance-warranty-receivables.repository";
@@ -31,6 +32,11 @@ type ServiceTypesAdminPanelProps = {
   routeSubpage?: string | null;
   onRouteChange?: (resourceId: string | null, subpage?: string | null) => void;
 };
+
+/** Aviso discreto abaixo de um toggle bloqueado por exclusividade (sem modal nem toast). */
+function LockedOptionHint({ children }: { children: ReactNode }) {
+  return <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground"><Lock size={12} aria-hidden="true" className="shrink-0" />{children}</p>;
+}
 
 export function ServiceTypesAdminPanel(props: ServiceTypesAdminPanelProps) {
   return <ServiceTypesAdminPanelContent {...props} />;
@@ -67,7 +73,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
   const [formOpen, setFormOpen] = useState(false);
   const [editorSection, setEditorSection] = useState<"general"|"situations">("general");
   const [editItem, setEditItem] = useState<any>(null);
-  const [form, setForm] = useState({ title: "", description: "", forecast_days: "", is_active: true, quote_workflow_enabled: false, is_disposal: false, generates_warranty: false, charge_customer: true, default_partner_id: "", enable_payment_proof_on_completion: true, enable_delivery_evidence_on_completion: false, selectedSituations: [] as SelectedSituation[] });
+  const [form, setForm] = useState({ title: "", description: "", forecast_days: "", is_active: true, quote_workflow_enabled: false, is_disposal: false, generates_warranty: false, is_warranty_service: false, charge_customer: true, default_partner_id: "", enable_payment_proof_on_completion: true, enable_delivery_evidence_on_completion: false, selectedSituations: [] as SelectedSituation[] });
   const [creatingPartner, setCreatingPartner] = useState(false);
   const warrantyOnly = !form.charge_customer && !form.is_disposal;
   const partnersQuery = useQuery({queryKey:["service-types","partners",activeOrganizationId,warrantyOnly],queryFn:()=>listFinanceWarrantyPartners(activeOrganizationId!,warrantyOnly),enabled:Boolean(formOpen&&activeOrganizationId),staleTime:60000});
@@ -88,7 +94,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
   const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.serviceTypes.all }),queryClient.invalidateQueries({queryKey:queryKeys.orders.all}),queryClient.invalidateQueries({queryKey:queryKeys.orderSituations.all})]);
 
-  const openNew = () => { if (!canCreate) return; setEditItem(null); setEditorSection("general"); setSituationFlow({}); setFieldErrors({}); setForm({ title: "", description: "", forecast_days: "", is_active: true, quote_workflow_enabled: false, is_disposal: false, generates_warranty: false, charge_customer: true, default_partner_id: "", enable_payment_proof_on_completion: true, enable_delivery_evidence_on_completion: false, selectedSituations: [] }); setFormOpen(true); };
+  const openNew = () => { if (!canCreate) return; setEditItem(null); setEditorSection("general"); setSituationFlow({}); setFieldErrors({}); setForm({ title: "", description: "", forecast_days: "", is_active: true, quote_workflow_enabled: false, is_disposal: false, generates_warranty: false, is_warranty_service: false, charge_customer: true, default_partner_id: "", enable_payment_proof_on_completion: true, enable_delivery_evidence_on_completion: false, selectedSituations: [] }); setFormOpen(true); };
   const openEdit = (item: any) => {
     if (!(canViewDetails && canEdit)) return;
     setEditItem(item);
@@ -96,7 +102,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
     setSituationFlow(item.situation_flow||{});
     setFieldErrors({});
     const links = situationLinks.filter(link => link.service_type_id === item.id);
-    setForm({ title: item.title || "", description: item.description || "", forecast_days: item.forecast_days == null ? "" : String(item.forecast_days), is_active: item.is_active !== false, quote_workflow_enabled: item.quote_workflow_enabled === true, is_disposal: item.is_disposal === true, generates_warranty: item.quote_workflow_enabled === true && item.generates_warranty === true, charge_customer: item.charge_customer !== false, default_partner_id: item.default_partner_id || "", enable_payment_proof_on_completion: item.enable_payment_proof_on_completion !== false, enable_delivery_evidence_on_completion: item.enable_delivery_evidence_on_completion === true, selectedSituations: links.map(link => ({ situation_id: link.situation_id, use_default_hours: link.use_default_hours !== false, sla_hours: link.sla_hours == null ? "" : String(link.sla_hours) })) });
+    setForm({ title: item.title || "", description: item.description || "", forecast_days: item.forecast_days == null ? "" : String(item.forecast_days), is_active: item.is_active !== false, quote_workflow_enabled: item.quote_workflow_enabled === true, is_disposal: item.is_disposal === true, generates_warranty: item.quote_workflow_enabled === true && item.generates_warranty === true, is_warranty_service: item.quote_workflow_enabled !== true && item.is_disposal !== true && item.is_warranty_service === true, charge_customer: item.charge_customer !== false, default_partner_id: item.default_partner_id || "", enable_payment_proof_on_completion: item.enable_payment_proof_on_completion !== false, enable_delivery_evidence_on_completion: item.enable_delivery_evidence_on_completion === true, selectedSituations: links.map(link => ({ situation_id: link.situation_id, use_default_hours: link.use_default_hours !== false, sla_hours: link.sla_hours == null ? "" : String(link.sla_hours) })) });
     setFormOpen(true);
   };
   const closeForm = () => { if (saving) return; setFormOpen(false); if (routeResourceId) onRouteChange?.(null, null); };
@@ -160,9 +166,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
             description: editItem.description ?? null,
             forecast_days: editItem.forecast_days ?? null,
             is_active: editItem.is_active !== false,
-            quote_workflow_enabled: !form.is_disposal && form.quote_workflow_enabled,
-            is_disposal: form.is_disposal,
-            generates_warranty: !form.is_disposal && form.quote_workflow_enabled && form.generates_warranty,
+            ...persistedFlags(form),
             charge_customer: form.is_disposal || form.charge_customer,
             default_partner_id: form.default_partner_id || null,
             enable_payment_proof_on_completion: !form.is_disposal && form.charge_customer && form.enable_payment_proof_on_completion,
@@ -173,9 +177,7 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
             description: form.description.trim() || null,
             forecast_days: forecastDays,
             is_active: form.is_active,
-            quote_workflow_enabled: !form.is_disposal && form.quote_workflow_enabled,
-            is_disposal: form.is_disposal,
-            generates_warranty: !form.is_disposal && form.quote_workflow_enabled && form.generates_warranty,
+            ...persistedFlags(form),
             charge_customer: form.is_disposal || form.charge_customer,
             default_partner_id: form.default_partner_id || null,
             enable_payment_proof_on_completion: !form.is_disposal && form.charge_customer && form.enable_payment_proof_on_completion,
@@ -257,11 +259,16 @@ function ServiceTypesAdminPanelContent({ onBack, routeResourceId, routeSubpage, 
         <AdminCard className="grid gap-x-8 gap-y-4 p-4 shadow-none lg:grid-cols-2">
           <div className="min-w-0 border-b border-border pb-4"><FToggle label="Descarte de equipamento" description="Simplifica a OS para cliente, equipamento, situação e instituição de destino. Não utiliza orçamento, serviços ou financeiro."
             checked={form.is_disposal} disabled={saving}
-            onChange={value => setForm(current => ({ ...current, is_disposal: value, quote_workflow_enabled: value ? false : current.quote_workflow_enabled, generates_warranty: value ? false : current.generates_warranty, enable_payment_proof_on_completion: value ? false : current.enable_payment_proof_on_completion, enable_delivery_evidence_on_completion: value ? false : current.enable_delivery_evidence_on_completion }))} /></div>
+            onChange={value => setForm(current => setDisposal(current, value))} /></div>
           {!form.is_disposal && <>
           <div className="min-w-0 border-b border-border pb-4"><FToggle label="Habilitar fluxo de orçamento" description="As OS deste tipo seguem diagnóstico, proposta e aprovação. Apenas estes tipos podem iniciar retornos R1."
-            checked={form.quote_workflow_enabled} disabled={saving}
-            onChange={value => setForm(current => ({ ...current, quote_workflow_enabled: value, is_disposal: value ? false : current.is_disposal, generates_warranty: value ? current.generates_warranty : false }))} /></div>
+            checked={form.quote_workflow_enabled} disabled={saving || flagLocks(form).quoteLocked}
+            onChange={value => setForm(current => setQuoteWorkflow(current, value))} />
+            {flagLocks(form).quoteLocked && <LockedOptionHint>Indisponível para atendimentos em garantia.</LockedOptionHint>}</div>
+          <div className="min-w-0 border-b border-border pb-4"><FToggle label="Atendimento em garantia" description="Classifica este tipo como garantia. Com a consulta automática ativa nas configurações da OS, a nova OS pede a chave de acesso da nota fiscal de compra."
+            checked={form.is_warranty_service} disabled={saving || flagLocks(form).warrantyLocked}
+            onChange={value => setForm(current => setWarrantyService(current, value))} />
+            {flagLocks(form).warrantyLocked && <LockedOptionHint>Indisponível quando o fluxo de orçamento está ativo.</LockedOptionHint>}</div>
           {form.quote_workflow_enabled && <div className="min-w-0 border-b border-border pb-4">
             <FToggle label="Gerar certificado de garantia"
               description="Ao concluir uma OS deste tipo, emitir um certificado de garantia. Se desativado, não haverá novo certificado nem retorno por garantia; será possível Reabrir OS com outro número."

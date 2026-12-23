@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { AdminInlineNotice } from "@/shared/ui/admin/AdminInlineNotice";
+import { getInvoiceIntegrationStatus } from "../infrastructure/order-invoice.gateway";
 import { useAuth } from "@/lib/auth";
 import { AdminDialog, AdminButton, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
 import { OrderAutomaticFlowSettings } from "./OrderAutomaticFlowSettings";
-import { FToggle, FIntegerInput } from "@/shared/ui/admin/AdminFormControls";
+import { FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { AdminSegmentedControl } from "@/shared/ui/admin/AdminLayout";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -34,6 +37,8 @@ export function OrderSettingsDialog({
   const { user, hasPermission } = useAuth();
   const companySettings = useCompanySettingsQuery(open ? organizationId : null);
   const saveSettings = useSaveCompanySettingsMutation();
+  // Só consulta se o Secret existe no servidor (sem valor, sem chamada ao provedor, sem custo).
+  const integrationStatus = useQuery({ queryKey: ["order-invoice-integration-status", organizationId], queryFn: () => getInvoiceIntegrationStatus(organizationId), enabled: open && Boolean(organizationId) && canEdit, staleTime: 60_000, retry: false });
   const rulesRef = useRef<OrderRulesSettingsHandle>(null);
   const loadedOrganizationRef = useRef<string | null>(null);
   const [requireQuoteContact,setRequireQuoteContact]=useState(false);
@@ -42,7 +47,6 @@ export function OrderSettingsDialog({
   const [requireDeliveryEvidence, setRequireDeliveryEvidence] = useState(false);
   const [invoiceLookup, setInvoiceLookup] = useState(false);
   const [invoiceRequired, setInvoiceRequired] = useState(false);
-  const [invoiceMonths, setInvoiceMonths] = useState("12");
   const [canRestore, setCanRestore] = useState(false);
   const [rulesDirty, setRulesDirty] = useState(false);
   const [rulesLoading, setRulesLoading] = useState(true);
@@ -60,7 +64,6 @@ export function OrderSettingsDialog({
     setRequireDeliveryEvidence(companySettings.data.require_delivery_evidence_on_completion === true);
     setInvoiceLookup(companySettings.data.warranty_invoice_lookup_enabled === true);
     setInvoiceRequired(companySettings.data.warranty_invoice_requirement === "required");
-    setInvoiceMonths(String(companySettings.data.warranty_invoice_default_months || 12));
   }, [open, companySettings.data, organizationId]);
 
   const proofDirty = Boolean(companySettings.data &&
@@ -69,16 +72,14 @@ export function OrderSettingsDialog({
     requireDeliveryEvidence !== (companySettings.data.require_delivery_evidence_on_completion === true));
   const flowDirty = Boolean(companySettings.data && (JSON.stringify(capitalCities) !== JSON.stringify(companySettings.data.capital_municipalities || [])));
   const contactDirty=Boolean(companySettings.data&&requireQuoteContact!==(companySettings.data.require_forwarded_quote_before_contact===true));
-  const invoiceMonthsValue = Math.trunc(Number(invoiceMonths));
-  const invoiceMonthsValid = Number.isInteger(invoiceMonthsValue) && invoiceMonthsValue >= 1 && invoiceMonthsValue <= 120;
-  const invoiceDirty = Boolean(companySettings.data && (invoiceLookup !== (companySettings.data.warranty_invoice_lookup_enabled === true) || (invoiceRequired ? "required" : "optional") !== (companySettings.data.warranty_invoice_requirement || "optional") || invoiceMonthsValue !== (companySettings.data.warranty_invoice_default_months || 12)));
+  const invoiceDirty = Boolean(companySettings.data && (invoiceLookup !== (companySettings.data.warranty_invoice_lookup_enabled === true) || (invoiceRequired ? "required" : "optional") !== (companySettings.data.warranty_invoice_requirement || "optional")));
   const settingsDirty = rulesDirty || proofDirty || deliveryDirty || flowDirty || contactDirty || invoiceDirty;
   const anyChanges = settingsDirty || columnsDirty;
   const busy = saving || saveSettings.isPending;
   const regionMissing = Boolean(companySettings.data?.automatic_order_situations) && capitalCities.length===0 && (!companySettings.data?.company_city || !companySettings.data?.company_state);
 
   const saveAll = async () => {
-    if (!open || !canEdit || !anyChanges || (invoiceDirty && !invoiceMonthsValid) || (regionMissing && settingsDirty) || busy || rulesLoading || companySettings.isPending || companySettings.error || !companySettings.data || (columnsDirty && (columnsLoading || Boolean(columnsError)))) return;
+    if (!open || !canEdit || !anyChanges || (regionMissing && settingsDirty) || busy || rulesLoading || companySettings.isPending || companySettings.error || !companySettings.data || (columnsDirty && (columnsLoading || Boolean(columnsError)))) return;
     setSaving(true);
     try {
       // Somente os escopos de regras modificados serão gravados.
@@ -97,12 +98,11 @@ export function OrderSettingsDialog({
             require_delivery_evidence_on_completion: requireDeliveryEvidence,
             warranty_invoice_lookup_enabled: invoiceLookup,
             warranty_invoice_requirement: invoiceRequired ? "required" : "optional",
-            warranty_invoice_default_months: invoiceMonthsValue,
           },
         });
         const confirmed = await companySettings.refetch();
         if (confirmed.error) throw confirmed.error;
-        if (!confirmed.data || (confirmed.data.require_forwarded_quote_before_contact===true)!==requireQuoteContact || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence || (confirmed.data.warranty_invoice_lookup_enabled === true) !== invoiceLookup || (confirmed.data.warranty_invoice_requirement === "required") !== invoiceRequired || confirmed.data.warranty_invoice_default_months !== invoiceMonthsValue) {
+        if (!confirmed.data || (confirmed.data.require_forwarded_quote_before_contact===true)!==requireQuoteContact || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence || (confirmed.data.warranty_invoice_lookup_enabled === true) !== invoiceLookup || (confirmed.data.warranty_invoice_requirement === "required") !== invoiceRequired) {
           throw new Error("Não foi possível confirmar as configurações gravadas. Verifique sua permissão e tente novamente.");
         }
       }
@@ -159,16 +159,15 @@ export function OrderSettingsDialog({
           <FToggle label="Consultar automaticamente nota fiscal em atendimentos de garantia" checked={invoiceLookup} onChange={setInvoiceLookup} disabled={!canEdit || busy || companySettings.isPending || Boolean(companySettings.error)} />
           <CrmHelp label="Consultar nota fiscal em garantia">Ao selecionar um tipo de atendimento classificado como garantia, a abertura da OS passa a oferecer a leitura da chave de acesso ou do QR Code da nota, a consulta do documento e o preenchimento do equipamento. A NF-e é recuperada com PDF e XML; NFC-e segue pela consulta oficial da SEFAZ.</CrmHelp>
         </div>
-        <p className="text-xs text-muted-foreground">Ao selecionar um tipo de atendimento de garantia, a abertura da OS disponibiliza a leitura e a consulta da nota fiscal. A configuração vale somente para esta empresa.</p>
-        {invoiceLookup && <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <p className="text-xs text-muted-foreground">A configuração vale somente para esta empresa e depende do tipo de atendimento marcado como "Atendimento em garantia".</p>
+        {integrationStatus.data && !integrationStatus.data.configured && <AdminInlineNotice tone="warning" title="Integração Meu DANFE não configurada">A credencial ainda não foi cadastrada nos segredos do servidor (MEUDANFE_API_KEY). Enquanto isso, a consulta de NF-e retorna erro de integração. NFC-e e anexo manual continuam disponíveis.</AdminInlineNotice>}
+        {integrationStatus.data?.configured && invoiceLookup && <AdminInlineNotice tone="info">Integração Meu DANFE configurada. Cada nota nova consultada é cobrada pelo provedor; notas já consultadas por esta empresa usam o histórico guardado e não geram nova cobrança.</AdminInlineNotice>}
+        {integrationStatus.isError && <AdminInlineNotice tone="info">Não foi possível verificar a integração agora.</AdminInlineNotice>}
+        {invoiceLookup && <div className="grid min-w-0 gap-4">
           <div>
             <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Apresentação da nota fiscal</label>
             <AdminSegmentedControl value={invoiceRequired ? "required" : "optional"} onChange={value => setInvoiceRequired(value === "required")} options={[{ value: "optional", label: "Opcional" }, { value: "required", label: "Obrigatória" }]} className="w-fit grid-cols-2" />
             <p className="mt-1 text-xs text-muted-foreground">{invoiceRequired ? "A OS de garantia só é criada depois de informar a nota fiscal." : "A nota pode ser consultada, mas a OS pode ser criada sem ela."}</p>
-          </div>
-          <div>
-            <FIntegerInput label="Prazo padrão de garantia da nota (meses)" value={invoiceMonths} onChange={(event: any) => setInvoiceMonths(event.target.value)} disabled={!canEdit || busy} />
-            <p className={`mt-1 text-xs ${invoiceMonthsValid ? "text-muted-foreground" : "text-destructive"}`}>{invoiceMonthsValid ? "Usado quando a nota não informa o prazo. A data de término é a emissão somada a este prazo." : "Informe de 1 a 120 meses."}</p>
           </div>
         </div>}
       </div>

@@ -59,7 +59,7 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
     provisional: (formState.form.equipment_provisional_fields?.length ?? 0) > 0,
   });
   const { invoiceDraft, setInvoiceDraft } = formState;
-  useEffect(() => { if (!offerInvoice && invoiceDraft) setInvoiceDraft(null); }, [offerInvoice, invoiceDraft, setInvoiceDraft]);
+  // Ao sair de um tipo de garantia a nota consultada é preservada em memória (não é anexada nem perdida em silêncio) e volta se o tipo voltar.
   if (!visible) return null;
   const { equipmentTypes,equipmentBrands,equipmentModels,serviceTypes,serviceTypeSituations,employees,situations } = workspace;
   const { editingOS,selectedTechnicianIds,setSelectedTechnicianIds,selectedSellerIds,setSelectedSellerIds,setQuickEquipment,setQuickCustomer,form,setForm,needsScheduling,setNeedsScheduling,hasAccessories,setHasAccessories,updateField,closeOrderForm } = formState;
@@ -106,7 +106,7 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
     form={form} catalog={{ types: equipmentTypes, brands: equipmentBrands, models: equipmentModels }} technicalFieldsForType={technicalFieldsForType}
     onApplyEquipment={applyInvoiceEquipment} selectedCustomer={selectedCustomer}
     onUseCustomer={id => selectSearchCustomer(id, onSelectCustomer)} disabled={saving}
-  /> : null;
+  /> : invoiceDraft && !formState.editingOS ? <p className="text-xs leading-5 text-muted-foreground" data-testid="order-invoice-suspended">Nota fiscal {invoiceDraft.invoiceNumber ? `nº ${invoiceDraft.invoiceNumber} ` : ""}consultada e mantida, mas não será anexada: o tipo de atendimento selecionado não é garantia. Volte ao tipo de garantia para usá-la.</p> : null;
   const equipmentSection = <OrderEquipmentSection inlineReceipt={inlineReceipt} metricStepProps={openingMetrics.stepProps} saving={saving} captureOwner={captureOwner} intakeMode={Boolean(initialIntake)} disposalMode={isDisposal} form={form} rules={rules} equipmentTypes={equipmentTypes} equipmentBrands={equipmentBrands} equipmentModels={equipmentModels} technicalFields={technicalFields} technicalValues={form.technicalValues} technicalHistory={form.technicalHistory} onTechnicalValueChange={(fieldId,value)=>setForm(current=>({...current,technicalValues:{...current.technicalValues,[fieldId]:value}}))} orderId={editingOS?.id} unlockCanManage={hasPermission("orders.unlock.manage")} unlockCanView={hasPermission("orders.unlock.view")} onUnlockUpdate={patch=>setForm(current=>({...current,...patch}))} editing={Boolean(editingOS)} canCorrectSerial={Boolean(editingOS && !editingOS.return_root_id && !editingOS.completed_at && !editingOS.cancelled_at && !editingOS.is_solved && hasPermission("orders.edit") && hasPermission("settings.update"))} canCreate={hasPermission("equipment.create")} onCreateCatalogEntry={createCatalogEntry} onFieldChange={updateField} onCreateEquipment={()=>setQuickEquipment(true)} images={orderImages} onAddImages={addOrderImages} onRemoveImage={removeOrderImage} onViewImage={setViewImage} showImages={!isDisposal && (hasPermission("orders.section.images") || (!editingOS && hasPermission("orders.create")))} canAddImages={canAddEquipmentImages} canRemoveImages={canRemoveEquipmentImage}/>;
   if (inlineReceipt) return <div className="space-y-3">
     {equipmentSection}

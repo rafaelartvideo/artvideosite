@@ -14,7 +14,6 @@ export type InvoiceDraft = {
   productIndex: number | null;
   productSnapshot: Record<string, unknown>;
   purchaseDate: string;
-  warrantyEndsOn: string;
   exceptionReason: string;
   buyerDocumentMasked: string;
   /** Links temporários do PDF/XML; renovados na hora de anexar. */
@@ -23,17 +22,17 @@ export type InvoiceDraft = {
   localFiles?: File[];
 };
 
-export type WarrantyInvoiceSettings = { enabled: boolean; requirement: "optional" | "required"; defaultMonths: number };
+export type WarrantyInvoiceSettings = { enabled: boolean; requirement: "optional" | "required" };
 
-/** Garantia vem da classificação do tipo de atendimento (generates_warranty), nunca do nome. */
-export function isWarrantyServiceType(serviceTypes: Array<{ id: string; generates_warranty?: boolean | null; is_disposal?: boolean | null }>, serviceTypeId: string) {
+/** Garantia vem da classificação explícita do tipo de atendimento (is_warranty_service), nunca do nome. */
+export function isWarrantyServiceType(serviceTypes: Array<{ id: string; is_warranty_service?: boolean | null; is_disposal?: boolean | null; quote_workflow_enabled?: boolean | null }>, serviceTypeId: string) {
   const type = serviceTypes.find(item => item.id === serviceTypeId);
-  return Boolean(type && type.generates_warranty === true && type.is_disposal !== true);
+  return Boolean(type && type.is_warranty_service === true && type.is_disposal !== true && type.quote_workflow_enabled !== true);
 }
 
 export function shouldOfferInvoiceField(args: {
   settings: Pick<WarrantyInvoiceSettings, "enabled">;
-  serviceTypes: Array<{ id: string; generates_warranty?: boolean | null; is_disposal?: boolean | null }>;
+  serviceTypes: Array<{ id: string; is_warranty_service?: boolean | null; is_disposal?: boolean | null; quote_workflow_enabled?: boolean | null }>;
   serviceTypeId: string;
   editing: boolean;
   /** OS aberta em "modo sem aparelho": sem equipamento em mãos não há leitura de nota nem exigência dela. */
