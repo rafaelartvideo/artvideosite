@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, Download, ExternalLink, History, QrCode, RefreshCw, Smartphone, Truck, Video } from "lucide-react";
+import { BookOpen, Download, ExternalLink, History, Monitor, QrCode, RefreshCw, Smartphone, Truck, Video } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminCard, AdminDialog, PageHeader } from "@/shared/ui/admin/AdminLayout";
@@ -28,7 +28,8 @@ function ApplicationCard({ app }: { app: ApplicationDefinition }) {
   const downloadUrl = applicationDownloadUrl(app);
   const download = () => { window.location.assign(downloadUrl); };
   const current = release.data?.current;
-  const Icon = app.id === "union-motorista" ? Truck : Smartphone;
+  const Icon = app.id === "union-motorista" ? Truck : app.platform === "Windows" ? Monitor : Smartphone;
+  const mobile = app.platform === "Android";
   const versionStatus = current
     ? "Versão " + current.version + " · Build " + current.build + " · " + formatSize(release.data!.downloadSize)
     : release.isPending ? "Consultando versão publicada..." : "Versão indisponível no momento";
@@ -40,6 +41,7 @@ function ApplicationCard({ app }: { app: ApplicationDefinition }) {
           <h2 className="text-base font-semibold text-foreground">{app.name}</h2>
           <p className="mt-0.5 text-xs font-medium text-muted-foreground">{app.platform}</p>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{app.description}</p>
+          {app.preview && <p role="note" className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs leading-relaxed text-amber-800 dark:text-amber-200">{app.preview.notice}</p>}
         </div>
       </div>
       <div className="flex min-w-0 items-center justify-between gap-2" role="status">
@@ -49,13 +51,13 @@ function ApplicationCard({ app }: { app: ApplicationDefinition }) {
       <div className="mt-auto flex flex-wrap gap-2 border-t border-border pt-3">
         <AdminButton onClick={download}><Download size={16} /> Baixar aplicativo</AdminButton>
         <AdminButton variant="secondary" onClick={() => setSection("installation")}><BookOpen size={16} /> Tutorial</AdminButton>
-        <AdminButton variant="secondary" ariaLabel="QR Code para baixar no celular" onClick={() => setSection("installation")}><QrCode size={16} /></AdminButton>
+        {mobile && <AdminButton variant="secondary" ariaLabel="QR Code para baixar no celular" onClick={() => setSection("installation")}><QrCode size={16} /></AdminButton>}
         <AdminButton variant="secondary" ariaLabel="Histórico de versões" onClick={() => setSection("versions")}><History size={16} /></AdminButton>
       </div>
     </AdminCard>
     {section && <AdminDialog open title={app.name} onClose={() => setSection(null)} className="!max-w-[820px]" bodyClassName="space-y-4" footer={<div className="flex w-full flex-wrap justify-end gap-2"><AdminButton variant="secondary" onClick={() => setSection(null)}>Fechar</AdminButton><AdminButton onClick={download}><Download size={16} /> Baixar aplicativo</AdminButton></div>}>
       <AdminSubsectionTabs<Section> ariaLabel="Informações do aplicativo" value={section} items={sections} onChange={setSection} />
-      {section === "installation" && <div className="grid min-w-0 gap-5 md:grid-cols-[minmax(0,1fr)_180px]">
+      {section === "installation" && <div className={"grid min-w-0 gap-5" + (mobile ? " md:grid-cols-[minmax(0,1fr)_180px]" : "")}>
         <div className="min-w-0 space-y-4">
           <section>
             <h3 className="mb-2 text-sm font-semibold">Requisitos</h3>
@@ -66,11 +68,11 @@ function ApplicationCard({ app }: { app: ApplicationDefinition }) {
             <div className="min-w-0"><h3 className="text-sm font-semibold">{step.title}</h3><p className="mt-1 text-sm leading-relaxed text-muted-foreground">{step.text}</p></div>
           </li>)}</ol>
         </div>
-        <aside className="flex flex-col items-center gap-2 self-start rounded-lg border border-border p-3 text-center">
+        {mobile && <aside className="flex flex-col items-center gap-2 self-start rounded-lg border border-border p-3 text-center">
           <h3 className="text-sm font-semibold">Baixar no celular</h3>
           <div className="rounded-md bg-white p-2"><QRCodeSVG value={downloadUrl} size={144} level="M" bgColor="#ffffff" fgColor="#0f172a" title={"QR Code para baixar " + app.name} /></div>
           <p className="text-xs text-muted-foreground">Leia com a câmera do Android.</p>
-        </aside>
+        </aside>}
       </div>}
       {section === "videos" && (app.videos.length ? <div className="divide-y divide-border">{app.videos.map(video => <a key={video.url} href={video.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 py-3 text-sm font-semibold text-primary"><Video size={16} />{video.title}<ExternalLink size={14} /></a>)}</div> : <div className="py-8 text-center text-sm text-muted-foreground"><Video size={26} aria-hidden="true" className="mx-auto mb-2" />Nenhum tutorial em vídeo publicado ainda.</div>)}
       {section === "versions" && <section className="space-y-3">

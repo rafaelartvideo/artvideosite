@@ -11,7 +11,7 @@ export type PermissionSectionGroup = { name: string; permissions: PermissionReco
 export type PermissionModuleGroup = { name: string; sections: PermissionSectionGroup[]; permissions: PermissionRecord[] };
 
 const MODULE_LABELS: Record<string, string> = {
-  internal_chat: "Chat interno", applications: "Aplicativos",
+  internal_chat: "Chat interno", applications: "Aplicativos", workstations: "Estações de trabalho",
   dashboard: "Dashboard", site: "Site", operation: "Operação", quotes: "Orçamentos", orders: "Ordens de Serviço", technician_panel: "Painel do Técnico",
   customers: "Cadastros", customer_requests: "Pedidos Avulsos", registrations: "Cadastros", agenda: "Agenda", work_items: "Compromissos e Tarefas", field_tracking: "Logística", inventory: "Estoque", products: "Estoque", sales: "Vendas", pdv: "PDV", finance: "Financeiro", fiscal: "Fiscal", nfse: "Notas de serviço", tools: "Ferramentas", queue: "Union Fila", pbx: "PABX Union", marketplace: "Marketplace Union", ai: "Union IA", sac_digital: "SAC Digital", categories: "Categorias",
   brands: "Marcas", services: "Serviços do Site", site_settings: "Configurações do Site", settings: "Dados da Empresa",
@@ -265,6 +265,8 @@ export function buildPermissionGroups(permissions: PermissionRecord[]) {
 }
 
 const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
+  "workstations.manage": ["workstations.view"], "workstations.monitoring.view": ["workstations.view"],
+  "workstations.settings.manage": ["workstations.view"], "workstations.audit.view": ["workstations.monitoring.view", "workstations.view"],
   "customer_requests.create": ["customer_requests.view"],
   "customer_requests.update": ["customer_requests.view"],
   "orders.monitor.manage": ["orders.monitor.view"],

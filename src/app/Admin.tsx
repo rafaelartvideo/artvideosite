@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
-import { Database, List, MapPinned, MessageSquare, Phone, Store, Sparkles, ShieldCheck, Printer } from "lucide-react";
+import { Database, List, MapPinned, MessageSquare, Monitor, Phone, Store, Sparkles, ShieldCheck, Printer } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import type { AdminPageState, AdminTab } from "@/features/admin-shell/domain/admin.types";
@@ -25,6 +25,7 @@ import { CompanySegmentsOnboardingGate } from "@/features/segments/presentation/
 import type { PendingOrganizationTerm } from "@/features/terms/infrastructure/terms.repository";
 
 const ApplicationsPage = lazy(() => import("@/features/applications/presentation/ApplicationsPage").then(({ ApplicationsPage }) => ({ default: ApplicationsPage })));
+const WorkstationsPage = lazy(() => import("@/features/workstations/presentation/WorkstationsPage").then(({ WorkstationsPage }) => ({ default: WorkstationsPage })));
 const PrintCenterPage = lazy(() => import("@/features/print-center/presentation/PrintCenterPage").then(({ PrintCenterPage }) => ({ default: PrintCenterPage })));
 const TabDocuments = lazy(() => import("@/features/documents/presentation/TabDocuments").then(({ TabDocuments }) => ({ default: TabDocuments })));
 const TabOrders = lazy(() => import("@/features/orders/presentation/TabOrders").then(({ TabOrders }) => ({ default: TabOrders })));
@@ -233,11 +234,13 @@ export function AdminDashboard({
     if (tab === "operation") return !isPlatformOperatorOrganization && hasPermission("operation.view") && operationItems.some(item => hasPermission(item.permissionKey) && isAdminModuleEnabled(item.id as AdminTab, hasModule));
     if (tab === "tools") return (
       canAccessTab("printCenter")
+      || hasPermission("workstations.view")
       || hasPermission("tools.view")
       || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
       || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
     ) && (
       canAccessTab("printCenter")
+      || hasPermission("workstations.view")
       || (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
       ||       (isPlatformOperatorOrganization && hasPermission("platform.catalog.view"))
       ||       (hasPermission("field_tracking.view")
@@ -409,7 +412,9 @@ export function AdminDashboard({
   const canAccessPbxModule = canAccessPbxTool || ((isPlatformOperatorOrganization || hasModule("pbx")) && canAccessPbxRecordings);
   const canManagePbxTool = canAccessPbxTool && hasPermission("pbx.manage");
   const unionQueueUrl = "https://fila.unionworld.com.br";
+  const canAccessWorkstationsTool = hasPermission("workstations.view");
   const toolItems = [
+    ...(canAccessWorkstationsTool ? [{ id: "workstations", label: "Estações de trabalho", icon: Monitor, description: "Computadores com o Union World Windows: vínculo, agentes, versões e atividade.", href: null }] : []),
     ...(canAccessTab("printCenter") ? [{ id: "printCenter", label: "Central de impressão", icon: Printer, description: "Crie etiquetas, modelos e gerencie os servidores e impressoras da empresa.", href: null }] : []),
     ...(hasPermission("tools.view") && hasPermission("tools.anatel.view") ? [{ id: "anatel", label: "Anatel", icon: ShieldCheck, description: "Consulte restrições de IMEI por roubo, furto ou extravio.", href: "https://www.gov.br/anatel/pt-br/assuntos/celular-legal/consulte-sua-situacao" }] : []),
     ...(canAccessUnionCatalogTool ? [{ id: "catalogo-inteligente", label: "Catálogo Inteligente", icon: Database, description: "Gerencie segmentos, equipamentos e marcas do catálogo oficial da Union.", href: null }] : []),
@@ -464,6 +469,10 @@ export function AdminDashboard({
         navigateAdmin("tools", "union-whatsapp", canAccessWhatsAppTool ? null : "configuracoes");
         return;
       }
+      if (id === "workstations" && canAccessWorkstationsTool) {
+        navigateAdmin("tools", "workstations");
+        return;
+      }
       if (id === "marketplace" && canAccessMarketplaceTool) {
         navigateAdmin("tools", "marketplace");
         return;
@@ -501,6 +510,10 @@ export function AdminDashboard({
     : route.resourceId === "union-ia"
     ? canAccessAiTool
       ? <UnionAiToolPage onBack={() => navigateAdmin("tools")} />
+      : <Navigate to={adminPath("tools")} replace />
+    : route.resourceId === "workstations"
+    ? canAccessWorkstationsTool
+      ? <WorkstationsPage key={activeOrganizationId || "no-organization"} />
       : <Navigate to={adminPath("tools")} replace />
     : route.resourceId === "marketplace"
     ? canAccessMarketplaceTool
