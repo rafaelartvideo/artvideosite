@@ -58,7 +58,7 @@ Deno.serve(async (req) => {
     const email = "ws-" + crypto.randomUUID() + "@devices.unionworld.com.br";
     const password = random();
     const created = await admin.auth.admin.createUser({
-      email, password, email_confirm: true,
+      email, password, email_confirm: true, role: "workstation_device",
       user_metadata: { registration_origin: "union_workstation_device" },
       app_metadata: { union_device_type: "workstation" },
     });
