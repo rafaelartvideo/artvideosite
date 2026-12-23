@@ -80,3 +80,10 @@ test("auditoria: perder a autorização encerra a transmissão e o computador n�
   assert.ok(capture.includes('admin.rpc("workstation_capture_commit_v1"') && !capture.includes('asDevice.rpc("workstation_capture_commit_v1"'));
   assert.ok(capture.includes("removed.error"), "linhas só saem depois de o Storage confirmar");
 });
+
+test("a visão geral lista as estações e usa o tipo de evento realmente gravado", () => {
+  const sql = read("supabase/migrations/20261224110000_workstations_overview_stations.sql");
+  assert.ok(sql.includes("'device.update_failed'") && !sql.includes("e.event_type = 'update_failed'"));
+  assert.ok(sql.includes("'stations'") && sql.includes("'update_requested'"));
+  assert.ok(sql.includes("private.ws_can_v1(p_organization_id, 'workstations.view')"));
+});

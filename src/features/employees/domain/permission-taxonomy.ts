@@ -267,6 +267,9 @@ export function buildPermissionGroups(permissions: PermissionRecord[]) {
 const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
   "workstations.manage": ["workstations.view"], "workstations.monitoring.view": ["workstations.view"],
   "workstations.settings.manage": ["workstations.view"], "workstations.audit.view": ["workstations.monitoring.view", "workstations.view"],
+  "workstations.screens.live": ["workstations.view"], "workstations.captures.view": ["workstations.view"],
+  "workstations.captures.delete": ["workstations.captures.view", "workstations.view"],
+  "workstations.stream.manage": ["workstations.view"], "workstations.updates.manage": ["workstations.view"],
   "customer_requests.create": ["customer_requests.view"],
   "customer_requests.update": ["customer_requests.view"],
   "orders.monitor.manage": ["orders.monitor.view"],

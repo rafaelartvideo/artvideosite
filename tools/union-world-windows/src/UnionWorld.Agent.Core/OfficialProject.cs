@@ -6,6 +6,17 @@ public static class OfficialProject
     public const string Url = "https://wmjmtcjpunmzvonlkjcu.supabase.co";
     public static string FunctionsUrl => Url + "/functions/v1";
 
+    /// <summary>Chave publicável do projeto (pública por desenho; as regras de acesso ficam no banco). Usada só no login do usuário.</summary>
+    public const string PublishableKey = "sb_publishable_L3xl0Kl3HZ3iXc_qTNrPmw_EU-9wTRp";
+
+    /// <summary>
+    /// Chave pública (ECDSA P-256, SPKI em Base64) que autentica o manifesto de atualização. A chave privada existe apenas como
+    /// segredo do GitHub Actions; sem a assinatura válida nenhum instalador é executado.
+    /// </summary>
+    public const string UpdatePublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEouLyvd3nYOaIcT//0wUND1q3DdN/FCRvwNDzJo4fSpwNtpS6tYaW3RImbc39+k8ZmDqb5ttn7cRzysi2HkbBYw==";
+
+    public const string UpdateManifestUrl = "https://github.com/rafaelartvideo/artvideosite/releases/download/union-world-windows/latest.json";
+
     /// <summary>Identificador estável desta instalação (não é segredo). Criado na primeira execução e mantido ao atualizar.</summary>
     public static Guid InstallId(AppPaths paths)
     {

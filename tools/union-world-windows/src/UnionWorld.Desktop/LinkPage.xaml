@@ -4,8 +4,24 @@
   <ScrollViewer>
     <StackPanel Spacing="14" Padding="32" MaxWidth="640" HorizontalAlignment="Left">
       <TextBlock Text="Vincular este computador" Style="{StaticResource TitleTextBlockStyle}" />
-      <TextBlock TextWrapping="Wrap" Text="No CRM, abra Ferramentas → Estações de trabalho, clique em Vincular computador e copie o código. O código vale por 15 minutos e só pode ser usado uma vez." />
-      <PasswordBox x:Name="CodeBox" Header="Código de vínculo" MaxLength="64" PlaceholderText="64 caracteres" />
+      <RadioButtons x:Name="ModeButtons" SelectedIndex="0" MaxColumns="2" SelectionChanged="OnModeChanged">
+        <RadioButton Content="Entrar com minha conta" />
+        <RadioButton Content="Tenho um código" />
+      </RadioButtons>
+
+      <StackPanel x:Name="AccountPanel" Spacing="12">
+        <TextBlock TextWrapping="Wrap" Text="Entre com a sua conta do Union World e escolha a empresa. Você precisa da permissão de gerenciar estações de trabalho. A senha é usada só agora, não é gravada, e a sessão é encerrada logo após o vínculo." />
+        <TextBox x:Name="EmailBox" Header="E-mail" InputScope="EmailSmtpAddress" />
+        <PasswordBox x:Name="PasswordBox" Header="Senha" />
+        <Button x:Name="SignInButton" Content="Entrar" Click="OnSignIn" />
+        <ComboBox x:Name="OrganizationBox" Header="Empresa" Visibility="Collapsed" HorizontalAlignment="Stretch" DisplayMemberPath="Name" />
+      </StackPanel>
+
+      <StackPanel x:Name="CodePanel" Spacing="12" Visibility="Collapsed">
+        <TextBlock TextWrapping="Wrap" Text="No CRM, abra Ferramentas → Estações de trabalho, clique em Vincular computador e copie o código. O código vale por 15 minutos e só pode ser usado uma vez. Use esta opção se a sua conta tem verificação em duas etapas ou login corporativo." />
+        <PasswordBox x:Name="CodeBox" Header="Código de vínculo" MaxLength="64" PlaceholderText="64 caracteres" />
+      </StackPanel>
+
       <TextBox x:Name="NameBox" Header="Nome do computador" MaxLength="60" />
       <StackPanel Orientation="Horizontal" Spacing="12">
         <Button x:Name="LinkButton" Content="Vincular" Style="{StaticResource AccentButtonStyle}" Click="OnLink" />
