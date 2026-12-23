@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Children, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { X, FileText, Image as ImageIcon, LoaderCircle, ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
@@ -91,11 +91,15 @@ export function FinanceEvidenceViewer({ document, organizationId, onClose }: { d
 export function EvidenceCarousel({ label, children }: { label: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ left: false, right: false });
-  const update = () => {
+  const update = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    setEdge({ left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 });
-  };
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    // Sem novo objeto quando nada mudou: evita re-renderizar em laço.
+    setEdge(current => current.left === left && current.right === right ? current : { left, right });
+  }, []);
+  const count = Children.count(children);
   useEffect(() => {
     update();
     const el = ref.current;
@@ -103,7 +107,7 @@ export function EvidenceCarousel({ label, children }: { label: string; children:
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  });
+  }, [update, count]);
   const scroll = (direction: -1 | 1) => ref.current?.scrollBy({ left: direction * Math.max(120, ref.current.clientWidth * 0.8), behavior: "smooth" });
   const arrow = "absolute top-9 z-10 grid size-7 -translate-y-1/2 place-items-center rounded-full border border-border bg-card text-foreground shadow-sm hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary";
   return <div className="relative min-h-0 flex-1">
