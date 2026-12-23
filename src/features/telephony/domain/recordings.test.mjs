@@ -46,7 +46,7 @@ test('recordings UI parses and keeps policy, playback permissions and tenant lif
  const app=readFileSync('src/app/Admin.tsx','utf8');assert.match(app,/route.subpage === "gravacoes"/);assert.match(app,/canAccessPbxRecordings \? <UnionPbxRecordingsPage/);
  const phone=readFileSync('src/features/telephony/presentation/UnionPbxToolPage.tsx','utf8');assert.match(phone,/section === "gravacoes"\) onRecordings\?\.\(\)/);assert.match(phone,/canRecordings=\{Boolean\(onRecordings\)\}/);assert.equal((app.match(/<UnionPbxToolPage/g)||[]).length,1);
  assert.match(app,/const canAccessPbxModule = canAccessPbxTool \|\|/);
- assert.match(app,/isPageOpen=\{activeTab === "tools" && route.resourceId === "union-pbx"\}/);
+ assert.match(app,/isPageOpen=\{activeTab === "tools" && route.resourceId === "union-pbx" && !pbxSetupBlocked\}/);
  assert.match(app,/\{canAccessPbxTool && user\?\.id && activeOrganizationId &&/);
 });
 
