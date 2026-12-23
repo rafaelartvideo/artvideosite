@@ -46,6 +46,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Testes do núcleo falharam." }
           dotnet test tools/union-world-windows/tests/UnionWorld.Agent.Rtc.Tests/UnionWorld.Agent.Rtc.Tests.csproj -c Release --logger "console;verbosity=normal"
           if ($LASTEXITCODE -ne 0) { throw "Teste de conexão WebRTC falhou." }
+          dotnet test tools/union-world-windows/tests/UnionWorld.Agent.Windows.Tests/UnionWorld.Agent.Windows.Tests.csproj -c Release --logger "console;verbosity=normal"
+          if ($LASTEXITCODE -ne 0) { throw "Testes da captura de tela falharam." }
       - name: Publicar agente e interface
         shell: pwsh
         run: |

@@ -13,7 +13,8 @@ namespace UnionWorld.Agent.Windows.Tests;
 /// <summary>Testes que usam a tela real do computador onde rodam (precisam de sessão interativa desbloqueada). Sem monitor, são ignorados.</summary>
 public class CaptureTests
 {
-    static bool HasScreen => System.Windows.Forms.Screen.AllScreens.Length > 0 && Environment.UserInteractive;
+    // No CI (runner sem monitor real) estes testes de tela ficam de fora; localmente rodam na sessão interativa.
+    static bool HasScreen => Environment.GetEnvironmentVariable("CI") is null && System.Windows.Forms.Screen.AllScreens.Length > 0 && Environment.UserInteractive;
 
     static bool NotBlack(RawFrame f)
     {
