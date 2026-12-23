@@ -5,8 +5,7 @@ import { FInput, FToggle, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { WEEKDAYS, validateScreenPolicy, type ScreenPolicy, type StreamSettings } from "../domain/screens-format";
-import { getIceConfig, getScreenConfig, saveScreenPolicy, saveStreamSettings, saveUpdatePolicy } from "../infrastructure/screens.gateway";
-import { useLatestWindowsVersion } from "./OverviewTab";
+import { getIceConfig, getScreenConfig, saveScreenPolicy, saveStreamSettings } from "../infrastructure/screens.gateway";
 import { turnReason } from "./LiveTab";
 
 const fail = (error: unknown) => notifyAdmin(systemErrorMessage(error, "Não foi possível salvar."), "error");
@@ -153,29 +152,6 @@ export function StreamSection({ organizationId }: { organizationId: string }) {
         {result.lines.map(line => <p key={line}>{line}</p>)}
         <p className="text-muted-foreground">O teste mede a rede deste navegador. A rota real (direta ou relay) de cada transmissão aparece na janela ao vivo e na auditoria.</p>
       </div></AdminCard>}
-    </div>
-  </Section>;
-}
-
-export function UpdatesSection({ organizationId }: { organizationId: string }) {
-  const queryClient = useQueryClient();
-  const config = useScreenConfig(organizationId);
-  const latest = useLatestWindowsVersion();
-  const [auto, setAuto] = useState(true);
-  const [pinned, setPinned] = useState("");
-  const update = config.data?.update;
-  useEffect(() => { if (update) { setAuto(update.auto_update); setPinned(update.pinned_version ?? ""); } }, [update]);
-  const save = useMutation({
-    mutationFn: () => saveUpdatePolicy(organizationId, { auto_update: auto, pinned_version: pinned.trim() || null }),
-    onSuccess: () => { notifyAdmin("Política de atualização salva."); void queryClient.invalidateQueries({ queryKey: ["workstations", organizationId] }); }, onError: fail,
-  });
-  if (!config.data) return null;
-  const can = config.data.can.updates;
-  return <Section title="Atualizações do aplicativo" description="Cada atualização só é instalada se o manifesto e o pacote tiverem assinatura válida e o SHA-256 conferir. A versão nunca retrocede.">
-    <div className="space-y-4">
-      <FToggle label="Atualizar automaticamente" description="Desligado: os computadores só atualizam quando você solicita na Visão geral." checked={auto} disabled={!can} onChange={setAuto} />
-      <div className="max-w-xs"><FInput label="Fixar versão máxima (opcional)" hint={latest.data ? `Última publicada: ${latest.data}` : undefined} value={pinned} disabled={!can} placeholder="ex.: 0.1.20" onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPinned(e.target.value)} /></div>
-      {can && <div className="flex justify-end"><AdminButton onClick={() => save.mutateAsync()}>Salvar atualizações</AdminButton></div>}
     </div>
   </Section>;
 }
