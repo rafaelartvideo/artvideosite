@@ -46,3 +46,17 @@ test("applications route, access permission, guide, QR and fallback are wired to
   assert.ok(sql.includes("on conflict do nothing"));
   for(const [path,source] of [["ApplicationsPage.tsx",page],["Admin.tsx",admin],["AdminSidebar.tsx",sidebar]]) assert.ok((await transformWithEsbuild(source,path,{loader:"tsx"})).code.length>0);
 });
+
+test("Windows channel is a separate, clearly marked pre-release with its own release tag", () => {
+  const win = APPLICATION_CATALOG.find(item => item.id === "union-world-windows");
+  assert.ok(win && win.platform === "Windows" && win.preview?.notice.includes("assinatura digital"));
+  assert.notEqual(win.releaseTag, APPLICATION_CATALOG[0].releaseTag);
+  assert.equal(applicationDownloadUrl(win), "https://github.com/rafaelartvideo/artvideosite/releases/download/union-world-windows/UnionWorld-Windows-Setup.exe");
+  const winRelease = (assets, extra = {}) => ({ tag_name: win.releaseTag, draft: false, prerelease: true, assets, ...extra });
+  const labeled = { ...asset("UnionWorld-Windows-Setup.exe", 70000000), label: "0.1.42" };
+  const parsed = parseApplicationRelease(win, winRelease([labeled]));
+  assert.deepEqual([parsed.current.version, parsed.current.build], ["0.1.42", 42]);
+  assert.throws(() => parseApplicationRelease(win, winRelease([asset("UnionWorld-Windows-Setup.exe")])), "sem rótulo de versão não há versão inventada");
+  assert.throws(() => parseApplicationRelease(win, winRelease([labeled], { prerelease: false })), "canal de pré-lançamento exige release marcada como pré-lançamento");
+  assert.throws(() => parseApplicationRelease(APPLICATION_CATALOG[0], { ...release([asset("UnionMotorista.apk"), asset("UnionMotorista-1.1.0-b8.apk")]), prerelease: true }));
+});

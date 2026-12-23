@@ -9,6 +9,8 @@ export type ApplicationDefinition = {
   releaseTag: string;
   assetName: string;
   versionedAssetPattern: RegExp;
+  /** Canal de pré-lançamento: release marcada como pré-lançamento no GitHub e aviso visível na tela. */
+  preview?: { notice: string };
   requirements: readonly string[];
   tutorial: readonly { title: string; text: string }[];
   videos: readonly { title: string; url: string }[];
@@ -37,6 +39,29 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
     ],
     videos: [],
   },
+  {
+    id: "union-world-windows",
+    name: "Union World para Windows",
+    description: "Aplicativo para computadores Windows: vincula o computador à empresa e executa os agentes locais (impressão e monitoramento autorizado pela empresa). Gerenciado em Ferramentas → Estações de trabalho.",
+    platform: "Windows",
+    releaseTag: "union-world-windows",
+    assetName: "UnionWorld-Windows-Setup.exe",
+    versionedAssetPattern: /^UnionWorld-Windows-(\d+\.\d+\.\d+)-b(\d+)\.exe$/,
+    preview: { notice: "Pré-lançamento: o instalador ainda não tem assinatura digital e não foi validado em computadores físicos. O Windows pode exibir um aviso de segurança. Instale somente em computadores de teste autorizados pela empresa." },
+    requirements: [
+      "Windows 10 (1809) ou Windows 11, 64 bits, com conexão à internet.",
+      "Permissão para gerenciar Estações de trabalho no CRM para gerar o código de vínculo.",
+    ],
+    tutorial: [
+      { title: "Gerar o código de vínculo", text: "No CRM, abra Ferramentas → Estações de trabalho → Vincular computador e copie o código. Ele vale por 15 minutos e só pode ser usado uma vez." },
+      { title: "Baixar e instalar", text: "Baixe o instalador e execute-o no computador. A instalação é por usuário e não pede privilégios de administrador. Se o Windows SmartScreen avisar sobre editor desconhecido, confirme que o arquivo veio desta tela antes de continuar." },
+      { title: "Vincular o computador", text: "Abra o Union World, escolha Vincular computador, cole o código e confirme. O computador recebe uma identidade própria; nenhuma senha de usuário é gravada." },
+      { title: "Conferir o status", text: "Em Início, confira se o agente está conectado. No CRM, o computador aparece como Online em Estações de trabalho." },
+      { title: "Monitoramento e privacidade", text: "Presença e inventário só são coletados se a empresa ativar o monitoramento. O aplicativo não registra teclas, não lê títulos de janela e não captura a tela." },
+      { title: "Desvincular", text: "Para remover o computador, use Revogar em Estações de trabalho no CRM. A identidade local é descartada na próxima conexão." },
+    ],
+    videos: [],
+  },
 ];
 export function applicationDownloadUrl(app: ApplicationDefinition): string {
   return releaseBase + encodeURIComponent(app.releaseTag) + "/" + encodeURIComponent(app.assetName);
@@ -54,7 +79,7 @@ export function parseReleaseNotes(body: unknown): string[] {
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
-function validAsset(asset: Record<string, unknown> | null): asset is Record<string, unknown> & {name: string; size: number; updated_at: string} {
+function validAsset(asset: Record<string, unknown> | null): asset is Record<string, unknown> & {name: string; size: number; updated_at: string; label?: string} {
   return !!asset && typeof asset.name === "string" && asset.state === "uploaded" &&
     typeof asset.size === "number" && Number.isSafeInteger(asset.size) && asset.size > 0 &&
     typeof asset.updated_at === "string" && Number.isFinite(Date.parse(asset.updated_at));
@@ -63,7 +88,7 @@ function validAsset(asset: Record<string, unknown> | null): asset is Record<stri
  * Do not invent a version from the source tree or trust URLs provided by a remote response. */
 export function parseApplicationRelease(app: ApplicationDefinition, value: unknown): ApplicationRelease {
   const release = record(value);
-  if (!release || release.tag_name !== app.releaseTag || release.draft !== false || release.prerelease !== false || !Array.isArray(release.assets)) throw new Error("Release oficial indisponível.");
+  if (!release || release.tag_name !== app.releaseTag || release.draft !== false || release.prerelease !== Boolean(app.preview) || !Array.isArray(release.assets)) throw new Error("Release oficial indisponível.");
   const assets = release.assets.map(record).filter(validAsset);
   const stable = assets.find(asset => asset.name === app.assetName);
   const byBuild = new Map<number, ApplicationVersion>();
@@ -76,6 +101,9 @@ export function parseApplicationRelease(app: ApplicationDefinition, value: unkno
     const previous = byBuild.get(build);
     if (!previous || Date.parse(candidate.publishedAt) > Date.parse(previous.publishedAt)) byBuild.set(build, candidate);
   }
+  // Canais sem arquivo versionado (instalador Windows): a versão fica no rótulo do arquivo estável, publicado pelo pipeline.
+  const label = stable && typeof stable.label === "string" ? /^(\d+\.\d+\.(\d+))$/.exec(stable.label) : null;
+  if (!byBuild.size && stable && label && Number(label[2]) > 0) byBuild.set(Number(label[2]), { version: label[1], build: Number(label[2]), publishedAt: stable.updated_at, size: stable.size });
   const history = [...byBuild.values()].sort((a, b) => b.build - a.build);
   if (!stable || !history.length) throw new Error("Arquivos oficiais ainda indisponíveis.");
   return { current: history[0], history, downloadSize: stable.size, notes: parseReleaseNotes(release.body) };
