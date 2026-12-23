@@ -45,7 +45,7 @@ internal sealed class WgcMonitorSession : IDisposable
     readonly object gate = new();
     ID3D11Texture2D? staging;
     int stagingW, stagingH;
-    byte[]? last; int lastW, lastH;
+    bool hasImage; int contentW, contentH; long serial, cacheSerial; int cacheWidth; Core.Live.RawFrame? cache;
     volatile bool closed;
     public DateTime LastUse { get; set; } = DateTime.UtcNow;
     public bool IsClosed => closed;
@@ -88,7 +88,10 @@ internal sealed class WgcMonitorSession : IDisposable
         finally { WindowsDeleteString(hstring); }
     }
 
-    /// <summary>Último quadro disponível reduzido para <paramref name="maxWidth"/>. Changed é verdadeiro quando chegou quadro novo.</summary>
+    /// <summary>
+    /// Último quadro disponível reduzido para <paramref name="maxWidth"/>. Changed é verdadeiro quando chegou quadro novo. A imagem completa fica só
+    /// na GPU/textura de leitura; o que vai para a CPU já é o tamanho final, e o resultado é reaproveitado enquanto a tela e a largura não mudam.
+    /// </summary>
     public Core.Live.RawFrame? Read(int maxWidth, TimeSpan firstFrameWait)
     {
         lock (gate)
@@ -100,62 +103,69 @@ internal sealed class WgcMonitorSession : IDisposable
             do
             {
                 while (pool.TryGetNextFrame() is { } frame) { newest?.Dispose(); newest = frame; }
-                if (newest is not null || last is not null || DateTime.UtcNow >= deadline) break;
+                if (newest is not null || hasImage || DateTime.UtcNow >= deadline) break;
                 Thread.Sleep(8);
             } while (true);
 
-            if (newest is null)
-                return last is null ? null : new Core.Live.RawFrame(Downscale(last, lastW, lastH, lastW * 4, maxWidth, out var w0, out var h0), w0, h0, false);
-            using (newest)
+            var fresh = false;
+            if (newest is not null)
             {
-                var size = newest.ContentSize;
-                if (size.Width != lastW || size.Height != lastH) pool.Recreate(winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, newest.ContentSize);
-                var access = newest.Surface.As<IDirect3DDxgiInterfaceAccess>();
-                var iid = Texture2DIid;
-                var ptr = access.GetInterface(ref iid);
-                using var texture = new ID3D11Texture2D(ptr);
-                var desc = texture.Description;
-                if (staging is null || stagingW != desc.Width || stagingH != desc.Height)
+                using (newest)
                 {
-                    staging?.Dispose();
-                    staging = device.CreateTexture2D(new Texture2DDescription
+                    var size = newest.ContentSize;
+                    if (size.Width != contentW || size.Height != contentH) { pool.Recreate(winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size); }
+                    contentW = size.Width; contentH = size.Height;
+                    var access = newest.Surface.As<IDirect3DDxgiInterfaceAccess>();
+                    var iid = Texture2DIid;
+                    var ptr = access.GetInterface(ref iid);
+                    using var texture = new ID3D11Texture2D(ptr);
+                    var desc = texture.Description;
+                    if (staging is null || stagingW != desc.Width || stagingH != desc.Height)
                     {
-                        Width = desc.Width, Height = desc.Height, MipLevels = 1, ArraySize = 1, Format = desc.Format,
-                        SampleDescription = new SampleDescription(1, 0), Usage = ResourceUsage.Staging, BindFlags = BindFlags.None, CPUAccessFlags = CpuAccessFlags.Read,
-                    });
-                    stagingW = (int)desc.Width; stagingH = (int)desc.Height;
+                        staging?.Dispose();
+                        staging = device.CreateTexture2D(new Texture2DDescription
+                        {
+                            Width = desc.Width, Height = desc.Height, MipLevels = 1, ArraySize = 1, Format = desc.Format,
+                            SampleDescription = new SampleDescription(1, 0), Usage = ResourceUsage.Staging, BindFlags = BindFlags.None, CPUAccessFlags = CpuAccessFlags.Read,
+                        });
+                        stagingW = (int)desc.Width; stagingH = (int)desc.Height;
+                    }
+                    device.ImmediateContext.CopyResource(staging, texture);
+                    hasImage = true; fresh = true; serial++;
                 }
-                var context = device.ImmediateContext;
-                context.CopyResource(staging, texture);
-                var mapped = context.Map(staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
-                try
-                {
-                    var w = Math.Min(size.Width, (int)desc.Width); var h = Math.Min(size.Height, (int)desc.Height);
-                    var full = new byte[w * h * 4];
-                    for (var y = 0; y < h; y++) Marshal.Copy(mapped.DataPointer + y * (int)mapped.RowPitch, full, y * w * 4, w * 4);
-                    last = full; lastW = w; lastH = h;
-                }
-                finally { context.Unmap(staging, 0); }
-                return new Core.Live.RawFrame(Downscale(last!, lastW, lastH, lastW * 4, maxWidth, out var w1, out var h1), w1, h1, true);
             }
+            if (!hasImage || staging is null) return null;
+            if (!fresh && cache is not null && cacheWidth == maxWidth && cacheSerial == serial) return new Core.Live.RawFrame(cache.Bgra, cache.Width, cache.Height, false);
+
+            var context = device.ImmediateContext;
+            var mapped = context.Map(staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
+            try
+            {
+                var w = Math.Min(contentW > 0 ? contentW : stagingW, stagingW); var h = Math.Min(contentH > 0 ? contentH : stagingH, stagingH);
+                var bytes = DownscaleFrom(mapped.DataPointer, w, h, (int)mapped.RowPitch, maxWidth, out var dw, out var dh);
+                cache = new Core.Live.RawFrame(bytes, dw, dh, true); cacheWidth = maxWidth; cacheSerial = serial;
+            }
+            finally { context.Unmap(staging, 0); }
+            return new Core.Live.RawFrame(cache.Bgra, cache.Width, cache.Height, fresh);
         }
     }
 
-    /// <summary>Redução por média 2x2 em torno de cada ponto amostrado (suficiente para tela; rápido e sem alocação extra além do destino).</summary>
-    internal static unsafe byte[] Downscale(byte[] src, int srcW, int srcH, int stride, int maxWidth, out int dstW, out int dstH)
+    /// <summary>Redução por média 2x2 em torno de cada ponto amostrado (suficiente para tela), lendo direto da memória mapeada.</summary>
+    internal static unsafe byte[] DownscaleFrom(IntPtr source, int srcW, int srcH, int stride, int maxWidth, out int dstW, out int dstH)
     {
         dstW = Math.Max(160, Math.Min(maxWidth, srcW)) & ~1;
         dstH = Math.Max(90, (int)Math.Round(srcH * (dstW / (double)srcW))) & ~1;
-        if (dstW == srcW && dstH == srcH) return src.AsSpan(0, srcW * srcH * 4).ToArray();
         var dst = new byte[dstW * dstH * 4];
-        var xRatio = srcW / (double)dstW; var yRatio = srcH / (double)dstH;
         var w = dstW; var h = dstH; var sw = srcW; var sh = srcH;
-        fixed (byte* s = src) fixed (byte* d = dst)
+        var xRatio = srcW / (double)dstW; var yRatio = srcH / (double)dstH;
+        var same = dstW == srcW && dstH == srcH;
+        fixed (byte* d = dst)
         {
-            var sp = (IntPtr)s; var dp = (IntPtr)d;
+            var sp = source; var dp = (IntPtr)d;
             Parallel.For(0, h, y =>
             {
                 var sBase = (byte*)sp; var dBase = (byte*)dp;
+                if (same) { Buffer.MemoryCopy(sBase + y * stride, dBase + y * w * 4, w * 4, w * 4); return; }
                 var y0 = Math.Min(sh - 1, (int)(y * yRatio)); var y1 = Math.Min(sh - 1, y0 + 1);
                 for (var x = 0; x < w; x++)
                 {
@@ -168,7 +178,14 @@ internal sealed class WgcMonitorSession : IDisposable
                 }
             });
         }
+        for (var i = 3; i < dst.Length; i += 4) dst[i] = 255;
         return dst;
+    }
+
+    /// <summary>Versão para buffers gerenciados (plano B em GDI).</summary>
+    internal static unsafe byte[] Downscale(byte[] src, int srcW, int srcH, int stride, int maxWidth, out int dstW, out int dstH)
+    {
+        fixed (byte* s = src) return DownscaleFrom((IntPtr)s, srcW, srcH, stride, maxWidth, out dstW, out dstH);
     }
 
     public void Dispose()
@@ -180,7 +197,7 @@ internal sealed class WgcMonitorSession : IDisposable
             try { pool.Dispose(); } catch (Exception) { }
             staging?.Dispose(); staging = null;
             try { device.ImmediateContext.ClearState(); device.Dispose(); } catch (Exception) { }
-            last = null;
+            cache = null; hasImage = false;
         }
     }
 }

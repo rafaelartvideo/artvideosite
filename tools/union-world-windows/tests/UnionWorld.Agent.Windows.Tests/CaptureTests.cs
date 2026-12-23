@@ -73,6 +73,36 @@ public class CaptureTests
         Assert.True(jpeg.Jpeg.Length > 5_000);
     }
 
+    /// <summary>Mede captura (WGC) + codificação VP8 por combinação de largura e quadros/s, e cada monitor; imprime a tabela (MEDIDA ...) para a documentação.</summary>
+    [Fact]
+    public void Medicao_de_desempenho_por_resolucao_fps_e_monitor()
+    {
+        if (!HasScreen) return;
+        using var capture = new ScreenCaptureService();
+        var monitors = capture.Monitors();
+        var cores = Environment.ProcessorCount;
+        foreach (var monitor in monitors.Select(m => m.Index))
+        foreach (var (width, fps, kbps) in new[] { (640, 5, 300), (960, 10, 700), (1280, 10, 1500), (1280, 15, 1500), (1920, 15, 3000) })
+        {
+            using var encoder = new VpxVideoEncoder { TargetKbps = (uint)kbps };
+            var process = Process.GetCurrentProcess(); var cpu0 = process.TotalProcessorTime; var clock = Stopwatch.StartNew();
+            long bytes = 0; var frames = 0; var ms = new List<double>();
+            while (clock.Elapsed < TimeSpan.FromSeconds(4))
+            {
+                var tick = Stopwatch.StartNew();
+                var raw = capture.CaptureRaw(monitor, width);
+                if (raw is not null) { var data = encoder.EncodeVideo(raw.Width, raw.Height, raw.Bgra, VideoPixelFormatsEnum.Bgra, VideoCodecsEnum.VP8); bytes += data?.Length ?? 0; frames++; ms.Add(tick.Elapsed.TotalMilliseconds); }
+                var wait = 1000 / fps - (int)tick.ElapsedMilliseconds; if (wait > 0) Thread.Sleep(wait);
+            }
+            process.Refresh();
+            var cpuPct = (process.TotalProcessorTime - cpu0).TotalMilliseconds / clock.ElapsedMilliseconds * 100; // % de um núcleo
+            Console.WriteLine($"MEDIDA monitor={monitor} {width}px {fps}fps alvo={kbps}kbps => quadros={frames} real={bytes * 8 / 1000 / 4}kbps ms/quadro={(ms.Count > 0 ? ms.Average() : 0):F1} cpu={cpuPct:F1}% de um núcleo ({cores} núcleos) ram={process.WorkingSet64 / 1048576}MB");
+            Assert.True(frames > 0);
+        }
+        capture.Release();
+        Assert.Equal(0, capture.ActiveSessions);
+    }
+
     [Fact]
     public void Monitor_inexistente_devolve_nulo()
     {
