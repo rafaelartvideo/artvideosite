@@ -83,7 +83,7 @@ export type OpeningFilters = { userId?: string | null; intakeMode?: string | nul
 export type OpeningOverview = {
   policy: OperationalMetricPolicy;
   counts: { started: number; completed: number; cancelled: number; abandoned: number; interrupted: number; in_progress: number };
-  durations: { n: number; avg_total_ms: number | null; avg_active_ms: number | null; avg_idle_ms: number | null; avg_background_ms: number | null; avg_processing_ms: number | null; min_total_ms: number | null; max_total_ms: number | null; median_total_ms: number | null; p75_total_ms: number | null; p90_total_ms: number | null; p95_total_ms: number | null; median_active_ms: number | null; p90_active_ms: number | null };
+  durations: { n: number; suppressed?: boolean; avg_total_ms: number | null; avg_active_ms: number | null; avg_idle_ms: number | null; avg_background_ms: number | null; avg_processing_ms: number | null; min_total_ms: number | null; max_total_ms: number | null; median_total_ms: number | null; p75_total_ms: number | null; p90_total_ms: number | null; p95_total_ms: number | null; median_active_ms: number | null; p90_active_ms: number | null };
   goals: { total_n: number; total_ok: number; active_n: number; active_ok: number };
   steps: Array<{ key: string; avg_ms: number | null; avg_active_ms: number | null }>;
   by_kind: Array<{ order_type: string; intake_mode: string; completed: number; avg_total_ms: number | null; avg_active_ms: number | null; median_total_ms: number | null }>;

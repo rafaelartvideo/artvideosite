@@ -94,3 +94,14 @@ test("configuração e desempenho ficam em OS e no painel de OS, sem novo módul
   const widgets = read("src/features/dashboard/domain/dashboard-widgets.ts");
   assert.ok(widgets.includes('"opening_performance"'));
 });
+
+test("auditoria de RLS: visibilidade por linha, privacidade do painel e limites de carga", () => {
+  assert.ok(migration.includes("private.can_view_service_order(p_order_id)"), "modal da OS deve respeitar a visibilidade da OS");
+  assert.ok(migration.includes("pg_column_size(p_payload) > 8192"), "payload sem limite");
+  assert.ok(migration.includes("pg_advisory_xact_lock"), "limite de sessões sem trava");
+  assert.ok(migration.includes("Período mínimo de 24 horas"), "painel agregado sem janela mínima");
+  assert.ok(migration.includes("private.permission_belongs_to_organization(r.organization_id, target.key)"), "concessão deve respeitar o módulo da empresa");
+  for (const line of migration.split("\n").filter((l) => l.startsWith("revoke all on function private."))) {
+    assert.ok(line.includes("service_role"), "função private acessível ao service_role: " + line);
+  }
+});
