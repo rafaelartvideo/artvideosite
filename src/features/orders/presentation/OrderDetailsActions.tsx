@@ -2,7 +2,7 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useLayoutEffect, useState } from "react";
 import type React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, PackageCheck, PackagePlus, Pencil, Recycle, Timer, Wrench } from "lucide-react";
+import { ArrowLeft, Ban, PackageCheck, PackagePlus, Pencil, Recycle, Wrench } from "lucide-react";
 import { isAwaitingDisposal, isAwaitingUnrepairedReturn, type OrderTerminalOutcome } from "../infrastructure/order-terminal-exit.repository";
 import { AdminButton, AdminIconButton, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { AdminSelect } from "@/shared/ui/admin/AdminFormControls";
@@ -11,7 +11,6 @@ import { queryKeys } from "@/infrastructure/query/query-keys";
 import { cancelServiceOrder } from "../infrastructure/order-cancellation.repository";
 import { isOrderSituationLocked } from "../domain/order-situation-lock";
 import { OrderCancelDialog } from "./OrderCancelDialog";
-import { OrderOpeningMetricsDialog } from "./OrderOpeningMetricsDialog";
 import { OrderConclusionButton } from "./OrderConclusionButton";
 import { hasPendingEquipment } from "../domain/order-provisional-equipment";
 
@@ -42,7 +41,6 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
   const [cancelOpen, setCancelOpen] = useState(false);
   const [localCancelling, setLocalCancelling] = useState(false);
   const [cancelledLocally, setCancelledLocally] = useState(false);
-  const [openingMetricsOpen, setOpeningMetricsOpen] = useState(false);
 
   useEffect(() => {
     const viewport = window.visualViewport; if (!viewport) return;
@@ -81,8 +79,6 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
   const canEditOrder = !awaitingExit && !quoteMode && !detail.return_root_id && !returnAwaitingDiagnosis && canEdit && !detail.is_solved && !detail.completed_at && !cancelled;
   const canCancel = !awaitingExit && !quoteMode && hasPermission("orders.cancel") && !detail.completed_at && !cancelled;
   const busyCancelling = cancelling || localCancelling;
-  // Tempo de abertura: só para a OS original (retorno não possui medição) e com permissão própria.
-  const canViewOpeningMetrics = !detail.return_root_id && hasPermission("orders.opening_metrics.order_view") && hasPermission("orders.details.view");
 
   const confirmCancellation = async (reason: string) => {
     if (onCancel) return onCancel(reason);
@@ -114,7 +110,7 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
           <div className="hidden md:block"><BtnSecondary onClick={onClose}>Voltar</BtnSecondary></div>
           {canChangeSituation && <div className="min-w-0 flex-1 md:min-w-40 md:flex-none"><AdminSelect value={detail.situation_id || ""} onValueChange={value => { if (value) onSituationChange(value); }} options={[...(!detail.situation_id ? [{ value: "", label: "Selecionar situação" }] : []), ...situations.map(situation => ({ value: situation.id, label: situation.name }))]} className="min-h-10 w-full min-w-0 py-1.5 text-xs font-bold" ariaLabel="Alterar situação da OS" /></div>}
         </div>
-        {(canRequestParts || canResolve || canComplete || canTerminalExit || canEditOrder || canCancel || canViewOpeningMetrics || (quoteMode && quoteFooterHostId) || returnAwaitingDiagnosis) && <div className={"flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 md:flex-initial md:gap-2"}>
+        {(canRequestParts || canResolve || canComplete || canTerminalExit || canEditOrder || canCancel || (quoteMode && quoteFooterHostId) || returnAwaitingDiagnosis) && <div className={"flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 md:flex-initial md:gap-2"}>
           {quoteMode && quoteFooterHostId && <div id={quoteFooterHostId} className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1.5 md:w-auto md:flex-wrap md:gap-2" />}
           {canRequestParts && <AdminButton variant="tertiary" onClick={onRequestParts} aria-label="Pedir peças" title="Pedir peças" className="h-10 w-10 min-w-0 !px-0 md:h-10 md:w-auto md:!px-4"><PackagePlus className="h-5 w-5 shrink-0 md:h-4 md:w-4" /><span className="sr-only md:not-sr-only">Pedir peças</span></AdminButton>}
           {canResolve && <BtnPrimary onClick={onResolve} aria-label="Solucionar OS" title="Solucionar OS" className="h-10 w-10 min-w-0 shrink-0 !px-0 md:w-auto md:!px-4 md:text-sm"><Wrench className="h-5 w-5 shrink-0 md:h-4 md:w-4" /><span className="sr-only md:not-sr-only">Solucionar</span></BtnPrimary>}
@@ -123,7 +119,6 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
           {canTerminalExit && awaitingReturn && <BtnPrimary onClick={()=>onTerminalExit("returned_unrepaired")} aria-label="Confirmar devolução" title="Confirmar devolução" className="h-10 w-10 min-w-0 shrink-0 !px-0 md:w-auto md:!px-4"><PackageCheck size={16}/><span className="sr-only md:not-sr-only">Confirmar devolução</span></BtnPrimary>}
           {canStartReturn && <AdminButton variant="secondary" onClick={()=>onTerminalExit("returned_unrepaired")} aria-label="Iniciar devolução" title="Iniciar devolução" className="h-10 w-10 min-w-0 shrink-0 !px-0 md:w-auto md:!px-4"><PackageCheck size={16}/><span className="sr-only md:not-sr-only">Iniciar devolução</span></AdminButton>}
           {canStartDisposal && <AdminButton variant="secondary" onClick={()=>onTerminalExit("disposal_confirmed")} aria-label="Iniciar descarte" title="Iniciar descarte" className="h-10 w-10 min-w-0 shrink-0 !px-0 md:w-auto md:!px-4"><Recycle size={16}/><span className="sr-only md:not-sr-only">Iniciar descarte</span></AdminButton>}
-          {canViewOpeningMetrics && <AdminIconButton variant="tertiary" onClick={() => setOpeningMetricsOpen(true)} ariaLabel="Tempo de abertura" title="Tempo de abertura" className="h-10 w-10 min-w-0 shrink-0"><Timer className="h-5 w-5 shrink-0 md:h-4 md:w-4" /></AdminIconButton>}
           {canEditOrder && <AdminButton variant="tertiary" onClick={onEdit} aria-label="Editar OS" title="Editar OS" className="h-10 w-10 min-w-0 shrink-0 !px-0 md:w-auto md:!px-4"><Pencil className="h-5 w-5 shrink-0 md:h-4 md:w-4" /><span className="sr-only md:not-sr-only">Editar OS</span></AdminButton>}
           {canCancel && <AdminButton variant="quaternary" onClick={() => setCancelOpen(true)} className="h-10 w-10 min-w-0 shrink-0 !px-0 md:h-10 md:w-auto md:!px-4" aria-label="Cancelar OS" title="Cancelar OS"><Ban className="h-5 w-5 shrink-0 md:h-4 md:w-4" /><span className="sr-only md:not-sr-only">Cancelar</span></AdminButton>}
           {returnAwaitingDiagnosis && <div id={"os-return-diagnosis-toolbar-" + detail.id}
@@ -131,7 +126,6 @@ export function OrderDetailsActions({ detail, situations, hasPermission, onClose
         </div>}
       </div>
     </AdminStickyToolbar>
-    {canViewOpeningMetrics && <OrderOpeningMetricsDialog orderId={detail.id} orderNumber={detail.os_number} open={openingMetricsOpen} onClose={() => setOpeningMetricsOpen(false)} />}
     <OrderCancelDialog
       order={detail}
       open={cancelOpen}

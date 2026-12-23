@@ -26,13 +26,14 @@ import { getOrderChecklist } from "@/features/checklists/infrastructure/checklis
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ChevronDown, Download, FileText, Link2, Mail, PackagePlus, Phone, Printer, Tag } from "lucide-react";
-import { AdminButton, AdminDialog, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { ChevronDown, Download, FileText, Link2, Mail, PackagePlus, Phone, Printer, Tag, Timer } from "lucide-react";
+import { AdminButton, AdminDialog, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { OrderChecklistsPage } from "@/features/checklists/presentation/OrderChecklistsPage";
 import { OrderChecklistToolbarButton } from "@/features/checklists/presentation/OrderChecklistToolbarButton";
 import { OrderDetailsActions } from "./OrderDetailsActions";
+import { OrderOpeningMetricsDialog } from "./OrderOpeningMetricsDialog";
 import { OrderCustomerDetailsSection, OrderDetailsContent, OrderEquipmentDetailsSection } from "./OrderDetailsContent";
 import { OrderDetailSectionTabs } from "./OrderDetailSectionTabs";
 import { OrderHistoryPage } from "./OrderHistoryPage";
@@ -156,6 +157,7 @@ export function OrderDetailsPage(props: Props) {
   const [emailingTemplateId, setEmailingTemplateId] = useState<string | null>(null);
   const [emailMessage, setEmailMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [solutionRecordsOpen, setSolutionRecordsOpen] = useState(false);
+  const [openingMetricsOrderId, setOpeningMetricsOrderId] = useState<string | null>(null);
   const { detail, detailUsedItems, detailSolutionImages, closeDetail } = details;
   const pendingEquipment = Boolean(detail && hasPendingEquipment(detail));
   const automaticFlowSettings = useCompanySettingsQuery(detail?.organization_id || activeOrganizationId);
@@ -914,6 +916,7 @@ export function OrderDetailsPage(props: Props) {
     {detail && <OrderChecklistsPage open={checklistsPageOpen} order={detail} canManage={hasPermission("orders.checklists.manage")} canReopen={hasPermission("orders.checklists.reopen")} onClose={onCloseSubpage} />}
     {partRequestsPageOpen && detail && <AdminPage open onClose={onCloseSubpage} breadcrumb={`Ordens de Serviço > ${detail.os_number || "OS"} > Solicitações de peças`} title="Solicitações de peças" subtitle="Acompanhe os pedidos e o fluxo das peças desta OS" maxW="max-w-2xl"><div className="p-5"><OrderPartRequestsSection requests={detailPartRequests} assignedTo={detail.assigned_to} currentUserId={userId} hasPermission={hasPermission} formatDate={fmtDate} getCommittedQuantity={getTestCommittedQuantity} getPendingQuantity={getTestPendingQuantity} onApprove={openPartApproval} onReject={openPartRejection} onDelivery={openDeliveryRequest} onTestResult={openTestResult} /></div><AdminStickyToolbar><BtnSecondary onClick={onCloseSubpage}>Voltar</BtnSecondary></AdminStickyToolbar></AdminPage>}
     </>}
+    {visible && !routedSubpageOpen && !solutionRecordsOpen && !monitorView && !detail.return_root_id && hasPermission("orders.opening_metrics.order_view") && hasPermission("orders.details.view") && <OrderOpeningMetricsDialog orderId={detail.id} orderNumber={detail.os_number} open={openingMetricsOrderId === detail.id} onClose={() => setOpeningMetricsOrderId(null)} />}
     {visible && !routedSubpageOpen && !solutionRecordsOpen && <AdminPage open onClose={closePage} smoothMotion={false} breadcrumb="Ordens de Serviço" title={detail.os_number || "OS"} titleVariant="order-number" maxW="max-w-[1440px]">
       {transitionPending ? <div className="space-y-5 p-5" aria-busy="true">
         <OrderReturnSwitcher order={detail}/>
@@ -921,7 +924,7 @@ export function OrderDetailsPage(props: Props) {
       </div> : <>
       <div className="space-y-5 p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap items-center gap-2"><OrderReturnSwitcher order={detail} /><span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${getOrderStatusBadgeClass((detail.order_status as any)?.name)}`}>{(detail.order_status as any)?.name || "—"}</span>{detail.return_root_id && <span className="inline-flex items-center rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-700 dark:text-orange-300">Retorno</span>}{!returnDiagnosisActive && !(detail.completed_at && detail.closure_outcome === "rejected_quote_return") && (detail.situation as any)?.name && <StatusBadge status={(detail.situation as any).name} color={(detail.situation as any)?.color} />}{pendingEquipment && <StatusBadge status="Equipamento pendente" />}{showQuoteStatusBadge && <OrderQuoteStatusBadge status={quoteState!.status} />}{detail.completed_at ? <OrderLifecycleTag status="completed" /> : detail.is_solved ? <OrderLifecycleTag status="solved" situation={detail.situation} /> : null}{detail.closure_outcome === "rejected_quote_return" && <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground">DEVOLVIDA SEM REPARO</span>}</div>
+          <div className="flex flex-wrap items-center gap-2"><OrderReturnSwitcher order={detail} />{!monitorView && !detail.return_root_id && hasPermission("orders.opening_metrics.order_view") && hasPermission("orders.details.view") && <AdminIconButton variant="secondary" onClick={() => setOpeningMetricsOrderId(detail.id)} ariaLabel="Tempo de abertura" title="Tempo de abertura" className="h-8 w-8 min-w-0 shrink-0"><Timer size={16} /></AdminIconButton>}<span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${getOrderStatusBadgeClass((detail.order_status as any)?.name)}`}>{(detail.order_status as any)?.name || "—"}</span>{detail.return_root_id && <span className="inline-flex items-center rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-700 dark:text-orange-300">Retorno</span>}{!returnDiagnosisActive && !(detail.completed_at && detail.closure_outcome === "rejected_quote_return") && (detail.situation as any)?.name && <StatusBadge status={(detail.situation as any).name} color={(detail.situation as any)?.color} />}{pendingEquipment && <StatusBadge status="Equipamento pendente" />}{showQuoteStatusBadge && <OrderQuoteStatusBadge status={quoteState!.status} />}{detail.completed_at ? <OrderLifecycleTag status="completed" /> : detail.is_solved ? <OrderLifecycleTag status="solved" situation={detail.situation} /> : null}{detail.closure_outcome === "rejected_quote_return" && <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground">DEVOLVIDA SEM REPARO</span>}</div>
           <div className="flex w-full min-w-0 flex-col gap-2 border-t border-border pt-3 md:w-auto md:border-l md:border-t-0 md:pl-3 md:pt-0 md:flex-row md:flex-wrap md:items-center">
             <div className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2 max-md:[&>div>button]:h-full max-md:[&>div>button]:min-h-11 max-md:[&>div>button]:w-full max-md:[&>div>button]:flex-wrap max-md:[&>div>button]:whitespace-normal max-md:[&>div>button]:px-2 max-md:[&>div>button]:text-center max-md:[&>div>button]:text-xs md:flex md:w-auto md:flex-wrap">
               {pendingEquipment && canPrintDocuments && <div className="min-w-0 flex-1 md:flex-none"><button type="button" disabled={labelPrinting} onClick={()=>void printLabel()} aria-label="Imprimir etiqueta" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Tag size={14} /> Etiqueta</button></div>}
