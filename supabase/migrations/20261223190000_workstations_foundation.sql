@@ -649,6 +649,24 @@ create policy workstation_device_blocked on public.artvideo_customer_addresses a
 create policy workstation_device_blocked on public.artvideo_customer_favorites as restrictive for all to authenticated
   using (not private.is_device_user()) with check (not private.is_device_user());
 
+-- 8c) Papel de banco exclusivo dos computadores ----------------------------------------------------------------
+-- O Auth emite o JWT com o papel gravado em auth.users.role. Os usuários de dispositivo recebem este papel, não
+-- 'authenticated': ele não tem nenhum privilégio em tabelas, não herda nada e só executa a RPC de sincronização.
+-- Assim o computador nunca obtém acesso aos dados operacionais do CRM, nem aos de outras empresas.
+do $role$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'workstation_device') then
+    create role workstation_device nologin noinherit nocreatedb nocreaterole nobypassrls;
+  end if;
+end
+$role$;
+grant workstation_device to authenticator;
+grant usage on schema public to workstation_device;
+
+-- Usuários de dispositivo já criados antes deste papel (nenhum em produção) passam a usá-lo.
+update auth.users set role = 'workstation_device'
+  where raw_app_meta_data ->> 'union_device_type' = 'workstation' and role is distinct from 'workstation_device';
+
 -- 9) Privilégios ----------------------------------------------------------------------------------------------
 revoke all on function private.ws_can_v1(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function private.ws_policy_v1(uuid) from public, anon, authenticated, service_role;
@@ -680,7 +698,7 @@ revoke all on function public.workstations_policy_get_v1(uuid) from public, anon
 revoke all on function public.workstations_activity_v1(uuid, uuid, integer) from public, anon;
 revoke all on function public.workstations_presence_v1(uuid, date, date) from public, anon;
 revoke all on function public.workstations_inventory_v1(uuid) from public, anon;
-revoke all on function public.workstation_device_sync_v1(jsonb) from public, anon;
+revoke all on function public.workstation_device_sync_v1(jsonb) from public, anon, authenticated;
 grant execute on function public.workstations_list_v1(uuid) to authenticated;
 grant execute on function public.workstations_create_code_v1(uuid, text) to authenticated;
 grant execute on function public.workstations_rename_v1(uuid, text) to authenticated;
@@ -691,7 +709,7 @@ grant execute on function public.workstations_policy_get_v1(uuid) to authenticat
 grant execute on function public.workstations_activity_v1(uuid, uuid, integer) to authenticated;
 grant execute on function public.workstations_presence_v1(uuid, date, date) to authenticated;
 grant execute on function public.workstations_inventory_v1(uuid) to authenticated;
-grant execute on function public.workstation_device_sync_v1(jsonb) to authenticated;
+grant execute on function public.workstation_device_sync_v1(jsonb) to workstation_device;
 
 commit;
 
@@ -714,4 +732,5 @@ commit;
 --   delete from public.user_permission_overrides where permission_id in (select id from public.permissions where key like 'workstations.%');
 --   delete from public.role_permissions where permission_id in (select id from public.permissions where key like 'workstations.%');
 --   delete from public.permissions where key like 'workstations.%';
+--   revoke workstation_device from authenticator; drop role if exists workstation_device; (antes, remover os usuários de dispositivo)
 --   (handle_new_user e permission_required_module_keys mantêm a exceção de 'workstation'/'workstations.%': inofensiva.)

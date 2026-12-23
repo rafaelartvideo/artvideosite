@@ -120,3 +120,13 @@ test("auditoria de RLS: revogação desativa a identidade, reserva tem dono e di
   assert.ok(migration.includes("workstation.monitoring_viewed"), "consulta ao monitoramento auditada");
   assert.equal((migration.match(/create policy workstation_device_blocked/g) || []).length, 4);
 });
+
+test("computadores usam um papel de banco próprio, sem acesso a tabelas e sem o papel authenticated", () => {
+  assert.ok(migration.includes("create role workstation_device nologin noinherit nocreatedb nocreaterole nobypassrls"));
+  assert.ok(migration.includes("grant workstation_device to authenticator"));
+  assert.ok(migration.includes("grant execute on function public.workstation_device_sync_v1(jsonb) to workstation_device;"));
+  assert.ok(!migration.includes("workstation_device_sync_v1(jsonb) to authenticated"));
+  assert.ok(!/grant\s+(select|insert|update|delete|all)[^;]*\bto\s+workstation_device/i.test(migration), "nenhum privilégio em tabela");
+  const enroll = read("supabase/functions/workstation-enroll/index.ts");
+  assert.ok(enroll.includes('role: "workstation_device"'), "usuário de dispositivo nasce com o papel restrito");
+});
