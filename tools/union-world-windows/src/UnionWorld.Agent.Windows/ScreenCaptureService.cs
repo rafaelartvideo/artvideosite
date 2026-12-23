@@ -35,6 +35,8 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
 
     bool WgcUsable => !ForceGdi && wgcFailures < 3;
     public string Backend => WgcUsable ? "wgc" : "gdi";
+    /// <summary>Mecanismo que realmente produziu o último quadro (o WGC pode ter caído para o GDI naquele quadro).</summary>
+    public string LastBackend { get; private set; } = "nenhum";
     public int ActiveSessions { get { lock (gate) return sessions.Count; } }
 
     public IReadOnlyList<MonitorInfo> Monitors() => gdi.Monitors();
@@ -52,7 +54,7 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
         var screens = Screen.AllScreens;
         if (monitorIndex < 0 || monitorIndex >= screens.Length) return null;
         if (!DesktopAccessible()) { Release(); return null; } // sessão bloqueada, UAC ou tela segura: nada é capturado
-        if (!WgcUsable) return gdi.CaptureRaw(monitorIndex, maxWidth);
+        if (!WgcUsable) { LastBackend = "gdi"; return gdi.CaptureRaw(monitorIndex, maxWidth); }
         try
         {
             WgcMonitorSession session;
@@ -62,7 +64,7 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
                 if (!sessions.TryGetValue(monitorIndex, out session!)) sessions[monitorIndex] = session = new WgcMonitorSession(screens[monitorIndex].Bounds);
             }
             var frame = session.Read(maxWidth, TimeSpan.FromMilliseconds(1500));
-            if (frame is not null) wgcFailures = 0;
+            if (frame is not null) { wgcFailures = 0; LastBackend = "wgc"; }
             return frame;
         }
         catch (Exception e)
@@ -70,6 +72,7 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
             // WGC indisponível agora: usa o GDI neste quadro; três falhas seguidas desligam o WGC até reiniciar o agente.
             wgcFailures++; log("captura: WGC falhou (" + e.GetType().Name + ": " + e.Message + "); usando GDI");
             DropSession(monitorIndex);
+            LastBackend = "gdi";
             return gdi.CaptureRaw(monitorIndex, maxWidth);
         }
     }

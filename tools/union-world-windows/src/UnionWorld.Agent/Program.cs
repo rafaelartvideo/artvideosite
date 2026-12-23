@@ -29,6 +29,7 @@ static class Program
         if (!args.Contains("--apply-update") && !args.Contains("--recover-update")) return 99;
 #endif
         if (args.Contains("--apply-update") || args.Contains("--recover-update")) return RunUpdater(args, paths);
+        if (args.Contains("--self-test")) return RunSelfTest(paths);
 
         using var mutex = new Mutex(true, @"Local\UnionWorld.Agent", out var first);
         if (!first) return 0;
@@ -112,6 +113,48 @@ static class Program
     }
 
     /// <summary>Atualizador independente: roda a partir da cópia em updater\, fora da pasta do programa que vai ser substituída.</summary>
+    /// <summary>
+    /// Autoteste de captura e codificação (sem rede, sem vínculo, sem enviar nada): captura o monitor principal, codifica alguns quadros em VP8
+    /// e grava o resultado em self-test.json na pasta de dados. Serve para conferir o computador antes da distribuição e para o diagnóstico.
+    /// </summary>
+    static int RunSelfTest(AppPaths paths)
+    {
+        var result = new System.Text.Json.Nodes.JsonObject { ["version"] = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3), ["at"] = DateTimeOffset.UtcNow.ToString("O") };
+        var ok = false;
+        try
+        {
+            using var capture = new ScreenCaptureService();
+            var monitors = capture.Monitors();
+            result["monitors"] = monitors.Count;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var first = capture.CaptureRaw(0, 1280);
+            result["first_capture_ms"] = clock.ElapsedMilliseconds;
+            result["capture_backend"] = capture.LastBackend;
+            if (first is null) { result["error"] = "Nenhum quadro capturado (sessão bloqueada, sem monitor ou sem permissão)."; }
+            else
+            {
+                result["width"] = first.Width; result["height"] = first.Height;
+                using var encoder = new SIPSorceryMedia.Encoders.VpxVideoEncoder();
+                encoder.TargetKbps = 1000;
+                long bytes = 0; var count = 0; clock.Restart();
+                for (var i = 0; i < 20; i++)
+                {
+                    var frame = capture.CaptureRaw(0, 1280);
+                    if (frame is null) continue;
+                    var data = encoder.EncodeVideo(frame.Width, frame.Height, frame.Bgra, SIPSorceryMedia.Abstractions.VideoPixelFormatsEnum.Bgra, SIPSorceryMedia.Abstractions.VideoCodecsEnum.VP8);
+                    if (data is { Length: > 0 }) { bytes += data.Length; count++; }
+                }
+                result["encoder"] = "vp8"; result["encoded_frames"] = count; result["encoded_bytes"] = bytes;
+                result["avg_capture_encode_ms"] = count > 0 ? Math.Round(clock.ElapsedMilliseconds / (double)count, 1) : null;
+                ok = count > 0;
+            }
+        }
+        catch (Exception e) { result["error"] = e.GetType().Name + ": " + e.Message; }
+        result["ok"] = ok;
+        try { File.WriteAllText(Path.Combine(paths.Root, "self-test.json"), result.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true })); } catch (IOException) { }
+        return ok ? 0 : 1;
+    }
+
     static int RunUpdater(string[] args, AppPaths paths)
     {
         using var mutex = new Mutex(true, @"Local\UnionWorld.Updater", out var first);

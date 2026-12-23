@@ -8,8 +8,12 @@
     <!-- WebRTC gerenciado (.NET puro): ICE/STUN/TURN, DTLS e canal de dados SCTP. Licença BSD-3-Clause. -->
     <PackageReference Include="SIPSorcery" Version="10.0.23" />
     <!-- Codificador VP8 por software (libvpx, BSD-3-Clause) para a trilha de vídeo; a biblioteca nativa vpxmd.dll acompanha o aplicativo. -->
-    <PackageReference Include="SIPSorceryMedia.Encoders" Version="10.0.4" />
+    <PackageReference Include="SIPSorceryMedia.Encoders" Version="10.0.4" GeneratePathProperty="true" ExcludeAssets="build" />
     <!-- O codificador foi compilado contra a versão 9; sem esta referência o aplicativo (exe) falha ao carregar o Logging 9.0 em tempo de execução. -->
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- O pacote só copia a vpxmd.dll para a saída de compilação; a publicação (e o instalador) precisam dela ao lado do executável. -->
+    <Content Include="$(PkgSIPSorceryMedia_Encoders)\build\x64\vpxmd.dll" Link="vpxmd.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>
