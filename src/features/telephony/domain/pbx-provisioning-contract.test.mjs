@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(path, 'utf8');
-const migration = read('supabase/migrations/20261223170000_pbx_central_provisioning.sql');
+const migration = read('supabase/migrations/20261223154608_pbx_central_provisioning.sql');
 const edge = read('supabase/functions/union-pbx-provisioner/index.ts');
 const agentEdge = read('supabase/functions/union-pbx-agent/index.ts');
 const provisioner = read('scripts/union-pbx-agent/provisioner.py');
