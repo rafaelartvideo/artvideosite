@@ -9,7 +9,7 @@ import { mediaViewerFitScale, mediaViewerPanBounds, normalizeMediaRotation } fro
 
 type WhatsAppMediaViewerProps = {
   url:string;
-  pdfSource?:Blob;
+  pdfSource?:Blob|string;
   downloadUrl?:string|null;
   type:string;
   name:string;
@@ -56,6 +56,8 @@ export function UnionWhatsAppMediaViewer({
   const isImage=type==="image"||type==="sticker";
   const isPhoto=type==="image";
   const isVideo=type==="video";
+  // Todo PDF abre no leitor integrado (PdfInlineViewer), igual às imagens: nunca em outra guia.
+  const effectivePdfSource=pdfSource??(type==="file"&&/\.pdf(?:[?#]|$)/i.test(name)?url:undefined);
   const [videoError,setVideoError]=useState(false);
   const videoRef=useRef<HTMLVideoElement|null>(null);
   const {detached,detach,reintegrate,error:windowError}=useDetachedMediaWindow(name);
@@ -336,8 +338,8 @@ export function UnionWhatsAppMediaViewer({
           </div>
           :type==="audio"
             ?<audio controls src={url} className="w-full max-w-sm"/>
-            :pdfSource
-              ?<div className="h-full min-h-0 w-full max-w-[1000px] overflow-hidden rounded-lg bg-card shadow-xl"><PdfInlineViewer source={pdfSource} title={name} className="h-full"/></div>
+            :effectivePdfSource
+              ?<div className="h-full min-h-0 w-full max-w-[1000px] overflow-hidden rounded-lg bg-card shadow-xl"><PdfInlineViewer source={effectivePdfSource} title={name} className="h-full"/></div>
               :<FileText size={54} className="text-white"/>}
     </div>
     {isImage&&<div className="@container w-full shrink-0">
