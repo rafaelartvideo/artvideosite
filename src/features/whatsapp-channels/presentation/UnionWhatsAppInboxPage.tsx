@@ -3,6 +3,9 @@ import { useLocation } from "react-router";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, FileText, Image as ImageIcon, LoaderCircle, MessageCircle, Paperclip, Sticker, Star, Settings, Settings2, MoreVertical, Search, Send, Smile, Mic, Square, Play, Pause, RotateCcw, RefreshCw, Reply, CheckCircle2, UserCheck, Volume2, X, Check, CheckCheck, ArrowRightLeft, Plus, History, Clock3, MapPin, BookmarkPlus, Users, ContactRound, Instagram, Facebook , ShieldCheck, Pencil, MessageSquareText, UserRound, ClipboardList, LockKeyhole } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { operateWhatsAppChannel } from "../infrastructure/whatsapp-channels.repository";
+import { emptyChannelMode } from "../domain/initial-setup";
+import { WhatsAppInitialSetupAssistant } from "./WhatsAppInitialSetupAssistant";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { createMediaPreviewUrls } from "../application/media-preview-urls.mjs";
 import { saveDocumentBlob } from "../application/document-access";
@@ -467,8 +470,8 @@ function WhatsAppIcon({size=19}:{size?:number}={}) {
     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.149-.67.149-.198.297-.768.966-.94 1.164-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.76-1.653-2.057-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.173.198-.298.297-.496.099-.198.05-.372-.025-.52-.074-.15-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.01-.372-.012-.57-.012s-.52.074-.793.372-1.04 1.016-1.04 2.479 1.065 2.875 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.71.306 1.263.489 1.695.625.712.226 1.36.194 1.872.118.571-.085 1.758-.718 2.006-1.412.248-.694.248-1.289.173-1.412-.074-.124-.272-.198-.57-.347zm-5.43 7.287h-.003a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.999-3.648-.236-.374a9.86 9.86 0 01-1.51-5.262c.002-5.442 4.429-9.87 9.874-9.87a9.81 9.81 0 016.986 2.895 9.81 9.81 0 012.89 6.99c-.002 5.444-4.43 9.87-9.866 9.87zm8.405-18.284A11.8 11.8 0 0012.04 0C5.495 0 .169 5.325.166 11.87a11.8 11.8 0 001.586 5.925L.064 23.968l6.318-1.657a11.86 11.86 0 005.653 1.44h.005c6.545 0 11.872-5.325 11.875-11.87a11.81 11.81 0 00-3.468-8.396z"/>
   </svg>;
 }
-export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, sourceOrderId, onEmbeddedNewOrder, embeddedNewOrderDisabled=false, initialMessage, onNotificationSent, embeddedDraft, shortcutToken, orderContactBlocked=false, orderContactFeedback }: {
-  onBack: () => void; onConfigure: () => void; onOpenCustomer?: (customerId:string) => void; onOpenOrder?: (orderId:string) => void;
+export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, settingsOpen = false, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, sourceOrderId, onEmbeddedNewOrder, embeddedNewOrderDisabled=false, initialMessage, onNotificationSent, embeddedDraft, shortcutToken, orderContactBlocked=false, orderContactFeedback }: {
+  onBack: () => void; onConfigure: () => void; onOpenSection?: (section: "configuration"|"connections") => void; settingsOpen?: boolean; onOpenCustomer?: (customerId:string) => void; onOpenOrder?: (orderId:string) => void;
   embedded?: boolean; embeddedFullControls?: boolean; compactSignatureControls?:boolean; initialConversationId?: string | null;
   onEmbeddedReady?: (ready: boolean) => void;
   onChangeRecipient?: () => void;
@@ -782,6 +785,19 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
   },[actionPanel]);
   useEffect(()=>{setActionPanel(null);setQuickReplies([]);setQuickError("");},[activeOrganizationId]);
   const [channelReady, setChannelReady] = useState<boolean | null>(null);
+  // Quantas conexões a empresa já cadastrou: decide entre o assistente inicial (nenhuma) e "Reconectar" (já existe).
+  const [connectionCount, setConnectionCount] = useState<number | null>(null);
+  const canConfigureChannels = hasPermission("settings.channels.view") || hasPermission("settings.channels.manage");
+  useEffect(() => {
+    setConnectionCount(null);
+    if (embedded || channelReady !== false || !activeOrganizationId || !canConfigureChannels) return;
+    let cancelled = false;
+    void operateWhatsAppChannel(activeOrganizationId, "list")
+      .then(result => { if (!cancelled) setConnectionCount((result.channels || (result.channel ? [result.channel] : [])).length); })
+      .catch(() => { if (!cancelled) setConnectionCount(1); });
+    return () => { cancelled = true; };
+  }, [embedded, channelReady, activeOrganizationId, canConfigureChannels]);
+  const emptyMode = emptyChannelMode({ canConfigure: canConfigureChannels, connectionCount });
   const [activeChannelId,setActiveChannelId]=useState<string|null>(null);
   const [activeChannelPhone,setActiveChannelPhone]=useState<string|null>(null);
   useEffect(()=>{
@@ -3304,13 +3320,16 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenCustomer, on
           <p className="text-base font-bold text-foreground">Nenhum canal WhatsApp conectado</p>
           <p className="max-w-sm text-center text-sm leading-6 text-muted-foreground">Configure e conecte um canal para começar a receber e enviar mensagens.</p>
         </div>
-        {(hasPermission("settings.channels.view") || hasPermission("settings.channels.manage")) &&
+        {(embedded ? canConfigureChannels : emptyMode === "reconectar") &&
           <div className="mt-2 flex justify-center">
-            <AdminButton onClick={onConfigure}>
+            <AdminButton onClick={() => (onOpenSection ? onOpenSection("connections") : onConfigure())}>
               <Settings2 size={16}/> Reconectar WhatsApp
             </AdminButton>
           </div>}
       </div>
+      {!embedded && emptyMode === "assistente" &&
+        <WhatsAppInitialSetupAssistant settingsOpen={settingsOpen} onDismiss={onBack}
+          onStart={() => (onOpenSection ? onOpenSection("configuration") : onConfigure())}/>}
     </div> : <div className={embedded ? "min-h-0 flex-1 overflow-hidden bg-card" : "min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card shadow-sm"}>
       {!bootLoading&&!embedded&&groupConversationsOpen&&canAction("manage_groups")&&activeOrganizationId&&activeChannelPhone
         ? <UnionWhatsAppGroupsInbox organizationId={activeOrganizationId} accountPhone={activeChannelPhone}

@@ -536,6 +536,8 @@ export function AdminDashboard({
               <UnionWhatsAppInboxPage
                 onBack={() => navigateAdmin("tools")}
                 onConfigure={() => navigateAdmin("tools","union-whatsapp",route.subpage==="configuracoes" ? null : "configuracoes")}
+                onOpenSection={section => navigate(adminPath("tools","union-whatsapp","configuracoes") + "?section=" + section)}
+                settingsOpen={route.subpage==="configuracoes"}
                 onOpenCustomer={hasPermission("customers.view")
                   ? customerId => openAuthenticatedAdminTab(adminPath("customers",customerId,"customer"))
                   : undefined}
