@@ -13,7 +13,12 @@ public static class OfficialProject
     /// Chave pública (ECDSA P-256, SPKI em Base64) que autentica o manifesto de atualização. A chave privada existe apenas como
     /// segredo do GitHub Actions; sem a assinatura válida nenhum instalador é executado.
     /// </summary>
-    public const string UpdatePublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEouLyvd3nYOaIcT//0wUND1q3DdN/FCRvwNDzJo4fSpwNtpS6tYaW3RImbc39+k8ZmDqb5ttn7cRzysi2HkbBYw==";
+    const string OfficialUpdatePublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEouLyvd3nYOaIcT//0wUND1q3DdN/FCRvwNDzJo4fSpwNtpS6tYaW3RImbc39+k8ZmDqb5ttn7cRzysi2HkbBYw==";
+
+    /// <summary>Chave oficial, salvo na compilação de teste do CI (metadado de montagem), que usa uma chave descartável.</summary>
+    public static readonly string UpdatePublicKey = typeof(OfficialProject).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false).Cast<System.Reflection.AssemblyMetadataAttribute>()
+        .FirstOrDefault(a => a.Key == "UnionWorld.UpdatePublicKey")?.Value ?? OfficialUpdatePublicKey;
 
     public const string UpdateManifestUrl = "https://github.com/rafaelartvideo/artvideosite/releases/download/union-world-windows/latest.json";
 

@@ -83,4 +83,34 @@ public class AccountLinkTests
         Assert.False(AccountLinkClient.HasVerifiedFactor(pending.RootElement));
         Assert.False(AccountLinkClient.HasVerifiedFactor(none.RootElement));
     }
+
+    [Fact]
+    public async Task Desvincula_pela_funcao_do_crm_com_a_sessao_do_usuario()
+    {
+        var id = "22222222-2222-2222-2222-222222222222";
+        var client = Client((_, _) => Ok("""{"revoked":true,"identityDisabled":true}"""));
+        await client.RevokeAsync("tok", id);
+        var call = Assert.Single(calls);
+        Assert.Equal("/functions/v1/workstation-revoke", call.Path);
+        Assert.Equal("tok", call.Auth);
+        Assert.Contains(id, call.Body);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "permissão")]
+    [InlineData(HttpStatusCode.BadGateway, "502")]
+    public async Task Desvinculacao_recusada_nao_apaga_nada_e_explica(HttpStatusCode status, string expected)
+    {
+        var client = Client((_, _) => new HttpResponseMessage(status));
+        var error = await Assert.ThrowsAsync<EnrollmentException>(() => client.RevokeAsync("tok", "22222222-2222-2222-2222-222222222222"));
+        Assert.Contains(expected, error.Message);
+    }
+
+    [Fact]
+    public async Task Desvinculacao_recusa_identificador_invalido_sem_chamar_a_rede()
+    {
+        var client = Client((_, _) => Ok("{}"));
+        await Assert.ThrowsAsync<EnrollmentException>(() => client.RevokeAsync("tok", "../../x"));
+        Assert.Empty(calls);
+    }
 }

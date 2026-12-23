@@ -7,10 +7,16 @@ namespace UnionWorld.Agent.Core;
 /// Preferências do usuário neste computador (settings.json, fora da pasta do programa: sobrevivem às atualizações).
 /// Não guardam credenciais. O modo de atualização do usuário só pode ser mais restritivo que o da empresa.
 /// </summary>
-public sealed record UserSettings(string? UpdateMode, bool Notifications, bool StartMinimized, bool CloseToTray)
+public sealed record UserSettings
 {
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
-    public static UserSettings Default { get; } = new(null, true, true, true);
+    /// <summary>Nulo = seguir a política da empresa. Campos ausentes no arquivo valem o padrão (não "falso").</summary>
+    public string? UpdateMode { get; init; }
+    public bool Notifications { get; init; } = true;
+    /// <summary>Fechar a janela mantém o agente na bandeja; desligado, fechar a janela também encerra o agente.</summary>
+    public bool CloseToTray { get; init; } = true;
+
+    public static UserSettings Default { get; } = new();
 
     /// <summary>Nulo = seguir a política da empresa.</summary>
     public UpdateMode? LocalUpdateMode => UpdateMode is null ? null : UpdateModes.Parse(UpdateMode);

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>UnionWorld-ReleaseTool</AssemblyName>
+    <RootNamespace>UnionWorld.ReleaseTool</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\UnionWorld.Agent.Core\UnionWorld.Agent.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -4,10 +4,18 @@
   <Grid Padding="32" RowSpacing="12">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
     <TextBlock Text="Diagnóstico" Style="{StaticResource TitleTextBlockStyle}" />
-    <StackPanel Grid.Row="1" Spacing="4">
-      <TextBlock x:Name="PathsText" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-      <TextBlock x:Name="LinkedText" />
-    </StackPanel>
+    <Grid Grid.Row="1" ColumnSpacing="16" RowSpacing="6">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="220" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+      <TextBlock Grid.Row="0" Text="Conexão com o CRM" Opacity="0.7" /><TextBlock Grid.Row="0" Grid.Column="1" x:Name="ConnectionText" TextWrapping="Wrap" />
+      <TextBlock Grid.Row="1" Text="Vínculo com a empresa" Opacity="0.7" /><TextBlock Grid.Row="1" Grid.Column="1" x:Name="LinkedText" TextWrapping="Wrap" />
+      <TextBlock Grid.Row="2" Text="Módulos" Opacity="0.7" /><TextBlock Grid.Row="2" Grid.Column="1" x:Name="ModulesText" TextWrapping="Wrap" />
+      <TextBlock Grid.Row="3" Text="Captura de tela" Opacity="0.7" /><TextBlock Grid.Row="3" Grid.Column="1" x:Name="CaptureText" TextWrapping="Wrap" />
+      <TextBlock Grid.Row="4" Text="Transmissão" Opacity="0.7" /><TextBlock Grid.Row="4" Grid.Column="1" x:Name="LiveText" TextWrapping="Wrap" />
+      <TextBlock Grid.Row="5" Text="Monitores" Opacity="0.7" /><TextBlock Grid.Row="5" Grid.Column="1" x:Name="MonitorsText" TextWrapping="Wrap" />
+      <TextBlock Grid.Row="6" Text="Atualização" Opacity="0.7" /><TextBlock Grid.Row="6" Grid.Column="1" x:Name="UpdateText" TextWrapping="Wrap" />
+      <TextBlock Grid.Row="7" Text="Dados locais" Opacity="0.7" /><TextBlock Grid.Row="7" Grid.Column="1" x:Name="PathsText" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+    </Grid>
     <TextBox Grid.Row="2" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Consolas" />
   </Grid>
 </Page>

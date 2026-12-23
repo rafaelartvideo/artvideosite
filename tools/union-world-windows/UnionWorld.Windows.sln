@@ -19,6 +19,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{B1441D06
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnionWorld.Agent.Rtc.Tests", "tests\UnionWorld.Agent.Rtc.Tests\UnionWorld.Agent.Rtc.Tests.csproj", "{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnionWorld.ReleaseTool", "src\UnionWorld.ReleaseTool\UnionWorld.ReleaseTool.csproj", "{1E750237-BB15-4EC7-B9A6-AF8597D0CC59}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -49,9 +51,14 @@ Global
 		{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1E750237-BB15-4EC7-B9A6-AF8597D0CC59}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1E750237-BB15-4EC7-B9A6-AF8597D0CC59}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1E750237-BB15-4EC7-B9A6-AF8597D0CC59}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1E750237-BB15-4EC7-B9A6-AF8597D0CC59}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{F762FDE8-C701-4EF1-AE88-A0A289F66F97} = {605E615A-FDB8-4F4D-BF3C-519A6815A6DC}
 		{20DC10F5-7DB3-4BB2-ABD7-F737A56A61D5} = {B1441D06-EA9A-4233-997B-33002522246F}
+		{1E750237-BB15-4EC7-B9A6-AF8597D0CC59} = {605E615A-FDB8-4F4D-BF3C-519A6815A6DC}
 	EndGlobalSection
 EndGlobal

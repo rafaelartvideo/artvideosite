@@ -1,0 +1,35 @@
+<Page x:Class="UnionWorld.Desktop.UpdatesPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ScrollViewer>
+    <StackPanel Spacing="14" Padding="32" MaxWidth="720" HorizontalAlignment="Left">
+      <TextBlock Text="Atualizações" Style="{StaticResource TitleTextBlockStyle}" />
+      <InfoBar x:Name="StateBar" IsOpen="True" IsClosable="False" />
+      <ProgressBar x:Name="DownloadBar" Minimum="0" Maximum="100" Visibility="Collapsed" />
+      <Grid ColumnSpacing="16" RowSpacing="8">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="Versão instalada" Opacity="0.7" /><TextBlock Grid.Row="0" Grid.Column="1" x:Name="InstalledText" />
+        <TextBlock Grid.Row="1" Text="Versão disponível" Opacity="0.7" /><TextBlock Grid.Row="1" Grid.Column="1" x:Name="AvailableText" />
+        <TextBlock Grid.Row="2" Text="Última verificação" Opacity="0.7" /><TextBlock Grid.Row="2" Grid.Column="1" x:Name="CheckedText" />
+        <TextBlock Grid.Row="3" Text="Como atualizar" Opacity="0.7" /><TextBlock Grid.Row="3" Grid.Column="1" x:Name="ModeText" TextWrapping="Wrap" />
+      </Grid>
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Button x:Name="CheckButton" Content="Verificar atualizações" Click="OnCheck" />
+        <Button x:Name="InstallButton" Content="Instalar agora" Style="{StaticResource AccentButtonStyle}" Click="OnInstall" Visibility="Collapsed" />
+        <Button x:Name="StartButton" Content="Iniciar agente" Click="OnStartAgent" Visibility="Collapsed" />
+      </StackPanel>
+      <StackPanel x:Name="NotesPanel" Spacing="4" Visibility="Collapsed">
+        <TextBlock Text="Novidades desta versão" Style="{StaticResource SubtitleTextBlockStyle}" />
+        <TextBlock x:Name="NotesText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+      </StackPanel>
+      <ComboBox x:Name="PreferenceBox" Header="Minha preferência neste computador" Width="360" SelectionChanged="OnPreferenceChanged">
+        <ComboBoxItem Content="Seguir a configuração da empresa" Tag="" />
+        <ComboBoxItem Content="Baixar e perguntar antes de instalar" Tag="download_confirm" />
+        <ComboBoxItem Content="Somente quando eu pedir" Tag="manual" />
+      </ComboBox>
+      <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                 Text="A empresa define como as atualizações são aplicadas; aqui você só pode escolher um modo mais cuidadoso. Toda atualização é conferida por assinatura digital e SHA-256 antes de instalar, nunca interrompe uma transmissão em andamento, mantém o seu vínculo e as suas preferências, e volta à versão anterior se a nova não iniciar." />
+    </StackPanel>
+  </ScrollViewer>
+</Page>

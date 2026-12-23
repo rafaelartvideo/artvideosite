@@ -1,0 +1,27 @@
+<Page x:Class="UnionWorld.Desktop.SettingsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ScrollViewer>
+    <StackPanel Spacing="14" Padding="32" MaxWidth="640" HorizontalAlignment="Left">
+      <TextBlock Text="Configurações" Style="{StaticResource TitleTextBlockStyle}" />
+      <ToggleSwitch x:Name="AutoStartSwitch" Header="Iniciar com o Windows" OnContent="Ativado" OffContent="Desativado" Toggled="OnAutoStartToggled" />
+      <ToggleSwitch x:Name="NotifySwitch" Header="Notificações do Windows (atualizações)" OnContent="Ativadas" OffContent="Desativadas" Toggled="OnNotifyToggled" />
+      <ToggleSwitch x:Name="TraySwitch" Header="Ao fechar a janela" OnContent="Manter o agente na bandeja" OffContent="Encerrar também o agente" Toggled="OnTrayToggled" />
+      <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                 Text="Encerrar o agente desliga as atualizações automáticas, o monitoramento autorizado pela empresa e a impressão por este computador até a próxima vez que o aplicativo for aberto." />
+
+      <Expander Header="Desvincular este computador" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <StackPanel Spacing="12">
+          <TextBlock TextWrapping="Wrap" Text="Entre com uma conta do Union World que tenha permissão de gerenciar estações de trabalho. O computador é revogado no CRM, o agente é parado e as credenciais deste computador são apagadas. A senha é usada só agora e não é gravada." />
+          <TextBox x:Name="EmailBox" Header="E-mail" InputScope="EmailSmtpAddress" />
+          <PasswordBox x:Name="PasswordBox" Header="Senha" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Button x:Name="UnlinkButton" Content="Desvincular" Click="OnUnlink" />
+            <ProgressRing x:Name="Progress" IsActive="False" Width="20" Height="20" />
+          </StackPanel>
+          <InfoBar x:Name="Message" IsOpen="False" IsClosable="False" />
+        </StackPanel>
+      </Expander>
+    </StackPanel>
+  </ScrollViewer>
+</Page>

@@ -1,0 +1,21 @@
+<Page x:Class="UnionWorld.Desktop.AboutPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ScrollViewer>
+    <StackPanel Spacing="14" Padding="32" MaxWidth="640" HorizontalAlignment="Left">
+      <TextBlock Text="Sobre o Union World" Style="{StaticResource TitleTextBlockStyle}" />
+      <Grid ColumnSpacing="16" RowSpacing="8">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="Versão" Opacity="0.7" /><TextBlock Grid.Row="0" Grid.Column="1" x:Name="VersionText" />
+        <TextBlock Grid.Row="1" Text="Compilação" Opacity="0.7" /><TextBlock Grid.Row="1" Grid.Column="1" x:Name="BuildText" IsTextSelectionEnabled="True" />
+        <TextBlock Grid.Row="2" Text="Instalação" Opacity="0.7" /><TextBlock Grid.Row="2" Grid.Column="1" x:Name="InstallText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+        <TextBlock Grid.Row="3" Text="Dados locais" Opacity="0.7" /><TextBlock Grid.Row="3" Grid.Column="1" x:Name="DataText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+        <TextBlock Grid.Row="4" Text="Sistema" Opacity="0.7" /><TextBlock Grid.Row="4" Grid.Column="1" x:Name="SystemText" TextWrapping="Wrap" />
+      </Grid>
+      <HyperlinkButton Content="Abrir a pasta de dados" Click="OnOpenData" />
+      <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                 Text="Union World Windows: agente da Eletrônica ArtVideo para estações de trabalho. Sem registro de teclas, de senhas ou de títulos de janela; a transmissão e a captura de tela só acontecem quando a empresa autoriza e sempre com indicador visível neste computador." />
+    </StackPanel>
+  </ScrollViewer>
+</Page>

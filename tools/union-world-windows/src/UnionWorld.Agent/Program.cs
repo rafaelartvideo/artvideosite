@@ -24,6 +24,10 @@ static class Program
         var paths = new AppPaths();
         paths.Ensure();
         var log = (string line) => WriteLog(paths.Log, line);
+#if UW_E2E_CRASH
+        // Somente no teste ponta a ponta: simula uma versão nova que não consegue iniciar, para provar o rollback.
+        if (!args.Contains("--apply-update") && !args.Contains("--recover-update")) return 99;
+#endif
         if (args.Contains("--apply-update") || args.Contains("--recover-update")) return RunUpdater(args, paths);
 
         using var mutex = new Mutex(true, @"Local\UnionWorld.Agent", out var first);
