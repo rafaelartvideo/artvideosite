@@ -106,6 +106,7 @@ export function OrderNfceDialog({
             ? "Abrimos o endereço oficial lido no QR Code da nota."
             : "Abrimos o portal oficial da Secretaria da Fazenda da UF do emitente. Cole a chave copiada na consulta."}
           {pendingPortal && " Este portal ainda não foi reconferido pela equipe; se não abrir, procure o site oficial da SEFAZ da UF."}
+          {target.origin === "portal" && target.portal?.limitation && ` ${target.portal.limitation}`}
         </p>
 
         <div className="space-y-2 rounded-xl border border-border p-3">

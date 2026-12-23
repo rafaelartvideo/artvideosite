@@ -74,6 +74,12 @@ export async function parseOrderInvoiceXml(organizationId: string, xml: string):
   return mapResult(await invoke({ action: "parse_xml", organization_id: organizationId, xml, source: "xml_upload" }));
 }
 
+/** Informa se a credencial do provedor existe no servidor (sem valor e sem consulta paga). */
+export async function getInvoiceIntegrationStatus(organizationId: string): Promise<{ configured: boolean }> {
+  const data = await invoke({ action: "status", organization_id: organizationId });
+  return { configured: data.configured === true };
+}
+
 export async function refreshOrderInvoiceLinks(organizationId: string, importId: string) {
   const data = await invoke({ action: "links", organization_id: organizationId, import_id: importId });
   return { pdfUrl: String(data.files?.pdf_url || ""), xmlUrl: String(data.files?.xml_url || "") };

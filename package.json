@@ -24,7 +24,7 @@
     "test:sales": "node --test src/features/sales/domain/*.test.mjs",
     "test:telephony": "node --test src/features/telephony/domain/*.test.mjs",
     "test:print-center": "node --test src/features/print-center/domain/*.test.mjs",
-    "test:order-invoice": "node --test supabase/functions/_shared/nfe-access-key.test.mjs supabase/functions/_shared/nfe-xml.test.mjs supabase/functions/order-invoice-lookup/provider.test.mjs src/features/orders/domain/nfce-portals.test.mjs src/features/orders/domain/invoice-equipment-match.test.mjs src/features/orders/domain/invoice-draft.test.mjs src/features/orders/domain/order-invoice-flow-regression.test.mjs"
+    "test:order-invoice": "node --test supabase/functions/_shared/nfe-access-key.test.mjs supabase/functions/_shared/nfe-xml.test.mjs supabase/functions/order-invoice-lookup/provider.test.mjs src/features/orders/domain/nfce-portals.test.mjs src/features/orders/domain/invoice-equipment-match.test.mjs src/features/orders/domain/invoice-draft.test.mjs src/features/service-types/domain/service-type-flags.test.mjs src/features/orders/domain/order-invoice-flow-regression.test.mjs"
   },
   "dependencies": {
     "@popperjs/core": "2.11.8",

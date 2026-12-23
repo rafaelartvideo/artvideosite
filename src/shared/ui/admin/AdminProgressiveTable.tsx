@@ -119,7 +119,7 @@ export function AdminProgressiveTable({
       aria-busy={loadingMore}>
       {loadingMore ? <span role="status" aria-label="Carregando mais registros"><span className="text-primary"><LoadingSpinner size="sm" /></span></span>
         : loadMoreError ? <AdminButton variant="tertiary" size="sm" onClick={onRetry}>Tentar carregar novamente</AdminButton>
-        : <AdminButton variant="tertiary" size="sm" onClick={onLoadMore}>Carregar mais ({loadedCount} de {totalCount})</AdminButton>}
+        : null}
     </div>}
     </AdminCard>
     <div className="pointer-events-none sticky bottom-4 z-20 h-0">

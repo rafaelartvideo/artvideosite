@@ -8,6 +8,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { parseAccessKey } from "../_shared/nfe-access-key.mjs";
 import { addMonthsToIsoDate, maskDocument, parseNfeXml } from "../_shared/nfe-xml.mjs";
+import { resolveNfceRetrievalProvider } from "../_shared/nfce-retrieval.mjs";
 import { ProviderError, pdfBytesFromBase64, retrieveInvoice } from "./provider.mjs";
 
 const corsHeaders = {
@@ -189,7 +190,7 @@ async function respond(admin: Admin, args: {
 
 async function store(admin: Admin, args: {
   organizationId: string; userId: string; key: string; doc: any; xml: string; pdf: Uint8Array | null;
-  source: string; provider: "meudanfe" | "xml_upload";
+  source: string; provider: string;
 }) {
   const base = `${args.organizationId}/${args.key}`;
   const xmlPath = `${base}/nota.xml`;
@@ -231,7 +232,10 @@ async function handleLookup(admin: Admin, userId: string, input: Record<string, 
   const { defaultMonths } = await requireAccess(admin, organizationId, userId);
   const parsed = parseAccessKey(input.access_key);
   if (!parsed.valid) throw new HttpError(400, "invalid_key", "Chave de acesso inválida.");
-  if (parsed.model !== "55") throw new HttpError(422, "nfce_not_supported", "NFC-e não é consultada automaticamente.");
+  // NFC-e só é recuperada se um provedor específico for plugado em _shared/nfce-retrieval.mjs (hoje nenhum).
+  const nfceProvider = parsed.model === "65" ? resolveNfceRetrievalProvider() : null;
+  if (parsed.model !== "55" && !nfceProvider) throw new HttpError(422, "nfce_not_supported", "NFC-e não é consultada automaticamente.");
+  const providerId = nfceProvider?.id ?? "meudanfe";
   const source = cleanSource(input.source);
 
   // Cache por empresa: a mesma nota nunca gera nova consulta paga.
@@ -239,14 +243,14 @@ async function handleLookup(admin: Admin, userId: string, input: Record<string, 
     .eq("organization_id", organizationId).eq("access_key", parsed.key).maybeSingle();
   if (cachedResult.error) throw cachedResult.error;
   // Só reaproveita registro vindo do provedor; XML enviado por usuário nunca vale como resultado de consulta.
-  if (cachedResult.data?.provider === "meudanfe" && cachedResult.data.xml_path && cachedResult.data.summary?.key) {
+  if (cachedResult.data?.provider === providerId && cachedResult.data.xml_path && cachedResult.data.summary?.key) {
     return respond(admin, { organizationId, userId, row: cachedResult.data, doc: cachedResult.data.summary, cached: true, defaultMonths });
   }
 
   const apiKey = Deno.env.get("MEUDANFE_API_KEY") || "";
-  if (!apiKey) throw new HttpError(503, "provider_not_configured", "A integração com notas fiscais ainda não foi configurada no servidor.");
+  if (!nfceProvider && !apiKey) throw new HttpError(503, "provider_not_configured", "A integração com notas fiscais ainda não foi configurada no servidor.");
 
-  const result = await retrieveInvoice({ apiKey, key: parsed.key });
+  const result = nfceProvider ? await nfceProvider.retrieve({ key: parsed.key }) : await retrieveInvoice({ apiKey, key: parsed.key });
   if (result.status === "NOT_FOUND") throw new HttpError(404, "not_found", "Nota fiscal não encontrada. Confira a chave de acesso.");
   if (result.status === "PENDING") return json({ success: true, status: "pending", message: "A nota ainda está sendo consultada." }, 202);
   if (result.status !== "OK" || !result.xml) throw new HttpError(502, "provider_error", "O provedor não conseguiu recuperar a nota agora. Tente novamente.");
@@ -254,7 +258,7 @@ async function handleLookup(admin: Admin, userId: string, input: Record<string, 
   const doc = parseNfeXml(result.xml);
   if (!doc || doc.key !== parsed.key) throw new HttpError(502, "provider_mismatch", "O documento recebido não corresponde à chave informada.");
   const pdf = result.pdfBase64 ? pdfBytesFromBase64(result.pdfBase64) : null;
-  const row = await store(admin, { organizationId, userId, key: parsed.key, doc, xml: result.xml, pdf, source, provider: "meudanfe" });
+  const row = await store(admin, { organizationId, userId, key: parsed.key, doc, xml: result.xml, pdf, source, provider: providerId });
   await purgeAbandoned(admin, organizationId);
   return respond(admin, { organizationId, userId, row, doc, cached: false, defaultMonths });
 }
@@ -279,6 +283,16 @@ async function handleParseXml(admin: Admin, userId: string, input: Record<string
   }
   const row = await store(admin, { organizationId, userId, key: parsed.key, doc, xml, pdf: null, source: "xml_upload", provider: "xml_upload" });
   return respond(admin, { organizationId, userId, row, doc, cached: false, defaultMonths });
+}
+
+/** Só informa se o Secret existe no ambiente da função (nunca o valor); não chama o provedor e não gera cobrança. */
+async function handleStatus(admin: Admin, userId: string, input: Record<string, unknown>) {
+  const organizationId = String(input.organization_id || "");
+  const allowed = (await hasPermission(admin, organizationId, userId, "settings.update"))
+    || (await hasPermission(admin, organizationId, userId, "orders.create"))
+    || (await hasPermission(admin, organizationId, userId, "orders.edit"));
+  if (!allowed) throw new HttpError(403, "forbidden", "Você não possui permissão para ver o estado da integração.");
+  return json({ success: true, provider: "meudanfe", configured: Boolean((Deno.env.get("MEUDANFE_API_KEY") || "").trim()) });
 }
 
 async function handleLinks(admin: Admin, userId: string, input: Record<string, unknown>) {
@@ -309,6 +323,7 @@ Deno.serve(async (request) => {
     if (action === "lookup") return await handleLookup(admin, user.id, input);
     if (action === "parse_xml") return await handleParseXml(admin, user.id, input);
     if (action === "links") return await handleLinks(admin, user.id, input);
+    if (action === "status") return await handleStatus(admin, user.id, input);
     return json({ success: false, code: "action", error: "Ação inválida." }, 400);
   } catch (error) {
     if (error instanceof HttpError) return json({ success: false, code: error.code, error: error.message }, error.status);

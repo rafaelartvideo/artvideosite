@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { AdminInlineNotice } from "@/shared/ui/admin/AdminInlineNotice";
+import { getInvoiceIntegrationStatus } from "../infrastructure/order-invoice.gateway";
 import { useAuth } from "@/lib/auth";
 import { AdminDialog, AdminButton, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
@@ -34,6 +37,8 @@ export function OrderSettingsDialog({
   const { user, hasPermission } = useAuth();
   const companySettings = useCompanySettingsQuery(open ? organizationId : null);
   const saveSettings = useSaveCompanySettingsMutation();
+  // Só consulta se o Secret existe no servidor (sem valor, sem chamada ao provedor, sem custo).
+  const integrationStatus = useQuery({ queryKey: ["order-invoice-integration-status", organizationId], queryFn: () => getInvoiceIntegrationStatus(organizationId), enabled: open && Boolean(organizationId) && canEdit, staleTime: 60_000, retry: false });
   const rulesRef = useRef<OrderRulesSettingsHandle>(null);
   const loadedOrganizationRef = useRef<string | null>(null);
   const [requireQuoteContact,setRequireQuoteContact]=useState(false);
@@ -159,7 +164,10 @@ export function OrderSettingsDialog({
           <FToggle label="Consultar automaticamente nota fiscal em atendimentos de garantia" checked={invoiceLookup} onChange={setInvoiceLookup} disabled={!canEdit || busy || companySettings.isPending || Boolean(companySettings.error)} />
           <CrmHelp label="Consultar nota fiscal em garantia">Ao selecionar um tipo de atendimento classificado como garantia, a abertura da OS passa a oferecer a leitura da chave de acesso ou do QR Code da nota, a consulta do documento e o preenchimento do equipamento. A NF-e é recuperada com PDF e XML; NFC-e segue pela consulta oficial da SEFAZ.</CrmHelp>
         </div>
-        <p className="text-xs text-muted-foreground">Ao selecionar um tipo de atendimento de garantia, a abertura da OS disponibiliza a leitura e a consulta da nota fiscal. A configuração vale somente para esta empresa.</p>
+        <p className="text-xs text-muted-foreground">A configuração vale somente para esta empresa e depende do tipo de atendimento marcado como "Atendimento em garantia".</p>
+        {integrationStatus.data && !integrationStatus.data.configured && <AdminInlineNotice tone="warning" title="Integração Meu DANFE não configurada">A credencial ainda não foi cadastrada nos segredos do servidor (MEUDANFE_API_KEY). Enquanto isso, a consulta de NF-e retorna erro de integração. NFC-e e anexo manual continuam disponíveis.</AdminInlineNotice>}
+        {integrationStatus.data?.configured && invoiceLookup && <AdminInlineNotice tone="info">Integração Meu DANFE configurada. Cada nota nova consultada é cobrada pelo provedor; notas já consultadas por esta empresa usam o histórico guardado e não geram nova cobrança.</AdminInlineNotice>}
+        {integrationStatus.isError && <AdminInlineNotice tone="info">Não foi possível verificar a integração agora.</AdminInlineNotice>}
         {invoiceLookup && <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Apresentação da nota fiscal</label>
