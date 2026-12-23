@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileCheck2, Loader2, Camera, Search, X } from "lucide-react";
+import { FileCheck2, Loader2, Camera, Search, X, Eye } from "lucide-react";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { PdfPreviewDialog } from "@/shared/ui/admin/PdfPreviewDialog";
+import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { FInput } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { formatDateOnly } from "@/shared/domain/formatters";
@@ -15,6 +17,45 @@ import { suggestEquipmentFromProduct, type CatalogTechnicalField } from "../doma
 import { DeviceCaptureBridge } from "./DeviceCaptureBridge";
 import { OrderInvoiceFoundDialog, type InvoiceCatalog, type InvoiceSelection } from "./OrderInvoiceFoundDialog";
 import { OrderNfceDialog, type NfceScan } from "./OrderNfceDialog";
+
+function InvoicePdfThumbnail({ source }: { source: string | File }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    let loadingTask: any;
+    let renderTask: any;
+    setReady(false);
+    void (async () => {
+      try {
+        const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+        const input = typeof source === "string" ? { url: source } : { data: new Uint8Array(await source.arrayBuffer()) };
+        if (cancelled) return;
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+        loadingTask = pdfjs.getDocument({ ...input, isEvalSupported: false, useSystemFonts: true });
+        const doc = await loadingTask.promise;
+        const page = await doc.getPage(1);
+        const canvas = canvasRef.current;
+        if (cancelled || !canvas) return;
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: 96 / base.height });
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const canvasContext = canvas.getContext("2d", { alpha: false });
+        if (!canvasContext) return;
+        renderTask = page.render({ canvas, canvasContext, viewport });
+        await renderTask.promise;
+        if (!cancelled) setReady(true);
+      } catch { if (!cancelled) setReady(false); }
+    })();
+    return () => {
+      cancelled = true;
+      try { renderTask?.cancel(); } catch {}
+      if (loadingTask) void loadingTask.destroy().catch(() => {});
+    };
+  }, [source]);
+  return <><canvas ref={canvasRef} className={ready ? "h-full w-full object-contain bg-white" : "hidden"} aria-hidden="true" />{!ready && <FileCheck2 size={18} aria-hidden="true" />}</>;
+}
 
 const PENDING_ATTEMPTS = 5;
 const PENDING_DELAY_MS = 2500;
@@ -42,6 +83,9 @@ export function OrderInvoiceField({
   onUseCustomer: (customerId: string) => void | Promise<void>;
   disabled?: boolean;
 }) {
+  const [pdfOpen, setPdfOpen] = useState(false);
+  const pdfSource = draft?.files.pdfUrl || draft?.localFiles?.find(file => file.type === "application/pdf" || /\.pdf$/i.test(file.name)) || null;
+  useEffect(() => { setPdfOpen(false); }, [pdfSource]);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -198,7 +242,7 @@ export function OrderInvoiceField({
       <div className="min-w-0" data-invoice-field="linked">
         <p className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
         <div className="flex h-10 min-w-0 items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3">
-          <FileCheck2 size={18} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          {pdfSource ? <button type="button" title="Visualizar DANFE" aria-label="Visualizar DANFE" onClick={() => setPdfOpen(true)} className="flex h-8 w-7 shrink-0 items-center justify-center overflow-hidden rounded border border-border bg-card text-emerald-600 hover:border-primary focus-visible:ring-2 focus-visible:ring-primary"><InvoicePdfThumbnail source={pdfSource} /></button> : <FileCheck2 size={18} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
           <div className="min-w-0 flex-1 text-sm">
             <p className="truncate text-xs font-semibold leading-4" title={[draft.model === "65" ? "NFC-e" : "NF-e", draft.invoiceNumber, draft.emitterName].filter(Boolean).join(" ")}>
               {draft.model === "65" ? "NFC-e" : "NF-e"}{draft.invoiceNumber ? ` ${draft.invoiceNumber}` : ""}{draft.emitterName ? ` · ${draft.emitterName}` : ""}
@@ -208,8 +252,10 @@ export function OrderInvoiceField({
               {draft.importId || draft.localFiles?.length ? "PDF e XML serão anexados ao salvar" : "Chave registrada no histórico da OS"}
             </p>
           </div>
+          {pdfSource && <AdminButton variant="secondary" size="sm" className="!h-8 shrink-0 !px-2" title="Visualizar DANFE" aria-label="Visualizar DANFE" onClick={() => setPdfOpen(true)}><Eye size={14} /><span className="hidden xl:inline">Visualizar</span></AdminButton>}
           <AdminButton variant="secondary" size="sm" className="!h-8 shrink-0" disabled={disabled} onClick={clear}><X size={14} /> Trocar nota</AdminButton>
         </div>
+        {pdfSource && <PdfPreviewDialog open={pdfOpen} source={pdfSource} title="DANFE da nota fiscal" fileName={`danfe-${draft.invoiceNumber || draft.accessKey}.pdf`} onClose={() => setPdfOpen(false)} />}
       </div>
     );
   }
