@@ -100,7 +100,7 @@ test("CRM, celular, portal e app conferem os bytes antes de enviar", () => {
   assert.match(read("src/features/checklists/infrastructure/order-mobile-checklist.gateway.ts"), /await assertFileContentMatches\(file\);/);
   const portal = read("src/features/field-tracking/infrastructure/logistics-evidence.repository.ts");
   assert.equal((portal.match(/assertFileContentMatches/g) || []).length, 3, "import + foto + vídeo");
-  const controller = read("apps/motorista/lib/application/driver_controller.dart");
+  const controller = read("apps/motorista/lib/modules/motorista/application/motorista_controller.dart");
   assert.match(controller, /sniffMediaFormat/);
   assert.match(controller, /\(await _format\(path\)\)\?\.isPhoto != true/);
   assert.match(controller, /\(await _format\(path\)\)\?\.isVideo != true/);

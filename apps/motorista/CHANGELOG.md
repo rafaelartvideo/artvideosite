@@ -3,6 +3,11 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.3.0
+
+- Evidência de coleta e entrega agora aceita vídeo de até 30 segundos, além das fotos.
+- O conteúdo dos arquivos enviados é conferido antes do envio.
+
 ## 1.2.0
 
 - O aplicativo agora se chama Union World e tem a marca oficial no ícone, na abertura e no login.

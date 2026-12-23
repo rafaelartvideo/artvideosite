@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
-const functionBody = sql => sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION private.logistics_evidence_access"), sql.indexOf("$function$;", sql.indexOf("$function$\n") ) + "$function$;".length);
+const functionBody = sql => {
+  const start = sql.indexOf("CREATE OR REPLACE FUNCTION private.logistics_evidence_access");
+  return sql.slice(start, sql.indexOf("$function$;", start) + "$function$;".length);
+};
 
-const audit = read("supabase/migrations/20261219232707_operational_integrity_audit.sql");
-const video = read("supabase/migrations/20261223120000_driver_evidence_video.sql");
+const audit = read("supabase/migrations/20261223140000_logistics_direct_confirmation.sql");
+const video = read("supabase/migrations/20261223150000_driver_evidence_video.sql");
 const REGEX_OLD = "((photo|label)-[0-9a-f-]{36}[.](jpg|png|webp)|signature-[0-9a-f-]{36}[.]png)";
 const REGEX_NEW = "(photo-[0-9a-f-]{36}[.](jpg|png|webp|mp4|mov|webm)|label-[0-9a-f-]{36}[.](jpg|png|webp)|signature-[0-9a-f-]{36}[.]png)";
 
@@ -21,8 +24,9 @@ test("escrita: só o motorista dono da jornada, na etapa arrived, dentro da pró
   const sql = functionBody(video);
   // dono do caminho = usuário autenticado
   assert.match(sql, /split_part\(p_name,'\/',3\)=\(select auth\.uid\(\)\)::text/);
-  // etapa de chegada exige ser o motorista da jornada (gerente sem a jornada não escreve foto, vídeo ou assinatura)
-  assert.match(sql, /\(j\.status='arrived' and private\.owns_logistics_shift\(j\.organization_id,j\.shift_id\)\)/);
+  // a etapa de operação exige ser o motorista da jornada (gerente sem a jornada não escreve foto, vídeo ou assinatura)
+  assert.match(sql, /\)\) and private\.owns_logistics_shift\(j\.organization_id,j\.shift_id\)\) or \(split_part\(p_name,'\/',4\) like 'label-%'/);
+  assert.match(sql, /j\.status='arrived' or \(\(j\.kind='pickup' and j\.status='assigned'\) or \(j\.kind='delivery' and j\.status='loaded'\)\) and exists\(select 1 from public\.logistics_displacements/);
   // exceção da etiqueta continua restrita a gestores e a etiquetas
   assert.match(sql, /split_part\(p_name,'\/',4\) like 'label-%' and j\.status in \('requested','assigned','loaded'\)/);
   // vídeo nunca entra nos ramos de etiqueta nem de assinatura
@@ -91,6 +95,6 @@ test("obrigatoriedade de evidência de entrega e de comprovante segue as regras 
   assert.match(hook, /deliveryEvidenceRequired/);
   assert.match(hook, /paymentProofRequired/);
   const payment = read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
-  assert.match(payment, /completion\.deliveryEvidenceRequired\?"\(obrigatório\)":"\(opcional\)"/);
+  assert.match(payment, /completion\.deliveryEvidenceRequired\?"\(obrigatório\)":completion\.deliveryFromLogistics\?"\(dispensado nesta OS\)":"\(opcional\)"/);
   assert.match(payment, /completion\.deliveryFromLogistics/);
 });
