@@ -17,3 +17,4 @@ export function formatAccessKey(key: string): string;
 export function isOfficialFiscalUrl(value: unknown): boolean;
 export function parseFiscalScan(input: unknown): FiscalScan;
 export function fiscalScanErrorMessage(reason: string): string;
+export function findAccessKeysInText(text: unknown): string[];
