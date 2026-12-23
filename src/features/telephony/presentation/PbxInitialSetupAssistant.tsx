@@ -15,11 +15,17 @@ const STEPS: SetupStep[] = [
   { section: "filas", title: "Filas", help: "Defina como as chamadas são distribuídas entre os ramais.", table: "pbx_queues" },
   { section: "fluxos", title: "URA e horários", help: "Monte o atendimento automático e os horários de funcionamento.", table: "pbx_call_flows" },
 ];
-const dismissKey = (organizationId: string) => "uw:pbx-setup-dismissed:" + organizationId;
 
-/** Assistente de configuração inicial. Reaproveita as telas existentes; o progresso vem dos cadastros reais. */
-export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, onOpenSection }: {
-  organizationId: string; canManage: boolean; autoOpen: boolean; onOpenSection: (section: UnionPbxSection) => void;
+/**
+ * Assistente de configuração inicial. Reaproveita as telas existentes; o progresso vem dos cadastros reais.
+ *
+ * Enquanto a configuração inicial não foi concluída, a tela do PABX fica bloqueada: o assistente reabre
+ * sempre que a pessoa entra na tela ou fecha uma configuração, e "Fazer depois" devolve para Ferramentas
+ * (`onDismiss`). `onBlockedChange` avisa o shell para esconder o discador enquanto o bloqueio vale.
+ */
+export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, settingsOpen = false, onOpenSection, onDismiss, onBlockedChange }: {
+  organizationId: string; canManage: boolean; autoOpen: boolean; settingsOpen?: boolean;
+  onOpenSection: (section: UnionPbxSection) => void; onDismiss?: () => void; onBlockedChange?: (blocked: boolean) => void;
 }) {
   const [requested, setRequested] = useState(false);
   // Só consulta o servidor quando o PABX está em uso na tela ou o assistente foi pedido explicitamente.
@@ -30,10 +36,17 @@ export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, 
 
   const needsSetup = canManage && progress?.status === "active" && !progress.setup_completed_at;
 
-  // Abre sozinho uma vez por sessão enquanto a configuração inicial não for concluída.
+  // Na tela do PABX, a configuração inicial pendente bloqueia o acesso até ser concluída.
+  const blocking = autoOpen && needsSetup;
   useEffect(() => {
-    if (autoOpen && needsSetup && sessionStorage.getItem(dismissKey(organizationId)) !== "1") setOpen(true);
-  }, [autoOpen, needsSetup, organizationId]);
+    onBlockedChange?.(blocking);
+    return () => onBlockedChange?.(false);
+  }, [blocking, onBlockedChange]);
+
+  // Abre ao entrar na tela e reabre quando a tela de configuração de uma etapa é fechada.
+  useEffect(() => {
+    if (blocking && !settingsOpen) setOpen(true);
+  }, [blocking, settingsOpen]);
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -54,7 +67,8 @@ export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, 
     return () => { cancelled = true; };
   }, [open, organizationId]);
 
-  const close = useCallback(() => { sessionStorage.setItem(dismissKey(organizationId), "1"); setOpen(false); }, [organizationId]);
+  // "Fazer depois" (ou fechar) com a configuração pendente volta para Ferramentas; o acesso só abre depois de concluir.
+  const close = useCallback(() => { setOpen(false); if (blocking) onDismiss?.(); }, [blocking, onDismiss]);
 
   async function finish() {
     setFinishing(true);
@@ -67,10 +81,10 @@ export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, 
 
   if (!canManage || !(open && (needsSetup || progress?.status === "active"))) return null;
   return <AdminDialog open={open} onClose={close} minimizable={false} title="Configuração inicial do PABX"
-    description="Sua central está ativa. Siga as etapas na ordem que preferir; cada uma abre a tela de configuração correspondente."
+    description={needsSetup ? "Sua central está ativa. Configure as etapas e conclua para liberar o acesso ao telefone." : "Sua central está ativa. Siga as etapas na ordem que preferir; cada uma abre a tela de configuração correspondente."}
     className="!w-[calc(100vw-1.5rem)] !max-w-[560px]"
     footer={<div className="flex flex-wrap justify-end gap-2">
-      <AdminButton variant="secondary" onClick={close}>Fazer depois</AdminButton>
+      <AdminButton variant="secondary" onClick={close}>{blocking ? "Fazer depois e voltar" : "Fechar"}</AdminButton>
       {needsSetup && <AdminButton loading={finishing} onClick={() => void finish()}>Concluir configuração</AdminButton>}
     </div>}>
     <ol className="divide-y divide-border rounded-xl border border-border" aria-label="Etapas da configuração inicial">

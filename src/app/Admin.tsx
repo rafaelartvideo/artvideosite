@@ -155,6 +155,7 @@ export function AdminDashboard({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [page, setPage] = useState<AdminPageState>(null);
   const [pbxModalSection,setPbxModalSection] = useState<UnionPbxSection|null>(null);
+  const [pbxSetupBlocked,setPbxSetupBlocked] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   // Guarda a posição da lista de OS enquanto uma OS ocupa a mesma rota.
   const ordersListScrollRef = useRef<number | null>(null);
@@ -723,7 +724,7 @@ export function AdminDashboard({
             <UnionPbxToolPage
               allowExternalCalls={isPlatformOperatorOrganization}
               key={`${user.id}:${activeOrganizationId}`}
-              isPageOpen={activeTab === "tools" && route.resourceId === "union-pbx"}
+              isPageOpen={activeTab === "tools" && route.resourceId === "union-pbx" && !pbxSetupBlocked}
               onOpen={() => navigateAdmin("tools", "union-pbx")}
               onManage={canManagePbxTool ? () => setPbxModalSection("ramais") : undefined}
               onManageQueues={canManagePbxTool ? () => setPbxModalSection("filas") : undefined}
@@ -734,7 +735,7 @@ export function AdminDashboard({
               onHistory={() => setPbxModalSection("historico")}
               onBack={() => navigateAdmin("tools")}
             />
-            <Suspense fallback={null}><PbxInitialSetupAssistant key={activeOrganizationId} organizationId={activeOrganizationId} canManage={canManagePbxTool} autoOpen={activeTab === "tools" && route.resourceId === "union-pbx"} onOpenSection={setPbxModalSection}/></Suspense>
+            <Suspense fallback={null}><PbxInitialSetupAssistant key={activeOrganizationId} organizationId={activeOrganizationId} canManage={canManagePbxTool} autoOpen={activeTab === "tools" && route.resourceId === "union-pbx"} settingsOpen={pbxModalSection !== null} onOpenSection={setPbxModalSection} onDismiss={() => navigateAdmin("tools")} onBlockedChange={setPbxSetupBlocked}/></Suspense>
             {pbxModalSection&&<Suspense fallback={<AdminDialog open onClose={()=>setPbxModalSection(null)} title="Configurações do PABX"
               minimizable={false}
               preparing preparingText="Preparando configurações..." preparingKey={pbxModalSection}><div/></AdminDialog>}>
