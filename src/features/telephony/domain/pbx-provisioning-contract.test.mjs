@@ -117,10 +117,9 @@ test('configuração inicial pendente bloqueia a tela do PABX e "Fazer depois" v
   assert.match(assistant, /if \(blocking && !settingsOpen\) setOpen\(true\)/);
   assert.match(assistant, /if \(blocking\) onDismiss\?\.\(\)/);
   assert.doesNotMatch(assistant, /sessionStorage/);
-  // O shell esconde o discador durante o bloqueio e devolve para Ferramentas ao dispensar.
-  assert.match(admin, /isPageOpen=\{activeTab === "tools" && route\.resourceId === "union-pbx" && !pbxSetupBlocked\}/);
+  // O módulo fica visível ao fundo; ao dispensar o assistente, volta para Ferramentas.
+  assert.match(admin, /isPageOpen=\{activeTab === "tools" && route\.resourceId === "union-pbx"\}/);
   assert.match(admin, /onDismiss=\{\(\) => navigateAdmin\("tools"\)\}/);
-  assert.match(admin, /onBlockedChange=\{setPbxSetupBlocked\}/);
   assert.match(admin, /settingsOpen=\{pbxModalSection !== null\}/);
 });
 

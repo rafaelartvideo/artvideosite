@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { completeCentralSetup } from "../application/pbx-central";
 import { useCentralProgress } from "../application/use-central-progress";
 import {
-  SETUP_STEPS, canFinishSetup, firstPendingIndex, readSetupDoneHint, readSkippedSteps, setupProgress, stepState, writeSetupDoneHint,
+  SETUP_STEPS, canFinishSetup, firstPendingIndex, readSkippedSteps, setupProgress, stepState, writeSetupDoneHint,
   writeSkippedSteps, type SetupCounts, type SetupSection, type SetupStepDefinition,
 } from "../domain/setup-wizard";
 import { PBX_OPEN_SETUP_EVENT } from "./UnionPbxAgentPanel";
@@ -20,12 +20,12 @@ const STEP_ICON: Record<SetupSection, LucideIcon> = { ramais: Users, filas: List
  *
  * Enquanto a configuração inicial não foi concluída, a tela do PABX fica bloqueada: o assistente reabre
  * sempre que a pessoa entra na tela ou fecha uma configuração, e "Fazer depois" devolve para Ferramentas
- * (`onDismiss`). `onBlockedChange` avisa o shell para esconder o discador enquanto o bloqueio vale
- * (inclusive enquanto o estado ainda é consultado, para a tela não piscar).
+ * (`onDismiss`). O módulo do PABX fica sempre visível ao fundo e o assistente abre por cima dele: a tela
+ * não é escondida nem trocada enquanto o estado é consultado, então nada pisca.
  */
-export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, settingsOpen = false, onOpenSection, onDismiss, onBlockedChange }: {
+export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, settingsOpen = false, onOpenSection, onDismiss }: {
   organizationId: string; canManage: boolean; autoOpen: boolean; settingsOpen?: boolean;
-  onOpenSection: (section: UnionPbxSection) => void; onDismiss?: () => void; onBlockedChange?: (blocked: boolean) => void;
+  onOpenSection: (section: UnionPbxSection) => void; onDismiss?: () => void;
 }) {
   const [requested, setRequested] = useState(false);
   // Só consulta o servidor quando o PABX está em uso na tela ou o assistente foi pedido explicitamente.
@@ -40,18 +40,10 @@ export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, 
 
   const needsSetup = canManage && progress?.status === "active" && !progress.setup_completed_at;
   const blocking = autoOpen && needsSetup;
-  // Primeira consulta ainda em andamento (e sem lembrete de que a empresa já concluiu): não mostra o telefone antes da resposta.
-  const checking = autoOpen && canManage && progress === null && !error && !readSetupDoneHint(organizationId);
 
   useEffect(() => {
     if (progress?.status === "active") writeSetupDoneHint(organizationId, Boolean(progress.setup_completed_at));
   }, [organizationId, progress]);
-
-  const hidden = blocking || checking;
-  useEffect(() => {
-    onBlockedChange?.(hidden);
-    return () => onBlockedChange?.(false);
-  }, [hidden, onBlockedChange]);
 
   // Abre ao entrar na tela e reabre quando a tela de configuração de uma etapa é fechada.
   useEffect(() => {

@@ -155,7 +155,6 @@ export function AdminDashboard({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [page, setPage] = useState<AdminPageState>(null);
   const [pbxModalSection,setPbxModalSection] = useState<UnionPbxSection|null>(null);
-  const [pbxSetupBlocked,setPbxSetupBlocked] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   // Guarda a posição da lista de OS enquanto uma OS ocupa a mesma rota.
   const ordersListScrollRef = useRef<number | null>(null);
@@ -497,7 +496,7 @@ export function AdminDashboard({
               ? canAccessPbxRecordings ? <UnionPbxRecordingsPage key={activeOrganizationId || 'no-organization'} onBack={() => canAccessPbxTool ? navigateAdmin("tools", "union-pbx") : navigateAdmin("tools")} /> : <Navigate to={adminPath("tools", "union-pbx")} replace />
             : route.subpage === "historico"
               ? <UnionPbxHistoryPage key={activeOrganizationId || 'no-organization'} onBack={() => navigateAdmin("tools", "union-pbx")} />
-              : pbxSetupBlocked ? toolsHub /* Atrás do assistente: Ferramentas, e não uma tela vazia. */ : null /* Telefone persistente montado fora das rotas. */
+              : null /* Telefone persistente montado fora das rotas; o assistente abre por cima dele. */
     : route.resourceId === "union-ia"
     ? canAccessAiTool
       ? <UnionAiToolPage onBack={() => navigateAdmin("tools")} />
@@ -724,7 +723,7 @@ export function AdminDashboard({
             <UnionPbxToolPage
               allowExternalCalls={isPlatformOperatorOrganization}
               key={`${user.id}:${activeOrganizationId}`}
-              isPageOpen={activeTab === "tools" && route.resourceId === "union-pbx" && !pbxSetupBlocked}
+              isPageOpen={activeTab === "tools" && route.resourceId === "union-pbx"}
               onOpen={() => navigateAdmin("tools", "union-pbx")}
               onManage={canManagePbxTool ? () => setPbxModalSection("ramais") : undefined}
               onManageQueues={canManagePbxTool ? () => setPbxModalSection("filas") : undefined}
@@ -735,7 +734,7 @@ export function AdminDashboard({
               onHistory={() => setPbxModalSection("historico")}
               onBack={() => navigateAdmin("tools")}
             />
-            <Suspense fallback={null}><PbxInitialSetupAssistant key={activeOrganizationId} organizationId={activeOrganizationId} canManage={canManagePbxTool} autoOpen={activeTab === "tools" && route.resourceId === "union-pbx"} settingsOpen={pbxModalSection !== null} onOpenSection={setPbxModalSection} onDismiss={() => navigateAdmin("tools")} onBlockedChange={setPbxSetupBlocked}/></Suspense>
+            <Suspense fallback={null}><PbxInitialSetupAssistant key={activeOrganizationId} organizationId={activeOrganizationId} canManage={canManagePbxTool} autoOpen={activeTab === "tools" && route.resourceId === "union-pbx"} settingsOpen={pbxModalSection !== null} onOpenSection={setPbxModalSection} onDismiss={() => navigateAdmin("tools")}/></Suspense>
             {pbxModalSection&&<Suspense fallback={<AdminDialog open onClose={()=>setPbxModalSection(null)} title="Configurações do PABX"
               minimizable={false}
               preparing preparingText="Preparando configurações..." preparingKey={pbxModalSection}><div/></AdminDialog>}>
