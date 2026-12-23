@@ -78,10 +78,14 @@ test("o editor marca as etapas reais do formulário sem re-render contínuo", ()
 });
 
 test("botão Tempo de abertura exige permissão própria e não mostra OS de retorno", () => {
+  const page = read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const actions = read("src/features/orders/presentation/OrderDetailsActions.tsx");
-  assert.ok(actions.includes('hasPermission("orders.opening_metrics.order_view")'));
-  assert.ok(actions.includes("!detail.return_root_id"));
-  assert.ok(actions.includes('"Tempo de abertura"'));
+  const button = page.split("\n").find((line) => line.includes('ariaLabel="Tempo de abertura"'));
+  assert.ok(button, "botão de métricas ausente no cabeçalho");
+  assert.ok(button.includes('<OrderReturnSwitcher order={detail} />'), "botão deve ficar ao lado do número da OS");
+  assert.match(button, /!monitorView && !detail\.return_root_id && hasPermission\("orders\.opening_metrics\.order_view"\) && hasPermission\("orders\.details\.view"\) && <AdminIconButton variant="secondary"/);
+  assert.ok(!actions.includes('"Tempo de abertura"'), "botão não deve permanecer na toolbar inferior");
+  assert.match(page, /!monitorView && !detail\.return_root_id && hasPermission\("orders\.opening_metrics\.order_view"\) && hasPermission\("orders\.details\.view"\) && <OrderOpeningMetricsDialog/);
   const dialog = read("src/features/orders/presentation/OrderOpeningMetricsDialog.tsx");
   assert.ok(dialog.includes("Timer") || dialog.includes("sem dados") || dialog.includes("Sem dados") || dialog.includes("não possui"), "estado sem dados ausente");
 });
