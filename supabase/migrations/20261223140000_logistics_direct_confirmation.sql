@@ -250,4 +250,32 @@ begin
  return new;
 end $function$;
 
+CREATE OR REPLACE FUNCTION private.link_confirmed_logistics_evidence()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare photo text; mid uuid; tid uuid; typ text; driver uuid; obj storage.objects;
+begin
+ if new.kind<>'delivery' or new.status<>'delivered' or old.status='delivered' or new.order_id is null then return new;end if;
+ photo:=private.logistics_driver_photo(new.organization_id,new.id,new.shift_id,new.arrived_at,greatest(new.finished_at,coalesce((new.events->-1->>'synced_at')::timestamptz,new.finished_at)));
+ if photo is null then raise exception 'Evidência válida do motorista não encontrada.' using errcode='23514';end if;
+ select * into obj from storage.objects where bucket_id='logistics-evidence' and name=photo;
+ driver:=split_part(photo,'/',3)::uuid;
+ typ:=case when private.active_order_exit_kind(new.organization_id,new.order_id)='unrepaired' then 'Evidência de devolução' else 'Evidência de entrega' end;
+ insert into public.attachment_types(organization_id,name,is_active) values(new.organization_id,typ,true)
+ on conflict(organization_id,lower(btrim(name))) do update set is_active=true returning id into tid;
+ insert into public.media(organization_id,bucket_id,storage_path,file_name,mime_type,file_size,uploaded_by,created_at)
+ values(new.organization_id,'logistics-evidence',photo,'Evidência de entrega.'||split_part(photo,'.',2),
+  obj.metadata->>'mimetype',nullif(obj.metadata->>'size','')::bigint,driver,obj.created_at)
+ on conflict(bucket_id,storage_path) do nothing returning id into mid;
+ if mid is null then select id into mid from public.media where organization_id=new.organization_id and bucket_id='logistics-evidence' and storage_path=photo;end if;
+ if not exists(select 1 from public.service_order_situation_media where organization_id=new.organization_id and service_order_id=new.order_id and media_id=mid and attachment_type_id=tid) then
+  insert into public.service_order_situation_media(organization_id,service_order_id,media_id,attachment_type_id,uploaded_by,created_at)
+  values(new.organization_id,new.order_id,mid,tid,driver,obj.created_at);
+ end if;
+ return new;
+end $function$;
+
 commit;

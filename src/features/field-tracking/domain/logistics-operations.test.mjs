@@ -164,3 +164,15 @@ test("modal de logística fecha sem trocar etapa e cria jornada com operação v
  assert.match(create,/jobs:\[job.id\]/);
  assert.match(create,/originMode:"gps"/);
 });
+
+ test("confirmação direta preserva evidência, deslocamento, recebimento e proteção contra duplicidade",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20261223140000_logistics_direct_confirmation.sql",import.meta.url),"utf8");
+ assert.match(sql,/old.kind='pickup' and old.status in \('assigned','arrived'\) and new.status='collected'/);
+ assert.match(sql,/old.kind='delivery' and old.status in \('loaded','arrived'\) and new.status='delivered'/);
+ assert.match(sql,/old.kind='pickup' and old.status='collected' and new.status='received'/);
+ assert.match(sql,/logistics_displacements/);
+ assert.match(sql,/private.owns_logistics_shift/);
+ assert.match(sql,/j.kind='delivery' and j.status='delivered'/);
+ assert.match(sql,/private.logistics_driver_photo/);
+ assert.doesNotMatch(sql,/disable trigger/i);
+});
