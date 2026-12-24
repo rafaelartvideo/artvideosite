@@ -58,24 +58,69 @@ export class FrameAssembler {
 }
 
 /** Mensagens de controle (JSON) trocadas ao lado dos quadros. */
+export type DeviceDisplay = { i: number; name: string; w: number; h: number; primary: boolean; dpi: number; hz: number };
+export type DeviceGrants = { input: boolean; clipboard: boolean; files_send: boolean; files_receive: boolean };
+export type DeviceStats = {
+  t: "stats"; rtt: number; kbps: number; fps: number; w: number; path: string; cpu: number;
+  h?: number; ram?: number; targetFps?: number; targetKbps?: number; codec?: string; encoder?: string; hardware?: boolean; captureMs?: number; encodeMs?: number; dropped?: number; level?: number;
+};
 export type DeviceMessage =
-  | { t: "hello"; monitors: number; monitor: number; notice: string; encoder: string }
-  | { t: "stats"; rtt: number; kbps: number; fps: number; w: number; path: string; cpu: number }
-  | { t: "bye"; reason: string };
+  | { t: "hello"; monitors: number; monitor: number; notice: string; encoder: string; mode?: "view" | "support"; grants?: DeviceGrants; displays?: DeviceDisplay[] }
+  | DeviceStats
+  | { t: "bye"; reason: string }
+  | { t: "consent"; state: "waiting" | "granted" | "denied" }
+  | { t: "grants"; grants: DeviceGrants }
+  | { t: "clip"; text: string }
+  | { t: "error"; code: string }
+  | { t: "file"; op: "accept" | "done" | "offer" | "end" | "error"; id: number; name?: string; size?: number; reason?: string };
+
+export const MAX_CLIPBOARD_CHARS = 60_000;
+const grantsOf = (value: unknown): DeviceGrants => {
+  const g = (value ?? {}) as Record<string, unknown>;
+  return { input: g.input === true, clipboard: g.clipboard === true, files_send: g.files_send === true, files_receive: g.files_receive === true };
+};
 
 export function parseDeviceMessage(text: string): DeviceMessage | null {
-  if (text.length > 2048) return null;
+  // Só o texto da área de transferência pode ser grande; o resto continua curto.
+  if (text.length > (text.startsWith('{"t":"clip"') ? MAX_CLIPBOARD_CHARS * 6 + 100 : 4096)) return null;
   try {
     const value = JSON.parse(text) as Record<string, unknown>;
-    if (value.t === "hello") return { t: "hello", monitors: Number(value.monitors) || 1, monitor: Number(value.monitor) || 0, notice: String(value.notice ?? "").slice(0, 300), encoder: String(value.encoder ?? "jpeg").slice(0, 30) };
-    if (value.t === "stats") return { t: "stats", rtt: Number(value.rtt) || 0, kbps: Number(value.kbps) || 0, fps: Number(value.fps) || 0, w: Number(value.w) || 0, path: ["direct", "relay"].includes(String(value.path)) ? String(value.path) : "unknown", cpu: Number(value.cpu) || 0 };
-    if (value.t === "bye") return { t: "bye", reason: String(value.reason ?? "").slice(0, 60) };
+    const short = (v: unknown, max: number) => String(v ?? "").slice(0, max);
+    const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+    if (value.t === "hello") return {
+      t: "hello", monitors: Number(value.monitors) || 1, monitor: Number(value.monitor) || 0, notice: short(value.notice, 300), encoder: short(value.encoder ?? "jpeg", 30),
+      ...(value.mode !== undefined ? { mode: value.mode === "support" ? "support" as const : "view" as const, grants: grantsOf(value.grants) } : {}),
+      ...(Array.isArray(value.displays) ? { displays: value.displays.slice(0, 8).map((d: any) => ({
+        i: number(d?.i), name: short(d?.name, 80), w: number(d?.w), h: number(d?.h), primary: d?.primary === true, dpi: number(d?.dpi), hz: number(d?.hz),
+      })) } : {}),
+    };
+    if (value.t === "stats") return {
+      t: "stats", rtt: Number(value.rtt) || 0, kbps: Number(value.kbps) || 0, fps: Number(value.fps) || 0, w: Number(value.w) || 0, path: ["direct", "relay"].includes(String(value.path)) ? String(value.path) : "unknown", cpu: Number(value.cpu) || 0,
+      ...(value.encoder !== undefined ? {
+        h: number(value.h), ram: number(value.ram), targetFps: number(value.target_fps), targetKbps: number(value.target_kbps), codec: short(value.codec, 10), encoder: short(value.encoder, 30),
+        hardware: value.hw === true, captureMs: number(value.capture_ms), encodeMs: number(value.encode_ms), dropped: number(value.dropped), level: number(value.level),
+      } : {}),
+    };
+    if (value.t === "bye") return { t: "bye", reason: short(value.reason, 60) };
+    if (value.t === "consent" && ["waiting", "granted", "denied"].includes(String(value.state))) return { t: "consent", state: value.state as "waiting" | "granted" | "denied" };
+    if (value.t === "grants") return { t: "grants", grants: grantsOf(value.grants) };
+    if (value.t === "clip" && value.op === "text" && typeof value.text === "string") return { t: "clip", text: value.text.slice(0, MAX_CLIPBOARD_CHARS) };
+    if (value.t === "error") return { t: "error", code: short(value.code, 40) };
+    if (value.t === "file" && ["accept", "done", "offer", "end", "error"].includes(String(value.op))) return {
+      t: "file", op: value.op as "accept", id: number(value.id),
+      ...(value.name !== undefined ? { name: short(value.name, 200) } : {}),
+      ...(value.size !== undefined ? { size: number(value.size) } : {}),
+      ...(value.reason !== undefined ? { reason: short(value.reason, 40) } : {}),
+    };
   } catch { /* mensagem fora do formato */ }
   return null;
 }
 
 export const ackMessage = (frameId: number) => JSON.stringify({ t: "ack", id: frameId });
-export const profileMessage = (profile: "thumb" | "normal" | "full") => JSON.stringify({ t: "profile", p: profile });
+export type QualityProfile = "thumb" | "normal" | "full" | "auto" | "economy" | "high" | "max";
+export const profileMessage = (profile: QualityProfile) => JSON.stringify({ t: "profile", p: profile });
+/** Ajuste durante a sessão: 0 significa "o que a empresa definir". O computador nunca passa dos limites da política. */
+export const tuneMessage = (fps: number, width: number, quality: QualityProfile) => JSON.stringify({ t: "tune", fps, w: width, q: quality });
 export const monitorMessage = (index: number) => JSON.stringify({ t: "monitor", i: index });
 export const byeMessage = () => JSON.stringify({ t: "bye" });
 

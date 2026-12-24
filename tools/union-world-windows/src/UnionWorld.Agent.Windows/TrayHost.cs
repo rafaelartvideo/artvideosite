@@ -12,9 +12,13 @@ public sealed class TrayHost : ApplicationContext
     readonly ToolStripMenuItem statusItem = new("Iniciando…") { Enabled = false };
     readonly ToolStripMenuItem liveItem = new("Sem transmissão de tela") { Enabled = false };
     readonly ToolStripMenuItem installItem = new("Instalar atualização") { Visible = false };
+    readonly ToolStripMenuItem endLiveItem = new("Encerrar transmissão agora") { Visible = false };
     readonly Control marshal = new();
 
     public Control Marshal => marshal;
+    /// <summary>A pessoa pediu para encerrar a transmissão pelo menu.</summary>
+    public event Action? EndLiveRequested;
+    string statusText = "Union World";
 
     public TrayHost(string appFolder, Action requestExit, Action? checkUpdates = null, Action? installUpdate = null)
     {
@@ -33,6 +37,8 @@ public sealed class TrayHost : ApplicationContext
         menu.Items.Add("Configurações…", null, (_, _) => OpenApp("settings"));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(statusItem); menu.Items.Add(liveItem);
+        endLiveItem.Click += (_, _) => EndLiveRequested?.Invoke();
+        menu.Items.Add(endLiveItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Sair do agente", null, (_, _) =>
         {
@@ -81,16 +87,29 @@ public sealed class TrayHost : ApplicationContext
                     "online" => "Conectado", "offline" => "Sem conexão", "auth-error" => "Erro de autorização", "revoked" => "Desvinculado", "unlinked" => "Não vinculado", _ => status.State,
                 };
                 statusItem.Text = "Estado: " + text;
-                icon.Text = ("Union World — " + text).Substring(0, Math.Min(63, ("Union World — " + text).Length));
+                statusText = "Union World — " + text;
+                if (!endLiveItem.Visible) icon.Text = statusText.Substring(0, Math.Min(63, statusText.Length));
             });
         }
         catch (InvalidOperationException) { }
     }
 
-    public void SetLive(bool active, string? viewer)
+    /// <summary>A sessão ativa fica sempre identificável aqui, em qualquer modo de aviso.</summary>
+    public void SetLive(bool active, string? viewer, bool remoteSupport = false)
     {
         if (marshal.IsDisposed) return;
-        try { marshal.BeginInvoke(() => liveItem.Text = active ? $"Tela em transmissão ({viewer})" : "Sem transmissão de tela"); } catch (InvalidOperationException) { }
+        try
+        {
+            marshal.BeginInvoke(() =>
+            {
+                var what = remoteSupport ? "Suporte remoto em andamento" : "Tela em transmissão";
+                liveItem.Text = active ? $"{what} ({viewer})" : "Sem transmissão de tela";
+                endLiveItem.Visible = active;
+                var text = active ? "Union World — " + what.ToLowerInvariant() : statusText;
+                icon.Text = text.Substring(0, Math.Min(63, text.Length));
+            });
+        }
+        catch (InvalidOperationException) { }
     }
 
     protected override void Dispose(bool disposing)

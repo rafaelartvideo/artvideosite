@@ -132,6 +132,7 @@ public sealed class AgentRuntime : IAgentControlHandler
             payload["update"] = services.Update.State.ToReport();
             if (services.Update.InstallRequestHandled) payload["update_ack"] = true;
             if (services.Update.CheckRequestHandled) payload["update_check_ack"] = true;
+            if (services.Capabilities is not null) payload["capabilities"] = new JsonArray(services.Capabilities().Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
         }
         if (Collecting)
         {
@@ -142,7 +143,7 @@ public sealed class AgentRuntime : IAgentControlHandler
                 payload["monitors"] = services.Screen.Monitors().Count;
                 var telemetry = new JsonObject { ["queue"] = store.Count() };
                 if (services.Telemetry is not null)
-                    foreach (var (k, v) in services.Telemetry()) if (k is "cpu_pct" or "ram_mb" or "net_kbps") telemetry[k] = JsonSerializer.SerializeToNode(v);
+                    foreach (var (k, v) in services.Telemetry()) if (k is "cpu_pct" or "agent_cpu_pct" or "ram_mb" or "net_kbps") telemetry[k] = JsonSerializer.SerializeToNode(v);
                 payload["telemetry"] = telemetry;
             }
             if (policy.PresenceEnabled && presence.Snapshot() is { } day)
@@ -182,6 +183,8 @@ public sealed class AgentRuntime : IAgentControlHandler
 
     public void CheckUpdates() => services?.Update.RequestCheck();
     public void ApproveUpdate() => services?.Update.Approve();
+    /// <summary>A pessoa no computador encerra a transmissão ou o suporte (bandeja, aviso ou aplicativo).</summary>
+    public void EndLive() => services?.Live.Stop("local_user");
 
     /// <summary>Foto do estado para a interface (diagnóstico, atualizações, módulos). Só números e textos curtos; nenhum segredo.</summary>
     public JsonObject Snapshot()
@@ -204,7 +207,7 @@ public sealed class AgentRuntime : IAgentControlHandler
         };
         snapshot["update"] = update;
         var l = services.Live.Status;
-        snapshot["live"] = new JsonObject { ["active"] = l.Active, ["viewer"] = l.Viewer, ["path"] = l.Path, ["fps"] = l.Fps, ["kbps"] = l.Kbps, ["width"] = l.Width, ["note"] = l.Note, ["encoder"] = l.Encoder };
+        snapshot["live"] = new JsonObject { ["active"] = l.Active, ["viewer"] = l.Viewer, ["path"] = l.Path, ["fps"] = l.Fps, ["kbps"] = l.Kbps, ["width"] = l.Width, ["note"] = l.Note, ["encoder"] = l.Encoder, ["mode"] = l.Mode };
         snapshot["capture"] = new JsonObject { ["last_result"] = services.Capture.LastResult, ["last_at"] = services.Capture.LastCaptureAt?.ToString("O") };
         snapshot["screen"] = new JsonObject { ["live_enabled"] = screenSync.LiveEnabled, ["capture_enabled"] = screenSync.CaptureEnabled, ["backend"] = services.Screen.Backend };
         snapshot["monitors"] = new JsonArray(services.Screen.Monitors().Select(m => (JsonNode?)new JsonObject { ["index"] = m.Index, ["name"] = m.Name, ["width"] = m.Width, ["height"] = m.Height, ["primary"] = m.Primary }).ToArray());

@@ -18,11 +18,15 @@ export type PresenceSummary = {
   workstation_id: string; name: string; online_seconds: number; active_seconds: number; idle_seconds: number; locked_seconds: number; days: number;
 };
 export type EnrollmentCode = { code: string; expires_at: string };
+/** Código ainda não usado: o valor nunca é devolvido, só o suficiente para reconhecer e revogar. */
+export type PendingCode = { id: string; label: string | null; created_at: string; expires_at: string; created_by_name: string | null };
 
 export const listWorkstations = (organizationId: string) =>
   call<WorkstationList>("workstations_list_v1", { p_organization_id: organizationId });
 export const createEnrollmentCode = (organizationId: string, label: string | null) =>
   call<EnrollmentCode>("workstations_create_code_v1", { p_organization_id: organizationId, p_label: label });
+export const listPendingCodes = (organizationId: string) => call<PendingCode[]>("workstations_pending_codes_v1", { p_organization_id: organizationId });
+export const revokePendingCode = (codeId: string) => call<null>("workstations_revoke_code_v1", { p_code_id: codeId });
 export const renameWorkstation = (id: string, name: string) => call<null>("workstations_rename_v1", { p_workstation_id: id, p_name: name });
 /** Revoga pela Edge Function: além de marcar a estação, desativa a identidade do computador no Auth. */
 export async function revokeWorkstation(id: string, reason: string | null): Promise<void> {

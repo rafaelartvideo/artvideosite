@@ -76,14 +76,19 @@ test("Edge Function de pareamento não expõe segredos nem aceita corpo grande",
 test("aplicativo Windows: sem keylogger, sem service role, sem comando arbitrário; a tela só é lida em um arquivo, sob política", () => {
   assert.ok(csharp.length > 20);
   const forbidden = [
-    /SetWindowsHookEx/i, /GetAsyncKeyState/i, /GetKeyboardState/i, /RegisterRawInputDevices/i, /SendInput/i, /mouse_event/i, /keybd_event/i,
+    /SetWindowsHookEx/i, /GetAsyncKeyState/i, /GetKeyboardState/i, /RegisterRawInputDevices/i, /mouse_event/i, /keybd_event/i,
     /GetWindowText/i, /service[_ ]?role/i, /Process\.Start\s*\(\s*(command|cmd|payload|response)/i, /Invoke-Expression/i,
   ];
   for (const file of csharp) {
     const text = read(file);
     for (const pattern of forbidden) assert.doesNotMatch(text, pattern, `${file} contém ${pattern}`);
   }
-  // A leitura de tela existe somente na captura do Windows; o controle remoto de teclado e mouse não existe em lugar nenhum.
+  // Entrada de mouse e teclado só é ENVIADA (suporte consentido) e apenas por um arquivo; nada lê o teclado local.
+  const injecting = csharp.filter((file) => /SendInput/.test(read(file)));
+  assert.deepEqual(injecting.map((file) => file.split(/[\\/]/).pop()), ["RemoteInput.cs"]);
+  const session = read("tools/union-world-windows/src/UnionWorld.Agent.Core/Live/LiveSessionManager.cs");
+  assert.ok(session.includes('"workstation_remote_consent_v1"') && session.indexOf('"workstation_remote_consent_v1"') < session.indexOf("controller!.Grant("), "comandos só depois do consentimento registrado");
+  // A leitura de tela existe somente na captura do Windows.
   const capturing = csharp.filter((file) => /CopyFromScreen|GraphicsCapture|BitBlt\s*\(/.test(read(file)));
   assert.deepEqual(capturing.map((file) => file.split(/[\\/]/).pop()).sort(), ["GdiScreenCapture.cs", "WgcScreenCapture.cs"]);
   const scheduler = read("tools/union-world-windows/src/UnionWorld.Agent.Core/CaptureScheduler.cs");

@@ -512,7 +512,7 @@ export function AdminDashboard({
       : <Navigate to={adminPath("tools")} replace />
     : route.resourceId === "workstations"
     ? canAccessWorkstationsTool
-      ? <WorkstationsPage key={activeOrganizationId || "no-organization"} />
+      ? <WorkstationsPage key={activeOrganizationId || "no-organization"} onBack={() => navigateAdmin("tools")} />
       : <Navigate to={adminPath("tools")} replace />
     : route.resourceId === "marketplace"
     ? canAccessMarketplaceTool

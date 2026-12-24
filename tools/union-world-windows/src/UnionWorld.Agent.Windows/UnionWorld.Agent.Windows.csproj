@@ -11,5 +11,10 @@
     <!-- Direct3D 11 gerenciado (MIT) para ler os quadros do Windows Graphics Capture. -->
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
+    <!-- Media Foundation gerenciado (MIT): codificador H.264 do próprio Windows e dos fabricantes de GPU; nada é redistribuído além do invólucro. -->
+    <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="UnionWorld.Agent.Windows.Tests" />
   </ItemGroup>
 </Project>

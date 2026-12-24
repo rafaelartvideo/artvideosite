@@ -64,14 +64,27 @@ static class Program
         var telemetry = new WindowsTelemetry();
         var indicator = new WinFormsSharingIndicator(tray.Marshal);
         using var realtime = new DisposableRealtime(new RealtimeClient(credentials.Url, credentials.PublicKey, ct => api.AccessTokenAsync(ct), null, log));
-        var live = new LiveSessionManager(api, realtime.Client, screen, indicator, new SipSorceryPeerFactory(), log);
-        live.StatusChanged += s => tray.SetLive(s.Active, s.Viewer);
+        var encoders = new VideoEncoderFactory((w, h, fps, kbps) => new Vp8Encoder(w, h, fps, kbps), log);
+        var support = new SupportServices(new RemoteInput(), new WindowsClipboard(), new WindowsFiles(tray.Marshal, tray.Notify), new WinFormsConsentPrompt(tray.Marshal));
+        var live = new LiveSessionManager(api, realtime.Client, screen, indicator, new SipSorceryPeerFactory(), log, encoders, support);
+        live.StatusChanged += s => tray.SetLive(s.Active, s.Viewer, s.Mode == "support");
+        // Encerramento pelo próprio usuário: botão do aviso ou menu da bandeja (e a tela inicial do aplicativo).
+        indicator.EndRequested += () => live.Stop("local_user");
+        tray.EndLiveRequested += () => live.Stop("local_user");
         updates = new UpdateService(updateHttp, OfficialProject.ManifestUrl, OfficialProject.UpdatePublicKey, paths,
             new WindowsUpdateStarter(paths, () => cts.Cancel(), log), clock, version, OfficialProject.InstallId(paths), log);
         updates.StateChanged += state => { tray.SetInstallPending(state.Phase == UpdatePhase.WaitingConfirmation, state.Target); NotifyUpdate(tray, settingsCache, state); };
         var services = new ScreenServices
         {
             Live = live, Screen = screen, Telemetry = telemetry.Read,
+            // Só o que foi realmente verificado neste computador.
+            Capabilities = () =>
+            {
+                var list = new List<string> { "remote", "notices", "fps60" };
+                if (encoders.Support.H264) list.Add("h264");
+                if (encoders.Support.H264Hardware) list.Add("h264_hw");
+                return list;
+            },
             Capture = new CaptureScheduler(api, screen, clock, log),
             Update = updates,
             UiOpen = IsUiOpen,
@@ -134,25 +147,53 @@ static class Program
             else
             {
                 result["width"] = first.Width; result["height"] = first.Height;
-                using var encoder = new SIPSorceryMedia.Encoders.VpxVideoEncoder();
-                encoder.TargetKbps = 1000;
-                long bytes = 0; var count = 0; clock.Restart();
-                for (var i = 0; i < 20; i++)
-                {
-                    var frame = capture.CaptureRaw(0, 1280);
-                    if (frame is null) continue;
-                    var data = encoder.EncodeVideo(frame.Width, frame.Height, frame.Bgra, SIPSorceryMedia.Abstractions.VideoPixelFormatsEnum.Bgra, SIPSorceryMedia.Abstractions.VideoCodecsEnum.VP8);
-                    if (data is { Length: > 0 }) { bytes += data.Length; count++; }
-                }
-                result["encoder"] = "vp8"; result["encoded_frames"] = count; result["encoded_bytes"] = bytes;
-                result["avg_capture_encode_ms"] = count > 0 ? Math.Round(clock.ElapsedMilliseconds / (double)count, 1) : null;
+                var factory = new VideoEncoderFactory((w, h, fps, kbps) => new Vp8Encoder(w, h, fps, kbps));
+                result["h264"] = factory.Support.H264; result["h264_hardware"] = factory.Support.H264Hardware;
+                // VP8 é obrigatório (é a reserva de todos); H.264 é medido quando o computador oferece.
+                var (count, bytes, ms) = Measure(capture, factory, "vp8");
+                result["encoder"] = "vp8"; result["encoded_frames"] = count; result["encoded_bytes"] = bytes; result["avg_capture_encode_ms"] = ms;
                 ok = count > 0;
+                if (factory.Support.H264)
+                {
+                    var h264 = Measure(capture, factory, "h264");
+                    result["h264_frames"] = h264.Count; result["h264_avg_capture_encode_ms"] = h264.Ms;
+                    ok &= h264.Count > 0;
+                }
             }
         }
         catch (Exception e) { result["error"] = e.GetType().Name + ": " + e.Message; }
         result["ok"] = ok;
         try { File.WriteAllText(Path.Combine(paths.Root, "self-test.json"), result.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true })); } catch (IOException) { }
         return ok ? 0 : 1;
+    }
+
+    /// <summary>Captura e codifica 20 quadros da tela em 1280 de largura com o codec pedido.</summary>
+    static (int Count, long Bytes, double? Ms) Measure(ScreenCaptureService capture, VideoEncoderFactory factory, string codec)
+    {
+        var count = 0; long bytes = 0; double? ms = null;
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var frame = new VideoFrame(factory.LayoutFor(codec));
+                if (!capture.CaptureInto(0, 1280, frame, out _)) return;
+                using var encoder = factory.Create(codec, true, frame.Width, frame.Height, 30, 3000);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                for (var i = 0; i < 20; i++)
+                {
+                    if (!capture.CaptureInto(0, 1280, frame, out _)) continue;
+                    var data = encoder.Encode(frame, 3000, 30, i == 0);
+                    if (data.Length > 0) { bytes += data.Length; count++; }
+                }
+                if (count > 0) ms = Math.Round(clock.Elapsed.TotalMilliseconds / count, 1);
+            }
+            catch (Exception e) { failure = e; }
+        });
+        thread.SetApartmentState(ApartmentState.MTA);
+        thread.Start(); thread.Join(TimeSpan.FromSeconds(60));
+        if (failure is not null) throw new InvalidOperationException($"{codec}: {failure.Message}", failure);
+        return (count, bytes, ms);
     }
 
     static int RunUpdater(string[] args, AppPaths paths)

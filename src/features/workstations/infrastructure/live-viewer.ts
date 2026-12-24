@@ -1,25 +1,47 @@
 import { supabase } from "@/lib/supabase";
-import { FrameAssembler, ackMessage, byeMessage, monitorMessage, parseDeviceMessage, profileMessage, rxMessage, videoRxSample, type InboundVideoCounters } from "../domain/frame-protocol";
-import type { ConnectionPath } from "../domain/screens-format";
-import { endLive, getIceConfig, reportLive, requestLive, type IceConfig } from "./screens.gateway";
+import {
+  FrameAssembler, MAX_CLIPBOARD_CHARS, ackMessage, byeMessage, monitorMessage, parseDeviceMessage, profileMessage, rxMessage, tuneMessage, videoRxSample,
+  type DeviceDisplay, type DeviceStats, type InboundVideoCounters, type QualityProfile,
+} from "../domain/frame-protocol";
+import { FILE_CHUNK_SIZE, MAX_FILE_BYTES, clipboardGetMessage, clipboardSetMessage, fileMessage, packFileChunk, parseFileChunk, releaseMessage, remoteErrorText } from "../domain/remote-protocol";
+import { NO_GRANTS, type ConnectionPath, type RemoteGrants } from "../domain/screens-format";
+import { endLive, getIceConfig, reportLive, requestLive, requestRemoteSupport, type IceConfig } from "./screens.gateway";
 
-export type ViewerState = "idle" | "requesting" | "waiting_device" | "connecting" | "live" | "reconnecting" | "failed" | "ended";
-export type ViewerProfile = "thumb" | "normal" | "full";
+export type ViewerState = "idle" | "requesting" | "waiting_device" | "connecting" | "negotiating" | "awaiting_consent" | "live" | "reconnecting" | "ending" | "failed" | "ended";
+export type ViewerProfile = QualityProfile;
+export type ViewerMode = "view" | "support";
 export type ViewerStatus = {
   state: ViewerState; message: string | null; path: ConnectionPath; localType: string | null; remoteType: string | null;
-  rttMs: number | null; fps: number; kbps: number; width: number; monitors: number; monitor: number; notice: string | null;
-  turn: IceConfig["turn"] | null; iceState: string | null; encoder: string;
+  rttMs: number | null; fps: number; kbps: number; width: number; height: number; monitors: number; monitor: number; notice: string | null;
+  turn: IceConfig["turn"] | null; iceState: string | null; encoder: string; mode: ViewerMode; grants: RemoteGrants; displays: DeviceDisplay[];
+  codec: string | null; lossPct: number | null; jitterMs: number | null; decodeMs: number | null; agent: DeviceStats | null;
 };
-export const initialStatus: ViewerStatus = { state: "idle", message: null, path: "unknown", localType: null, remoteType: null, rttMs: null, fps: 0, kbps: 0, width: 0, monitors: 1, monitor: 0, notice: null, turn: null, iceState: null, encoder: "jpeg" };
+export const initialStatus: ViewerStatus = {
+  state: "idle", message: null, path: "unknown", localType: null, remoteType: null, rttMs: null, fps: 0, kbps: 0, width: 0, height: 0, monitors: 1, monitor: 0,
+  notice: null, turn: null, iceState: null, encoder: "jpeg", mode: "view", grants: NO_GRANTS, displays: [], codec: null, lossPct: null, jitterMs: null, decodeMs: null, agent: null,
+};
+export type FileTransfer = { id: number; name: string; direction: "send" | "receive"; size: number; done: number; state: "waiting" | "active" | "done" | "error"; message?: string };
 
-type Handlers = { onStatus(status: ViewerStatus): void; onFrame(bitmap: ImageBitmap): void; onStream?(stream: MediaStream | null): void };
+type Handlers = {
+  onStatus(status: ViewerStatus): void; onFrame(bitmap: ImageBitmap): void; onStream?(stream: MediaStream | null): void;
+  onClipboard?(text: string): void; onTransfer?(transfer: FileTransfer): void; onDownload?(name: string, blob: Blob): void; onNotice?(message: string): void;
+};
 const MAX_RECONNECTS = 2;
+const FIRST_FRAME_TIMEOUT_MS = 25_000;
+
+/** Formatos aceitos, em ordem de preferência: H.264 (perfil base, pacotização 1) e VP8 como reserva. */
+function preferredCodecs() {
+  const all = RTCRtpReceiver.getCapabilities?.("video")?.codecs ?? [];
+  const h264 = all.filter(c => c.mimeType.toLowerCase() === "video/h264" && /packetization-mode=1/.test(c.sdpFmtpLine ?? "") && /profile-level-id=42/i.test(c.sdpFmtpLine ?? ""));
+  const vp8 = all.filter(c => c.mimeType.toLowerCase() === "video/vp8");
+  return [...h264, ...vp8];
+}
 
 /**
- * Visualizador de tela no navegador. O vídeo trafega só por WebRTC, direto ou via TURN: como trilha de vídeo VP8 quando o navegador e o
- * computador negociam o codec (caminho preferido) ou, como alternativa, em quadros JPEG pelo canal de dados; o Realtime do
- * Supabase leva apenas a sinalização (oferta, resposta, candidatos ICE). Cada sessão é autorizada e auditada no banco, expira sozinha
- * e é encerrada quando a autorização acaba (o relatório periódico devolve o estado real da sessão).
+ * Visualizador de tela no navegador. O vídeo trafega só por WebRTC, direto ou via TURN: como trilha de vídeo (H.264 ou VP8) ou, como
+ * alternativa, em quadros JPEG pelo canal de dados; o Realtime do Supabase leva apenas a sinalização. Cada sessão é autorizada e auditada no
+ * banco, expira sozinha e é encerrada quando a autorização acaba. No modo suporte, os comandos só são enviados com liberação vigente, e o
+ * computador só os executa depois de a pessoa aceitar.
  */
 export class LiveViewer {
   private status: ViewerStatus = { ...initialStatus };
@@ -40,17 +62,26 @@ export class LiveViewer {
   private decoding = false;
   private videoCounters: InboundVideoCounters | null = null;
   private videoRates = { kbps: 0, fps: 0 };
+  private decodeTotals = { time: 0, frames: 0 };
+  private gotFrame = false;
+  private channelOpenedAt = 0;
+  private consentPending = false;
+  private nextTransfer = 1;
+  private upload: { transfer: FileTransfer; file: Blob } | null = null;
+  private download: { transfer: FileTransfer; parts: BlobPart[] } | null = null;
 
-  constructor(private readonly workstationId: string, private monitor: number, private profile: ViewerProfile, private readonly handlers: Handlers) {}
+  constructor(private readonly workstationId: string, private monitor: number, private profile: ViewerProfile, private readonly handlers: Handlers, private readonly mode: ViewerMode = "view") {}
 
   get current() { return this.status; }
   private set(patch: Partial<ViewerStatus>) { this.status = { ...this.status, ...patch }; this.handlers.onStatus(this.status); }
 
   async start(): Promise<void> {
-    this.stopped = false;
-    this.set({ ...initialStatus, state: this.reconnects > 0 ? "reconnecting" : "requesting", monitor: this.monitor, message: this.reconnects > 0 ? "Reconectando…" : "Solicitando a transmissão…" });
+    this.stopped = false; this.gotFrame = false; this.channelOpenedAt = 0; this.consentPending = this.mode === "support";
+    this.set({ ...initialStatus, mode: this.mode, state: this.reconnects > 0 ? "reconnecting" : "requesting", monitor: this.monitor, message: this.reconnects > 0 ? "Reconectando…" : "Solicitando a transmissão…" });
     try {
-      const request = await requestLive(this.workstationId, this.monitor, this.profile);
+      const request = this.mode === "support"
+        ? await requestRemoteSupport(this.workstationId, this.monitor, this.profile)
+        : await requestLive(this.workstationId, this.monitor, this.profile);
       if (this.stopped) { void endLive(request.session, "viewer_closed").catch(() => undefined); return; }
       this.sessionId = request.session;
       this.ice = await getIceConfig({ sessionId: request.session });
@@ -59,6 +90,7 @@ export class LiveViewer {
       await this.openChannel(request.topic);
       this.timers.push(setInterval(() => void this.tick(), 4000));
       this.timers.push(setInterval(() => void this.sendVideoReport(), 2000));
+      this.timers.push(setInterval(() => void this.watchFirstFrame(), 300));
       this.timers.push(setTimeout(() => { if (this.status.state === "waiting_device") void this.fail("O computador não respondeu. Confira se está ligado, online e com o agente em execução."); }, 45_000) as unknown as ReturnType<typeof setInterval>);
     } catch (error) {
       await this.fail(error instanceof Error ? error.message : "Não foi possível iniciar a transmissão.");
@@ -83,7 +115,7 @@ export class LiveViewer {
   private async createOffer(): Promise<void> {
     if (this.offered || !this.ice || this.stopped) return;
     this.offered = true;
-    this.set({ state: "connecting", message: "Estabelecendo a conexão…" });
+    this.set({ state: "connecting", message: "Negociando a conexão…" });
     const pc = new RTCPeerConnection({ iceServers: this.ice.iceServers, iceTransportPolicy: this.ice.icePolicy === "relay" ? "relay" : "all" });
     this.pc = pc;
     pc.onicecandidate = (event) => {
@@ -95,20 +127,28 @@ export class LiveViewer {
       else if (pc.connectionState === "disconnected") this.disconnectedAt = Date.now();
       else if (pc.connectionState === "connected") this.disconnectedAt = null;
     };
-    // Pede vídeo VP8 (só recepção). Sem suporte a VP8 no navegador, a negociação não inclui vídeo e o computador usa o canal de dados.
+    // Pede vídeo (só recepção). Sem H.264 nem VP8 no navegador, a negociação não inclui vídeo e o computador usa o canal de dados.
     try {
-      const vp8 = (RTCRtpReceiver.getCapabilities?.("video")?.codecs ?? []).filter((codec) => codec.mimeType.toLowerCase() === "video/vp8");
-      if (vp8.length > 0) {
+      const codecs = preferredCodecs();
+      if (codecs.length > 0) {
         const transceiver = pc.addTransceiver("video", { direction: "recvonly" });
-        transceiver.setCodecPreferences?.(vp8);
+        transceiver.setCodecPreferences?.(codecs);
       }
     } catch { /* navegador sem suporte: segue com o canal de dados */ }
-    pc.ontrack = (event) => { this.handlers.onStream?.(event.streams[0] ?? new MediaStream([event.track])); };
+    pc.ontrack = (event) => {
+      // Menor atraso possível: não acumula quadros em buffer no navegador.
+      try { (event.receiver as any).playoutDelayHint = 0; (event.receiver as any).jitterBufferTarget = 0; } catch { /* sem suporte */ }
+      this.handlers.onStream?.(event.streams[0] ?? new MediaStream([event.track]));
+    };
     const dc = pc.createDataChannel("uw", { ordered: true });
     dc.binaryType = "arraybuffer";
     this.dc = dc;
-    dc.onopen = () => { this.set({ state: "live", message: null }); this.reconnects = 0; void this.dc?.send(profileMessage(this.profile)); };
-    dc.onclose = () => { if (!this.stopped && this.status.state === "live") void this.recover("O computador encerrou a transmissão."); };
+    dc.onopen = () => {
+      this.channelOpenedAt = Date.now(); this.reconnects = 0;
+      this.set({ state: this.consentPending ? "awaiting_consent" : "negotiating", message: this.consentPending ? "Aguardando a autorização no computador…" : "Aguardando as primeiras imagens…" });
+      void this.dc?.send(profileMessage(this.profile));
+    };
+    dc.onclose = () => { if (!this.stopped && this.channelOpenedAt) void this.recover("O computador encerrou a transmissão."); };
     dc.onmessage = (event) => this.onMessage(event.data);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -128,15 +168,28 @@ export class LiveViewer {
     await this.pc.addIceCandidate(candidate).catch(() => undefined);
   }
 
+  private markLive(): void {
+    if (this.gotFrame || this.stopped) return;
+    this.gotFrame = true;
+    this.set({ state: "live", message: null });
+  }
+
+  /** "Ao vivo" só depois de o navegador decodificar o primeiro quadro de verdade. */
+  private async watchFirstFrame(): Promise<void> {
+    if (this.gotFrame || !this.pc || !this.channelOpenedAt || this.consentPending) return;
+    if (Date.now() - this.channelOpenedAt > FIRST_FRAME_TIMEOUT_MS) { this.channelOpenedAt = 0; await this.recover("Nenhuma imagem chegou do computador."); return; }
+    try {
+      let decoded = 0;
+      (await this.pc.getStats()).forEach((entry: any) => { if (entry.type === "inbound-rtp" && (entry.kind === "video" || entry.mediaType === "video")) decoded = Number(entry.framesDecoded) || 0; });
+      if (decoded > 0) this.markLive();
+    } catch { /* tenta no próximo ciclo */ }
+  }
+
   private onMessage(data: unknown): void {
-    if (typeof data === "string") {
-      const message = parseDeviceMessage(data);
-      if (message?.t === "hello") this.set({ monitors: message.monitors, monitor: message.monitor, notice: message.notice, encoder: message.encoder });
-      else if (message?.t === "stats") this.set({ width: message.w || this.status.width });
-      else if (message?.t === "bye") void this.recover("O computador encerrou a transmissão.", true);
-      return;
-    }
+    if (typeof data === "string") { this.onText(data); return; }
     if (!(data instanceof ArrayBuffer)) return;
+    const chunk = parseFileChunk(data);
+    if (chunk) { this.onFileChunk(chunk.id, chunk.data); return; }
     this.bytesWindow.push({ at: Date.now(), bytes: data.byteLength });
     const frame = this.assembler.add(data);
     if (!frame) return;
@@ -145,9 +198,92 @@ export class LiveViewer {
     if (this.decoding) return;
     this.decoding = true;
     createImageBitmap(new Blob([frame.jpeg.buffer.slice(frame.jpeg.byteOffset, frame.jpeg.byteOffset + frame.jpeg.byteLength) as ArrayBuffer], { type: "image/jpeg" }))
-      .then((bitmap) => { this.frameTimes.push(Date.now()); this.handlers.onFrame(bitmap); })
+      .then((bitmap) => { this.frameTimes.push(Date.now()); this.markLive(); this.handlers.onFrame(bitmap); })
       .catch(() => undefined)
       .finally(() => { this.decoding = false; });
+  }
+
+  private onText(data: string): void {
+    const message = parseDeviceMessage(data);
+    if (!message) return;
+    switch (message.t) {
+      case "hello":
+        this.set({ monitors: message.monitors, monitor: message.monitor, notice: message.notice, encoder: message.encoder, displays: message.displays ?? [],
+          ...(this.mode === "support" && !this.consentPending && message.grants ? { grants: message.grants } : {}) });
+        break;
+      case "stats": this.set({ agent: message }); break;
+      case "consent":
+        if (message.state === "waiting") { this.consentPending = true; this.set({ state: "awaiting_consent", message: "Aguardando a autorização no computador…" }); }
+        else if (message.state === "granted") {
+          this.consentPending = false; this.channelOpenedAt = Date.now();
+          if (!this.gotFrame) this.set({ state: "negotiating", message: "Autorizado. Aguardando as primeiras imagens…" });
+        } else void this.finish("A pessoa no computador não autorizou o suporte remoto.");
+        break;
+      case "grants": this.set({ grants: this.mode === "support" && !this.consentPending ? message.grants : NO_GRANTS }); break;
+      case "clip": if (this.mode === "support") this.handlers.onClipboard?.(message.text); break;
+      case "error": this.handlers.onNotice?.(remoteErrorText(message.code)); break;
+      case "file": this.onFileMessage(message); break;
+      case "bye":
+        if (message.reason === "local_user") void this.finish("A pessoa no computador encerrou a transmissão.");
+        else void this.recover("O computador encerrou a transmissão.", true);
+        break;
+    }
+  }
+
+  private onFileMessage(message: { op: string; id: number; name?: string; size?: number; reason?: string }): void {
+    if (this.upload && this.upload.transfer.id === message.id) {
+      if (message.op === "accept") void this.pumpUpload(message.name);
+      else if (message.op === "done") this.endTransfer("upload", { state: "done", done: this.upload.transfer.size, message: message.name ? `Salvo no computador como ${message.name}` : "Enviado" });
+      else if (message.op === "error") this.endTransfer("upload", { state: "error", message: remoteErrorText(message.reason) });
+      return;
+    }
+    const current = this.download;
+    if (!current || current.transfer.id !== message.id) return;
+    if (message.op === "offer") {
+      if ((message.size ?? 0) > MAX_FILE_BYTES) { this.dc?.send(fileMessage("cancel", message.id)); this.endTransfer("download", { state: "error", message: remoteErrorText("too_large") }); return; }
+      current.transfer = { ...current.transfer, name: message.name ?? "arquivo", size: message.size ?? 0, state: "active" };
+      this.handlers.onTransfer?.(current.transfer);
+    } else if (message.op === "end") {
+      if (current.transfer.done !== current.transfer.size) { this.endTransfer("download", { state: "error", message: remoteErrorText("size_mismatch") }); return; }
+      this.handlers.onDownload?.(current.transfer.name, new Blob(current.parts));
+      this.endTransfer("download", { state: "done", message: "Recebido" });
+    } else if (message.op === "error") this.endTransfer("download", { state: "error", message: remoteErrorText(message.reason) });
+  }
+
+  private onFileChunk(id: number, data: Uint8Array): void {
+    const current = this.download;
+    if (!current || current.transfer.id !== id || current.transfer.state !== "active") return;
+    const done = current.transfer.done + data.length;
+    if (done > current.transfer.size) { this.endTransfer("download", { state: "error", message: remoteErrorText("size_mismatch") }); return; }
+    current.parts.push(data.slice());
+    current.transfer = { ...current.transfer, done };
+    this.handlers.onTransfer?.(current.transfer);
+  }
+
+  private endTransfer(which: "upload" | "download", patch: Partial<FileTransfer>): void {
+    const current = which === "upload" ? this.upload : this.download;
+    if (!current) return;
+    this.handlers.onTransfer?.({ ...current.transfer, ...patch });
+    if (which === "upload") this.upload = null; else this.download = null;
+  }
+
+  private async pumpUpload(savedName: string | undefined): Promise<void> {
+    const current = this.upload;
+    if (!current) return;
+    current.transfer = { ...current.transfer, state: "active", name: savedName ?? current.transfer.name };
+    let offset = 0;
+    while (offset < current.file.size) {
+      if (this.upload !== current || !this.dc || this.dc.readyState !== "open") return;
+      if (!this.status.grants.files_send) { this.dc.send(fileMessage("cancel", current.transfer.id)); this.endTransfer("upload", { state: "error", message: remoteErrorText("permission_lost") }); return; }
+      if (this.dc.bufferedAmount > 512 * 1024) { await new Promise(resolve => setTimeout(resolve, 20)); continue; }
+      const part = new Uint8Array(await current.file.slice(offset, offset + FILE_CHUNK_SIZE).arrayBuffer());
+      if (this.upload !== current || this.dc?.readyState !== "open") return;
+      this.dc.send(packFileChunk(current.transfer.id, part) as Uint8Array<ArrayBuffer>);
+      offset += part.length;
+      current.transfer = { ...current.transfer, done: offset };
+      this.handlers.onTransfer?.(current.transfer);
+    }
+    this.dc?.send(fileMessage("end", current.transfer.id));
   }
 
   /** A cada 2 s lê a trilha de vídeo recebida e informa perda, jitter e RTT ao computador, que ajusta bitrate, resolução e quadros. */
@@ -155,17 +291,24 @@ export class LiveViewer {
     if (!this.pc || this.dc?.readyState !== "open" || this.status.encoder === "jpeg") return;
     try {
       const report = await this.pc.getStats();
-      let counters: InboundVideoCounters | null = null, jitterMs = 0, rttMs = 0;
+      let counters: InboundVideoCounters | null = null, jitterMs = 0, rttMs = 0, width = 0, height = 0, codecId = "", decodeTime = 0;
       report.forEach((entry: any) => {
         if (entry.type === "inbound-rtp" && (entry.kind === "video" || entry.mediaType === "video")) {
           counters = { bytes: Number(entry.bytesReceived) || 0, packets: Number(entry.packetsReceived) || 0, lost: Number(entry.packetsLost) || 0, frames: Number(entry.framesDecoded) || 0, at: Date.now() };
           jitterMs = (Number(entry.jitter) || 0) * 1000;
+          width = Number(entry.frameWidth) || 0; height = Number(entry.frameHeight) || 0; codecId = String(entry.codecId ?? ""); decodeTime = Number(entry.totalDecodeTime) || 0;
         } else if (entry.type === "candidate-pair" && entry.state === "succeeded" && typeof entry.currentRoundTripTime === "number") rttMs = entry.currentRoundTripTime * 1000;
       });
       if (!counters) return;
-      const sample = videoRxSample(this.videoCounters, counters);
-      this.videoCounters = counters;
+      const current = counters as InboundVideoCounters;
+      const sample = videoRxSample(this.videoCounters, current);
+      this.videoCounters = current;
       this.videoRates = { kbps: sample.kbps, fps: sample.fps };
+      const frames = current.frames - this.decodeTotals.frames;
+      const decodeMs = frames > 0 ? Math.round(((decodeTime - this.decodeTotals.time) * 1000 / frames) * 10) / 10 : this.status.decodeMs;
+      this.decodeTotals = { time: decodeTime, frames: current.frames };
+      const mime = codecId ? String((report as any).get?.(codecId)?.mimeType ?? "") : "";
+      this.set({ width, height, codec: mime ? mime.replace(/^video\//i, "") : this.status.codec, lossPct: Math.round(sample.loss * 1000) / 10, jitterMs: Math.round(jitterMs), decodeMs, fps: sample.fps, kbps: sample.kbps });
       this.dc.send(rxMessage(sample.loss, jitterMs, rttMs));
     } catch { /* estatística indisponível neste instante */ }
   }
@@ -197,35 +340,95 @@ export class LiveViewer {
     if (this.disconnectedAt && now - this.disconnectedAt > 10_000) { await this.recover("A conexão com o computador foi perdida."); return; }
     if (!this.sessionId) return;
     try {
-      const result = await reportLive(this.sessionId, { path, local_type: localType, remote_type: remoteType, rtt_ms: rtt, kbps, fps, ice_state: this.status.iceState?.toLowerCase(), width: this.status.width });
-      if (result.status !== "active" && result.status !== "requested") await this.finish(result.status === "ended" || result.status === "expired" ? "A transmissão foi encerrada (política, horário, permissão ou limite de tempo)." : "A sessão não está mais disponível.");
+      const result = await reportLive(this.sessionId, { path, local_type: localType, remote_type: remoteType, rtt_ms: rtt, kbps, fps, ice_state: this.status.iceState?.toLowerCase(), width: this.status.width, height: this.status.height });
+      if (result.status !== "active" && result.status !== "requested") {
+        await this.finish(result.reason === "consent_denied" ? "A pessoa no computador não autorizou o suporte remoto."
+          : result.status === "ended" || result.status === "expired" ? "A transmissão foi encerrada (política, horário, permissão ou limite de tempo)." : "A sessão não está mais disponível.");
+        return;
+      }
+      // O servidor só confirma o que continua permitido; a liberação nunca aumenta por aqui sem o computador confirmar.
+      if (this.mode === "support" && result.grants) {
+        const g = this.status.grants;
+        const next = { input: g.input && !!result.grants.input, clipboard: g.clipboard && !!result.grants.clipboard, files_send: g.files_send && !!result.grants.files_send, files_receive: g.files_receive && !!result.grants.files_receive };
+        if (JSON.stringify(next) !== JSON.stringify(g)) this.set({ grants: next });
+      }
     } catch { /* falha momentânea de rede: o próximo ciclo tenta de novo */ }
   }
 
-  setProfile(profile: ViewerProfile) { this.profile = profile; if (this.dc?.readyState === "open") this.dc.send(profileMessage(profile)); }
-  setMonitor(index: number) { this.monitor = index; this.set({ monitor: index }); if (this.dc?.readyState === "open") this.dc.send(monitorMessage(index)); }
+  private send(text: string): boolean {
+    if (this.dc?.readyState !== "open") return false;
+    this.dc.send(text);
+    return true;
+  }
+
+  setProfile(profile: ViewerProfile) { this.profile = profile; this.send(profileMessage(profile)); }
+  tune(fps: number, width: number, profile: ViewerProfile) { this.profile = profile; this.send(tuneMessage(fps, width, profile)); }
+  setMonitor(index: number) { this.monitor = index; this.set({ monitor: index }); this.send(monitorMessage(index)); }
+
+  /** Mouse e teclado do suporte: só com sessão de suporte consentida e liberação vigente. */
+  sendInput(message: string): boolean { return this.mode === "support" && this.status.grants.input && this.send(message); }
+  releaseInput() { if (this.mode === "support") this.send(releaseMessage()); }
+  /** Envio explícito do texto que o operador escolheu; nada da área de transferência é lido sozinho. */
+  sendClipboard(text: string): boolean {
+    return this.mode === "support" && this.status.grants.clipboard && text.length > 0 && text.length <= MAX_CLIPBOARD_CHARS && this.send(clipboardSetMessage(text));
+  }
+  requestClipboard(): boolean { return this.mode === "support" && this.status.grants.clipboard && this.send(clipboardGetMessage()); }
+
+  sendFile(file: File): string | null {
+    if (this.mode !== "support" || !this.status.grants.files_send) return remoteErrorText("not_allowed");
+    if (this.upload) return "Aguarde o envio atual terminar.";
+    if (file.size > MAX_FILE_BYTES) return remoteErrorText("too_large");
+    const transfer: FileTransfer = { id: this.nextTransfer++, name: file.name, direction: "send", size: file.size, done: 0, state: "waiting" };
+    this.upload = { transfer, file };
+    this.handlers.onTransfer?.(transfer);
+    this.send(fileMessage("offer", transfer.id, { name: file.name.slice(0, 200), size: file.size }));
+    return null;
+  }
+
+  /** Pede um arquivo: quem escolhe (ou recusa) é a pessoa no computador. */
+  requestFile(): string | null {
+    if (this.mode !== "support" || !this.status.grants.files_receive) return remoteErrorText("not_allowed");
+    if (this.download) return "Aguarde o pedido atual terminar.";
+    const transfer: FileTransfer = { id: this.nextTransfer++, name: "Aguardando a escolha no computador", direction: "receive", size: 0, done: 0, state: "waiting" };
+    this.download = { transfer, parts: [] };
+    this.handlers.onTransfer?.(transfer);
+    this.send(fileMessage("request", transfer.id));
+    return null;
+  }
 
   private async recover(reason: string, noRetry = false): Promise<void> {
     if (this.stopped) return;
-    if (noRetry || this.reconnects >= MAX_RECONNECTS) { await this.fail(reason + (this.status.turn && !this.status.turn.configured && this.status.path !== "direct" ? " TURN não está configurado: redes diferentes podem não conseguir se conectar." : "")); return; }
+    // O consentimento vale por sessão: suporte não reconecta sozinho, para não pedir autorização sem o operador querer.
+    if (noRetry || this.mode === "support" || this.reconnects >= MAX_RECONNECTS) {
+      await this.fail(reason + (this.status.turn && !this.status.turn.configured && this.status.path !== "direct" ? " TURN não está configurado: redes diferentes podem não conseguir se conectar." : ""));
+      return;
+    }
     this.reconnects++;
+    this.set({ state: "reconnecting", message: "Reconectando…" });
     await this.teardown("reconnect");
     this.stopped = false;
     await this.start();
   }
 
-  private async fail(message: string): Promise<void> { await this.teardown("failed"); this.set({ state: "failed", message }); }
-  private async finish(message: string): Promise<void> { await this.teardown("ended"); this.set({ state: "ended", message }); }
+  private async fail(message: string): Promise<void> { await this.teardown("failed"); this.set({ state: "failed", message, grants: NO_GRANTS }); }
+  private async finish(message: string): Promise<void> { await this.teardown("ended"); this.set({ state: "ended", message, grants: NO_GRANTS }); }
 
-  async stop(): Promise<void> { await this.teardown("viewer_closed"); this.set({ state: "ended", message: null }); }
+  async stop(): Promise<void> {
+    this.set({ state: "ending", message: "Encerrando…", grants: NO_GRANTS });
+    await this.teardown("viewer_closed");
+    this.set({ state: "ended", message: null });
+  }
 
   private async teardown(reason: string): Promise<void> {
     this.stopped = true;
     for (const timer of this.timers.splice(0)) { clearInterval(timer); clearTimeout(timer as unknown as number); }
+    this.releaseInput();
+    this.endTransfer("upload", { state: "error", message: remoteErrorText("session_ended") });
+    this.endTransfer("download", { state: "error", message: remoteErrorText("session_ended") });
     try { if (this.dc?.readyState === "open") this.dc.send(byeMessage()); } catch { /* canal já fechado */ }
     try { this.dc?.close(); this.pc?.close(); } catch { /* ignora */ }
-    this.dc = null; this.pc = null; this.offered = false; this.pendingCandidates = []; this.assembler = new FrameAssembler();
-    this.videoCounters = null; this.videoRates = { kbps: 0, fps: 0 }; this.handlers.onStream?.(null);
+    this.dc = null; this.pc = null; this.offered = false; this.pendingCandidates = []; this.assembler = new FrameAssembler(); this.channelOpenedAt = 0;
+    this.videoCounters = null; this.videoRates = { kbps: 0, fps: 0 }; this.decodeTotals = { time: 0, frames: 0 }; this.handlers.onStream?.(null);
     const channel = this.channel; this.channel = null;
     if (channel) { try { await channel.send({ type: "broadcast", event: "bye", payload: {} }); } catch { /* ignora */ } void supabase.removeChannel(channel); }
     const session = this.sessionId; this.sessionId = null;

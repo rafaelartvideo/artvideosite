@@ -6,15 +6,40 @@ export type ScreenPolicy = {
   capture_interval_seconds: number; capture_max_width: number; capture_quality: number; capture_retention_days: number; capture_storage_limit_mb: number;
   live_max_fps: number; live_max_width: number; live_quality: number; live_max_kbps: number; live_max_sessions: number; live_max_minutes: number;
   notice_text: string; version: number;
+  live_codec: LiveCodec; live_quality_preset: QualityPreset; live_hw_accel: boolean; live_adaptive: boolean; notice_mode: NoticeMode;
 };
+export type NoticeMode = "full" | "discreet" | "off";
+export type LiveCodec = "auto" | "h264" | "vp8";
+export type QualityPreset = "economy" | "normal" | "high" | "max";
+
+/** O que um suporte remoto pode fazer; vale a interseção de permissão do operador, política da empresa e consentimento. */
+export type RemoteGrants = { input: boolean; clipboard: boolean; files_send: boolean; files_receive: boolean };
+export const NO_GRANTS: RemoteGrants = { input: false, clipboard: false, files_send: false, files_receive: false };
+export type RemotePolicy = {
+  enabled: boolean; scope: "all" | "selected"; allow_input: boolean; allow_clipboard: boolean; allow_files_send: boolean; allow_files_receive: boolean;
+  max_minutes: number; version: number;
+};
+
+export const FPS_OPTIONS = [15, 30, 60] as const;
+/** Largura máxima transmitida; 0 = resolução nativa do monitor. O computador nunca amplia a imagem. */
+export const RESOLUTION_OPTIONS = [
+  { width: 0, label: "Nativa" }, { width: 1280, label: "720p" }, { width: 1920, label: "1080p" }, { width: 2560, label: "1440p" }, { width: 3840, label: "2160p" },
+] as const;
+export const resolutionLabel = (width: number) => RESOLUTION_OPTIONS.find(option => option.width === width)?.label ?? `Até ${width} px de largura`;
+export const CODEC_OPTIONS = [
+  { value: "auto", label: "Automático (H.264 quando possível)" }, { value: "h264", label: "H.264" }, { value: "vp8", label: "VP8" },
+];
+export const PRESET_OPTIONS = [
+  { value: "economy", label: "Econômica" }, { value: "normal", label: "Normal" }, { value: "high", label: "Alta" }, { value: "max", label: "Máxima" },
+];
 export type StreamSettings = { stun_urls: string[] | null; turn_urls: string[] | null; turn_enabled: boolean; ice_policy: "all" | "relay" };
 export type ScreenPermissions = { settings: boolean; stream: boolean; updates: boolean; live: boolean; captures: boolean; delete_captures: boolean; audit: boolean };
 export type ScreenConfig = { screen: ScreenPolicy; stream: StreamSettings; update: { auto_update: boolean; pinned_version: string | null }; can: ScreenPermissions };
 
 export type OverviewStation = {
   id: string; name: string; agent_version: string | null; online: boolean; last_seen_at: string | null; state: "active" | "idle" | "locked" | null;
-  telemetry: { cpu_pct?: number; ram_mb?: number; net_kbps?: number; queue?: number }; monitors: number | null; update_requested: boolean;
-  live_allowed: boolean; capture_allowed: boolean;
+  telemetry: { cpu_pct?: number; agent_cpu_pct?: number; ram_mb?: number; net_kbps?: number; queue?: number }; monitors: number | null; update_requested: boolean;
+  live_allowed: boolean; capture_allowed: boolean; remote_allowed?: boolean; capabilities?: string[]; streaming?: boolean;
 };
 export type Overview = {
   total: number; online: number; offline: number; active: number; idle: number; locked: number; monitoring_enabled: boolean;
@@ -24,11 +49,11 @@ export type Overview = {
 
 export type ScreenStation = {
   id: string; name: string; hostname: string | null; windows_user: string | null; monitors: number | null; online: boolean; last_seen_at: string | null;
-  state: "active" | "idle" | "locked" | null; live_allowed: boolean; capture_allowed: boolean;
+  state: "active" | "idle" | "locked" | null; live_allowed: boolean; capture_allowed: boolean; remote_allowed?: boolean;
   latest_capture: { id: string; taken_at: string; monitor: number; width: number; height: number } | null;
-  session: { id: string; status: "requested" | "active"; mine: boolean; by: string | null } | null;
+  session: { id: string; status: "requested" | "active"; mine: boolean; by: string | null; mode?: "view" | "support"; consent?: "granted" | "denied" | null; receiving?: boolean } | null;
 };
-export type ScreensOverview = { monitoring_enabled: boolean; live_enabled: boolean; capture_enabled: boolean; in_schedule: boolean; schedule: ScreenPolicy["schedule"]; stations: ScreenStation[] };
+export type ScreensOverview = { remote_enabled?: boolean; monitoring_enabled: boolean; live_enabled: boolean; capture_enabled: boolean; in_schedule: boolean; schedule: ScreenPolicy["schedule"]; stations: ScreenStation[] };
 
 export type CaptureItem = { id: string; workstation_id: string; workstation_name: string; taken_at: string; monitor_index: number; width: number; height: number; bytes: number; windows_user: string | null };
 export type CaptureList = { items: CaptureItem[]; has_more: boolean; usage: { count: number; bytes: number }; retention_days: number; storage_limit_mb: number };
@@ -68,11 +93,11 @@ export function validateScreenPolicy(p: Pick<ScreenPolicy, "capture_interval_sec
   const within = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
   if (p.notice_text.trim().length < 10 || p.notice_text.trim().length > 200) return "O aviso ao usuário deve ter entre 10 e 200 caracteres.";
   if (!within(p.capture_interval_seconds, 60, 3600)) return "O intervalo das capturas deve ficar entre 60 e 3600 segundos.";
-  if (!within(p.capture_max_width, 640, 1920) || !within(p.live_max_width, 480, 1920)) return "Resolução fora dos limites.";
+  if (!within(p.capture_max_width, 640, 1920) || !(p.live_max_width === 0 || within(p.live_max_width, 480, 7680))) return "Resolução fora dos limites.";
   if (!within(p.capture_quality, 30, 90) || !within(p.live_quality, 30, 85)) return "Qualidade fora dos limites.";
   if (!within(p.capture_retention_days, 1, 90)) return "A retenção das capturas deve ficar entre 1 e 90 dias.";
   if (!within(p.capture_storage_limit_mb, 100, 51200)) return "O limite de armazenamento deve ficar entre 100 MB e 50 GB.";
-  if (!within(p.live_max_fps, 1, 15) || !within(p.live_max_kbps, 200, 6000) || !within(p.live_max_sessions, 1, 20) || !within(p.live_max_minutes, 5, 240)) return "Limites da transmissão fora da faixa permitida.";
+  if (!within(p.live_max_fps, 1, 60) || !within(p.live_max_kbps, 200, 50_000) || !within(p.live_max_sessions, 1, 20) || !within(p.live_max_minutes, 5, 240)) return "Limites da transmissão fora da faixa permitida.";
   if (p.schedule_enabled) {
     if (!p.schedule.days.length) return "Escolha ao menos um dia da semana para o horário permitido.";
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.schedule.from) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(p.schedule.to)) return "Horário permitido inválido.";
@@ -84,6 +109,9 @@ export function validateScreenPolicy(p: Pick<ScreenPolicy, "capture_interval_sec
 export const canWatch = (station: ScreenStation, live: boolean) => live && station.online && station.live_allowed && (!station.session || station.session.mine);
 
 export type ConnectionPath = "direct" | "relay" | "unknown";
+/** Suporte remoto só aparece quando a empresa liberou, o computador aceita e está livre para quem está pedindo. */
+export const canSupport = (station: ScreenStation, live: boolean, permitted: boolean) => permitted && !!station.remote_allowed && canWatch(station, live);
+
 export const pathLabel = (path: ConnectionPath | string | undefined) => path === "direct" ? "Conexão direta" : path === "relay" ? "Via servidor TURN (relay)" : "Caminho em verificação";
 
 export type { WorkstationRow };

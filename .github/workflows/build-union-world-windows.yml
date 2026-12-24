@@ -156,6 +156,42 @@ jobs:
           if (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'UnionWorldAgent' -ErrorAction SilentlyContinue) { throw "Início automático não removido." }
           # Perfil limpo de novo para o teste de atualização.
           Remove-Item $root -Recurse -Force
+      - name: Testar a atualização a partir da versão estável publicada
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Instalador estável que os computadores têm hoje, e por cima o instalador desta compilação.
+          $ErrorActionPreference = 'Stop'
+          $version = "0.1.$env:GITHUB_RUN_NUMBER"
+          $old = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'uw-stable') -Force).FullName
+          gh release download $env:RELEASE_TAG -p 'UnionWorld-Windows-Setup.exe' -D $old --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Instalador estável não encontrado." }
+          $root = Join-Path $env:LOCALAPPDATA 'UnionWorld\Windows'
+          $agentExe = Join-Path $root 'app\UnionWorld-Agent.exe'
+          if (Test-Path $root) { throw "O teste precisa de um perfil Windows limpo." }
+          $silent = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/TASKS=startup')
+          $first = Start-Process -FilePath (Join-Path $old 'UnionWorld-Windows-Setup.exe') -ArgumentList $silent -PassThru -Wait
+          if ($first.ExitCode -ne 0) { throw "A versão estável não instalou ($($first.ExitCode))." }
+          $before = (Get-Item $agentExe).VersionInfo.FileVersion
+          # Dados simulados do usuário: vínculo, preferências e identidade precisam sobreviver.
+          'CI-only-not-a-credential' | Set-Content (Join-Path $root 'device.dpapi')
+          '{"updateMode":"manual","notifications":false}' | Set-Content (Join-Path $root 'settings.json')
+          $hashes = @{}; foreach ($f in 'device.dpapi','settings.json') { $hashes[$f] = (Get-FileHash (Join-Path $root $f)).Hash }
+          $second = Start-Process -FilePath (Resolve-Path "output/installer/UnionWorld-Windows-Setup.exe").Path -ArgumentList $silent -PassThru -Wait
+          if ($second.ExitCode -ne 0) { throw "A atualização sobre a estável falhou ($($second.ExitCode))." }
+          $after = (Get-Item $agentExe).VersionInfo.FileVersion
+          if ($after -notlike "$version*") { throw "Versão esperada $version, encontrada $after." }
+          foreach ($f in $hashes.Keys) { if ((Get-FileHash (Join-Path $root $f)).Hash -ne $hashes[$f]) { throw "$f foi alterado pela atualização." } }
+          if (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'UnionWorldAgent' -ErrorAction SilentlyContinue)) { throw "Início automático perdido." }
+          "Atualização $before -> $after preservando vínculo e preferências."
+          Get-Process -Name 'UnionWorld-Agent','UnionWorld' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          $uninstaller = Get-ChildItem (Join-Path $root 'app') -Filter 'unins*.exe' | Sort-Object Name -Descending | Select-Object -First 1
+          $removed = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          if ($removed.ExitCode -ne 0) { throw "Desinstalação incompleta." }
+          $deadline = (Get-Date).AddSeconds(30)
+          while ((Test-Path $agentExe) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          Remove-Item $root -Recurse -Force
       - name: Testar a atualização completa de uma versão para outra (instalação real)
         shell: pwsh
         run: |

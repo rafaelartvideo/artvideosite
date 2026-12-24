@@ -15,4 +15,6 @@ public sealed class ScreenServices
     public Func<UnionWorld.Agent.Core.Update.UpdateMode?>? LocalUpdateMode { get; init; }
     /// <summary>cpu_pct e ram_mb do próprio agente e do computador (só números agregados).</summary>
     public Func<IReadOnlyDictionary<string, object>>? Telemetry { get; init; }
+    /// <summary>Recursos que este computador realmente oferece (h264, h264_hw, remote, notices, fps60); o CRM só pede o que for declarado.</summary>
+    public Func<IReadOnlyList<string>>? Capabilities { get; init; }
 }

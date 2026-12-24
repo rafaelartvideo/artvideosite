@@ -55,6 +55,7 @@ public sealed partial class HomePage : Page
         VersionText.Text = status?.AgentVersion ?? "—";
         // Atualização disponível e módulos ativos vêm do agente (mesmo canal local do Diagnóstico); sem agente, fica sem o aviso.
         UpdateBar.IsOpen = false; ModulesText.Text = "—";
+        var liveActive = false;
         if (running)
         {
             try
@@ -65,6 +66,14 @@ public sealed partial class HomePage : Page
                 var screen = snapshot?["screen"] as System.Text.Json.Nodes.JsonObject;
                 if (screen is not null && modules?["monitoring"]?.GetValue<bool>() == true)
                     ModulesText.Text += $" · tela ao vivo: {(screen["live_enabled"]?.GetValue<bool>() == true ? "permitida" : "desligada")} · capturas: {(screen["capture_enabled"]?.GetValue<bool>() == true ? "ativas" : "desligadas")}";
+                var live = snapshot?["live"] as System.Text.Json.Nodes.JsonObject;
+                if (live?["active"]?.GetValue<bool>() == true)
+                {
+                    liveActive = true;
+                    var support = live["mode"]?.GetValue<string>() == "support";
+                    LiveBar.Title = support ? "Suporte remoto em andamento" : "Sua tela está sendo transmitida";
+                    LiveBar.Message = "Visualizado por " + (live["viewer"]?.GetValue<string>() ?? "um gestor") + ".";
+                }
                 var update = snapshot?["update"] as System.Text.Json.Nodes.JsonObject;
                 var phase = update?["phase"]?.GetValue<string>() ?? "idle";
                 if (phase is not ("idle" or "up_to_date" or "checking"))
@@ -75,6 +84,7 @@ public sealed partial class HomePage : Page
             }
             catch (IOException) { }
         }
+        LiveBar.IsOpen = liveActive;
         AutoStartSwitch.IsOn = AutoStart.IsEnabled();
         AutoStartSwitch.IsEnabled = linked;
         StartButton.IsEnabled = linked && !running;
@@ -87,6 +97,8 @@ public sealed partial class HomePage : Page
         if (loading) return;
         AutoStart.Set(AutoStartSwitch.IsOn, Services.AgentExecutable);
     }
+
+    async void OnEndLive(object sender, RoutedEventArgs e) { await Services.CommandAsync("live_end"); LiveBar.IsOpen = false; }
 
     void OnOpenUpdates(object sender, RoutedEventArgs e) => MainWindow.GoTo?.Invoke("updates");
 

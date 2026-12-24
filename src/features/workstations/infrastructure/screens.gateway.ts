@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
-import type { CaptureList, LiveSessionRow, Overview, ScreenConfig, ScreenPolicy, ScreensOverview, StreamSettings } from "../domain/screens-format";
+import type { CaptureList, LiveSessionRow, Overview, RemoteGrants, RemotePolicy, ScreenConfig, ScreenPolicy, ScreensOverview, StreamSettings } from "../domain/screens-format";
+import type { QualityProfile } from "../domain/frame-protocol";
 import type { UpdatePolicy, UpdatesOverview } from "../domain/updates-format";
 
 const rpc = (supabase as any).rpc.bind(supabase) as (name: string, args?: Record<string, unknown>) => Promise<{ data: any; error: { message?: string } | null }>;
@@ -28,11 +29,23 @@ export const getOverview = (organizationId: string) => call<Overview>("workstati
 export const getScreensOverview = (organizationId: string) => call<ScreensOverview>("workstation_screens_overview_v1", { p_organization_id: organizationId });
 export const listLiveSessions = (organizationId: string) => call<LiveSessionRow[]>("workstation_live_sessions_v1", { p_organization_id: organizationId, p_limit: 50 });
 
-export type LiveRequest = { session: string; topic: string; expires_at: string; workstation: string; settings: { max_fps: number; max_width: number; quality: number; max_kbps: number } };
-export const requestLive = (workstationId: string, monitor: number, profile: "thumb" | "normal" | "full") =>
+export type LiveRequest = {
+  session: string; topic: string; expires_at: string; workstation: string; mode?: "view" | "support"; grants?: Partial<RemoteGrants>;
+  settings: { max_fps: number; max_width: number; quality: number; max_kbps: number; v2?: { fps: number; width: number; kbps: number; codec: string; preset: string; hw: boolean; adaptive: boolean; notice_mode: string } };
+};
+export const requestLive = (workstationId: string, monitor: number, profile: QualityProfile) =>
   call<LiveRequest>("workstation_live_request_v1", { p_workstation_id: workstationId, p_monitor: monitor, p_profile: profile });
+/** Suporte remoto: sessão separada da visualização, que só executa algo depois de a pessoa no computador aceitar. */
+export const requestRemoteSupport = (workstationId: string, monitor: number, profile: QualityProfile) =>
+  call<LiveRequest>("workstation_remote_request_v1", { p_workstation_id: workstationId, p_monitor: monitor, p_profile: profile });
+export const getRemotePolicy = (organizationId: string) => call<RemotePolicy>("workstation_remote_policy_get_v1", { p_organization_id: organizationId });
+export const saveRemotePolicy = (organizationId: string, policy: Partial<RemotePolicy>) =>
+  call<RemotePolicy>("workstation_remote_policy_save_v1", { p_organization_id: organizationId, p_policy: policy });
+export const setStationRemote = (workstationId: string, allowed: boolean) =>
+  call<null>("workstation_remote_station_set_v1", { p_workstation_id: workstationId, p_allowed: allowed });
 export const endLive = (sessionId: string, reason: string) => call<null>("workstation_live_end_v1", { p_session_id: sessionId, p_reason: reason });
-export const reportLive = (sessionId: string, stats: Record<string, unknown>) => call<{ status: string }>("workstation_live_report_v1", { p_session_id: sessionId, p_stats: stats });
+export const reportLive = (sessionId: string, stats: Record<string, unknown>) =>
+  call<{ status: string; reason?: string | null; mode?: "view" | "support"; consent?: "granted" | "denied" | null; grants?: Partial<RemoteGrants> }>("workstation_live_report_v1", { p_session_id: sessionId, p_stats: stats });
 
 export type IceConfig = { iceServers: RTCIceServer[]; icePolicy: "all" | "relay"; turn: { enabled: boolean; configured: boolean; reason: string | null }; expiresAt: number | null };
 export const getIceConfig = (target: { sessionId: string } | { organizationId: string }) => invoke<IceConfig>("workstation-live-ice", target, "Não foi possível obter as credenciais de conexão.");
