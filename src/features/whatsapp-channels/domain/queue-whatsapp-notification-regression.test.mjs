@@ -6,6 +6,8 @@ const read = (path) => readFileSync(path, "utf8");
 const stripComments = (source) => source.replace(/^\s*\/\/.*$/gm, "");
 const fn = stripComments(read("supabase/functions/queue-whatsapp-notify/index.ts"));
 const bridge = stripComments(read("supabase/functions/_shared/union-wuzapi-bridge.ts"));
+// Canal, reserva do Id e envio ficam no módulo compartilhado com a validação do WhatsApp do cliente.
+const delivery = stripComments(read("supabase/functions/_shared/system-notification.ts"));
 const webhook = read("supabase/functions/union-whatsapp-webhook/index.ts");
 const migration = read("supabase/migrations/20261222150000_queue_whatsapp_notifications.sql").replace(/^\s*--.*$/gm, "");
 const config = read("supabase/config.toml");
@@ -23,12 +25,14 @@ test("a notificação de senha nunca toca em conversa, mensagem, protocolo, repa
     "union_whatsapp_conversation_participants",
   ]) {
     assert.equal(fn.includes(forbidden), false, `${forbidden} não pode aparecer na função de notificação`);
+    assert.equal(delivery.includes(forbidden), false, `${forbidden} não pode aparecer no envio compartilhado`);
     assert.equal(bridge.includes(forbidden), false, `${forbidden} não pode aparecer no cliente da ponte`);
   }
   // Só o cadastro de contatos (leitura do nome) e a própria tabela de notificações.
-  const tables = [...fn.matchAll(/\.from\("([a-z_]+)"\)|\.from\(TABLE\)/g)].map((match) => match[1] ?? "TABLE");
+  const tables = [...(fn + delivery).matchAll(/\.from\("([a-z_]+)"\)|\.from\((?:TABLE|SYSTEM_NOTIFICATIONS_TABLE)\)/g)].map((match) => match[1] ?? "TABLE");
   assert.deepEqual([...new Set(tables)].sort(), ["TABLE", "queue_integration_settings", "union_whatsapp_contacts", "whatsapp_channel_connections"].sort());
   assert.match(fn, /const TABLE = "union_whatsapp_system_notifications"/);
+  assert.match(delivery, /SYSTEM_NOTIFICATIONS_TABLE = "union_whatsapp_system_notifications"/);
 });
 
 test("autenticação servidor a servidor: HMAC antes de qualquer consulta, sem JWT e sem segredo no corpo", () => {
@@ -44,20 +48,22 @@ test("autenticação servidor a servidor: HMAC antes de qualquer consulta, sem J
 test("isolamento multiempresa: integração ativa e canal de Atendimentos da própria empresa", () => {
   assert.match(fn, /from\("queue_integration_settings"\)[\s\S]*eq\("organization_id", input\.organizationId\)/);
   assert.match(fn, /settings\?\.enabled/);
-  const channelQuery = fn.slice(fn.indexOf('.from("whatsapp_channel_connections")'), fn.indexOf("const channel = channels?.[0]"));
-  for (const filter of ['eq("organization_id", input.organizationId)', 'eq("provider", "wuzapi")', 'eq("purpose", "service")', 'eq("state", "connected")', 'eq("webhook_ready", true)']) {
+  assert.ok(fn.includes("findServiceChannel(admin, input.organizationId)"));
+  const channelQuery = delivery.slice(delivery.indexOf('.from("whatsapp_channel_connections")'), delivery.indexOf("const channel = channels?.[0]"));
+  for (const filter of ['eq("organization_id", organizationId)', 'eq("provider", "wuzapi")', 'eq("purpose", "service")', 'eq("state", "connected")', 'eq("webhook_ready", true)']) {
     assert.ok(channelQuery.includes(filter), `canal precisa filtrar ${filter}`);
   }
 });
 
 test("sem duplicidade: Id reservado e chave de idempotência antes do envio, e envio duvidoso nunca é repetido", () => {
-  const reserve = fn.indexOf("providerIdFromClientId(clientMessageId)");
-  const send = fn.indexOf("bridgeSendText(");
+  const reserve = delivery.indexOf("providerIdFromClientId(clientMessageId)");
+  const send = delivery.indexOf("bridgeSendText(channel");
   assert.ok(reserve > 0 && send > reserve, "o Id é reservado antes de falar com a ponte");
-  assert.ok(fn.indexOf('onConflict: "organization_id,source,idempotency_key"') > 0);
+  assert.ok(delivery.indexOf('onConflict: "organization_id,source,idempotency_key"') > 0);
+  assert.ok(fn.indexOf("previousId: previous?.id ?? null") > 0);
   assert.match(fn, /previous\?\.status === "sent"[\s\S]*duplicate: true/);
   assert.match(fn, /previous\.status !== "failed"[\s\S]*pending_confirmation/);
-  assert.match(fn, /nothingSent \? "failed" : "unknown"/);
+  assert.match(delivery, /nothingSent \? "failed" : "unknown"/);
   assert.match(migration, /create unique index[^;]+\(organization_id, source, idempotency_key\)/);
   assert.match(migration, /create unique index[^;]+\(channel_id, provider_message_id\)/);
 });

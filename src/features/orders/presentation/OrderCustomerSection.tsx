@@ -16,6 +16,7 @@ import { CustomerTypeToggle, FGenderRadio, FInput, FPhoneInput, INPUT } from "@/
 import { type CustomerFieldErrors, type CustomerForm } from "@/features/customers/domain/customer-form";
 import { RadioGroup, RadioGroupItem } from "@/shared/ui/primitives/radio-group";
 import { InfoRow } from "./OrderDetailsContent";
+import { CustomerWhatsAppReadField } from "@/features/customers/presentation/CustomerWhatsAppReadField";
 
 function formatAddress(address: Address) {
   const street = [address.street, address.number].filter(Boolean).join(", ");
@@ -137,7 +138,7 @@ export function OrderCustomerSection({
                   <FInput label="Fundação" disabled={saving} error={customerFieldErrors.foundation_date} value={customerDraft.foundation_date} placeholder="dd/mm/aaaa" maxLength={10} onChange={(e: any) => { clearCustomerFieldError("foundation_date"); setCustomerDraft({ ...customerDraft, foundation_date: formatFoundationDate(e.target.value) }); }} />
                 </>}
                 {customerDraft.customerType === "PF" && <FGenderRadio value={customerDraft.gender} onChange={gender => setCustomerDraft(current => ({ ...current, gender }))} disabled={saving}/>}
-                  <VerifiedWhatsAppPhoneInput verificationMode="edit" label="WhatsApp" mobile copyFromPhone={customerDraft.phone} onCopyPhone={phone => { clearCustomerFieldError("whatsapp"); setCustomerDraft(current => ({...current, whatsapp: phone})); }} disabled={saving} error={customerFieldErrors.whatsapp} value={customerDraft.whatsapp} onChange={(e: any) => { clearCustomerFieldError("whatsapp"); setCustomerDraft({ ...customerDraft, whatsapp: e.target.value }); }} />
+                  <VerifiedWhatsAppPhoneInput verificationMode="edit" label="WhatsApp" mobile customerValidation={{ customerRef: selectedCustomer?.id }} copyFromPhone={customerDraft.phone} onCopyPhone={phone => { clearCustomerFieldError("whatsapp"); setCustomerDraft(current => ({...current, whatsapp: phone})); }} disabled={saving} error={customerFieldErrors.whatsapp} value={customerDraft.whatsapp} onChange={(e: any) => { clearCustomerFieldError("whatsapp"); setCustomerDraft({ ...customerDraft, whatsapp: e.target.value }); }} />
                 <FPhoneInput label="Telefone" disabled={saving} copyFromWhatsapp={customerDraft.whatsapp} onCopyWhatsapp={phone => { clearCustomerFieldError("phone"); setCustomerDraft(current => ({ ...current, phone })); }} error={customerFieldErrors.phone} value={customerDraft.phone} onChange={(e: any) => { clearCustomerFieldError("phone"); clearCustomerFieldError("whatsapp"); setCustomerDraft({ ...customerDraft, phone: e.target.value }); }} />
                 <div className="sm:col-span-2"><FInput label="E-mail" type="email" disabled={saving} error={customerFieldErrors.email} value={customerDraft.email} onChange={(e: any) => { clearCustomerFieldError("email"); setCustomerDraft({ ...customerDraft, email: e.target.value }); }} /></div>
               </div>
@@ -165,7 +166,7 @@ export function OrderCustomerSection({
               <div className="grid sm:grid-cols-3 gap-3">
                 <InfoRow label="Nome" value={selectedCustomer.full_name} />
                 <InfoRow label="Telefone" value={formatPhone(selectedCustomer.phone)} />
-                <InfoRow label="WhatsApp" value={formatPhone(selectedCustomer.whatsapp) || "—"} />
+                <CustomerWhatsAppReadField className="sm:col-span-2" key={selectedCustomer.id} customerRef={selectedCustomer.id} whatsapp={selectedCustomer.whatsapp} fallback={<InfoRow label="WhatsApp" value={formatPhone(selectedCustomer.whatsapp) || "—"} />} />
                 <InfoRow label="E-mail" value={selectedCustomer.email} />
                 <InfoRow label="Documento" value={selectedCustomer.customer_type === "PJ" ? formatCnpj(String(selectedCustomer.cnpj || selectedCustomer.document || "")) : String(selectedCustomer.document || selectedCustomer.cnpj || "").replace(/\D/g, "").length === 14 ? formatCnpj(String(selectedCustomer.document || selectedCustomer.cnpj || "")) : formatCpf(String(selectedCustomer.document || ""))} />
               </div>
