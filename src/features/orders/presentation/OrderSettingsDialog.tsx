@@ -16,6 +16,7 @@ import { useCompanySettingsQuery, useSaveCompanySettingsMutation } from "@/featu
 import { ORDER_TABLE_COLUMNS, DEFAULT_ORDER_TABLE_COLUMNS, toggleOrderTableColumn, type OrderTableColumn } from "../domain/order-table-columns.mjs";
 import { OrderRulesSettings, type OrderRulesSettingsHandle } from "./OrderRulesSettings";
 import { OrderOperationalMetricsSettings } from "./OrderOperationalMetricsSettings";
+import { useWhatsAppValidationStatus } from "@/features/customers/application/useCustomerWhatsAppValidation";
 
 export function OrderSettingsDialog({
   open,
@@ -47,6 +48,8 @@ export function OrderSettingsDialog({
   const [requireDeliveryEvidence, setRequireDeliveryEvidence] = useState(false);
   const [invoiceLookup, setInvoiceLookup] = useState(false);
   const [invoiceRequired, setInvoiceRequired] = useState(false);
+  const [whatsappValidation, setWhatsappValidation] = useState(false);
+  const whatsappIntegration = useWhatsAppValidationStatus(organizationId, null, "", open);
   const [canRestore, setCanRestore] = useState(false);
   const [rulesDirty, setRulesDirty] = useState(false);
   const [rulesLoading, setRulesLoading] = useState(true);
@@ -64,6 +67,7 @@ export function OrderSettingsDialog({
     setRequireDeliveryEvidence(companySettings.data.require_delivery_evidence_on_completion === true);
     setInvoiceLookup(companySettings.data.warranty_invoice_lookup_enabled === true);
     setInvoiceRequired(companySettings.data.warranty_invoice_requirement === "required");
+    setWhatsappValidation(companySettings.data.customer_whatsapp_validation_enabled === true);
   }, [open, companySettings.data, organizationId]);
 
   const proofDirty = Boolean(companySettings.data &&
@@ -73,7 +77,8 @@ export function OrderSettingsDialog({
   const flowDirty = Boolean(companySettings.data && (JSON.stringify(capitalCities) !== JSON.stringify(companySettings.data.capital_municipalities || [])));
   const contactDirty=Boolean(companySettings.data&&requireQuoteContact!==(companySettings.data.require_forwarded_quote_before_contact===true));
   const invoiceDirty = Boolean(companySettings.data && (invoiceLookup !== (companySettings.data.warranty_invoice_lookup_enabled === true) || (invoiceRequired ? "required" : "optional") !== (companySettings.data.warranty_invoice_requirement || "optional")));
-  const settingsDirty = rulesDirty || proofDirty || deliveryDirty || flowDirty || contactDirty || invoiceDirty;
+  const whatsappValidationDirty = Boolean(companySettings.data && whatsappValidation !== (companySettings.data.customer_whatsapp_validation_enabled === true));
+  const settingsDirty = rulesDirty || proofDirty || deliveryDirty || flowDirty || contactDirty || invoiceDirty || whatsappValidationDirty;
   const anyChanges = settingsDirty || columnsDirty;
   const busy = saving || saveSettings.isPending;
   const regionMissing = Boolean(companySettings.data?.automatic_order_situations) && capitalCities.length===0 && (!companySettings.data?.company_city || !companySettings.data?.company_state);
@@ -85,7 +90,7 @@ export function OrderSettingsDialog({
       // Somente os escopos de regras modificados serão gravados.
       if (rulesDirty) await rulesRef.current?.saveChanges();
       // Não altera os dados cadastrais, nem regrava a exigência de comprovante sem mudanças.
-      if (proofDirty || deliveryDirty || flowDirty || contactDirty || invoiceDirty) {
+      if (proofDirty || deliveryDirty || flowDirty || contactDirty || invoiceDirty || whatsappValidationDirty) {
         await saveSettings.mutateAsync({
           organizationId,
           updatedBy: user?.id || null,
@@ -98,11 +103,12 @@ export function OrderSettingsDialog({
             require_delivery_evidence_on_completion: requireDeliveryEvidence,
             warranty_invoice_lookup_enabled: invoiceLookup,
             warranty_invoice_requirement: invoiceRequired ? "required" : "optional",
+            customer_whatsapp_validation_enabled: whatsappValidation,
           },
         });
         const confirmed = await companySettings.refetch();
         if (confirmed.error) throw confirmed.error;
-        if (!confirmed.data || (confirmed.data.require_forwarded_quote_before_contact===true)!==requireQuoteContact || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence || (confirmed.data.warranty_invoice_lookup_enabled === true) !== invoiceLookup || (confirmed.data.warranty_invoice_requirement === "required") !== invoiceRequired) {
+        if (!confirmed.data || (confirmed.data.require_forwarded_quote_before_contact===true)!==requireQuoteContact || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence || (confirmed.data.warranty_invoice_lookup_enabled === true) !== invoiceLookup || (confirmed.data.warranty_invoice_requirement === "required") !== invoiceRequired || (confirmed.data.customer_whatsapp_validation_enabled === true) !== whatsappValidation) {
           throw new Error("Não foi possível confirmar as configurações gravadas. Verifique sua permissão e tente novamente.");
         }
       }
@@ -146,7 +152,15 @@ export function OrderSettingsDialog({
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">{ORDER_TABLE_COLUMNS.map(column => <FToggle key={column.id} label={column.label} checked={columnDraft.includes(column.id)} disabled={!canEdit || busy || (columnDraft.length === 1 && columnDraft.includes(column.id))} onChange={checked => setColumnDraft(previous => toggleOrderTableColumn(previous, column.id, checked))}/>)}</div>}
     </Section>
     <OrderAutomaticFlowSettings cities={capitalCities} companyCity={companySettings.data?.company_city || ""} companyState={companySettings.data?.company_state || ""} disabled={!canEdit || busy} onCitiesChange={value=>{setCapitalCities(value);}} />
-    <Section title="Comunicação com o cliente"><div className="flex items-center gap-2"><FToggle label="Exigir orçamento antes do contato" checked={requireQuoteContact} onChange={setRequireQuoteContact} disabled={!canEdit||busy}/><CrmHelp label="Exigir orçamento antes do contato">Bloqueia mensagens e ligações pelos atalhos da OS desde a criação até o encaminhamento da versão atual. Quem possui a função Contatar cliente antes do orçamento fica dispensado desta exigência, sem receber outras permissões de WhatsApp ou PABX.</CrmHelp></div></Section>
+    <Section title="Comunicação com o cliente"><div className="flex items-center gap-2"><FToggle label="Exigir orçamento antes do contato" checked={requireQuoteContact} onChange={setRequireQuoteContact} disabled={!canEdit||busy}/><CrmHelp label="Exigir orçamento antes do contato">Bloqueia mensagens e ligações pelos atalhos da OS desde a criação até o encaminhamento da versão atual. Quem possui a função Contatar cliente antes do orçamento fica dispensado desta exigência, sem receber outras permissões de WhatsApp ou PABX.</CrmHelp></div>
+      <div className="mt-4">
+        <FToggle label="Validação do WhatsApp do cliente" checked={whatsappValidation} onChange={setWhatsappValidation}
+          disabled={!canEdit || busy || companySettings.isPending || Boolean(companySettings.error) || (!whatsappValidation && whatsappIntegration.status?.integration_configured !== true)} />
+        <p className="mt-1 text-xs text-muted-foreground">Permitir a confirmação do número de WhatsApp do cliente por meio de um código de segurança.</p>
+        {whatsappIntegration.status && !whatsappIntegration.status.integration_configured && <p role="status" className="mt-1 text-xs text-muted-foreground">Disponível somente para empresas com a integração de WhatsApp configurada e habilitada.</p>}
+        {whatsappValidation && whatsappIntegration.status?.integration_configured && !whatsappIntegration.status.connected && <AdminInlineNotice tone="warning">WhatsApp desconectado: o envio do código fica indisponível até reconectar. A configuração é mantida.</AdminInlineNotice>}
+      </div>
+    </Section>
     <Section title="Conclusão da OS">
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
         <div className="flex items-center gap-2"><label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground"><Checkbox checked={requireProof} disabled={!canEdit || busy || companySettings.isPending || Boolean(companySettings.error)} onCheckedChange={value=>setRequireProof(value===true)}/>Comprovante de pagamento</label><CrmHelp label="Exigir comprovante de pagamento para concluir a OS">Quando ativado, o comprovante é obrigatório nos tipos de atendimento que habilitam este anexo. Quando desativado, é opcional.</CrmHelp></div>

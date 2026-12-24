@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { applyPendingWhatsAppValidation } from "@/features/customers/infrastructure/customer-whatsapp-validation.repository";
 
 export async function findQuickCustomerByTaxId(
   organizationId: string,
@@ -16,8 +17,11 @@ export async function findQuickCustomerByTaxId(
 }
 
 
-export const createQuickCustomer = (organizationId: string, payload: Record<string, unknown>) =>
-  supabase.from("customers").insert({ ...payload, organization_id: organizationId }).select().single();
+export const createQuickCustomer = async (organizationId: string, payload: Record<string, unknown>) => {
+  const result = await supabase.from("customers").insert({ ...payload, organization_id: organizationId }).select().single();
+  if (!result.error && result.data) await applyPendingWhatsAppValidation(organizationId, result.data.id, payload.whatsapp);
+  return result;
+};
 
 export const createQuickCustomerAddress = (
   organizationId: string,
@@ -38,11 +42,15 @@ export const getQuickCustomerDefaultAddress = (organizationId: string, customerI
     .limit(1)
     .maybeSingle();
 
-export const updateOrderCustomer = (
+export const updateOrderCustomer = async (
   organizationId: string,
   customerId: string,
   payload: Record<string, unknown>,
-) => supabase.from("customers").update(payload).eq("organization_id", organizationId).eq("id", customerId);
+) => {
+  const result = await supabase.from("customers").update(payload).eq("organization_id", organizationId).eq("id", customerId);
+  if (!result.error) await applyPendingWhatsAppValidation(organizationId, customerId, payload.whatsapp);
+  return result;
+};
 
 export const saveOrderCustomerAddress = (
   organizationId: string,

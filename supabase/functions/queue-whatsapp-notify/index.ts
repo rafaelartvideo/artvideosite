@@ -6,10 +6,10 @@ import {
   NOTIFY_SOURCE,
   parseNotificationRequest,
   pickVerifiedJid,
-  providerIdFromClientId,
   verifyEnvelope,
 } from "../_shared/queue-whatsapp-notify.mjs";
-import { bridgeNumberCheck, bridgeSendText } from "../_shared/union-wuzapi-bridge.ts";
+import { bridgeNumberCheck } from "../_shared/union-wuzapi-bridge.ts";
+import { deliverSystemNotification, findServiceChannel, safeDeliveryCode } from "../_shared/system-notification.ts";
 
 // Notificação automática de senha (Union Senhas -> WhatsApp do módulo Atendimentos).
 //
@@ -40,11 +40,6 @@ const envKey = (legacy: string, modern: string) => {
 const sha256Hex = async (text: string) =>
   Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))))
     .map((byte) => byte.toString(16).padStart(2, "0")).join("");
-
-const safeCode = (reason: unknown) => {
-  const text = String(reason instanceof Error ? reason.message : reason ?? "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 80);
-  return /^[a-z0-9_]{3,80}$/.test(text) ? text : "delivery_failed";
-};
 
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -81,16 +76,8 @@ Deno.serve(async (request) => {
     if (!settings?.enabled) return json({ ok: true, delivered: false, reason: "integration_disabled" });
 
     // 2) Somente o WhatsApp do módulo Atendimentos DESTA empresa, conectado e com recebimento ativo.
-    const { data: channels, error: channelError } = await admin.from("whatsapp_channel_connections")
-      .select("id,organization_id,phone")
-      .eq("organization_id", input.organizationId).eq("provider", "wuzapi").eq("purpose", "service")
-      .eq("state", "connected").eq("webhook_ready", true)
-      .order("last_connected_at", { ascending: false, nullsFirst: false }).limit(1);
-    if (channelError) throw channelError;
-    const channel = channels?.[0];
-    if (!channel || !/^[0-9]{10,15}$/.test(String(channel.phone || ""))) {
-      return json({ ok: true, delivered: false, reason: "channel_unavailable" });
-    }
+    const channel = await findServiceChannel(admin, input.organizationId);
+    if (!channel) return json({ ok: true, delivered: false, reason: "channel_unavailable" });
 
     // 3) Duplicidade: a mesma notificação nunca é enviada duas vezes.
     const { data: previous, error: previousError } = await admin.from(TABLE)
@@ -108,7 +95,7 @@ Deno.serve(async (request) => {
     try {
       verified = pickVerifiedJid(await bridgeNumberCheck(channel, input.requestedPhone), input.requestedPhone);
     } catch (reason) {
-      console.error("queue-whatsapp-notify", "number_check", safeCode(reason));
+      console.error("queue-whatsapp-notify", "number_check", safeDeliveryCode(reason));
       return json({ ok: true, delivered: false, reason: "verification_unavailable" });
     }
     if (!verified.ok) return json({ ok: true, delivered: false, reason: verified.reason });
@@ -125,65 +112,19 @@ Deno.serve(async (request) => {
       trackingUrl: input.trackingUrl,
     });
 
-    // 6) Reserva o Id da mensagem ANTES de enviar: o eco do WuzAPI chega ao webhook em milissegundos
-    //    e precisa ser reconhecido como notificação, não como mensagem do aparelho.
-    const clientMessageId = crypto.randomUUID();
-    const providerMessageId = providerIdFromClientId(clientMessageId);
-    const row = {
-      organization_id: input.organizationId,
-      channel_id: channel.id,
-      account_phone: channel.phone,
+    // 6) Envio pelo mecanismo compartilhado de notificações: o Id é reservado antes de falar com a ponte.
+    const outcome = await deliverSystemNotification(admin, channel, {
+      organizationId: input.organizationId,
       source: NOTIFY_SOURCE,
-      idempotency_key: input.idempotencyKey,
-      client_message_id: clientMessageId,
-      provider_message_id: providerMessageId,
-      recipient_phone: input.requestedPhone,
-      recipient_jid: verified.jid,
-      body_sha256: await sha256Hex(text),
-      status: "sending",
-      error_code: null,
-      updated_at: new Date().toISOString(),
-    };
-    let claimedId: string | null = null;
-    if (previous) {
-      // Tentativa anterior falhou antes de chegar ao provedor: reaproveita a mesma linha.
-      const { data: reclaimed, error: reclaimError } = await admin.from(TABLE).update(row)
-        .eq("id", previous.id).eq("organization_id", input.organizationId).eq("status", "failed")
-        .select("id").maybeSingle();
-      if (reclaimError) throw reclaimError;
-      claimedId = reclaimed?.id ?? null;
-    } else {
-      const { data: inserted, error: insertError } = await admin.from(TABLE)
-        .upsert(row, { onConflict: "organization_id,source,idempotency_key", ignoreDuplicates: true })
-        .select("id").maybeSingle();
-      if (insertError) throw insertError;
-      claimedId = inserted?.id ?? null;
-    }
-    if (!claimedId) return json({ ok: true, delivered: false, reason: "pending_confirmation" });
-
-    // 7) Envio pela ponte existente, com o mesmo motor das mensagens dos operadores.
-    const finish = async (patch: Record<string, unknown>) => {
-      const { error } = await admin.from(TABLE).update({ ...patch, updated_at: new Date().toISOString() })
-        .eq("id", claimedId).eq("organization_id", input.organizationId);
-      if (error) console.error("queue-whatsapp-notify", "record_update_failed");
-    };
-    try {
-      const confirmedId = await bridgeSendText(channel, verified.jid, text, clientMessageId);
-      await finish({
-        status: "sent",
-        sent_at: new Date().toISOString(),
-        error_code: null,
-        confirmed_provider_message_id: confirmedId !== providerMessageId && /^[A-Za-z0-9_-]{4,180}$/.test(confirmedId) ? confirmedId : null,
-      });
-      return json({ ok: true, delivered: true });
-    } catch (reason) {
-      const code = safeCode(reason);
-      console.error("queue-whatsapp-notify", "send", code);
-      // Só "ponte não configurada" prova que nada saiu; qualquer outra falha pode ter chegado ao WhatsApp.
-      const nothingSent = code === "bridge_not_configured";
-      await finish({ status: nothingSent ? "failed" : "unknown", error_code: code });
-      return json({ ok: true, delivered: false, reason: nothingSent ? "bridge_unavailable" : "pending_confirmation" });
-    }
+      idempotencyKey: input.idempotencyKey,
+      recipientPhone: input.requestedPhone,
+      recipientJid: verified.jid,
+      text,
+      bodySha256: await sha256Hex(text),
+      previousId: previous?.id ?? null,
+    });
+    if (outcome === "sent") return json({ ok: true, delivered: true });
+    return json({ ok: true, delivered: false, reason: outcome });
   } catch (error) {
     console.error("queue-whatsapp-notify", error instanceof Error ? error.name : "unknown");
     return json({ ok: false, error: "processing_failed" }, 500);

@@ -1,3 +1,4 @@
+import { applyPendingWhatsAppValidation } from "@/features/customers/infrastructure/customer-whatsapp-validation.repository";
 import { supabase } from "@/lib/supabase";
 import { findCustomerWhatsappConflict, duplicateWhatsappMessage } from "@/shared/infrastructure/customer-whatsapp.repository";
 import { supabaseErrorMessage } from "@/shared/infrastructure/media.repository";
@@ -289,6 +290,9 @@ export async function saveRegistration(input: SaveRegistrationInput) {
     p_employee: input.employee || {},
     p_address: null,
   });
+  if (!result.error && result.data && input.roles.includes("customer")) {
+    await applyPendingWhatsAppValidation(input.organizationId, String(result.data), input.entity.whatsapp);
+  }
   return result.error ? { ...result, error: normalizeError(result.error) } : result;
 }
 
