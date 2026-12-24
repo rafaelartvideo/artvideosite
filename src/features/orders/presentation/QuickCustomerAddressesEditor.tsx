@@ -55,7 +55,7 @@ export function QuickCustomerAddressesEditor({
     emptyMessage={value.length === 0 ? "Não há endereço cadastrado." : undefined}
     actions={!disabled ? <BtnSecondary onClick={add}><Plus size={14} /> Adicionar endereço</BtnSecondary> : undefined}
   >
-    {errorsVisible && required && value.length === 0 && <p role="alert" className="p-3 text-center text-xs font-semibold text-red-600">Adicione pelo menos um endereço completo.</p>}
+    {errorsVisible && required && value.length === 0 && <p role="alert" className="p-3 text-center text-xs font-semibold text-red-600 dark:text-red-400">Adicione pelo menos um endereço completo.</p>}
     {value.length === 0 ? null : <div className="divide-y divide-[#0d1b2e]/8">
       {value.map((address, index) => <div key={address.id || `address-${index}`} className="py-5 first:pt-0 last:pb-0">
         <div className="mb-4 flex flex-wrap items-center gap-2">
