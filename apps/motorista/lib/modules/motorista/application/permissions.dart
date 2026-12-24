@@ -1,3 +1,4 @@
+import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 /// Situação das permissões que o rastreamento em segundo plano precisa.
@@ -8,6 +9,8 @@ class PermissionReport {
     required this.background,
     required this.notifications,
     required this.batteryUnrestricted,
+    this.precise = true,
+    this.activity = true,
   });
 
   const PermissionReport.unknown()
@@ -15,7 +18,9 @@ class PermissionReport {
       location = false,
       background = false,
       notifications = false,
-      batteryUnrestricted = false;
+      batteryUnrestricted = false,
+      precise = false,
+      activity = false;
 
   final bool serviceEnabled;
   final bool location;
@@ -23,28 +28,39 @@ class PermissionReport {
   final bool notifications;
   final bool batteryUnrestricted;
 
+  /// Localização exata (e não apenas aproximada).
+  final bool precise;
+
+  /// Detecção de movimento, para o GPS economizar bateria com o veículo parado.
+  final bool activity;
+
   /// Mínimo para iniciar: localização precisa permitida e GPS do aparelho ligado.
-  bool get canStart => serviceEnabled && location;
+  bool get canStart => serviceEnabled && location && precise;
 
   /// Orientações em linguagem clara, da mais importante para a menos importante.
   List<String> get guidance => [
     if (!serviceEnabled) 'Ative a localização (GPS) do aparelho.',
     if (!location) 'Permita o acesso à localização para o aplicativo.',
+    if (location && !precise) 'Ative a localização precisa para o aplicativo.',
     if (location && !background) 'Escolha "Permitir o tempo todo" na localização para rastrear com a tela bloqueada.',
     if (!notifications) 'Permita as notificações: o aviso da jornada ativa fica visível durante o rastreamento.',
     if (!batteryUnrestricted) 'Desative a otimização de bateria do aplicativo para o GPS não ser interrompido.',
   ];
 
-  bool get complete => canStart && background && notifications && batteryUnrestricted;
+  bool get complete => canStart && background && notifications && batteryUnrestricted && activity;
 }
 
+/// Os pedidos devolvem `true` quando o Android não vai mais perguntar (negada de forma
+/// definitiva): a tela então abre as configurações em vez de repetir o pedido.
 abstract class PermissionPort {
   Future<PermissionReport> check();
-  Future<void> requestLocation();
-  Future<void> requestBackground();
-  Future<void> requestNotifications();
-  Future<void> requestBatteryExemption();
+  Future<bool> requestLocation();
+  Future<bool> requestBackground();
+  Future<bool> requestNotifications();
+  Future<bool> requestActivity();
+  Future<bool> requestBatteryExemption();
   Future<void> openSettings();
+  Future<void> openLocationSettings();
 }
 
 class DevicePermissions implements PermissionPort {
@@ -55,30 +71,42 @@ class DevicePermissions implements PermissionPort {
     background: await Permission.locationAlways.isGranted,
     notifications: await Permission.notification.isGranted,
     batteryUnrestricted: await Permission.ignoreBatteryOptimizations.isGranted,
+    precise: await _precise(),
+    activity: await Permission.activityRecognition.isGranted,
   );
 
-  @override
-  Future<void> requestLocation() async {
-    await Permission.location.request();
+  Future<bool> _precise() async {
+    if (!await Permission.location.isGranted) return false;
+    try {
+      return await Geolocator.getLocationAccuracy() != LocationAccuracyStatus.reduced;
+    } catch (_) {
+      return true; // aparelho sem essa distinção
+    }
   }
 
   @override
-  Future<void> requestBackground() async {
-    await Permission.locationAlways.request();
-  }
+  Future<bool> requestLocation() async => (await Permission.location.request()).isPermanentlyDenied;
 
   @override
-  Future<void> requestNotifications() async {
-    await Permission.notification.request();
-  }
+  Future<bool> requestBackground() async => (await Permission.locationAlways.request()).isPermanentlyDenied;
 
   @override
-  Future<void> requestBatteryExemption() async {
-    await Permission.ignoreBatteryOptimizations.request();
-  }
+  Future<bool> requestNotifications() async => (await Permission.notification.request()).isPermanentlyDenied;
+
+  @override
+  Future<bool> requestActivity() async => (await Permission.activityRecognition.request()).isPermanentlyDenied;
+
+  @override
+  Future<bool> requestBatteryExemption() async =>
+      (await Permission.ignoreBatteryOptimizations.request()).isPermanentlyDenied;
 
   @override
   Future<void> openSettings() async {
     await openAppSettings();
+  }
+
+  @override
+  Future<void> openLocationSettings() async {
+    await Geolocator.openLocationSettings();
   }
 }

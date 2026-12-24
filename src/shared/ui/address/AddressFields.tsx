@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AddressLocationFields } from "./AddressLocationFields";
+import { cn } from "@/shared/domain/formatters";
 import { LoaderCircle } from "lucide-react";
 import {
   emptyAddress, fetchAddressByZipCode, formatZipCode,
@@ -71,13 +72,13 @@ export function AddressFields({
   </label>;
   const errorText = (key: keyof Address) => {
     const message = errors[key as CustomerAddressField];
-    return message ? <p className="mt-1 text-[10px] font-semibold text-red-600" role="alert">{message}</p> : null;
+    return message ? <p className="mt-1 text-[10px] font-semibold text-red-600 dark:text-red-400" role="alert">{message}</p> : null;
   };
   const field = (key: keyof Address, title: string, className = "") => (
     <div className={className || "min-w-0"}>
       {label(title, key)}
       <input
-        className={inputClassName}
+        className={cn(inputClassName, errors[key as CustomerAddressField] && "border-red-500 dark:border-red-400 focus:border-red-500 dark:focus:border-red-400 focus:ring-red-500/40 dark:focus:ring-red-400/40")}
         value={value[key] || ""}
         aria-invalid={Boolean(errors[key as CustomerAddressField]) || undefined}
         onChange={(event) => update(key, event.target.value)}
@@ -95,7 +96,7 @@ export function AddressFields({
     {label("CEP", "zip_code")}
     <div className="relative min-w-0">
     <input
-      className={`${inputClassName}${loadingZip ? " pr-10" : ""}`}
+      className={cn(inputClassName, loadingZip && "pr-10", errors.zip_code && "border-red-500 dark:border-red-400 focus:border-red-500 dark:focus:border-red-400 focus:ring-red-500/40 dark:focus:ring-red-400/40")}
       aria-label="CEP"
       aria-busy={loadingZip}
       value={value.zip_code}

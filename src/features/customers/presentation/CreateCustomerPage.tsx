@@ -1,6 +1,8 @@
 import { type Dispatch, type RefObject, type SetStateAction } from "react";
 import { VerifiedWhatsAppPhoneInput } from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
 import { LoaderCircle, Search } from "lucide-react";
+import type { UnvalidatedWhatsAppGate } from "../application/useUnvalidatedWhatsAppGate";
+import { CUSTOMER_CREATION_PROMPT, UnvalidatedWhatsAppPrompt } from "./UnvalidatedWhatsAppPrompt";
 import { validateCustomerAddress, type Address } from "@/lib/address";
 import type { CustomerFieldErrors, CustomerForm } from "../domain/customer-form";
 import { AddressFields } from "@/shared/ui/address/AddressFields";
@@ -30,6 +32,7 @@ type Props = {
   onLookupCnpj: (value: string, baseForm?: CustomerForm) => Promise<void>;
   onWhatsappBlur: (whatsapp: string) => Promise<boolean>;
   onCreate: () => void;
+  whatsAppGate: UnvalidatedWhatsAppGate;
   onClose: () => void;
 };
 
@@ -39,12 +42,12 @@ export function CreateCustomerPage(props: Props) {
     address: createAddress, setAddress: setCreateAddress, addressValidationAttempted, fieldErrors, setFieldErrors, saving, canCreate,
     cpfLoading, cpfError, setCpfError, cpfInputRef, onLookupCpf: lookupCreateCpf,
     cnpjLoading, cnpjMessage, setCnpjMessage,
-    onLookupCnpj: lookupCreateCnpj, onCreate, onClose, onWhatsappBlur,
+    onLookupCnpj: lookupCreateCnpj, onCreate, onClose, onWhatsappBlur, whatsAppGate,
   } = props;
   return <>
 {createOpen && (
         <AdminPage open={true} onClose={onClose} breadcrumb="Clientes" title="Novo cliente" subtitle="Preencha os dados do cliente" maxW="max-w-5xl">
-          <div className="p-5 space-y-5">
+          <div className="p-5 space-y-5" ref={whatsAppGate.scopeRef}>
             <Section title="Dados do cliente">
               <div className="grid sm:grid-cols-2 gap-4">
                 <CustomerTypeToggle value={createForm.customerType} onChange={customerType => { setCpfError(""); setFieldErrors({}); setCreateForm({ ...createForm, customerType }); }} />
@@ -70,7 +73,7 @@ export function CreateCustomerPage(props: Props) {
                 </>}
                 <FEmailInput label="E-mail" error={fieldErrors.email} value={createForm.email} onChange={(e: any) => { setFieldErrors(current => ({ ...current, email: undefined })); setCreateForm({ ...createForm, email: e.target.value }); }} />
                 <FPhoneInput label="Telefone" required copyFromWhatsapp={createForm.whatsapp} onCopyWhatsapp={phone => { setFieldErrors(current => ({ ...current, phone: undefined })); setCreateForm(current => ({ ...current, phone })); }} error={fieldErrors.phone} value={createForm.phone} onChange={(e: any) => { setFieldErrors(current => ({ ...current, phone: undefined, whatsapp: undefined })); setCreateForm({ ...createForm, phone: e.target.value }); }} />
-                  <VerifiedWhatsAppPhoneInput label="WhatsApp" mobile copyFromPhone={createForm.phone} onCopyPhone={phone => { setFieldErrors(current => ({ ...current, whatsapp: undefined })); setCreateForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={createForm.whatsapp} onChange={(e: any) => { setFieldErrors(current => ({ ...current, whatsapp: undefined })); setCreateForm({ ...createForm, whatsapp: e.target.value }); }} onBlur={() => void onWhatsappBlur(createForm.whatsapp)} />
+                  <VerifiedWhatsAppPhoneInput label="WhatsApp" mobile customerValidation={{}} copyFromPhone={createForm.phone} onCopyPhone={phone => { setFieldErrors(current => ({ ...current, whatsapp: undefined })); setCreateForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={createForm.whatsapp} onChange={(e: any) => { setFieldErrors(current => ({ ...current, whatsapp: undefined })); setCreateForm({ ...createForm, whatsapp: e.target.value }); }} onBlur={() => void onWhatsappBlur(createForm.whatsapp)} />
               </div>
             </Section>
             <Section
@@ -85,6 +88,7 @@ export function CreateCustomerPage(props: Props) {
             <BtnSecondary onClick={onClose} disabled={saving}>Cancelar</BtnSecondary>
             {canCreate && <BtnPrimary onClick={onCreate} loading={saving} loadingText="Salvando...">Cadastrar Cliente</BtnPrimary>}
           </AdminStickyToolbar>
+          <UnvalidatedWhatsAppPrompt gate={whatsAppGate} {...CUSTOMER_CREATION_PROMPT} />
         </AdminPage>
       )}
   </>;

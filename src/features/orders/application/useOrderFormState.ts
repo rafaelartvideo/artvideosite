@@ -4,6 +4,7 @@ import type { DeviceUnlockType } from "../infrastructure/order-device-unlock.rep
 import type { InvoiceDraft } from "../domain/invoice-draft";
 
 import { readProvisionalFields, type ProvisionalField } from "../domain/order-provisional-equipment";
+import { createCreationDismissal } from "@/features/customers/domain/whatsapp-validation.mjs";
 
 type OrderType = "internal" | "external";
 
@@ -91,6 +92,8 @@ export function useOrderFormState() {
   const [selectedSellerIds, setSelectedSellerIds] = useState<string[]>([]);
   const [quickEquipment, setQuickEquipment] = useState(false);
   const [quickCustomer, setQuickCustomer] = useState(false);
+  // "Sim, criar" sem validar o WhatsApp: vale só para o formulário de OS aberto.
+  const [whatsAppDismissal] = useState(createCreationDismissal);
   const [form, setForm] = useState(createEmptyOrderForm);
   const [needsScheduling, setNeedsScheduling] = useState(false);
   const [hasAccessories, setHasAccessories] = useState(false);
@@ -102,6 +105,7 @@ export function useOrderFormState() {
   };
 
   const openNewForm = () => {
+    whatsAppDismissal.clear();
     setSelectedTechnicianIds([]);
     setSelectedSellerIds([]);
     setEditingOS(null);
@@ -200,6 +204,7 @@ export function useOrderFormState() {
   };
 
   const closeOrderForm = () => {
+    whatsAppDismissal.clear();
     setForm(current => ({ ...current, unlock_value: "", unlock_dirty: false }));
     setFormOpen(false);
     setInvoiceDraft(null);
@@ -221,6 +226,7 @@ export function useOrderFormState() {
     setQuickEquipment,
     quickCustomer,
     setQuickCustomer,
+    whatsAppDismissal,
     form,
     setForm,
     needsScheduling,

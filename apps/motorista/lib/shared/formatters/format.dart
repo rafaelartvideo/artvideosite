@@ -43,5 +43,8 @@ String formatDate(Object? value) {
   return date == null ? '—' : DateFormat('dd/MM/yyyy').format(date.toLocal());
 }
 
+/// "1 parada", "2 paradas".
+String plural(int count, String one, String many) => '$count ${count == 1 ? one : many}';
+
 /// Apenas dígitos, para discar.
 String digitsOnly(String value) => value.replaceAll(RegExp(r'[^0-9+]'), '');

@@ -120,3 +120,8 @@ verify_jwt = false
 # Chamada só pelo pg_cron/pg_net; o segredo do agendador (x-retention-key) é conferido no banco dentro da função.
 [functions.workstation-capture-retention]
 verify_jwt = false
+
+# Validação do WhatsApp do cliente (código de 4 dígitos). Só usuários autenticados; a função confere
+# permissão na empresa. O envio é uma notificação do sistema, sem atendimento nem protocolo.
+[functions.customer-whatsapp-validation]
+verify_jwt = true

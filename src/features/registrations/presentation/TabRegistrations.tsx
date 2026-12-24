@@ -69,6 +69,8 @@ import { CrmSegmentsWorkspace } from "@/features/customers/presentation/CrmSegme
 import { CrmPortfolioWorkspace } from "@/features/customers/presentation/CrmPortfolioWorkspace";
 import { CrmDealsWorkspace } from "@/features/customers/presentation/CrmDealsWorkspace";
 import { RegistrationEditor } from "./RegistrationEditor";
+import { useUnvalidatedWhatsAppGate } from "@/features/customers/application/useUnvalidatedWhatsAppGate";
+import { CUSTOMER_CREATION_PROMPT, UnvalidatedWhatsAppPrompt } from "@/features/customers/presentation/UnvalidatedWhatsAppPrompt";
 import { saveRegistrationPhoto, listCustomerPhotoUrls } from "../infrastructure/registration-photo.repository";
 import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
 import { saveEmployeeAccessHours } from "../infrastructure/employee-access-hours.repository";
@@ -333,6 +335,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const editorSupplierHydratedRef = useRef<string | null>(null);
   const editorAccessHydratedRef = useRef<string | null>(null);
   const editorOriginRef = useRef<RegistrationEditorOrigin | null>(null);
+  const whatsAppGate = useUnvalidatedWhatsAppGate({ organizationId: activeOrganizationId, customerRef: null, phone: form.whatsapp });
 
   const lookups = useRegistrationLookups({
     organizationId: activeOrganizationId,
@@ -371,6 +374,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
 
   useEffect(() => {
     if (!editorOpen) {
+      whatsAppGate.dismiss();
       leadConversionRef.current=null;
       editorBaseHydratedRef.current = null;
       editorSupplierHydratedRef.current = null;
@@ -564,6 +568,11 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       setToast({ msg: "Desative o acesso ao sistema antes de remover o vínculo Funcionário.", type: "error" });
       return;
     }
+
+    // Só ao criar o cliente (cadastro novo ou vínculo Cliente adicionado agora); edições não perguntam.
+    const creatingCustomer = !savedRegistrationId.current && form.roles.includes("customer")
+      && !(selected && activeRegistrationRoles(selected).includes("customer"));
+    if (creatingCustomer && (await whatsAppGate.confirm()) === "cancel") return;
 
     setSaving(true);
     try {
@@ -840,6 +849,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     if (!creating && (registrationPreparing || registrationPreparationError || !routeRegistration || editorHydrating)) return registrationPreparationPage(closeEditor);
     return <>
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+      <div ref={whatsAppGate.scopeRef} className="contents">
       <RegistrationEditor
         creating={creating}
         form={form}
@@ -878,6 +888,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         photoEntityId={selected?.id || savedRegistrationId.current}
         onPhotoChange={setPhotoFile}
       />
+      </div>
+      <UnvalidatedWhatsAppPrompt gate={whatsAppGate} {...CUSTOMER_CREATION_PROMPT} />
     </>;
   }
 

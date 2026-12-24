@@ -11,7 +11,10 @@ import 'package:motorista_union/shared/widgets/account_section.dart';
 import 'package:motorista_union/shared/widgets/brand_widgets.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/history_detail.dart';
+import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 import 'package:motorista_union/modules/motorista/presentation/journey_page.dart';
+import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
+import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/modules/motorista/presentation/settings.dart';
 
 /// Estrutura principal: a Home é a lista de jornadas; ajustes ficam na segunda aba.
@@ -29,8 +32,22 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
-    widget.controller.refreshPermissions();
     widget.controller.loadHistory(reset: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkPermissions());
+  }
+
+  /// Depois do login: abre as permissões se falta algo essencial (inclusive revogado depois) ou,
+  /// na primeira vez, se falta algo recomendado.
+  Future<void> _checkPermissions() async {
+    final c = widget.controller;
+    await c.refreshPermissions();
+    if (!mounted) return;
+    final key = 'permissions_seen_${c.userId}';
+    final report = c.permissionReport;
+    if (report.canStart && (report.complete || await c.local.read(key) != null)) return;
+    if (!mounted) return;
+    await openPermissions(context, c);
+    await c.local.write(key, {'seen': true});
   }
 
   @override
@@ -90,6 +107,7 @@ class JourneysTab extends StatelessWidget {
             _Header(controller: c),
             const SizedBox(height: 12),
             SyncBanners(controller: c),
+            PermissionsBanner(controller: c),
             ListenableBuilder(
               listenable: AppScope.of(context).updates,
               builder: (context, _) {
@@ -112,7 +130,7 @@ class JourneysTab extends StatelessWidget {
             else
               JourneyCard(
                 journey: journey,
-                tracking: c.tracking.running,
+                gps: c.gpsState,
                 onOpen: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => JourneyPage(controller: c)),
                 ),
@@ -228,9 +246,9 @@ class _EmptyJourney extends StatelessWidget {
 
 /// Resumo da jornada: situação, paradas, equipamentos, andamento e horários.
 class JourneyCard extends StatelessWidget {
-  const JourneyCard({super.key, required this.journey, required this.tracking, required this.onOpen});
+  const JourneyCard({super.key, required this.journey, required this.gps, required this.onOpen});
   final Journey journey;
-  final bool tracking;
+  final GpsState gps;
   final VoidCallback onOpen;
 
   @override
@@ -266,9 +284,11 @@ class JourneyCard extends StatelessWidget {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  _Metric(icon: Icons.place_outlined, text: '${groups.length} ${groups.length == 1 ? 'parada' : 'paradas'}'),
+                  _Metric(icon: Icons.place_outlined, text: plural(groups.length, 'parada', 'paradas')),
                   const SizedBox(width: 16),
-                  _Metric(icon: Icons.devices_other_rounded, text: '${journey.equipmentCount} ${journey.equipmentCount == 1 ? 'equipamento' : 'equipamentos'}'),
+                  Flexible(
+                    child: _Metric(icon: Icons.devices_other_rounded, text: plural(journey.equipmentCount, 'equipamento', 'equipamentos')),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -284,32 +304,19 @@ class JourneyCard extends StatelessWidget {
                   SyncChip(pending: pending),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Text(
                 journey.started
-                    ? 'Início ${formatHour(journey.startedAt)} · Término: em andamento'
-                    : 'Início previsto ${formatDateTime(journey.plannedStartAt)}',
+                    ? 'Iniciada ${formatHour(journey.startedAt)}'
+                    : 'Previsto ${formatDateTime(journey.plannedStartAt)}',
                 style: TextStyle(color: context.uw.muted, fontSize: 12),
               ),
-              if (journey.started)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Row(
-                    children: [
-                      Icon(tracking ? Icons.gps_fixed_rounded : Icons.gps_off_rounded, size: 14, color: tracking ? context.uw.success : context.uw.warning),
-                      const SizedBox(width: 6),
-                      Text(
-                        tracking ? 'Rastreamento ativo' : 'Rastreamento aguardando o GPS',
-                        style: TextStyle(color: tracking ? context.uw.success : context.uw.warning, fontSize: 12, fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
+              if (journey.started) Padding(padding: const EdgeInsets.only(top: 6), child: GpsBadge(state: gps)),
+              const SizedBox(height: 10),
+              ActionButton(
                 onPressed: onOpen,
-                icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                label: Text(journey.started ? 'Continuar jornada' : 'Abrir jornada'),
+                icon: Icons.arrow_forward_rounded,
+                label: journey.started ? 'Continuar jornada' : 'Abrir jornada',
               ),
             ],
           ),
@@ -326,10 +333,13 @@ class _Metric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
     children: [
       Icon(icon, size: 16, color: context.uw.muted),
       const SizedBox(width: 4),
-      Text(text, style: context.text.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+      Flexible(
+        child: Text(text, style: context.text.bodySmall?.copyWith(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
+      ),
     ],
   );
 }

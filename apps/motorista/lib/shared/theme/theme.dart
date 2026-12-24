@@ -4,19 +4,33 @@ import 'package:material_ui/material_ui.dart';
 const brandBlue = Color(0xFF0131CD);
 
 class UwColors extends ThemeExtension<UwColors> {
-  const UwColors({required this.success, required this.warning, required this.danger, required this.muted});
+  const UwColors({
+    required this.success,
+    required this.warning,
+    required this.danger,
+    required this.muted,
+    required this.pickup,
+    required this.delivery,
+  });
   final Color success;
   final Color warning;
   final Color danger;
   final Color muted;
 
+  /// Coleta (azul) e entrega (verde). Sempre acompanhadas de seta e rótulo.
+  final Color pickup;
+  final Color delivery;
+
   @override
-  UwColors copyWith({Color? success, Color? warning, Color? danger, Color? muted}) => UwColors(
-    success: success ?? this.success,
-    warning: warning ?? this.warning,
-    danger: danger ?? this.danger,
-    muted: muted ?? this.muted,
-  );
+  UwColors copyWith({Color? success, Color? warning, Color? danger, Color? muted, Color? pickup, Color? delivery}) =>
+      UwColors(
+        success: success ?? this.success,
+        warning: warning ?? this.warning,
+        danger: danger ?? this.danger,
+        muted: muted ?? this.muted,
+        pickup: pickup ?? this.pickup,
+        delivery: delivery ?? this.delivery,
+      );
 
   @override
   UwColors lerp(ThemeExtension<UwColors>? other, double t) => this;
@@ -58,6 +72,8 @@ ThemeData buildTheme(Brightness brightness) {
         warning: dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
         danger: scheme.error,
         muted: dark ? const Color(0xFF93A0B8) : const Color(0xFF5B6475),
+        pickup: dark ? const Color(0xFF7FA5FF) : const Color(0xFF1D4ED8),
+        delivery: dark ? const Color(0xFF4ADE80) : const Color(0xFF15803D),
       ),
     ],
     appBarTheme: AppBarTheme(

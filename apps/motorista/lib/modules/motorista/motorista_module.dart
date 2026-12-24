@@ -23,6 +23,8 @@ class MotoristaDependencies {
     required this.location,
     required this.photos,
     required this.labelsDirectory,
+    this.notifier = const SilentNotifier(),
+    this.appVersion = '',
   });
   final DriverBackend backend;
   final TrackerPort Function() trackerPort;
@@ -31,6 +33,8 @@ class MotoristaDependencies {
   final LocationPort location;
   final PhotoPort photos;
   final Directory labelsDirectory;
+  final NotifierPort notifier;
+  final String appVersion;
 }
 
 /// Identificador estável do módulo (também é o nome usado nos registros e na documentação).
@@ -68,6 +72,8 @@ AppModule motoristaModule(MotoristaDependencies deps) => AppModule(
       org: context.organizationId,
       sessionExpired: context.sessionExpired,
       connectivity: context.connectivity,
+      notifier: deps.notifier,
+      appVersion: deps.appVersion,
     ),
   ),
 );
