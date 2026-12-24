@@ -119,6 +119,11 @@ export function parseDeviceMessage(text: string): DeviceMessage | null {
 export const ackMessage = (frameId: number) => JSON.stringify({ t: "ack", id: frameId });
 export type QualityProfile = "thumb" | "normal" | "full" | "auto" | "economy" | "high" | "max";
 export const profileMessage = (profile: QualityProfile) => JSON.stringify({ t: "profile", p: profile });
+/**
+ * Agentes anteriores à transmissão nova (o "hello" deles não traz "mode") só entendem os perfis thumb, normal e full:
+ * ajustes de resolução e quadros são ignorados por eles, e Alta/Máxima qualidade precisam ir como "full".
+ */
+export const legacyProfile = (profile: string): "normal" | "full" => (["high", "max", "full"].includes(profile) ? "full" : "normal");
 /** Ajuste durante a sessão: 0 significa "o que a empresa definir". O computador nunca passa dos limites da política. */
 export const tuneMessage = (fps: number, width: number, quality: QualityProfile) => JSON.stringify({ t: "tune", fps, w: width, q: quality });
 export const monitorMessage = (index: number) => JSON.stringify({ t: "monitor", i: index });
