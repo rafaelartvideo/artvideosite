@@ -17,6 +17,7 @@ import {
   fetchCnpjData,
 } from "../infrastructure/customers.repository";
 import { ensureCpfAvailable, lookupCpf } from "../infrastructure/cpf.gateway";
+import { useUnvalidatedWhatsAppGate } from "./useUnvalidatedWhatsAppGate";
 
 type Options = {
   organizationId: string | null;
@@ -37,6 +38,7 @@ export function useCreateCustomer({ organizationId, canCreate, onRefresh, onToas
   const [cpfLoading, setCpfLoading] = useState(false);
   const [cpfError, setCpfError] = useState("");
   const cpfInputRef = useRef<HTMLInputElement>(null);
+  const whatsAppGate = useUnvalidatedWhatsAppGate({ organizationId, customerRef: null, phone: form.whatsapp });
 
   const openPage = () => {
     setCpfError("");
@@ -45,6 +47,7 @@ export function useCreateCustomer({ organizationId, canCreate, onRefresh, onToas
     setOpen(true);
   };
   const closePage = () => {
+    whatsAppGate.dismiss();
     setCpfError("");
     setFieldErrors({});
     setAddressValidationAttempted(false);
@@ -155,6 +158,7 @@ export function useCreateCustomer({ organizationId, canCreate, onRefresh, onToas
     }
 
     if (await checkWhatsapp(form.whatsapp)) return false;
+    if ((await whatsAppGate.confirm()) === "cancel") return false;
 
     setSaving(true);
     let customer;
@@ -227,5 +231,6 @@ export function useCreateCustomer({ organizationId, canCreate, onRefresh, onToas
     lookupCnpj,
     checkWhatsapp,
     create,
+    whatsAppGate,
   };
 }

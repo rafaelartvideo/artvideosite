@@ -19,6 +19,20 @@ Exige o módulo WhatsApp habilitado; o envio exige o canal de serviço conectado
 O envio não cria atendimento, conversa, mensagem nem protocolo. O identificador da mensagem é reservado
 antes do envio, então o webhook ignora o eco `fromMe`.
 
+## Confirmação "Número não validado"
+Nunca obrigatória. Aparece quando a empresa tem a validação ativa e o número atual não está validado:
+
+- ao **criar cliente**: Clientes, cadastro rápido (OS, Pedidos Avulsos, Pré-OS, Fiscal e itens de trabalho),
+  Cadastros (vínculo Cliente) e cadastro rápido de Vendas;
+- ao **criar OS**: abertura, retorno e reabertura (inclusive pelo aviso de garantia).
+
+Não aparece com a validação desativada, empresa sem WhatsApp, número validado ou sabidamente sem WhatsApp.
+Desconectado, o modal avisa que o envio está indisponível e permite continuar. "Não, validar" volta ao campo
+sem enviar código. Quem confirma o cadastro sem validar durante a abertura da OS não é perguntado de novo
+naquela OS; a dispensa fica só na memória do formulário, presa ao cliente e ao número.
+
+Peças: `useUnvalidatedWhatsAppGate` e `UnvalidatedWhatsAppPrompt` (`src/features/customers`).
+
 ## Limites
 Código de 4 dígitos, 5 minutos, 5 tentativas por código, reenvio após 60 s; por número 5 envios/h e
 10/24 h e 10 erros/h e 20/24 h; por usuário 20 envios/h e 30 erros/h; por empresa 100 envios/h.

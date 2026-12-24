@@ -10,6 +10,9 @@ import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import {
   createSalesQuickCustomer,type QuickSalesCustomer,
 } from "../infrastructure/sales-operations.repository";
+import { useUnvalidatedWhatsAppGate } from "@/features/customers/application/useUnvalidatedWhatsAppGate";
+import { CUSTOMER_CREATION_PROMPT, UnvalidatedWhatsAppPrompt } from "@/features/customers/presentation/UnvalidatedWhatsAppPrompt";
+import { VerifiedWhatsAppPhoneInput } from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
 
 export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
   organizationId:string;onClose:()=>void;onSaved:(customer:QuickSalesCustomer)=>void;
@@ -45,6 +48,11 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
     onSuccess:onSaved,
     onError:e=>setError(systemErrorMessage(e,"Não foi possível cadastrar o cliente.")),
   });
+  const whatsAppGate=useUnvalidatedWhatsAppGate({organizationId,customerRef:null,phone:whatsapp});
+  const submit=async()=>{
+    setError(null);
+    if((await whatsAppGate.confirm())!=="cancel")mutation.mutate();
+  };
 
   return <AdminDialog open onClose={()=>!mutation.isPending&&onClose()}
     title="Cadastro rápido de cliente"
@@ -54,11 +62,11 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
     footer={<div className="flex w-full justify-end gap-2">
       <AdminButton variant="secondary" size="sm" disabled={mutation.isPending} onClick={onClose}>Fechar</AdminButton>
       <AdminButton size="sm" disabled={invalid||mutation.isPending}
-        loading={mutation.isPending} onClick={()=>{setError(null);mutation.mutate();}}>
+        loading={mutation.isPending} onClick={()=>void submit()}>
         <UserPlus size={15}/> Cadastrar e selecionar
       </AdminButton>
     </div>}>
-    <div className="space-y-4">
+    <div className="space-y-4" ref={whatsAppGate.scopeRef}>
       <div className="grid grid-cols-2 gap-2">
         {(["PF","PJ"] as const).map(item=><button type="button" key={item}
           onClick={()=>{setType(item);setDocument("");}}
@@ -79,12 +87,9 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
             onChange={e=>setDocument(e.target.value)}
             className={INPUT+" h-[42px] md:h-9 md:py-1.5 md:text-xs"}/>
         </label>
-        <label className="space-y-1 text-xs font-semibold">
-          <span><RequiredFieldLabel label="WhatsApp com DDD" required/></span>
-          <input value={whatsapp} inputMode="tel" maxLength={20}
-            onChange={e=>setWhatsapp(e.target.value)}
-            className={INPUT+" h-[42px] md:h-9 md:py-1.5 md:text-xs"}/>
-        </label>
+        <VerifiedWhatsAppPhoneInput label="WhatsApp com DDD" required mobile customerValidation={{}}
+          value={whatsapp} onChange={event=>setWhatsapp(event.target.value)}
+          className="h-[42px] md:h-9 md:py-1.5 md:text-xs"/>
         <label className="space-y-1 text-xs font-semibold">
           <span>E-mail (opcional)</span>
           <input value={email} type="email" maxLength={160}
@@ -105,5 +110,6 @@ export function SalesQuickCustomerDialog({organizationId,onClose,onSaved}:{
         Preencha os campos obrigatórios para cadastrar e selecionar o cliente automaticamente.
       </p>}
     </div>
+    <UnvalidatedWhatsAppPrompt gate={whatsAppGate} {...CUSTOMER_CREATION_PROMPT}/>
   </AdminDialog>;
 }

@@ -93,11 +93,30 @@ export const knownUnregisteredWhatsApp = (organizationId, phone, now = Date.now(
   (unregistered.get(organizationId + ":" + canonicalWhatsapp(phone)) ?? 0) > now;
 
 /**
- * Confirmação ao abrir a OS. Devolve "none" (segue sem perguntar), "validate" (oferece validar) ou
- * "unavailable" (avisa que o envio não está disponível). A validação nunca é obrigatória.
+ * Pergunta antes de criar um cliente ou uma OS. Devolve "none" (segue sem perguntar), "validate"
+ * (oferece validar) ou "unavailable" (avisa que o envio não está disponível). Nunca é obrigatória.
  */
-export function orderCreationPrompt({ editingOrder, status, phone, hasPendingProof, isUnregistered }) {
-  if (editingOrder || !status?.enabled || !status.integration_configured) return "none";
+export function unvalidatedNumberPrompt({ status, phone, hasPendingProof, isUnregistered }) {
+  if (!status?.enabled || !status.integration_configured) return "none";
   if (!canonicalWhatsapp(phone) || isUnregistered || status.validated || hasPendingProof) return "none";
   return status.connected ? "validate" : "unavailable";
+}
+
+/**
+ * Dispensa temporária de um único fluxo de criação ("Sim, criar"), presa ao cliente e ao número.
+ * Vive só na memória do formulário: não é validação e não vale para a próxima OS.
+ */
+export function createCreationDismissal() {
+  let dismissed = "";
+  const keyOf = (customerId, phone) => {
+    const number = canonicalWhatsapp(phone);
+    return customerId && number ? customerId + ":" + number : "";
+  };
+  return {
+    set(customerId, phone) { dismissed = keyOf(customerId, phone); },
+    matches(customerId, phone) { return Boolean(dismissed) && dismissed === keyOf(customerId, phone); },
+    /** Chamado quando cliente ou número mudam: outro par encerra a dispensa. */
+    observe(customerId, phone) { if (customerId && dismissed !== keyOf(customerId, phone)) dismissed = ""; },
+    clear() { dismissed = ""; },
+  };
 }
