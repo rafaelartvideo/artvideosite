@@ -191,9 +191,9 @@ export function VerifiedWhatsAppPhoneInput({
       </span>
     ) : result.kind === "registered" ? (
       <span role="status" aria-label="WhatsApp confirmado" title={verifiedTitle}
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+        className={cn("inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300", offerCode && "mr-1.5")}>
         <CheckCircle2 size={13} className="shrink-0" />
-        {offerCode ? <span className="hidden @[19rem]:inline">{verifiedLabel}</span> : <>
+        {offerCode ? <span className="hidden @[25rem]:inline">{verifiedLabel}</span> : <>
           <span className="hidden min-[431px]:inline">{verifiedLabel || "WhatsApp confirmado"}</span>
           <span className="min-[431px]:hidden">{verifiedLabel || "Confirmado"}</span>
         </>}
@@ -234,7 +234,7 @@ export function VerifiedWhatsAppPhoneInput({
   const disconnected = offerCode && !validation.connected;
   // Com o botão acoplado, o número precisa continuar legível: sai o atalho de cópia e a reserva
   // lateral passa a ser a da situação exibida (só o ícone em colunas estreitas).
-  const statusPadding = result?.kind === "registered" ? "!pr-11 @[19rem]:!pr-[104px]"
+  const statusPadding = result?.kind === "registered" ? "!pr-11 @[25rem]:!pr-[104px]"
     : result?.kind === "unavailable" ? "!pr-[128px]" : result?.kind === "unverified" ? "!pr-[92px]" : "!pr-3";
   const attachedProps = offerCode ? {
     className: cn("rounded-r-none border-r-0", inputProps.className, statusPadding, inputProps.error && "border-red-500"),
