@@ -176,3 +176,16 @@ test("modal de logística fecha sem trocar etapa e cria jornada com operação v
  assert.match(sql,/private.logistics_driver_photo/);
  assert.doesNotMatch(sql,/disable trigger/i);
 });
+
+test("entrega cancelada não exige retirada na assistência e a confirmação fica no próprio campo",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const controls=readFileSync(new URL("../../../shared/ui/admin/AdminFormControls.tsx",import.meta.url),"utf8");
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20261224160000_logistics_cancelled_delivery_no_counter.sql",import.meta.url),"utf8");
+ assert.doesNotMatch(workspace,/retirada na assistência|confirm_order_counter_receipt_v1/i);
+ assert.match(sql,/private\.order_logistics_completion_error/);
+ assert.match(sql,/status not in \('received','delivered','cancelled'\)/);
+ assert.doesNotMatch(sql,/última entrega foi cancelada|drop\s/i);
+ assert.ok(workspace.includes('submitAction={{label:operationLabels[nextStatus]'));
+ assert.ok(workspace.includes('{active&&!delivered&&manager&&<div className="space-y-3">'));
+ assert.ok(controls.includes("if (!submitBlocked) submitAction.onClick();"));
+});
