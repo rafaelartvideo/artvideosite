@@ -534,6 +534,8 @@ begin
       'remote_type', case when p_stats->>'remote_type' in ('host','srflx','prflx','relay') then p_stats->>'remote_type' end,
       'failure', case when p_stats->>'failure' ~ '^[a-z0-9_ -]{1,60}$' then p_stats->>'failure' end,
       'cpu_pct', private.ws_num_v1(p_stats->'cpu_pct', 100), 'encoder', case when p_stats->>'encoder' ~ '^[A-Za-z0-9_ .-]{1,30}$' then p_stats->>'encoder' end,
+      -- Só o visualizador informa o que de fato chegou e foi decodificado; é isso que o painel chama de "ao vivo".
+      'viewer_fps', case when not v_dev then private.ws_num_v1(p_stats->'fps', 120) end,
       'by', case when v_dev then 'device' else 'viewer' end));
     update public.workstation_live_sessions set connection = connection || clean || jsonb_build_object('updated_at', now()), last_report_at = now() where id = s.id;
   end if;
@@ -672,7 +674,7 @@ begin
             and c.taken_at > now() - make_interval(days => (v_screen->>'capture_retention_days')::integer) order by c.taken_at desc limit 1),
       'session', (select jsonb_build_object('id', s.id, 'status', s.status, 'mine', s.requested_by = (select auth.uid()), 'by', p.full_name,
             'mode', s.mode, 'consent', s.consent,
-            'receiving', s.status = 'active' and s.last_report_at > now() - interval '20 seconds' and coalesce((s.connection->>'fps')::numeric, 0) > 0)
+            'receiving', s.status = 'active' and s.last_ping_at > now() - interval '15 seconds' and coalesce((s.connection->>'viewer_fps')::numeric, 0) > 0)
           from public.workstation_live_sessions s left join public.profiles p on p.id = s.requested_by
           where s.workstation_id = w.id and s.status in ('requested','active') and s.expires_at > now() order by s.requested_at desc limit 1)
     ) order by w.name) from public.workstations w where w.organization_id = p_organization_id and w.status = 'active'), '[]'::jsonb));
