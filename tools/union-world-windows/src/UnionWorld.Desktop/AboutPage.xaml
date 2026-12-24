@@ -15,7 +15,7 @@
       </Grid>
       <HyperlinkButton Content="Abrir a pasta de dados" Click="OnOpenData" />
       <TextBlock TextWrapping="Wrap" Opacity="0.7"
-                 Text="Union World Windows: agente da Eletrônica ArtVideo para estações de trabalho. Sem registro de teclas, de senhas ou de títulos de janela; a transmissão e a captura de tela só acontecem quando a empresa autoriza e sempre com indicador visível neste computador." />
+                 Text="Union World Windows: agente da Eletrônica ArtVideo para estações de trabalho. Não captura o teclado local, senhas nem títulos de janela. Visualização, capturas e suporte remoto só acontecem quando a empresa autoriza; o suporte remoto exige aceite neste computador a cada sessão." />
     </StackPanel>
   </ScrollViewer>
 </Page>
