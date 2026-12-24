@@ -63,16 +63,27 @@ public sealed class LiveSessionManager
         foreach (var id in sync.PendingSessions) Start(id);
     }
 
+    /// <summary>Pedido que chegou enquanto a sessão anterior ainda fechava (troca para suporte, nova tentativa, reconexão).</summary>
+    Guid? next;
+
     public void Start(Guid sessionId)
     {
         lock (gate)
         {
-            if (currentId is not null) return; // uma transmissão por vez; o banco também garante uma sessão aberta por estação
-            currentId = sessionId;
-            current = new CancellationTokenSource();
-            var token = current.Token; var id = sessionId; var lim = limits; var msg = notice;
-            _ = Task.Run(() => RunAsync(id, lim, msg, token));
+            if (currentId == sessionId) return;
+            // Uma transmissão por vez: o pedido novo espera a anterior terminar em vez de se perder até o próximo sincronismo.
+            if (currentId is not null) { next = sessionId; return; }
+            Begin(sessionId);
         }
+    }
+
+    /// <summary>Só chamar com <c>gate</c> adquirido.</summary>
+    void Begin(Guid id)
+    {
+        currentId = id;
+        current = new CancellationTokenSource();
+        var token = current.Token; var lim = limits; var msg = notice;
+        _ = Task.Run(() => RunAsync(id, lim, msg, token));
     }
 
     public void Stop(string reason, Guid? only = null)
@@ -80,6 +91,8 @@ public sealed class LiveSessionManager
         CancellationTokenSource? cts;
         lock (gate)
         {
+            // "Encerrar" sem alvo (pessoa no computador, política, suspensão) descarta também o que estiver esperando.
+            if (only is null || only == next) next = null;
             if (currentId is null || (only is not null && only != currentId)) return;
             stopReason = reason; cts = current;
         }
@@ -389,7 +402,11 @@ public sealed class LiveSessionManager
                 await gateway.RpcAsync("workstation_live_end_v1", new JsonObject { ["p_session_id"] = id.ToString(), ["p_reason"] = reason }, end.Token).ConfigureAwait(false);
             }
             catch (Exception) { /* o servidor encerra pela varredura se não conseguirmos avisar */ }
-            lock (gate) { current?.Dispose(); current = null; currentId = null; stopReason = "agent_stopped"; }
+            lock (gate)
+            {
+                current?.Dispose(); current = null; currentId = null; stopReason = "agent_stopped";
+                if (next is { } queued) { next = null; Begin(queued); }
+            }
             Ended?.Invoke();
         }
     }

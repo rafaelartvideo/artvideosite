@@ -15,6 +15,7 @@ using UnionWorld.Agent.Windows;
 // Uso: BrowserHarness [--seconds 10] [--codec auto|vp8] [--fps 30] [--width 0] [--kbps 16000] [--source synthetic|screen] [--mode view|support] [--browser <exe>]
 // O Supabase é substituído por um servidor local de sinalização. No modo suporte, mouse/teclado, área de transferência e arquivos usam
 // implementações de teste: nada é injetado neste computador e a área de transferência real não é lida nem alterada.
+// Com --external nenhum navegador é aberto: o visualizador do CRM usa /session?mode=view|support, /signal e /signals (testes manuais).
 // É loopback: valida codecs, protocolo e desempenho local, nunca a rede entre computadores.
 string Option(string name, string fallback) { var i = Array.IndexOf(args, "--" + name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback; }
 var seconds = int.Parse(Option("seconds", "10"));
@@ -24,6 +25,7 @@ var source = Option("source", "synthetic");
 var mode = Option("mode", "view");
 var browser = Option("browser", @"C:\Program Files\Google\Chrome\Application\chrome.exe");
 var port = int.Parse(Option("port", "5199"));
+var external = args.Contains("--external");
 var prefix = $"http://127.0.0.1:{port}/";
 
 IScreenCapture screen = source == "screen" ? new ScreenCaptureService() : new Synthetic();
@@ -141,14 +143,30 @@ _ = Task.Run(async () =>
             using (var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8)) body = await reader.ReadToEndAsync();
             var response = "";
             if (path == "/") { response = Page.Replace("__MS__", (seconds * 1000).ToString()); ctx.Response.ContentType = "text/html; charset=utf-8"; }
-            else if (path == "/signal") { var n = JsonNode.Parse(body)!.AsObject(); realtime.Raise(n["event"]!.GetValue<string>(), (JsonObject)n["payload"]!.DeepClone()); }
-            else if (path == "/signals") { var list = new JsonArray(); while (realtime.Out.TryDequeue(out var s)) list.Add(new JsonObject { ["event"] = s.Event, ["payload"] = s.Payload.DeepClone() }); response = list.ToJsonString(); }
+            else if (path == "/session")
+            {
+                gateway.Mode = ctx.Request.QueryString["mode"] == "support" ? "support" : "view";
+                var id = Guid.NewGuid();
+                manager.Start(id);
+                response = new JsonObject { ["session"] = id.ToString(), ["topic"] = "wslive:" + id }.ToJsonString();
+            }
+            else if (path == "/signal") { var n = JsonNode.Parse(body)!.AsObject(); realtime.Raise(ctx.Request.QueryString["topic"], n["event"]!.GetValue<string>(), (JsonObject)n["payload"]!.DeepClone()); }
+            else if (path == "/signals") { var list = new JsonArray(); var box = realtime.Channel(ctx.Request.QueryString["topic"]); while (box.Out.TryDequeue(out var s)) list.Add(new JsonObject { ["event"] = s.Event, ["payload"] = s.Payload.DeepClone() }); response = list.ToJsonString(); }
             else if (path == "/report") report.TrySetResult(body);
             var bytes = Encoding.UTF8.GetBytes(response); ctx.Response.OutputStream.Write(bytes); ctx.Response.Close();
         }
         catch (Exception e) { Console.WriteLine("http: " + e.Message); }
     }
 });
+
+if (external)
+{
+    await Task.Delay(TimeSpan.FromSeconds(seconds), cts.Token);
+    manager.Stop("bench"); await manager.WaitIdleAsync(TimeSpan.FromSeconds(8));
+    Console.WriteLine($"SUPORTE comandos={string.Join(",", input.Applied)} área_de_transferência={clipboard.Value} arquivo={files.SavedName}:{files.Bytes} registros={string.Join(" ", gateway.Audit)}");
+    cts.Cancel(); listener.Stop();
+    return 0;
+}
 
 var profileDir = Path.Combine(Path.GetTempPath(), "uw-harness-profile-" + port);
 var process = Process.Start(new ProcessStartInfo(browser, $"--headless=new --autoplay-policy=no-user-gesture-required --disable-features=WebRtcHideLocalIpsWithMdns --user-data-dir=\"{profileDir}\" --no-first-run {prefix}") { UseShellExecute = false })!;
@@ -174,9 +192,10 @@ return report.Task.IsCompleted ? 0 : 1;
 
 sealed class Gateway(string mode, string codec, int fps, int width, int kbps) : IDeviceGateway
 {
+    public string Mode { get; set; } = mode;
     public ConcurrentQueue<string> Audit { get; } = new();
     public string? EndReason;
-    JsonObject Grants() => new() { ["input"] = mode == "support", ["clipboard"] = mode == "support", ["files_send"] = mode == "support", ["files_receive"] = mode == "support" };
+    JsonObject Grants() => new() { ["input"] = Mode == "support", ["clipboard"] = Mode == "support", ["files_send"] = Mode == "support", ["files_receive"] = Mode == "support" };
     public Task<string> AccessTokenAsync(CancellationToken ct) => Task.FromResult("t");
     public Task<JsonNode?> RpcAsync(string function, JsonObject a, CancellationToken ct)
     {
@@ -184,7 +203,7 @@ sealed class Gateway(string mode, string codec, int fps, int width, int kbps) : 
         {
             "workstation_live_accept_v1" => new JsonObject
             {
-                ["ok"] = true, ["topic"] = "bench", ["monitor"] = 0, ["profile"] = "auto", ["viewer"] = "Bancada", ["mode"] = mode, ["grants"] = Grants(),
+                ["ok"] = true, ["topic"] = "wslive:" + a["p_session_id"], ["monitor"] = 0, ["profile"] = "auto", ["viewer"] = "Bancada", ["mode"] = Mode, ["grants"] = Grants(),
                 ["settings"] = new JsonObject
                 {
                     ["max_fps"] = 15, ["max_width"] = 1920, ["quality"] = 60, ["max_kbps"] = 6000,
@@ -192,7 +211,7 @@ sealed class Gateway(string mode, string codec, int fps, int width, int kbps) : 
                 },
             },
             "workstation_remote_consent_v1" => new JsonObject { ["ok"] = true, ["grants"] = Grants() },
-            "workstation_live_report_v1" => new JsonObject { ["status"] = "active", ["mode"] = mode, ["grants"] = Grants() },
+            "workstation_live_report_v1" => new JsonObject { ["status"] = "active", ["mode"] = Mode, ["grants"] = Grants() },
             "workstation_remote_event_v1" => JsonValue.Create(true),
             _ => new JsonObject { ["ok"] = true },
         };
@@ -204,14 +223,23 @@ sealed class Gateway(string mode, string codec, int fps, int width, int kbps) : 
     public Task<JsonObject?> UploadCaptureAsync(ReadOnlyMemory<byte> jpeg, JsonObject meta, CancellationToken ct) => Task.FromResult<JsonObject?>(null);
 }
 
-sealed class Bridge : IRealtimeConnection, IRealtimeChannel
+/// <summary>Um canal por sessão, como o Realtime real. Sem tópico na requisição, vale o canal mais recente.</summary>
+sealed class Bridge : IRealtimeConnection
+{
+    readonly ConcurrentDictionary<string, BridgeChannel> channels = new();
+    volatile string latest = "";
+    public bool Connected => true;
+    public BridgeChannel Channel(string? topic) => channels.GetOrAdd(topic ?? latest, t => new BridgeChannel(t));
+    public void Raise(string? topic, string name, JsonObject payload) => Channel(topic).Raise(name, payload);
+    public Task<IRealtimeChannel> JoinAsync(string topic, CancellationToken ct) { latest = topic; return Task.FromResult<IRealtimeChannel>(Channel(topic)); }
+}
+
+sealed class BridgeChannel(string topic) : IRealtimeChannel
 {
     public ConcurrentQueue<(string Event, JsonObject Payload)> Out { get; } = new();
-    public string Topic => "bench";
-    public bool Connected => true;
+    public string Topic => topic;
     public event Action<string, JsonObject>? Broadcast;
     public void Raise(string name, JsonObject payload) => Broadcast?.Invoke(name, payload);
-    public Task<IRealtimeChannel> JoinAsync(string topic, CancellationToken ct) => Task.FromResult<IRealtimeChannel>(this);
     public Task SendAsync(string eventName, JsonObject payload, CancellationToken ct) { Out.Enqueue((eventName, payload)); return Task.CompletedTask; }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

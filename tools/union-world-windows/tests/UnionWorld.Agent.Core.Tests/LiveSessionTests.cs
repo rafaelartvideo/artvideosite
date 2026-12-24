@@ -271,6 +271,34 @@ public class LiveSessionTests
     }
 
     [Fact]
+    public async Task Pedido_que_chega_com_a_sessao_anterior_fechando_comeca_em_seguida()
+    {
+        var rig = new Rig();
+        var peer = await rig.ConnectAsync();
+        var segunda = Guid.Parse("99999999-2222-3333-4444-555555555555");
+        rig.Manager.Start(segunda); // chega antes de a primeira terminar
+        rig.Manager.Stop("server_end", Session);
+        await Until(() => rig.Gateway.Calls.Count(c => c == "workstation_live_accept_v1") == 2);
+        Assert.Equal(segunda.ToString(), rig.Gateway.LastArgs["workstation_live_accept_v1"]["p_session_id"]!.GetValue<string>());
+        Assert.True(peer.Disposed);
+        rig.Manager.Stop("test");
+        await rig.Manager.WaitIdleAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Encerrar_pela_pessoa_no_computador_descarta_o_pedido_em_espera()
+    {
+        var rig = new Rig();
+        await rig.ConnectAsync();
+        rig.Manager.Start(Guid.Parse("99999999-2222-3333-4444-555555555555"));
+        rig.Manager.Stop("local_user");
+        await rig.Manager.WaitIdleAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(100);
+        Assert.False(rig.Manager.Busy);
+        Assert.Equal(1, rig.Gateway.Calls.Count(c => c == "workstation_live_accept_v1"));
+    }
+
+    [Fact]
     public async Task Sessao_nao_aceita_nao_abre_indicador_nem_conexao()
     {
         var rig = new Rig(accept: false);

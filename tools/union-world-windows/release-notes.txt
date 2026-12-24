@@ -4,3 +4,4 @@
 - Suporte remoto autorizado: controle de mouse e teclado, área de transferência e envio de arquivos, somente depois de a pessoa no computador tocar em "Permitir".
 - A pessoa no computador pode encerrar a transmissão a qualquer momento, pelo aviso na tela, pelo ícone na bandeja ou pelo aplicativo.
 - Aviso de transmissão configurável pela empresa (completo, discreto ou desativado). Sessões de suporte remoto sempre mostram o aviso.
+- Novo pedido de transmissão feito enquanto a anterior ainda encerrava não é mais perdido.
