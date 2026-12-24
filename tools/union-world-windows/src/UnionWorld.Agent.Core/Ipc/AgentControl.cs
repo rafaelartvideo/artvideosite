@@ -12,6 +12,7 @@ public interface IAgentControlHandler
     JsonObject Snapshot();
     void CheckUpdates();
     void ApproveUpdate();
+    void EndLive() { }
 }
 
 /// <summary>
@@ -70,6 +71,7 @@ public static class AgentPipe
                 case "snapshot": return new JsonObject { ["ok"] = true, ["data"] = handler.Snapshot() };
                 case "update_check": handler.CheckUpdates(); return new JsonObject { ["ok"] = true };
                 case "update_approve": handler.ApproveUpdate(); return new JsonObject { ["ok"] = true };
+                case "live_end": handler.EndLive(); return new JsonObject { ["ok"] = true };
                 default: return new JsonObject { ["ok"] = false, ["error"] = "unknown_command" };
             }
         }

@@ -51,7 +51,18 @@ sealed class FakeScreen : IScreenCapture
         return new RawFrame(new byte[16 * 8 * 4], 16, 8, true);
     }
     public void Release() => Interlocked.Increment(ref Released);
-    public IReadOnlyList<MonitorInfo> Monitors() => new[] { new MonitorInfo(0, "A", 1920, 1080, true), new MonitorInfo(1, "B", 1280, 720, false) };
+    public List<MonitorInfo> Displays = new() { new MonitorInfo(0, "A", 1920, 1080, true), new MonitorInfo(1, "B", 1280, 720, false) };
+    public IReadOnlyList<MonitorInfo> Monitors() => Displays.ToList();
+    public bool Changing = true;
+    public ConcurrentQueue<(int Monitor, int Width)> Asked { get; } = new();
+    public bool CaptureInto(int monitorIndex, int maxWidth, VideoFrame target, out bool changed)
+    {
+        Interlocked.Increment(ref RawCaptures);
+        Asked.Enqueue((monitorIndex, maxWidth));
+        target.Ensure(16, 8, target.Layout);
+        changed = Changing;
+        return true;
+    }
     public ScreenFrame? Capture(int monitorIndex, int maxWidth, int quality)
     {
         Interlocked.Increment(ref Captures);
@@ -62,8 +73,8 @@ sealed class FakeScreen : IScreenCapture
 
 sealed class FakeIndicator : ISharingIndicator
 {
-    public int Shown, Hidden; public string? Viewer, Notice;
-    public void Show(string viewer, string notice) { Shown++; Viewer = viewer; Notice = notice; }
+    public int Shown, Hidden; public string? Viewer, Notice; public NoticeMode Mode; public bool Control;
+    public void Show(string viewer, string notice, NoticeMode mode = NoticeMode.Full, bool remoteControl = false) { Shown++; Viewer = viewer; Notice = notice; Mode = mode; Control = remoteControl; }
     public void Hide() => Hidden++;
 }
 
@@ -79,11 +90,13 @@ sealed class FakePeer : IRtcPeer
     public bool Disposed; public string? Offer; public int Candidates; public bool AutoAck = true;
     public long BufferedBytes => 0;
     public string? VideoCodec { get; set; }
-    public ConcurrentQueue<(int Kbps, int Fps)> Video { get; } = new();
-    public int SendVideo(RawFrame frame, int targetKbps, int fps) { Video.Enqueue((targetKbps, fps)); return 1200; }
-    public Task<string> AnswerAsync(string offerSdp, IReadOnlyList<IceServer> servers, bool relayOnly, CancellationToken ct)
+    public ConcurrentQueue<TimeSpan> Video { get; } = new();
+    public int SendSample(ReadOnlyMemory<byte> sample, TimeSpan duration) { Video.Enqueue(duration); return sample.Length; }
+    public IReadOnlyList<string> Codecs = Array.Empty<string>();
+    public void Binaries(byte[] data) => BinaryMessage?.Invoke(data);
+    public Task<string> AnswerAsync(string offerSdp, IReadOnlyList<IceServer> servers, bool relayOnly, IReadOnlyList<string> codecs, CancellationToken ct)
     {
-        Offer = offerSdp; Servers = servers;
+        Offer = offerSdp; Servers = servers; Codecs = codecs;
         LocalCandidate?.Invoke("candidate:1 1 udp 1 10.0.0.1 5000 typ host", "0", 0);
         Task.Run(() => { StateChanged?.Invoke("connected"); ChannelOpened?.Invoke(); });
         return Task.FromResult("v=0 answer");
@@ -107,7 +120,31 @@ sealed class FakePeers : IRtcPeerFactory
 {
     public FakePeer? Last;
     public bool Video;
-    public IRtcPeer Create() => Last = new FakePeer { VideoCodec = Video ? "vp8" : null };
+    public string Codec = "vp8";
+    public IRtcPeer Create() => Last = new FakePeer { VideoCodec = Video ? Codec : null };
+}
+
+sealed class FakeEncoder(string codec, FakeEncoders owner) : IVideoEncoder
+{
+    public string Codec => codec;
+    public string Name => codec == "h264" ? "h264 sw" : "vp8";
+    public bool Hardware => false;
+    public ReadOnlyMemory<byte> Encode(VideoFrame frame, int kbps, int fps, bool keyFrame)
+    {
+        if (owner.Fail) throw new InvalidOperationException("codificador quebrado");
+        owner.Encoded.Enqueue((codec, kbps, fps));
+        return new byte[1200];
+    }
+    public void Dispose() => Interlocked.Increment(ref owner.Disposed);
+}
+
+sealed class FakeEncoders : IVideoEncoderFactory
+{
+    public VideoSupport Support { get; set; } = VideoSupport.Vp8Only;
+    public bool Fail; public int Disposed;
+    public ConcurrentQueue<(string Codec, int Kbps, int Fps)> Encoded { get; } = new();
+    public FrameLayout LayoutFor(string codec) => codec == "h264" ? FrameLayout.Nv12 : FrameLayout.I420;
+    public IVideoEncoder Create(string codec, bool allowHardware, int width, int height, int fps, int kbps) => new FakeEncoder(codec, this);
 }
 
 public class LiveSessionTests
@@ -121,6 +158,7 @@ public class LiveSessionTests
         public FakeScreen Screen = new();
         public FakeIndicator Indicator = new();
         public FakePeers Peers = new();
+        public FakeEncoders Encoders = new();
         public string ReportStatus = "active";
         public LiveSessionManager Manager;
         public Rig(bool accept = true)
@@ -133,7 +171,7 @@ public class LiveSessionTests
                 "workstation_live_report_v1" => JsonNode.Parse("{\"status\":\"" + ReportStatus + "\"}"),
                 _ => null,
             };
-            Manager = new LiveSessionManager(Gateway, Realtime, Screen, Indicator, Peers) { ReportEvery = TimeSpan.FromMilliseconds(80) };
+            Manager = new LiveSessionManager(Gateway, Realtime, Screen, Indicator, Peers, null, Encoders) { ReportEvery = TimeSpan.FromMilliseconds(80) };
         }
         public FakeChannel Channel => Realtime.Channels[$"wslive:{Session}"];
         public async Task<FakePeer> ConnectAsync()
@@ -192,6 +230,7 @@ public class LiveSessionTests
         rig.Channel.Raise("offer", new JsonObject { ["sdp"] = "v=0 offer" });
         await Until(() => rig.Peers.Last is { } p && p.Video.Count >= 2);
         var peer = rig.Peers.Last!;
+        Assert.Equal(new[] { "vp8" }, peer.Codecs);
         Assert.Contains(peer.Text, t => t.Contains("\"hello\"") && t.Contains("\"encoder\":\"vp8\""));
         Assert.True(peer.Binary.IsEmpty, "com vídeo negociado nenhum quadro JPEG vai pelo canal de dados");
         Assert.Equal(0, rig.Screen.Captures);
@@ -209,12 +248,12 @@ public class LiveSessionTests
         rig.Manager.Start(Session);
         await Until(() => rig.Realtime.Channels.ContainsKey($"wslive:{Session}"));
         rig.Channel.Raise("offer", new JsonObject { ["sdp"] = "v=0 offer" });
-        await Until(() => rig.Peers.Last is { } p && p.Video.Count >= 1);
+        await Until(() => rig.Encoders.Encoded.Count >= 1);
         var peer = rig.Peers.Last!;
-        peer.Video.TryPeek(out var before);
+        rig.Encoders.Encoded.TryPeek(out var before);
         for (var i = 0; i < 4; i++) peer.Viewer("""{"t":"rx","loss":0.12,"jitter":400,"rtt":900}""");
-        await Until(() => peer.Video.Any(v => v.Kbps < before.Kbps));
-        Assert.True(peer.Video.Last().Kbps >= 80);
+        await Until(() => rig.Encoders.Encoded.Any(v => v.Kbps < before.Kbps));
+        Assert.True(rig.Encoders.Encoded.Last().Kbps >= 80);
         rig.Manager.Stop("test");
         await rig.Manager.WaitIdleAsync(TimeSpan.FromSeconds(5));
     }
@@ -223,7 +262,7 @@ public class LiveSessionTests
     public async Task Video_sem_relatorios_do_visualizador_encerra_por_travamento()
     {
         var rig = new Rig(); rig.Peers.Video = true;
-        var manager = new LiveSessionManager(rig.Gateway, rig.Realtime, rig.Screen, rig.Indicator, rig.Peers) { StallTimeout = TimeSpan.FromMilliseconds(300), ReportEvery = TimeSpan.FromSeconds(30) };
+        var manager = new LiveSessionManager(rig.Gateway, rig.Realtime, rig.Screen, rig.Indicator, rig.Peers, null, rig.Encoders) { StallTimeout = TimeSpan.FromMilliseconds(300), ReportEvery = TimeSpan.FromSeconds(30) };
         manager.Start(Session);
         await Until(() => rig.Realtime.Channels.ContainsKey($"wslive:{Session}"));
         rig.Channel.Raise("offer", new JsonObject { ["sdp"] = "v=0 offer" });

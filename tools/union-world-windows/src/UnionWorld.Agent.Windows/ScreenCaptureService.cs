@@ -77,6 +77,34 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
         }
     }
 
+    public bool CaptureInto(int monitorIndex, int maxWidth, VideoFrame target, out bool changed)
+    {
+        changed = false;
+        var screens = Screen.AllScreens;
+        if (monitorIndex < 0 || monitorIndex >= screens.Length) return false;
+        if (!DesktopAccessible()) { Release(); return false; }
+        if (!WgcUsable) { LastBackend = "gdi"; return gdi.CaptureInto(monitorIndex, maxWidth, target, out changed); }
+        try
+        {
+            WgcMonitorSession session;
+            lock (gate)
+            {
+                if (sessions.TryGetValue(monitorIndex, out var existing) && existing.IsClosed) { existing.Dispose(); sessions.Remove(monitorIndex); }
+                if (!sessions.TryGetValue(monitorIndex, out session!)) sessions[monitorIndex] = session = new WgcMonitorSession(screens[monitorIndex].Bounds);
+            }
+            var ok = session.ReadInto(maxWidth, TimeSpan.FromMilliseconds(1500), target, out changed);
+            if (ok) { wgcFailures = 0; LastBackend = "wgc"; }
+            return ok;
+        }
+        catch (Exception e)
+        {
+            wgcFailures++; log("captura: WGC falhou (" + e.GetType().Name + ": " + e.Message + "); usando GDI");
+            DropSession(monitorIndex);
+            LastBackend = "gdi";
+            return gdi.CaptureInto(monitorIndex, maxWidth, target, out changed);
+        }
+    }
+
     public ScreenFrame? Capture(int monitorIndex, int maxWidth, int quality)
     {
         var raw = CaptureRaw(monitorIndex, maxWidth);

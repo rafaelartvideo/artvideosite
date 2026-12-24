@@ -1,112 +1,297 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json.Nodes;
+using UnionWorld.Agent.Core;
 using UnionWorld.Agent.Core.Live;
 using UnionWorld.Agent.Rtc;
 using UnionWorld.Agent.Windows;
 
-// Uso: BrowserHarness <caminho do navegador> [segundos]. Abre o navegador (headless) numa página que pede vídeo VP8 + canal de dados como o
-// visualizador do CRM, conecta ao SipSorceryPeer, transmite a tela real (WGC → VP8) com adaptação por relatório "rx" e imprime o que o
-// navegador mediu. Loopback no mesmo computador: valida a interoperabilidade com um navegador real, não a rede entre máquinas.
-var browser = args.Length > 0 ? args[0] : @"C:\Program Files\Google\Chrome\Application\chrome.exe";
-var seconds = args.Length > 1 ? int.Parse(args[1]) : 12;
-const string prefix = "http://127.0.0.1:5199/";
+// Medição ponta a ponta: LiveSessionManager real -> WebRTC -> navegador real (headless), no mesmo computador.
+// Uso: BrowserHarness [--seconds 10] [--codec auto|vp8] [--fps 30] [--width 0] [--kbps 16000] [--source synthetic|screen] [--mode view|support] [--browser <exe>]
+// O Supabase é substituído por um servidor local de sinalização. No modo suporte, mouse/teclado, área de transferência e arquivos usam
+// implementações de teste: nada é injetado neste computador e a área de transferência real não é lida nem alterada.
+// É loopback: valida codecs, protocolo e desempenho local, nunca a rede entre computadores.
+string Option(string name, string fallback) { var i = Array.IndexOf(args, "--" + name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback; }
+var seconds = int.Parse(Option("seconds", "10"));
+var codec = Option("codec", "auto");
+int maxFps = int.Parse(Option("fps", "30")), maxWidth = int.Parse(Option("width", "0")), maxKbps = int.Parse(Option("kbps", "16000"));
+var source = Option("source", "synthetic");
+var mode = Option("mode", "view");
+var browser = Option("browser", @"C:\Program Files\Google\Chrome\Application\chrome.exe");
+var port = int.Parse(Option("port", "5199"));
+var prefix = $"http://127.0.0.1:{port}/";
 
-var capture = new ScreenCaptureService();
-var peer = new SipSorceryPeer();
-var candidates = new ConcurrentQueue<string>();
-var report = new TaskCompletionSource<string>();
-var rxLog = new ConcurrentQueue<string>();
-var quality = new AdaptiveQuality(new LiveLimits(10, 1280, 60, 1500), LiveProfile.Full);
-var cts = new CancellationTokenSource();
-var opened = new TaskCompletionSource();
-peer.LocalCandidate += (c, mid, idx) => candidates.Enqueue(System.Text.Json.JsonSerializer.Serialize(new { candidate = c, sdpMid = mid, sdpMLineIndex = idx }));
-peer.ChannelOpened += () => opened.TrySetResult();
-peer.TextMessage += text =>
-{
-    if (ControlMessages.ParseViewer(text) is { Type: "rx" } m) { quality.ObserveVideo(m.Loss, m.JitterMs, m.RttMs); rxLog.Enqueue($"loss={m.Loss:F3} jitter={m.JitterMs:F0}ms rtt={m.RttMs:F0}ms nivel={quality.Level}"); }
-};
+IScreenCapture screen = source == "screen" ? new ScreenCaptureService() : new Synthetic();
+var realtime = new Bridge();
+var gateway = new Gateway(mode, codec, maxFps, maxWidth, maxKbps);
+var factory = new VideoEncoderFactory((w, h, f, k) => new Vp8Encoder(w, h, f, k), m => Console.WriteLine("codificador: " + m));
+var input = new RecordedInput();
+var clipboard = new MemoryClipboard();
+var files = new MemoryFiles();
+var support = new SupportServices(input, clipboard, files, new AutoConsent());
+var manager = new LiveSessionManager(gateway, realtime, screen, new QuietIndicator(), new SipSorceryPeerFactory(), m => Console.WriteLine("agente: " + m), factory, support);
+var report = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+using var cts = new CancellationTokenSource();
 
-const string html = """
-<!doctype html><meta charset="utf-8"><video id="v" autoplay muted playsinline></video><script>
+const string Page = """
+<!doctype html><meta charset="utf-8"><video id="v" autoplay muted playsinline></video><canvas id="c" width="64" height="36"></canvas><script>
 (async () => {
-  const log = [];
   const pc = new RTCPeerConnection({ iceServers: [] });
-  const caps = RTCRtpReceiver.getCapabilities('video').codecs.filter(c => c.mimeType.toLowerCase() === 'video/vp8');
-  const tx = pc.addTransceiver('video', { direction: 'recvonly' }); tx.setCodecPreferences(caps);
-  const dc = pc.createDataChannel('uw', { ordered: true });
-  pc.ontrack = e => { document.getElementById('v').srcObject = e.streams[0] ?? new MediaStream([e.track]); };
-  pc.onicecandidate = e => { if (e.candidate) fetch('/candidate', { method: 'POST', body: JSON.stringify({ candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex }) }); };
-  let prev = null; let hello = null;
-  dc.onmessage = e => { if (typeof e.data === 'string') { const m = JSON.parse(e.data); if (m.t === 'hello') hello = m; } };
+  const all = RTCRtpReceiver.getCapabilities('video').codecs;
+  const h264 = all.filter(c => c.mimeType === 'video/H264' && /packetization-mode=1/.test(c.sdpFmtpLine || '') && /profile-level-id=42/.test(c.sdpFmtpLine || ''));
+  const vp8 = all.filter(c => c.mimeType === 'video/VP8');
+  const tx = pc.addTransceiver('video', { direction: 'recvonly' }); tx.setCodecPreferences([...h264, ...vp8]);
+  const dc = pc.createDataChannel('uw', { ordered: true }); dc.binaryType = 'arraybuffer';
+  const video = document.getElementById('v');
+  pc.ontrack = e => { video.srcObject = e.streams[0] ?? new MediaStream([e.track]); };
+  const send = (event, payload) => fetch('/signal', { method: 'POST', body: JSON.stringify({ event, payload }) });
+  pc.onicecandidate = e => { if (e.candidate) send('ice', { candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex }); };
   const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-  const r = await fetch('/offer', { method: 'POST', body: offer.sdp });
-  await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
-  const poll = setInterval(async () => { const cs = await (await fetch('/candidates')).json(); for (const c of cs) await pc.addIceCandidate(c).catch(() => {}); }, 300);
-  dc.onopen = () => {
-    setInterval(async () => {
-      const stats = await pc.getStats(); let cur = null, rtt = 0;
-      stats.forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video') cur = { bytes: s.bytesReceived, packets: s.packetsReceived, lost: s.packetsLost, frames: s.framesDecoded, jitter: s.jitter, w: s.frameWidth, h: s.frameHeight, at: performance.now() };
-        if (s.type === 'candidate-pair' && s.state === 'succeeded' && typeof s.currentRoundTripTime === 'number') rtt = s.currentRoundTripTime * 1000; });
-      if (!cur) return;
-      let loss = 0; if (prev) { const p = cur.packets - prev.packets, l = Math.max(0, cur.lost - prev.lost); loss = p + l > 0 ? l / (p + l) : 0; }
-      prev = cur; dc.send(JSON.stringify({ t: 'rx', loss, jitter: Math.round(cur.jitter * 1000), rtt: Math.round(rtt) }));
-    }, 2000);
+  let offered = false, answered = false; const queued = [];
+  setInterval(async () => {
+    for (const s of await (await fetch('/signals')).json()) {
+      if (s.event === 'device_ready' && !offered) { offered = true; send('offer', { sdp: offer.sdp }); }
+      if (s.event === 'answer') { await pc.setRemoteDescription({ type: 'answer', sdp: s.payload.sdp }); answered = true; }
+      if (s.event === 'ice') queued.push(s.payload);
+    }
+    while (answered && queued.length) await pc.addIceCandidate(queued.shift()).catch(() => {});
+  }, 150);
+
+  const seen = { hello: null, stats: null, consent: [], clip: null, upload: null, download: { size: 0, chunks: 0, done: false, bad: 0 } };
+  const say = m => dc.send(JSON.stringify(m));
+  let supportDone = false;
+  const support = () => {
+    if (supportDone) return; supportDone = true;
+    say({ t: 'in', k: 'mm', x: 0.25, y: 0.5 }); say({ t: 'in', k: 'md', x: 0.25, y: 0.5, b: 0 }); say({ t: 'in', k: 'mu', x: 0.25, y: 0.5, b: 0 });
+    say({ t: 'in', k: 'wh', x: 0.5, y: 0.5, dy: 120 }); say({ t: 'in', k: 'kd', c: 'KeyA', key: 'a', m: 0 }); say({ t: 'in', k: 'ku', c: 'KeyA', key: 'a', m: 0 });
+    say({ t: 'clip', op: 'set', text: 'do visualizador' }); say({ t: 'clip', op: 'get' });
+    say({ t: 'file', op: 'offer', id: 1, name: '..\\..\\enviado.bin', size: 50000 });
+    say({ t: 'file', op: 'request', id: 2 });
   };
-  setTimeout(async () => {
-    const stats = await pc.getStats(); const out = { hello, pairs: [] };
-    stats.forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video') out.video = { framesDecoded: s.framesDecoded, framesDropped: s.framesDropped, w: s.frameWidth, h: s.frameHeight, bytes: s.bytesReceived, packetsLost: s.packetsLost, codecId: s.codecId, fps: s.framesPerSecond };
-      if (s.type === 'codec') out.pairs.push(s.mimeType); });
-    const v = document.getElementById('v'); out.videoElement = { w: v.videoWidth, h: v.videoHeight, paused: v.paused };
-    await fetch('/report', { method: 'POST', body: JSON.stringify(out) }); clearInterval(poll);
-  }, __MS__);
+  const upload = () => {
+    const data = new Uint8Array(50000); for (let i = 0; i < data.length; i++) data[i] = i % 251;
+    for (let at = 0; at < data.length; at += 12000) {
+      const part = data.subarray(at, at + 12000), msg = new Uint8Array(6 + part.length);
+      msg[0] = 0x55; msg[1] = 0x46; new DataView(msg.buffer).setUint32(2, 1); msg.set(part, 6); dc.send(msg);
+    }
+    say({ t: 'file', op: 'end', id: 1 });
+  };
+  dc.onmessage = e => {
+    if (typeof e.data !== 'string') {
+      const b = new Uint8Array(e.data);
+      if (b[0] === 0x55 && b[1] === 0x46) { for (let i = 6; i < b.length; i++) if (b[i] !== (seen.download.size + i - 6) % 241) seen.download.bad++; seen.download.size += b.length - 6; seen.download.chunks++; }
+      return;
+    }
+    const m = JSON.parse(e.data);
+    if (m.t === 'hello') seen.hello = m;
+    if (m.t === 'stats') seen.stats = m;
+    if (m.t === 'consent') seen.consent.push(m.state);
+    if (m.t === 'clip') seen.clip = m.text;
+    if (m.t === 'file' && m.id === 1 && m.op === 'accept') upload();
+    if (m.t === 'file' && m.id === 1 && m.op !== 'accept') seen.upload = m.op + (m.reason ? ':' + m.reason : '');
+    if (m.t === 'file' && m.id === 2 && m.op === 'end') seen.download.done = true;
+    if ((m.t === 'consent' && m.state === 'granted') || (m.t === 'grants' && m.grants.input)) setTimeout(support, 200);
+  };
+
+  const picture = () => {
+    const g = document.getElementById('c').getContext('2d', { willReadFrequently: true }); g.drawImage(video, 0, 0, 64, 36);
+    const d = g.getImageData(0, 0, 64, 36).data; let sum = 0, min = 255, max = 0;
+    for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += y; if (y < min) min = y; if (y > max) max = y; }
+    return { mean: Math.round(sum / (d.length / 4)), min: Math.round(min), max: Math.round(max) };
+  };
+  const read = async () => {
+    let v = null, rtt = 0; const st = await pc.getStats();
+    st.forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video') v = s; if (s.type === 'candidate-pair' && s.state === 'succeeded') rtt = (s.currentRoundTripTime || 0) * 1000; });
+    return v ? { at: performance.now(), frames: v.framesDecoded, bytes: v.bytesReceived, packets: v.packetsReceived, lost: v.packetsLost, jitter: v.jitter, w: v.frameWidth, h: v.frameHeight,
+      dropped: v.framesDropped, decode: v.totalDecodeTime, codec: v.codecId ? st.get(v.codecId)?.mimeType : null, rtt, decoder: v.decoderImplementation, key: v.keyFramesDecoded, freezes: v.freezeCount, pli: v.pliCount } : null;
+  };
+  let prev = null;
+  setInterval(async () => {
+    if (dc.readyState !== 'open') return;
+    const c = await read(); if (!c) return; let loss = 0;
+    if (prev) { const p = c.packets - prev.packets, l = Math.max(0, c.lost - prev.lost); loss = p + l > 0 ? l / (p + l) : 0; }
+    prev = c; say({ t: 'rx', loss, jitter: Math.round(c.jitter * 1000), rtt: Math.round(c.rtt) });
+  }, 2000);
+  await new Promise(r => setTimeout(r, 7000)); const a = await read();
+  await new Promise(r => setTimeout(r, __MS__)); const b = await read();
+  const secs = a && b ? (b.at - a.at) / 1000 : 0, frames = secs ? b.frames - a.frames : 0;
+  await fetch('/report', { method: 'POST', body: JSON.stringify(!secs ? { error: 'sem vídeo', a, b, ice: pc.iceConnectionState, pcState: pc.connectionState, seen: seen.stats } : {
+    codec: b.codec, decoder: b.decoder, width: b.w, height: b.h, fps: +(frames / secs).toFixed(1), kbps: Math.round((b.bytes - a.bytes) * 8 / 1000 / secs),
+    decode_ms: frames ? +((b.decode - a.decode) * 1000 / frames).toFixed(1) : null, dropped: b.dropped - a.dropped, lost: b.lost - a.lost, keyframes: b.key, pli: b.pli, freezes: b.freezes,
+    picture: picture(), agent: seen.stats, hello: seen.hello && { mode: seen.hello.mode, encoder: seen.hello.encoder, displays: seen.hello.displays },
+    support: { consent: seen.consent, clip: seen.clip, upload: seen.upload, download: seen.download } }) });
 })();
 </script>
 """;
 
 var listener = new HttpListener(); listener.Prefixes.Add(prefix); listener.Start();
-var server = Task.Run(async () =>
+_ = Task.Run(async () =>
 {
     while (!cts.IsCancellationRequested)
     {
-        HttpListenerContext ctx; try { ctx = await listener.GetContextAsync(); } catch { break; }
+        HttpListenerContext ctx; try { ctx = await listener.GetContextAsync(); } catch (Exception) { break; }
         try
         {
             var path = ctx.Request.Url!.AbsolutePath; string body;
             using (var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8)) body = await reader.ReadToEndAsync();
-            string response = "";
-            if (path == "/") { response = html.Replace("__MS__", ((seconds - 3) * 1000).ToString()); ctx.Response.ContentType = "text/html; charset=utf-8"; }
-            else if (path == "/offer") response = await peer.AnswerAsync(body, Array.Empty<IceServer>(), false, default);
-            else if (path == "/candidate") { var n = System.Text.Json.Nodes.JsonNode.Parse(body)!; peer.AddRemoteCandidate(n["candidate"]!.GetValue<string>(), n["sdpMid"]?.GetValue<string>(), n["sdpMLineIndex"]?.GetValue<int>()); }
-            else if (path == "/candidates") { var list = new List<string>(); while (candidates.TryDequeue(out var c)) list.Add(c); response = "[" + string.Join(",", list) + "]"; }
-            else if (path == "/report") { report.TrySetResult(body); }
+            var response = "";
+            if (path == "/") { response = Page.Replace("__MS__", (seconds * 1000).ToString()); ctx.Response.ContentType = "text/html; charset=utf-8"; }
+            else if (path == "/signal") { var n = JsonNode.Parse(body)!.AsObject(); realtime.Raise(n["event"]!.GetValue<string>(), (JsonObject)n["payload"]!.DeepClone()); }
+            else if (path == "/signals") { var list = new JsonArray(); while (realtime.Out.TryDequeue(out var s)) list.Add(new JsonObject { ["event"] = s.Event, ["payload"] = s.Payload.DeepClone() }); response = list.ToJsonString(); }
+            else if (path == "/report") report.TrySetResult(body);
             var bytes = Encoding.UTF8.GetBytes(response); ctx.Response.OutputStream.Write(bytes); ctx.Response.Close();
         }
-        catch (Exception e) { Console.WriteLine("http: " + e.Message); try { ctx.Response.StatusCode = 500; ctx.Response.Close(); } catch { } }
+        catch (Exception e) { Console.WriteLine("http: " + e.Message); }
     }
 });
 
-var process = Process.Start(new ProcessStartInfo(browser, $"--headless=new --disable-gpu --autoplay-policy=no-user-gesture-required --disable-features=WebRtcHideLocalIpsWithMdns --user-data-dir=\"{Path.Combine(Path.GetTempPath(), "uw-harness-profile")}\" --no-first-run {prefix}") { UseShellExecute = false })!;
-Console.WriteLine("navegador iniciado (pid " + process.Id + ")");
-await opened.Task.WaitAsync(TimeSpan.FromSeconds(30));
-Console.WriteLine("canal de dados aberto; transmitindo a tela por " + seconds + " s");
-var sw = Stopwatch.StartNew(); long totalBytes = 0; var frames = 0; var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
-var nullRaw = 0; var zeroSend = 0; peer.StateChanged += s => Console.WriteLine("peer: " + s); var levels = new SortedSet<int>(); var kbpsSeen = new List<int>();
-while (sw.Elapsed < TimeSpan.FromSeconds(seconds) && !report.Task.IsCompleted)
-{
-    var target = quality.Current();
-    var raw = capture.CaptureRaw(0, target.Width);
-    if (raw is null) nullRaw++; if (raw is not null) { var n = peer.SendVideo(raw, target.Kbps, target.Fps); if (n == 0) zeroSend++; if (n > 0) { totalBytes += n; frames++; } levels.Add(quality.Level); kbpsSeen.Add(target.Kbps); }
-    await Task.Delay(1000 / Math.Max(1, target.Fps));
-}
-var json = await Task.WhenAny(report.Task, Task.Delay(8000)) == report.Task ? report.Task.Result : "(sem relatório do navegador)";
-var cpu = (Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalMilliseconds / sw.ElapsedMilliseconds / Environment.ProcessorCount * 100;
-Console.WriteLine("RELATORIO_NAVEGADOR " + json);
-Console.WriteLine($"DIAG raw_nulos={nullRaw} envio_zero={zeroSend} codec={peer.VideoCodec} ice={peer.Stats().IceState} erro={peer.LastVideoError}");
-Console.WriteLine($"ENVIO quadros={frames} kbps={totalBytes * 8 / 1000 / Math.Max(1, (int)sw.Elapsed.TotalSeconds)} cpu_agente={cpu:F1}% niveis={string.Join(",", levels)} kbps_alvo_min={(kbpsSeen.Count > 0 ? kbpsSeen.Min() : 0)}");
-foreach (var line in rxLog.TakeLast(3)) Console.WriteLine("RX " + line);
+var profileDir = Path.Combine(Path.GetTempPath(), "uw-harness-profile-" + port);
+var process = Process.Start(new ProcessStartInfo(browser, $"--headless=new --autoplay-policy=no-user-gesture-required --disable-features=WebRtcHideLocalIpsWithMdns --user-data-dir=\"{profileDir}\" --no-first-run {prefix}") { UseShellExecute = false })!;
+var self = Process.GetCurrentProcess();
+manager.Start(Guid.NewGuid());
+await Task.Delay(7000);
+self.Refresh();
+var cpu0 = self.TotalProcessorTime; var alloc0 = GC.GetTotalAllocatedBytes(); var sw = Stopwatch.StartNew(); var peak = 0L;
+while (!report.Task.IsCompleted && sw.Elapsed.TotalSeconds < seconds + 20) { await Task.Delay(250); self.Refresh(); peak = Math.Max(peak, self.WorkingSet64); }
+var cpu = (self.TotalProcessorTime - cpu0).TotalMilliseconds / sw.ElapsedMilliseconds / Environment.ProcessorCount * 100;
+var alloc = (GC.GetTotalAllocatedBytes() - alloc0) / sw.Elapsed.TotalSeconds / 1e6;
+Console.WriteLine($"RESULTADO codec={codec} limites={maxFps}fps/{(maxWidth == 0 ? "nativa" : maxWidth + "px")}/{maxKbps}kbps fonte={source} modo={mode}");
+Console.WriteLine("NAVEGADOR " + (report.Task.IsCompleted ? report.Task.Result : "(sem relatório)"));
+Console.WriteLine($"PROCESSO cpu={cpu:F1}% da máquina alocação={alloc:F0} MB/s memória_pico={peak / 1e6:F0} MB");
+manager.Stop("bench"); await manager.WaitIdleAsync(TimeSpan.FromSeconds(8));
+if (mode == "support")
+    Console.WriteLine($"SUPORTE comandos={string.Join(",", input.Applied)} soltou_ao_final={input.Released > 0} área_de_transferência={clipboard.Value} arquivo={files.SavedName}:{files.Bytes} íntegro={files.Intact} registros={string.Join(" ", gateway.Audit)}");
+Console.WriteLine($"ENCERRAMENTO motivo={gateway.EndReason}");
 cts.Cancel(); listener.Stop();
-try { process.Kill(true); } catch { }
-await peer.DisposeAsync(); capture.Dispose();
-return json.Contains("\"framesDecoded\"") ? 0 : 1;
+try { process.Kill(true); } catch (Exception) { }
+(screen as IDisposable)?.Dispose();
+return report.Task.IsCompleted ? 0 : 1;
+
+sealed class Gateway(string mode, string codec, int fps, int width, int kbps) : IDeviceGateway
+{
+    public ConcurrentQueue<string> Audit { get; } = new();
+    public string? EndReason;
+    JsonObject Grants() => new() { ["input"] = mode == "support", ["clipboard"] = mode == "support", ["files_send"] = mode == "support", ["files_receive"] = mode == "support" };
+    public Task<string> AccessTokenAsync(CancellationToken ct) => Task.FromResult("t");
+    public Task<JsonNode?> RpcAsync(string function, JsonObject a, CancellationToken ct)
+    {
+        JsonNode? result = function switch
+        {
+            "workstation_live_accept_v1" => new JsonObject
+            {
+                ["ok"] = true, ["topic"] = "bench", ["monitor"] = 0, ["profile"] = "auto", ["viewer"] = "Bancada", ["mode"] = mode, ["grants"] = Grants(),
+                ["settings"] = new JsonObject
+                {
+                    ["max_fps"] = 15, ["max_width"] = 1920, ["quality"] = 60, ["max_kbps"] = 6000,
+                    ["v2"] = new JsonObject { ["fps"] = fps, ["width"] = width, ["kbps"] = kbps, ["codec"] = codec, ["preset"] = "normal", ["hw"] = true, ["adaptive"] = true, ["notice_mode"] = "full" },
+                },
+            },
+            "workstation_remote_consent_v1" => new JsonObject { ["ok"] = true, ["grants"] = Grants() },
+            "workstation_live_report_v1" => new JsonObject { ["status"] = "active", ["mode"] = mode, ["grants"] = Grants() },
+            "workstation_remote_event_v1" => JsonValue.Create(true),
+            _ => new JsonObject { ["ok"] = true },
+        };
+        if (function == "workstation_remote_event_v1") Audit.Enqueue(string.Join(":", a.Select(p => p.Value?.ToString()).Skip(1)));
+        if (function == "workstation_live_end_v1") EndReason = a["p_reason"]?.GetValue<string>();
+        return Task.FromResult(result);
+    }
+    public Task<JsonObject?> FunctionAsync(string name, JsonObject body, CancellationToken ct) => Task.FromResult<JsonObject?>(new JsonObject { ["iceServers"] = new JsonArray() });
+    public Task<JsonObject?> UploadCaptureAsync(ReadOnlyMemory<byte> jpeg, JsonObject meta, CancellationToken ct) => Task.FromResult<JsonObject?>(null);
+}
+
+sealed class Bridge : IRealtimeConnection, IRealtimeChannel
+{
+    public ConcurrentQueue<(string Event, JsonObject Payload)> Out { get; } = new();
+    public string Topic => "bench";
+    public bool Connected => true;
+    public event Action<string, JsonObject>? Broadcast;
+    public void Raise(string name, JsonObject payload) => Broadcast?.Invoke(name, payload);
+    public Task<IRealtimeChannel> JoinAsync(string topic, CancellationToken ct) => Task.FromResult<IRealtimeChannel>(this);
+    public Task SendAsync(string eventName, JsonObject payload, CancellationToken ct) { Out.Enqueue((eventName, payload)); return Task.CompletedTask; }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+sealed class QuietIndicator : ISharingIndicator
+{
+    public void Show(string viewer, string notice, NoticeMode mode = NoticeMode.Full, bool remoteControl = false) => Console.WriteLine($"aviso local: {mode} controle={remoteControl}");
+    public void Hide() => Console.WriteLine("aviso local: fechado");
+}
+
+sealed class AutoConsent : IConsentPrompt
+{
+    public async Task<bool> AskAsync(string viewer, SupportGrants requested, TimeSpan timeout, CancellationToken ct) { await Task.Delay(1000, ct); return true; }
+}
+
+sealed class RecordedInput : IRemoteInput
+{
+    public ConcurrentQueue<string> Applied { get; } = new();
+    public int Released;
+    public void Apply(RemoteInputEvent input, MonitorInfo monitor) => Applied.Enqueue(input.Kind);
+    public void ReleaseAll() => Interlocked.Increment(ref Released);
+}
+
+sealed class MemoryClipboard : ILocalClipboard
+{
+    public string Value = "do computador";
+    public string? GetText() => Value;
+    public void SetText(string text) => Value = text;
+}
+
+sealed class MemoryFiles : ILocalFiles
+{
+    readonly MemoryStream content = new();
+    public string? SavedName; public long Bytes; public bool Intact;
+    public (Stream Content, string SavedName, Action Discard) Create(string suggestedName) => (content, WindowsFiles.Sanitize(suggestedName), () => content.SetLength(0));
+    public Task<LocalFile?> PickAsync(string viewer, CancellationToken ct) =>
+        Task.FromResult<LocalFile?>(new LocalFile("do-computador.bin", new MemoryStream(Enumerable.Range(0, 40_000).Select(i => (byte)(i % 241)).ToArray())));
+    public void Saved(string savedName)
+    {
+        var data = content.ToArray();
+        SavedName = savedName; Bytes = data.Length; Intact = data.Select((b, i) => b == i % 251).All(x => x);
+    }
+}
+
+/// <summary>Conteúdo parecido com uma tela (texto rolando), em movimento contínuo, passando pela mesma conversão de cor da captura real.</summary>
+sealed class Synthetic : IScreenCapture
+{
+    const int Width = 1920, Height = 1080;
+    byte[]? tall; int offset;
+    public string Backend => "synthetic";
+    public void Release() { }
+    public IReadOnlyList<MonitorInfo> Monitors() => new[] { new MonitorInfo(0, "Sintético", Width, Height, true) };
+    public ScreenFrame? Capture(int monitorIndex, int maxWidth, int quality) => null;
+    public RawFrame? CaptureRaw(int monitorIndex, int maxWidth) => null;
+
+    public unsafe bool CaptureInto(int monitorIndex, int maxWidth, VideoFrame target, out bool changed)
+    {
+        tall ??= Build();
+        offset = (offset + 4) % Height;
+        fixed (byte* data = tall) FrameConverter.FromBgra((IntPtr)(data + offset * Width * 4), Width, Height, Width * 4, maxWidth, target.Layout, target);
+        changed = true;
+        return true;
+    }
+
+    static byte[] Build()
+    {
+        using var bmp = new Bitmap(Width, Height * 2, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.White);
+            using var font = new Font("Consolas", 11);
+            var rnd = new Random(7);
+            for (var y = 0; y < Height * 2; y += 18)
+                g.DrawString($"{y % Height:D5}  Ordem de serviço {rnd.Next(1000, 9999)} - cliente aguardando orçamento - R$ {rnd.Next(10, 900)},00  " + new string('=', rnd.Next(5, 60)), font, y % 90 == 0 ? Brushes.DarkBlue : Brushes.Black, 8, y);
+            for (var i = 0; i < 12; i++) g.FillRectangle(i % 2 == 0 ? Brushes.SteelBlue : Brushes.Gainsboro, Width * 2 / 3, i * Height / 6, Width / 4, Height / 12);
+        }
+        var data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        var bytes = new byte[Width * Height * 2 * 4];
+        Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+        bmp.UnlockBits(data);
+        return bytes;
+    }
+}

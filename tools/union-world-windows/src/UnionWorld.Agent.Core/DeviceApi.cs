@@ -163,8 +163,7 @@ public sealed class SupabaseDeviceApi(HttpClient http, DeviceCredentials credent
         if (live?["pending"] is JsonArray items)
             foreach (var item in items.Take(4))
                 if (item is JsonValue v && v.TryGetValue<string>(out var text) && Guid.TryParse(text, out var id)) pending.Add(id);
-        var limits = new LiveLimits(Math.Clamp(I(live, "max_fps", 5), 1, 15), Math.Clamp(I(live, "max_width", 1280), 320, 1920),
-            Math.Clamp(I(live, "quality", 55), 25, 90), Math.Clamp(I(live, "max_kbps", 1500), 100, 6000));
+        var limits = LiveLimitsParser.Parse(live, LiveLimits.Default);
         var notice = screen["notice"] is JsonValue n && n.TryGetValue<string>(out var text2) && !string.IsNullOrWhiteSpace(text2) ? text2 : ScreenSync.DefaultNotice;
         return new ScreenSync(B(live, "enabled", false), pending, limits, B(capture, "enabled", false),
             Math.Clamp(I(capture, "interval_seconds", 300), 60, 3600), Math.Clamp(I(capture, "max_width", 1280), 640, 1920),
