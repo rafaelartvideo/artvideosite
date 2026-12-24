@@ -163,7 +163,7 @@ export function CatalogCombobox({
               "pr-9",
               selectedOption?.colorDot && searchDraft === null && "pl-8",
               !inputClassName && "h-[42px]",
-              error && "border-red-500 focus:border-red-500 focus:ring-red-500/40",
+              error && "border-red-500 dark:border-red-400 focus:border-red-500 dark:focus:border-red-400 focus:ring-red-500/40 dark:focus:ring-red-400/40",
               disabled && "disabled:cursor-default disabled:bg-muted/60 disabled:text-muted-foreground disabled:opacity-70 disabled:focus:ring-0",
               duplicateOption && "border-amber-400 focus:border-amber-500 focus:ring-amber-400/30",
               selectedId && !selectionOnly && !freeText && "border-emerald-500/40 bg-emerald-500/5",
