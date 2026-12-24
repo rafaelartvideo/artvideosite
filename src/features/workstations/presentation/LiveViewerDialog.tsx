@@ -1,0 +1,259 @@
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Activity, ClipboardCopy, ClipboardPaste, Download, Eye, Maximize2, Minimize2, MousePointer2, RefreshCw, Square, TriangleAlert, Upload, Wrench } from "lucide-react";
+import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
+import { AdminSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { PortalContainerProvider } from "@/shared/ui/primitives/portal-container";
+import { keyMessage, normalizedPoint, pointerMessage } from "../domain/remote-protocol";
+import { viewerLiveState } from "../domain/live-state";
+import { PRESET_OPTIONS, formatBytes, pathLabel } from "../domain/screens-format";
+import { LiveViewer, initialStatus, type FileTransfer, type ViewerMode, type ViewerProfile, type ViewerStatus } from "../infrastructure/live-viewer";
+import { LiveStateBadge } from "./LiveStateBadge";
+import { turnReason } from "./turn-reason";
+
+const ZOOM_OPTIONS = [{ value: "fit", label: "Ajustar à janela" }, { value: "1", label: "Tamanho real" }, { value: "1.5", label: "150%" }, { value: "2", label: "200%" }];
+const WIDTH_CHOICES = [{ width: 1280, label: "720p" }, { width: 1920, label: "1080p" }, { width: 2560, label: "1440p" }, { width: 3840, label: "2160p" }];
+const TOOLBAR_HIDE_MS = 2500;
+
+export function LiveViewerDialog({ station, initialMode, canSupport, onClose }: {
+  station: { id: string; name: string }; initialMode: ViewerMode; canSupport: boolean; onClose: () => void;
+}) {
+  const [mode, setMode] = useState<ViewerMode>(initialMode);
+  const [attempt, setAttempt] = useState(0);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const viewerRef = useRef<LiveViewer | null>(null);
+  const [status, setStatus] = useState<ViewerStatus>(initialStatus);
+  const [monitor, setMonitor] = useState(0);
+  const [fps, setFps] = useState(0);
+  const [width, setWidth] = useState(0);
+  const [quality, setQuality] = useState<ViewerProfile>("auto");
+  const [zoom, setZoom] = useState("fit");
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [fullscreen, setFullscreen] = useState(false);
+  const [toolbarHidden, setToolbarHidden] = useState(false);
+  const [showStats, setShowStats] = useState(true);
+  const [control, setControl] = useState(true);
+  const [transfers, setTransfers] = useState<FileTransfer[]>([]);
+  const [clipboardOpen, setClipboardOpen] = useState(false);
+  const [clipboardText, setClipboardText] = useState("");
+  const monitorRef = useRef(0);
+  const dragging = useRef(false);
+  const pendingMove = useRef<string | null>(null);
+  const moveFrame = useRef(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setTransfers([]); setClipboardText("");
+    const viewer = new LiveViewer(station.id, monitorRef.current, "auto", {
+      onStatus: next => { if (!cancelled) setStatus(next); },
+      onStream: stream => { const video = videoRef.current; if (video && video.srcObject !== stream) video.srcObject = stream; },
+      onFrame: bitmap => {
+        const canvas = canvasRef.current;
+        if (!canvas || cancelled) { bitmap.close(); return; }
+        if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) { canvas.width = bitmap.width; canvas.height = bitmap.height; setSize({ width: bitmap.width, height: bitmap.height }); }
+        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+        bitmap.close();
+      },
+      onClipboard: text => { if (!cancelled) { setClipboardText(text); setClipboardOpen(true); } },
+      onTransfer: transfer => { if (!cancelled) setTransfers(list => [...list.filter(t => t.id !== transfer.id || t.direction !== transfer.direction), transfer].slice(-4)); },
+      onDownload: (name, blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url; link.download = name; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      },
+      onNotice: message => notifyAdmin(message, "error"),
+    }, mode);
+    viewerRef.current = viewer;
+    void viewer.start();
+    // Fecha a sessão também ao sair da página (aba fechada ou recarregada).
+    const onUnload = () => { void viewer.stop(); };
+    window.addEventListener("pagehide", onUnload);
+    return () => { cancelled = true; window.removeEventListener("pagehide", onUnload); void viewer.stop(); viewerRef.current = null; };
+  }, [station.id, mode, attempt]);
+
+  const live = status.state === "live";
+  const controlling = mode === "support" && live && control && status.grants.input;
+  useEffect(() => { if (!controlling) viewerRef.current?.releaseInput(); }, [controlling]);
+
+  useEffect(() => {
+    const onChange = () => { const active = document.fullscreenElement === shellRef.current; setFullscreen(active); if (!active) setToolbarHidden(false); };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  const hideTimer = useRef<number>(0);
+  const revealToolbar = useCallback(() => {
+    setToolbarHidden(false);
+    window.clearTimeout(hideTimer.current);
+    if (document.fullscreenElement) hideTimer.current = window.setTimeout(() => setToolbarHidden(true), TOOLBAR_HIDE_MS);
+  }, []);
+  useEffect(() => { if (fullscreen) revealToolbar(); return () => window.clearTimeout(hideTimer.current); }, [fullscreen, revealToolbar]);
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) { void document.exitFullscreen().catch(() => undefined); return; }
+    void shellRef.current?.requestFullscreen?.().catch(() => notifyAdmin("Tela cheia indisponível neste navegador.", "error"));
+  };
+
+  const pointAt = (event: { clientX: number; clientY: number; currentTarget: Element }, clamp: boolean) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return normalizedPoint(event.clientX - rect.left, event.clientY - rect.top, rect, size, clamp);
+  };
+  const flushMove = () => { moveFrame.current = 0; if (pendingMove.current) { viewerRef.current?.sendInput(pendingMove.current); pendingMove.current = null; } };
+  const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    if (!controlling) return;
+    const point = pointAt(event, dragging.current);
+    if (!point) return;
+    pendingMove.current = pointerMessage("mm", point);
+    if (!moveFrame.current) moveFrame.current = requestAnimationFrame(flushMove);
+  };
+  const onPointerButton = (kind: "md" | "mu") => (event: ReactPointerEvent<HTMLElement>) => {
+    if (!controlling || event.button > 2) return;
+    const point = pointAt(event, kind === "mu");
+    if (!point) return;
+    event.preventDefault();
+    if (kind === "md") { dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); (event.currentTarget.closest("[data-remote-stage]") as HTMLElement | null)?.focus(); }
+    else dragging.current = false;
+    viewerRef.current?.sendInput(pointerMessage(kind, point, { button: event.button }));
+  };
+
+  // A roda precisa de um ouvinte não passivo para não rolar a janela do CRM junto.
+  const stageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !controlling) return;
+    const onWheel = (event: WheelEvent) => {
+      const media = stage.querySelector<HTMLElement>("[data-remote-surface]:not(.invisible)");
+      if (!media) return;
+      event.preventDefault();
+      const rect = media.getBoundingClientRect();
+      const point = normalizedPoint(event.clientX - rect.left, event.clientY - rect.top, rect, size);
+      const unit = event.deltaMode === 1 ? 40 : 1;
+      if (point) viewerRef.current?.sendInput(pointerMessage("wh", point, { dx: event.deltaX * unit, dy: event.deltaY * unit }));
+    };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  }, [controlling, size]);
+
+  // Teclado: só com a área do vídeo em foco. Ouvinte na captura da janela para que Esc e Tab
+  // vão ao computador atendido em vez de fechar o modal ou mudar o foco do CRM.
+  useEffect(() => {
+    if (!controlling) return;
+    const forward = (kind: "kd" | "ku") => (event: KeyboardEvent) => {
+      if (!stageRef.current?.contains(event.target as Node)) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      viewerRef.current?.sendInput(keyMessage(kind, event));
+    };
+    const down = forward("kd"), up = forward("ku");
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    return () => { window.removeEventListener("keydown", down, true); window.removeEventListener("keyup", up, true); };
+  }, [controlling]);
+
+  const sendLocalClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text) { notifyAdmin("A área de transferência deste computador está vazia.", "error"); return; }
+      if (viewerRef.current?.sendClipboard(text)) notifyAdmin("Texto enviado para a área de transferência do computador.");
+      else notifyAdmin("Não foi possível enviar o texto.", "error");
+    } catch { notifyAdmin("O navegador não permitiu ler a área de transferência.", "error"); }
+  };
+
+  const display = status.displays.find(d => d.i === status.monitor);
+  const monitorOptions = Array.from({ length: Math.max(1, status.monitors) }, (_, index) => {
+    const info = status.displays.find(d => d.i === index);
+    return { value: String(index), label: info ? `Monitor ${index + 1} · ${info.w}×${info.h}${info.primary ? " · principal" : ""}` : `Monitor ${index + 1}` };
+  });
+  const widthOptions = [{ value: "0", label: "Resolução padrão" }, ...WIDTH_CHOICES.filter(o => !display || o.width < display.w).map(o => ({ value: String(o.width), label: o.label }))];
+  const tune = (next: { fps?: number; width?: number; quality?: ViewerProfile }) => {
+    const value = { fps, width, quality, ...next };
+    setFps(value.fps); setWidth(value.width); setQuality(value.quality);
+    viewerRef.current?.tune(value.fps, value.width, value.quality);
+  };
+  const turnMissing = status.turn && !status.turn.configured;
+  const agent = status.agent;
+  const stats: [string, string][] = [
+    ["FPS recebidos", `${status.fps}${agent?.targetFps ? ` de ${agent.targetFps}` : ""}`],
+    ["Resolução", status.width ? `${status.width}×${status.height || "?"}` : "—"],
+    ["Codec", status.codec ? `${status.codec}${agent?.encoder ? ` · ${agent.hardware ? "hardware" : "software"}` : ""}` : status.encoder === "jpeg" ? "JPEG" : "—"],
+    ["Taxa", `${status.kbps} kbps`],
+    ["Latência", status.rttMs != null ? `${status.rttMs} ms` : "—"],
+    ["Perda", status.lossPct != null ? `${status.lossPct}%` : "—"],
+    ["Rota", pathLabel(status.path)],
+    ...(agent?.encodeMs != null ? [["Captura · codificação", `${agent.captureMs ?? "?"} · ${agent.encodeMs} ms`], ["Descartados", String(agent.dropped ?? 0)]] as [string, string][] : []),
+    ...(status.decodeMs != null ? [["Decodificação", `${status.decodeMs} ms`]] as [string, string][] : []),
+    ...(agent ? [["CPU do computador", `${agent.cpu}%`]] as [string, string][] : []),
+  ];
+  const surfaceClass = zoom === "fit" ? "h-full w-full object-contain" : "max-w-none shrink-0";
+  const surfaceStyle = zoom === "fit" || !size.width ? undefined : { width: size.width * Number(zoom), height: size.height * Number(zoom) };
+  const surfaceProps = {
+    "data-remote-surface": true, onPointerMove, onPointerDown: onPointerButton("md"), onPointerUp: onPointerButton("mu"),
+    onContextMenu: (event: { preventDefault(): void }) => { if (controlling) event.preventDefault(); }, style: surfaceStyle,
+  };
+  const showCanvas = live && status.encoder === "jpeg";
+  const showVideo = live && status.encoder !== "jpeg";
+
+  return <AdminDialog open title={<span className="flex min-w-0 items-center gap-2"><span className="min-w-0 break-words">{mode === "support" ? "Suporte remoto" : "Tela"} · {station.name}</span><LiveStateBadge state={viewerLiveState(status.state)} /></span>}
+    onClose={onClose} minimizable={false} className="!w-[calc(100vw-1.5rem)] !max-w-[1200px]" bodyClassName="!p-0">
+    <div ref={shellRef} onPointerMove={fullscreen ? revealToolbar : undefined} className={`relative flex min-h-0 flex-col bg-card ${fullscreen ? "h-screen" : ""}`}>
+      <PortalContainerProvider container={fullscreen ? shellRef.current ?? undefined : undefined}>
+        <div role="toolbar" aria-label="Controles da transmissão" className={`flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2 ${fullscreen ? "absolute inset-x-0 top-0 z-10 motion-state" : ""} ${fullscreen && toolbarHidden ? "pointer-events-none opacity-0" : ""}`}>
+          {status.monitors > 1 && <div className="w-44"><AdminSelect ariaLabel="Monitor" value={String(monitor)} options={monitorOptions} disabled={!live}
+            onValueChange={value => { const index = Number(value); monitorRef.current = index; setMonitor(index); viewerRef.current?.setMonitor(index); }} /></div>}
+          <div className="w-48"><AdminSelect ariaLabel="Resolução" value={String(width)} options={widthOptions} disabled={!live} onValueChange={value => tune({ width: Number(value) })} /></div>
+          <div className="w-32"><AdminSelect ariaLabel="Quadros por segundo" value={String(fps)} options={[{ value: "0", label: "FPS padrão" }, { value: "15", label: "15 FPS" }, { value: "30", label: "30 FPS" }, { value: "60", label: "60 FPS" }]} disabled={!live} onValueChange={value => tune({ fps: Number(value) })} /></div>
+          <div className="w-36"><AdminSelect ariaLabel="Qualidade" value={quality} options={[{ value: "auto", label: "Automática" }, ...PRESET_OPTIONS]} disabled={!live} onValueChange={value => tune({ quality: value as ViewerProfile })} /></div>
+          <div className="w-40"><AdminSelect ariaLabel="Zoom" value={zoom} options={ZOOM_OPTIONS} disabled={!live} onValueChange={setZoom} /></div>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {turnMissing && <AdminIconButton ariaLabel="TURN não configurado" variant="warning" title={`O servidor TURN não está configurado (${turnReason(status.turn?.reason)}). Em redes diferentes a conexão direta pode falhar.`}><TriangleAlert size={16} /></AdminIconButton>}
+            <AdminIconButton ariaLabel={showStats ? "Ocultar dados da transmissão" : "Mostrar dados da transmissão"} aria-pressed={showStats} onClick={() => setShowStats(v => !v)}><Activity size={16} /></AdminIconButton>
+            <AdminIconButton ariaLabel={fullscreen ? "Sair da tela cheia" : "Tela cheia"} onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</AdminIconButton>
+            {canSupport && <AdminButton size="sm" variant="secondary" onClick={() => setMode(current => current === "support" ? "view" : "support")}>
+              {mode === "support" ? <><Eye size={14} /> Só visualizar</> : <><Wrench size={14} /> Suporte remoto</>}</AdminButton>}
+            {(status.state === "failed" || status.state === "ended") && <AdminButton size="sm" variant="secondary" onClick={() => setAttempt(n => n + 1)}><RefreshCw size={14} /> Tentar novamente</AdminButton>}
+            <AdminButton size="sm" variant="danger" onClick={onClose}><Square size={14} /> Encerrar</AdminButton>
+          </div>
+          {mode === "support" && <div className="flex w-full flex-wrap items-center gap-2 border-t border-border pt-2">
+            <AdminButton size="sm" variant={controlling ? "primary" : "secondary"} aria-pressed={control} disabled={!live || !status.grants.input} onClick={() => setControl(v => !v)}><MousePointer2 size={14} /> {control ? "Controlando mouse e teclado" : "Controle pausado"}</AdminButton>
+            <AdminButton size="sm" variant="secondary" disabled={!live || !status.grants.clipboard} onClick={() => sendLocalClipboard()}><ClipboardPaste size={14} /> Enviar meu texto copiado</AdminButton>
+            <AdminButton size="sm" variant="secondary" disabled={!live || !status.grants.clipboard} onClick={() => { viewerRef.current?.requestClipboard(); }}><ClipboardCopy size={14} /> Pedir texto copiado</AdminButton>
+            <AdminButton size="sm" variant="secondary" disabled={!live || !status.grants.files_send} onClick={() => fileInput.current?.click()}><Upload size={14} /> Enviar arquivo</AdminButton>
+            <AdminButton size="sm" variant="secondary" disabled={!live || !status.grants.files_receive} onClick={() => { const problem = viewerRef.current?.requestFile(); if (problem) notifyAdmin(problem, "error"); }}><Download size={14} /> Pedir arquivo</AdminButton>
+            <input ref={fileInput} type="file" className="hidden" onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; const problem = viewerRef.current?.sendFile(file); if (problem) notifyAdmin(problem, "error"); }} />
+          </div>}
+        </div>
+
+        <div ref={stageRef} data-remote-stage tabIndex={controlling ? 0 : -1} onBlur={() => viewerRef.current?.releaseInput()}
+          aria-label={controlling ? `Controle de ${station.name}: o que você digitar aqui é enviado ao computador` : `Tela de ${station.name}`}
+          className={`relative flex min-h-[240px] items-center justify-center bg-black outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${zoom === "fit" ? "overflow-hidden" : "overflow-auto"} ${fullscreen ? "min-h-0 flex-1" : mode === "support" ? "h-[calc(100dvh-25rem)]" : "h-[calc(100dvh-20rem)]"}`}>
+          <canvas ref={canvasRef} {...surfaceProps} className={`${surfaceClass} ${showCanvas ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name}`} />
+          <video ref={videoRef} autoPlay muted playsInline {...surfaceProps} onResize={event => setSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
+            className={`${surfaceClass} ${showVideo ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name} (vídeo)`} />
+          {!live && <p role="status" className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white/80">{status.message ?? (status.state === "ended" ? "Transmissão encerrada." : "Conectando…")}</p>}
+        </div>
+
+        {!fullscreen && <div className="space-y-2 border-t border-border px-3 py-2">
+          {showStats && <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Dados medidos da transmissão">
+            {stats.map(([label, value]) => <div key={label} className="flex gap-1"><dt className="text-muted-foreground">{label}:</dt><dd className="font-medium tabular-nums">{live ? value : "—"}</dd></div>)}
+          </dl>}
+          {transfers.map(t => <p key={`${t.direction}-${t.id}`} role="status" className={`break-words text-xs ${t.state === "error" ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>
+            {t.direction === "send" ? "Envio" : "Recebimento"} · {t.name}{t.size ? ` · ${formatBytes(t.done)} de ${formatBytes(t.size)}` : ""}{t.message ? ` · ${t.message}` : ""}
+          </p>)}
+          {clipboardOpen && <div className="space-y-1">
+            <FTextarea label="Texto copiado no computador" rows={3} value={clipboardText} readOnly />
+            <div className="flex justify-end gap-2">
+              <AdminButton size="sm" variant="secondary" onClick={() => { setClipboardOpen(false); setClipboardText(""); }}>Descartar</AdminButton>
+              <AdminButton size="sm" onClick={() => { void navigator.clipboard.writeText(clipboardText); notifyAdmin("Texto copiado."); }}>Copiar</AdminButton>
+            </div>
+          </div>}
+          {status.notice && live && <p className="break-words text-xs text-muted-foreground">Aviso configurado para o computador: “{status.notice}”</p>}
+          {status.state === "failed" && <p role="alert" className="break-words text-xs font-semibold text-red-600 dark:text-red-400">{status.message}{status.iceState ? ` (estado ICE: ${status.iceState})` : ""}</p>}
+          {mode === "support" && <p className="text-xs text-muted-foreground">Nada é executado sem a autorização da pessoa no computador, que pode encerrar a qualquer momento. Telas protegidas do Windows (UAC, bloqueio) não são controladas.</p>}
+        </div>}
+      </PortalContainerProvider>
+    </div>
+  </AdminDialog>;
+}

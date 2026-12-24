@@ -102,7 +102,7 @@ test("a mensagem rx limita os valores e é aceita pelo formato do agente", () =>
 
 test("o visualizador pede VP8 (só recepção) e mantém o canal de dados como alternativa", () => {
   const viewer = readFileSync("src/features/workstations/infrastructure/live-viewer.ts", "utf8");
-  const tab = readFileSync("src/features/workstations/presentation/LiveTab.tsx", "utf8");
+  const tab = readFileSync("src/features/workstations/presentation/LiveViewerDialog.tsx", "utf8");
   assert.ok(viewer.includes('addTransceiver("video", { direction: "recvonly" })') && viewer.includes("video/vp8"));
   assert.ok(viewer.includes("setCodecPreferences") && viewer.includes("pc.ontrack"));
   assert.ok(viewer.includes('createDataChannel("uw"') && viewer.includes("sendVideoReport"));

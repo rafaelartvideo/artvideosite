@@ -10,6 +10,7 @@ import {
   CHANNEL_OPTIONS, FAILURE_STATES, MODE_OPTIONS, WEEKDAYS, formatBytes, stationUpdateText, validateUpdatePolicy, windowSummary,
   type UpdateChannel, type UpdateMode, type UpdatePolicy, type UpdatesStation,
 } from "../domain/updates-format";
+import { useDraft, useReportDirty } from "./settings-draft";
 import { getUpdatesOverview, refreshAppReleases, requestStationUpdate, requestStationUpdateCheck, saveUpdatePolicy } from "../infrastructure/screens.gateway";
 
 const fail = (error: unknown) => notifyAdmin(systemErrorMessage(error, "Não foi possível concluir a ação."), "error");
@@ -95,8 +96,6 @@ export function UpdatesTab({ organizationId, canManage }: { organizationId: stri
         </table></div>}
     </Section>
 
-    <PolicyPanel organizationId={organizationId} policy={data.policy} canManage={canManage} latestVersion={latest?.version ?? null} />
-
     <Section title="Versões publicadas" description="Histórico com notas de cada versão. Pausar uma versão impede que ela seja instalada nesta empresa; quem já a instalou não é afetado.">
       {data.releases.length === 0 ? <p className="text-sm text-muted-foreground">O histórico ainda não foi publicado.</p> : <ul className="divide-y divide-border">
         {data.releases.map(release => <ReleaseRow key={`${release.channel}-${release.version}`} release={release} canManage={canManage} policy={data.policy} organizationId={organizationId} />)}
@@ -145,12 +144,15 @@ function ReleaseRow({ release, canManage, policy, organizationId }: { release: U
 }
 type UpdatesOverviewRelease = import("../domain/updates-format").ReleaseEntry;
 
-function PolicyPanel({ organizationId, policy, canManage, latestVersion }: { organizationId: string; policy: UpdatePolicy; canManage: boolean; latestVersion: string | null }) {
+/** Política de atualização da empresa (editada no modal de Configurações). */
+export function UpdatePolicySection({ organizationId, policy, canManage, latestVersion, onDirtyChange }: {
+  organizationId: string; policy: UpdatePolicy; canManage: boolean; latestVersion: string | null; onDirtyChange: (dirty: boolean) => void;
+}) {
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<UpdatePolicy>(policy);
-  useEffect(() => setDraft(policy), [policy]);
+  const { draft: value, set, dirty } = useDraft(policy);
+  const draft = value ?? policy;
+  useReportDirty(dirty, onDirtyChange);
   const error = validateUpdatePolicy(draft);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(policy);
   const save = useMutation({
     mutationFn: () => saveUpdatePolicy(organizationId, {
       mode: draft.mode, channel: draft.channel, pinned_version: draft.pinned_version?.trim() || null, rollout_percent: draft.rollout_percent, window: draft.window,
@@ -158,8 +160,7 @@ function PolicyPanel({ organizationId, policy, canManage, latestVersion }: { org
     onSuccess: () => { notifyAdmin("Política de atualização salva."); void queryClient.invalidateQueries({ queryKey: ["workstations", organizationId] }); },
     onError: fail,
   });
-  const set = (patch: Partial<UpdatePolicy>) => setDraft(current => ({ ...current, ...patch }));
-  const setWindow = (patch: Partial<UpdatePolicy["window"]>) => setDraft(current => ({ ...current, window: { ...current.window, ...patch } }));
+  const setWindow = (patch: Partial<UpdatePolicy["window"]>) => set({ window: { ...draft.window, ...patch } });
   const modeHelp = MODE_OPTIONS.find(option => option.value === draft.mode)?.description;
 
   return <Section title="Política de atualização da empresa" description="Cada atualização só é instalada se o manifesto e o pacote tiverem assinatura válida e o SHA-256 conferir. Nunca interrompe uma transmissão em andamento nem usa privilégios de administrador.">
@@ -191,7 +192,7 @@ function PolicyPanel({ organizationId, policy, canManage, latestVersion }: { org
       </div>}
       {canManage && <div className="flex items-center justify-end gap-3">
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        <AdminButton disabled={!dirty || Boolean(error)} onClick={() => save.mutateAsync()}>Salvar atualizações</AdminButton>
+        <AdminButton disabled={!dirty || Boolean(error)} onClick={() => save.mutateAsync()}>Salvar</AdminButton>
       </div>}
     </div>
   </Section>;
