@@ -22,7 +22,7 @@ class TrackingSettings {
     final accuracy = str(json['accuracy']);
     return TrackingSettings(
       movingIntervalSeconds: range('moving_interval_s', 5, 60, d.movingIntervalSeconds),
-      stationaryIntervalSeconds: range('stationary_interval_s', 60, 300, d.stationaryIntervalSeconds),
+      stationaryIntervalSeconds: range('stationary_interval_s', 60, 120, d.stationaryIntervalSeconds),
       distanceMeters: range('distance_m', 0, 500, d.distanceMeters),
       accuracy: const {'highest', 'high', 'medium'}.contains(accuracy) ? accuracy : d.accuracy,
       maxFixAccuracyMeters: range('max_fix_accuracy_m', 20, 200, d.maxFixAccuracyMeters),

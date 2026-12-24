@@ -12,7 +12,7 @@
 create table if not exists public.logistics_tracking_settings (
  organization_id uuid primary key references public.organizations(id) on delete cascade,
  moving_interval_s integer not null default 10 check (moving_interval_s between 5 and 60),
- stationary_interval_s integer not null default 90 check (stationary_interval_s between 60 and 300),
+ stationary_interval_s integer not null default 90 check (stationary_interval_s between 60 and 120),
  distance_m integer not null default 0 check (distance_m between 0 and 500),
  accuracy text not null default 'high' check (accuracy in ('highest','high','medium')),
  max_fix_accuracy_m integer not null default 100 check (max_fix_accuracy_m between 20 and 200),
@@ -349,7 +349,8 @@ begin
  select coalesce(jsonb_agg(to_jsonb(x) order by x.driver_name,x.shift_id),'[]'::jsonb) into result from (
   select s.id as shift_id,s.tracker_id as unit_id,s.started_at,e.full_name as driver_name,v.name as vehicle_name,v.plate,
    t.latitude,t.longitude,t.accuracy_m,t.speed_mps,t.battery_level,t.charging,t.last_seen_at,t.last_recorded_at,
-   d.gps_enabled,d.location_permission,d.tracking_running,d.pending_count,d.app_version,d.reported_at,
+   d.gps_enabled,d.location_permission,d.background_permission,d.battery_unrestricted,d.notifications,
+   d.tracking_running,d.pending_count,d.app_version,d.reported_at,
    (select count(*) from public.logistics_jobs j where j.organization_id=p_org and j.shift_id=s.id and j.status<>'cancelled') as total_jobs,
    (select count(*) from public.logistics_jobs j where j.organization_id=p_org and j.shift_id=s.id and j.status in ('collected','received','delivered')) as done_jobs,
    (select j.address from public.logistics_jobs j
