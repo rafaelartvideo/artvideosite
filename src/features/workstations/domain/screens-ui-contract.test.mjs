@@ -87,3 +87,12 @@ test("o controle remoto só envia comandos com permissão da sessão e área de 
   assert.equal((dialog.match(/clipboard\.readText\(\)/g) || []).length, 1);
   assert.ok(dialog.includes("onClick={() => sendLocalClipboard()}"));
 });
+
+test("agente anterior: a qualidade vai como perfil que ele entende e os ajustes que ele ignora ficam escondidos", () => {
+  const viewer = read("infrastructure/live-viewer.ts");
+  assert.ok(viewer.includes("legacy: message.mode === undefined"), "o agente anterior não informa o modo no hello");
+  assert.ok(viewer.includes("this.status.legacy ? profileMessage(legacyProfile(profile)) : tuneMessage(fps, width, profile)"));
+  const dialog = read("presentation/LiveViewerDialog.tsx");
+  assert.ok(dialog.includes('{!status.legacy && <div className="w-48">') && dialog.includes('{!status.legacy && <div className="w-32">'));
+  assert.ok(dialog.includes("status.legacy ? LEGACY_QUALITY_OPTIONS"));
+});

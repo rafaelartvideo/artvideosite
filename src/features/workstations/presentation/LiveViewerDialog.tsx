@@ -12,6 +12,8 @@ import { LiveStateBadge } from "./LiveStateBadge";
 import { turnReason } from "./turn-reason";
 
 const ZOOM_OPTIONS = [{ value: "fit", label: "Ajustar à janela" }, { value: "1", label: "Tamanho real" }, { value: "1.5", label: "150%" }, { value: "2", label: "200%" }];
+/** O agente anterior só tem dois níveis; resolução e quadros não são ajustáveis nele. */
+const LEGACY_QUALITY_OPTIONS = [{ value: "auto", label: "Normal" }, { value: "high", label: "Alta qualidade" }];
 const WIDTH_CHOICES = [{ width: 1280, label: "720p" }, { width: 1920, label: "1080p" }, { width: 2560, label: "1440p" }, { width: 3840, label: "2160p" }];
 const TOOLBAR_HIDE_MS = 2500;
 
@@ -203,9 +205,9 @@ export function LiveViewerDialog({ station, initialMode, canSupport, onClose }: 
         <div role="toolbar" aria-label="Controles da transmissão" className={`flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2 ${fullscreen ? "absolute inset-x-0 top-0 z-10 motion-state" : ""} ${fullscreen && toolbarHidden ? "pointer-events-none opacity-0" : ""}`}>
           {status.monitors > 1 && <div className="w-44"><AdminSelect ariaLabel="Monitor" value={String(monitor)} options={monitorOptions} disabled={!live}
             onValueChange={value => { const index = Number(value); monitorRef.current = index; setMonitor(index); viewerRef.current?.setMonitor(index); }} /></div>}
-          <div className="w-48"><AdminSelect ariaLabel="Resolução" value={String(width)} options={widthOptions} disabled={!live} onValueChange={value => tune({ width: Number(value) })} /></div>
-          <div className="w-32"><AdminSelect ariaLabel="Quadros por segundo" value={String(fps)} options={[{ value: "0", label: "FPS padrão" }, { value: "15", label: "15 FPS" }, { value: "30", label: "30 FPS" }, { value: "60", label: "60 FPS" }]} disabled={!live} onValueChange={value => tune({ fps: Number(value) })} /></div>
-          <div className="w-36"><AdminSelect ariaLabel="Qualidade" value={quality} options={[{ value: "auto", label: "Automática" }, ...PRESET_OPTIONS]} disabled={!live} onValueChange={value => tune({ quality: value as ViewerProfile })} /></div>
+          {!status.legacy && <div className="w-48"><AdminSelect ariaLabel="Resolução" value={String(width)} options={widthOptions} disabled={!live} onValueChange={value => tune({ width: Number(value) })} /></div>}
+          {!status.legacy && <div className="w-32"><AdminSelect ariaLabel="Quadros por segundo" value={String(fps)} options={[{ value: "0", label: "FPS padrão" }, { value: "15", label: "15 FPS" }, { value: "30", label: "30 FPS" }, { value: "60", label: "60 FPS" }]} disabled={!live} onValueChange={value => tune({ fps: Number(value) })} /></div>}
+          <div className="w-36"><AdminSelect ariaLabel="Qualidade" value={quality} options={status.legacy ? LEGACY_QUALITY_OPTIONS : [{ value: "auto", label: "Automática" }, ...PRESET_OPTIONS]} disabled={!live} onValueChange={value => tune({ quality: value as ViewerProfile })} /></div>
           <div className="w-40"><AdminSelect ariaLabel="Zoom" value={zoom} options={ZOOM_OPTIONS} disabled={!live} onValueChange={setZoom} /></div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {turnMissing && <AdminIconButton ariaLabel="TURN não configurado" variant="warning" title={`O servidor TURN não está configurado (${turnReason(status.turn?.reason)}). Em redes diferentes a conexão direta pode falhar.`}><TriangleAlert size={16} /></AdminIconButton>}
@@ -249,6 +251,7 @@ export function LiveViewerDialog({ station, initialMode, canSupport, onClose }: 
               <AdminButton size="sm" onClick={() => { void navigator.clipboard.writeText(clipboardText); notifyAdmin("Texto copiado."); }}>Copiar</AdminButton>
             </div>
           </div>}
+          {status.legacy && live && <p className="text-xs text-muted-foreground">Este computador usa uma versão anterior do Union World: só há qualidade Normal e Alta. Atualize o agente para escolher resolução e quadros por segundo.</p>}
           {status.notice && live && <p className="break-words text-xs text-muted-foreground">Aviso configurado para o computador: “{status.notice}”</p>}
           {status.state === "failed" && <p role="alert" className="break-words text-xs font-semibold text-red-600 dark:text-red-400">{status.message}{status.iceState ? ` (estado ICE: ${status.iceState})` : ""}</p>}
           {mode === "support" && <p className="text-xs text-muted-foreground">Nada é executado sem a autorização da pessoa no computador, que pode encerrar a qualquer momento. Telas protegidas do Windows (UAC, bloqueio) não são controladas.</p>}

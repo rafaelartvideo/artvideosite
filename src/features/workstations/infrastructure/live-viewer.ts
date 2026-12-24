@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import {
-  FrameAssembler, MAX_CLIPBOARD_CHARS, ackMessage, byeMessage, monitorMessage, parseDeviceMessage, profileMessage, rxMessage, tuneMessage, videoRxSample,
+  FrameAssembler, MAX_CLIPBOARD_CHARS, ackMessage, byeMessage, legacyProfile, monitorMessage, parseDeviceMessage, profileMessage, rxMessage, tuneMessage, videoRxSample,
   type DeviceDisplay, type DeviceStats, type InboundVideoCounters, type QualityProfile,
 } from "../domain/frame-protocol";
 import { FILE_CHUNK_SIZE, MAX_FILE_BYTES, clipboardGetMessage, clipboardSetMessage, fileMessage, packFileChunk, parseFileChunk, releaseMessage, remoteErrorText } from "../domain/remote-protocol";
@@ -13,12 +13,12 @@ export type ViewerMode = "view" | "support";
 export type ViewerStatus = {
   state: ViewerState; message: string | null; path: ConnectionPath; localType: string | null; remoteType: string | null;
   rttMs: number | null; fps: number; kbps: number; width: number; height: number; monitors: number; monitor: number; notice: string | null;
-  turn: IceConfig["turn"] | null; iceState: string | null; encoder: string; mode: ViewerMode; grants: RemoteGrants; displays: DeviceDisplay[];
+  turn: IceConfig["turn"] | null; iceState: string | null; encoder: string; mode: ViewerMode; grants: RemoteGrants; displays: DeviceDisplay[]; legacy: boolean;
   codec: string | null; lossPct: number | null; jitterMs: number | null; decodeMs: number | null; agent: DeviceStats | null;
 };
 export const initialStatus: ViewerStatus = {
   state: "idle", message: null, path: "unknown", localType: null, remoteType: null, rttMs: null, fps: 0, kbps: 0, width: 0, height: 0, monitors: 1, monitor: 0,
-  notice: null, turn: null, iceState: null, encoder: "jpeg", mode: "view", grants: NO_GRANTS, displays: [], codec: null, lossPct: null, jitterMs: null, decodeMs: null, agent: null,
+  notice: null, turn: null, iceState: null, encoder: "jpeg", mode: "view", grants: NO_GRANTS, displays: [], legacy: false, codec: null, lossPct: null, jitterMs: null, decodeMs: null, agent: null,
 };
 export type FileTransfer = { id: number; name: string; direction: "send" | "receive"; size: number; done: number; state: "waiting" | "active" | "done" | "error"; message?: string };
 
@@ -208,7 +208,9 @@ export class LiveViewer {
     if (!message) return;
     switch (message.t) {
       case "hello":
-        this.set({ monitors: message.monitors, monitor: message.monitor, notice: message.notice, encoder: message.encoder, displays: message.displays ?? [],
+        // Agente anterior: o perfil escolhido é reenviado no formato que ele entende (também depois de reconectar).
+        if (message.mode === undefined && legacyProfile(this.profile) === "full") this.send(profileMessage("full"));
+        this.set({ legacy: message.mode === undefined, monitors: message.monitors, monitor: message.monitor, notice: message.notice, encoder: message.encoder, displays: message.displays ?? [],
           ...(this.mode === "support" && !this.consentPending && message.grants ? { grants: message.grants } : {}) });
         break;
       case "stats": this.set({ agent: message }); break;
@@ -362,7 +364,10 @@ export class LiveViewer {
   }
 
   setProfile(profile: ViewerProfile) { this.profile = profile; this.send(profileMessage(profile)); }
-  tune(fps: number, width: number, profile: ViewerProfile) { this.profile = profile; this.send(tuneMessage(fps, width, profile)); }
+  tune(fps: number, width: number, profile: ViewerProfile) {
+    this.profile = profile;
+    this.send(this.status.legacy ? profileMessage(legacyProfile(profile)) : tuneMessage(fps, width, profile));
+  }
   setMonitor(index: number) { this.monitor = index; this.set({ monitor: index }); this.send(monitorMessage(index)); }
 
   /** Mouse e teclado do suporte: só com sessão de suporte consentida e liberação vigente. */
