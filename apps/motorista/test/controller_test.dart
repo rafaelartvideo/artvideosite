@@ -136,16 +136,30 @@ void main() {
     expect(c.pendingCount, 0);
   });
 
-  test('confirmação exige deslocamento e ao menos uma foto', () async {
+  test('confirmação não exige deslocamento, mas exige ao menos uma foto', () async {
     await startJourney();
-    final stop = c.journey!.stops.first;
-    await c.confirmOperations([StopConfirmation(stop, recipient: 'Maria')], ['x.jpg']);
-    expect(c.message, contains('deslocamento'));
-    c.clearMessage();
-    await c.startDisplacement(stop);
-    await settle();
     await c.confirmOperations([StopConfirmation(c.journey!.stops.first, recipient: 'Maria')], []);
     expect(c.message, contains('foto'));
+    c.clearMessage();
+    final photo = await c.capturePhoto();
+    await c.confirmOperations([StopConfirmation(c.journey!.stops.first, recipient: 'Maria')], [photo!]);
+    await settle();
+    expect(c.journey!.stops.first.status, 'collected');
+    expect(backend.ran.where((r) => r.startsWith('displacement')), isEmpty);
+  });
+
+  test('entrega com pagamento no ato exige a foto do comprovante', () async {
+    backend.snap = snapshotJson(jobs: [jobJson('d1', kind: 'delivery', extra: {'collect_payment': true})]);
+    await c.refresh();
+    await startJourney();
+    final photo = await c.capturePhoto();
+    await c.confirmOperations([StopConfirmation(c.journey!.stops.single, recipient: 'Maria')], [photo!]);
+    expect(c.message, contains('comprovante'));
+    c.clearMessage();
+    final receipt = await c.capturePhoto();
+    await c.confirmOperations([StopConfirmation(c.journey!.stops.single, recipient: 'Maria')], [photo], paymentPhoto: receipt);
+    await settle();
+    expect(c.journey!.stops.single.status, 'delivered');
   });
 
   test('coleta completa: foto guardada, enviada e sem duplicar', () async {

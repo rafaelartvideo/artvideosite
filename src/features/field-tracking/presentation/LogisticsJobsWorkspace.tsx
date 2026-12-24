@@ -8,7 +8,7 @@ import { AdminButton, AdminCard, AdminDialog, AdminModalMenu, AdminIconButton, S
 import { STATUS_TONE_CLASSES, type StatusTone } from "@/shared/domain/status-tone";
 import { Popover, PopoverTrigger, PopoverContent } from "@/shared/ui/primitives/popover";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
-import { FInput, FSelect, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { FInput, FSelect, FTextarea, FToggle, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AddressFields, normalizeAddress } from "@/shared/ui/address/AddressFields";
 import { emptyAddress, formatZipCode, getAddressMapUrl, validateCustomerAddress, type Address } from "@/lib/address";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -18,6 +18,8 @@ import { NavigationLinks } from "./NavigationLinks";
 import { LogisticsJobTools, type LogisticsAction } from "./LogisticsJobTools";
 import { CreateAssignedJourney } from "./CreateAssignedJourney";
 import { LogisticsEvidence, canShowLogisticsEvidence } from "./LogisticsEvidence";
+import {EvidenceFileField} from "./EvidenceFileField";
+import {prepareEvidencePhoto,uploadEvidence} from "../infrastructure/logistics-evidence.repository";
 import {NewPreorderPickup,LinkPreorderPickup} from "./LogisticsPreorder";
 import { listFleet } from "../infrastructure/logistics.repository";
 import { AdminLegendFilter, AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
@@ -38,12 +40,16 @@ const statusStyle:Record<JobStatus,string>={
 };
 const date=(value:string|null|undefined)=>value?new Date(value).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Maceio"}):"Pendente de agendamento";
 const period=(job:LogisticsJob)=>hasLogisticsSchedule(job)?`${date(job.window_start)} – ${date(job.window_end)}`:"Pendente de agendamento";
+// A gestão só atribui a jornada: coleta e entrega são confirmadas pelo motorista, com foto.
+// Resta à gestão o recebimento da coleta na assistência.
 const next=(job:LogisticsJob):JobStatus|null=>{
   if(job.status==="requested")return hasLogisticsSchedule(job)?"assigned":null;
-  if(job.kind==="pickup")return ({assigned:"collected",arrived:"collected",collected:"received"} as Partial<Record<JobStatus,JobStatus>>)[job.status]??null;
-  return ({assigned:"loaded",loaded:"delivered",arrived:"delivered"} as Partial<Record<JobStatus,JobStatus>>)[job.status]??null;
+  return job.kind==="pickup"&&job.status==="collected"?"received":null;
 };
-
+async function confirmReceipt(org:string,job:LogisticsJob,recipient:string,photo:File,notes?:string){
+  await uploadEvidence(org,job.id,"photo",await prepareEvidencePhoto(photo));
+  await advanceJob(org,job,"received",{recipient,...(notes?{notes}:{})});
+}
 export function canManageOrderLogistics(hasPermission:(permission:string)=>boolean){
  return hasPermission("field_tracking.view")&&hasPermission("field_tracking.manage");
 }
@@ -141,23 +147,23 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  const delivered=rows.find(j=>j.kind==="delivery"&&j.status==="delivered");
  const canCreateRequest=canRequest&&jobs.isSuccess&&!active&&!delivered&&!order.completed_at&&!order.cancelled_at&&!order.logistics_counter_confirmed;
  const nextStatus=active&&manager?next(active):null;
- const [operationOpen,setOperationOpen]=useState(false),[operationPerson,setOperationPerson]=useState(""),[operationReason,setOperationReason]=useState(""),[operationShift,setOperationShift]=useState("");
+ const [operationOpen,setOperationOpen]=useState(false),[operationPerson,setOperationPerson]=useState(""),[operationShift,setOperationShift]=useState(""),[operationPhoto,setOperationPhoto]=useState<File|null>(null),[collectPayment,setCollectPayment]=useState(false);
  const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),enabled:Boolean(open&&manager&&operationOpen&&nextStatus==="assigned"),staleTime:0,retry:false});
- const operationLabels:Partial<Record<JobStatus,string>>={assigned:"Atribuir jornada",loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",received:"Confirmar recebimento",delivered:"Confirmar entrega"};
- const needsRecipient=Boolean(nextStatus&&["loaded","collected","received","delivered"].includes(nextStatus));
- const needsReason=Boolean(nextStatus&&["arrived","collected","delivered"].includes(nextStatus));
+ const operationLabels:Partial<Record<JobStatus,string>>={assigned:"Atribuir jornada",received:"Confirmar recebimento"};
+ const needsReceipt=nextStatus==="received";
  const confirmOperation=async()=>{
-  if(!manager||!active||!nextStatus||busy||(nextStatus==="assigned"&&!operationShift)||(needsRecipient&&!operationPerson.trim())||(needsReason&&!operationReason.trim()))return;
+  if(!manager||!active||!nextStatus||busy||(nextStatus==="assigned"&&!operationShift)||(needsReceipt&&(!operationPerson.trim()||!operationPhoto)))return;
   setBusy(true);setError("");
   try{
-   await advanceJob(org,active,nextStatus,{...(nextStatus==="assigned"?{shift_id:operationShift}:{}),...(needsRecipient?{recipient:operationPerson.trim()}:{}),...(operationReason.trim()?{notes:operationReason.trim()}: {})});
-   setOperationOpen(false);setOperationPerson("");setOperationReason("");setOperationShift("");
+   if(needsReceipt)await confirmReceipt(org,active,operationPerson.trim(),operationPhoto!);
+   else await advanceJob(org,active,nextStatus,{shift_id:operationShift});
+   setOperationOpen(false);setOperationPerson("");setOperationPhoto(null);setOperationShift("");
    await Promise.all([qc.invalidateQueries({queryKey:["logistics-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-route-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-my-jobs",org]}),qc.invalidateQueries({queryKey:["orders"]})]);
    notifyAdmin("Operação atualizada com sucesso.","success");
   }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}
  };
- useLayoutEffect(()=>{if(open){setOperationOpen(false);setOperationPerson("");setOperationReason("");setOperationShift("");}},[active?.id,active?.status,open]);
- useLayoutEffect(()=>{if(open){setEditDraft(null);setActionJobId(null);setStep(initialStep);setNewJourney(false);setError("");setScheduledDate("");setScheduledTime("");setCustom(false);setAddress({...emptyAddress});setKind(initialKind);}},[open,initialStep,initialKind]);
+ useLayoutEffect(()=>{if(open){setOperationOpen(false);setOperationPerson("");setOperationPhoto(null);setOperationShift("");}},[active?.id,active?.status,open]);
+ useLayoutEffect(()=>{if(open){setEditDraft(null);setActionJobId(null);setStep(initialStep);setNewJourney(false);setError("");setScheduledDate("");setScheduledTime("");setCollectPayment(false);setCustom(false);setAddress({...emptyAddress});setKind(initialKind);}},[open,initialStep,initialKind]);
 
  // Cancelled requests belong exclusively to history. Do not resurrect an older terminal request.
  const latest=delivered??active??(rows[0]?.status==="cancelled"?undefined:rows[0]);
@@ -184,7 +190,7 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  const save=async()=>{if(!valid||busy)return;setBusy(true);setError("");try{
  const start=new Date(scheduled);
  // Keep the existing internal planning window: one hour from the requested appointment.
- await requestJob(org,order.id,{kind,address:destination.trim(),window_start:start.toISOString(),window_end:new Date(start.getTime()+3600000).toISOString()});
+ await requestJob(org,order.id,{kind,address:destination.trim(),window_start:start.toISOString(),window_end:new Date(start.getTime()+3600000).toISOString(),...(kind==="delivery"&&collectPayment?{collect_payment:true}:{})});
  setScheduledDate("");setScheduledTime("");await qc.invalidateQueries({queryKey:["logistics-jobs",org]});
  }catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  return <>
@@ -204,7 +210,7 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  </form>:inAction?(actionJob?(step==="evidence"?<LogisticsEvidence key={actionJob.id} org={org} job={actionJob} embedded onBusyChange={setActionBusy}/>:<LogisticsJobTools key={actionJob.id+":"+step} org={org} job={actionJob} manager={manager} embeddedAction={step as Exclude<LogisticsAction,"evidence">} onBack={()=>{setActionJobId(null);setStep(actionOrigin);}} onBusyChange={setActionBusy}/>):<p className="py-8 text-center text-sm text-muted-foreground">Operação indisponível.</p>):step==="history"?<div className="space-y-3">
  {jobs.isError?<p role="alert" className="py-6 text-center text-sm text-muted-foreground">Não foi possível consultar o histórico.</p>:jobs.isPending?<LoadingState text="Consultando histórico..." delayMs={700} />:!rows.length?<div className="py-10 text-center text-sm text-muted-foreground">Nenhum histórico logístico.</div>:rows.map(job=><OrderLogisticsHistoryCard key={job.id} job={job} manager={manager} names={actorNames.data??{}} onAction={action=>goAction(job,action)}/>)}</div>:
  <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save();}}>
- {latest&&<section className="min-w-0 space-y-4" aria-label="Status logístico"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">{latest.kind==="pickup"?<PackagePlus size={19}/>:<Truck size={19}/>}</span><h3 className="text-sm font-bold text-foreground">{title(latest.kind)}</h3><LogisticsHelp active={Boolean(active)}/></div><LogisticsStatusBadge job={latest}/></div><div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2"><div className="flex min-w-0 items-start gap-2"><CalendarClock size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Agendamento de</p><p className="break-words text-sm font-medium text-foreground">{date(latest.window_start)}</p></div></div><div className="flex min-w-0 items-start gap-2"><CalendarClock size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Agendamento até</p><p className="break-words text-sm font-medium text-foreground">{hasLogisticsSchedule(latest)?date(latest.window_end):"—"}</p></div></div><div className="flex min-w-0 items-start gap-2 sm:col-span-2"><MapPin size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Endereço</p><p className="break-words text-sm leading-relaxed text-foreground">{latest.address||"—"}</p></div></div></div>{latest.status==="delivered"&&<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"><div><p className="text-xs font-semibold text-muted-foreground">Entrega concluída em</p><p className="text-sm font-medium">{date(latest.finished_at)}</p></div>{canShowLogisticsEvidence(latest)&&<AdminButton type="button" variant="secondary" disabled={busy} onClick={()=>goAction(latest,"evidence")}><Images size={15}/> Evidências</AdminButton>}</div>}{canCreateRequest&&<div className="border-t border-border pt-1"/>}</section>}
+ {latest&&<section className="min-w-0 space-y-4" aria-label="Status logístico"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">{latest.kind==="pickup"?<PackagePlus size={19}/>:<Truck size={19}/>}</span><h3 className="text-sm font-bold text-foreground">{title(latest.kind)}</h3><LogisticsHelp active={Boolean(active)}/></div><LogisticsStatusBadge job={latest}/></div><div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2"><div className="flex min-w-0 items-start gap-2"><CalendarClock size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Agendamento de</p><p className="break-words text-sm font-medium text-foreground">{date(latest.window_start)}</p></div></div><div className="flex min-w-0 items-start gap-2"><CalendarClock size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Agendamento até</p><p className="break-words text-sm font-medium text-foreground">{hasLogisticsSchedule(latest)?date(latest.window_end):"—"}</p></div></div><div className="flex min-w-0 items-start gap-2 sm:col-span-2"><MapPin size={16} className="mt-0.5 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">Endereço</p><p className="break-words text-sm leading-relaxed text-foreground">{latest.address||"—"}</p></div></div></div>{latest.collect_payment&&<p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Pagamento na entrega: o motorista anexa o comprovante.</p>}{latest.status==="delivered"&&<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"><div><p className="text-xs font-semibold text-muted-foreground">Entrega concluída em</p><p className="text-sm font-medium">{date(latest.finished_at)}</p></div>{canShowLogisticsEvidence(latest)&&<AdminButton type="button" variant="secondary" disabled={busy} onClick={()=>goAction(latest,"evidence")}><Images size={15}/> Evidências</AdminButton>}</div>}{canCreateRequest&&<div className="border-t border-border pt-1"/>}</section>}
  {active&&!delivered&&manager&&<div className="space-y-3">
   <div className="flex flex-wrap items-center justify-center gap-2">
    {nextStatus&&<AdminButton type="button" variant="primary" disabled={busy} onClick={()=>{setOperationOpen(!operationOpen);setError("");}}>{operationLabels[nextStatus]}</AdminButton>}
@@ -215,9 +221,9 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
   </div>
   {operationOpen&&nextStatus&&<div className="space-y-3 border-t border-border pt-3">
    {nextStatus==="assigned"&&<><FSelect label="Jornada" required value={operationShift} onChange={(e:any)=>setOperationShift(e.target.value)} options={[{value:"",label:fleet.isPending?"Consultando jornadas...":"Selecione uma jornada"},...(fleet.data?.activeShifts??[]).map(shift=>({value:shift.id,label:(fleet.data?.employees.find(e=>e.id===fleet.data?.drivers.find(d=>d.id===shift.driver_id)?.employee_id)?.full_name||"Motorista")+" · "+(fleet.data?.vehicles.find(v=>v.id===shift.vehicle_id)?.name||"Veículo")}))]}/>{fleet.isError&&<p role="alert" className="text-xs text-destructive">Não foi possível consultar as jornadas.</p>}<AdminButton type="button" variant="tertiary" disabled={busy} onClick={()=>setNewJourney(true)}><Plus size={16}/> Nova jornada</AdminButton></>}
-   {needsReason&&<><p className="text-xs text-muted-foreground">Confirmação administrativa. A etapa exige deslocamento registrado; coleta e entrega exigem a foto do motorista responsável.</p><FTextarea label="Motivo da confirmação" required value={operationReason} onChange={(e:any)=>setOperationReason(e.target.value)}/></>}
-   {needsRecipient?<FInput id="logistics-operation-person" label="Quem entregou ou recebeu o equipamento" required maxLength={200} value={operationPerson} onChange={(e:any)=>setOperationPerson(e.target.value)} submitAction={{label:operationLabels[nextStatus],loading:busy,disabled:!operationPerson.trim()||(needsReason&&!operationReason.trim()),onClick:()=>void confirmOperation()}}/>
-   :<AdminButton type="button" loading={busy} disabled={busy||(nextStatus==="assigned"&&!operationShift)||(needsReason&&!operationReason.trim())} onClick={()=>void confirmOperation()}>Confirmar</AdminButton>}
+   {needsReceipt?<><EvidenceFileField id="logistics-receipt-photo" label="Foto do recebimento na assistência" file={operationPhoto} onChange={setOperationPhoto} disabled={busy}/>
+   <FInput id="logistics-operation-person" label="Quem recebeu na assistência" required maxLength={200} value={operationPerson} onChange={(e:any)=>setOperationPerson(e.target.value)} submitAction={{label:operationLabels.received,loading:busy,disabled:!operationPerson.trim()||!operationPhoto,onClick:()=>void confirmOperation()}}/></>
+   :<AdminButton type="button" loading={busy} disabled={busy||!operationShift} onClick={()=>void confirmOperation()}>Confirmar</AdminButton>}
   </div>}
  </div>}
  {canCreateRequest&&<>
@@ -244,7 +250,8 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
  <div className="grid grid-cols-2 gap-3">
    <FInput id="logistics-scheduled-date" label={kind==="pickup"?"Data da coleta":"Data da entrega"} type="date" required disabled={Boolean(active)||busy} value={scheduledDate} onChange={(e:any)=>setScheduledDate(e.target.value)}/>
    <FInput id="logistics-scheduled-time" label="Horário" type="time" required disabled={Boolean(active)||busy} value={scheduledTime} onChange={(e:any)=>setScheduledTime(e.target.value)}/>
- </div></>}
+ </div>
+ {kind==="delivery"&&<FToggle label="Pagamento na entrega" description="O motorista precisa anexar o comprovante para confirmar." checked={collectPayment} onChange={setCollectPayment} disabled={busy}/>}</>}
  {jobs.isError&&<p role="alert" className="text-xs text-red-600">Não foi possível consultar o status logístico.</p>}
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
  </form>}
@@ -282,15 +289,17 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
   const [shift,setShift]=useState("");
   const [person,setPerson]=useState("");
   const [notes,setNotes]=useState("");
+  const [receiptPhoto,setReceiptPhoto]=useState<File|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const choose=(job:LogisticsJob,status:JobStatus)=>{setSelected({job,status});setShift("");setPerson("");setNotes("");setError("");};
-  const needsPerson=selected&&["loaded","collected","received","delivered"].includes(selected.status);
+  const choose=(job:LogisticsJob,status:JobStatus)=>{setSelected({job,status});setShift("");setPerson("");setNotes("");setReceiptPhoto(null);setError("");};
+  const needsPerson=selected?.status==="received";
   const confirm=async()=>{
-    if(!selected||busy||(selected.status==="assigned"&&!shift)||(needsPerson&&!person.trim())||(selected.status==="cancelled"&&!notes.trim()))return;
+    if(!selected||busy||(selected.status==="assigned"&&!shift)||(needsPerson&&(!person.trim()||!receiptPhoto))||(selected.status==="cancelled"&&!notes.trim()))return;
     setBusy(true);setError("");
     try{
-      await advanceJob(org,selected.job,selected.status,{...(selected.status==="assigned"?{shift_id:shift}:{}),...(needsPerson?{recipient:person.trim()}:{}),...(notes.trim()?{notes:notes.trim()}: {})});
+      if(needsPerson)await confirmReceipt(org,selected.job,person.trim(),receiptPhoto!,notes.trim()||undefined);
+      else await advanceJob(org,selected.job,selected.status,{...(selected.status==="assigned"?{shift_id:shift}:{}),...(notes.trim()?{notes:notes.trim()}: {})});
       setSelected(null);notifyAdmin("Operação atualizada com sucesso.","success");await Promise.all([qc.invalidateQueries({queryKey:["logistics-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-route-jobs",org]}),qc.invalidateQueries({queryKey:["logistics-my-jobs",org]})]);
     }catch(e){const message=systemErrorMessage(e);setError(message);notifyAdmin(message,"error");}finally{setBusy(false);}
   };
@@ -333,10 +342,10 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
       </div>
     {detail&&<AdminModalMenu open={!selected} onClose={closeDetail} viewKey={detailView} onBack={detailView!=="details"?()=>setDetailView(detailView==="new-journey"?"assign":"details"):undefined} navigationBusy={detailBusy} title={<span className="flex min-w-0 flex-wrap items-center gap-2"><span>{title(detail.kind)+" · "+(detailView==="details"?jobReference(detail):detailView==="assign"?"Atribuir jornada":detailView==="new-journey"?"Nova jornada":actionTitles[detailView])}</span>{detailView==="details"&&<LogisticsStatusBadge job={detail}/>}</span>} description={detailView==="details"?undefined:jobReference(detail)} className="max-w-2xl" minimizable={!detailBusy}
       headerActions={detailView==="details"&&canShowLogisticsEvidence(detail)?<AdminButton variant="secondary" size="sm" onClick={()=>setDetailView("evidence")}><Images size={15}/> Evidências</AdminButton>:undefined}
-      footer={<div className="flex w-full flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2">{detailView==="details"&&canCancelLogisticsJob(detail)&&<AdminIconButton variant="quaternary" ariaLabel="Cancelar operação" onClick={()=>setDetailView("cancel")}><CircleX size={16}/></AdminIconButton>}</div><div className="ml-auto flex flex-wrap items-center gap-2"><AdminButton variant="secondary" disabled={detailBusy} onClick={closeDetail}>Fechar</AdminButton>{detailView==="details"&&!terminal(detail)&&detailNext&&<AdminButton variant="primary" disabled={detail.status!=="requested"&&Boolean(detailShift?.start_pending)} onClick={()=>{if(detailNext==="assigned"){setShift("");setDetailView("assign");}else choose(detail,detailNext);}}><CircleCheck size={16}/> {({assigned:"Atribuir jornada",loaded:"Confirmar carregamento",arrived:"Confirmar chegada",collected:"Confirmar coleta",received:"Confirmar recebimento",delivered:"Confirmar entrega"} as Partial<Record<JobStatus,string>>)[detailNext]}</AdminButton>}</div></div>}>
+      footer={<div className="flex w-full flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2">{detailView==="details"&&canCancelLogisticsJob(detail)&&<AdminIconButton variant="quaternary" ariaLabel="Cancelar operação" onClick={()=>setDetailView("cancel")}><CircleX size={16}/></AdminIconButton>}</div><div className="ml-auto flex flex-wrap items-center gap-2"><AdminButton variant="secondary" disabled={detailBusy} onClick={closeDetail}>Fechar</AdminButton>{detailView==="details"&&!terminal(detail)&&detailNext&&<AdminButton variant="primary" disabled={detail.status!=="requested"&&Boolean(detailShift?.start_pending)} onClick={()=>{if(detailNext==="assigned"){setShift("");setDetailView("assign");}else choose(detail,detailNext);}}><CircleCheck size={16}/> {detailNext==="assigned"?"Atribuir jornada":"Confirmar recebimento"}</AdminButton>}</div></div>}>
       {detailView==="new-journey"?<CreateAssignedJourney org={org} job={detail} onBusyChange={setDetailBusy} onCreated={()=>setDetailView("details")}/>:detailView==="assign"?<div className="space-y-3"><FSelect label="Jornada" required value={shift} onChange={(e:any)=>setShift(e.target.value)} options={[{value:"",label:"Selecione"},...activeShifts.map(s=>({value:s.id,label:shiftName(s.id)+(s.start_pending?" · Em espera":" · Em andamento")}))]}/><div className="flex flex-wrap justify-center gap-2"><AdminButton variant="tertiary" disabled={detailBusy} onClick={()=>setDetailView("new-journey")}><Plus size={16}/> Nova jornada</AdminButton><AdminButton disabled={!shift||detailBusy} loading={detailBusy} onClick={async()=>{if(detailBusy||!shift||detail.status!=="requested")return;setDetailBusy(true);try{await advanceJob(org,detail,"assigned",{shift_id:shift});await Promise.all(["logistics-jobs","logistics-route-jobs","logistics-my-jobs"].map(key=>qc.invalidateQueries({queryKey:[key,org]})));setDetailView("details");notifyAdmin("Operação atribuída.","success");}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setDetailBusy(false);}}}><CircleCheck size={16}/> Confirmar</AdminButton></div></div>:detailView==="evidence"?<LogisticsEvidence key={detail.id} org={org} job={detail} embedded onBusyChange={setDetailBusy}/>:detailView!=="details"?<LogisticsJobTools key={detail.id+":"+detailView} org={org} job={detail} manager embeddedAction={detailView} onBack={()=>setDetailView("details")} onBusyChange={setDetailBusy}/>:<div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">{detail.order_id?<a href={"/admin/orders/"+encodeURIComponent(detail.order_id)} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary hover:underline">Abrir {jobReference(detail)}</a>:<span className="text-sm font-semibold">{jobReference(detail)}</span>}<div className="flex flex-wrap gap-2">{["requested","assigned","arrived","loaded"].includes(detail.status)&&<AdminIconButton variant="tertiary" ariaLabel={hasLogisticsSchedule(detail)?"Reagendar":"Agendar"} onClick={()=>setDetailView("schedule")}><CalendarClock size={16}/></AdminIconButton>}<AdminButton variant="secondary" size="sm" onClick={()=>setDetailView("incident")}><AlertTriangle size={15}/> Ocorrências</AdminButton></div></div>
-        <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">{detailField("Cliente",detailCustomer)}{detail.pickup_phone&&detailField("Telefone",detail.pickup_phone)}{detailField("Agendamento de",date(detail.window_start))}{detailField("Agendamento até",date(detail.window_end))}{detail.shift_id&&detailField("Jornada",detailShift?shiftName(detail.shift_id):"Jornada registrada")}<div className="min-w-0 sm:col-span-2"><p className="text-xs text-muted-foreground">Endereço</p><p className="break-words text-sm font-medium">{detail.address||"—"}</p>{detail.address.trim()&&<div className="mt-2 flex"><NavigationLinks destination={detail.address}/></div>}</div></div>
+        <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">{detailField("Cliente",detailCustomer)}{detail.pickup_phone&&detailField("Telefone",detail.pickup_phone)}{detailField("Agendamento de",date(detail.window_start))}{detailField("Agendamento até",date(detail.window_end))}{detail.shift_id&&detailField("Jornada",detailShift?shiftName(detail.shift_id):"Jornada registrada")}<div className="min-w-0 sm:col-span-2"><p className="text-xs text-muted-foreground">Endereço</p><p className="break-words text-sm font-medium">{detail.address||"—"}</p>{detail.collect_payment&&<p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">Pagamento na entrega</p>}{detail.address.trim()&&<div className="mt-2 flex"><NavigationLinks destination={detail.address}/></div>}</div></div>
         <div className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Equipamento</h3><LogisticsEquipmentDetails org={org} job={detail} details={detailEquipment} stacked/><LinkPreorderPickup org={org} job={detail}/></div>
         <div className="space-y-3 border-t border-border pt-3"><h3 className="text-sm font-semibold">Acompanhamento</h3><JobDistances org={org} job={detail} shift={detailShift} kind="both"/><div className="grid gap-3 sm:grid-cols-2">{detailField("Chegada",detail.arrived_at?date(detail.arrived_at):null)}{detail.kind==="pickup"&&detailField("Coleta",detail.collected_at?date(detail.collected_at):null)}{detailField("Conclusão",detail.finished_at?date(detail.finished_at):null)}{detailField("Responsável",detail.recipient)}{detail.notes&&<div className="sm:col-span-2">{detailField("Observações",detail.notes)}</div>}</div></div>
       </div>}
@@ -347,10 +356,10 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
       <div className="space-y-3"><div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><FSelect label="Situação" value={historyFilter} onChange={(e:any)=>{setHistoryPage(0);setHistoryFilter(e.target.value as LogisticsHistoryFilter);}} options={[{value:"all",label:"Todas as encerradas"},{value:"completed",label:"Concluídas"},{value:"cancelled",label:"Canceladas"},{value:"unlinked",label:"Aguardando vínculo à OS"}]}/><FSelect label="Operação" value={historyKind} onChange={(e:any)=>{setHistoryPage(0);setHistoryKind(e.target.value as "all"|JobKind);}} options={[{value:"all",label:"Todas as operações"},{value:"pickup",label:"Coletas"},{value:"delivery",label:"Entregas"}]}/></div>
         {history.isPending?<LoadingState text="Consultando operações..." delayMs={700} />:history.isError?<AdminSectionEmpty className="min-h-48"><span>Não foi possível consultar o histórico.</span><AdminButton variant="secondary" size="sm" onClick={()=>void history.refetch()}>Tentar novamente</AdminButton></AdminSectionEmpty>:<><p className="text-xs text-muted-foreground">{history.data.total} operações no histórico</p><Section title="Operações encerradas" flush>{renderTable(history.data.rows,LOGISTICS_HISTORY_PAGE_SIZE,true)}</Section></>}
       </div></AdminDialog>}
-    <AdminDialog open={Boolean(selected)} onClose={()=>{if(!busy)setSelected(null);}} title={selected?labels[selected.status]:"Operação"} className="max-w-lg" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>setSelected(null)}>Cancelar</AdminButton><AdminButton type="submit" form="logistics-operation-form" loading={busy} disabled={!selected||busy||(selected.status==="assigned"&&!shift)||(Boolean(needsPerson)&&!person.trim())||(selected.status==="cancelled"&&!notes.trim())}>Confirmar</AdminButton></div>}>
+    <AdminDialog open={Boolean(selected)} onClose={()=>{if(!busy)setSelected(null);}} title={selected?labels[selected.status]:"Operação"} className="max-w-lg" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>setSelected(null)}>Cancelar</AdminButton><AdminButton type="submit" form="logistics-operation-form" loading={busy} disabled={!selected||busy||(selected.status==="assigned"&&!shift)||(needsPerson&&(!person.trim()||!receiptPhoto))||(selected.status==="cancelled"&&!notes.trim())}>Confirmar</AdminButton></div>}>
       {selected&&<form id="logistics-operation-form" className="space-y-3" onSubmit={e=>{e.preventDefault();void confirm();}}>
         {selected.status==="assigned"&&<FSelect label="Jornada" required value={shift} onChange={(e:any)=>setShift(e.target.value)} options={[{value:"",label:"Selecione"},...activeShifts.map(s=>({value:s.id,label:shiftName(s.id)+(s.start_pending?" · Em espera":" · Em andamento")}))]}/>}
-        {needsPerson&&<FInput label="Nome de quem entregou ou recebeu" required maxLength={200} value={person} onChange={(e:any)=>setPerson(e.target.value)}/>}
+        {needsPerson&&<><EvidenceFileField id="logistics-workspace-receipt-photo" label="Foto do recebimento na assistência" file={receiptPhoto} onChange={setReceiptPhoto} disabled={busy}/><FInput label="Quem recebeu na assistência" required maxLength={200} value={person} onChange={(e:any)=>setPerson(e.target.value)}/></>}
         <FTextarea label={selected.status==="cancelled"?"Motivo do cancelamento":"Observação (opcional)"} value={notes} onChange={(e:any)=>setNotes(e.target.value)} maxLength={1000} required={selected.status==="cancelled"}/>
         {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
       </form>}

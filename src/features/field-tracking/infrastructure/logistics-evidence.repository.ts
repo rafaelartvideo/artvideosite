@@ -1,7 +1,7 @@
 import {supabase} from "@/lib/supabase";
 import {assertFileContentMatches} from "@/shared/application/file-content-check";
 const bucket="logistics-evidence";
-export type Evidence={path:string;created_at:string;actor_id:string;kind:"photo"|"signature"|"label"};
+export type Evidence={path:string;created_at:string;actor_id:string;kind:"photo"|"signature"|"label"|"payment"};
 export async function listEvidence(org:string,job:string):Promise<Evidence[]>{
  const {data,error}=await supabase.rpc("list_logistics_evidence",{p_org:org,p_job:job});if(error)throw error;return (data??[]) as Evidence[];
 }
@@ -13,7 +13,7 @@ export const EVIDENCE_VIDEO_MAX_BYTES=50*1024*1024;
 const VIDEO_EXT:Record<string,string>={"video/mp4":"mp4","video/quicktime":"mov","video/webm":"webm"};
 export const isEvidenceVideoPath=(path:string)=>/\.(mp4|mov|webm)$/i.test(path);
 export const isEvidenceVideoFile=(file:{type?:string;name?:string})=>Boolean(VIDEO_EXT[String(file.type??"").split(";")[0]])||(!file.type&&/\.(mp4|mov|webm)$/i.test(file.name??""))||String(file.type).startsWith("video/");
-export async function uploadEvidence(org:string,job:string,kind:"photo"|"signature"|"label",blob:Blob){
+export async function uploadEvidence(org:string,job:string,kind:"photo"|"signature"|"label"|"payment",blob:Blob){
  const video=kind==="photo"&&Boolean(VIDEO_EXT[blob.type]);
  if(video){if(blob.size<=0||blob.size>EVIDENCE_VIDEO_MAX_BYTES)throw Error("Vídeo inválido ou maior que 50 MB.");}
  else if(blob.size<=0||blob.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(blob.type)||kind==="signature"&&blob.type!=="image/png")throw Error("Imagem inválida ou maior que 5 MB.");

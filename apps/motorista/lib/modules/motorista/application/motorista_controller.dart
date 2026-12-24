@@ -442,22 +442,27 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   });
 
   /// Confirmação única de coleta/entrega com evidência fotográfica.
-  Future<void> confirmOperations(List<StopConfirmation> items, List<String> photoPaths) => _action(() async {
+  Future<void> confirmOperations(List<StopConfirmation> items, List<String> photoPaths, {String? paymentPhoto}) => _action(() async {
     final current = journey;
     if (current == null || items.isEmpty) return;
     if (photoPaths.isEmpty) throw StateError('Tire ao menos uma foto ou grave um vídeo de evidência.');
     for (final item in items) {
       if (stepFor(item.stop, journeyStarted: current.started) != StopStep.confirmOperation) {
-        throw StateError('Inicie o deslocamento antes de registrar a operação.');
+        throw StateError('Esta operação não está disponível para confirmação.');
       }
       if (item.recipient.trim().length < 2) {
         throw StateError('Informe quem entregou ou recebeu o equipamento.');
       }
     }
+    bool needsPayment(StopConfirmation item) => !item.stop.isPickup && item.stop.collectPayment;
+    if (paymentPhoto == null && items.any(needsPayment)) {
+      throw StateError('Fotografe o comprovante de pagamento.');
+    }
     final fix = await _requireFix();
     for (final item in items) {
       final id = engine.newId();
       final saved = await _keepPhotos(id, photoPaths);
+      final payment = needsPayment(item) ? await _keepPayment(id, paymentPhoto!) : null;
       await engine.enqueue(
         _op(
           OpKind.confirm,
@@ -469,11 +474,12 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
             'recipient': item.recipient.trim(),
             'notes': item.notes.trim(),
             'photos': saved,
+            'payment': ?payment,
           },
         ),
       );
     }
-    await discardTemporaryPhotos(photoPaths);
+    await discardTemporaryPhotos([...photoPaths, ?paymentPhoto]);
     notifyListeners();
     unawaited(drainOutbox());
   });
@@ -580,6 +586,14 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       saved.add(target);
     }
     return saved;
+  }
+
+  Future<String> _keepPayment(String opId, String temp) async {
+    final dir = engine.store.photoDir(opId);
+    await dir.create(recursive: true);
+    final target = '${dir.path}${Platform.pathSeparator}payment.jpg';
+    await File(temp).copy(target);
+    return target;
   }
 
   Future<void> discardTemporaryPhotos(List<String> paths) async {

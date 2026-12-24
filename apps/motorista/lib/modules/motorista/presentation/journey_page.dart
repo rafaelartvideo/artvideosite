@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
@@ -378,18 +380,14 @@ class StopGroupCard extends StatelessWidget {
             const SizedBox(height: 10),
             if (group.address.isNotEmpty && !done)
               OutlinedButton.icon(
-                onPressed: () => openMaps(context, group.address),
+                onPressed: () {
+                  // Sem etapa própria: abrir a rota já registra a saída para o endereço.
+                  if (toMove.isNotEmpty) unawaited(_move(toMove));
+                  openMaps(context, group.address);
+                },
                 icon: const Icon(Icons.navigation_rounded, size: 18),
                 label: const Text('Navegar no Google Maps'),
               ),
-            if (toMove.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: c.busy ? null : () => _move(toMove),
-                icon: const Icon(Icons.local_shipping_outlined, size: 18),
-                label: Text(toMove.any((s) => !s.isPickup) ? 'Saí para o endereço (carregado)' : 'Saí para o endereço'),
-              ),
-            ],
             if (toConfirm.isNotEmpty) ...[
               const SizedBox(height: 8),
               FilledButton.icon(
