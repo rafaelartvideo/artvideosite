@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/about_page.dart';
@@ -129,11 +130,12 @@ class AccountSettings extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(foregroundColor: context.uw.danger),
+            ActionButton(
+              style: ActionStyle.outlined,
+              buttonStyle: OutlinedButton.styleFrom(foregroundColor: context.uw.danger),
               onPressed: () => confirmLogout(context),
-              icon: const Icon(Icons.logout_rounded, size: 18),
-              label: const Text('Sair da conta'),
+              icon: Icons.logout_rounded,
+              label: 'Sair da conta',
             ),
           ],
         );

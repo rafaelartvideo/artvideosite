@@ -8,6 +8,8 @@ import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
+import 'package:motorista_union/shared/widgets/action_button.dart';
+import 'package:motorista_union/shared/widgets/media_viewer.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 const _maxPhotos = 6;
@@ -64,6 +66,15 @@ class _OperationSheetState extends State<_OperationSheet> {
       _capturing = false;
       if (path != null) _photos.add(path);
     });
+  }
+
+  void _view(String path) {
+    final images = _photos.where((p) => videoExtension(p) == null).toList();
+    openMediaViewer(
+      context,
+      [for (final image in images) MediaItem.image(FileImage(File(image)), title: 'Evidência')],
+      initial: images.indexOf(path),
+    );
   }
 
   int get _videoCount => _photos.where((p) => videoExtension(p) != null).length;
@@ -164,7 +175,10 @@ class _OperationSheetState extends State<_OperationSheet> {
                                       color: Colors.black87,
                                       child: const Icon(Icons.play_circle_outline_rounded, color: Colors.white, size: 36),
                                     )
-                                  : Image.file(File(path), width: 84, height: 84, fit: BoxFit.cover, cacheWidth: 240),
+                                  : GestureDetector(
+                                      onTap: () => _view(path),
+                                      child: Image.file(File(path), width: 84, height: 84, fit: BoxFit.cover, cacheWidth: 240),
+                                    ),
                             ),
                             Positioned(
                               top: 2,
@@ -228,12 +242,12 @@ class _OperationSheetState extends State<_OperationSheet> {
               const SizedBox(height: 16),
               ListenableBuilder(
                 listenable: widget.controller,
-                builder: (_, _) => FilledButton.icon(
-                  onPressed: widget.controller.busy ? null : _submit,
-                  icon: widget.controller.busy
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.check_rounded),
-                  label: const Text('Confirmar'),
+                builder: (_, _) => ActionButton(
+                  label: 'Confirmar',
+                  icon: Icons.check_rounded,
+                  loading: widget.controller.busy,
+                  loadingLabel: 'Registrando...',
+                  onPressed: _submit,
                 ),
               ),
               Padding(

@@ -6,6 +6,8 @@ import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/account_section.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
+import 'package:motorista_union/shared/widgets/action_button.dart';
+import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
 
 class SettingsTab extends StatelessWidget {
   const SettingsTab({super.key, required this.controller});
@@ -27,19 +29,18 @@ class SettingsTab extends StatelessWidget {
             SectionCard(
               title: 'Permissões',
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _PermRow('Localização do aparelho (GPS)', report.serviceEnabled),
-                  _PermRow('Localização permitida', report.location),
-                  _PermRow('Localização o tempo todo', report.background),
-                  _PermRow('Notificações', report.notifications),
-                  _PermRow('Sem otimização de bateria', report.batteryUnrestricted),
+                  Text(
+                    report.complete ? 'Tudo configurado.' : report.guidance.first,
+                    style: TextStyle(color: context.uw.muted, fontSize: 13),
+                  ),
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(child: OutlinedButton(onPressed: c.refreshPermissions, child: const Text('Verificar'))),
-                      const SizedBox(width: 8),
-                      Expanded(child: OutlinedButton(onPressed: c.permissions.openSettings, child: const Text('Configurações'))),
-                    ],
+                  ActionButton(
+                    style: ActionStyle.outlined,
+                    label: 'Permissões do aplicativo',
+                    icon: Icons.chevron_right_rounded,
+                    onPressed: () => openPermissions(context, c),
                   ),
                 ],
               ),
@@ -70,24 +71,6 @@ class SettingsTab extends StatelessWidget {
           ],
         );
       },
-    ),
-  );
-}
-
-class _PermRow extends StatelessWidget {
-  const _PermRow(this.label, this.ok);
-  final String label;
-  final bool ok;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Row(
-      children: [
-        Icon(ok ? Icons.check_circle_rounded : Icons.error_outline_rounded, size: 18, color: ok ? context.uw.success : context.uw.warning),
-        const SizedBox(width: 8),
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
-      ],
     ),
   );
 }

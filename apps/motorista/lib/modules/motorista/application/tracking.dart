@@ -9,35 +9,44 @@ import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
+import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 
 /// Motor de localização em segundo plano (SDK oficial do Traccar, Apache 2.0).
 abstract class TrackerPort {
   Future<bool> isTracking();
-  Future<void> configure(String deviceId);
+  Future<void> configure(String deviceId, TrackingSettings settings);
+
+  /// Troca os parâmetros sem parar o rastreamento (mudança feita no CRM).
+  Future<void> update(String deviceId, TrackingSettings settings);
   Future<void> start();
   Future<void> stop();
 
-  /// Uma posição avulsa enviada ao servidor: testa GPS e conexão antes da jornada.
+  /// Uma posição avulsa imediata (início, chegada, confirmação e fim).
   Future<bool> sendFix();
 }
 
-/// Perfil de economia: atualiza a cada 30 s ou 30 m, detecta parada para poupar bateria e
-/// guarda as posições no aparelho quando não há internet (reenvio automático pelo SDK).
+/// Em movimento envia no intervalo da empresa (padrão 10 s; no Android o intervalo só vale com
+/// distância mínima 0). Parado, a detecção de parada reduz para um sinal de vida (padrão 90 s).
+/// Sem internet o SDK guarda as posições no aparelho e reenvia sozinho.
 class TraccarTrackerPort implements TrackerPort {
   final TraccarClientSdk _sdk = TraccarClientSdk();
 
-  static Config _config(String deviceId) => Config(
+  static Config _config(String deviceId, TrackingSettings settings) => Config(
     serverUrl: traccarIngestUrl,
     deviceId: deviceId,
-    location: const LocationConfig(
-      accuracy: Accuracy.high,
-      distanceMeters: 30,
-      intervalSeconds: 30,
+    location: LocationConfig(
+      accuracy: switch (settings.accuracy) {
+        'highest' => Accuracy.highest,
+        'medium' => Accuracy.medium,
+        _ => Accuracy.high,
+      },
+      distanceMeters: settings.distanceMeters,
+      intervalSeconds: settings.movingIntervalSeconds,
       angleDegrees: 30,
       stopDetection: true,
       stopTimeoutSeconds: 180,
       stationaryRadiusMeters: 60,
-      heartbeatIntervalSeconds: 60,
+      heartbeatIntervalSeconds: settings.stationaryIntervalSeconds,
     ),
     buffer: true,
     wakeLock: false,
@@ -48,11 +57,14 @@ class TraccarTrackerPort implements TrackerPort {
   Future<bool> isTracking() => _sdk.isTracking();
 
   @override
-  Future<void> configure(String deviceId) async {
-    final config = _config(deviceId);
+  Future<void> configure(String deviceId, TrackingSettings settings) async {
+    final config = _config(deviceId, settings);
     await _sdk.init(config);
     await _sdk.setConfig(config);
   }
+
+  @override
+  Future<void> update(String deviceId, TrackingSettings settings) => _sdk.setConfig(_config(deviceId, settings));
 
   @override
   Future<void> start() => _sdk.start();
@@ -130,6 +142,10 @@ class TrackingController extends ChangeNotifier {
   String _error = '';
   Timer? _watchdog;
 
+  /// Parâmetros definidos pela empresa; aplicados na próxima conciliação.
+  TrackingSettings settings = const TrackingSettings();
+  TrackingSettings? _applied;
+
   bool get running => _running;
   String get error => _error;
 
@@ -189,22 +205,18 @@ class TrackingController extends ChangeNotifier {
     if (identifier == null || identifier.isEmpty) {
       throw StateError('Conecte-se à internet uma vez para vincular o GPS desta jornada.');
     }
-    await port.configure(identifier);
+    await port.configure(identifier, settings);
+    _applied = settings;
     return identifier;
   }
 
-  /// Teste antes de iniciar: envia uma posição avulsa (não grava coordenadas da pré-jornada).
-  Future<void> preflight({
-    required String user,
-    required String org,
-    required String shift,
-    required VerifyTracker verify,
-    required EnrollTracker enroll,
-  }) async {
-    await _prepare(user: user, org: org, shift: shift, online: true, verify: verify, enroll: enroll);
-    final ok = await port.sendFix();
-    if (!ok) {
-      throw StateError('Não foi possível confirmar o GPS. Verifique a localização do aparelho e a internet.');
+  /// Posição imediata em momentos importantes; falha não interrompe a ação do motorista.
+  Future<void> sendFix() async {
+    if (!_running) return;
+    try {
+      await port.sendFix();
+    } catch (_) {
+      // o envio periódico cobre
     }
   }
 
@@ -234,9 +246,21 @@ class TrackingController extends ChangeNotifier {
       final shift = serverConfirmed ? journey!.id : intent!.shiftId;
       final org = serverConfirmed ? journey!.organizationId : intent!.organizationId;
       final user = userId!;
-      if (!await port.isTracking()) {
+      var tracking = await port.isTracking();
+      // Serviço ainda ligado com a jornada anterior: reinicia com o vínculo desta.
+      if (tracking && intent != null && intent.shiftId != shift) {
+        await port.stop();
+        tracking = false;
+      }
+      if (!tracking) {
         await _prepare(user: user, org: org, shift: shift, online: serverConfirmed, verify: verify, enroll: enroll);
         await port.start();
+      } else if (_applied != settings) {
+        final identifier = await secrets.read(_identifierKey(user, org, shift));
+        if (identifier != null && identifier.isNotEmpty) {
+          await port.update(identifier, settings);
+          _applied = settings;
+        }
       }
       await _writeIntent(TrackingIntent(userId: user, organizationId: org, shiftId: shift));
       _running = true;
@@ -267,6 +291,7 @@ class TrackingController extends ChangeNotifier {
       // Já parado ou SDK indisponível.
     }
     await _writeIntent(null);
+    _applied = null;
     _running = false;
     _error = '';
   }

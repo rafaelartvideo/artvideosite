@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motorista_union/modules/motorista/application/tracking.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
+import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 
 import 'support.dart';
 import 'dart:io';
@@ -124,13 +125,31 @@ void main() {
       expect(tracking.error, contains('Permissão de localização'));
     });
 
-    test('teste prévio falha com mensagem clara quando o GPS não responde', () async {
-      port.fixOk = false;
-      await expectLater(
-        tracking.preflight(user: 'user-1', org: 'org-1', shift: 'shift-1', verify: backend.verifyTracker, enroll: backend.enrollTracker),
-        throwsA(isA<StateError>()),
-      );
-      expect(port.starts, 0);
+    test('posição imediata só durante o rastreamento', () async {
+      await tracking.sendFix();
+      expect(port.fixes, 0);
+      await reconcile(journey(started: true));
+      await tracking.sendFix();
+      expect(port.fixes, 1);
+    });
+
+    test('parâmetros mudados no CRM são aplicados sem parar o GPS', () async {
+      await reconcile(journey(started: true));
+      expect(port.settings, const TrackingSettings());
+      tracking.settings = const TrackingSettings(movingIntervalSeconds: 5);
+      await reconcile(journey(started: true));
+      expect(port.updates, 1);
+      expect(port.starts, 1);
+      expect(port.settings!.movingIntervalSeconds, 5);
+    });
+
+    test('serviço ligado com a jornada anterior é reiniciado com a nova', () async {
+      await reconcile(journey(started: true));
+      final other = Journey.fromSnapshot('org-1', snapshotJson(started: true)..['shift'] = {'id': 'shift-2', 'start_pending': false});
+      await reconcile(other);
+      expect(port.stops, greaterThan(0));
+      expect(port.starts, 2);
+      expect((await tracking.readIntent())?.shiftId, 'shift-2');
     });
   });
 }

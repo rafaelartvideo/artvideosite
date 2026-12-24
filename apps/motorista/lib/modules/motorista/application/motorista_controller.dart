@@ -12,6 +12,8 @@ import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/modules/motorista/domain/file_signature.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
+import 'package:motorista_union/modules/motorista/domain/journey_changes.dart';
+import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
@@ -27,6 +29,9 @@ class StopConfirmation {
   final String recipient;
   final String notes;
 }
+
+/// Etapa do início da jornada, para o botão mostrar o que está acontecendo.
+enum StartPhase { idle, locating, starting }
 
 /// Estado e ações do aplicativo. A tela só lê daqui; toda regra de negócio e toda chamada de
 /// rede passam por este controlador (e pelo servidor, que é a autoridade).
@@ -44,6 +49,8 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     required this.org,
     required this.sessionExpired,
     this._connectivity,
+    this.notifier = const SilentNotifier(),
+    this.appVersion = '',
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -55,6 +62,8 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   final LocationPort location;
   final PhotoPort photos;
   final LabelCache labels;
+  final NotifierPort notifier;
+  final String appVersion;
 
   /// Usuário e empresa deste módulo: fixos durante toda a vida do controlador. Trocar de
   /// empresa descarta este controlador e cria outro.
@@ -75,6 +84,10 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   bool finishing = false;
   DateTime? lastSyncAt;
   PermissionReport permissionReport = const PermissionReport.unknown();
+  StartPhase startPhase = StartPhase.idle;
+  DateTime? _settingsAt;
+  DateTime? _statusAt;
+  String _statusKey = '';
 
   Journey? _server;
   bool _confirmed = false;
@@ -82,7 +95,8 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   int historyTotal = 0;
   bool historyLoading = false;
 
-  bool _refreshing = false;
+  Future<void>? _inflight;
+  bool _again = false;
   bool _foreground = true;
   bool _disposed = false;
 
@@ -122,11 +136,26 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     return null;
   }
 
+  TrackingSettings get trackingSettings => tracking.settings;
+
+  /// Situação do GPS para o cabeçalho da jornada.
+  GpsState get gpsState => gpsStateOf(
+    online: online,
+    running: tracking.running,
+    serviceEnabled: permissionReport.serviceEnabled,
+    syncing: engine.draining || pendingCount > 0,
+    lastSeen: _server?.trackerLastSeen,
+    serverTime: _server?.serverTime,
+    staleAfterSeconds: tracking.settings.staleAfterSeconds,
+  );
+
   File? labelFile(Stop stop) => stop.labelPath == null ? null : labels.cached(stop.labelPath!);
 
   // ── Ciclo de vida ─────────────────────────────────────────────────────────────────────
   Future<void> start() async {
     await engine.load(userId);
+    final cached = await local.read('tracking_settings_$org');
+    if (cached != null) tracking.settings = TrackingSettings.fromJson(cached);
     _netSub = _connectivity?.listen((isOnline) {
       final regained = isOnline && !online;
       if (regained) {
@@ -151,8 +180,11 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     _retry = Timer.periodic(outboxRetryInterval, (_) {
       if (engine.hasWork && !engine.draining && online) unawaited(drainOutbox());
     });
+    // Vale também em segundo plano: percebe cancelamento pela gestão e religa o GPS.
     tracking.watch(() async {
-      if (loaded) await _reconcileTracking();
+      if (!loaded) return;
+      await refreshPermissions();
+      await refresh(light: true);
     });
   }
 
@@ -209,13 +241,31 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   Future<void> _expire(String notice) => sessionExpired(notice);
 
   // ── Atualização dos dados ─────────────────────────────────────────────────────────────
-  /// `light`: só a jornada (usado pelo tempo real e pelo intervalo).
-  Future<void> refresh({bool light = false}) async {
-    if (_refreshing || backend.userId == null) return;
-    _refreshing = true;
+  /// `light`: só a jornada (usado pelo tempo real e pelo intervalo). Pedidos feitos durante uma
+  /// leitura em andamento geram uma nova rodada: quem espera recebe o estado já atualizado.
+  Future<void> refresh({bool light = false}) {
+    if (backend.userId == null) return Future<void>.value();
+    final running = _inflight;
+    if (running != null) {
+      _again = true;
+      return running;
+    }
+    return _inflight = _refreshLoop().whenComplete(() => _inflight = null);
+  }
+
+  Future<void> _refreshLoop() async {
+    do {
+      _again = false;
+      await _refreshOnce();
+    } while (_again && !_disposed);
+  }
+
+  Future<void> _refreshOnce() async {
+    if (backend.userId == null) return;
     final uid = userId;
     final session = _session;
     try {
+      await _loadSettings(session, uid);
       await _loadSnapshot(uid, session);
       if (_stale(session, uid)) return;
       loaded = true;
@@ -228,10 +278,24 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       }
       unawaited(_cacheLabels(session, uid).catchError((Object _) {}));
     } finally {
-      _refreshing = false;
       // Encerrou durante a consulta: apaga o que essa consulta possa ter gravado.
       if (session != _session) unawaited(_purgeCaches(uid));
       notifyListeners();
+    }
+  }
+
+  /// Parâmetros de GPS da empresa, no máximo a cada 10 minutos. Falha mantém os atuais.
+  Future<void> _loadSettings(int session, String uid) async {
+    final last = _settingsAt;
+    if (!online || (last != null && _clock().difference(last) < const Duration(minutes: 10))) return;
+    try {
+      final value = TrackingSettings.fromJson(await backend.trackingSettings(org));
+      if (_stale(session, uid)) return;
+      _settingsAt = _clock();
+      tracking.settings = value;
+      await local.write('tracking_settings_$org', value.toJson());
+    } catch (_) {
+      // sem rede ou sem a configuração: segue com o que já tem
     }
   }
 
@@ -241,10 +305,12 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       try {
         final snap = await backend.snapshot(org);
         if (_stale(session, uid)) return;
+        final previous = _server;
         _server = snap == null ? null : Journey.fromSnapshot(org, snap);
         _confirmed = true;
         lastSyncAt = _clock();
         message = '';
+        if (loaded) _announce(journeyChanges(previous, _server));
         await local.write(key, {'journey': snap, 'saved_at': lastSyncAt!.toUtc().toIso8601String()});
         return;
       } catch (e) {
@@ -265,6 +331,19 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     final snap = cached?['journey'];
     _server = snap == null ? null : Journey.fromSnapshot(org, asJson(snap));
     lastSyncAt = parseDate(cached?['saved_at']);
+  }
+
+  /// Mudanças da gestão: notificação com o aplicativo em segundo plano, aviso na tela se aberto.
+  void _announce(List<JourneyNotice> changes) {
+    if (changes.isEmpty) return;
+    if (_foreground) {
+      final first = changes.first;
+      message = changes.length == 1 ? '${first.title}: ${first.body}' : '${changes.length} mudanças na sua jornada.';
+    } else {
+      for (final change in changes.take(3)) {
+        unawaited(notifier.show(change.title, change.body));
+      }
+    }
   }
 
   void _bindRealtime() {
@@ -295,6 +374,34 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       verify: backend.verifyTracker,
       enroll: backend.enrollTracker,
     );
+    await _reportStatus();
+  }
+
+  /// Diagnóstico do aparelho para a gestão: só com jornada iniciada, ao mudar ou a cada minuto.
+  Future<void> _reportStatus() async {
+    final shift = _server;
+    if (!online || !_confirmed || shift == null || !shift.started) return;
+    final r = permissionReport;
+    final status = <String, dynamic>{
+      'gps_enabled': r.serviceEnabled,
+      'location_permission': r.location && r.precise,
+      'background_permission': r.background,
+      'battery_unrestricted': r.batteryUnrestricted,
+      'notifications': r.notifications,
+      'tracking_running': tracking.running,
+      'pending_count': pendingCount,
+      'app_version': appVersion,
+    };
+    final key = '${shift.id}|${status.values.join('|')}';
+    final last = _statusAt;
+    if (key == _statusKey && last != null && _clock().difference(last) < const Duration(seconds: 60)) return;
+    try {
+      await backend.reportDeviceStatus(org, shift.id, status);
+      _statusKey = key;
+      _statusAt = _clock();
+    } catch (_) {
+      // diagnóstico é opcional
+    }
   }
 
   Future<void> refreshPermissions() async {
@@ -378,22 +485,43 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   }
 
   // ── Jornada ───────────────────────────────────────────────────────────────────────────
+  /// Permissões, GPS, posição atual, início no servidor e só então o rastreamento contínuo.
   Future<void> startJourney() => _action(() async {
     final current = _server;
     if (current == null || current.started) return;
-    if (!online) throw StateError('Conecte-se à internet para iniciar a jornada.');
+    if (!online) throw StateError('Sem internet. Conecte-se para iniciar a jornada.');
     await refreshPermissions();
     if (!permissionReport.canStart) throw StateError(permissionReport.guidance.first);
-    await tracking.preflight(
-      user: userId,
-      org: org,
-      shift: current.id,
-      verify: backend.verifyTracker,
-      enroll: backend.enrollTracker,
-    );
-    await backend.beginJourney(org, current.id);
-    await refresh();
+    try {
+      _phase(StartPhase.locating);
+      final fix = await location.fresh(maxAccuracyMeters: tracking.settings.maxFixAccuracyMeters);
+      _phase(StartPhase.starting);
+      try {
+        await backend.startJourney(org, current.id, fix);
+      } catch (e) {
+        // A resposta pode ter se perdido com a jornada já iniciada: confere antes de falhar.
+        await refresh();
+        if (!(_server?.started ?? false)) {
+          if (classifyError(e) == ErrorClass.network) {
+            throw StateError('Falha de conexão ao iniciar a jornada. Tente novamente.');
+          }
+          rethrow;
+        }
+      }
+      await refresh();
+      await tracking.sendFix();
+      message = tracking.running
+          ? 'Jornada iniciada.'
+          : 'Jornada iniciada, mas o GPS não ligou. ${tracking.error}'.trim();
+    } finally {
+      _phase(StartPhase.idle);
+    }
   });
+
+  void _phase(StartPhase value) {
+    startPhase = value;
+    notifyListeners();
+  }
 
   Future<void> finishJourney(String notes) => _action(() async {
     final current = _server;
@@ -409,6 +537,8 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     if (!canFinishJourney(current.activeStops)) {
       throw StateError('Conclua todas as operações e aguarde o recebimento das coletas na assistência.');
     }
+    // Posição final enquanto a jornada ainda está aberta.
+    await tracking.sendFix();
     finishing = true;
     try {
       await backend.finishJourney(org, current.id, notes);
@@ -437,6 +567,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     final current = journey;
     if (current == null || !canStartDisplacement(stop, journeyStarted: current.started)) return;
     await engine.enqueue(_op(OpKind.displacement, stop, payload: {'at': _clock().toUtc().toIso8601String()}));
+    unawaited(tracking.sendFix());
     notifyListeners();
     unawaited(drainOutbox());
   });
@@ -474,6 +605,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       );
     }
     await discardTemporaryPhotos(photoPaths);
+    unawaited(tracking.sendFix());
     notifyListeners();
     unawaited(drainOutbox());
   });
